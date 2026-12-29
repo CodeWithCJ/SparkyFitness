@@ -976,7 +976,8 @@ router.post('/plan/:id/log-to-diary', authenticate, async (req, res, next) => {
     const createdFoodEntries = await mealService.logMealPlanEntryToDiary(
       req.userId,
       req.params.id,
-      target_date
+      target_date,
+      req.authenticatedUserId ?? req.userId
     );
     res.status(201).json(createdFoodEntries);
   } catch (error) {
@@ -1039,7 +1040,8 @@ router.post('/plan/log-day-to-diary', authenticate, async (req, res, next) => {
     const createdFoodEntries = await mealService.logDayMealPlanToDiary(
       req.userId,
       plan_date,
-      target_date
+      target_date,
+      req.authenticatedUserId ?? req.userId
     );
     res.status(201).json(createdFoodEntries);
   } catch (error) {

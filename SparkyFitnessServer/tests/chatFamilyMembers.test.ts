@@ -56,6 +56,7 @@ describe('chat tools for a family member', () => {
     ).toEqual([
       'sparky_manage_run_program',
       'sparky_plan_training_week',
+      'sparky_plan_season',
       'sparky_food_assistant_state',
       'sparky_get_blood_alcohol',
       'sparky_daily_checkin_wizard',

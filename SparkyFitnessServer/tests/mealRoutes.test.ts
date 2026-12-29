@@ -333,7 +333,8 @@ describe('Meal Routes', () => {
       expect(mealService.logMealPlanEntryToDiary).toHaveBeenCalledWith(
         'testUserId',
         mealPlanId,
-        '2024-07-16'
+        '2024-07-16',
+        'testUserId'
       );
     });
     it('should return 404 if meal plan entry not found during logging', async () => {
@@ -364,7 +365,8 @@ describe('Meal Routes', () => {
       expect(mealService.logDayMealPlanToDiary).toHaveBeenCalledWith(
         'testUserId',
         '2024-07-15',
-        '2024-07-15'
+        '2024-07-15',
+        'testUserId'
       );
     });
     it('should return 400 if plan_date is missing', async () => {

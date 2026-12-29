@@ -27,6 +27,7 @@ interface SleepRow {
   sleep_score?: number | null;
   avg_sleep_stress?: number | null;
   body_battery_change?: number | null;
+  skin_temp_deviation?: unknown;
   stages?: ReadonlyArray<{
     kind: string;
     start: string;
@@ -40,6 +41,8 @@ export interface RecoveryV4NightObservation extends NativeRecoveryNight {
   stagesOverflowed?: boolean;
   sleepEntryIds?: string[];
   daily?: HealthKitDailyVitals;
+  /** Difference from the usual skin temperature, °C. For display only. */
+  skinTempDeviationC?: number;
 }
 
 type MorningCheckIn = Pick<
@@ -316,6 +319,7 @@ function mainNight(rows: SleepRow[]) {
     rhr: vitalAnchor?.rhr ?? null,
     resp: vitalAnchor?.resp ?? null,
     spo2: vitalAnchor?.spo2 ?? null,
+    skin_temp_deviation: vitalAnchor?.skin_temp_deviation,
   };
 }
 
@@ -359,6 +363,11 @@ function healthKitWristTemperature(samples: unknown, row: SleepRow) {
   // outside that window cannot replace a night observation.
   const selected = values.size ? values : datedWrist;
   return selected.size === 1 ? ([...selected][0] ?? null) : null;
+}
+
+/** Garmin reports a difference from the usual, never a temperature. */
+function skinTemperatureDeviation(value: unknown) {
+  return typeof value === 'number' && Math.abs(value) <= 10 ? value : undefined;
 }
 
 export function prepareRecoveryV4Nights(
@@ -416,6 +425,7 @@ export function prepareRecoveryV4Nights(
       dailyByDay.size > 0 && row.source.toLowerCase() === 'healthkit'
         ? dailyByDay.get(addDays(row.date, -1))
         : undefined;
+    const deviation = skinTemperatureDeviation(row.skin_temp_deviation);
     return {
       date: row.date,
       source: row.source,
@@ -434,6 +444,7 @@ export function prepareRecoveryV4Nights(
       energy: null,
       focus: null,
       ...(daily && { daily }),
+      ...(deviation !== undefined && { skinTempDeviationC: deviation }),
     };
   });
 }
@@ -444,6 +455,7 @@ const sleepColumns = `SELECT n.id, n.entry_date AS date, n.source, n.bedtime, n.
               n.deep_sleep_seconds, n.light_sleep_seconds, n.rem_sleep_seconds,
               n.awake_sleep_seconds, n.sleep_score, n.avg_sleep_stress,
               n.body_battery_change,
+              n.device_details->'skin_temp_deviation_c' AS skin_temp_deviation,
               COALESCE(n.time_asleep_in_seconds, n.duration_in_seconds) AS sleep_seconds,
               GREATEST(n.created_at, n.updated_at, stage.changed_at) AS changed_at,
               stage.stages, stage.stages_overflowed`;

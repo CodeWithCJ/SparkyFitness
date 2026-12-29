@@ -58,7 +58,7 @@ const catalog = [
     title: (t) => t('dashboardSettings.macros', { defaultValue: 'Nutrients' }),
     description: (t) =>
       t('dashboardSettings.macrosSubtitle', {
-        defaultValue: 'Show macronutrient goals and custom nutrient totals',
+        defaultValue: 'Show the nutrients you choose below, with their goals',
       }),
     category: 'nutrition',
     preview: 'progress',

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../Icon';
 
-export default function DashboardNutrientsCard({
+export default function DashboardNutrientsFrame({
   children,
   onPressDetails,
 }: {

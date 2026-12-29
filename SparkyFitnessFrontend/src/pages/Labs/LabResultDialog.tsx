@@ -1,11 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   LAB_MARKER_PRESETS,
-  buildLabPickerOptions,
   dropStalePrefilledRange,
   labPresetDefaults,
-  labPresetName,
   isDayString,
   todayInZone,
   type CreateLabResultBody,
@@ -28,6 +26,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useSaveLabResult } from '@/hooks/Labs/useLabResults';
 import { exactLabValue, exactRangeBound, labNumber } from './labFormat';
+import LabMarkerSearch, { type LabMarkerSearchChoice } from './LabMarkerSearch';
 
 interface LabResultDialogProps {
   open: boolean;
@@ -42,10 +41,7 @@ interface LabResultDialogProps {
   result?: LabResultResponse | null;
 }
 
-type Picked =
-  | { kind: 'builtin'; key: string; name: string }
-  | { kind: 'custom'; id: string; name: string }
-  | { kind: 'new'; name: string };
+type Picked = LabMarkerSearchChoice;
 
 const text = (value: number | null | undefined) =>
   value == null ? '' : labNumber(value);
@@ -132,7 +128,6 @@ const LabResultDialog = ({
     return { pick, seed: !result && pick ? seedSource(pick) : null };
   });
   const [picked, setPicked] = useState<Picked | null>(initial.pick);
-  const [query, setQuery] = useState('');
   const [date, setDate] = useState(result?.entry_date ?? todayInZone(timezone));
   const [value, setValue] = useState(text(result?.value_numeric));
   const [unit, setUnit] = useState(result?.unit ?? initial.seed?.unit ?? '');
@@ -175,11 +170,6 @@ const LabResultDialog = ({
     low: result ? result.ref_range_low : (initial.seed?.low ?? null),
     high: result ? result.ref_range_high : (initial.seed?.high ?? null),
   });
-
-  const options = useMemo(
-    () => buildLabPickerOptions(markers, query, labels),
-    [markers, query, labels]
-  );
 
   const choose = (next: Picked) => {
     setPicked(next);
@@ -292,16 +282,6 @@ const LabResultDialog = ({
   };
 
   const busy = saveResult.isPending;
-  const typed = query.trim();
-  const canCreate =
-    typed !== '' &&
-    !options.some(
-      (o) =>
-        (o.kind === 'custom'
-          ? o.marker.name
-          : labPresetName(o.preset, labels)
-        ).toLowerCase() === typed.toLowerCase()
-    );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -314,79 +294,11 @@ const LabResultDialog = ({
 
         <div className="space-y-4">
           {!result && !picked && (
-            <div className="space-y-2">
-              <Input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t(
-                  'labs.searchPlaceholder',
-                  'Search markers (HbA1c, LDL, ...)'
-                )}
-                aria-label={t('labs.searchPlaceholder', 'Search markers')}
-              />
-              <ul className="max-h-56 overflow-y-auto rounded-md border divide-y">
-                {options.map((option) => {
-                  const name =
-                    option.kind === 'custom'
-                      ? option.marker.name
-                      : labPresetName(option.preset, labels);
-                  return (
-                    <li
-                      key={
-                        option.kind === 'custom'
-                          ? option.marker.id
-                          : option.preset.key
-                      }
-                    >
-                      <button
-                        type="button"
-                        className="w-full px-3 py-2 text-left text-sm hover:bg-accent"
-                        onClick={() =>
-                          choose(
-                            option.kind === 'custom'
-                              ? {
-                                  kind: 'custom',
-                                  id: option.marker.markerId as string,
-                                  name,
-                                }
-                              : {
-                                  kind: 'builtin',
-                                  key: option.preset.key,
-                                  name,
-                                }
-                          )
-                        }
-                      >
-                        {name}
-                      </button>
-                    </li>
-                  );
-                })}
-                {canCreate && (
-                  <li>
-                    <button
-                      type="button"
-                      className="w-full px-3 py-2 text-left text-sm font-medium hover:bg-accent"
-                      onClick={() => choose({ kind: 'new', name: typed })}
-                    >
-                      {t(
-                        'labs.createCustom',
-                        'Add "{{name}}" as a new marker',
-                        {
-                          name: typed,
-                        }
-                      )}
-                    </button>
-                  </li>
-                )}
-                {options.length === 0 && !canCreate && (
-                  <li className="px-3 py-2 text-sm text-muted-foreground">
-                    {t('labs.noMatches', 'No matching markers')}
-                  </li>
-                )}
-              </ul>
-            </div>
+            <LabMarkerSearch
+              markers={markers}
+              labels={labels}
+              onChoose={choose}
+            />
           )}
 
           {(picked || result) && (

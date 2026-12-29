@@ -422,6 +422,131 @@ async function deleteWaterIntake(id: any, userId: any) {
     client.release();
   }
 }
+/** The check-in upsert inside a transaction the caller has begun. */
+async function upsertCheckInMeasurementsWithClient(
+  client: PoolClient,
+  userId: string,
+  actingUserId: string,
+  entryDate: string,
+  measurements: DatabaseCheckInMeasurementsMutator,
+  source: string
+) {
+  let query;
+  let values;
+  // Filter out 'id' from measurements to prevent it from being upserted into numeric columns
+  const filteredMeasurements: Record<string, unknown> = { ...measurements };
+  delete filteredMeasurements.id;
+  // SECURITY: Whitelist allowed measurement columns to prevent SQL injection via dynamic keys
+  const allowedKeys = Object.keys(filteredMeasurements).filter((key) => {
+    if (!ALLOWED_CHECK_IN_COLUMNS.includes(key)) {
+      console.warn(`Attempted to upsert unauthorized measurement key: ${key}`);
+      return false;
+    }
+    return true;
+  });
+  if (allowedKeys.length === 0) {
+    // If no measurements are provided, and no existing record, there's nothing to do.
+    // If there's an existing record, we don't update it if no new measurements are provided.
+    return null; // Return null if no measurements to update/insert
+  }
+  // Ranked or not: the day read below decides which values keep their
+  // source, so it must still be current when the write lands.
+  await lockCheckInSourcesWithClient(client, userId);
+  const priority = await getSourcePriorityWithClient(client, userId);
+  if (allowedKeys.some((key) => key !== 'steps')) {
+    await recordSeenSourcesWithClient(client, userId, [source]);
+  }
+  const existingRecord = await client.query(
+    'SELECT * FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2',
+    [userId, entryDate]
+  );
+  const existing = existingRecord.rows[0];
+  // With a source ranking, a value a higher source wrote stays; the other
+  // fields of this write still land.
+  let measurementKeys = allowedKeys;
+  if (existing && priority.length > 0) {
+    const sources = (
+      await getCheckInSourcesWithClient(client, [existing.id])
+    ).get(existing.id);
+    measurementKeys = allowedKeys.filter(
+      (key) =>
+        existing[key] === null ||
+        existing[key] === undefined ||
+        canReplaceMeasurement(priority, sources?.[key], source)
+    );
+    if (measurementKeys.length === 0) {
+      return existing;
+    }
+  }
+  if (existing) {
+    const id = existing.id;
+    const fields = measurementKeys
+      .map((key, index) => `${key} = $${index + 1}`)
+      .join(', ');
+    // Add updated_by_user_id to update query
+    query = `UPDATE check_in_measurements SET ${fields}, updated_at = now(), updated_by_user_id = $${measurementKeys.length + 1} WHERE id = $${measurementKeys.length + 2} RETURNING *`;
+    values = [
+      ...measurementKeys.map((key) => filteredMeasurements[key]),
+      actingUserId,
+      id,
+    ];
+  } else {
+    // Add updated_by_user_id to insert query
+    const cols = [
+      'user_id',
+      'entry_date',
+      ...measurementKeys,
+      'created_by_user_id',
+      'updated_by_user_id',
+      'created_at',
+      'updated_at',
+    ];
+    const placeholders = cols.map((_, index) => `$${index + 1}`).join(', ');
+    values = [
+      userId,
+      entryDate,
+      ...measurementKeys.map((key) => filteredMeasurements[key]),
+      actingUserId,
+      actingUserId,
+      new Date().toISOString(),
+      new Date().toISOString(),
+    ];
+    // A concurrent write may have created the day since the lookup; update
+    // it the same way the branch above would instead of failing on the key.
+    const conflictUpdates = measurementKeys
+      .map((key) => `${key} = EXCLUDED.${key}`)
+      .join(', ');
+    query = `INSERT INTO check_in_measurements (${cols.join(', ')}) VALUES (${placeholders})
+        ON CONFLICT (user_id, entry_date) DO UPDATE
+        SET ${conflictUpdates}, updated_at = now(), updated_by_user_id = EXCLUDED.updated_by_user_id
+        RETURNING *`;
+  }
+  const result = await client.query(query, values);
+  // Row-level security hides a row the actor may read but not change, so the
+  // update matches nothing instead of failing.
+  if (existing && result.rowCount === 0) {
+    throw Object.assign(new Error('Not allowed to change this check-in.'), {
+      code: '42501',
+      statusCode: 403,
+    });
+  }
+  const row = result.rows[0];
+  if (row) {
+    await recordCheckInSourcesWithClient(
+      client,
+      userId,
+      checkInSourceWrites(
+        row.id,
+        existing,
+        Object.fromEntries(
+          measurementKeys.map((key) => [key, filteredMeasurements[key]])
+        ),
+        () => source
+      )
+    );
+  }
+  return row;
+}
 async function upsertCheckInMeasurements(
   userId: string,
   actingUserId: string,
@@ -431,124 +556,15 @@ async function upsertCheckInMeasurements(
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
-    let query;
-    let values;
-    // Filter out 'id' from measurements to prevent it from being upserted into numeric columns
-    const filteredMeasurements: Record<string, unknown> = { ...measurements };
-    delete filteredMeasurements.id;
-    // SECURITY: Whitelist allowed measurement columns to prevent SQL injection via dynamic keys
-    const allowedKeys = Object.keys(filteredMeasurements).filter((key) => {
-      if (!ALLOWED_CHECK_IN_COLUMNS.includes(key)) {
-        console.warn(
-          `Attempted to upsert unauthorized measurement key: ${key}`
-        );
-        return false;
-      }
-      return true;
-    });
-    if (allowedKeys.length === 0) {
-      // If no measurements are provided, and no existing record, there's nothing to do.
-      // If there's an existing record, we don't update it if no new measurements are provided.
-      return null; // Return null if no measurements to update/insert
-    }
     await client.query('BEGIN');
-    // Ranked or not: the day read below decides which values keep their
-    // source, so it must still be current when the write lands.
-    await lockCheckInSourcesWithClient(client, userId);
-    const priority = await getSourcePriorityWithClient(client, userId);
-    if (allowedKeys.some((key) => key !== 'steps')) {
-      await recordSeenSourcesWithClient(client, userId, [source]);
-    }
-    const existingRecord = await client.query(
-      'SELECT * FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2',
-      [userId, entryDate]
+    const row = await upsertCheckInMeasurementsWithClient(
+      client,
+      userId,
+      actingUserId,
+      entryDate,
+      measurements,
+      source
     );
-    const existing = existingRecord.rows[0];
-    // With a source ranking, a value a higher source wrote stays; the other
-    // fields of this write still land.
-    let measurementKeys = allowedKeys;
-    if (existing && priority.length > 0) {
-      const sources = (
-        await getCheckInSourcesWithClient(client, [existing.id])
-      ).get(existing.id);
-      measurementKeys = allowedKeys.filter(
-        (key) =>
-          existing[key] === null ||
-          existing[key] === undefined ||
-          canReplaceMeasurement(priority, sources?.[key], source)
-      );
-      if (measurementKeys.length === 0) {
-        await client.query('COMMIT');
-        return existing;
-      }
-    }
-    if (existing) {
-      const id = existing.id;
-      const fields = measurementKeys
-        .map((key, index) => `${key} = $${index + 1}`)
-        .join(', ');
-      // Add updated_by_user_id to update query
-      query = `UPDATE check_in_measurements SET ${fields}, updated_at = now(), updated_by_user_id = $${measurementKeys.length + 1} WHERE id = $${measurementKeys.length + 2} RETURNING *`;
-      values = [
-        ...measurementKeys.map((key) => filteredMeasurements[key]),
-        actingUserId,
-        id,
-      ];
-    } else {
-      // Add updated_by_user_id to insert query
-      const cols = [
-        'user_id',
-        'entry_date',
-        ...measurementKeys,
-        'created_by_user_id',
-        'updated_by_user_id',
-        'created_at',
-        'updated_at',
-      ];
-      const placeholders = cols.map((_, index) => `$${index + 1}`).join(', ');
-      values = [
-        userId,
-        entryDate,
-        ...measurementKeys.map((key) => filteredMeasurements[key]),
-        actingUserId,
-        actingUserId,
-        new Date().toISOString(),
-        new Date().toISOString(),
-      ];
-      // A concurrent write may have created the day since the lookup; update
-      // it the same way the branch above would instead of failing on the key.
-      const conflictUpdates = measurementKeys
-        .map((key) => `${key} = EXCLUDED.${key}`)
-        .join(', ');
-      query = `INSERT INTO check_in_measurements (${cols.join(', ')}) VALUES (${placeholders})
-        ON CONFLICT (user_id, entry_date) DO UPDATE
-        SET ${conflictUpdates}, updated_at = now(), updated_by_user_id = EXCLUDED.updated_by_user_id
-        RETURNING *`;
-    }
-    const result = await client.query(query, values);
-    // Row-level security hides a row the actor may read but not change, so the
-    // update matches nothing instead of failing.
-    if (existing && result.rowCount === 0) {
-      throw Object.assign(new Error('Not allowed to change this check-in.'), {
-        code: '42501',
-        statusCode: 403,
-      });
-    }
-    const row = result.rows[0];
-    if (row) {
-      await recordCheckInSourcesWithClient(
-        client,
-        userId,
-        checkInSourceWrites(
-          row.id,
-          existing,
-          Object.fromEntries(
-            measurementKeys.map((key) => [key, filteredMeasurements[key]])
-          ),
-          () => source
-        )
-      );
-    }
     await client.query('COMMIT');
     return row;
   } catch (error) {
@@ -1115,21 +1131,20 @@ const ROUTINE_COLUMNS = [
   'reminder_times',
 ] as const;
 
-async function createCustomCategory(categoryData: CreateCustomCategoryData) {
-  const client = await getClient(
-    categoryData.created_by_user_id ?? categoryData.user_id
-  ); // User-specific operation, using created_by_user_id for RLS context
-  try {
-    // One category per user and name. A concurrent create of the same name
-    // waits for the first and then gets that category, with its settings, so a
-    // caller never applies its own defaults to a category someone else made.
-    const columns =
-      'id, name, display_name, frequency, measurement_type, data_type, ' +
-      'is_routine, routine_group, notes, schedule_type, schedule_days_of_week, ' +
-      'schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date, ' +
-      'reminder_times';
-    const result = await client.query(
-      `INSERT INTO custom_categories (
+async function createCustomCategoryWithClient(
+  client: PoolClient,
+  categoryData: CreateCustomCategoryData
+) {
+  // One category per user and name. A concurrent create of the same name
+  // waits for the first and then gets that category, with its settings, so a
+  // caller never applies its own defaults to a category someone else made.
+  const columns =
+    'id, name, display_name, frequency, measurement_type, data_type, ' +
+    'is_routine, routine_group, notes, schedule_type, schedule_days_of_week, ' +
+    'schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date, ' +
+    'reminder_times';
+  const result = await client.query(
+    `INSERT INTO custom_categories (
          user_id, name, display_name, frequency, measurement_type, data_type,
          is_routine, routine_group, notes, schedule_type, schedule_days_of_week,
          schedule_interval_days, schedule_start_date, reminder_times,
@@ -1138,34 +1153,41 @@ async function createCustomCategory(categoryData: CreateCustomCategoryData) {
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15, now(), now())
        ON CONFLICT (user_id, name) DO NOTHING
        RETURNING ${columns}`,
-      [
-        categoryData.user_id,
-        categoryData.name,
-        categoryData.display_name,
-        categoryData.frequency,
-        categoryData.measurement_type,
-        categoryData.data_type,
-        categoryData.is_routine ?? false,
-        categoryData.routine_group ?? null,
-        categoryData.notes ?? null,
-        categoryData.schedule_type ?? null,
-        categoryData.schedule_days_of_week ?? null,
-        categoryData.schedule_interval_days ?? null,
-        categoryData.schedule_start_date ?? null,
-        categoryData.reminder_times ?? null,
-        categoryData.created_by_user_id ?? categoryData.user_id,
-      ]
-    );
-    if (result.rows.length > 0) {
-      const category: CustomCategoryRow = result.rows[0];
-      return { id: category.id, created: true, category };
-    }
-    const existing = await client.query(
-      `SELECT ${columns} FROM custom_categories WHERE user_id = $1 AND name = $2`,
-      [categoryData.user_id, categoryData.name]
-    );
-    const category: CustomCategoryRow = existing.rows[0];
-    return { id: category.id, created: false, category };
+    [
+      categoryData.user_id,
+      categoryData.name,
+      categoryData.display_name,
+      categoryData.frequency,
+      categoryData.measurement_type,
+      categoryData.data_type,
+      categoryData.is_routine ?? false,
+      categoryData.routine_group ?? null,
+      categoryData.notes ?? null,
+      categoryData.schedule_type ?? null,
+      categoryData.schedule_days_of_week ?? null,
+      categoryData.schedule_interval_days ?? null,
+      categoryData.schedule_start_date ?? null,
+      categoryData.reminder_times ?? null,
+      categoryData.created_by_user_id ?? categoryData.user_id,
+    ]
+  );
+  if (result.rows.length > 0) {
+    const category: CustomCategoryRow = result.rows[0];
+    return { id: category.id, created: true, category };
+  }
+  const existing = await client.query(
+    `SELECT ${columns} FROM custom_categories WHERE user_id = $1 AND name = $2`,
+    [categoryData.user_id, categoryData.name]
+  );
+  const category: CustomCategoryRow = existing.rows[0];
+  return { id: category.id, created: false, category };
+}
+async function createCustomCategory(categoryData: CreateCustomCategoryData) {
+  const client = await getClient(
+    categoryData.created_by_user_id ?? categoryData.user_id
+  ); // User-specific operation, using created_by_user_id for RLS context
+  try {
+    return await createCustomCategoryWithClient(client, categoryData);
   } finally {
     client.release();
   }
@@ -1516,6 +1538,156 @@ async function lockCustomMeasurementDaysWithClient(
   );
 }
 
+/**
+ * The custom measurement upsert on a caller's client. A 'Daily' or 'Hourly'
+ * write reads before it writes, so those need a transaction already begun.
+ */
+async function upsertCustomMeasurementWithClient(
+  client: PoolClient,
+  userId: string,
+  actingUserId: string,
+  categoryId: string,
+  value: string | number | boolean,
+  entryDate: string,
+  entryHour?: number | null,
+  entryTimestamp?: string | null,
+  notes?: string | null,
+  frequency?: string | null,
+  source = 'manual',
+  userTimezone?: string | null
+) {
+  let query;
+  let values;
+  // Normalize entry_hour and entry_timestamp for 'Daily' frequency to prevent duplicates
+  let normalizedEntryHour = entryHour ?? null;
+  let normalizedEntryTimestamp = entryTimestamp ?? null;
+  if (frequency === 'Daily') {
+    normalizedEntryHour = 0; // Set hour to 0 for daily measurements
+    // Normalize timestamp to the beginning of the day
+    if (entryDate && isDayString(entryDate)) {
+      const parts = entryDate.split('-');
+      normalizedEntryTimestamp = new Date(
+        Date.UTC(
+          Number(parts[0]),
+          Number(parts[1]) - 1,
+          Number(parts[2]),
+          0,
+          0,
+          0,
+          0
+        )
+      ).toISOString();
+    } else {
+      const dateObj = new Date(entryDate);
+      dateObj.setUTCHours(0, 0, 0, 0);
+      normalizedEntryTimestamp = dateObj.toISOString();
+    }
+  } else {
+    normalizedEntryTimestamp = defaultEntryTimestamp(
+      normalizedEntryTimestamp,
+      entryDate,
+      normalizedEntryHour,
+      userTimezone
+    );
+  }
+  // For 'Unlimited' and 'All' frequencies, always insert a new entry.
+  // For 'Daily' and 'Hourly', check for existing entries to update.
+  if (frequency === 'Unlimited' || frequency === 'All') {
+    // Add updated_by_user_id and created_by_user_id to insert query
+    query = `
+        INSERT INTO custom_measurements (user_id, category_id, value, entry_date, entry_hour, entry_timestamp, notes, created_by_user_id, updated_by_user_id, created_at, updated_at, source)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, now(), now(), $9)
+        RETURNING *
+      `;
+    values = [
+      userId,
+      categoryId,
+      value,
+      entryDate,
+      normalizedEntryHour,
+      normalizedEntryTimestamp,
+      notes ?? null,
+      actingUserId,
+      source,
+    ];
+  } else {
+    await lockCustomMeasurementDaysWithClient(
+      client,
+      userId,
+      [categoryId],
+      [entryDate]
+    );
+    // For 'Daily' and 'Hourly', check if an entry already exists for the given user, category, date, hour (if applicable) and source
+    let existingEntryQuery = `
+        SELECT id FROM custom_measurements
+        WHERE user_id = $1 AND category_id = $2 AND entry_date = $3 AND source = $4
+      `;
+    const existingEntryValues: unknown[] = [
+      userId,
+      categoryId,
+      entryDate,
+      source,
+    ];
+    if (frequency === 'Hourly' && normalizedEntryHour !== null) {
+      existingEntryQuery += ` AND entry_hour = $${existingEntryValues.length + 1}`;
+      existingEntryValues.push(normalizedEntryHour);
+    } else if (frequency === 'Daily') {
+      // For daily, we only care about the date and source, so entry_hour should not be part of the WHERE clause
+      // and we should ensure we're only looking for entries without an hour or with hour 0
+      existingEntryQuery += ' AND (entry_hour IS NULL OR entry_hour = 0)';
+    }
+    const existingEntry = await client.query(
+      existingEntryQuery,
+      existingEntryValues
+    );
+    if (existingEntry.rows.length > 0) {
+      // Update existing entry with updated_by_user_id
+      const id = existingEntry.rows[0].id;
+      query = `
+          UPDATE custom_measurements
+          SET value = $1, entry_timestamp = $2, notes = $3, updated_by_user_id = $4, updated_at = now(), source = $5
+          WHERE id = $6
+          RETURNING *
+        `;
+      values = [
+        value,
+        normalizedEntryTimestamp,
+        notes ?? null,
+        actingUserId,
+        source,
+        id,
+      ];
+    } else {
+      // Insert new entry with created_by_user_id and updated_by_user_id
+      query = `
+          INSERT INTO custom_measurements (user_id, category_id, value, entry_date, entry_hour, entry_timestamp, notes, created_by_user_id, updated_by_user_id, created_at, updated_at, source)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, now(), now(), $9)
+          RETURNING *
+        `;
+      values = [
+        userId,
+        categoryId,
+        value,
+        entryDate,
+        normalizedEntryHour,
+        normalizedEntryTimestamp,
+        notes ?? null,
+        actingUserId,
+        source,
+      ];
+    }
+  }
+  const result = await client.query(query, values);
+  // As for check-ins above: an update of a row the actor may only read
+  // matches nothing instead of failing.
+  if (result.rowCount === 0) {
+    throw Object.assign(new Error('Not allowed to change this measurement.'), {
+      code: '42501',
+      statusCode: 403,
+    });
+  }
+  return result.rows[0];
+}
 async function upsertCustomMeasurement(
   userId: string,
   actingUserId: string,
@@ -1530,142 +1702,25 @@ async function upsertCustomMeasurement(
   userTimezone?: string | null
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
-  let inTransaction = false;
+  const inTransaction = frequency !== 'Unlimited' && frequency !== 'All';
   try {
-    let query;
-    let values;
-    // Normalize entry_hour and entry_timestamp for 'Daily' frequency to prevent duplicates
-    let normalizedEntryHour = entryHour ?? null;
-    let normalizedEntryTimestamp = entryTimestamp ?? null;
-    if (frequency === 'Daily') {
-      normalizedEntryHour = 0; // Set hour to 0 for daily measurements
-      // Normalize timestamp to the beginning of the day
-      if (entryDate && isDayString(entryDate)) {
-        const parts = entryDate.split('-');
-        normalizedEntryTimestamp = new Date(
-          Date.UTC(
-            Number(parts[0]),
-            Number(parts[1]) - 1,
-            Number(parts[2]),
-            0,
-            0,
-            0,
-            0
-          )
-        ).toISOString();
-      } else {
-        const dateObj = new Date(entryDate);
-        dateObj.setUTCHours(0, 0, 0, 0);
-        normalizedEntryTimestamp = dateObj.toISOString();
-      }
-    } else {
-      normalizedEntryTimestamp = defaultEntryTimestamp(
-        normalizedEntryTimestamp,
-        entryDate,
-        normalizedEntryHour,
-        userTimezone
-      );
-    }
-    // For 'Unlimited' and 'All' frequencies, always insert a new entry.
-    // For 'Daily' and 'Hourly', check for existing entries to update.
-    if (frequency === 'Unlimited' || frequency === 'All') {
-      // Add updated_by_user_id and created_by_user_id to insert query
-      query = `
-        INSERT INTO custom_measurements (user_id, category_id, value, entry_date, entry_hour, entry_timestamp, notes, created_by_user_id, updated_by_user_id, created_at, updated_at, source)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, now(), now(), $9)
-        RETURNING *
-      `;
-      values = [
-        userId,
-        categoryId,
-        value,
-        entryDate,
-        normalizedEntryHour,
-        normalizedEntryTimestamp,
-        notes ?? null,
-        actingUserId,
-        source,
-      ];
-    } else {
-      await client.query('BEGIN');
-      inTransaction = true;
-      await lockCustomMeasurementDaysWithClient(
-        client,
-        userId,
-        [categoryId],
-        [entryDate]
-      );
-      // For 'Daily' and 'Hourly', check if an entry already exists for the given user, category, date, hour (if applicable) and source
-      let existingEntryQuery = `
-        SELECT id FROM custom_measurements
-        WHERE user_id = $1 AND category_id = $2 AND entry_date = $3 AND source = $4
-      `;
-      const existingEntryValues: unknown[] = [
-        userId,
-        categoryId,
-        entryDate,
-        source,
-      ];
-      if (frequency === 'Hourly' && normalizedEntryHour !== null) {
-        existingEntryQuery += ` AND entry_hour = $${existingEntryValues.length + 1}`;
-        existingEntryValues.push(normalizedEntryHour);
-      } else if (frequency === 'Daily') {
-        // For daily, we only care about the date and source, so entry_hour should not be part of the WHERE clause
-        // and we should ensure we're only looking for entries without an hour or with hour 0
-        existingEntryQuery += ' AND (entry_hour IS NULL OR entry_hour = 0)';
-      }
-      const existingEntry = await client.query(
-        existingEntryQuery,
-        existingEntryValues
-      );
-      if (existingEntry.rows.length > 0) {
-        // Update existing entry with updated_by_user_id
-        const id = existingEntry.rows[0].id;
-        query = `
-          UPDATE custom_measurements
-          SET value = $1, entry_timestamp = $2, notes = $3, updated_by_user_id = $4, updated_at = now(), source = $5
-          WHERE id = $6
-          RETURNING *
-        `;
-        values = [
-          value,
-          normalizedEntryTimestamp,
-          notes ?? null,
-          actingUserId,
-          source,
-          id,
-        ];
-      } else {
-        // Insert new entry with created_by_user_id and updated_by_user_id
-        query = `
-          INSERT INTO custom_measurements (user_id, category_id, value, entry_date, entry_hour, entry_timestamp, notes, created_by_user_id, updated_by_user_id, created_at, updated_at, source)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, now(), now(), $9)
-          RETURNING *
-        `;
-        values = [
-          userId,
-          categoryId,
-          value,
-          entryDate,
-          normalizedEntryHour,
-          normalizedEntryTimestamp,
-          notes ?? null,
-          actingUserId,
-          source,
-        ];
-      }
-    }
-    const result = await client.query(query, values);
-    // As for check-ins above: an update of a row the actor may only read
-    // matches nothing instead of failing.
-    if (result.rowCount === 0) {
-      throw Object.assign(
-        new Error('Not allowed to change this measurement.'),
-        { code: '42501', statusCode: 403 }
-      );
-    }
+    if (inTransaction) await client.query('BEGIN');
+    const row = await upsertCustomMeasurementWithClient(
+      client,
+      userId,
+      actingUserId,
+      categoryId,
+      value,
+      entryDate,
+      entryHour,
+      entryTimestamp,
+      notes,
+      frequency,
+      source,
+      userTimezone
+    );
     if (inTransaction) await client.query('COMMIT');
-    return result.rows[0];
+    return row;
   } catch (error) {
     if (inTransaction) await client.query('ROLLBACK').catch(() => {});
     throw error;
@@ -2165,6 +2220,9 @@ export { getCheckInMeasurementsByDateRange };
 export { getCustomMeasurementsByDateRange };
 export { getCustomCategoryOwnerId };
 export { upsertCustomMeasurement };
+export { upsertCheckInMeasurementsWithClient };
+export { upsertCustomMeasurementWithClient };
+export { createCustomCategoryWithClient };
 export { lockCustomMeasurementDaysWithClient };
 export { deleteCustomMeasurement };
 export { getCustomMeasurementOwnerId };
@@ -2891,6 +2949,9 @@ export default {
   getCustomMeasurementsByDateRange,
   getCustomCategoryOwnerId,
   upsertCustomMeasurement,
+  upsertCheckInMeasurementsWithClient,
+  upsertCustomMeasurementWithClient,
+  createCustomCategoryWithClient,
   bulkUpsertCustomMeasurements,
   deleteCustomMeasurement,
   getCustomMeasurementOwnerId,

@@ -147,6 +147,10 @@ export async function getNativeRecoveryV4(
       ...point,
       morning,
       nightInputs: ownerView ? nightInputs(night, measurements) : undefined,
+      ...(ownerView &&
+        night?.skinTempDeviationC !== undefined && {
+          skinTempDeviationC: night.skinTempDeviationC,
+        }),
     };
   });
   return {

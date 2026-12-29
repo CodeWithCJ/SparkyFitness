@@ -673,6 +673,84 @@ describe('DailyScoresView', () => {
     expect(screen.queryByText('72')).toBeNull();
   });
 
+  it.each([
+    ['garmin', true],
+    ['oura', false],
+  ])(
+    'shows the skin temperature difference only for the saved source (%s)',
+    (source, shown) => {
+      render(
+        <RecoveryScoreMetrics
+          detailed
+          day={{
+            date: '2026-11-02',
+            source,
+            score: 45,
+            skinTempDeviationC: 0.5,
+            morning: {
+              state: 'fixed',
+              score: 45,
+              fixedAt: null,
+              point: {
+                source: 'garmin',
+                nightInputs: {
+                  wakeAt: '2026-11-02T06:00:00Z',
+                  sleepMinutes: 459,
+                  hrv: 55,
+                  rhr: 60,
+                  wrist: null,
+                  resp: 14,
+                  spo2: 96,
+                },
+              },
+            },
+          }}
+        />
+      );
+      expect(screen.queryByText('+0.5 °C') !== null).toBe(shown);
+      expect(screen.queryByText('Compared with your usual') !== null).toBe(
+        shown
+      );
+    }
+  );
+
+  it.each([0.04, -0.04])(
+    'shows a skin temperature difference that rounds to zero without a sign (%s)',
+    (skinTempDeviationC) => {
+      render(
+        <RecoveryScoreMetrics
+          detailed
+          day={{
+            date: '2026-11-02',
+            source: 'garmin',
+            score: 45,
+            skinTempDeviationC,
+            morning: {
+              state: 'fixed',
+              score: 45,
+              fixedAt: null,
+              point: {
+                source: 'garmin',
+                nightInputs: {
+                  wakeAt: '2026-11-02T06:00:00Z',
+                  sleepMinutes: 459,
+                  hrv: 55,
+                  rhr: 60,
+                  wrist: null,
+                  resp: 14,
+                  spo2: 96,
+                },
+              },
+            },
+          }}
+        />
+      );
+      expect(screen.getByText('0 °C')).toBeTruthy();
+      expect(screen.queryByText('+0 °C')).toBeNull();
+      expect(screen.queryByText('-0 °C')).toBeNull();
+    }
+  );
+
   it('uses the temperature preference for both saved wrist measurements and their reference', () => {
     jest.mocked(useTemperatureUnit).mockReturnValueOnce('fahrenheit');
     render(

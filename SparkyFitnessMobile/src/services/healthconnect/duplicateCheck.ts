@@ -5,6 +5,7 @@ export class DuplicateCheckUnavailable extends Error {
   constructor(
     message: string,
     readonly reason:
+      | 'history access unavailable'
       | 'background access unavailable'
       | 'read permission unavailable'
       | 'read or permission lookup failed' = 'read or permission lookup failed'
@@ -18,7 +19,8 @@ export class DuplicateCheckUnavailable extends Error {
 // Guard the entire paginated read, including a trip to the background and back.
 export async function readForDuplicateCheck<T>(
   recordType: string,
-  read: () => Promise<T>
+  read: () => Promise<T>,
+  requiresHistory = false
 ): Promise<T> {
   let stayedActive = AppState.currentState === 'active';
   const subscription = AppState.addEventListener('change', (state) => {
@@ -30,6 +32,12 @@ export async function readForDuplicateCheck<T>(
       const canRead = (type: string) =>
         grants.some((p) => p.accessType === 'read' && p.recordType === type);
       const hasReadAccess = canRead(recordType);
+      if (requiresHistory && !canRead('ReadHealthDataHistory')) {
+        throw new DuplicateCheckUnavailable(
+          'Cannot check older records without Health Connect history access',
+          'history access unavailable'
+        );
+      }
       if (
         !hasReadAccess ||
         ((!stayedActive || AppState.currentState !== 'active') &&
@@ -43,7 +51,7 @@ export async function readForDuplicateCheck<T>(
         );
       }
     };
-    if (!stayedActive) await checkAccess();
+    if (!stayedActive || requiresHistory) await checkAccess();
     const records = await read();
     await checkAccess();
     return records;

@@ -1,10 +1,6 @@
 import { useCoachUnread } from '../hooks/useCoaches';
 import { useWaitingWaterSummary } from '../hooks/useWaitingWaterSummary';
-import {
-  hasSupplementNutrition,
-  toDisplayCarbs,
-  type FeatureKey,
-} from '@workspace/shared';
+import { hasSupplementNutrition, type FeatureKey } from '@workspace/shared';
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatLocalizedNumber } from '../localization';
@@ -25,11 +21,7 @@ import CaffeineCard from '../components/CaffeineCard';
 import BloodAlcoholCard from '../components/BloodAlcoholCard';
 import Icon from '../components/Icon';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
-import {
-  breastfeedingLabel,
-  fromExerciseNote,
-} from '../utils/breastfeedingLabel';
-import MacroCard from '../components/MacroCard';
+import { breastfeedingLabel } from '../utils/breastfeedingLabel';
 import MedicationsCard from '../components/MedicationsCard';
 import { MindfulnessCard } from '../components/mindfulness/MindfulnessCard';
 import SymptomsCard from '../components/SymptomsCard';
@@ -43,7 +35,6 @@ import ProgressPhotosCard from '../components/ProgressPhotosCard';
 import TrainingLoadDashboardCard from '../components/TrainingLoadDashboardCard';
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
 import type { DailySummary } from '../types/dailySummary';
-import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
 import {
   useCustomNutrients,
   useDailySummary,
@@ -70,9 +61,8 @@ import {
   dashboardCardDefinition,
   type DashboardInstanceKey,
 } from '../constants/dashboardCards';
-import DashboardNutrientsCard from '../components/dashboard/DashboardNutrientsCard';
+import DashboardNutrientsCard from '../components/DashboardNutrientsCard';
 import DashboardCardHost from '../components/dashboard/DashboardCardHost';
-import { getNetCarbsValue } from '../utils/nutrientUtils';
 import { weightFromKg } from '../utils/unitConversions';
 import { resolveWeightGoal } from '../utils/healthTrendGoals';
 import type { DashboardCardInstance } from '../utils/dashboardLayout';
@@ -275,21 +265,6 @@ export function useDashboardCards({
   }, [trends.weight, weightUnit]);
   const weightGoal = resolveWeightGoal(profile?.target_weight, weightUnit);
   const weightTrendOptions = useWeightTrendOptions(dependencies.has('trends'));
-
-  // CSS variable macro colors are theme-aware (lower saturation than hardcoded hex)
-  const [
-    proteinColor,
-    carbsColor,
-    fatColor,
-    fiberColor,
-    progressTrackOverfillColor,
-  ] = useCSSVariable([
-    '--color-macro-protein',
-    '--color-macro-carbs',
-    '--color-macro-fat',
-    '--color-macro-fiber',
-    '--color-progress-overfill',
-  ]) as [string, string, string, string, string];
 
   const accentColor = useCSSVariable('--color-accent-primary') as string;
 
@@ -500,123 +475,22 @@ export function useDashboardCards({
             hasSupplementNutrition(summary.supplementTotals)) &&
           summaryNutrients.length > 0
         ) {
-          const CORE_MACROS = new Set([
-            'protein',
-            'carbs',
-            'fat',
-            'dietary_fiber',
-          ]);
-          const customNutrientNames = new Set(
-            customNutrients.map((cn) => cn.name)
-          );
-          const dashboardNutrients = summaryNutrients.filter(
-            (key) => CORE_MACROS.has(key) || customNutrientNames.has(key)
-          );
-          if (dashboardNutrients.length === 0) return null;
           return (
             <DashboardNutrientsCard
               key="macros"
-              onPressDetails={() =>
+              summary={summary}
+              nutrientKeys={summaryNutrients}
+              customNutrients={customNutrients}
+              showNetCarbs={showNetCarbs}
+              onOpenDetails={() =>
                 navigation.navigate('DailyNutritionDetails', {
                   date: summary.date,
                 })
               }
-            >
-              {dashboardNutrients.map((nutrientKey) => {
-                // Resolve display label and unit.
-                const meta = NUTRIENT_META[nutrientKey];
-                const customDef = !meta
-                  ? customNutrients.find((cn) => cn.name === nutrientKey)
-                  : undefined;
-                const label = meta
-                  ? getNutrientLabel(t, nutrientKey)
-                  : (customDef?.name ?? nutrientKey);
-                const unit = meta?.unit ?? customDef?.unit ?? 'g';
-
-                // Use theme-aware CSS variable colors for the 4 core macros;
-                // custom nutrients fall back to the app accent color.
-                let color: string;
-                if (nutrientKey === 'protein') color = proteinColor;
-                else if (nutrientKey === 'carbs') color = carbsColor;
-                else if (nutrientKey === 'fat') color = fatColor;
-                else if (nutrientKey === 'dietary_fiber') color = fiberColor;
-                else color = accentColor;
-
-                // Resolve consumed value.
-                let consumed: number;
-                if (nutrientKey === 'carbs' && showNetCarbs) {
-                  consumed = getNetCarbsValue(
-                    summary.carbs.consumed,
-                    summary.fiber.consumed
-                  );
-                } else if (nutrientKey === 'protein') {
-                  consumed = summary.protein.consumed;
-                } else if (nutrientKey === 'carbs') {
-                  consumed = summary.carbs.consumed;
-                } else if (nutrientKey === 'fat') {
-                  consumed = summary.fat.consumed;
-                } else if (nutrientKey === 'dietary_fiber') {
-                  consumed = summary.fiber.consumed;
-                } else {
-                  consumed = summary.customNutrientTotals[nutrientKey] ?? 0;
-                }
-
-                // Resolve goal. Core macros use their tracked goals; custom
-                // nutrients use their per-nutrient goal when one is set. When a
-                // custom nutrient has no goal, `goal` stays undefined and
-                // MacroCard hides the "/0".
-                let goal: number | undefined;
-                if (nutrientKey === 'protein')
-                  goal = summary.protein.goal || undefined;
-                else if (nutrientKey === 'carbs')
-                  goal =
-                    summary.carbs.goal > 0
-                      ? showNetCarbs
-                        ? toDisplayCarbs(
-                            summary.carbs.goal,
-                            summary.fiber.goal ?? 0,
-                            'excluding_fiber'
-                          )
-                        : summary.carbs.goal
-                      : undefined;
-                else if (nutrientKey === 'fat')
-                  goal = summary.fat.goal || undefined;
-                else if (nutrientKey === 'dietary_fiber')
-                  goal = summary.fiber.goal || undefined;
-                else
-                  goal = summary.customNutrientGoals[nutrientKey] || undefined;
-
-                const displayLabel =
-                  nutrientKey === 'carbs' && showNetCarbs
-                    ? t('nutrients.netCarbs', {
-                        context: 'short',
-                        defaultValue: 'Net Carbs',
-                      })
-                    : label;
-
-                return (
-                  <MacroCard
-                    key={nutrientKey}
-                    label={displayLabel}
-                    consumed={consumed}
-                    goal={goal}
-                    color={color}
-                    overfillColor={progressTrackOverfillColor}
-                    unit={unit}
-                    note={
-                      nutrientKey === 'protein' ||
-                      nutrientKey === 'carbs' ||
-                      nutrientKey === 'fat'
-                        ? fromExerciseNote(
-                            summary.exerciseMacroAdded?.[nutrientKey],
-                            t
-                          )
-                        : undefined
-                    }
-                  />
-                );
-              })}
-            </DashboardNutrientsCard>
+              onOpenNutrient={(params) =>
+                navigation.navigate('NutrientTrends', params)
+              }
+            />
           );
         }
         if (summary.foodEntries.length === 0) {

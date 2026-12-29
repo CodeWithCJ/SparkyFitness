@@ -257,3 +257,28 @@ describe('NutritionSummaryCard added sugars in the breakdown', () => {
     expect(row).not.toHaveTextContent('–');
   });
 });
+
+describe('NutritionSummaryCard salt picked in the mobile app', () => {
+  it('shows salt from sodium, with the sodium goal converted', () => {
+    mockVisibleNutrients = ['salt_g'];
+    render(
+      <NutritionSummaryCard
+        selectedDate="2026-05-15"
+        dayTotals={{
+          calories: 0,
+          protein: 0,
+          carbs: 0,
+          fat: 0,
+          dietary_fiber: 0,
+          sodium: 1360,
+        }}
+        goals={{ ...DEFAULT_GOALS, sodium: 2300 }}
+        energyUnit="kcal"
+        convertEnergy={(value) => value}
+      />
+    );
+    expect(screen.getByText('Salt')).toBeInTheDocument();
+    expect(screen.getByText('3.40g')).toBeInTheDocument();
+    expect(screen.getByText('of 5.75g')).toBeInTheDocument();
+  });
+});

@@ -31,7 +31,7 @@ import { ProgressPhotoThumbnailCard } from '../ProgressPhotosCard';
 import { RoutinesCardView } from '../RoutinesCard';
 import SegmentedControl from '../SegmentedControl';
 import { ChallengesCardFrame } from '../challenges/ChallengesCard';
-import DashboardNutrientsCard from './DashboardNutrientsCard';
+import DashboardNutrientsFrame from './DashboardNutrientsFrame';
 
 const noop = () => {};
 
@@ -52,7 +52,7 @@ function NutrientsExample() {
   ] as const;
 
   return (
-    <DashboardNutrientsCard>
+    <DashboardNutrientsFrame>
       {values.map(({ key, ...values }) => (
         <MacroCard
           key={key}
@@ -62,7 +62,7 @@ function NutrientsExample() {
           unit="g"
         />
       ))}
-    </DashboardNutrientsCard>
+    </DashboardNutrientsFrame>
   );
 }
 

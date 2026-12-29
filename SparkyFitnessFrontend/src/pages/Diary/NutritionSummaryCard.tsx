@@ -10,7 +10,12 @@ import {
 } from '@/utils/nutrientUtils';
 import { useNutrientGoalPreferences } from '@/hooks/Settings/useNutrientGoalPreferences';
 import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
-import { NUTRIENT_DISPLAY_MODES, toDisplayCarbs } from '@workspace/shared';
+import {
+  NUTRIENT_DISPLAY_MODES,
+  SALT_NUTRIENT_KEY,
+  sodiumMgToSaltGrams,
+  toDisplayCarbs,
+} from '@workspace/shared';
 import type { UserCustomNutrient } from '@/types/customNutrient';
 import EditGoalsForToday from '@/pages/Goals/EditGoalsForToday';
 import { useMemo, useState } from 'react';
@@ -226,10 +231,12 @@ const NutritionSummaryCard = ({
               customNutrients,
               goalTypePreferences
             );
-            const total =
-              (dayTotals[nutrient as keyof DayTotals] as number) ??
-              dayTotals.custom_nutrients?.[nutrient] ??
-              0;
+            const isSalt = nutrient === SALT_NUTRIENT_KEY;
+            const total = isSalt
+              ? (sodiumMgToSaltGrams(dayTotals.sodium) ?? 0)
+              : ((dayTotals[nutrient as keyof DayTotals] as number) ??
+                dayTotals.custom_nutrients?.[nutrient] ??
+                0);
             const displayNutrient =
               nutrient === 'carbs' && effectiveNetCarbs
                 ? 'net_carbs'
@@ -241,7 +248,9 @@ const NutritionSummaryCard = ({
             const rawGoal =
               nutrient === 'calories' && calorieBudget !== undefined
                 ? calorieBudget
-                : goals[nutrient as keyof ExpandedGoals];
+                : isSalt
+                  ? sodiumMgToSaltGrams(goals.sodium)
+                  : goals[nutrient as keyof ExpandedGoals];
             const baseGoal =
               typeof rawGoal === 'number'
                 ? rawGoal

@@ -490,7 +490,7 @@ function renderScreen(coachId?: string) {
   // A real QueryClient backs the screen's useQueryClient() call; useChatHistory
   // is mocked so no actual queries run through it.
   const queryClient = createTestQueryClient();
-  const tree = () => (
+  const tree = (coachId?: string) => (
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider initialMetrics={initialMetrics}>
         <ChatScreen
@@ -500,8 +500,12 @@ function renderScreen(coachId?: string) {
       </SafeAreaProvider>
     </QueryClientProvider>
   );
-  const screen = render(tree());
-  return { ...screen, rerenderThread: () => screen.rerender(tree()) };
+  const screen = render(tree(coachId));
+  return {
+    ...screen,
+    rerenderThread: (nextCoachId = coachId) =>
+      screen.rerender(tree(nextCoachId)),
+  };
 }
 
 const SERVER_CONFIG = {
@@ -1354,7 +1358,7 @@ describe('ChatScreen history seeding', () => {
       expect(Toast.show).not.toHaveBeenCalled();
       expect(expoFetch).toHaveBeenCalledTimes(1);
       expect(mockReconnect).not.toHaveBeenCalled();
-      expect(load).toHaveBeenCalledWith(SERVER_CONFIG, expect.anything());
+      expect(load).toHaveBeenCalledWith(SERVER_CONFIG, expect.anything(), null);
     } finally {
       load.mockRestore();
     }
@@ -2865,6 +2869,92 @@ describe('ChatScreen coach thread without an AI provider', () => {
     expect(mockCoaches.markRead).toHaveBeenCalledWith({
       coachId: 'c1',
       upToMessageId: 'coach-1',
+    });
+  });
+});
+
+describe('ChatScreen coach thread after recovering a turn', () => {
+  const turnId = 'c37bc122-75db-4e57-aac0-e58bfff12131';
+  const user: chatApi.ChatHistoryEntry = {
+    id: 'u',
+    message_type: 'user',
+    metadata: { turnId },
+    parts: [],
+    content: 'prompt',
+    created_at: '',
+  };
+  const answer: chatApi.ChatHistoryEntry = {
+    ...user,
+    id: 'a',
+    message_type: 'assistant',
+    content: 'answer',
+  };
+  const nudge: chatApi.ChatHistoryEntry = {
+    ...answer,
+    id: 'nudge',
+    metadata: {},
+    content: 'came in meanwhile',
+  };
+  let load: jest.SpyInstance;
+
+  const showHistory = (entries: chatApi.ChatHistoryEntry[]) => {
+    const data = chatApi.mapHistoryToInitialMessages(entries);
+    mockUseChatHistory.mockReturnValue({ data, isLoading: false } as any);
+    return data;
+  };
+  const shownMessages = () =>
+    Reflect.get(globalThis, '__mockCapturedMessages') as unknown;
+
+  beforeEach(() => {
+    mockCoaches.available = true;
+    showHistory([user]);
+    load = jest
+      .spyOn(chatApi, 'loadChatHistory')
+      .mockResolvedValue([user, answer, nudge]);
+  });
+
+  afterEach(() => {
+    load.mockRestore();
+  });
+
+  const renderRecovered = async () => {
+    const screen = renderScreen('c1');
+    await waitFor(() =>
+      expect(shownMessages()).toEqual(
+        chatApi.mapHistoryToInitialMessages([user, answer, nudge])
+      )
+    );
+    return screen;
+  };
+
+  it('marks the thread read up to the newest recovered message', async () => {
+    await renderRecovered();
+
+    expect(mockCoaches.markRead).toHaveBeenLastCalledWith({
+      coachId: 'c1',
+      upToMessageId: 'nudge',
+    });
+  });
+
+  it('shows the loaded history, not the recovered one, after switching away and back', async () => {
+    const screen = await renderRecovered();
+
+    showHistory([]);
+    screen.rerenderThread('c2');
+    await waitFor(() => expect(shownMessages()).toEqual([]));
+
+    const latest = showHistory([
+      user,
+      answer,
+      nudge,
+      { ...answer, id: 'newer', metadata: {}, content: 'later exchange' },
+    ]);
+    screen.rerenderThread('c1');
+
+    await waitFor(() => expect(shownMessages()).toBe(latest));
+    expect(mockCoaches.markRead).toHaveBeenLastCalledWith({
+      coachId: 'c1',
+      upToMessageId: 'newer',
     });
   });
 });

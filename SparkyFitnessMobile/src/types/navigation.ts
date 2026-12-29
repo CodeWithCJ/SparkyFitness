@@ -24,6 +24,7 @@ import type {
   PresetSessionResponse,
   RaceDistance,
   SharedPregnancy,
+  PregnancyPrefill,
   TrainerOptions,
   WorkoutFormat,
   WorkoutProgramFile,
@@ -34,6 +35,7 @@ import type { NutritionLabelScan } from '../utils/labelScanFood';
 import type { SaveFoodPayload } from '../services/api/foodsApi';
 import type { CompletedSetMap, PrSetMap } from '../stores/activeWorkoutStore';
 import type { MealTypeKey } from '../utils/mealNutrition';
+import type { LabImportEdit, LabImportRow } from '../utils/labReportImport';
 import type {
   AssumedSetValues,
   LiveExerciseConfig,
@@ -133,7 +135,14 @@ export type RootStackParamList = {
   CycleOnboarding: undefined;
   CycleHub: undefined;
   CycleLogModal: { date?: string } | undefined;
-  PregnancySetup: { pregnancy?: SharedPregnancy } | undefined;
+  PregnancySetup:
+    | {
+        pregnancy?: SharedPregnancy;
+        /** Opened from a positive test: saving also switches to pregnancy mode. */
+        fromPositiveTest?: boolean;
+        prefill?: PregnancyPrefill;
+      }
+    | undefined;
   FoodsLibrary: undefined;
   MealsLibrary: undefined;
   LibraryHub: undefined;
@@ -164,6 +173,8 @@ export type RootStackParamList = {
   /** `programId` is the program the row was shown for; a different active program is "not in your program any more". */
   RunProgramWorkout: { index: number; programId: string };
   RunProgramRace: { distance?: RaceDistance; raceDay?: string } | undefined;
+  /** Blocks of training that lead up to a race. */
+  SeasonPlan: undefined;
   FitnessTest: undefined;
   FitnessTestResult: { id: string };
   RunProgramEdit: { id?: string; fromProgramId?: string } | undefined;
@@ -215,7 +226,16 @@ export type RootStackParamList = {
       note: string | null;
     };
   };
-  LabReportImport: undefined;
+  /** `date` is used when the sheet shows none. */
+  BodyCompositionScan: { date: string };
+  /** `rowEdit` is a correction handed back by `LabImportRowEdit`. */
+  LabReportImport:
+    | {
+        rowEdit?: { key: string; edit: LabImportEdit; value: string };
+      }
+    | undefined;
+  /** Corrects one scanned result; Done hands it back to `LabReportImport`. */
+  LabImportRowEdit: { row: LabImportRow; edit: LabImportEdit; value: string };
   Routes: undefined;
   RouteDetail: { id: string };
   /** `routeId` opens a saved route in the editor and saves over it. */
