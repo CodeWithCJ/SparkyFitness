@@ -52,7 +52,7 @@ const STANDARD_NUTRIENT_CODES: Readonly<
   sugars: '32000',
   calcium: '10200',
   iron: '10260',
-  vitamin_a: '51200',
+  vitamin_a: 'vitamin_a_rae',
   vitamin_c: '55100',
   water_ml: '400',
   alcohol_g: '60000',
@@ -188,10 +188,30 @@ export async function parseCiqualArchive(
     }
   }
 
+  let usableFoodsCount = 0;
+  for (const food of foodsByCode.values()) {
+    const retinol = food.nutrients['51200'];
+    const betaCarotene = food.nutrients['51330'];
+    if (retinol !== undefined || betaCarotene !== undefined) {
+      food.nutrients.vitamin_a_rae =
+        Math.round(((retinol ?? 0) + (betaCarotene ?? 0) / 12) * 100) / 100;
+    }
+    if (Object.keys(food.nutrients).length > 0) {
+      usableFoodsCount++;
+    }
+  }
+
+  if (nutrientDictionary['51200'] || nutrientDictionary['51330']) {
+    nutrientDictionary.vitamin_a_rae = {
+      names: { fr: 'Vitamine A (EAR)', en: 'Vitamin A (RAE)' },
+      unit: 'µg',
+    };
+  }
+
   const minFoods = options?.minFoods ?? MIN_FOODS;
-  if (foodsByCode.size < minFoods) {
+  if (usableFoodsCount < minFoods) {
     throw new Error(
-      `${WRONG_FILE_MESSAGE} (Found ${foodsByCode.size} foods; expected at least ${minFoods}.)`
+      `${WRONG_FILE_MESSAGE} (Found ${usableFoodsCount} foods with nutrient data; expected at least ${minFoods}.)`
     );
   }
 

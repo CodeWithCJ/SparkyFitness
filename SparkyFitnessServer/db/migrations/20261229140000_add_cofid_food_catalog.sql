@@ -153,33 +153,53 @@ DECLARE
 BEGIN
   SELECT id INTO v_admin_id FROM public."user" WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1;
   IF v_admin_id IS NOT NULL THEN
-    INSERT INTO public.external_data_providers (
-      user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
-    ) VALUES (
-      v_admin_id, 'UK Composition of Foods (CoFID)', 'cofid', FALSE, TRUE, now(), now()
-    ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
-      WHERE external_data_providers.provider_type = 'cofid';
+    IF NOT EXISTS (
+      SELECT 1 FROM public.external_data_providers
+      WHERE is_public = TRUE AND provider_type = 'cofid'
+    ) THEN
+      INSERT INTO public.external_data_providers (
+        user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+      ) VALUES (
+        v_admin_id, 'UK Composition of Foods (CoFID)', 'cofid', FALSE, TRUE, now(), now()
+      ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+        WHERE external_data_providers.provider_type = 'cofid';
+    END IF;
 
-    INSERT INTO public.external_data_providers (
-      user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
-    ) VALUES (
-      v_admin_id, 'Danish Food Composition Database (Frida)', 'frida', FALSE, TRUE, now(), now()
-    ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
-      WHERE external_data_providers.provider_type = 'frida';
+    IF NOT EXISTS (
+      SELECT 1 FROM public.external_data_providers
+      WHERE is_public = TRUE AND provider_type = 'frida'
+    ) THEN
+      INSERT INTO public.external_data_providers (
+        user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+      ) VALUES (
+        v_admin_id, 'Danish Food Composition Database (Frida)', 'frida', FALSE, TRUE, now(), now()
+      ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+        WHERE external_data_providers.provider_type = 'frida';
+    END IF;
 
-    INSERT INTO public.external_data_providers (
-      user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
-    ) VALUES (
-      v_admin_id, 'Australian Food and Nutrient Database (AUSNUT)', 'ausnut', FALSE, TRUE, now(), now()
-    ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
-      WHERE external_data_providers.provider_type = 'ausnut';
+    IF NOT EXISTS (
+      SELECT 1 FROM public.external_data_providers
+      WHERE is_public = TRUE AND provider_type = 'ausnut'
+    ) THEN
+      INSERT INTO public.external_data_providers (
+        user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+      ) VALUES (
+        v_admin_id, 'Australian Food and Nutrient Database (AUSNUT)', 'ausnut', FALSE, TRUE, now(), now()
+      ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+        WHERE external_data_providers.provider_type = 'ausnut';
+    END IF;
 
-    INSERT INTO public.external_data_providers (
-      user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
-    ) VALUES (
-      v_admin_id, 'French Food Composition Table (Ciqual)', 'ciqual', FALSE, TRUE, now(), now()
-    ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
-      WHERE external_data_providers.provider_type = 'ciqual';
+    IF NOT EXISTS (
+      SELECT 1 FROM public.external_data_providers
+      WHERE is_public = TRUE AND provider_type = 'ciqual'
+    ) THEN
+      INSERT INTO public.external_data_providers (
+        user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+      ) VALUES (
+        v_admin_id, 'French Food Composition Table (Ciqual)', 'ciqual', FALSE, TRUE, now(), now()
+      ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+        WHERE external_data_providers.provider_type = 'ciqual';
+    END IF;
   END IF;
 END $$;
 

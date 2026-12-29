@@ -4437,12 +4437,68 @@
     "matvaretabellen": {
       "dialogTitle": "Norwegian Food Database (Matvaretabellen) Import",
       "dialogDescription": "Import or update the Matvaretabellen food catalog on this instance so it can be searched like any other food provider.",
-      "noCatalog": "No Matvaretabellen edition has been imported on this instance yet. Start Import downloads the current one from matvaretabellen.no.",
+      "noCatalog": "No Matvaretabellen edition has been imported on this instance yet. Start Import downloads the current one from matvaretabellen.no, or upload a ZIP archive below.",
+      "openApiLink": "Matvaretabellen API Files",
+      "zipFileLabel": "Matvaretabellen ZIP archive",
+      "uploadHelp": "Upload a ZIP containing foods-nb.json, foods-en.json, nutrients-nb.json, and nutrients-en.json.",
       "clearCatalog": "Delete Catalog",
       "confirmDeleteTitle": "Delete the Matvaretabellen catalog?",
       "confirmDeleteDesc": "This removes the imported Matvaretabellen edition from this instance. Foods already logged in diaries are kept as snapshots.",
       "release": "Edition {{version}}.",
       "credit": "Food data: <site>Matvaretabellen</site>, Norwegian Food Safety Authority. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: fibre is added to carbohydrate."
+    },
+    "cofid": {
+      "uploadSource": "Upload local XLSX file",
+      "dialogTitle": "UK Composition of Foods (CoFID) Import",
+      "dialogDescription": "Import or update the UK CoFID food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No CoFID edition has been imported on this instance yet. Start Import downloads the current workbook from GOV.UK, or upload the .xlsx file below.",
+      "downloadFileLink": "Download Official CoFID XLSX (4.6 MB)",
+      "xlsxFileLabel": "CoFID XLSX workbook",
+      "uploadHelp": "Select the official CoFID .xlsx workbook downloaded from GOV.UK.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the CoFID catalog?",
+      "confirmDeleteDesc": "This removes the imported CoFID edition from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Edition {{version}}.",
+      "credit": "Food data: <site>McCance and Widdowson's Composition of Foods Integrated Dataset (CoFID)</site>, Public Health England / Quadram Institute. Contains public sector information licensed under the <licence>Open Government Licence v3.0</licence>. Adapted for SparkyFitness: fibre is added to available carbohydrate."
+    },
+    "frida": {
+      "dialogTitle": "Danish Food Composition Database (Frida) Import",
+      "dialogDescription": "Import or update the DTU Frida food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No Frida version has been imported on this instance yet. Start Import downloads the dataset from DTU Data, or upload the .xlsx file below.",
+      "downloadFileLink": "Download Official Frida XLSX (12.6 MB)",
+      "xlsxFileLabel": "Frida XLSX dataset",
+      "uploadHelp": "Select the official Frida .xlsx dataset downloaded from DTU Data.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the Frida catalog?",
+      "confirmDeleteDesc": "This removes the imported Frida version from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Version {{version}}.",
+      "credit": "Food data: <site>Frida Food Data</site>, National Food Institute, Technical University of Denmark (DTU). Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: fibre is added to available carbohydrate."
+    },
+    "ausnut": {
+      "dialogTitle": "Australian Food and Nutrient Database (AUSNUT) Import",
+      "dialogDescription": "Import or update the AUSNUT 2023 food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No AUSNUT edition has been imported on this instance yet. Start Import downloads the nutrient profiles and food measures from foodstandards.gov.au, or upload the profiles .xlsx file below.",
+      "downloadFileLink": "Download Official AUSNUT XLSX (1.5 MB)",
+      "xlsxFileLabel": "AUSNUT Food nutrient profiles XLSX",
+      "uploadHelp": "Select the official AUSNUT 2023 Food nutrient profiles .xlsx file from foodstandards.gov.au.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the AUSNUT catalog?",
+      "confirmDeleteDesc": "This removes the imported AUSNUT edition from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Edition {{version}}.",
+      "credit": "Food data: <site>AUSNUT</site>, Food Standards Australia New Zealand (FSANZ). Licensed under <licence>Creative Commons Attribution 3.0 Australia (CC BY 3.0 AU)</licence>. Adapted for SparkyFitness: energy converted from kJ to kcal, trans fat from mg to g, and fibre added to available carbohydrate."
+    },
+    "ciqual": {
+      "dialogTitle": "French Food Composition Table (Ciqual) Import",
+      "dialogDescription": "Import or update the ANSES Ciqual food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No Ciqual edition has been imported on this instance yet. Start Import downloads the official XML ZIP archive, or upload the XML ZIP file below.",
+      "downloadFileLink": "Download Official Ciqual XML ZIP (7.1 MB)",
+      "zipFileLabel": "Ciqual XML ZIP archive",
+      "uploadHelp": "Select a Ciqual XML ZIP archive containing alim_*.xml, const_*.xml, and compo_*.xml.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the Ciqual catalog?",
+      "confirmDeleteDesc": "This removes the imported Ciqual edition from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Edition {{version}}.",
+      "credit": "Food data: <site>Table de composition nutritionnelle des aliments Ciqual</site>, ANSES. Licensed under <licence>Etalab Open Licence 2.0</licence>. Adapted for SparkyFitness: fibre is added to available carbohydrate."
     }
   },
   "admin": {
@@ -11530,6 +11586,26 @@
       "import": "Matvaretabellen Import",
       "catalogDeleted": "Matvaretabellen Catalog Deleted",
       "catalogRemoved": "The Matvaretabellen catalog was removed from this instance."
+    },
+    "useCofid": {
+      "import": "CoFID Import",
+      "catalogDeleted": "CoFID Catalog Deleted",
+      "catalogRemoved": "The CoFID catalog was removed from this instance."
+    },
+    "useFrida": {
+      "import": "Frida Import",
+      "catalogDeleted": "Frida Catalog Deleted",
+      "catalogRemoved": "The Frida catalog was removed from this instance."
+    },
+    "useAusnut": {
+      "import": "AUSNUT Import",
+      "catalogDeleted": "AUSNUT Catalog Deleted",
+      "catalogRemoved": "The AUSNUT catalog was removed from this instance."
+    },
+    "useCiqual": {
+      "import": "Ciqual Import",
+      "catalogDeleted": "Ciqual Catalog Deleted",
+      "catalogRemoved": "The Ciqual catalog was removed from this instance."
     }
   },
   "allergenBadges": {

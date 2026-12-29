@@ -62,7 +62,6 @@ const STANDARD_HEADER_TO_FIELD: Readonly<
   'Total sugars (g)': 'sugars',
   'Calcium (Ca) (mg)': 'calcium',
   'Iron (Fe) (mg)': 'iron',
-  'Vitamin A retinol equivalents (ug)': 'vitamin_a',
   'Vitamin C (mg)': 'vitamin_c',
   'Moisture (g)': 'water_ml',
   'Alcohol (g)': 'alcohol_g',
@@ -267,6 +266,15 @@ export async function parseAusnutWorkbook(
       }
     }
 
+    const retinol = nutrients.PREFORMED_VITAMIN_A_RETINOL_UG;
+    const caroteneEq =
+      nutrients.PRO_VITAMIN_A_BETA_CAROTENE_EQUIVALENTS_UG ??
+      nutrients.BETA_CAROTENE_UG;
+    if (retinol !== undefined || caroteneEq !== undefined) {
+      nutrients.VITAMIN_A_RAE =
+        Math.round(((retinol ?? 0) + (caroteneEq ?? 0) / 12) * 100) / 100;
+    }
+
     foods.push({
       externalId,
       names: { en: name },
@@ -280,6 +288,18 @@ export async function parseAusnutWorkbook(
 
   if (!headerFound) {
     throw new Error(WRONG_FILE_MESSAGE);
+  }
+
+  if (
+    nutrientDictionary.PREFORMED_VITAMIN_A_RETINOL_UG ||
+    nutrientDictionary.PRO_VITAMIN_A_BETA_CAROTENE_EQUIVALENTS_UG ||
+    nutrientDictionary.BETA_CAROTENE_UG
+  ) {
+    nutrientDictionary.VITAMIN_A_RAE = {
+      names: { en: 'Vitamin A (RAE)' },
+      unit: 'µg',
+    };
+    columnMapping.vitamin_a = 'VITAMIN_A_RAE';
   }
 
   const minFoods = options?.minFoods ?? MIN_FOODS;

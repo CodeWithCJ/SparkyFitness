@@ -136,6 +136,9 @@ describe('National food catalog parsers', () => {
             'Available carbohydrate, with sugar alcohols (g)',
             'Dietary fibre (g)',
             'Total trans fatty acids (mg)',
+            'Preformed vitamin A (retinol) (ug)',
+            'Pro vitamin A (beta-carotene equivalents) (ug)',
+            'Vitamin A retinol equivalents (ug)',
           ],
           [
             '1',
@@ -148,6 +151,9 @@ describe('National food catalog parsers', () => {
             45.0,
             4.5,
             120,
+            10,
+            120,
+            30,
           ],
         ],
       ],
@@ -168,6 +174,9 @@ describe('National food catalog parsers', () => {
     expect(n[release.columnMapping.calories!]).toBeCloseTo(239, 0);
     expect(n[release.columnMapping.trans_fat!]).toBeCloseTo(0.12, 4);
     expect(n[release.columnMapping.protein!]).toBe(9.2);
+    expect(release.columnMapping.vitamin_a).toBe('VITAMIN_A_RAE');
+    expect(n.VITAMIN_A_RAE).toBeCloseTo(20, 2);
+    expect(n.VITAMIN_A_RETINOL_EQUIVALENTS_UG).toBe(30);
   });
 
   it('parseCiqualArchive parses bilingual XML tables and comma decimals', async () => {
@@ -178,6 +187,8 @@ describe('National food catalog parsers', () => {
           <CONST><const_code>328</const_code><const_nom_fr>Energie (kcal/100g)</const_nom_fr><const_nom_eng>Energy (kcal/100g)</const_nom_eng></CONST>
           <CONST><const_code>25000</const_code><const_nom_fr>Protéines (g/100g)</const_nom_fr><const_nom_eng>Protein (g/100g)</const_nom_eng></CONST>
           <CONST><const_code>31000</const_code><const_nom_fr>Glucides (g/100g)</const_nom_fr><const_nom_eng>Carbohydrate (g/100g)</const_nom_eng></CONST>
+          <CONST><const_code>51200</const_code><const_nom_fr>Rétinol (µg/100g)</const_nom_fr><const_nom_eng>Retinol (µg/100g)</const_nom_eng></CONST>
+          <CONST><const_code>51330</const_code><const_nom_fr>Bêta-carotène (µg/100g)</const_nom_fr><const_nom_eng>Beta-carotene (µg/100g)</const_nom_eng></CONST>
         </TABLE>`,
         'latin1'
       )
@@ -198,6 +209,8 @@ describe('National food catalog parsers', () => {
           <COMPO><alim_code>1000</alim_code><const_code>328</const_code><teneur>274</teneur></COMPO>
           <COMPO><alim_code>1000</alim_code><const_code>25000</const_code><teneur>0,5</teneur></COMPO>
           <COMPO><alim_code>1000</alim_code><const_code>31000</const_code><teneur>traces</teneur></COMPO>
+          <COMPO><alim_code>1000</alim_code><const_code>51200</const_code><teneur>15</teneur></COMPO>
+          <COMPO><alim_code>1000</alim_code><const_code>51330</const_code><teneur>120</teneur></COMPO>
         </TABLE>`,
         'latin1'
       )
@@ -212,6 +225,7 @@ describe('National food catalog parsers', () => {
       calories: '328',
       protein: '25000',
       carbs: '31000',
+      vitamin_a: 'vitamin_a_rae',
     });
 
     const items: CatalogItemInput[] = [];
@@ -219,6 +233,34 @@ describe('National food catalog parsers', () => {
       if (item) items.push(item);
     }
     expect(items).toHaveLength(1);
-    expect(items[0]!.nutrients).toEqual({ '328': 274, '25000': 0.5 });
+    expect(items[0]!.nutrients).toEqual({
+      '328': 274,
+      '25000': 0.5,
+      '51200': 15,
+      '51330': 120,
+      vitamin_a_rae: 25,
+    });
+  });
+
+  it('parseCiqualArchive rejects an archive without usable composition data', async () => {
+    mockZip.files.set(
+      'const_2020_07_07.xml',
+      Buffer.from('<TABLE></TABLE>', 'latin1')
+    );
+    mockZip.files.set(
+      'alim_2020_07_07.xml',
+      Buffer.from(
+        '<TABLE><ALIM><alim_code>1000</alim_code><alim_nom_fr>Eau</alim_nom_fr></ALIM></TABLE>',
+        'latin1'
+      )
+    );
+    mockZip.files.set(
+      'compo_2020_07_07.xml',
+      Buffer.from('<TABLE></TABLE>', 'latin1')
+    );
+
+    await expect(
+      parseCiqualArchive('/tmp/ciqual.zip', { version: '2020', minFoods: 1 })
+    ).rejects.toThrow(/foods with nutrient data/i);
   });
 });
