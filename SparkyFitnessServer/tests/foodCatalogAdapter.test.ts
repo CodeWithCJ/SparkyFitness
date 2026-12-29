@@ -640,6 +640,25 @@ describe('catalogAdapter getDetails', () => {
     await expect(portionFor('sv')).resolves.toBe('decilitre (35 g)');
   });
 
+  it("matches a regional app language ('nb-NO') to the source's 'nb' names", async () => {
+    vi.mocked(getCatalogEntryWithSource).mockResolvedValue({
+      source: sourceRow(),
+      item: itemRow({
+        names: { nb: 'Brunost', en: 'Brown cheese' },
+        household_measures: [
+          { descriptions: { nb: 'skive', en: 'slice' }, grams: 10 },
+        ],
+      }),
+    });
+
+    const food = (await adapter.getDetails(
+      ctx('nb-NO'),
+      'X123'
+    )) as MappedProviderFood;
+    expect(food.name).toBe('Brunost');
+    expect(food.variants[1].serving_unit).toBe('skive (10 g)');
+  });
+
   it('returns null without throwing on malformed nutrients JSONB', async () => {
     vi.mocked(getCatalogEntryWithSource).mockResolvedValue({
       source: sourceRow(),

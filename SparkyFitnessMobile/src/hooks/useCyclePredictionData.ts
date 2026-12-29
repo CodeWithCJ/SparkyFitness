@@ -6,6 +6,7 @@ import {
   isHormonalBc,
   type DerivedCycle,
   type CyclePrediction,
+  type SharedCycleSettings,
 } from '@workspace/shared';
 import { useCycleSettings } from './useCycleSettings';
 import { useCycleHistory } from './useCycleHistory';
@@ -22,6 +23,21 @@ export interface CyclePredictionData {
   nextPeriodStart?: string;
   daysLate: number;
   prediction: CyclePrediction;
+}
+
+/** Whether these settings hide ovulation and the fertile window. */
+export function isFertilitySuppressed(
+  settings: Pick<
+    SharedCycleSettings,
+    'birth_control_method' | 'show_fertile_window' | 'mode'
+  >
+): boolean {
+  return (
+    isHormonalBc(settings.birth_control_method) ||
+    settings.show_fertile_window === false ||
+    settings.mode === 'postpartum' ||
+    settings.mode === 'menopause'
+  );
 }
 
 /**
@@ -74,11 +90,7 @@ export function useCyclePredictionData(
     const dayStats = phaseForDay(date, cycles as DerivedCycle[], prediction);
     const dayNumber = dayStats.cycleDay ?? 0;
 
-    const suppressFertility =
-      isHormonalBc(settings.birth_control_method) ||
-      settings.show_fertile_window === false ||
-      settings.mode === 'postpartum' ||
-      settings.mode === 'menopause';
+    const suppressFertility = isFertilitySuppressed(settings);
 
     let phase = dayStats.phase;
     if (suppressFertility && (phase === 'fertile' || phase === 'ovulation')) {

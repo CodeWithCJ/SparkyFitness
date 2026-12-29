@@ -24,6 +24,7 @@ import type {
   PresetSessionResponse,
   RaceDistance,
   SharedPregnancy,
+  PregnancyPrefill,
   TrainerOptions,
   WorkoutFormat,
   WorkoutProgramFile,
@@ -134,7 +135,14 @@ export type RootStackParamList = {
   CycleOnboarding: undefined;
   CycleHub: undefined;
   CycleLogModal: { date?: string } | undefined;
-  PregnancySetup: { pregnancy?: SharedPregnancy } | undefined;
+  PregnancySetup:
+    | {
+        pregnancy?: SharedPregnancy;
+        /** Opened from a positive test: saving also switches to pregnancy mode. */
+        fromPositiveTest?: boolean;
+        prefill?: PregnancyPrefill;
+      }
+    | undefined;
   FoodsLibrary: undefined;
   MealsLibrary: undefined;
   LibraryHub: undefined;

@@ -1847,8 +1847,8 @@
       "stepCount": "Step {{currentInstructionIndex}} of {{totalInstructions}}"
     },
     "importFit": {
-      "title": "Import FIT Files",
-      "description": "Upload FIT activity files exported from your device or app (up to 10 at a time). Each file becomes a diary entry with heart rate, laps, and other report data. Re-uploading a file updates its entry.",
+      "filesTitle": "Import Workout Files",
+      "filesDescription": "Upload FIT, GPX or TCX workout files exported from your device or app (up to 10 at a time, 10 MB each). Each file becomes a diary entry with its route, heart rate and laps. Re-uploading a file updates its entry, and a workout already in your diary is skipped.",
       "importButton": "Import {{count}} file(s)",
       "importing": "Importing...",
       "successTitle": "Import complete",
@@ -1863,7 +1863,11 @@
       "detailsColumn": "Details",
       "statusCreated": "Imported",
       "statusUpdated": "Updated",
-      "statusFailed": "Failed"
+      "statusSkipped": "Skipped",
+      "statusFailed": "Failed",
+      "skippedDescription": "{{imported}} imported, {{skipped}} already in your diary.",
+      "alreadyInDiary": "Already in your diary: {{name}}, {{date}} ({{source}}).",
+      "importAnyway": "Import anyway"
     },
     "importHistoryCSV": {
       "fileTooLarge": "The selected file is too large. Please upload a file smaller than 25MB.",
@@ -3307,9 +3311,9 @@
         "description": "Add reusable foods (with servings and nutrition) to your food library.",
         "title": "Food Database (CSV)"
       },
-      "garminFit": {
-        "description": "Import workouts and activity data from binary .fit files.",
-        "title": "Workout Activities (FIT)"
+      "workoutFiles": {
+        "description": "Import workouts with their route, heart rate and laps from .fit, .gpx and .tcx files.",
+        "title": "Workout Activities (FIT, GPX, TCX)"
       },
       "googleTakeout": {
         "categories": {
@@ -4429,6 +4433,16 @@
       "confirmDeleteDesc": "This removes the imported Fineli release from this instance. Foods already logged in diaries are kept as snapshots.",
       "release": "Release {{version}}.",
       "credit": "Food data: Finnish Institute for Health and Welfare (THL), <site>Fineli</site>. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: energy units, carbohydrates and name formatting. THL is not responsible for errors in the data."
+    },
+    "matvaretabellen": {
+      "dialogTitle": "Norwegian Food Database (Matvaretabellen) Import",
+      "dialogDescription": "Import or update the Matvaretabellen food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No Matvaretabellen edition has been imported on this instance yet. Start Import downloads the current one from matvaretabellen.no.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the Matvaretabellen catalog?",
+      "confirmDeleteDesc": "This removes the imported Matvaretabellen edition from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Edition {{version}}.",
+      "credit": "Food data: <site>Matvaretabellen</site>, Norwegian Food Safety Authority. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: fibre is added to carbohydrate."
     }
   },
   "admin": {
@@ -8888,28 +8902,21 @@
       "congratsTitle": "Congratulations! 🎉",
       "dpo": "Days Past Ovulation (DPO)",
       "fertileWindowChart": "Fertile Window Conception Chance",
-      "hptTestTitle": "Pregnancy Test (HPT)",
       "implantationDesc": "A fertilized egg typically implants 6–12 days after ovulation. During this window, it is common to feel no symptoms at all, or mild cramping and spotting. These can feel identical to regular PMS.",
       "implantationTitle": "Implantation Window",
       "irregularCaveatDesc": "Predictions may be less accurate due to cycle variation. Logging daily BBT and OPK tests will provide the most precise fertile window.",
       "irregularCaveatTitle": "Irregular Cycle Detected",
       "logNegativeHpt": "Log Negative HPT",
       "logPositiveHpt": "Log Positive HPT",
-      "logTestError": "Failed to log your test. Please try again.",
       "noOvulationEstimate": "No ovulation estimate available yet. Keep logging to predict.",
-      "opkTestTitle": "Ovulation Test (OPK / LH Surge)",
       "ovulationEstimateBasis": " based on ",
       "ovulationEstimateDetail": "Ovulation is estimated on ",
       "pregnancyModeStubDesc": "Pregnancy Mode is coming soon in Phase 4! We will transition your stats then.",
       "pregnancyModeStubTitle": "Pregnancy Mode",
       "startPregnancyMode": "Start Pregnancy Mode",
       "testCountdown": "Testing is most accurate starting at 10 DPO (in {{n}} days). Try to wait to avoid disappointment or faint line confusion.",
-      "testDeleted": "Test Deleted",
-      "testDeletedDesc": "Removed test entry.",
       "testLogged": "Test Logged",
       "testLoggedDesc": "Successfully logged your test result.",
-      "testLoggingTitle": "Ovulation & Pregnancy Tests",
-      "testLogsHistory": "This Cycle's Test Logs",
       "testReady": "You have reached {{dpo}} DPO! A pregnancy test logged now is highly accurate. Use first morning urine for the best concentration.",
       "twoWeekWaitTitle": "Two-Week Wait (TWW)",
       "ovulationIsEstimatedOnBased": "Ovulation is estimated on <strong>{{ovulationDate}}</strong> based on <span>{{basis}}</span>."
@@ -8947,6 +8954,41 @@
       "energyLevel": "Energy level",
       "displayNameCapacityMlml": "{{displayName}} (<span>{{capacityMl}}</span>ml)",
       "energy": "Energy: {{energy}}"
+    },
+    "tests": {
+      "title": "Tests",
+      "addTitle": "Add test",
+      "editTitle": "Edit test",
+      "empty": "No tests logged.",
+      "earlierCycle": "Earlier this cycle ({{total}})",
+      "earlier": "Earlier tests ({{total}})",
+      "ovulation": "Ovulation",
+      "ovulationLh": "Ovulation (LH)",
+      "pregnancy": "Pregnancy",
+      "resultLabel": "Result",
+      "result": {
+        "negative": "Negative",
+        "low": "Low",
+        "high": "High",
+        "peak": "Peak",
+        "invalid": "Invalid",
+        "faint": "Faint",
+        "positive": "Positive"
+      },
+      "peakHint": "Peak = positive (LH surge)",
+      "date": "Date",
+      "time": "Time",
+      "ratio": "T/C ratio (optional)",
+      "ratioError": "Enter a number from 0 to 10.",
+      "ratioValue": "T/C {{ratio}}",
+      "note": "Note",
+      "disclaimer": "For tracking only. Results and estimates may not be accurate. This is not a diagnosis or a method of birth control. Talk with your healthcare provider.",
+      "positiveTitle": "Positive pregnancy test logged",
+      "positiveConfirm": "Confirm the result with your healthcare provider.",
+      "startPregnancy": "Start pregnancy tracking",
+      "notNow": "Not now",
+      "loadError": "Could not load tests.",
+      "switchMode": "Switch to pregnancy mode"
     }
   },
   "healthDataImport": {
@@ -11354,7 +11396,8 @@
       "failedToLoadCorrelations": "Failed to load correlations.",
       "couldNotExportYourData": "Could not export your data.",
       "failedToLoadDisplayPreferences": "Failed to load display preferences.",
-      "couldNotSaveDisplayPreferences": "Could not save display preferences."
+      "couldNotSaveDisplayPreferences": "Could not save display preferences.",
+      "couldNotSaveTestEntry": "Could not save test entry."
     },
     "useGenericHealth": {
       "failedToLoadHealthMetric": "Failed to load health metric samples.",
@@ -11471,6 +11514,11 @@
       "fineliImport": "Fineli Import",
       "catalogDeleted": "Fineli Catalog Deleted",
       "catalogRemoved": "The Fineli catalog was removed from this instance."
+    },
+    "useMatvaretabellen": {
+      "import": "Matvaretabellen Import",
+      "catalogDeleted": "Matvaretabellen Catalog Deleted",
+      "catalogRemoved": "The Matvaretabellen catalog was removed from this instance."
     }
   },
   "allergenBadges": {
@@ -11892,18 +11940,7 @@
   "mainLayout": {
     "sparkyFitnessLogo": "SparkyFitness Logo"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "OPK (LH)",
-      "pregnancyHPT": "Pregnancy (HPT)",
-      "negative": "Negative",
-      "lowLH": "Low LH",
-      "highLH": "High LH",
-      "peakSurge": "Peak Surge",
-      "faintLine": "Faint Line",
-      "positive": "Positive ✓"
-    }
-  },
+  "ttc": {},
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "Failed to load component",
@@ -15149,7 +15186,7 @@
       "flow": "spotting, light, medium or heavy. yes means medium.",
       "symptoms": "Names such as cramps or headache, split by ;",
       "moods": "Names such as happy or sad, split by ;",
-      "ovulation_test": "negative, low, high or peak.",
+      "ovulation_test": "negative, low, high, peak or invalid.",
       "pregnancy_test": "negative, faint or positive.",
       "intercourse": "protected, unprotected or yes.",
       "notes": "Any text."

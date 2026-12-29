@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { eddFromLmp, eddFromConception } from '@workspace/shared';
+import {
+  eddFromLmp,
+  eddFromConception,
+  type PregnancyPrefill,
+} from '@workspace/shared';
 import { useCreatePregnancyMutation } from '@/hooks/usePregnancy';
 import {
   Card,
@@ -17,11 +21,20 @@ import { Baby } from 'lucide-react';
 
 type Basis = 'due_date' | 'lmp' | 'conception';
 
-export default function PregnancySetup() {
+interface PregnancySetupProps {
+  /** Starting choice for the form, such as from a positive test. */
+  initial?: PregnancyPrefill | null;
+  onStarted?: () => void;
+}
+
+export default function PregnancySetup({
+  initial,
+  onStarted,
+}: PregnancySetupProps = {}) {
   const { t } = useTranslation();
   const create = useCreatePregnancyMutation();
-  const [basis, setBasis] = useState<Basis>('lmp');
-  const [dateValue, setDateValue] = useState('');
+  const [basis, setBasis] = useState<Basis>(initial?.basis ?? 'lmp');
+  const [dateValue, setDateValue] = useState(initial?.date ?? '');
   const [fetusCount, setFetusCount] = useState(1);
 
   const previewDue =
@@ -51,7 +64,7 @@ export default function PregnancySetup() {
               conception_date: dateValue,
               due_date_basis: 'conception' as const,
             };
-    create.mutate(body);
+    create.mutate(body, { onSuccess: () => onStarted?.() });
   };
 
   return (

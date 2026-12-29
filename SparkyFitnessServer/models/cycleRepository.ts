@@ -1,10 +1,11 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
+import { withClient } from '../db/clientScope.js';
 import type {
-  CreateTestEntryBody,
   UpsertCycleSettingsBody,
   UpsertDailyLogBody,
 } from '../schemas/cycleSchemas.js';
+import type { CycleTestEntryBody } from '@workspace/shared';
 import { DAILY_MOOD_VALUE_SQL } from './moodRepository.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 import { localDateToDay, addDays, daysBetween } from '@workspace/shared';
@@ -714,26 +715,60 @@ async function listAllCycleSymptoms(userId: string) {
   }
 }
 
-async function createTestEntry(userId: string, data: CreateTestEntryBody) {
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
-      `INSERT INTO cycle_test_entries (user_id, entry_date, tested_at, test_type, result, notes)
-       VALUES ($1, $2, COALESCE($3::timestamptz, NOW()), $4, $5, $6)
-       RETURNING id, user_id, entry_date, tested_at, test_type, result, notes, created_at, updated_at`,
+// NUMERIC arrives from pg as a string; the API sends a number.
+const TEST_COLS = `id, user_id, entry_date, tested_at, test_type, result,
+  tc_ratio::float8 AS tc_ratio, notes, created_at, updated_at`;
+
+async function createTestEntry(userId: string, data: CycleTestEntryBody) {
+  return withClient({ targetUserId: userId }, async (db) => {
+    const result = await db.query(
+      `INSERT INTO cycle_test_entries
+         (user_id, entry_date, tested_at, test_type, result, tc_ratio, notes)
+       VALUES ($1, $2, COALESCE($3::timestamptz, NOW()), $4, $5, $6, $7)
+       RETURNING ${TEST_COLS}`,
       [
         userId,
         data.entry_date,
         data.tested_at ?? null,
         data.test_type,
         data.result,
+        data.tc_ratio ?? null,
         data.notes ?? null,
       ]
     );
     return result.rows[0];
-  } finally {
-    client.release();
-  }
+  });
+}
+
+async function updateTestEntry(
+  userId: string,
+  id: string,
+  data: CycleTestEntryBody
+): Promise<Record<string, unknown> | null> {
+  return withClient({ targetUserId: userId }, async (db) => {
+    const result = await db.query(
+      `UPDATE cycle_test_entries
+          SET entry_date = $3,
+              tested_at = COALESCE($4::timestamptz, tested_at),
+              test_type = $5,
+              result = $6,
+              tc_ratio = $7,
+              notes = $8
+        WHERE id = $1 AND user_id = $2
+        RETURNING ${TEST_COLS}`,
+      [
+        id,
+        userId,
+        data.entry_date,
+        data.tested_at ?? null,
+        data.test_type,
+        data.result,
+        data.tc_ratio ?? null,
+        data.notes ?? null,
+      ]
+    );
+    return result.rows[0] ?? null;
+  });
 }
 
 async function listTestEntries(
@@ -741,35 +776,29 @@ async function listTestEntries(
   startDate: string,
   endDate: string
 ) {
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
-      `SELECT id, user_id, entry_date, tested_at, test_type, result, notes, created_at, updated_at
+  return withClient({ targetUserId: userId }, async (db) => {
+    const result = await db.query(
+      `SELECT ${TEST_COLS}
        FROM cycle_test_entries
        WHERE user_id = $1 AND entry_date >= $2 AND entry_date <= $3
        ORDER BY tested_at ASC`,
       [userId, startDate, endDate]
     );
     return result.rows;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 async function listAllTestEntries(userId: string) {
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
-      `SELECT id, user_id, entry_date, tested_at, test_type, result, notes, created_at, updated_at
+  return withClient({ targetUserId: userId }, async (db) => {
+    const result = await db.query(
+      `SELECT ${TEST_COLS}
        FROM cycle_test_entries
        WHERE user_id = $1
        ORDER BY tested_at ASC`,
       [userId]
     );
     return result.rows;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 async function deleteTestEntry(userId: string, id: string): Promise<boolean> {
@@ -884,36 +913,31 @@ async function hasBbtCategory(userId: string): Promise<boolean> {
 
 /** Full owner-scoped dump for data export (Phase 5). */
 async function exportAll(userId: string) {
-  const client = await getClient(userId);
-  try {
-    const [settings, logs, cycles, tests] = await Promise.all([
-      client.query(
-        `SELECT ${SETTINGS_COLS} FROM cycle_settings WHERE user_id = $1`,
-        [userId]
-      ),
-      client.query(
-        `SELECT ${LOG_COLS} FROM cycle_daily_entries WHERE user_id = $1 ORDER BY entry_date ASC`,
-        [userId]
-      ),
-      client.query(
-        `SELECT ${CYCLE_COLS} FROM cycles WHERE user_id = $1 ORDER BY start_date ASC`,
-        [userId]
-      ),
-      client.query(
-        `SELECT id, user_id, entry_date, tested_at, test_type, result, notes
+  return withClient({ targetUserId: userId }, async (db) => {
+    const settings = await db.query(
+      `SELECT ${SETTINGS_COLS} FROM cycle_settings WHERE user_id = $1`,
+      [userId]
+    );
+    const logs = await db.query(
+      `SELECT ${LOG_COLS} FROM cycle_daily_entries WHERE user_id = $1 ORDER BY entry_date ASC`,
+      [userId]
+    );
+    const cycles = await db.query(
+      `SELECT ${CYCLE_COLS} FROM cycles WHERE user_id = $1 ORDER BY start_date ASC`,
+      [userId]
+    );
+    const tests = await db.query(
+      `SELECT ${TEST_COLS}
          FROM cycle_test_entries WHERE user_id = $1 ORDER BY entry_date ASC`,
-        [userId]
-      ),
-    ]);
+      [userId]
+    );
     return {
       settings: settings.rows[0] ?? null,
       daily_logs: logs.rows,
       cycles: cycles.rows,
       test_entries: tests.rows,
     };
-  } finally {
-    client.release();
-  }
+  });
 }
 
 async function getDisplayPreferences(
@@ -989,6 +1013,7 @@ export default {
   deleteCycle,
   listAllCycleSymptoms,
   createTestEntry,
+  updateTestEntry,
   listTestEntries,
   listAllTestEntries,
   deleteTestEntry,

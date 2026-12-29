@@ -44,6 +44,7 @@ See [Tracking modes](/features/cycle-hub/modes-comparison) for what each mode ad
 
 - **Flow**, in four levels: spotting, light, medium, heavy. It sets the period start and end dates.
 - **Basal body temperature**, to two decimals, for ovulation detection.
+- **Tests**, ovulation and pregnancy, in Standard and Trying to Conceive modes. See [Trying to Conceive](/features/cycle-hub/trying-to-conceive#tests).
 - **Ovulation and fertile window**, estimated from your logs and your history.
 - **Symptoms** from the 80 built-in ones, **moods**, **medications** and **sex**, with a protected or unprotected tag.
 - **Sleep, water, weight and energy**. A header shows today's water, sleep and weight.
