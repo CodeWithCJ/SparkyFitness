@@ -75,9 +75,12 @@ const LabMarkerChart = ({ points, unit, low, high }: LabMarkerChartProps) => {
               tickFormatter={labNumber}
             />
             {(low !== null || high !== null) && (
+              // A missing y1 is drawn from the top of the plot and a missing y2
+              // to the bottom, so the upper limit goes first: "<= 200" then
+              // shades below 200, and ">= 40" above 40.
               <ReferenceArea
-                y1={low ?? undefined}
-                y2={high ?? undefined}
+                y1={high ?? undefined}
+                y2={low ?? undefined}
                 fill="currentColor"
                 fillOpacity={0.08}
                 ifOverflow="extendDomain"
