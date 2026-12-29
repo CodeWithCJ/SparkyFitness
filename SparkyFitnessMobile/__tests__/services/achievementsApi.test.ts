@@ -2,6 +2,10 @@ import { leaveAchievementLeaderboard } from '../../src/services/api/achievements
 import { apiFetch } from '../../src/services/api/apiClient';
 import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import { getCacheRow, putCacheRows } from '../../src/offline/cacheStore';
+import {
+  getActiveServerConfig,
+  type ServerConfig,
+} from '../../src/services/storage';
 
 jest.mock('../../src/services/api/apiClient', () => ({ apiFetch: jest.fn() }));
 jest.mock('../../src/offline/cacheStore', () => ({
@@ -11,7 +15,7 @@ jest.mock('../../src/offline/cacheStore', () => ({
 }));
 jest.mock('../../src/offline/db', () => ({ getOfflineDb: jest.fn() }));
 jest.mock('../../src/services/storage', () => ({
-  getActiveServerConfigId: jest.fn(async () => 'server'),
+  getActiveServerConfig: jest.fn(async () => ({ id: 'server' })),
 }));
 
 describe('leaveAchievementLeaderboard', () => {
@@ -24,7 +28,19 @@ describe('leaveAchievementLeaderboard', () => {
 
   it('updates the saved copy for the account that left', async () => {
     await leaveAchievementLeaderboard();
+    expect(apiFetch).toHaveBeenCalledWith(
+      expect.objectContaining({ serverConfig: { id: 'server' } })
+    );
     expect(putCacheRows).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing when the account changes before the request', async () => {
+    jest.mocked(getActiveServerConfig).mockImplementationOnce(async () => {
+      bumpAccountGeneration();
+      return { id: 'other' } as unknown as ServerConfig;
+    });
+    await expect(leaveAchievementLeaderboard()).rejects.toThrow();
+    expect(apiFetch).not.toHaveBeenCalled();
   });
 
   it('leaves the saved copy alone after an account switch on the same server', async () => {

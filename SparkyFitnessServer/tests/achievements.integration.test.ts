@@ -532,15 +532,16 @@ describe.skipIf(!reachable)('achievements', () => {
     try {
       await achievements.scorePerson(user, []);
       expect(spy).toHaveBeenCalled();
+      // Read before the switch is restored, which would mark it again.
+      const [profile] = await system<{ rescore_from: string | null }>(
+        'SELECT rescore_from FROM xp_profile WHERE user_id = $1',
+        [user]
+      );
+      expect(profile!.rescore_from).not.toBeNull();
     } finally {
       spy.mockRestore();
       await turn(true);
     }
-    const [profile] = await system<{ rescore_from: string | null }>(
-      'SELECT rescore_from FROM xp_profile WHERE user_id = $1',
-      [user]
-    );
-    expect(profile!.rescore_from).not.toBeNull();
   });
 
   it('queues nothing while switched off and catches up once on again', async () => {
