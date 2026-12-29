@@ -1,11 +1,20 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Text, ScrollView, Pressable, Alert } from 'react-native';
+import {
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  Alert,
+  Platform,
+} from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
 import SafeImage from './SafeImage';
 import Icon from './Icon';
+import ImageLightbox from './ImageLightbox';
 import { useFoodImageSourceContext } from './FoodImageSourceProvider';
+import { useImageLightbox } from '../hooks/useImageLightbox';
 import { pickImageFromCamera, pickImagesFromLibrary } from '../utils/pickImage';
 import {
   MAX_IMAGES,
@@ -47,6 +56,9 @@ const FoodImagePicker: React.FC<FoodImagePickerProps> = ({
 }) => {
   const { t } = useTranslation();
   const getImageSource = useFoodImageSourceContext();
+  // The picker has its own viewer: the app-wide one sits behind a form that is
+  // itself presented as a modal on iOS.
+  const { lightboxProps, openLightbox } = useImageLightbox();
   const [textMuted, borderSubtle] = useCSSVariable([
     '--color-text-muted',
     '--color-border-subtle',
@@ -149,13 +161,39 @@ const FoodImagePicker: React.FC<FoodImagePickerProps> = ({
     );
   };
 
+  const viewPhoto = (index: number) => {
+    const localUris = new Set(
+      items.flatMap((item) => (item.kind === 'new' ? [item.uri] : []))
+    );
+    openLightbox(
+      items.map((item) => (item.kind === 'saved' ? item.path : item.uri)),
+      index,
+      undefined,
+      {
+        // Opened to look at one photo, so it stays on it.
+        autoPlay: false,
+        getImageSource: (image) =>
+          localUris.has(image)
+            ? { uri: image, headers: {} }
+            : getImageSource(image),
+      }
+    );
+  };
+
   const promptTileActions = (index: number) => {
     if (disabled) return;
     const buttons: {
       text: string;
       style?: 'cancel' | 'destructive';
       onPress?: () => void;
-    }[] = [];
+    }[] = [
+      {
+        text: t('foodImagePicker.actions.viewPhoto', {
+          defaultValue: 'View photo',
+        }),
+        onPress: () => viewPhoto(index),
+      },
+    ];
     if (index > 0) {
       buttons.push({
         text: t('foodImagePicker.actions.setAsMain', {
@@ -169,14 +207,19 @@ const FoodImagePicker: React.FC<FoodImagePickerProps> = ({
       style: 'destructive',
       onPress: () => onItemsChange(removeImageAt(items, index)),
     });
-    buttons.push({
-      text: t('common.cancel', { defaultValue: 'Cancel' }),
-      style: 'cancel',
-    });
+    // Android shows at most three buttons; there a tap outside the alert or
+    // Back cancels it.
+    if (Platform.OS === 'ios' || buttons.length < 3) {
+      buttons.push({
+        text: t('common.cancel', { defaultValue: 'Cancel' }),
+        style: 'cancel',
+      });
+    }
     Alert.alert(
       t('foodImagePicker.actions.photo', { defaultValue: 'Photo' }),
       undefined,
-      buttons
+      buttons,
+      { cancelable: true }
     );
   };
 
@@ -254,6 +297,7 @@ const FoodImagePicker: React.FC<FoodImagePickerProps> = ({
       {helpText ? (
         <Text className="text-text-muted text-xs mt-2">{helpText}</Text>
       ) : null}
+      <ImageLightbox {...lightboxProps} />
     </View>
   );
 };
