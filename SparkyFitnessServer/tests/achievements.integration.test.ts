@@ -803,6 +803,44 @@ describe.skipIf(!reachable)('achievements', () => {
     expect(await boardHandle(user)).toBe(`${social}_2`);
   });
 
+  it('takes the Social handle even when a join sends another', async () => {
+    const user = await newUser();
+    const social = handleFor(user);
+    await joinSocial(user, social);
+    // As a join that read no profile would write it.
+    await system(
+      'INSERT INTO xp_leaderboard_members (user_id, handle) VALUES ($1, $2)',
+      [user, `t${social}`]
+    );
+    expect(await boardHandle(user)).toBe(social);
+  });
+
+  it('queues the day when a workout moves to another exercise or a night gains a score', async () => {
+    const user = await newUser();
+    const id = await workout(user, today);
+    await system(
+      "INSERT INTO sleep_entries (user_id, entry_date, bedtime, wake_time, duration_in_seconds, source) VALUES ($1, $2, now() - interval '8 hours', now(), 28800, 'manual')",
+      [user, today]
+    );
+    await score();
+    const [other] = await system<{ id: string }>(
+      "INSERT INTO exercises (user_id, name, category, source) VALUES ($1, 'Other', 'Cardio', 'manual') RETURNING id",
+      [user]
+    );
+    await clearQueue();
+    await system('UPDATE exercise_entries SET exercise_id = $2 WHERE id = $1', [
+      id,
+      other!.id,
+    ]);
+    expect(await queued(user)).toEqual([today]);
+    await clearQueue();
+    await system(
+      'UPDATE sleep_entries SET sleep_score = 80 WHERE user_id = $1',
+      [user]
+    );
+    expect(await queued(user)).toEqual([today]);
+  });
+
   it('keeps a child account off the leaderboard', async () => {
     const [parent, child] = [await newUser(), await newUser()];
     const makeChild = async () => {

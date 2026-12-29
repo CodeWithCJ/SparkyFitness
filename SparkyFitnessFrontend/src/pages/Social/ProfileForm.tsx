@@ -29,15 +29,18 @@ export const ProfileForm = ({
 }) => {
   const { t } = useTranslation();
   const [name, setName] = useState(profile?.display_name ?? defaultName);
-  const [handle, setHandle] = useState(
-    profile?.handle ??
-      defaultHandle ??
-      defaultName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_|_$/g, '')
-        .slice(0, 30)
+  // Follows the reserved handle, which can arrive late, until one is typed.
+  const [typedHandle, setHandle] = useState<string | null>(
+    profile?.handle ?? null
   );
+  const handle =
+    typedHandle ??
+    defaultHandle ??
+    defaultName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '')
+      .slice(0, 30);
   const [bio, setBio] = useState(profile?.bio ?? '');
   const [openFollow, setOpenFollow] = useState(profile?.open_follow ?? false);
   const [hideNutrition, setHideNutrition] = useState(

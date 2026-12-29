@@ -40,7 +40,9 @@ const JoinForm: React.FC<{
   const { t } = useTranslation();
   const [muted] = useCSSVariable(['--color-text-muted']) as [string];
   const [name, setName] = useState('');
-  const [handle, setHandle] = useState(defaultHandle);
+  // Follows the reserved one, which can arrive late, until the person types.
+  const [typedHandle, setHandle] = useState<string | null>(null);
+  const handle = typedHandle ?? defaultHandle;
   const [accepted, setAccepted] = useState(false);
   const join = useSocialMutation(socialApi.joinSocial);
   const inputClass =

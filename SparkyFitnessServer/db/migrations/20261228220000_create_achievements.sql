@@ -153,7 +153,19 @@ CREATE OR REPLACE FUNCTION public.claim_person_handle()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $function$
+DECLARE
+  social TEXT;
 BEGIN
+  -- Person before handle, everywhere, so a join and a Social save of one
+  -- account wait for each other and nothing deadlocks.
+  PERFORM pg_advisory_xact_lock(hashtextextended('person_handle_owner:' || NEW.user_id, 0));
+  IF TG_TABLE_NAME = 'xp_leaderboard_members' THEN
+    -- A Social profile saved since the server read it wins.
+    SELECT handle INTO social FROM public.social_profiles WHERE user_id = NEW.user_id;
+    IF FOUND THEN
+      NEW.handle := social;
+    END IF;
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('person_handle:' || NEW.handle, 0));
   IF TG_TABLE_NAME = 'social_profiles' THEN
     IF EXISTS (SELECT 1 FROM public.xp_leaderboard_members
@@ -249,7 +261,7 @@ CREATE TRIGGER mark_xp_rescore_on_disable
 -- Queues the days a statement changed, for tables with id, user_id and
 -- entry_date. Arguments, both fixed text from this file, with @ standing for
 -- the row: the values scoring reads, and which rows matter at all. An update
--- that changes none of those values (a food merge, a shoe, a sleep score)
+-- that changes none of those values (a food merge, a shoe)
 -- queues nothing.
 CREATE OR REPLACE FUNCTION public.queue_xp_days() RETURNS trigger
 LANGUAGE plpgsql
@@ -295,7 +307,7 @@ BEGIN
   FOR src IN
     SELECT * FROM (VALUES
       ('exercise_entries',
-       '@.duration_minutes, @.distance, @.source, @.category, @.exercise_name, @.exercise_preset_entry_id, @.workout_plan_assignment_id, @.entry_time, @.calorie_link_id, (@.updated_at > @.created_at)',
+       '@.duration_minutes, @.distance, @.exercise_id, @.source, @.category, @.exercise_name, @.exercise_preset_entry_id, @.workout_plan_assignment_id, @.entry_time, @.calorie_link_id, (@.updated_at > @.created_at)',
        '@.exercise_name IS DISTINCT FROM ''Active Calories'''),
       ('exercise_preset_entries',
        '@.finished_at, @.source, (@.updated_at > @.created_at)', 'TRUE'),
@@ -308,7 +320,10 @@ BEGIN
        '@.status, @.dose_amount_snapshot, @.nutrients_snapshot',
        '@.nutrients_snapshot IS NOT NULL'),
       ('sleep_entries',
-       '@.duration_in_seconds, @.time_asleep_in_seconds, @.bedtime, @.wake_time', 'TRUE'),
+       -- The last two lines pick which record is the night (mainSleepOrderSql).
+       '@.duration_in_seconds, @.time_asleep_in_seconds, @.bedtime, @.wake_time,
+        @.deep_sleep_seconds, @.light_sleep_seconds, @.rem_sleep_seconds, @.awake_sleep_seconds,
+        @.sleep_score, @.avg_overnight_hrv, @.resting_heart_rate, @.average_spo2_value, @.average_respiration_value, @.avg_sleep_stress, @.body_battery_change', 'TRUE'),
       ('mood_entries', '@.mood_value', 'TRUE'),
       ('mindfulness_sessions', '@.duration_seconds', 'TRUE'),
       ('custom_measurements', '@.value, @.category_id',

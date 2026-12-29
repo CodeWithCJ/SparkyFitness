@@ -50,7 +50,8 @@ export const fetchAchievements = () =>
 
 export const fetchAchievementHistory = (from: string, to: string) =>
   saved<AchievementHistory>(
-    'history',
+    // One saved copy per range, so another range never answers for it.
+    `history:${from}:${to}`,
     `/history?${new URLSearchParams({ from, to })}`,
     'fetch XP history'
   );
@@ -67,25 +68,52 @@ export const fetchAchievementLeaderboard = (
     'fetch leaderboard'
   );
 
-export const markAchievementsSeen = (
+/**
+ * Sends to the account on screen when it was asked for. The configuration is
+ * read first and checked, so a server switch in between sends nothing.
+ */
+async function sendAsCurrentAccount(request: {
+  path: string;
+  method: 'POST' | 'DELETE';
+  body?: unknown;
+  operation: string;
+}): Promise<{ serverConfigId: string; account: number }> {
+  const account = accountGeneration();
+  const serverConfig = await getActiveServerConfig();
+  if (!serverConfig || account !== accountGeneration())
+    throw new Error(`The account changed before: ${request.operation}.`);
+  await apiFetch<void>({
+    serverConfig,
+    endpoint: `${BASE}${request.path}`,
+    method: request.method,
+    ...(request.body !== undefined && { body: request.body }),
+    serviceName: SERVICE,
+    operation: request.operation,
+  });
+  return { serverConfigId: serverConfig.id, account };
+}
+
+export const markAchievementsSeen = async (
   body: AchievementsSeenBody
-): Promise<void> =>
-  apiFetch<void>({
-    endpoint: `${BASE}/seen`,
+): Promise<void> => {
+  await sendAsCurrentAccount({
+    path: '/seen',
     method: 'POST',
     body,
-    serviceName: SERVICE,
     operation: 'mark as seen',
   });
+};
 
-export const joinAchievementLeaderboard = (handle?: string): Promise<void> =>
-  apiFetch<void>({
-    endpoint: `${BASE}/leaderboard/membership`,
+export const joinAchievementLeaderboard = async (
+  handle?: string
+): Promise<void> => {
+  await sendAsCurrentAccount({
+    path: '/leaderboard/membership',
     method: 'POST',
     body: { handle },
-    serviceName: SERVICE,
     operation: 'join leaderboard',
   });
+};
 
 /** The saved copy must not bring the membership back while offline. */
 async function forgetSavedMembership(
@@ -99,12 +127,17 @@ async function forgetSavedMembership(
     const collection = CACHE_COLLECTIONS.achievements;
     const row = await getCacheRow(db, serverConfigId, collection, 'overview');
     if (!row || stale()) return;
+    const overview = row.payload as AchievementsOverview;
     await putCacheRows(db, serverConfigId, collection, [
       {
         key: 'overview',
         payload: {
-          ...(row.payload as AchievementsOverview),
-          leaderboard: { joined: false, display_name: null },
+          ...overview,
+          leaderboard: {
+            ...overview.leaderboard,
+            joined: false,
+            handle: null,
+          },
         },
       },
     ]);
@@ -114,17 +147,10 @@ async function forgetSavedMembership(
 }
 
 export const leaveAchievementLeaderboard = async (): Promise<void> => {
-  // Taken before the request: the account on screen can change while it runs.
-  const account = accountGeneration();
-  const serverConfig = await getActiveServerConfig();
-  if (!serverConfig || account !== accountGeneration())
-    throw new Error('The account changed before leaving the leaderboard.');
-  await apiFetch<void>({
-    serverConfig,
-    endpoint: `${BASE}/leaderboard/membership`,
+  const { serverConfigId, account } = await sendAsCurrentAccount({
+    path: '/leaderboard/membership',
     method: 'DELETE',
-    serviceName: SERVICE,
     operation: 'leave leaderboard',
   });
-  await forgetSavedMembership(serverConfig.id, account);
+  await forgetSavedMembership(serverConfigId, account);
 };

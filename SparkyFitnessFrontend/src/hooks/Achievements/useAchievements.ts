@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   useMutation,
   useQuery,
@@ -46,13 +47,27 @@ export const useAchievementsAvailable = (): boolean => {
   );
 };
 
-export const useAchievementsOverview = (enabled = true) =>
-  useQuery({
+export const useAchievementsOverview = (enabled = true) => {
+  const queryClient = useQueryClient();
+  const query = useQuery({
     queryKey: achievementKeys.overview(),
     queryFn: achievementsApi.getAchievements,
     refetchInterval: REFETCH_MS,
     enabled,
   });
+  // An admin turned them off while this was on screen: ask again, which hides
+  // the feature and stops the polling.
+  const turnedOff =
+    query.error instanceof HttpApiError &&
+    query.error.code === 'ACHIEVEMENTS_DISABLED';
+  useEffect(() => {
+    if (turnedOff)
+      void queryClient.invalidateQueries({
+        queryKey: achievementKeys.status(),
+      });
+  }, [turnedOff, queryClient]);
+  return query;
+};
 
 export const useAchievementHistory = (from: string, to: string) =>
   useQuery({

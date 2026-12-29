@@ -31,6 +31,9 @@ A day earns at most 150 XP, quests not included. Supplement protein counts. A go
 | **Events**       | Limited-time goals that give a badge and no XP. Reach the goal between the two dates to keep it                                |
 | **Levels**       | The ranks and how XP is earned                                                                                                 |
 | **Leaderboard**  | Press **Join** to be ranked this week and this month. **Leave leaderboard** removes you                      |
+| **Handle**       | Before joining: the name others see, 3 to 30 characters. With Social, yours is shown instead                                  |
+| **This week**    | Ranks members by XP since Monday                                                                                               |
+| **This month**   | Ranks members by XP since the 1st                                                                                              |
 
 **Leaderboard privacy.** Members see your handle, level and XP, never your diary. The handle is your [Social](./social.md) one; without Social, the one you pick is kept for when you join. No two people share a handle. Child accounts cannot join, and turning Achievements off on both website and app hides you.
 

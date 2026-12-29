@@ -1,4 +1,8 @@
-import { leaveAchievementLeaderboard } from '../../src/services/api/achievementsApi';
+import {
+  joinAchievementLeaderboard,
+  leaveAchievementLeaderboard,
+  markAchievementsSeen,
+} from '../../src/services/api/achievementsApi';
 import { apiFetch } from '../../src/services/api/apiClient';
 import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import { getCacheRow, putCacheRows } from '../../src/offline/cacheStore';
@@ -34,6 +38,31 @@ describe('leaveAchievementLeaderboard', () => {
       expect.objectContaining({ serverConfig: { id: 'server' } })
     );
     expect(putCacheRows).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the Social handle in the saved copy', async () => {
+    jest.mocked(getCacheRow).mockResolvedValue({
+      payload: {
+        leaderboard: { joined: true, handle: 'lee', social_handle: 'lee' },
+      },
+    } as unknown as Awaited<ReturnType<typeof getCacheRow>>);
+    await leaveAchievementLeaderboard();
+    const [row] = jest.mocked(putCacheRows).mock.calls[0]![3];
+    expect(row!.payload).toEqual({
+      leaderboard: { joined: false, handle: null, social_handle: 'lee' },
+    });
+  });
+
+  it.each([
+    ['join', () => joinAchievementLeaderboard('lee')],
+    ['seen', () => markAchievementsSeen({ level: 2 })],
+  ])('sends no %s when the account changes first', async (_name, send) => {
+    jest.mocked(getActiveServerConfig).mockImplementationOnce(async () => {
+      bumpAccountGeneration();
+      return { id: 'server' } as ServerConfig;
+    });
+    await expect(send()).rejects.toThrow('account changed');
+    expect(apiFetch).not.toHaveBeenCalled();
   });
 
   it('sends nothing when the account changes before the request', async () => {
