@@ -2,19 +2,9 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { BodyBatteryEvent, BodyBatteryStressDay } from '@workspace/shared';
 
-import BodyBatteryStressCard, {
-  BodyBatteryStressView,
-} from '../../src/components/BodyBatteryStressCard';
+import { BodyBatteryStressView } from '../../src/components/BodyBatteryStressCard';
 import { CHART_TOUCH_LONG_PRESS_DELAY_MS } from '../../src/components/ChartTouchOverlay';
-import { useBodyBatteryStress } from '../../src/hooks/useBodyBatteryStress';
 import { initializeI18n } from '../../src/localization/i18n';
-
-jest.mock('../../src/hooks/useBodyBatteryStress', () => ({
-  useBodyBatteryStress: jest.fn(),
-}));
-jest.mock('../../src/hooks/usePreferences', () => ({
-  usePreferences: () => ({ preferences: undefined }),
-}));
 
 const day = (
   overrides: Partial<BodyBatteryStressDay> = {}
@@ -157,22 +147,5 @@ describe('BodyBatteryStressCard', () => {
     expect(screen.getByText("The day's peak")).toBeTruthy();
     expect(screen.queryByText('Stress')).toBeNull();
     expect(screen.queryByTestId('body-battery-stress-chart')).toBeNull();
-  });
-
-  it('draws nothing on a day without either', () => {
-    jest
-      .mocked(useBodyBatteryStress)
-      .mockReturnValue({ day: null, timeZone: 'UTC' });
-    render(
-      <BodyBatteryStressCard
-        instanceId="body-battery"
-        date="2026-11-02"
-        size={{ columnSpan: 4, rowSpan: 1 }}
-        isConnected
-        settings={undefined}
-      />
-    );
-    expect(useBodyBatteryStress).toHaveBeenCalledWith('2026-11-02', true);
-    expect(screen.queryByTestId('body-battery-stress-card')).toBeNull();
   });
 });

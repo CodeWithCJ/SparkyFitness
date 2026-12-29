@@ -7,7 +7,11 @@ import {
   DashboardBackupError,
   type DashboardImport,
 } from '../utils/dashboardBackup';
-import { deleteDashboardImage, restoreDashboardImage } from './dashboardImages';
+import {
+  deleteDashboardImage,
+  restoreDashboardImage,
+  withDashboardImageImport,
+} from './dashboardImages';
 
 const FILE_NAME = 'sparky-dashboard.json';
 
@@ -55,13 +59,15 @@ export async function stageDashboardImages(
   commit: (ids: ReadonlyMap<string, string>) => void | Promise<void>,
   restore = restoreDashboardImage
 ) {
-  const ids = new Map<string, string>();
-  try {
-    for (const [key, data] of Object.entries(backup.images))
-      ids.set(key, await restore(data));
-    await commit(ids);
-  } catch (error) {
-    for (const id of ids.values()) deleteDashboardImage(id);
-    throw error;
-  }
+  await withDashboardImageImport(async () => {
+    const ids = new Map<string, string>();
+    try {
+      for (const [key, data] of Object.entries(backup.images))
+        ids.set(key, await restore(data));
+      await commit(ids);
+    } catch (error) {
+      for (const id of ids.values()) deleteDashboardImage(id);
+      throw error;
+    }
+  });
 }

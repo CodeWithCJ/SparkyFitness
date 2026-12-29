@@ -1,3 +1,4 @@
+import { useBodyBatteryStress } from './useBodyBatteryStress';
 import { useCoachUnread } from '../hooks/useCoaches';
 import { useWaitingWaterSummary } from '../hooks/useWaitingWaterSummary';
 import { hasSupplementNutrition, type FeatureKey } from '@workspace/shared';
@@ -6,6 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { formatLocalizedNumber } from '../localization';
 import { Pressable, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
+import { BodyBatteryStressView } from '../components/BodyBatteryStressCard';
+import { formatDateToTimeLabel } from '../utils/entryTimeDisplay';
 import CalorieRingCard from '../components/CalorieRingCard';
 import CycleCard from '../components/CycleCard';
 import ExerciseProgressCard from '../components/ExerciseProgressCard';
@@ -101,6 +104,11 @@ export function useDashboardCards({
   const dependencies = new Set(
     cards.flatMap((card) => dashboardCardDefinition(card.cardKey).dependencies)
   );
+  const { day: bodyBatteryDay, timeZone: bodyBatteryTimeZone } =
+    useBodyBatteryStress(
+      selectedDate,
+      isConnected && hasCard('bodyBatteryStress')
+    );
   const { summary, isLoading, isError, refetch } = useDailySummary({
     date: selectedDate,
     enabled: dependencies.has('summary') && (isConnected || isOffline),
@@ -414,6 +422,20 @@ export function useDashboardCards({
       );
     }
     switch (card.cardKey) {
+      case 'bodyBatteryStress':
+        return bodyBatteryDay ? (
+          <BodyBatteryStressView
+            day={bodyBatteryDay}
+            formatClock={(ms) =>
+              formatDateToTimeLabel(
+                new Date(ms),
+                preferences?.time_format,
+                undefined,
+                bodyBatteryTimeZone
+              )
+            }
+          />
+        ) : null;
       case 'calorieRing': {
         if (!summary) return null;
         const { eaten, burned, remaining, goal, progress } =

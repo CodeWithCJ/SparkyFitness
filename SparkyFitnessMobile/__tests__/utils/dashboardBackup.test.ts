@@ -1,3 +1,4 @@
+import { Directory } from 'expo-file-system';
 import {
   applyDashboardImport,
   parseDashboardBackup,
@@ -9,9 +10,20 @@ import {
   newDashboardCard,
 } from '../../src/utils/dashboardLayout';
 import { stageDashboardImages } from '../../src/services/dashboardLayoutFile';
-import { deleteDashboardImage } from '../../src/services/dashboardImages';
+import {
+  cleanDashboardImages,
+  deleteDashboardImage,
+} from '../../src/services/dashboardImages';
+
+jest.mock('expo-file-system', () => ({
+  Directory: jest
+    .fn()
+    .mockImplementation(() => ({ exists: true, list: () => [] })),
+  Paths: { document: 'file:///document/' },
+}));
 
 jest.mock('../../src/services/dashboardImages', () => ({
+  ...jest.requireActual('../../src/services/dashboardImages'),
   deleteDashboardImage: jest.fn(),
   restoreDashboardImage: jest.fn(),
 }));
@@ -254,6 +266,27 @@ describe('Dashboard layout backups', () => {
       ])
     );
   });
+  it('keeps cleanup from scanning icons until import commits', async () => {
+    const parsed = parseDashboardBackup(await exported());
+    const directory = jest.mocked(Directory);
+    directory.mockClear();
+    await stageDashboardImages(
+      parsed,
+      async () => {
+        cleanDashboardImages([]);
+        expect(directory).not.toHaveBeenCalled();
+      },
+      async () => {
+        cleanDashboardImages([]);
+        expect(directory).not.toHaveBeenCalled();
+        return 'staged-icon';
+      }
+    );
+
+    cleanDashboardImages([]);
+    expect(directory).toHaveBeenCalledTimes(1);
+  });
+
   it('cleans up all imported files if the layout itself cannot be saved', async () => {
     const parsed = parseDashboardBackup(await exported());
     const commit = jest.fn().mockRejectedValue(new Error('cannot persist'));

@@ -3,6 +3,17 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import type { DashboardPage } from '../utils/dashboardLayout';
 import { newUuid } from '../utils/ids';
 
+let activeImports = 0;
+
+export async function withDashboardImageImport(run: () => Promise<void>) {
+  activeImports += 1;
+  try {
+    await run();
+  } finally {
+    activeImports -= 1;
+  }
+}
+
 const iconDirectory = () =>
   new Directory(Paths.document, 'sparky-dashboard-icons');
 const iconFile = (id: string) => new File(iconDirectory(), id + '.jpg');
@@ -28,6 +39,7 @@ export function cleanDashboardImages(
   pages: readonly DashboardPage[],
   keep: readonly string[] = []
 ) {
+  if (activeImports > 0) return;
   try {
     const directory = iconDirectory();
     if (!directory.exists) return;

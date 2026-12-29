@@ -267,6 +267,9 @@ jest.mock('../../src/components/YearInReviewCard', () => ({
   __esModule: true,
   default: () => null,
 }));
+jest.mock('../../src/hooks/useBodyBatteryStress', () => ({
+  useBodyBatteryStress: () => ({ day: null, timeZone: 'UTC' }),
+}));
 jest.mock('../../src/hooks/useWaitingWaterSummary', () => ({
   useWaitingWaterSummary: jest.fn(() => undefined),
 }));
@@ -377,6 +380,13 @@ describe('DashboardScreen cards', () => {
     // Health Trends missing its own bottom margin, unlike every other card --
     // is observable without mocking every other card's data dependencies.
     setCards('healthTrends', 'askSparky');
+  });
+
+  it('offers editing when the only card has no Body Battery or stress readings', () => {
+    setCards('bodyBatteryStress');
+    renderDashboard();
+
+    expect(screen.getByRole('button', { name: 'Edit page' })).toBeOnTheScreen();
   });
 
   it('shares the logging streak even on a page with no cards', () => {

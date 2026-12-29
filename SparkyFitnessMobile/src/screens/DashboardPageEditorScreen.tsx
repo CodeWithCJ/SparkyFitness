@@ -108,6 +108,8 @@ export default function DashboardPageEditorScreen({
     navigation,
   });
   const selectedCard = visibleCards.find((card) => card.id === selected);
+  // Feature choices can hide the card while its settings are open.
+  if (sheet === 'settings' && !selectedCard) setSheet(undefined);
   const destinations = base
     .filter((item) => item.id !== page.id)
     .map((item) => movedPages.find((moved) => moved.id === item.id) ?? item);

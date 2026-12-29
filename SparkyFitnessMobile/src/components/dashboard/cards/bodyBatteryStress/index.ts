@@ -2,10 +2,14 @@ import {
   bodyBatteryStressRootQueryKey,
   dailySummaryQueryKey,
 } from '../../../../hooks/queryKeys';
-import { defineDashboardCard } from '../defineDashboardCard';
+import type {
+  DashboardCardMetadata,
+  DashboardCardRegistration,
+} from '../defineDashboardCard';
 
-export default defineDashboardCard({
+const bodyBatteryStress = {
   key: 'bodyBatteryStress',
+  dependencies: ['preferences'],
   title: (t) =>
     t('dashboardSettings.bodyBatteryStress', {
       defaultValue: 'Body Battery & Stress',
@@ -18,11 +22,11 @@ export default defineDashboardCard({
   preview: 'heart-variability',
   defaultVisible: true,
   hidesWithoutData: true,
-  loadView: async () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- Defer UI loading in Metro and Jest.
-    require('../../../BodyBatteryStressCard') as typeof import('../../../BodyBatteryStressCard'),
   refreshKeys: ({ date }) => [
     bodyBatteryStressRootQueryKey,
     dailySummaryQueryKey(date),
   ],
-});
+} satisfies DashboardCardMetadata &
+  DashboardCardRegistration & { key: 'bodyBatteryStress' };
+
+export default bodyBatteryStress;

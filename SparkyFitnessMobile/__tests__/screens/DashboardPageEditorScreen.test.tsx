@@ -21,6 +21,7 @@ import { HOME_ICON, newDashboardCard } from '../../src/utils/dashboardLayout';
 import { findHeaderItem, pressAction } from './helpers/nativeHeaderTestUtils';
 
 let mockNativeHeader = false;
+let mockFastingEnabled = true;
 let mockPrevent: {
   enabled: boolean;
   show: (event: { data: { action: object } }) => void;
@@ -47,7 +48,9 @@ jest.mock('../../src/hooks/useDashboardCards', () => {
   };
 });
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
-  useMobileFeatures: () => ({ isEnabled: () => true }),
+  useMobileFeatures: () => ({
+    isEnabled: (feature: string) => feature !== 'fasting' || mockFastingEnabled,
+  }),
 }));
 jest.mock('../../src/hooks/useServerConnection', () => ({
   useServerConnection: () => ({ isConnected: true }),
@@ -71,24 +74,26 @@ const mockNavigation = {
 };
 const prefs = () => useAppPreferencesStore.getState();
 const wrap = (component: React.ReactNode) =>
-  render(
-    <SafeAreaProvider
-      initialMetrics={{
-        frame: { x: 0, y: 0, width: 390, height: 844 },
-        insets: { top: 0, bottom: 0, left: 0, right: 0 },
-      }}
-    >
-      <QueryClientProvider
-        client={
-          new QueryClient({
-            defaultOptions: { queries: { enabled: false, gcTime: Infinity } },
-          })
-        }
+  render(component, {
+    wrapper: ({ children }) => (
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 390, height: 844 },
+          insets: { top: 0, bottom: 0, left: 0, right: 0 },
+        }}
       >
-        {component}
-      </QueryClientProvider>
-    </SafeAreaProvider>
-  );
+        <QueryClientProvider
+          client={
+            new QueryClient({
+              defaultOptions: { queries: { enabled: false, gcTime: Infinity } },
+            })
+          }
+        >
+          {children}
+        </QueryClientProvider>
+      </SafeAreaProvider>
+    ),
+  });
 const editor = (pageId?: string) =>
   wrap(
     <DashboardPageEditorScreen
@@ -110,6 +115,7 @@ describe('Dashboard page editing', () => {
   });
   beforeEach(async () => {
     mockNativeHeader = false;
+    mockFastingEnabled = true;
     await __resetAppPreferencesStoreForTests();
     jest.clearAllMocks();
   });
@@ -141,6 +147,31 @@ describe('Dashboard page editing', () => {
         (card) => card.cardKey === 'hydration'
       )
     ).toBe(true);
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('dismisses card settings and enables Done when feature choices hide the card', async () => {
+    mockNativeHeader = true;
+    await prefs().updateDashboardLayout((layout) => ({
+      ...layout,
+      pages: [{ ...layout.pages[0], cards: [newDashboardCard('fasting')] }],
+    }));
+    const props = {
+      navigation: mockNavigation,
+      route: { params: { pageId: 'home' } },
+    } as never;
+    const { rerender } = editor('home');
+
+    fireEvent.press(screen.getByRole('button', { name: 'Fasting' }));
+    expect(findHeaderItem(mockNavigation, 'Done')?.disabled).toBe(true);
+
+    mockFastingEnabled = false;
+    rerender(<DashboardPageEditorScreen {...props} />);
+    expect(screen.UNSAFE_queryByType(Modal)).toBeNull();
+    expect(findHeaderItem(mockNavigation, 'Done')?.disabled).toBe(false);
+    await act(async () => {
+      pressAction(screen, mockNavigation, 'Done');
+    });
     expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
   });
 
