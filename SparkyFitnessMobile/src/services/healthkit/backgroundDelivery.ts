@@ -1,3 +1,9 @@
+import {
+  forgetObserverScope,
+  loadObserverScope,
+  rememberObserverScope,
+  type ObserverScope,
+} from './observerScope';
 import { subscribeAccountChanged } from '../../offline/events';
 import {
   subscribeHealthAccountVerified,
@@ -46,7 +52,7 @@ function toUpdateFrequency(
 }
 
 async function getEnabledIdentifierFrequencies(options?: {
-  owner?: WritebackAccount;
+  owner?: ObserverScope;
   forceEnabledRecordTypes?: string[];
   forceDisabledRecordTypes?: string[];
 }): Promise<Map<string, NativeUpdateFrequency>> {
@@ -91,7 +97,7 @@ async function isMetricEnabled(
   metric: HealthMetric,
   forceEnabledRecordTypes: Set<string>,
   forceDisabledRecordTypes: Set<string>,
-  owner?: WritebackAccount
+  owner?: ObserverScope
 ): Promise<boolean> {
   if (forceDisabledRecordTypes.has(metric.recordType)) {
     return false;
@@ -225,7 +231,7 @@ export async function disableBackgroundDeliveryForMetric(
 
 export async function setupBackgroundDeliveryForEnabledMetrics(
   generation?: number,
-  owner?: WritebackAccount
+  owner?: ObserverScope
 ): Promise<void> {
   const gen = generation ?? deliveryGeneration;
   const identifierFrequencies = await getEnabledIdentifierFrequencies({
@@ -261,7 +267,7 @@ export async function setupBackgroundDeliveryForEnabledMetrics(
  * Read current metric preferences and (re-)subscribe to HealthKit observer
  * queries for all enabled metrics. Cleans up any existing subscriptions first.
  */
-function rebuildSubscriptions(owner?: WritebackAccount): void {
+function rebuildSubscriptions(owner?: ObserverScope): void {
   cleanupAllSubscriptions();
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = null;
@@ -414,7 +420,7 @@ export function refreshSubscriptions(
 let stopWatching: (() => void) | undefined;
 let deliveryUpdates = Promise.resolve();
 
-function resetObservers() {
+function resetObservers(clearNative = true) {
   const generation = ++deliveryGeneration;
   // Start a new attempt here. Cleanup may fail before the profile lookup
   // finishes, so registering that profile must not clear its pending retry.
@@ -423,6 +429,7 @@ function resetObservers() {
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = null;
   cleanupAllSubscriptions();
+  if (!clearNative) return;
   // Finish any old enable call before disabling it, and finish disabling
   // before enabling delivery for the next profile.
   deliveryUpdates = deliveryUpdates.then(() =>
@@ -434,10 +441,10 @@ export function startObservers(
   onDataAvailable: () => void,
   verified?: WritebackAccount
 ): void {
-  stopWatching?.();
+  if (stopWatching) stopObservers('unmount');
   storedCallback = onDataAvailable;
-  let active: WritebackAccount | undefined;
-  const register = (owner: WritebackAccount) => {
+  let active: ObserverScope | undefined;
+  const register = (owner: ObserverScope) => {
     if (
       !owner.current() ||
       (!retryRegistration &&
@@ -459,29 +466,53 @@ export function startObservers(
         );
       });
   };
-  const reload = () => {
+  const onVerified = (owner: WritebackAccount) => {
+    if (!owner.current()) return;
+    if (!active?.current() || active.importKey('') !== owner.importKey('')) {
+      void rememberObserverScope(owner);
+    }
+    register(owner);
+  };
+  const unsubscribe = subscribeAccountChanged(() => {
     active = undefined;
     resetObservers();
-    // On failure stay unsubscribed until a sync or settings read verifies the account.
+    void forgetObserverScope();
     void writebackAccount();
-  };
-  const unsubscribe = subscribeAccountChanged(reload);
-  const stopVerified = subscribeHealthAccountVerified(register);
+  });
+  const stopVerified = subscribeHealthAccountVerified(onVerified);
   stopWatching = () => {
     unsubscribe();
     stopVerified();
   };
   if (verified?.current()) {
-    resetObservers();
-    register(verified);
-  } else reload();
+    onVerified(verified);
+    return;
+  }
+
+  // Restore the local notification subscription before waiting on a server
+  // that may be offline. A newer verification, switch or stop takes priority.
+  const generation = deliveryGeneration;
+  void loadObserverScope().then((cached) => {
+    if (generation !== deliveryGeneration || active) return;
+    if (cached === 'changed') {
+      resetObservers();
+      void forgetObserverScope();
+    } else if (cached?.current()) {
+      register(cached);
+    }
+    void writebackAccount();
+  });
 }
 
-export function stopObservers(): void {
+export function stopObservers(
+  reason: 'disabled' | 'unmount' = 'disabled'
+): void {
   stopWatching?.();
   stopWatching = undefined;
   storedCallback = null;
-  resetObservers();
+  // Unmounting the JS tree does not turn off the user's background sync.
+  resetObservers(reason === 'disabled');
+  if (reason === 'disabled') void forgetObserverScope();
 }
 
 export function cleanupAllSubscriptions(): void {

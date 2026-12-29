@@ -1,7 +1,10 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { notifyAccountChanged } from '../../../src/offline/events';
 import { writebackAccount } from '../../../src/services/shared/writebackAccount';
 import { apiFetch } from '../../../src/services/api/apiClient';
 let mockGeneration = 0;
+let mockCredential = 'test';
+let mockUrl = 'https://unit.test';
 jest.mock('../../../src/services/api/apiClient', () => ({
   apiFetch: jest.fn(),
   normalizeUrl: (url: string) => url,
@@ -9,8 +12,8 @@ jest.mock('../../../src/services/api/apiClient', () => ({
 jest.mock('../../../src/services/storage', () => ({
   getActiveServerConfig: async () => ({
     id: 'config',
-    url: 'https://unit.test',
-    apiKey: 'test',
+    url: mockUrl,
+    apiKey: mockCredential,
   }),
   serverConfigGeneration: () => mockGeneration,
   hasActiveServerConfigTransition: () => false,
@@ -48,7 +51,10 @@ const mockEnableBgDelivery = hkEnableBackgroundDelivery as jest.Mock;
 const mockDisableBgDelivery = hkDisableBackgroundDelivery as jest.Mock;
 const mockSubscribeToChanges = hkSubscribeToChanges as jest.Mock;
 
-beforeEach(() => {
+beforeEach(async () => {
+  mockCredential = 'test';
+  mockUrl = 'https://unit.test';
+  await AsyncStorage.clear();
   jest.clearAllMocks();
   cleanupAllSubscriptions();
 });
@@ -276,6 +282,122 @@ describe('rebuildSubscriptions race condition', () => {
       'HKQuantityTypeIdentifierHeartRate',
       expect.any(Function)
     );
+  });
+});
+
+describe('restoring HealthKit observers at startup', () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const profile = jest.mocked(apiFetch);
+  const steps = 'HKQuantityTypeIdentifierStepCount';
+  const weight = 'HKQuantityTypeIdentifierBodyMass';
+  const enabled = new Set<string>();
+  const verify = async (id: string) => {
+    profile.mockResolvedValueOnce({ id });
+    return (await writebackAccount())!;
+  };
+
+  beforeEach(async () => {
+    enabled.clear();
+    mockSubscribeToChanges.mockReturnValue({ remove: jest.fn() });
+    mockLoadHealthPreference.mockImplementation(async (key: string) =>
+      enabled.has(key)
+    );
+    const owner = await verify('A');
+    enabled.add(owner.importKey('syncStepsEnabled'));
+    startObservers(jest.fn(), owner);
+    await flush();
+    stopObservers('unmount');
+    await flush();
+    jest.clearAllMocks();
+  });
+
+  afterEach(async () => {
+    stopObservers();
+    await flush();
+  });
+
+  it('registers offline without clearing delivery and avoids duplicate subscriptions on reconnect', async () => {
+    profile.mockRejectedValueOnce(new Error('offline'));
+    startObservers(jest.fn());
+    await flush();
+    expect(mockSubscribeToChanges).toHaveBeenCalledWith(
+      steps,
+      expect.any(Function)
+    );
+    expect(mockEnableBgDelivery).toHaveBeenCalledWith(
+      steps,
+      UpdateFrequency.hourly
+    );
+    expect(disableAllBackgroundDelivery).not.toHaveBeenCalled();
+    await verify('A');
+    await flush();
+    expect(mockSubscribeToChanges).toHaveBeenCalledTimes(1);
+    expect(mockEnableBgDelivery).toHaveBeenCalledTimes(1);
+    expect(disableAllBackgroundDelivery).not.toHaveBeenCalled();
+  });
+
+  it('replaces cached observers when live verification identifies another profile', async () => {
+    const other = await verify('B');
+    enabled.add(other.importKey('syncWeightEnabled'));
+    let finish!: () => void;
+    profile.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ id: 'B' });
+      })
+    );
+    startObservers(jest.fn());
+    await flush();
+    expect(mockSubscribeToChanges).toHaveBeenCalledWith(
+      steps,
+      expect.any(Function)
+    );
+    finish();
+    await flush();
+    expect(disableAllBackgroundDelivery).toHaveBeenCalledTimes(1);
+    expect(mockSubscribeToChanges).toHaveBeenLastCalledWith(
+      weight,
+      expect.any(Function)
+    );
+  });
+
+  it.each(['credential', 'address'] as const)(
+    'does not reuse the same saved connection after a change of %s',
+    async (change) => {
+      if (change === 'credential') mockCredential = 'replacement';
+      else mockUrl = 'https://other.test';
+      profile.mockRejectedValueOnce(new Error('offline'));
+      startObservers(jest.fn());
+      await flush();
+      expect(mockSubscribeToChanges).not.toHaveBeenCalled();
+      expect(mockEnableBgDelivery).not.toHaveBeenCalled();
+      expect(disableAllBackgroundDelivery).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('does not repopulate the cache after background sync is disabled mid-save', async () => {
+    const owner = await verify('A');
+    startObservers(jest.fn(), owner);
+    stopObservers();
+    await flush();
+    jest.clearAllMocks();
+    profile.mockRejectedValueOnce(new Error('offline'));
+    startObservers(jest.fn());
+    await flush();
+    expect(mockSubscribeToChanges).not.toHaveBeenCalled();
+    expect(mockEnableBgDelivery).not.toHaveBeenCalled();
+  });
+
+  it('discards a pending restore if background sync is disabled', async () => {
+    startObservers(jest.fn());
+    stopObservers();
+    await flush();
+    expect(mockSubscribeToChanges).not.toHaveBeenCalled();
+    expect(mockEnableBgDelivery).not.toHaveBeenCalled();
+    expect(disableAllBackgroundDelivery).toHaveBeenCalledTimes(1);
+    profile.mockRejectedValueOnce(new Error('offline'));
+    startObservers(jest.fn());
+    await flush();
+    expect(mockSubscribeToChanges).not.toHaveBeenCalled();
   });
 });
 
