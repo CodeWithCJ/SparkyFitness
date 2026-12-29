@@ -30,7 +30,11 @@ import Animated, {
   useSharedValue,
   type SharedValue,
 } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { EnergyUnit } from '@workspace/shared';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { useCSSVariable } from 'uniwind';
 
@@ -48,8 +52,9 @@ import {
   useReorderRowPreviewStyle,
 } from '../components/WorkoutReorderList';
 import { invalidateFoodCache } from '../hooks/invalidateFoodCache';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { formatLocalizedNumber } from '../localization';
+import { formatLocalizedNumber, useAppLocale } from '../localization';
 import { createFoodEntry } from '../services/api/foodEntriesApi';
 import { fetchFoods, searchFoods } from '../services/api/foodsApi';
 import { fetchMealTypes } from '../services/api/mealTypesApi';
@@ -72,6 +77,7 @@ import { useScaleStore } from '../stores/scaleStore';
 import type { FoodItem } from '../types/foods';
 import type { MealType } from '../types/mealTypes';
 import type { RootStackScreenProps } from '../types/navigation';
+import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 
 type ConnectedHandle = Extract<ConnectOutcome, { kind: 'connected' }>;
 
@@ -88,12 +94,17 @@ function presetSignature(preset: ScalePreset): string {
   return `${preset.name}|${Math.round(calories100g)}|${Math.round(protein100g)}|${Math.round(carbs100g)}|${Math.round(fat100g)}`;
 }
 
+type LoadState = 'idle' | 'loading' | 'loaded' | 'error';
+
+const EMPTY_KEYS: string[] = [];
+
 interface ScalePresetRowProps {
   preset: ScalePreset;
   index: number;
   totalRows: number;
   disabled: boolean;
   textMuted: string;
+  energyUnit: EnergyUnit;
   activeDragIndex: SharedValue<number>;
   panY: SharedValue<number>;
   committingTranslate: SharedValue<number>;
@@ -109,6 +120,7 @@ const ScalePresetRow: React.FC<ScalePresetRowProps> = ({
   totalRows,
   disabled,
   textMuted,
+  energyUnit,
   activeDragIndex,
   panY,
   committingTranslate,
@@ -242,12 +254,14 @@ const ScalePresetRow: React.FC<ScalePresetRowProps> = ({
                 className="text-xs text-text-secondary mt-0.5"
                 numberOfLines={1}
               >
-                {t('kitchenScale.cosori.macroPer100g', {
+                {t('kitchenScale.cosori.macroPer100gEnergy', {
                   defaultValue:
-                    '{{kcal}} kcal · P {{protein}}g · C {{carbs}}g · F {{fat}}g / 100g',
-                  kcal: formatLocalizedNumber(
-                    Math.round(preset.profile.calories100g)
+                    '{{energy}} {{energyUnit}} · P {{protein}}g · C {{carbs}}g · F {{fat}}g / 100g',
+                  energy: formatEnergyNumber(
+                    preset.profile.calories100g,
+                    energyUnit
                   ),
+                  energyUnit: energyUnitLabel(energyUnit, t),
                   protein: formatLocalizedNumber(
                     Math.round(preset.profile.protein100g)
                   ),
@@ -305,22 +319,33 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const appLocale = useAppLocale();
+  const energyUnit = useEnergyUnit();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
   const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
   const queryClient = useContext(QueryClientContext);
   const paired = useScaleStore((state) => state.paired);
-  const syncedOfflineKeys = useScaleStore((state) => state.syncedOfflineKeys);
+  const deviceId = paired?.deviceId ?? '';
+  const syncedOfflineKeys = useScaleStore((state) =>
+    deviceId
+      ? (state.offlineHistoryByDevice[deviceId]?.syncedKeys ?? EMPTY_KEYS)
+      : EMPTY_KEYS
+  );
   const markOfflineRecordsSynced = useScaleStore(
     (state) => state.markOfflineRecordsSynced
   );
   const clearOfflineSyncHistory = useScaleStore(
     (state) => state.clearOfflineSyncHistory
   );
+  const getOrCreateOfflineClientId = useScaleStore(
+    (state) => state.getOrCreateOfflineClientId
+  );
 
   const connectionRef = useRef<ConnectedHandle | null>(null);
   const mountedRef = useRef(true);
   const autoConnectedRef = useRef(false);
+  const busyRef = useRef(false);
 
   const header = useScreenHeader({
     title:
@@ -342,9 +367,11 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
   const [busy, setBusy] = useState(false);
 
   const [presets, setPresets] = useState<ScalePreset[]>([]);
+  const [presetsState, setPresetsState] = useState<LoadState>('idle');
   const [offlineRecords, setOfflineRecords] = useState<ScaleOfflineRecord[]>(
     []
   );
+  const [historyState, setHistoryState] = useState<LoadState>('idle');
   const [mealTypes, setMealTypes] = useState<MealType[]>([]);
   const [libraryFoods, setLibraryFoods] = useState<FoodItem[]>([]);
   const [showSynced, setShowSynced] = useState(false);
@@ -363,14 +390,14 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
         });
       }
       const date = new Date(timestampSeconds * 1000);
-      return date.toLocaleString(undefined, {
+      return date.toLocaleString(appLocale, {
         month: 'short',
         day: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
       });
     },
-    [t]
+    [appLocale, t]
   );
 
   const closeConnection = useCallback(async () => {
@@ -390,19 +417,33 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
   }, [closeConnection]);
 
   const loadDataFromHandle = useCallback(async (handle: ConnectedHandle) => {
+    setPresetsState('loading');
+    setHistoryState('loading');
     const [presetsRes, historyRes, mealsRes, foodsRes] =
       await Promise.allSettled([
-        handle.queryPresets ? handle.queryPresets() : Promise.resolve([]),
+        handle.queryPresets
+          ? handle.queryPresets()
+          : Promise.reject(new Error('Presets not supported')),
         handle.queryOfflineHistory
           ? handle.queryOfflineHistory(0)
-          : Promise.resolve([]),
+          : Promise.reject(new Error('Offline history not supported')),
         fetchMealTypes(),
         fetchFoods(),
       ]);
     if (!mountedRef.current) return;
 
-    if (presetsRes.status === 'fulfilled') setPresets(presetsRes.value);
-    if (historyRes.status === 'fulfilled') setOfflineRecords(historyRes.value);
+    if (presetsRes.status === 'fulfilled') {
+      setPresets(presetsRes.value);
+      setPresetsState('loaded');
+    } else {
+      setPresetsState('error');
+    }
+    if (historyRes.status === 'fulfilled') {
+      setOfflineRecords(historyRes.value);
+      setHistoryState('loaded');
+    } else {
+      setHistoryState('error');
+    }
     if (mealsRes.status === 'fulfilled') setMealTypes(mealsRes.value);
     if (foodsRes.status === 'fulfilled') {
       const seen = new Set<string>();
@@ -421,13 +462,15 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
   }, []);
 
   const handleConnectOrRefresh = useCallback(async () => {
-    if (!paired) return;
+    if (!paired || busyRef.current) return;
     setConnError(null);
     if (connectionRef.current) {
+      busyRef.current = true;
       setBusy(true);
       try {
         await loadDataFromHandle(connectionRef.current);
       } finally {
+        busyRef.current = false;
         if (mountedRef.current) setBusy(false);
       }
       return;
@@ -439,6 +482,8 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
         if (event.kind === 'disconnected' && mountedRef.current) {
           connectionRef.current = null;
           setConnState('idle');
+          setPresetsState('idle');
+          setHistoryState('idle');
         }
       });
       if (!mountedRef.current) {
@@ -465,7 +510,14 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
       }
       connectionRef.current = outcome;
       setConnState('connected');
-      await loadDataFromHandle(outcome);
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        await loadDataFromHandle(outcome);
+      } finally {
+        busyRef.current = false;
+        if (mountedRef.current) setBusy(false);
+      }
     } catch (error) {
       if (!mountedRef.current) return;
       setConnState('error');
@@ -475,7 +527,11 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
 
   const handleDisconnect = useCallback(async () => {
     await closeConnection();
-    if (mountedRef.current) setConnState('idle');
+    if (mountedRef.current) {
+      setConnState('idle');
+      setPresetsState('idle');
+      setHistoryState('idle');
+    }
   }, [closeConnection]);
 
   useEffect(() => {
@@ -536,12 +592,13 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
   const savePresets = useCallback(
     async (nextPresets: ScalePreset[], rollbackPresets?: ScalePreset[]) => {
       const handle = connectionRef.current;
-      if (!handle?.setPresets) {
+      if (!handle?.setPresets || presetsState !== 'loaded') {
         if (rollbackPresets && mountedRef.current) {
           setPresets(rollbackPresets);
         }
         return;
       }
+      busyRef.current = true;
       setBusy(true);
       try {
         const saved = await handle.setPresets(nextPresets);
@@ -570,16 +627,18 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
           text2: errorText(error),
         });
       } finally {
+        busyRef.current = false;
         if (mountedRef.current) setBusy(false);
       }
     },
-    [t]
+    [presetsState, t]
   );
 
   const handleReorderPreset = useCallback(
     (fromIndex: number, toIndex: number) => {
       if (
-        busy ||
+        busyRef.current ||
+        presetsState !== 'loaded' ||
         fromIndex === toIndex ||
         fromIndex < 0 ||
         fromIndex >= presets.length ||
@@ -600,11 +659,19 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
       setPresets(reordered);
       void savePresets(reordered, presets);
     },
-    [busy, presets, activeDragIndex, panY, committingTranslate, savePresets]
+    [
+      presetsState,
+      presets,
+      activeDragIndex,
+      panY,
+      committingTranslate,
+      savePresets,
+    ]
   );
 
   const handleRemovePreset = useCallback(
     (index: number) => {
+      if (busyRef.current || presetsState !== 'loaded') return;
       const next = presets
         .filter((_, idx) => idx !== index)
         .map((preset, idx) => ({
@@ -613,11 +680,12 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
         }));
       void savePresets(next, presets);
     },
-    [presets, savePresets]
+    [presetsState, presets, savePresets]
   );
 
   const handleAddFoodPreset = useCallback(
     (food: FoodItem) => {
+      if (busyRef.current || presetsState !== 'loaded') return;
       const preset = foodItemToScalePreset(food, presets.length + 1);
       if (!preset) {
         Toast.show({
@@ -626,7 +694,8 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
             defaultValue: 'Cannot add to scale',
           }),
           text2: t('kitchenScale.cosori.cannotAddBody', {
-            defaultValue: 'Choose a food whose default serving is in g or ml.',
+            defaultValue:
+              'Choose a food whose default serving is a weight unit (g, oz, lb).',
           }),
         });
         return;
@@ -636,7 +705,7 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
       setSearchResults([]);
       void savePresets([...presets, preset]);
     },
-    [presets, savePresets, t]
+    [presetsState, presets, savePresets, t]
   );
 
   // Debounced server search while the preset food picker modal is open
@@ -706,6 +775,8 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
 
   const logOneOfflineRecord = useCallback(
     async (record: ScaleOfflineRecord) => {
+      if (!deviceId || busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
       try {
         const mts = await ensureMealTypes();
@@ -718,13 +789,15 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
           );
         }
         const matched = findMatchingFood(record.name);
+        const clientId = getOrCreateOfflineClientId(deviceId, record.key);
         const payload = buildOfflineFoodEntryPayload(
           record,
           mealTypeId,
-          matched
+          matched,
+          clientId
         );
         await createFoodEntry(payload);
-        markOfflineRecordsSynced([record.key], record.timestamp);
+        markOfflineRecordsSynced(deviceId, [record.key], record.timestamp);
         if (queryClient) invalidateFoodCache(queryClient, payload.entry_date);
         Toast.show({
           type: 'success',
@@ -746,12 +819,15 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
           text2: errorText(error),
         });
       } finally {
+        busyRef.current = false;
         if (mountedRef.current) setBusy(false);
       }
     },
     [
+      deviceId,
       ensureMealTypes,
       findMatchingFood,
+      getOrCreateOfflineClientId,
       markOfflineRecordsSynced,
       queryClient,
       t,
@@ -759,8 +835,10 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
   );
 
   const handleImportAllOffline = useCallback(async () => {
-    if (unsyncedRecords.length === 0) return;
+    if (!deviceId || unsyncedRecords.length === 0 || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
+    let importedCount = 0;
     try {
       const mts = await ensureMealTypes();
       if (mts.length === 0) {
@@ -770,31 +848,26 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
           })
         );
       }
-      const syncedKeys: string[] = [];
-      let maxEpoch = 0;
-      const dates = new Set<string>();
       for (const rec of unsyncedRecords) {
         const mealTypeId = inferMealTypeId(rec.timestamp, mts);
         if (!mealTypeId) continue;
+        const clientId = getOrCreateOfflineClientId(deviceId, rec.key);
         const payload = buildOfflineFoodEntryPayload(
           rec,
           mealTypeId,
-          findMatchingFood(rec.name)
+          findMatchingFood(rec.name),
+          clientId
         );
         await createFoodEntry(payload);
-        syncedKeys.push(rec.key);
-        dates.add(payload.entry_date);
-        if (rec.timestamp > maxEpoch) maxEpoch = rec.timestamp;
+        markOfflineRecordsSynced(deviceId, [rec.key], rec.timestamp);
+        if (queryClient) invalidateFoodCache(queryClient, payload.entry_date);
+        importedCount += 1;
       }
-      if (syncedKeys.length > 0) {
-        markOfflineRecordsSynced(syncedKeys, maxEpoch);
-        if (queryClient) {
-          dates.forEach((d) => invalidateFoodCache(queryClient, d));
-        }
+      if (importedCount > 0) {
         Toast.show({
           type: 'success',
           text1: t('kitchenScale.cosori.importedCount', {
-            count: syncedKeys.length,
+            count: importedCount,
             defaultValue: 'Imported {{count}} weighings',
             defaultValue_one: 'Imported {{count}} weighing',
             defaultValue_other: 'Imported {{count}} weighings',
@@ -807,14 +880,25 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
         text1: t('kitchenScale.cosori.importFailedTitle', {
           defaultValue: 'Import failed',
         }),
-        text2: errorText(error),
+        text2:
+          importedCount > 0
+            ? `${t('kitchenScale.cosori.importedCount', {
+                count: importedCount,
+                defaultValue: 'Imported {{count}} weighings',
+                defaultValue_one: 'Imported {{count}} weighing',
+                defaultValue_other: 'Imported {{count}} weighings',
+              })} — ${errorText(error)}`
+            : errorText(error),
       });
     } finally {
+      busyRef.current = false;
       if (mountedRef.current) setBusy(false);
     }
   }, [
+    deviceId,
     ensureMealTypes,
     findMatchingFood,
+    getOrCreateOfflineClientId,
     markOfflineRecordsSynced,
     queryClient,
     t,
@@ -826,6 +910,30 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
   if (!paired) {
     return null;
   }
+
+  const presetsLabel = t('kitchenScale.cosori.presetsCount', {
+    count: presets.length,
+    defaultValue: '{{count}} presets',
+    defaultValue_one: '{{count}} preset',
+    defaultValue_other: '{{count}} presets',
+  });
+  const weighingsLabel = t('kitchenScale.cosori.newWeighingsCount', {
+    count: unsyncedRecords.length,
+    defaultValue: '{{count}} new offline weighings',
+    defaultValue_one: '{{count}} new offline weighing',
+    defaultValue_other: '{{count}} new offline weighings',
+  });
+  const connectedSubtitle =
+    presetsState === 'loading' || historyState === 'loading'
+      ? t('kitchenScale.cosori.loadingData', {
+          defaultValue: 'Loading presets & history…',
+        })
+      : t('kitchenScale.cosori.connectedSummary', {
+          defaultValue: '{{presets}} · {{weighings}} · Tap to refresh',
+          presets: presetsLabel,
+          weighings: weighingsLabel,
+        });
+  const presetWritesDisabled = busy || presetsState !== 'loaded';
 
   return (
     <View className="flex-1 bg-background">
@@ -850,12 +958,7 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
                     defaultValue: 'Connecting to scale…',
                   })
                 : connState === 'connected'
-                  ? t('kitchenScale.cosori.connectedSummary', {
-                      defaultValue:
-                        '{{presetCount}} presets · {{newCount}} new offline weighings · Tap to refresh',
-                      presetCount: formatLocalizedNumber(presets.length),
-                      newCount: formatLocalizedNumber(unsyncedRecords.length),
-                    })
+                  ? connectedSubtitle
                   : t('kitchenScale.cosori.connectHint', {
                       defaultValue:
                         'Wake your scale and connect to manage presets & history.',
@@ -911,7 +1014,22 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
                   'Hold and drag to reorder, or swipe left to remove.',
               })}
             >
-              {presets.length === 0 ? (
+              {presetsState === 'error' ? (
+                <SettingsRow
+                  title={t('kitchenScale.cosori.presetsLoadErrorTitle', {
+                    defaultValue: 'Could not load presets',
+                  })}
+                  subtitle={t('kitchenScale.cosori.presetsLoadErrorSubtitle', {
+                    defaultValue: 'Tap above to refresh from your scale.',
+                  })}
+                />
+              ) : presetsState !== 'loaded' ? (
+                <SettingsRow
+                  title={t('kitchenScale.cosori.loadingData', {
+                    defaultValue: 'Loading presets & history…',
+                  })}
+                />
+              ) : presets.length === 0 ? (
                 <SettingsRow
                   title={t('kitchenScale.cosori.noPresetsTitle', {
                     defaultValue: 'No presets on scale',
@@ -929,8 +1047,9 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
                       preset={preset}
                       index={index}
                       totalRows={presets.length}
-                      disabled={busy}
+                      disabled={presetWritesDisabled}
                       textMuted={textMuted}
+                      energyUnit={energyUnit}
                       activeDragIndex={activeDragIndex}
                       panY={panY}
                       committingTranslate={committingTranslate}
@@ -951,7 +1070,7 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
                   defaultValue:
                     'Search or pick from your recent SparkyFitness foods.',
                 })}
-                disabled={busy}
+                disabled={presetWritesDisabled}
                 onPress={() => setPickerOpen(true)}
               />
             </SettingsRowGroup>
@@ -966,7 +1085,22 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
                   'Weighings saved on the scale while disconnected from your phone.',
               })}
             >
-              {unsyncedRecords.length === 0 ? (
+              {historyState === 'error' ? (
+                <SettingsRow
+                  title={t('kitchenScale.cosori.historyLoadErrorTitle', {
+                    defaultValue: 'Could not load offline weighings',
+                  })}
+                  subtitle={t('kitchenScale.cosori.historyLoadErrorSubtitle', {
+                    defaultValue: 'Tap above to refresh from your scale.',
+                  })}
+                />
+              ) : historyState !== 'loaded' ? (
+                <SettingsRow
+                  title={t('kitchenScale.cosori.loadingData', {
+                    defaultValue: 'Loading presets & history…',
+                  })}
+                />
+              ) : unsyncedRecords.length === 0 ? (
                 <SettingsRow
                   title={t('kitchenScale.cosori.allCaughtUpTitle', {
                     defaultValue: 'All caught up',
@@ -1002,12 +1136,14 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
                               })}
                             </Text>
                             <Text className="text-xs text-text-secondary mt-0.5">
-                              {t('kitchenScale.cosori.macroTotal', {
+                              {t('kitchenScale.cosori.macroTotalEnergy', {
                                 defaultValue:
-                                  '{{kcal}} kcal · P {{protein}}g · C {{carbs}}g · F {{fat}}g',
-                                kcal: formatLocalizedNumber(
-                                  Math.round(rec.caloriesKcal)
+                                  '{{energy}} {{energyUnit}} · P {{protein}}g · C {{carbs}}g · F {{fat}}g',
+                                energy: formatEnergyNumber(
+                                  rec.caloriesKcal,
+                                  energyUnit
                                 ),
+                                energyUnit: energyUnitLabel(energyUnit, t),
                                 protein: formatLocalizedNumber(
                                   Math.round(rec.proteinG)
                                 ),
@@ -1036,6 +1172,7 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
                               disabled={busy}
                               onPress={() => {
                                 markOfflineRecordsSynced(
+                                  deviceId,
                                   [rec.key],
                                   rec.timestamp
                                 );
@@ -1132,7 +1269,7 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
                       'Allows previously skipped or imported weighings to appear again.',
                   })}
                   onPress={() => {
-                    clearOfflineSyncHistory();
+                    clearOfflineSyncHistory(deviceId);
                     Toast.show({
                       type: 'info',
                       text1: t('kitchenScale.cosori.resetHistoryToast', {
@@ -1153,9 +1290,9 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
         presentationStyle="pageSheet"
         onRequestClose={() => setPickerOpen(false)}
       >
-        <View
+        <SafeAreaView
+          edges={['top', 'bottom']}
           className="flex-1 bg-background"
-          style={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom }}
         >
           <View className="px-4 py-3 flex-row items-center justify-between border-b border-border-subtle">
             <Text className="text-lg font-semibold text-text-primary">
@@ -1207,18 +1344,20 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
                         title={food.name}
                         subtitle={
                           supported
-                            ? t('kitchenScale.cosori.servingSummary', {
+                            ? t('kitchenScale.cosori.servingEnergySummary', {
                                 defaultValue:
-                                  '{{kcal}} kcal per {{size}}{{unit}}',
-                                kcal: formatLocalizedNumber(
-                                  Math.round(dv.calories || 0)
+                                  '{{energy}} {{energyUnit}} per {{size}}{{unit}}',
+                                energy: formatEnergyNumber(
+                                  dv.calories || 0,
+                                  energyUnit
                                 ),
+                                energyUnit: energyUnitLabel(energyUnit, t),
                                 size: formatLocalizedNumber(dv.serving_size),
                                 unit: dv.serving_unit,
                               })
                             : t('kitchenScale.cosori.unsupportedServing', {
                                 defaultValue:
-                                  'Default serving ({{unit}}) is not g/ml',
+                                  'Default serving ({{unit}}) is not a weight unit',
                                 unit:
                                   dv?.serving_unit ??
                                   t('kitchenScale.cosori.unknownUnit', {
@@ -1235,7 +1374,7 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
               )}
             </ScrollView>
           )}
-        </View>
+        </SafeAreaView>
       </Modal>
     </View>
   );

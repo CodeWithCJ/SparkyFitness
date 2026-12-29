@@ -118,6 +118,7 @@ jest.mock('@react-navigation/native', () => {
     ...actual,
     useNavigation: () => mockNavigation,
     useFocusEffect: (cb: () => void) => mockUseFocusEffect(cb),
+    useIsFocused: () => true,
     StackActions: {
       pop: (count: number) => mockPop(count),
       popToTop: () => mockPopToTop(),

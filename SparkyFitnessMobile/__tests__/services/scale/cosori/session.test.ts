@@ -471,4 +471,94 @@ describe('createCosoriSession', () => {
 
     await session.stop();
   });
+
+  it('keeps external nutrition profile across ticks and lets arrows cycle after preset save', async () => {
+    const fake = createFakeCosoriTransport();
+    const events: ScaleEvent[] = [];
+    const session = createCosoriSession(fake.transport, { macAddress: MAC });
+    const profile = {
+      name: 'Greek Yogurt',
+      calories100g: 97,
+      protein100g: 9,
+      fat100g: 5,
+      saturatedFat100g: 3,
+      transFat100g: 0,
+      carbs100g: 4,
+      fiber100g: 0,
+      sugars100g: 4,
+      cholesterolMg100g: 15,
+      sodiumMg100g: 36,
+      ironMg100g: 0,
+    };
+
+    await session.start((ev) => events.push(ev));
+    await session.setNutritionProfile?.(profile);
+    fake.sendWeight(100, true);
+    const beforeTick = fake.foodPushes.length;
+    fake.sendTick();
+    expect(events).toContainEqual({ kind: 'confirmed', grams: 100 });
+
+    // External profile stays active so a validation failure keeps streaming macros.
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    fake.sendWeight(120, true);
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(fake.foodPushes.length).toBeGreaterThan(beforeTick);
+
+    // Clear external profile, select a preset, replace presets, then verify arrow cycling still works.
+    await session.setNutritionProfile?.(null);
+    const p1: ScalePreset = {
+      slotId: 1,
+      name: 'Alpha',
+      referenceWeightGrams: 100,
+      profile,
+    };
+    const p2: ScalePreset = {
+      slotId: 2,
+      name: 'Beta',
+      referenceWeightGrams: 100,
+      profile,
+    };
+    await session.setPresets?.([p1, p2]);
+    fake.sendArrow('right');
+    await session.setPresets?.([p2, p1]);
+    fake.sendArrow('right');
+    const selected = events
+      .filter(
+        (e): e is Extract<ScaleEvent, { kind: 'presetSelected' }> =>
+          e.kind === 'presetSelected'
+      )
+      .map((e) => e.preset.name);
+    expect(selected).toEqual(['Alpha', 'Beta']);
+
+    await session.stop();
+  });
+
+  it('cleans up pending timer when a request write rejects', async () => {
+    const fake = createFakeCosoriTransport();
+    let failNext = false;
+    const flakyTransport: ScaleTransport = {
+      ...fake.transport,
+      async writeWithoutResponse(addr, bytes) {
+        if (failNext) {
+          failNext = false;
+          throw new Error('BLE write failed');
+        }
+        return fake.transport.writeWithoutResponse(addr, bytes);
+      },
+      async write(addr, bytes) {
+        if (failNext) {
+          failNext = false;
+          throw new Error('BLE write failed');
+        }
+        return fake.transport.write(addr, bytes);
+      },
+    };
+    const session = createCosoriSession(flakyTransport, { macAddress: MAC });
+    await session.start(() => undefined);
+
+    failNext = true;
+    await expect(session.queryPresets?.()).rejects.toThrow('BLE write failed');
+
+    await session.stop();
+  });
 });

@@ -17,7 +17,11 @@ const KitchenScaleChip: React.FC<KitchenScaleChipProps> = ({ scale }) => {
 
   const line = (text: string, onPress?: () => void) =>
     onPress ? (
-      <TouchableOpacity onPress={onPress} accessibilityRole="button">
+      <TouchableOpacity
+        onPress={onPress}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+      >
         <Text className="text-accent-primary text-sm">{text}</Text>
       </TouchableOpacity>
     ) : (
@@ -72,6 +76,12 @@ const KitchenScaleChip: React.FC<KitchenScaleChipProps> = ({ scale }) => {
     );
   }
   if (scale.grams === null) {
+    if (scale.mode === 'manual') {
+      return statusLine(
+        t('kitchenScale.chip.weighAgain', { defaultValue: 'Weigh again' }),
+        scale.weighAgain
+      );
+    }
     return statusLine(
       t('kitchenScale.chip.ready', {
         defaultValue: 'Scale ready. Place your food on it.',

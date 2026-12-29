@@ -44,6 +44,8 @@ export interface UseKitchenScaleOptions {
   nutritionProfile?: ScaleNutritionProfile | null;
   /** Optional callback fired when a scale's physical confirm/tick button is pressed. */
   onConfirm?: (grams: number) => void;
+  /** When false, disconnects and ignores confirmations (e.g. while screen is blurred). */
+  active?: boolean;
 }
 
 export interface KitchenScale {
@@ -67,6 +69,7 @@ export function useKitchenScale({
   onQuantity,
   nutritionProfile = null,
   onConfirm,
+  active = true,
 }: UseKitchenScaleOptions): KitchenScale {
   const paired = useScaleStore((state) => state.paired);
   const enabled = useScaleStore((state) => state.enabled);
@@ -75,8 +78,8 @@ export function useKitchenScale({
   );
   const [follow, dispatch] = useReducer(followReducer, INITIAL_FOLLOW_STATE);
   const [attempt, setAttempt] = useState(0);
-  // A new attempt (new scale, toggled, retried) has no result yet: "connecting".
-  const attemptKey = `${paired?.deviceId ?? ''}|${enabled}|${attempt}`;
+  // A new attempt (new scale, toggled, retried, refocused) has no result yet: "connecting".
+  const attemptKey = `${paired?.deviceId ?? ''}|${enabled}|${active}|${attempt}`;
   const connectionStatus: ConnectionStatus =
     attemptResult?.key === attemptKey ? attemptResult.status : 'connecting';
   const autoRetries = useRef(0);
@@ -98,7 +101,7 @@ export function useKitchenScale({
   const nutritionKey = nutritionProfile ? JSON.stringify(nutritionProfile) : '';
 
   useEffect(() => {
-    if (!paired || !enabled) return undefined;
+    if (!paired || !enabled || !active) return undefined;
 
     let cancelled = false;
     let close: (() => Promise<void>) | null = null;
@@ -150,21 +153,27 @@ export function useKitchenScale({
       }
     };
 
-    void connectPairedScale(paired, onEvent).then((outcome) => {
-      if (outcome.kind === 'failed') {
-        if (!cancelled) {
-          setAttemptResult({ key: attemptKey, status: outcome.reason });
+    void connectPairedScale(paired, onEvent)
+      .then((outcome) => {
+        if (outcome.kind === 'failed') {
+          if (!cancelled) {
+            setAttemptResult({ key: attemptKey, status: outcome.reason });
+          }
+          return;
         }
-        return;
-      }
-      if (cancelled) {
-        void outcome.close();
-        return;
-      }
-      close = outcome.close;
-      setNutritionProfileRef.current = outcome.setNutritionProfile;
-      setAttemptResult({ key: attemptKey, status: 'ready' });
-    });
+        if (cancelled) {
+          void outcome.close();
+          return;
+        }
+        close = outcome.close;
+        setNutritionProfileRef.current = outcome.setNutritionProfile;
+        setAttemptResult({ key: attemptKey, status: 'ready' });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAttemptResult({ key: attemptKey, status: 'not-found' });
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -172,7 +181,7 @@ export function useKitchenScale({
       if (throttle !== undefined) clearTimeout(throttle);
       if (close) void close();
     };
-  }, [paired, enabled, attemptKey]);
+  }, [paired, enabled, active, attemptKey]);
 
   useEffect(() => {
     if (connectionStatus !== 'ready' || !setNutritionProfileRef.current) return;

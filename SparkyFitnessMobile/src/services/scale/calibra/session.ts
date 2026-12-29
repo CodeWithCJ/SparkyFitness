@@ -39,6 +39,8 @@ function hexCmd(cmd: number): string {
   return `0x${cmd.toString(16).padStart(2, '0')}`;
 }
 
+const MAX_START_RETRIES = 3;
+
 export function createCalibraSession(
   transport: ScaleTransport,
   options: CalibraSessionOptions = {}
@@ -49,7 +51,9 @@ export function createCalibraSession(
   let emit: (event: ScaleEvent) => void = () => undefined;
   let writes: Promise<void> = Promise.resolve();
   let stopped = false;
-  let startSent = false;
+  let startInFlight = false;
+  let startSucceeded = false;
+  let startAttempts = 0;
   let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
   let releases: (() => void)[] = [];
 
@@ -62,9 +66,28 @@ export function createCalibraSession(
   };
 
   const sendStart = (): void => {
-    if (startSent || stopped) return;
-    startSent = true;
-    write(EMPTY_0X98_FRAME);
+    if (
+      stopped ||
+      startSucceeded ||
+      startInFlight ||
+      startAttempts >= MAX_START_RETRIES
+    ) {
+      return;
+    }
+    startInFlight = true;
+    startAttempts += 1;
+    writes = writes
+      .then(() => transport.write(CALIBRA_WRITE, EMPTY_0X98_FRAME))
+      .then(
+        () => {
+          startSucceeded = true;
+          startInFlight = false;
+        },
+        (error: unknown) => {
+          startInFlight = false;
+          diagnostic(`start write failed: ${String(error)}`);
+        }
+      );
   };
 
   const handleRead = (result: ReadResult): void => {

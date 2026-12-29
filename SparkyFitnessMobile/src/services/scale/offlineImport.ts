@@ -3,12 +3,20 @@ import type { MealType } from '../../types/mealTypes';
 import { newUuid } from '../../utils/ids';
 import type { CreateFoodEntryPayload } from '../api/foodEntriesApi';
 import { gramsToQuantity } from './massUnits';
-import type { ScaleOfflineRecord, ScalePreset } from './ScaleDriver';
+import type {
+  ScaleNutritionProfile,
+  ScaleOfflineRecord,
+  ScalePreset,
+} from './ScaleDriver';
 
 const OFFLINE_ENTRY_NOTE = 'Logged offline via Cosori Smart Scale';
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 function pad2(n: number): string {
@@ -25,15 +33,54 @@ function formatLocalTime(date: Date): string {
 
 function unitsPer100g(servingUnit: string | undefined): number | null {
   const unitNorm = (servingUnit ?? '').trim().toLowerCase();
-  return (
-    gramsToQuantity(100, unitNorm) ??
-    (/^ml$|^millilit/.test(unitNorm) ? 100 : null)
-  );
+  return gramsToQuantity(100, unitNorm);
+}
+
+/**
+ * Normalizes a displayed food's nutrition values into a per-100g profile for
+ * two-way nutrition scales. Returns null when the serving unit is not a mass unit.
+ */
+export function buildScaleNutritionProfile(
+  name: string,
+  values: {
+    servingSize: number;
+    servingUnit: string;
+    calories?: number;
+    protein?: number;
+    fat?: number;
+    saturatedFat?: number;
+    transFat?: number;
+    carbs?: number;
+    fiber?: number;
+    sugars?: number;
+    cholesterol?: number;
+    sodium?: number;
+    iron?: number;
+  }
+): ScaleNutritionProfile | null {
+  if (!(values.servingSize > 0)) return null;
+  const per100 = unitsPer100g(values.servingUnit);
+  if (per100 === null) return null;
+  const factor = per100 / values.servingSize;
+  return {
+    name: name || 'Food',
+    calories100g: (values.calories || 0) * factor,
+    protein100g: (values.protein || 0) * factor,
+    fat100g: (values.fat || 0) * factor,
+    saturatedFat100g: (values.saturatedFat || 0) * factor,
+    transFat100g: (values.transFat || 0) * factor,
+    carbs100g: (values.carbs || 0) * factor,
+    fiber100g: (values.fiber || 0) * factor,
+    sugars100g: (values.sugars || 0) * factor,
+    cholesterolMg100g: (values.cholesterol || 0) * factor,
+    sodiumMg100g: (values.sodium || 0) * factor,
+    ironMg100g: (values.iron || 0) * factor,
+  };
 }
 
 /**
  * Converts a SparkyFitness library food into a Cosori scale preset normalized
- * to a 100g reference weight. Returns null if the default serving is not mass/ml.
+ * to a 100g reference weight. Returns null if the default serving is not a mass unit.
  */
 export function foodItemToScalePreset(
   food: FoodItem,
@@ -90,42 +137,50 @@ export function inferMealTypeId(
 
 /**
  * Builds a CreateFoodEntryPayload from a Cosori 0x4446 offline weighing record.
- * Links to `matchedFood` when supplied with a mass/ml default variant; otherwise
- * submits a standalone per-100g snapshot matching the scale's recorded macros.
+ * Links to `matchedFood` when supplied with a mass default variant (converting
+ * grams to the variant's serving unit); otherwise submits a standalone per-100g
+ * snapshot matching the scale's recorded macros.
  */
 export function buildOfflineFoodEntryPayload(
   record: ScaleOfflineRecord,
   mealTypeId: string,
-  matchedFood?: FoodItem | null
+  matchedFood?: FoodItem | null,
+  clientId?: string
 ): CreateFoodEntryPayload {
   const date =
     record.timestamp > 0 ? new Date(record.timestamp * 1000) : new Date();
+  const resolvedClientId = clientId ?? newUuid();
+
+  if (matchedFood && matchedFood.default_variant?.id) {
+    const converted = gramsToQuantity(
+      record.grams,
+      matchedFood.default_variant.serving_unit
+    );
+    if (converted !== null) {
+      return {
+        meal_type_id: mealTypeId,
+        quantity: Math.max(0.01, round2(converted)),
+        unit: matchedFood.default_variant.serving_unit,
+        entry_date: formatLocalDate(date),
+        entry_time: formatLocalTime(date),
+        notes: OFFLINE_ENTRY_NOTE,
+        client_id: resolvedClientId,
+        food_id: matchedFood.id,
+        variant_id: matchedFood.default_variant.id,
+      };
+    }
+  }
+
   const quantity = Math.max(0.1, round1(record.grams));
-  const base: CreateFoodEntryPayload = {
+  const factor = record.grams > 0 ? 100 / record.grams : 0;
+  return {
     meal_type_id: mealTypeId,
     quantity,
     unit: 'g',
     entry_date: formatLocalDate(date),
     entry_time: formatLocalTime(date),
     notes: OFFLINE_ENTRY_NOTE,
-    client_id: newUuid(),
-  };
-
-  if (
-    matchedFood &&
-    matchedFood.default_variant?.id &&
-    unitsPer100g(matchedFood.default_variant.serving_unit) !== null
-  ) {
-    return {
-      ...base,
-      food_id: matchedFood.id,
-      variant_id: matchedFood.default_variant.id,
-    };
-  }
-
-  const factor = record.grams > 0 ? 100 / record.grams : 0;
-  return {
-    ...base,
+    client_id: resolvedClientId,
     food_name: record.name || 'Cosori Offline Food',
     serving_size: 100,
     serving_unit: 'g',

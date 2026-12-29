@@ -17,7 +17,7 @@ import { formatLocalizedNumber } from '../localization';
 import KitchenScaleChip from '../components/KitchenScaleChip';
 import { useKitchenScale } from '../hooks/useKitchenScale';
 import { gramsToQuantity } from '../services/scale/massUnits';
-import type { ScaleNutritionProfile } from '../services/scale/ScaleDriver';
+import { buildScaleNutritionProfile } from '../services/scale/offlineImport';
 import {
   View,
   Text,
@@ -35,7 +35,11 @@ import {
   useReanimatedKeyboardAnimation,
 } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
-import { StackActions, useFocusEffect } from '@react-navigation/native';
+import {
+  StackActions,
+  useFocusEffect,
+  useIsFocused,
+} from '@react-navigation/native';
 import { useCSSVariable } from 'uniwind';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Icon from '../components/Icon';
@@ -1471,33 +1475,23 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     !isMealItem &&
     isCookedWeightUnit(displayValues.servingUnit);
   const quantityLocked = cookedSectionShown && cookedEnabled;
+  const isFocused = useIsFocused();
+  const isFocusedRef = useRef(isFocused);
+  useEffect(() => {
+    isFocusedRef.current = isFocused;
+  }, [isFocused]);
   const scaleSubmitRef = useRef<(() => void) | null>(null);
-  const scaleNutritionProfile = useMemo<ScaleNutritionProfile | null>(() => {
-    if (quantityLocked || !(displayValues.servingSize > 0)) return null;
-    const unitNorm = (displayValues.servingUnit || '').trim().toLowerCase();
-    const unitsPer100g =
-      gramsToQuantity(100, unitNorm) ??
-      (/^ml$|^millilit/.test(unitNorm) ? 100 : null);
-    if (unitsPer100g === null) return null;
-    const factor = unitsPer100g / displayValues.servingSize;
-    return {
-      name: activeItem.name || 'Food',
-      calories100g: (displayValues.calories || 0) * factor,
-      protein100g: (displayValues.protein || 0) * factor,
-      fat100g: (displayValues.fat || 0) * factor,
-      saturatedFat100g: (displayValues.saturatedFat || 0) * factor,
-      transFat100g: (displayValues.transFat || 0) * factor,
-      carbs100g: (displayValues.carbs || 0) * factor,
-      fiber100g: (displayValues.fiber || 0) * factor,
-      sugars100g: (displayValues.sugars || 0) * factor,
-      cholesterolMg100g: (displayValues.cholesterol || 0) * factor,
-      sodiumMg100g: (displayValues.sodium || 0) * factor,
-      ironMg100g: (displayValues.iron || 0) * factor,
-    };
-  }, [activeItem.name, displayValues, quantityLocked]);
+  const scaleNutritionProfile = useMemo(
+    () =>
+      quantityLocked
+        ? null
+        : buildScaleNutritionProfile(activeItem.name, displayValues),
+    [activeItem.name, displayValues, quantityLocked]
+  );
   const kitchenScale = useKitchenScale({
     servingUnit: displayValues.servingUnit,
     nutritionProfile: scaleNutritionProfile,
+    active: isFocused,
     onQuantity: (scaleQuantity) => {
       // "Weighed it cooked" calculates the raw quantity itself.
       if (quantityLocked) return;
@@ -1505,13 +1499,15 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       setQuantityText(formatServingSizeDisplay(scaleQuantity));
     },
     onConfirm: (grams) => {
-      if (quantityLocked || grams < 1) return;
-      const converted = gramsToQuantity(grams, displayValues.servingUnit);
-      if (converted !== null) {
-        setQuantityEdited(true);
-        setQuantityText(formatServingSizeDisplay(converted));
-      }
+      if (!isFocusedRef.current || quantityLocked) return;
+      const absGrams = Math.abs(grams);
+      if (absGrams < 1) return;
+      const converted = gramsToQuantity(absGrams, displayValues.servingUnit);
+      if (converted === null) return;
+      setQuantityEdited(true);
+      setQuantityText(formatServingSizeDisplay(converted));
       setTimeout(() => {
+        if (!isFocusedRef.current) return;
         scaleSubmitRef.current?.();
       }, 0);
     },

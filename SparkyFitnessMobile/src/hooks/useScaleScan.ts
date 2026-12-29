@@ -31,9 +31,11 @@ export function useScaleScan(): ScaleScan {
   const [results, setResults] = useState<ScanResult[]>([]);
   const [error, setError] = useState<string | null>(null);
   const stopScan = useRef<(() => void) | null>(null);
+  const scanGen = useRef(0);
   const mounted = useRef(true);
 
   const stop = useCallback(() => {
+    scanGen.current += 1;
     stopScan.current?.();
     stopScan.current = null;
     setScanning(false);
@@ -41,13 +43,15 @@ export function useScaleScan(): ScaleScan {
 
   const start = useCallback(async () => {
     stop();
+    const requestGen = scanGen.current;
     setResults([]);
     setError(null);
     const granted = await ensureBluetoothAccess();
-    if (!mounted.current) return; // left the screen while the permission prompt was open
+    if (!mounted.current || requestGen !== scanGen.current) return;
     setAccess(granted);
     if (granted !== 'ready') return;
 
+    stopScan.current?.();
     setScanning(true);
     stopScan.current = startScaleScan(
       (advertisement) => {

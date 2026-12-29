@@ -214,7 +214,17 @@ export function createCosoriSession(
         pending.set(key, { resolve, reject, timer });
       });
 
-      await writeChunked(frame);
+      try {
+        await writeChunked(frame);
+      } catch (error) {
+        const waiter = pending.get(key);
+        if (waiter) {
+          clearTimeout(waiter.timer);
+          pending.delete(key);
+        }
+        responsePromise.catch(() => undefined);
+        throw error;
+      }
       return responsePromise;
     };
 
@@ -386,8 +396,8 @@ export function createCosoriSession(
         }
         if (event.tick) {
           const confirmedGrams = latestWeightGrams;
-          activePresetIndex = null;
-          if (activeProfile) {
+          if (activePresetIndex !== null) {
+            activePresetIndex = null;
             activeProfile = null;
             clearPushTimer();
             void request(CMD_SET_SAVE_STATE, new Uint8Array([0x00]), {
@@ -553,7 +563,15 @@ export function createCosoriSession(
       await request(CMD_SET_PRESETS, payload, { timeoutMs: 5000 });
     }
     presets = normalized;
-    activePresetIndex = null;
+    if (activePresetIndex !== null) {
+      activePresetIndex = null;
+      activeProfile = null;
+      clearPushTimer();
+      void request(CMD_SET_SAVE_STATE, new Uint8Array([0x00]), {
+        timeoutMs: 1500,
+        responseOptional: true,
+      }).catch(() => undefined);
+    }
     return normalized;
   };
 

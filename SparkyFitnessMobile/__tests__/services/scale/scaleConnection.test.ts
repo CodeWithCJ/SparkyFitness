@@ -124,7 +124,7 @@ describe('connectPairedScale', () => {
       if (second.kind === 'connected') await second.close();
     });
 
-    it('stops waiting for an earlier attempt that is never closed', async () => {
+    it('fails instead of opening a second connection when an earlier attempt never closes', async () => {
       jest.useFakeTimers();
       const first = await connectPairedScale(paired, jest.fn());
       const second = connectPairedScale(paired, jest.fn());
@@ -133,12 +133,22 @@ describe('connectPairedScale', () => {
 
       await jest.advanceTimersByTimeAsync(5000);
       const secondOutcome = await second;
-      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(secondOutcome).toEqual({ kind: 'failed', reason: 'not-found' });
+      expect(mockConnect).toHaveBeenCalledTimes(1);
 
       // Release the module-level chain so later tests are not delayed.
       if (first.kind === 'connected') await first.close();
-      if (secondOutcome.kind === 'connected') await secondOutcome.close();
     });
+  });
+
+  it('stops the session and disconnects when session.start rejects', async () => {
+    start.mockRejectedValueOnce(new Error('handshake failed'));
+    await expect(connectPairedScale(paired, jest.fn())).resolves.toEqual({
+      kind: 'failed',
+      reason: 'not-found',
+    });
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(disconnect).toHaveBeenCalledTimes(1);
   });
 
   it('starts the session with the event callback and closes session then link', async () => {

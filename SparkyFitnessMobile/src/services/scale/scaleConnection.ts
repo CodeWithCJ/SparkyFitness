@@ -17,14 +17,19 @@ const attempts = new Map<string, Promise<void>>();
 
 async function waitForPrevious(
   previous: Promise<void> | undefined
-): Promise<void> {
-  if (!previous) return;
+): Promise<boolean> {
+  if (!previous) return true;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, PREVIOUS_ATTEMPT_WAIT_MS);
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), PREVIOUS_ATTEMPT_WAIT_MS);
   });
-  await Promise.race([previous, timeout]);
+  const settled = previous.then(
+    () => true,
+    () => true
+  );
+  const completed = await Promise.race([settled, timeout]);
   clearTimeout(timer);
+  return completed;
 }
 
 export type ConnectOutcome =
@@ -66,7 +71,17 @@ async function openConnection(
   }
 
   const session = driver.openSession(result.connection.transport, paired);
-  await session.start(onEvent);
+  try {
+    await session.start(onEvent);
+  } catch (error) {
+    await session.stop().catch(() => undefined);
+    await result.connection.disconnect().catch(() => undefined);
+    void addLog(
+      `[scale] session start failed: ${error instanceof Error ? error.message : String(error)}`,
+      'WARNING'
+    );
+    return { kind: 'failed', reason: 'not-found' };
+  }
   const setNutritionProfile = session.setNutritionProfile
     ? (profile: ScaleNutritionProfile | null) =>
         session.setNutritionProfile!(profile)
@@ -117,7 +132,15 @@ export async function connectPairedScale(
       attempts.delete(paired.deviceId);
   });
 
-  await waitForPrevious(previous);
+  const previousSettled = await waitForPrevious(previous);
+  if (!previousSettled) {
+    void addLog(
+      `[scale] previous connection attempt for ${paired.deviceId} did not finish in time`,
+      'WARNING'
+    );
+    release();
+    return { kind: 'failed', reason: 'not-found' };
+  }
   let outcome: ConnectOutcome;
   try {
     outcome = await openConnection(paired, onEvent);

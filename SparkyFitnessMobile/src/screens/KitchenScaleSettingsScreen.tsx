@@ -1,10 +1,15 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, ScrollView, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
+import {
+  NotSearchable,
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import Switch from '../components/ui/Switch';
 import { useScaleScan } from '../hooks/useScaleScan';
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -47,7 +52,7 @@ const KitchenScaleSettingsScreen: React.FC<KitchenScaleSettingsScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -58,130 +63,157 @@ const KitchenScaleSettingsScreen: React.FC<KitchenScaleSettingsScreenProps> = ({
       >
         {Platform.OS === 'ios' && (
           <SettingsRowGroup>
-            <SettingsRow
-              icon="scale"
-              title={t('kitchenScale.experimentalIos', {
-                defaultValue: 'Experimental on iOS',
-              })}
-            />
+            <NotSearchable reason="informational iOS status notice">
+              <SettingsRow
+                icon="scale"
+                title={t('kitchenScale.experimentalIos', {
+                  defaultValue: 'Experimental on iOS',
+                })}
+              />
+            </NotSearchable>
           </SettingsRowGroup>
         )}
 
         {paired && (
           <SettingsRowGroup>
-            <SettingsRow
-              icon="scale"
-              title={paired.name}
-              subtitle={t('kitchenScale.pairedTitle', {
-                defaultValue: 'Your scale',
-              })}
-            />
-            <SettingsRow
-              title={t('kitchenScale.useScale', {
-                defaultValue: 'Use scale when adding food',
-              })}
-              subtitle={t('kitchenScale.useScaleSubtitle', {
-                defaultValue:
-                  'Fills the quantity from the scale while you add a food.',
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  value={enabled}
-                  onValueChange={setEnabled}
-                  accessibilityLabel={t('kitchenScale.useScaleAccessibility', {
-                    defaultValue: 'Use scale when adding food',
-                  })}
-                />
-              }
-            />
-            {paired.driverId === 'cosori-vsv3' && (
+            <NotSearchable reason="paired device identity">
               <SettingsRow
-                icon="settings"
-                title={t('kitchenScale.cosori.manageTitle', {
-                  defaultValue: 'Manage scale',
+                icon="scale"
+                title={paired.name}
+                subtitle={t('kitchenScale.pairedTitle', {
+                  defaultValue: 'Your scale',
                 })}
-                subtitle={t('kitchenScale.cosori.manageSubtitle', {
-                  defaultValue: 'Presets & offline weighings',
-                })}
-                onPress={() => navigation.navigate('CosoriScaleManage')}
               />
+            </NotSearchable>
+            <SettingsTarget id="kitchenScaleUse">
+              <SettingsRow
+                title={t('kitchenScale.useScale', {
+                  defaultValue: 'Use scale when adding food',
+                })}
+                subtitle={t('kitchenScale.useScaleSubtitle', {
+                  defaultValue:
+                    'Fills the quantity from the scale while you add a food.',
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    value={enabled}
+                    onValueChange={setEnabled}
+                    accessibilityLabel={t(
+                      'kitchenScale.useScaleAccessibility',
+                      {
+                        defaultValue: 'Use scale when adding food',
+                      }
+                    )}
+                  />
+                }
+              />
+            </SettingsTarget>
+            {paired.driverId === 'cosori-vsv3' && (
+              <NotSearchable reason="shown only for a paired Cosori scale">
+                <SettingsRow
+                  icon="settings"
+                  title={t('kitchenScale.cosori.manageTitle', {
+                    defaultValue: 'Manage scale',
+                  })}
+                  subtitle={t('kitchenScale.cosori.manageSubtitle', {
+                    defaultValue: 'Presets & offline weighings',
+                  })}
+                  onPress={() => navigation.navigate('CosoriScaleManage')}
+                />
+              </NotSearchable>
             )}
-            <SettingsRow
-              title={t('kitchenScale.forget', {
-                defaultValue: 'Forget this scale',
-              })}
-              onPress={forget}
-            />
+            <NotSearchable reason="shown only when a scale is paired">
+              <SettingsRow
+                title={t('kitchenScale.forget', {
+                  defaultValue: 'Forget this scale',
+                })}
+                onPress={forget}
+              />
+            </NotSearchable>
           </SettingsRowGroup>
         )}
 
         <SettingsRowGroup>
-          <SettingsRow
-            icon="scale"
-            title={t('kitchenScale.scan', { defaultValue: 'Scan for scales' })}
-            subtitle={scanSubtitle}
-            subtitleNumberOfLines={0}
-            onPress={() => {
-              void scan.start();
-            }}
-          />
+          <SettingsTarget id="kitchenScaleScan">
+            <SettingsRow
+              icon="scale"
+              title={t('kitchenScale.scan', {
+                defaultValue: 'Scan for scales',
+              })}
+              subtitle={scanSubtitle}
+              subtitleNumberOfLines={0}
+              onPress={() => {
+                void scan.start();
+              }}
+            />
+          </SettingsTarget>
         </SettingsRowGroup>
 
         {scan.access === 'bluetooth-off' && (
           <SettingsRowGroup>
-            <SettingsRow
-              title={t('kitchenScale.bluetoothOff', {
-                defaultValue: 'Bluetooth is off. Turn it on and scan again.',
-              })}
-            />
+            <NotSearchable reason="transient Bluetooth status message">
+              <SettingsRow
+                title={t('kitchenScale.bluetoothOff', {
+                  defaultValue: 'Bluetooth is off. Turn it on and scan again.',
+                })}
+              />
+            </NotSearchable>
           </SettingsRowGroup>
         )}
         {scan.access === 'permission-denied' && (
           <SettingsRowGroup>
-            <SettingsRow
-              title={t('kitchenScale.permissionDenied', {
-                defaultValue:
-                  'Bluetooth permission is needed to find your scale.',
-              })}
-            />
+            <NotSearchable reason="transient Bluetooth permission notice">
+              <SettingsRow
+                title={t('kitchenScale.permissionDenied', {
+                  defaultValue:
+                    'Bluetooth permission is needed to find your scale.',
+                })}
+              />
+            </NotSearchable>
           </SettingsRowGroup>
         )}
         {scan.error && (
           <SettingsRowGroup>
-            <SettingsRow
-              title={t('kitchenScale.scanError', {
-                defaultValue: 'Scan failed: {{message}}',
-                message: scan.error,
-              })}
-            />
+            <NotSearchable reason="transient scan error message">
+              <SettingsRow
+                title={t('kitchenScale.scanError', {
+                  defaultValue: 'Scan failed: {{message}}',
+                  message: scan.error,
+                })}
+              />
+            </NotSearchable>
           </SettingsRowGroup>
         )}
 
         {scan.results.length > 0 && (
           <SettingsRowGroup>
             {scan.results.map((result) => (
-              <SettingsRow
+              <NotSearchable
                 key={result.advertisement.deviceId}
-                icon="scale"
-                title={result.displayName}
-                subtitle={
-                  result.advertisement.name ?? result.advertisement.deviceId
-                }
-                onPress={() => {
-                  scan.stop();
-                  setPaired({
-                    driverId: result.driverId,
-                    deviceId: result.advertisement.deviceId,
-                    name: result.advertisement.name ?? result.displayName,
-                    driverMetadata: result.driverMetadata,
-                  });
-                }}
-              />
+                reason="transient discovered Bluetooth device"
+              >
+                <SettingsRow
+                  icon="scale"
+                  title={result.displayName}
+                  subtitle={
+                    result.advertisement.name ?? result.advertisement.deviceId
+                  }
+                  onPress={() => {
+                    scan.stop();
+                    setPaired({
+                      driverId: result.driverId,
+                      deviceId: result.advertisement.deviceId,
+                      name: result.advertisement.name ?? result.displayName,
+                      driverMetadata: result.driverMetadata,
+                    });
+                  }}
+                />
+              </NotSearchable>
             ))}
           </SettingsRowGroup>
         )}
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };

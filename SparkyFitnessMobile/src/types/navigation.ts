@@ -703,7 +703,7 @@ export type RootStackParamList = {
   ChangePassword: undefined;
   AppSettings: SettingsTargetParams;
   NotificationSettings: SettingsTargetParams;
-  KitchenScaleSettings: undefined;
+  KitchenScaleSettings: SettingsTargetParams;
   CosoriScaleManage: undefined;
   About: undefined;
   WhatsNew: undefined;

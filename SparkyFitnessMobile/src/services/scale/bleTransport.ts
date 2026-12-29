@@ -200,19 +200,26 @@ function waitForDeviceScan(
 
 export async function connectScale(deviceId: string): Promise<ConnectResult> {
   const manager = getManager();
+  let connected = false;
   try {
     const device = await manager.connectToDevice(deviceId, {
       timeout: CONNECT_TIMEOUT_MS,
     });
+    connected = true;
     await device.discoverAllServicesAndCharacteristics();
   } catch (error) {
+    if (connected) {
+      await manager.cancelDeviceConnection(deviceId).catch(() => undefined);
+    }
     if (Platform.OS === 'ios') {
       const seen = await waitForDeviceScan(manager, deviceId, 4000);
       if (seen) {
+        let retryConnected = false;
         try {
           const device = await manager.connectToDevice(deviceId, {
             timeout: CONNECT_TIMEOUT_MS,
           });
+          retryConnected = true;
           await device.discoverAllServicesAndCharacteristics();
           return {
             kind: 'connected',
@@ -226,6 +233,11 @@ export async function connectScale(deviceId: string): Promise<ConnectResult> {
             },
           };
         } catch (retryError) {
+          if (retryConnected) {
+            await manager
+              .cancelDeviceConnection(deviceId)
+              .catch(() => undefined);
+          }
           return { kind: 'failed', message: errorMessage(retryError) };
         }
       }
