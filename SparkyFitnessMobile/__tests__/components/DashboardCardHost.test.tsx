@@ -86,6 +86,15 @@ it('uses the themed text color for an untinted card headline', async () => {
   expect(screen.getByText('82')).toHaveStyle({ color: '#ebedf0' });
 });
 
+it('gives the headline value and its unit separate text layouts', async () => {
+  await renderAsync(<Headline suffix="bpm">148</Headline>);
+
+  const value = screen.getByText('148');
+  expect(value).toHaveStyle({ fontSize: 26 });
+  expect(value).not.toHaveTextContent('bpm');
+  expect(screen.getByText('bpm')).toBeOnTheScreen();
+});
+
 it('applies edits to the live card and preview independently of another copy', async () => {
   const original = newDashboardCard('layoutDemo');
   const copy = newDashboardCard('layoutDemo');

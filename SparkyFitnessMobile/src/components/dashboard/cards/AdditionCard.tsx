@@ -160,13 +160,15 @@ export function Headline({
   children,
   color,
   compact,
+  suffix,
 }: {
   children: ReactNode;
   color?: string;
   compact?: boolean;
+  suffix?: string;
 }) {
   const textColor = useCSSVariable('--color-text-primary') as string;
-  return (
+  const value = (
     <Text
       className="font-bold"
       style={{
@@ -177,6 +179,15 @@ export function Headline({
     >
       {children}
     </Text>
+  );
+  if (!suffix) return value;
+
+  // Keep the suffix's line height from affecting the larger text on Android.
+  return (
+    <View accessible className="flex-row flex-wrap items-baseline gap-x-1">
+      {value}
+      <Text className="text-xs font-bold text-text-secondary">{suffix}</Text>
+    </View>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useCSSVariable } from 'uniwind';
 import { useFitnessFatigue } from '../../../../hooks/useFitnessFatigue';
@@ -163,10 +163,7 @@ function ReadinessView({
             </Svg>
             <View className="flex-1">
               <Caption>{today}</Caption>
-              <Headline>
-                {number(readiness.score)}
-                <Text className="text-xs text-text-secondary"> /100</Text>
-              </Headline>
+              <Headline suffix="/100">{number(readiness.score)}</Headline>
             </View>
           </View>
           <Caption>{guidance}</Caption>

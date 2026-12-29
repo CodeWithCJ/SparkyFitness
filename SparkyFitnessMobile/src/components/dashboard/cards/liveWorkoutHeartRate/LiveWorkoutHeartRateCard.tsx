@@ -324,13 +324,14 @@ function HeartRateView({
           <View className={wide ? 'flex-1' : undefined}>
             <View className="flex-row items-center flex-wrap gap-2">
               {bpm != null && (
-                <Headline color={color} compact={size.rowSpan === 1}>
-                  {number(bpm)}{' '}
-                  <Text className="text-xs text-text-secondary">
-                    {t('activeWorkout.exercise.heartRateUnit', {
-                      defaultValue: 'bpm',
-                    })}
-                  </Text>
+                <Headline
+                  color={color}
+                  compact={size.rowSpan === 1}
+                  suffix={t('activeWorkout.exercise.heartRateUnit', {
+                    defaultValue: 'bpm',
+                  })}
+                >
+                  {number(bpm)}
                 </Headline>
               )}
               {active &&
