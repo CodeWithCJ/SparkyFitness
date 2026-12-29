@@ -341,3 +341,75 @@ describe('measurementRepository.deleteCustomCategory', () => {
     );
   });
 });
+
+describe('measurementRepository.upsertCustomMeasurement category lock', () => {
+  it('acquires the day advisory lock before FOR SHARE on custom_categories', async () => {
+    const query = vi.fn().mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM custom_categories')) {
+        return { rows: [{ id: 'cat-1' }], rowCount: 1 };
+      }
+      if (sql.includes('INSERT INTO custom_measurements')) {
+        return { rows: [{ id: 'cm-1' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    vi.mocked(getClient).mockResolvedValue({
+      query,
+      release: vi.fn(),
+    } as never);
+
+    await measurementRepository.upsertCustomMeasurement(
+      'user-1',
+      'user-1',
+      'cat-1',
+      75,
+      '2026-12-01',
+      0,
+      '2026-12-01T00:00:00Z',
+      null,
+      'Daily',
+      'manual'
+    );
+
+    const sqls = query.mock.calls.map((c) => String(c[0]));
+    const dayLockIdx = sqls.findIndex((s) =>
+      s.includes('pg_advisory_xact_lock')
+    );
+    const catLockIdx = sqls.findIndex(
+      (s) => s.includes('FROM custom_categories') && s.includes('FOR SHARE')
+    );
+    expect(dayLockIdx).toBeGreaterThan(0);
+    expect(catLockIdx).toBeGreaterThan(dayLockIdx);
+  });
+
+  it('surfaces 42501/403 when a read-only delegate can select the category but not lock it FOR SHARE', async () => {
+    const query = vi.fn().mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM custom_categories') && sql.includes('FOR SHARE')) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('FROM custom_categories')) {
+        return { rows: [{ id: 'cat-1' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    vi.mocked(getClient).mockResolvedValue({
+      query,
+      release: vi.fn(),
+    } as never);
+
+    await expect(
+      measurementRepository.upsertCustomMeasurement(
+        'user-1',
+        'delegate-reports',
+        'cat-1',
+        90,
+        '2026-01-09',
+        0,
+        '2026-01-09T00:00:00Z',
+        null,
+        'Daily',
+        'manual'
+      )
+    ).rejects.toMatchObject({ code: '42501', statusCode: 403 });
+  });
+});

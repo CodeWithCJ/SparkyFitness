@@ -1547,6 +1547,52 @@ async function lockCustomMeasurementDaysWithClient(
  * The custom measurement upsert on a caller's client. A 'Daily' or 'Hourly'
  * write reads before it writes, so those need a transaction already begun.
  */
+async function lockWritableCustomCategoriesWithClient(
+  client: PoolClient,
+  userId: string,
+  categoryIds: string[]
+) {
+  const uniqueIds = [...new Set(categoryIds)].sort();
+  if (uniqueIds.length === 0) return;
+  const locked =
+    uniqueIds.length === 1
+      ? await client.query(
+          'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2 FOR SHARE',
+          [uniqueIds[0], userId]
+        )
+      : await client.query(
+          'SELECT id FROM custom_categories WHERE user_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR SHARE',
+          [userId, uniqueIds]
+        );
+  const lockedCount = locked.rowCount ?? locked.rows.length;
+  if (lockedCount !== uniqueIds.length) {
+    // FOR SHARE enforces the UPDATE RLS policy, so a read-only delegate sees
+    // fewer rows here than under plain SELECT. Surface 42501/403 instead of
+    // masking permission denial as a missing category.
+    const readable =
+      uniqueIds.length === 1
+        ? await client.query(
+            'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2',
+            [uniqueIds[0], userId]
+          )
+        : await client.query(
+            'SELECT id FROM custom_categories WHERE user_id = $1 AND id = ANY($2::uuid[])',
+            [userId, uniqueIds]
+          );
+    const readableCount = readable.rowCount ?? readable.rows.length;
+    if (readableCount > lockedCount) {
+      throw Object.assign(
+        new Error('Not allowed to change this measurement.'),
+        {
+          code: '42501',
+          statusCode: 403,
+        }
+      );
+    }
+    throw new Error('Custom category not found.');
+  }
+}
+
 async function upsertCustomMeasurementWithClient(
   client: PoolClient,
   userId: string,
@@ -1561,11 +1607,6 @@ async function upsertCustomMeasurementWithClient(
   source = 'manual',
   userTimezone?: string | null
 ) {
-  const category = await client.query(
-    'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2 FOR SHARE',
-    [categoryId, userId]
-  );
-  if (!category.rowCount) throw new Error('Custom category not found.');
   let query;
   let values;
   // Normalize entry_hour and entry_timestamp for 'Daily' frequency to prevent duplicates
@@ -1603,6 +1644,7 @@ async function upsertCustomMeasurementWithClient(
   // For 'Unlimited' and 'All' frequencies, always insert a new entry.
   // For 'Daily' and 'Hourly', check for existing entries to update.
   if (frequency === 'Unlimited' || frequency === 'All') {
+    await lockWritableCustomCategoriesWithClient(client, userId, [categoryId]);
     // Add updated_by_user_id and created_by_user_id to insert query
     query = `
         INSERT INTO custom_measurements (user_id, category_id, value, entry_date, entry_hour, entry_timestamp, notes, created_by_user_id, updated_by_user_id, created_at, updated_at, source)
@@ -1621,12 +1663,15 @@ async function upsertCustomMeasurementWithClient(
       source,
     ];
   } else {
+    // Acquire the day advisory lock before the category FOR SHARE lock so
+    // lock order matches bodyCompositionImportService and avoids deadlocks.
     await lockCustomMeasurementDaysWithClient(
       client,
       userId,
       [categoryId],
       [entryDate]
     );
+    await lockWritableCustomCategoriesWithClient(client, userId, [categoryId]);
     // For 'Daily' and 'Hourly', check if an entry already exists for the given user, category, date, hour (if applicable) and source
     let existingEntryQuery = `
         SELECT id FROM custom_measurements
@@ -1776,14 +1821,6 @@ async function bulkUpsertCustomMeasurements(
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
     await client.query('BEGIN');
-    const categoryIds = [...new Set(rows.map((row) => row.categoryId))].sort();
-    const categories = await client.query(
-      'SELECT id FROM custom_categories WHERE user_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR SHARE',
-      [userId, categoryIds]
-    );
-    if (categories.rows.length !== categoryIds.length) {
-      throw new Error('Custom category not found.');
-    }
     // Normalize entry_hour and entry_timestamp for 'Daily' frequency to
     // prevent duplicates (identical to upsertCustomMeasurement).
     const prepared = rows.map((row) => {
@@ -1850,9 +1887,8 @@ async function bulkUpsertCustomMeasurements(
       winnerByKey.set(key, i); // last row in payload order wins
     }
     const keyedWinnerIndexes = [...winnerByKey.values()];
-    // One superset SELECT for all keyed rows, then exact per-key matching in
-    // JS (mirrors the per-record existence SELECT semantics).
-    const existingByKey = new Map<string, Record<string, unknown>>();
+    // Acquire day advisory locks before category FOR SHARE locks so lock order
+    // matches bodyCompositionImportService and avoids deadlocks.
     if (keyedWinnerIndexes.length > 0) {
       await lockCustomMeasurementDaysWithClient(
         client,
@@ -1860,6 +1896,16 @@ async function bulkUpsertCustomMeasurements(
         keyedWinnerIndexes.map((i) => prepared[i].categoryId),
         keyedWinnerIndexes.map((i) => prepared[i].entryDate)
       );
+    }
+    await lockWritableCustomCategoriesWithClient(
+      client,
+      userId,
+      rows.map((row) => row.categoryId)
+    );
+    // One superset SELECT for all keyed rows, then exact per-key matching in
+    // JS (mirrors the per-record existence SELECT semantics).
+    const existingByKey = new Map<string, Record<string, unknown>>();
+    if (keyedWinnerIndexes.length > 0) {
       const categoryIds = [
         ...new Set(keyedWinnerIndexes.map((i) => prepared[i].categoryId)),
       ];
