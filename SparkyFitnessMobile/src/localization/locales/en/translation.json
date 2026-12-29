@@ -13670,7 +13670,7 @@
       "withThis": "Merge this marker into another",
       "done_one": "Moved {{count}} result to {{name}}",
       "done_other": "Moved {{count}} results to {{name}}",
-      "failed": "Could not merge the markers. Nothing was changed.",
+      "failed": "The merge may not have finished. Your markers were refreshed; check them before trying again.",
       "into": "Merge {{name}} into…",
       "previewMoved_one": "{{count}} result will move to {{name}}.",
       "previewMoved_other": "{{count}} results will move to {{name}}.",
@@ -13687,6 +13687,7 @@
     },
     "byDate": {
       "days": "Days with results",
+      "limit": "Showing your newest 5,000 results. Older days are not listed.",
       "unknownMarker": "Unknown marker"
     }
   },

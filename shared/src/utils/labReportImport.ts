@@ -70,6 +70,8 @@ export interface LabImportRow {
   reportRange: RangeBounds | null;
   blocked: LabImportBlock | null;
   warning: LabImportWarning | null;
+  /** Set when the person picked the marker in the review. */
+  explicit?: boolean;
   /**
    * Whether the report marks this result as fasting or not (the AI read it, or
    * the printed name says so); null when it does not say.
@@ -168,6 +170,7 @@ const planRow = (
   return {
     key,
     identity,
+    ...(choice ? { explicit: true } : {}),
     result,
     title,
     target,
@@ -359,6 +362,7 @@ export function labImportBody(
       ...(row.target.kind === 'builtin'
         ? { marker_key: row.target.preset.key }
         : { marker_name: row.target.name }),
+      ...(row.explicit ? { explicit_marker: true } : {}),
       value_numeric: options.values[row.key] ?? row.result.value,
       unit: row.unit,
       ref_range_low: row.range.low,

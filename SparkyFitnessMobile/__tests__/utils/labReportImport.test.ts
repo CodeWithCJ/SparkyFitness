@@ -294,6 +294,31 @@ describe('labImportBody', () => {
       }).client_request_id
     ).toBe('11111111-1111-4111-8111-111111111111');
   });
+
+  it('marks a result whose marker was picked in the review', () => {
+    const options = { labName: null, date: '2026-09-12', values: {} };
+    const automatic = planLabImport(
+      [scanned({})],
+      buildLabMarkers([], []),
+      {},
+      null
+    );
+    const picked = planLabImport(
+      [scanned({})],
+      buildLabMarkers([], []),
+      {},
+      null,
+      { 0: { marker: { kind: 'builtin', key: 'total_cholesterol' } } }
+    );
+
+    expect(labImportBody(automatic, options).results[0]).not.toHaveProperty(
+      'explicit_marker'
+    );
+    expect(labImportBody(picked, options).results[0]).toMatchObject({
+      marker_key: 'total_cholesterol',
+      explicit_marker: true,
+    });
+  });
 });
 
 describe('planLabImport with corrections', () => {

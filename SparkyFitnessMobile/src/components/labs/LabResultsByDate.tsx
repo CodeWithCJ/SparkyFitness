@@ -35,6 +35,9 @@ interface LabResultsByDateProps {
 
 const NO_RANGE = { ref_range_low: null, ref_range_high: null };
 
+/** What the server returns at most, newest first (see fetchAllLabResults). */
+const RESULT_LIMIT = 5000;
+
 /** Every result of one test day, picked from the days that have results. */
 const LabResultsByDate: React.FC<LabResultsByDateProps> = ({
   markers,
@@ -101,6 +104,15 @@ const LabResultsByDate: React.FC<LabResultsByDateProps> = ({
           );
         })}
       </ScrollView>
+
+      {(all.data?.length ?? 0) >= RESULT_LIMIT && (
+        <Text className="text-xs text-text-muted">
+          {t('labs.byDate.limit', {
+            defaultValue:
+              'Showing your newest 5,000 results. Older days are not listed.',
+          })}
+        </Text>
+      )}
 
       {day && (
         <View className="bg-surface rounded-xl overflow-hidden">

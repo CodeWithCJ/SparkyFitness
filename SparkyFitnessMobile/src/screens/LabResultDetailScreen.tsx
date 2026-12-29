@@ -37,6 +37,7 @@ import {
   labHistoryPoints,
   labPlottedResults,
   labMarkerQueryFromId,
+  labMergeDestinations,
   labResultStatus,
   labResultText,
   matchesLabFastingFilter,
@@ -138,7 +139,7 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                 },
               ]
             : []),
-          ...(marker && markers.length > 1
+          ...(marker
             ? [
                 {
                   label: t('labs.merge.withThis', {
@@ -277,7 +278,7 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             {tool === 'merge' && marker && (
               <LabMarkerMergePanel
                 source={marker}
-                markers={markers}
+                markers={labMergeDestinations(markers, labels)}
                 onCancel={() => setTool(null)}
                 onMerged={(target) =>
                   navigation.replace('LabResultDetail', {

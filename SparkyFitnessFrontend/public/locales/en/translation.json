@@ -13816,7 +13816,7 @@
       "preview": "Preview",
       "menu": "Merge markers…",
       "withThis": "Merge this marker into another",
-      "failed": "Could not merge the markers. Nothing was changed."
+      "failed": "The merge may not have finished. Your markers were refreshed; check them before trying again."
     },
     "rename": {
       "title": "Rename marker",
@@ -13830,6 +13830,7 @@
     "byDate": {
       "pick": "Date of test",
       "days": "Days with results",
+      "limit": "Showing your newest 5,000 results. Older days are not listed.",
       "none": "No results on this day.",
       "resultsOn": "Results on {{date}}",
       "unknownMarker": "Unknown marker"

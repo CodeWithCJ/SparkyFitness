@@ -154,13 +154,15 @@ export const useMergeLabMarkers = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: MergeLabMarkersBody) => labApi.mergeLabMarkers(body),
-    onSuccess: (_data, body) => {
+    // A failed merge may still have moved results, so a real merge refreshes
+    // the lab data whichever way it ends.
+    onSettled: (_data, _error, body) => {
       if (!body.dry_run) return invalidateLabs(queryClient);
     },
     meta: {
       errorMessage: i18n.t(
         'labs.merge.failed',
-        'Could not merge the markers. Nothing was changed.'
+        'The merge may not have finished. Your markers were refreshed; check them before trying again.'
       ),
     },
   });

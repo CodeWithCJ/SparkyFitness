@@ -22,6 +22,9 @@ import {
 import { formatLabRange, labResultText } from './labFormat';
 import { LabFastingBadge } from './LabFastingControl';
 
+/** The most results the server returns for this list, newest first. */
+const RESULT_LIMIT = 5000;
+
 interface LabResultsByDateProps {
   markers: LabMarker[];
   labels: LabMarkerLabels;
@@ -100,6 +103,14 @@ const LabResultsByDate = ({
               </li>
             ))}
           </ul>
+          {(all.data?.length ?? 0) >= RESULT_LIMIT && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'labs.byDate.limit',
+                'Showing your newest 5,000 results. Older days are not listed.'
+              )}
+            </p>
+          )}
         </CardContent>
       </Card>
 

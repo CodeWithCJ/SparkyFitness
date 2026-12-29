@@ -69,7 +69,8 @@ const LabMarkerMergePanel: React.FC<LabMarkerMergePanelProps> = ({
       Toast.show({
         type: 'error',
         text1: t('labs.merge.failed', {
-          defaultValue: 'Could not merge the markers. Nothing was changed.',
+          defaultValue:
+            'The merge may not have finished. Your markers were refreshed; check them before trying again.',
         }),
       });
     }

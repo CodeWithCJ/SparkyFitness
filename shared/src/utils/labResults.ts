@@ -370,6 +370,37 @@ export const buildLabMarkers = (
   });
 };
 
+/**
+ * The markers a merge can keep: the listed ones, plus every built-in marker
+ * that has no result yet, so a name can be merged into a built-in marker the
+ * user has not used.
+ */
+export const labMergeDestinations = (
+  markers: LabMarker[],
+  labels: LabMarkerLabels = {},
+  sex: LabSex | null = null
+): LabMarker[] => {
+  const listed = new Set(markers.map((m) => m.id));
+  const unused: LabMarker[] = [];
+  for (const preset of LAB_MARKER_PRESETS) {
+    const id = builtinMarkerId(preset.key);
+    if (listed.has(id)) continue;
+    const range = labPresetRange(preset, sex);
+    unused.push({
+      id,
+      markerKey: preset.key,
+      markerId: null,
+      name: labPresetName(preset, labels),
+      unit: preset.unit,
+      ref_range_low: range.low,
+      ref_range_high: range.high,
+      ref_range_unit: preset.unit,
+      latest: null,
+    });
+  }
+  return [...markers, ...unused.sort((a, b) => a.name.localeCompare(b.name))];
+};
+
 /** One row of the marker picker: a built-in preset or one of the user's own. */
 export type LabPickerOption =
   | { kind: 'preset'; preset: LabMarkerPreset }

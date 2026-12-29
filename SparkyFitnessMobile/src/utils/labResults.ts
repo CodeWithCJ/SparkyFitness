@@ -20,6 +20,7 @@ export {
   buildLabPickerOptions,
   labPresetDefaults,
   labMarkerRef,
+  labMergeDestinations,
   labResultMarkerId,
   labResultsByDate,
   matchesLabFastingFilter,

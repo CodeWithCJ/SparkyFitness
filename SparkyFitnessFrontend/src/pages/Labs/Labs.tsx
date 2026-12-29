@@ -19,6 +19,7 @@ import {
   effectiveLabRange,
   labHistoryPoints,
   labMarkerQueryFromId,
+  labMergeDestinations,
   labPlottedResults,
   labResultStatus,
   labSexFromGender,
@@ -230,7 +231,6 @@ const Labs = () => {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem
-                disabled={markers.length < 2}
                 onSelect={() => setMerge({ source: selected })}
               >
                 <Merge className="mr-2 h-4 w-4" />
@@ -361,7 +361,6 @@ const Labs = () => {
                           'labs.merge.withThis',
                           'Merge this marker into another'
                         )}
-                        disabled={markers.length < 2}
                         onClick={() => setMerge({ source: selected })}
                       >
                         <Merge className="h-4 w-4" />
@@ -578,7 +577,7 @@ const Labs = () => {
 
       {merge && (
         <LabMarkerMergeDialog
-          markers={markers}
+          markers={labMergeDestinations(markers, labels, sex)}
           initialSource={merge.source}
           onOpenChange={(open) => !open && setMerge(null)}
           onMerged={(targetId) => {

@@ -607,7 +607,10 @@ export async function importLabReport(
       let customMarkerId: string | null = null;
       // A name or built-in marker merged into another marker saves there, and
       // the name the user gave a built-in marker saves to that marker.
-      const alias = resolveLabMarkerAlias(aliases, markerName, markerKey);
+      // A marker the person picked in the review is used as given.
+      const alias = item.explicit_marker
+        ? null
+        : resolveLabMarkerAlias(aliases, markerName, markerKey);
       if (alias) {
         markerKey = alias.marker_key ?? null;
         customMarkerId = alias.custom_marker_id ?? null;

@@ -200,6 +200,11 @@ const importResultSchema = z
       .max(LAB_MARKER_NAME_MAX_LENGTH)
       .nullable()
       .optional(),
+    /**
+     * The person picked this marker in the review, so the marker is used as
+     * given and merged names are not applied to it.
+     */
+    explicit_marker: z.boolean().optional(),
     value_numeric: z.number().finite(),
     unit: unitSchema.default(''),
     ref_range_low: rangeBoundSchema,

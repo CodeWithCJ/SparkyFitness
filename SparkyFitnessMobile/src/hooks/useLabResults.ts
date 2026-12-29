@@ -278,7 +278,9 @@ export function useMergeLabMarkers() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: MergeLabMarkersBody) => mergeLabMarkers(body),
-    onSuccess: (_data, body) => {
+    // A failed merge may still have moved results, so a real merge refreshes
+    // the lab data whichever way it ends.
+    onSettled: (_data, _error, body) => {
       if (!body.dry_run) invalidateLabCaches(queryClient);
     },
     onError: (err: Error) => {
