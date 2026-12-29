@@ -22,10 +22,24 @@
     },
     "emailVerification": {
       "subject": "验证你的 SparkyFitness 邮箱地址",
-      "intro": "请验证你 SparkyFitness 账户的邮箱地址。",
-      "actionPrompt": "点击下方链接验证你的邮箱地址：",
-      "expiry": "该链接将在 {{expiresInMinutes}} 分钟后失效。",
-      "ignoreNotice": "如果你没有创建过账户，可以放心忽略此邮件。"
+      "intro": "请验证你的 SparkyFitness 账户邮箱地址。",
+      "actionPrompt": "请点击下方链接验证邮箱地址：",
+      "expiry": "此链接将在 {{expiresInMinutes}} 分钟后过期。",
+      "ignoreNotice": "如果你没有创建账户，可以放心忽略这封邮件。"
+    },
+    "accountInvite": {
+      "subject": "你已受邀加入 SparkyFitness",
+      "intro": "管理员已邀请你加入 SparkyFitness。",
+      "actionPrompt": "打开此链接以选择姓名和密码：",
+      "expiry": "此链接将在 {{expiresInDays}} 天后失效。",
+      "ignoreNotice": "如果你没有预期收到此邀请，可忽略此邮件。"
+    },
+    "recoveryStarted": {
+      "subject": "你的 SparkyFitness 账户已开始重置密码",
+      "intro": "你的信任联系人 {{contactEmail}} 已开始重置密码，可从 {{availableDate}} 起使用。",
+      "actionPrompt": "如果你并未要求这样做，请登录并取消：",
+      "expiry": "在该日期前不会有任何变更。",
+      "ignoreNotice": "如果你曾要求联系人这样做，可忽略此邮件。"
     }
   }
 }

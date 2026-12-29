@@ -2029,9 +2029,7 @@
   },
   "cardioEffort": {
     "effort": "Esfuerzo de {{name}}",
-    "duration": "Duración (min)",
     "distance": "Distancia ({{unit}})",
-    "durationHint": "Duración en minutos para {{name}}",
     "distanceHint": "Distancia en {{unit}} para {{name}}",
     "markIncomplete": "Marcar {{name}} como incompleto",
     "complete": "Completar {{name}}"
@@ -5471,7 +5469,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Actividad",
-      "duration": "Duración (min)",
       "distance": "Distancia ({{unit}})",
       "avgHeartRate": "Frecuencia cardíaca media (ppm)",
       "notes": "Notas",
@@ -5493,7 +5490,6 @@
       "useToday": "Usar hoy",
       "editActivityName": "Editar el nombre de la actividad",
       "selectExercise": "Seleccionar ejercicio",
-      "duration": "Duración en minutos",
       "distance": "Distancia en {{unit}}",
       "calories": "Calorías",
       "avgHeartRate": "Frecuencia cardíaca media en pulsaciones por minuto",
@@ -12386,7 +12382,6 @@
     "importSkipped_other": "No se han podido utilizar las entradas {{count}}."
   },
   "diarySelection": {
-    "deleteFailed": "No se pudieron eliminar algunas entradas",
     "move": "Mover",
     "moveFailed": "No se pudieron mover las entradas",
     "moveMeal": "Mover comida",
