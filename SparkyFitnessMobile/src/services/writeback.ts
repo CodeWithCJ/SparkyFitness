@@ -4,3 +4,4 @@
 // its own folder (healthconnect/ vs healthkit/) — mirroring how
 // healthConnectService.ts / .ios.ts already split.
 export { runWriteback, removeWrittenData } from './healthconnect/writeback';
+export { HEALTH_PREFERENCE_PREFIX } from './healthconnect/preferences';

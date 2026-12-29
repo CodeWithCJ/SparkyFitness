@@ -22,6 +22,13 @@ export function createCatalogApi(source: string) {
     fetchStatus: (): Promise<CatalogStatusResponse> =>
       apiCall<CatalogStatusResponse>(`${base}/status`, { method: 'GET' }),
 
+    /** The server downloads the published data itself; there is no file. */
+    startDownload: (wait?: boolean): Promise<CatalogBulkImportResponse> =>
+      apiCall(`${base}/bulk-import${wait ? '?wait=true' : ''}`, {
+        method: 'POST',
+        body: {},
+      }),
+
     uploadFile: (
       file: File,
       wait?: boolean

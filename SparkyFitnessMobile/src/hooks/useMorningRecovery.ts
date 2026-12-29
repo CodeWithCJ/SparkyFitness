@@ -28,6 +28,7 @@ export function useMorningRecovery(
     queryFn: ({ signal }) => fetchMorningRecovery(end, days, signal),
     enabled: canLoad,
     refetchInterval: (current) =>
+      days === 7 &&
       end === today &&
       current.state.data?.find((row) => row.date === end)?.morning.state ===
         'provisional'
@@ -39,6 +40,7 @@ export function useMorningRecovery(
 
   return {
     rows: query.data ?? undefined,
+    dataUpdatedAt: query.dataUpdatedAt,
     isFuture,
     isUnsupported: query.data === null,
     isLoading: query.isLoading,

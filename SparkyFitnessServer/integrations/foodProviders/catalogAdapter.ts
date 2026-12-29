@@ -142,14 +142,14 @@ function parsePortions(value: unknown, language: string): PortionMeasure[] {
   return portions;
 }
 
-/** Requested language, then 'en', then 'de', then the first available key.
+/** Requested language ('nb-NO', then plain 'nb'), then 'en', then 'de', then the first available key.
  *  English before German matches the live providers (e.g. Open Food Facts
  *  falls back to product_name_en), so third-language users get English. */
 function pickLocalizedName(
   names: Record<string, string>,
   language: string
 ): string | null {
-  for (const lang of [language, 'en', 'de']) {
+  for (const lang of [language, language.split('-')[0], 'en', 'de']) {
     const name = names[lang];
     if (name) return name;
   }

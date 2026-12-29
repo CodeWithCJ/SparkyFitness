@@ -132,7 +132,7 @@ const SETS_SUBQUERY = `COALESCE(
             ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side,
             to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at,
             to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at,
-            ees.is_pr, ees.distance
+            ees.is_pr, ees.distance, ees.planned
      FROM exercise_entry_sets ees
      WHERE ees.exercise_entry_id = ee.id
    ) AS set_data

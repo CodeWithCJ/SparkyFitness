@@ -37,8 +37,11 @@ import { CnfBulkImportDialog } from './CnfBulkImportDialog';
 import { LivsmedelsverketBulkImportDialog } from './LivsmedelsverketBulkImportDialog';
 import { BlsBulkImportDialog } from './BlsBulkImportDialog';
 import { FineliBulkImportDialog } from './FineliBulkImportDialog';
+import { MatvaretabellenBulkImportDialog } from './MatvaretabellenBulkImportDialog';
 import { FineliCredit } from './FineliCredit';
+import { MatvaretabellenCredit } from './MatvaretabellenCredit';
 import { useFineliStatusQuery } from '@/hooks/Foods/useFineli';
+import { useMatvaretabellenStatusQuery } from '@/hooks/Foods/useMatvaretabellen';
 import { Trans } from 'react-i18next';
 
 import {
@@ -179,6 +182,10 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'Fineli website',
     url: 'https://fineli.fi',
   },
+  matvaretabellen: {
+    label: 'Matvaretabellen website',
+    url: 'https://www.matvaretabellen.no/en/',
+  },
 };
 
 export const ProviderCard = ({
@@ -209,9 +216,24 @@ export const ProviderCard = ({
   const { data: fineliStatus } = useFineliStatusQuery({
     enabled: isFineli && isAdminMode,
   });
+  const [isMatvaretabellenDialogOpen, setIsMatvaretabellenDialogOpen] =
+    useState(false);
+  const isMatvaretabellen = provider.provider_type === 'matvaretabellen';
+  const { data: matvaretabellenStatus } = useMatvaretabellenStatusQuery({
+    enabled: isMatvaretabellen && isAdminMode,
+  });
   // The mass-imported catalogs share their import button and progress.
-  const isCatalog = isBls || isFineli;
-  const catalogImport = (isBls ? blsStatus : fineliStatus)?.import;
+  const catalog = isBls
+    ? { status: blsStatus, openDialog: () => setIsBlsDialogOpen(true) }
+    : isFineli
+      ? { status: fineliStatus, openDialog: () => setIsFineliDialogOpen(true) }
+      : isMatvaretabellen
+        ? {
+            status: matvaretabellenStatus,
+            openDialog: () => setIsMatvaretabellenDialogOpen(true),
+          }
+        : null;
+  const catalogImport = catalog?.status?.import;
   const { data: providerTypes } = useExternalProviderTypesQuery();
   const yazioDisplay = decodeYazioAppId(provider.app_id);
   const {
@@ -785,13 +807,11 @@ export const ProviderCard = ({
             </Button>
           )}
 
-          {isAdminMode && isCatalog && (
+          {isAdminMode && catalog && (
             <Button
               variant={catalogImport?.isRunning ? 'secondary' : 'outline'}
               size="sm"
-              onClick={() =>
-                isBls ? setIsBlsDialogOpen(true) : setIsFineliDialogOpen(true)
-              }
+              onClick={catalog.openDialog}
               disabled={loading}
               title={t(
                 'settings.providerCard.bulkImportReSync',
@@ -1157,7 +1177,15 @@ export const ProviderCard = ({
           </p>
         )}
 
-        {isCatalog && (
+        {isMatvaretabellen && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <MatvaretabellenCredit
+              version={matvaretabellenStatus?.catalog?.version}
+            />
+          </p>
+        )}
+
+        {catalog && (
           <>
             {catalogImport?.isRunning && (
               <div className="mt-3 space-y-2 rounded-lg border bg-muted/40 p-3 max-w-2xl">
@@ -1558,6 +1586,13 @@ export const ProviderCard = ({
         <FineliBulkImportDialog
           open={isFineliDialogOpen}
           onOpenChange={setIsFineliDialogOpen}
+        />
+      )}
+
+      {isMatvaretabellen && isAdminMode && (
+        <MatvaretabellenBulkImportDialog
+          open={isMatvaretabellenDialogOpen}
+          onOpenChange={setIsMatvaretabellenDialogOpen}
         />
       )}
     </div>

@@ -20,6 +20,24 @@ import {
  */
 
 export const TRAINER_DAYS_PER_WEEK = [3, 4, 5, 6] as const;
+/** Strength beside a running plan is two days a week, and only that. */
+export const TRAINER_RUNNING_DAYS_PER_WEEK = [2] as const;
+
+/** The days a week the finder offers for a goal. */
+export function trainerDaysPerWeek(goal: WorkoutSplitGoal): readonly number[] {
+  return goal === 'running'
+    ? TRAINER_RUNNING_DAYS_PER_WEEK
+    : TRAINER_DAYS_PER_WEEK;
+}
+
+/**
+ * Whether the length and focus questions apply. A runner's sessions are short
+ * on purpose, so nothing is added to or taken from them.
+ */
+export function trainerFitsSessions(goal: WorkoutSplitGoal): boolean {
+  return goal !== 'running';
+}
+
 export const TRAINER_SESSION_MINUTES = [40, 60, 80] as const;
 export type TrainerSessionMinutes = (typeof TRAINER_SESSION_MINUTES)[number];
 export const DEFAULT_TRAINER_SESSION_MINUTES: TrainerSessionMinutes = 60;
@@ -74,7 +92,14 @@ export function recommendWorkoutSplits(
   answers: TrainerAnswers,
   limit = 3
 ): TrainerRecommendation[] {
-  return WORKOUT_SPLITS.filter((split) => splitFitsVenue(split, answers.venue))
+  // A runner's program stands apart: never a near match for muscle or
+  // strength, and nothing else is a near match for it.
+  const forRunning = answers.goal === 'running';
+  return WORKOUT_SPLITS.filter(
+    (split) =>
+      splitFitsVenue(split, answers.venue) &&
+      (split.goal === 'running') === forRunning
+  )
     .map((split, index) => ({ split, index, score: mismatch(answers, split) }))
     .sort((a, b) => a.score - b.score || a.index - b.index)
     .slice(0, limit)
@@ -82,7 +107,8 @@ export function recommendWorkoutSplits(
       split,
       daysDifference: split.daysPerWeek - answers.daysPerWeek,
       matchesGoal: split.goal === answers.goal,
-      matchesLevel: split.level === answers.level,
+      // The first weeks are fitted to the person's level when it is added.
+      matchesLevel: forRunning || split.level === answers.level,
     }));
 }
 
@@ -303,12 +329,14 @@ export interface TrainerOptions {
  * The program fitted to the person: every session shortened or lengthened to
  * their session length, and, for a focus muscle, one extra exercise in each
  * session that trains it (rotating through a few so sessions differ). Keeps
- * the program's id, so it is the same program, adjusted.
+ * the program's id, so it is the same program, adjusted. A runner's program is
+ * returned as it is written.
  */
 export function applyTrainerOptions(
   split: WorkoutSplit,
   options: TrainerOptions
 ): WorkoutSplit {
+  if (!trainerFitsSessions(split.goal)) return split;
   const minutes = options.sessionMinutes ?? DEFAULT_TRAINER_SESSION_MINUTES;
   const budget = setsForMinutes(minutes);
   const choices = options.focus

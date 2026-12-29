@@ -161,6 +161,17 @@ export const entryExerciseSnapshotResponseSchema =
 /** Which side a single-arm or single-leg set was done on. null = both. */
 export const setSideSchema = z.enum(['left', 'right']);
 
+/**
+ * What the template asked of a cardio set when the workout started (#4344):
+ * seconds, km, seconds per km and RPE. See `utils/cardioTargets.ts`.
+ */
+export const plannedSetTargetsSchema = z.object({
+  duration: z.number().positive().nullable().optional(),
+  distance: z.number().positive().nullable().optional(),
+  pace: z.number().positive().nullable().optional(),
+  rpe: z.number().positive().nullable().optional(),
+});
+
 /** A single set within an exercise entry */
 export const exerciseEntrySetResponseSchema = z.object({
   id: z.number(),
@@ -182,6 +193,8 @@ export const exerciseEntrySetResponseSchema = z.object({
   side: setSideSchema.nullable().optional(),
   // Km. Optional: pre-distance servers omit it.
   distance: z.number().nullable().optional(),
+  // Optional: servers from before planned targets omit it.
+  planned: plannedSetTargetsSchema.nullable().optional(),
   // Progression & Equipment Fields
   progression_mode: z
     .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
@@ -240,6 +253,10 @@ export const exerciseEntrySetRequestSchema = z
     is_pr: z.boolean().optional(),
     // Km; only meaningful on duration_distance sets.
     distance: z.number().nullable().optional(),
+    // The plan this set was started from. Omitted on an update keeps the
+    // stored one; older servers refuse the key, so send it only for a set
+    // that has one.
+    planned: plannedSetTargetsSchema.nullable().optional(),
   })
   .strict();
 

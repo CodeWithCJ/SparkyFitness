@@ -47,30 +47,32 @@ export function BlsBulkImportDialog({
           'settings.bls.noCatalog',
           'No BLS release has been imported on this instance yet.'
         ),
-        uploadIntro: (
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">
-              {t('settings.bls.needArchive', "Don't have the file?")}
-            </span>
-            <a
-              href="https://blsdb.de/assets/uploads/BLS_4_0_2025_DE.zip"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-primary hover:underline font-medium"
-            >
-              <Download className="h-3 w-3" />
-              {t(
-                'settings.bls.downloadArchiveLink',
-                'Download Official BLS ZIP (14 MB)'
-              )}
-            </a>
-          </div>
-        ),
-        fileLabel: t('settings.bls.zipFileLabel', 'BLS ZIP archive'),
-        uploadHelp: t(
-          'settings.bls.uploadHelp',
-          'Select a BLS ZIP archive downloaded from blsdb.de.'
-        ),
+        upload: {
+          intro: (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">
+                {t('settings.bls.needArchive', "Don't have the file?")}
+              </span>
+              <a
+                href="https://blsdb.de/assets/uploads/BLS_4_0_2025_DE.zip"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-primary hover:underline font-medium"
+              >
+                <Download className="h-3 w-3" />
+                {t(
+                  'settings.bls.downloadArchiveLink',
+                  'Download Official BLS ZIP (14 MB)'
+                )}
+              </a>
+            </div>
+          ),
+          fileLabel: t('settings.bls.zipFileLabel', 'BLS ZIP archive'),
+          help: t(
+            'settings.bls.uploadHelp',
+            'Select a BLS ZIP archive downloaded from blsdb.de.'
+          ),
+        },
         licenceNotice: (
           <Trans
             i18nKey="settings.bls.licenceNotice"

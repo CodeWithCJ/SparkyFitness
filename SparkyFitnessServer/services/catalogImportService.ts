@@ -98,7 +98,10 @@ export interface CatalogImportConfig {
    * to the archive, whose directory is removed after the import.
    */
   openRelease: (zipFilePath: string) => Promise<CatalogRelease>;
-  /** Only for sources the server may download itself. */
+  /**
+   * Only for sources the server may download itself. `toFile` may write more
+   * files next to the destination when a release is not a single file.
+   */
   download?: {
     toFile: (
       url: string,

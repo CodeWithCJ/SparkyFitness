@@ -1,10 +1,18 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react-native';
+import { Dimensions } from 'react-native';
 import type { DailyScoresResponse } from '@workspace/shared';
 import DailyScoresDetailScreen from '../../src/screens/DailyScoresDetailScreen';
 import { useDailyScores } from '../../src/hooks/useDailyScores';
 import { useDailyScoresRange } from '../../src/hooks/useDailyScoresRange';
 import { useMorningRecovery } from '../../src/hooks/useMorningRecovery';
+import { useScreenHeader } from '../../src/hooks/useScreenHeader';
 import { initializeI18n } from '../../src/localization/i18n';
 
 jest.mock('../../src/components/ProgressRing', () => {
@@ -29,7 +37,7 @@ jest.mock('../../src/hooks/usePreferences', () => ({
 }));
 
 jest.mock('../../src/hooks/useScreenHeader', () => ({
-  useScreenHeader: () => null,
+  useScreenHeader: jest.fn(() => null),
 }));
 
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
@@ -88,6 +96,7 @@ describe('DailyScoresDetailScreen', () => {
       isLoading: false,
       isError: false,
       isFuture: false,
+      dataUpdatedAt: 0,
       isUnsupported: true,
     });
     jest.mocked(useDailyScores).mockReturnValue({
@@ -124,6 +133,45 @@ describe('DailyScoresDetailScreen', () => {
     expect(screen.getByText(/does not rule out illness/)).toBeTruthy();
   });
 
+  it('shows the selected date below a short header at large text sizes', () => {
+    const window = Dimensions.get('window');
+    const screenSize = Dimensions.get('screen');
+    const largeTextWindow = { ...window, width: 390, fontScale: 1.65 };
+    act(() => {
+      Dimensions.set({ window: largeTextWindow, screen: largeTextWindow });
+    });
+    try {
+      render(
+        <DailyScoresDetailScreen
+          {...props}
+          route={{ ...props.route, params: { date: '2026-11-02' } }}
+        />
+      );
+      expect(useScreenHeader).toHaveBeenLastCalledWith({
+        title: 'Daily Scores',
+        left: { kind: 'back' },
+      });
+      expect(screen.getByText('Mon, Nov 2')).toBeTruthy();
+    } finally {
+      act(() => {
+        Dimensions.set({ window, screen: screenSize });
+      });
+    }
+  });
+
+  it('keeps the recovery details visible after a daily scores refresh fails', () => {
+    jest.mocked(useDailyScores).mockReturnValue({
+      scores: sampleScores(),
+      isLoading: false,
+      isError: true,
+    });
+
+    render(<DailyScoresDetailScreen {...props} />);
+
+    expect(screen.getByText('97')).toBeTruthy();
+    expect(screen.getByText('Heart rate variability')).toBeTruthy();
+  });
+
   it.each([
     { reason: 'the morning request fails', isError: true },
     { reason: 'the historical date has no recorded night', isError: false },
@@ -144,6 +192,7 @@ describe('DailyScoresDetailScreen', () => {
       isLoading: false,
       isError,
       isFuture: false,
+      dataUpdatedAt: 0,
       isUnsupported: false,
     });
 
@@ -169,6 +218,7 @@ describe('DailyScoresDetailScreen', () => {
       isLoading: false,
       isError: false,
       isFuture: false,
+      dataUpdatedAt: 0,
       isUnsupported: false,
       rows: [
         {
@@ -198,6 +248,10 @@ describe('DailyScoresDetailScreen', () => {
     expect(screen.getByText('Ready to go')).toBeTruthy();
     expect(screen.getByText(/Around 50 is normal for you/)).toBeTruthy();
     expect(
+      screen.getByRole('button', { name: 'Jump to history' })
+    ).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'History' })).toBeTruthy();
+    expect(
       screen.getByText('This value may change while sleep data syncs.')
     ).toBeTruthy();
     expect(screen.getByText(/Days without a saved value/)).toBeTruthy();
@@ -212,7 +266,7 @@ describe('DailyScoresDetailScreen', () => {
       hrv: 55,
       rhr: 60,
       wrist: 34.2,
-      resp: 14.8,
+      resp: null,
       spo2: 0.96,
       sleepMinutes: 459,
       sleepGoalMinutes: 450,
@@ -223,6 +277,7 @@ describe('DailyScoresDetailScreen', () => {
       isLoading: false,
       isError: false,
       isFuture: false,
+      dataUpdatedAt: 100,
       isUnsupported: false,
       rows: [
         {
@@ -239,18 +294,26 @@ describe('DailyScoresDetailScreen', () => {
         },
       ],
     };
-    jest.mocked(useMorningRecovery).mockImplementation((_day, days) =>
-      days === 7
-        ? recent
-        : {
-            isLoading: false,
-            isError: true,
-            isFuture: false,
-            isUnsupported: false,
-            rows: undefined,
-          }
+    const expanded: ReturnType<typeof useMorningRecovery> = {
+      ...recent,
+      dataUpdatedAt: 200,
+      isError: true,
+      rows: recent.rows?.map((row) => ({
+        ...row,
+        score: 80,
+        nightInputs: {
+          ...inputs,
+          hrv: 90,
+          resp: 15.1,
+          dailyFallback: { resp: { date: '2026-11-01' } },
+        },
+      })),
+    };
+    const recoveryQuery = jest.mocked(useMorningRecovery);
+    recoveryQuery.mockImplementation((_day, days) =>
+      days === 7 ? recent : { ...expanded, rows: undefined, dataUpdatedAt: 0 }
     );
-    render(
+    const detail = (
       <DailyScoresDetailScreen
         {...props}
         route={{
@@ -260,8 +323,11 @@ describe('DailyScoresDetailScreen', () => {
         }}
       />
     );
+    const { rerender } = render(detail);
     expect(screen.getByText('45')).toBeTruthy();
-    expect(screen.getByText('55 ms')).toBeTruthy();
+    expect(
+      within(screen.getByTestId('daily-scores-tab-recovery')).getByText('55 ms')
+    ).toBeTruthy();
     expect(screen.getByText('Sleep goal reached')).toBeTruthy();
     expect(screen.getByText('48 ms – 63 ms')).toBeTruthy();
     expect(screen.getByText('96%')).toBeTruthy();
@@ -270,9 +336,70 @@ describe('DailyScoresDetailScreen', () => {
       screen.getByText('Latest recalculation · 73 out of 100')
     ).toBeTruthy();
     expect(screen.queryByText('88 ms')).toBeNull();
+    const history = within(screen.getByTestId('daily-scores-trend'));
+    expect(history.getByText('Latest readings in this period')).toBeVisible();
+    const hrvSelector = () =>
+      history.getByRole('button', { name: 'HRV · Heart rate variability' });
+    expect(hrvSelector()).toHaveAccessibilityValue({ text: '55 ms' });
+    expect(within(hrvSelector()).getByText('55 ms')).toBeTruthy();
+    const breathingSelector = history.getByRole('button', {
+      name: 'Resp. · Breathing rate',
+    });
+    expect(breathingSelector).toHaveAccessibilityValue({ text: 'No data' });
+    expect(within(breathingSelector).getByText('—')).toBeTruthy();
+    fireEvent.press(hrvSelector());
+    expect(history.getByText('Personal range: 48–63 ms')).toBeTruthy();
+    recoveryQuery.mockImplementation((_day, days) =>
+      days === 7 ? recent : expanded
+    );
     fireEvent.press(screen.getByRole('tab', { name: '30d' }));
+    expect(history.getByTestId('cartesian-chart').props.data).toEqual([
+      { day: '2026-11-02', score: 55, annotation: undefined },
+    ]);
     expect(screen.getByText('45')).toBeTruthy();
-    expect(screen.getByText('55 ms')).toBeTruthy();
+    expect(
+      screen.getByText('Latest recalculation · 80 out of 100')
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/15.1 \/ min day average .* outside the saved score/)
+    ).toBeTruthy();
+    expect(hrvSelector()).toHaveAccessibilityValue({ text: '55 ms' });
+    expect(history.getByRole('alert')).toHaveTextContent(
+      'Could not refresh recovery history. Showing last loaded values.'
+    );
+
+    fireEvent.press(screen.getByRole('tab', { name: '7d' }));
+    expect(
+      screen.getByText('Latest recalculation · 80 out of 100')
+    ).toBeTruthy();
+    fireEvent.press(screen.getByRole('tab', { name: '30d' }));
+
+    recoveryQuery.mockImplementation((_day, days) =>
+      days === 7 ? recent : { ...expanded, rows: undefined, dataUpdatedAt: 0 }
+    );
+    rerender(<DailyScoresDetailScreen {...detail.props} />);
+    expect(
+      history.getByText('Could not load your score history.')
+    ).toBeTruthy();
+    expect(history.queryByRole('alert')).toBeNull();
+
+    const refreshed: ReturnType<typeof useMorningRecovery> = {
+      ...recent,
+      dataUpdatedAt: 300,
+      rows: recent.rows?.map((row) => ({
+        ...row,
+        score: 42,
+        nightInputs: undefined,
+        morning: { state: 'historical', score: null, fixedAt: null },
+      })),
+    };
+    recoveryQuery.mockImplementation((_day, days) =>
+      days === 7 ? refreshed : expanded
+    );
+    rerender(<DailyScoresDetailScreen {...detail.props} />);
+    expect(screen.getByText('42')).toBeTruthy();
+    expect(screen.queryByText('45')).toBeNull();
+    expect(hrvSelector()).toHaveAccessibilityValue({ text: 'No data' });
   });
 
   it('switches to Strain and Sleep tabs', () => {
@@ -363,6 +490,7 @@ describe('DailyScoresDetailScreen', () => {
       isLoading: false,
       isError: false,
       isFuture: true,
+      dataUpdatedAt: 0,
       isUnsupported: false,
     });
 
@@ -403,6 +531,7 @@ describe('DailyScoresDetailScreen', () => {
           morning: { state: 'historical', score: null, fixedAt: null },
         },
       ],
+      dataUpdatedAt: 0,
       isUnsupported: false,
       isFuture: false,
       isLoading: false,
@@ -440,6 +569,7 @@ describe('DailyScoresDetailScreen', () => {
           morning: { state: 'historical', score: null, fixedAt: null },
         },
       ],
+      dataUpdatedAt: 0,
       isUnsupported: false,
       isFuture: false,
       isLoading: false,
@@ -487,6 +617,202 @@ describe('DailyScoresDetailScreen', () => {
     ).toBeTruthy();
   });
 
+  it('compares strain on demand for the selected recovery dates', () => {
+    jest.mocked(useMorningRecovery).mockReturnValue({
+      rows: [
+        {
+          date: '2026-11-01',
+          score: 61,
+          morning: { state: 'historical', score: null, fixedAt: null },
+        },
+        {
+          date: '2026-11-02',
+          score: 58,
+          morning: { state: 'historical', score: null, fixedAt: null },
+        },
+      ],
+      dataUpdatedAt: 0,
+      isUnsupported: false,
+      isFuture: false,
+      isLoading: false,
+      isError: false,
+    });
+    const history = jest.mocked(useDailyScoresRange);
+    const strainDays: NonNullable<
+      ReturnType<typeof useDailyScoresRange>['days']
+    > = [
+      {
+        date: '2026-11-02',
+        recovery: { score: 97, status: 'ok' },
+        strain: { score: 0, status: 'ok' },
+        sleep: { score: 81, scoreSource: 'device' },
+      },
+    ];
+    history.mockReturnValue({
+      isLoading: true,
+      isError: false,
+      days: undefined,
+    });
+    history.mockClear();
+    const detail = (
+      <DailyScoresDetailScreen
+        {...props}
+        route={{ ...props.route, params: { date: '2026-11-02' } }}
+      />
+    );
+    const { rerender } = render(detail);
+    expect(history).not.toHaveBeenCalledWith('2026-11-02', 7, true);
+    fireEvent.press(
+      screen.getByRole('button', {
+        name: 'Compare with strain',
+        expanded: false,
+      })
+    );
+    expect(history).toHaveBeenCalledWith('2026-11-02', 7, true);
+    expect(screen.getByText('Loading daily strain…')).toBeTruthy();
+    expect(screen.getByTestId('daily-score-trend-chart')).toBeTruthy();
+    history.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      days: strainDays,
+    });
+    rerender(<DailyScoresDetailScreen {...detail.props} />);
+    fireEvent.press(screen.getByRole('button', { name: 'Show daily values' }));
+    expect(
+      within(screen.getByTestId('daily-score-day-2026-11-02')).getByText(
+        'Strain: 0'
+      )
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId('daily-score-day-2026-11-02')).getByText(
+        'Morning recovery: 58 · Recalculated'
+      )
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId('daily-score-day-2026-11-01')).getByText(
+        'Strain: No data'
+      )
+    ).toBeTruthy();
+    history.mockReturnValue({
+      days: strainDays,
+      isLoading: false,
+      isError: true,
+    });
+    fireEvent.press(screen.getByRole('tab', { name: '30d' }));
+    expect(history).toHaveBeenCalledWith('2026-11-02', 30, true);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Could not refresh daily strain.'
+    );
+    expect(
+      within(screen.getByTestId('daily-score-day-2026-11-02')).getByText(
+        'Strain: 0'
+      )
+    ).toBeTruthy();
+    history.mockClear();
+    fireEvent.press(
+      screen.getByRole('button', {
+        name: 'Compare with strain',
+        expanded: true,
+      })
+    );
+    expect(history).not.toHaveBeenCalledWith('2026-11-02', 30, true);
+    history.mockReturnValue({
+      days: undefined,
+      isLoading: false,
+      isError: true,
+    });
+    fireEvent.press(
+      screen.getByRole('button', { name: 'Compare with strain' })
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Could not load strain for this period.'
+    );
+    expect(screen.getByTestId('daily-score-trend-chart')).toBeTruthy();
+    fireEvent.press(
+      screen.getByRole('button', {
+        name: 'Compare with strain',
+        expanded: true,
+      })
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    {
+      recovery: 58,
+      strain: null,
+      missing: 'strain',
+      description: 'No daily strain scores for this period.',
+      shownLabel: 'Morning recovery: 58 · Recalculated',
+      missingLabel: 'Strain: No data',
+    },
+    {
+      recovery: null,
+      strain: 0,
+      missing: 'recovery',
+      description: 'No morning recovery scores for this period.',
+      shownLabel: 'Strain: 0',
+      missingLabel: 'Morning recovery: No data',
+    },
+  ])(
+    'shows the available comparison series when $missing is missing',
+    ({ recovery, strain, description, shownLabel, missingLabel }) => {
+      const date = '2026-11-02';
+      const scores = sampleScores();
+      jest.mocked(useDailyScores).mockReturnValue({
+        scores: { ...scores, recovery: { ...scores.recovery, score: null } },
+        isLoading: false,
+        isError: false,
+      });
+      jest.mocked(useMorningRecovery).mockReturnValue({
+        rows: [
+          {
+            date,
+            score: recovery,
+            morning: { state: 'historical', score: null, fixedAt: null },
+          },
+        ],
+        dataUpdatedAt: 0,
+        isUnsupported: false,
+        isFuture: false,
+        isLoading: false,
+        isError: false,
+      });
+      jest.mocked(useDailyScoresRange).mockReturnValue({
+        days: [
+          {
+            date,
+            recovery: { score: 97, status: 'ok' },
+            strain: {
+              score: strain,
+              status: strain === null ? 'noData' : 'ok',
+            },
+            sleep: { score: 81, scoreSource: 'device' },
+          },
+        ],
+        isLoading: false,
+        isError: false,
+      });
+      render(
+        <DailyScoresDetailScreen
+          {...props}
+          route={{ ...props.route, params: { date } }}
+        />
+      );
+      fireEvent.press(
+        screen.getByRole('button', { name: 'Compare with strain' })
+      );
+      expect(screen.getByText(description)).toBeTruthy();
+      expect(screen.queryByText('Hold a day to see both scores')).toBeNull();
+      fireEvent.press(
+        screen.getByRole('button', { name: 'Show daily values' })
+      );
+      const day = within(screen.getByTestId(`daily-score-day-${date}`));
+      expect(day.getByText(shownLabel)).toBeTruthy();
+      expect(day.queryByText(missingLabel)).toBeNull();
+    }
+  );
+
   it('reveals fixed and recalculated daily values without requiring a chart gesture', () => {
     jest.mocked(useMorningRecovery).mockReturnValue({
       rows: [
@@ -505,6 +831,7 @@ describe('DailyScoresDetailScreen', () => {
           },
         },
       ],
+      dataUpdatedAt: 0,
       isUnsupported: false,
       isFuture: false,
       isLoading: false,
