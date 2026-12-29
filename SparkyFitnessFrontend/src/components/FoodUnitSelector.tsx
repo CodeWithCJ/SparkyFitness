@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useOnChange } from '@/hooks/useOnChange';
+import FoodSourceCredit from '@/components/FoodSourceCredit';
 import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
 import { useLastLoggedPortion } from '@/hooks/Foods/useLastLoggedPortion';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -1363,6 +1364,10 @@ const FoodUnitSelector = ({
                       })}
                     </div>
                   </div>
+                  <FoodSourceCredit
+                    providerType={food?.provider_type}
+                    className="mt-2"
+                  />
                 </div>
               )}
 

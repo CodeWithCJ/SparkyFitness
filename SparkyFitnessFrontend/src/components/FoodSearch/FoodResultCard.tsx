@@ -7,6 +7,7 @@ import { NutrientGrid } from './NutrientGrid';
 import ProviderVerifiedBadge from './ProviderVerifiedBadge';
 import AllergenBadges from '@/components/AllergenBadges';
 import FoodHealthBadges from '@/components/FoodHealthBadges';
+import FoodSourceCredit from '@/components/FoodSourceCredit';
 import type { Food } from '@/types/food';
 import type { Meal } from '@/types/meal';
 import type { UserCustomNutrient } from '@/types/customNutrient';
@@ -325,6 +326,10 @@ const FoodResultCard = ({
                 />
                 <FoodHealthBadges
                   healthScore={foodItem.health_score}
+                  className="mt-1"
+                />
+                <FoodSourceCredit
+                  providerType={foodItem.provider_type}
                   className="mt-1"
                 />
               </>

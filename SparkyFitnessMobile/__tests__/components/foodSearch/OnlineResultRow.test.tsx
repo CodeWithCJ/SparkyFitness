@@ -1,5 +1,10 @@
 import React from 'react';
-import { render as rtlRender, screen } from '@testing-library/react-native';
+import { Linking } from 'react-native';
+import {
+  fireEvent,
+  render as rtlRender,
+  screen,
+} from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { OnlineResultRow } from '../../../src/components/foodSearch/FoodSearchResultRow';
 import type { ExternalFoodItem } from '../../../src/types/externalFoods';
@@ -118,5 +123,42 @@ describe('OnlineResultRow', () => {
 
     expect(screen.getByText('89 kcal')).toBeTruthy();
     expect(screen.getByText(/Protein/i)).toBeTruthy();
+  });
+
+  it('links the credit of Food Info without selecting the food (#4628)', () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const onSelect = jest.fn();
+    render(
+      <OnlineResultRow
+        item={createExternalFood({ provider_type: 'food-info' })}
+        badge="My renamed provider"
+        accentColor="#007AFF"
+        loadingFoodId={null}
+        getProviderColor={() => '#007AFF'}
+        onSelect={onSelect}
+      />
+    );
+
+    fireEvent.press(
+      screen.getByRole('link', { name: 'Nutrition data by Food Info' })
+    );
+    expect(openURL).toHaveBeenCalledWith(
+      'https://food-info.org/?utm_source=api-credit'
+    );
+    expect(onSelect).not.toHaveBeenCalled();
+    openURL.mockRestore();
+  });
+
+  it('shows no credit for other providers', () => {
+    render(
+      <OnlineResultRow
+        item={createExternalFood({ provider_type: 'usda' })}
+        accentColor="#007AFF"
+        loadingFoodId={null}
+        getProviderColor={() => '#007AFF'}
+        onSelect={jest.fn()}
+      />
+    );
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });
