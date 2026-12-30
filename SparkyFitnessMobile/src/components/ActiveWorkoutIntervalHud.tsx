@@ -470,6 +470,15 @@ export default function ActiveWorkoutIntervalHud({ getImageSource }: Props) {
       </View>
 
       {splitClockOn && <SplitClock />}
+      {/* The cap still ends the race with its cues, so it stays on screen. */}
+      {splitClockOn && timeCapSeconds != null && (
+        <Text className="text-xs text-text-muted text-center mb-2">
+          {t('interval.timeCapLabel', {
+            defaultValue: 'Cap: {{cap}}',
+            cap: formatClock(timeCapSeconds),
+          })}
+        </Text>
+      )}
 
       {/* Main HUD: Big Countdown Clock & Phase Pill */}
       {!splitClockOn && (

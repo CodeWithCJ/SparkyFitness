@@ -54,7 +54,8 @@ async function getRecentSplitSessionSets(
          JOIN exercise_entries e ON e.exercise_preset_entry_id = r.id
          JOIN exercise_entry_sets s ON s.exercise_entry_id = e.id
         ORDER BY r.entry_date DESC, r.created_at DESC, r.id,
-                 e.sort_order, s.set_number`,
+                 COALESCE(s.started_at, s.completed_at), e.sort_order,
+                 s.set_number`,
       [userId, beforeSessionId, RECENT_SESSIONS]
     );
     return result.rows;

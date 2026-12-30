@@ -87,6 +87,9 @@ final class WorkoutSessionStore: ObservableObject {
     /// snapshot: the rest itself is not either, so after a relaunch the next
     /// update has to be free to bring the phone's back.
     private var lastPhoneRest: PhoneRest?
+    /// The part start the phone last sent, so a changed one is applied even
+    /// when no set was completed (a Start tap after a transition).
+    private var lastPhonePartStartedAt: Date?
     /// When the wearer last skipped a rest here, until another rest starts.
     /// See `StaleRest`.
     private var restSkippedAt: Date?
@@ -413,10 +416,14 @@ final class WorkoutSessionStore: ObservableObject {
         // A part the phone completed began when the phone says, which can be
         // well before this update arrived. A part the wrist advanced keeps its
         // own clock. The first part runs from the race clock, not from here.
-        if !newlyCompleted.isEmpty, plan?.splitClock == true,
-           currentStepIndex > 0, let phonePartStartedAt {
+        // A changed start applies without a completion too: with transitions
+        // on, the phone's Start tap moves the part start and completes nothing.
+        if plan?.splitClock == true, currentStepIndex > 0,
+           let phonePartStartedAt,
+           !newlyCompleted.isEmpty || phonePartStartedAt != lastPhonePartStartedAt {
             partStartedAt = phonePartStartedAt
         }
+        lastPhonePartStartedAt = phonePartStartedAt
         // Sets logged here the phone has not listed yet. Only sets the phone
         // still has count: one it has since deleted will never be listed.
         let unseenHere = completedSetIds
@@ -672,6 +679,7 @@ final class WorkoutSessionStore: ObservableObject {
         phoneConfirmedIds = []
         pendingUnlogs = []
         lastPhoneRest = nil
+        lastPhonePartStartedAt = nil
         restSkippedAt = nil
         latestBpm = nil
         activeEnergyKcal = nil
@@ -832,6 +840,7 @@ final class WorkoutSessionStore: ObservableObject {
         pendingUnlogs = []
         pendingSetCompletion = nil
         lastPhoneRest = nil
+        lastPhonePartStartedAt = nil
         restSkippedAt = nil
         latestBpm = nil
         activeEnergyKcal = nil

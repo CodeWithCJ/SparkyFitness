@@ -486,6 +486,15 @@ export default function WorkoutPlaybackIntervalHud({
         </div>
       )}
 
+      {/* The cap still ends the race with its cues, so it stays on screen. */}
+      {hideClock && timeCapSeconds != null && (
+        <div className="text-xs font-medium text-gray-400 dark:text-gray-500 mb-3 text-center">
+          {t('interval.timeCapLabel', 'Cap: {{cap}}', {
+            cap: formatClock(timeCapSeconds),
+          })}
+        </div>
+      )}
+
       {/* WOD Scoring Controls */}
       <div
         className={`flex flex-col gap-3 ${

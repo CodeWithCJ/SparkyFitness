@@ -2698,6 +2698,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (targetIndex < 0) return;
         // Already logged — the done row owns its own un-complete control.
         if (state.completedSetIds[setId] != null) return;
+        // On the split clock only the part under way can end, as on the web:
+        // a later part has no start yet, and its time would run into the next.
+        const underWay = state.steps.findIndex(
+          (s) => state.completedSetIds[s.setId] == null
+        );
+        if (isSplitClockOn(state) && underWay !== targetIndex) return;
 
         cancelCurrentRestNotification(state.rest);
 
@@ -2945,6 +2951,15 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
       uncompleteSet: (setId) => {
         const state = get();
         if (state.completedSetIds[setId] == null) return;
+        // On the split clock only the latest part can be reopened: a middle
+        // one would leave the parts after it starting from a time that is gone.
+        if (isSplitClockOn(state)) {
+          const index = state.steps.findIndex((s) => s.setId === setId);
+          const laterDone = state.steps
+            .slice(index + 1)
+            .some((s) => state.completedSetIds[s.setId] != null);
+          if (laterDone) return;
+        }
         const next = { ...state.completedSetIds };
         delete next[setId];
         // Unchecking a set retracts its PR stamp too — a set that isn't

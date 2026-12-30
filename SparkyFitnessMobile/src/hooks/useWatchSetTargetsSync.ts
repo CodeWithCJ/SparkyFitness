@@ -234,9 +234,18 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
       const nextPart = isSplitClockOn(state)
         ? state.steps.find((s) => state.completedSetIds[s.setId] == null)
         : undefined;
+      // Without a start of its own it began when the part before it ended;
+      // only the first part begins at the race start.
+      const previousPart =
+        nextPart != null
+          ? state.steps[state.steps.indexOf(nextPart) - 1]
+          : undefined;
       const partStartedAt = finiteNumberOrUndefined(
         nextPart != null
-          ? (state.setStartedAt[nextPart.setId] ?? splitOriginMs(state))
+          ? (state.setStartedAt[nextPart.setId] ??
+              (previousPart != null
+                ? state.completedSetIds[previousPart.setId]
+                : splitOriginMs(state)))
           : undefined
       );
       const key = JSON.stringify([
