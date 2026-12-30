@@ -26,13 +26,12 @@ export default function WeeklyCalorieBudgetCard({
   const used = budget.eatenSoFar + Math.max(0, eatenToday);
   const remaining = budget.weekBudget - used;
 
-  const daysLeft =
-    budget.daysLeft === 1
-      ? t('weeklyBudget.daysLeftOne', { defaultValue: '1 day left' })
-      : t('weeklyBudget.daysLeftMany', {
-          defaultValue: '{{count}} days left',
-          count: budget.daysLeft,
-        });
+  const daysLeft = t('weeklyBudget.daysLeft', {
+    defaultValue_one: '{{count}} day left',
+    defaultValue_other: '{{count}} days left',
+    defaultValue: '{{count}} days left',
+    count: budget.daysLeft,
+  });
 
   let reason: string;
   if (budget.countedDays === 0) {

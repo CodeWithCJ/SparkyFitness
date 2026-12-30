@@ -1541,8 +1541,6 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       autoUpdateMacrosWithWeighIn,
       calorieCyclingMode,
       calorieCyclingOffsets,
-      weeklyCalorieBudgetEnabled,
-      weeklyCalorieBudgetMaxShiftPercent,
       exerciseMacroSplitMode,
       exerciseMacroSplit,
       calorieBurnDedupMode,
