@@ -108,7 +108,8 @@ export interface HealthReadProvider {
   postProcessRaw(
     metric: HealthMetric,
     records: unknown[],
-    telemetry: TelemetryRunContext
+    telemetry: TelemetryRunContext,
+    importScope?: string
   ): Promise<unknown[]>;
   /** Interactive-run preparation with no deadline, run before the timed metric
    *  reads. Android resolves per-session route-consent dialogs here — a dialog
@@ -201,7 +202,8 @@ const collectMetric = async (
   windows: SyncWindows,
   waterFallbackToSum: boolean,
   telemetry: TelemetryRunContext,
-  runId?: number
+  runId?: number,
+  importScope?: string
 ): Promise<CollectedMetric> => {
   const readKind = metricReadKind(metric);
 
@@ -280,7 +282,8 @@ const collectMetric = async (
   const processed = await provider.postProcessRaw(
     metric,
     rawRecords,
-    telemetry
+    telemetry,
+    importScope
   );
   return finishTransform(
     provider,
@@ -310,6 +313,7 @@ export const collectHealthData = async (
     timeoutLabelPrefix: string;
     timeoutMs?: number;
     telemetry: TelemetryRunContext;
+    /** Verified import key prefix shared by water cursors and sleep preferences. */
     configId?: string | null;
     runId?: number;
     current?: () => boolean;
@@ -363,7 +367,8 @@ export const collectHealthData = async (
           windows,
           waterFallbackToSum,
           telemetry,
-          runId
+          runId,
+          opts.configId ?? undefined
         ),
         opts.timeoutMs ?? METRIC_TIMEOUT_MS,
         `${opts.timeoutLabelPrefix} for ${metric.recordType}`

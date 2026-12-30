@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { HEALTH_METRICS } from '../../HealthMetrics';
 import { normalizeUrl } from '../../utils/serverUrl';
@@ -6,7 +7,7 @@ import {
   HEALTH_PREFERENCE_PREFIX,
   refreshSubscriptions,
 } from '../healthConnectService';
-import { LAST_SYNCED_TIME_KEY } from '../storage';
+import { HEALTH_WATER_SYNC_TOKEN_KEY, LAST_SYNCED_TIME_KEY } from '../storage';
 import { healthImportAccount } from './writebackAccount';
 
 const prefix = HEALTH_PREFERENCE_PREFIX + ':';
@@ -75,7 +76,15 @@ export async function decideImportUpgrade(
   if (decision !== null && (!restore || decision !== reservation)) return false;
   owner.check();
   if (restore) {
+    const platform = Platform.OS === 'ios' ? 'ios' : 'android';
     const progress = [
+      // Restore is the only time a profile can inherit a legacy water cursor.
+      // Prefer the saved connection's token over the older device-wide one.
+      [
+        HEALTH_WATER_SYNC_TOKEN_KEY(platform, prompt.configId),
+        HEALTH_WATER_SYNC_TOKEN_KEY(platform, prompt.scope),
+        HEALTH_WATER_SYNC_TOKEN_KEY(platform),
+      ],
       [LAST_SYNCED_TIME_KEY, owner.importKey(LAST_SYNCED_TIME_KEY)],
       [
         backfillKeyForConfig(prompt.configId),
@@ -92,8 +101,8 @@ export async function decideImportUpgrade(
     await AsyncStorage.setItem(decisionKey, reservation);
     // Persist progress first so a background run cannot start with an empty
     // cursor. The normal saveLastSyncedTime helper would stamp the upgrade time.
-    for (const [source, target] of progress) {
-      const value = values.get(source);
+    for (const [source, target, fallback] of progress) {
+      const value = values.get(source) ?? (fallback && values.get(fallback));
       if (value && values.get(target) === null) {
         owner.check();
         await AsyncStorage.setItem(target, value);

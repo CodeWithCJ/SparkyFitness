@@ -3,6 +3,7 @@ import type {
   AggregatedHealthRecord,
   ReadResult,
 } from '../../types/healthRecords';
+import type { TelemetryRunContext } from '../shared/telemetryBudget';
 import type { HealthReadProvider } from '../shared/healthSyncEngine';
 import {
   getAggregatedStepsByDateDetailed,
@@ -94,13 +95,15 @@ export const readCumulativeByDay = async (
  */
 export const postProcessRaw = async (
   metric: Pick<HealthMetric, 'recordType'>,
-  records: unknown[]
+  records: unknown[],
+  _telemetry?: TelemetryRunContext,
+  importScope?: string
 ): Promise<unknown[]> => {
   if (metric.recordType !== 'SleepSession') return records;
   const sessions = aggregateSleepSessions(
     records as Parameters<typeof aggregateSleepSessions>[0]
   );
-  return enrichSleepSessions(sessions);
+  return enrichSleepSessions(sessions, importScope);
 };
 
 /** Earliest stored sample for the history-import floor probe. */

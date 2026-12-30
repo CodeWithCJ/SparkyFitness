@@ -9,7 +9,7 @@ import { recordIds } from './writebackTracking';
 import { addLog } from '../LogService';
 import { SyncDuration, SyncInterval } from '../../utils/syncUtils';
 
-// Auxiliary readers (observer registration, previews and sleep enrichment)
+// Auxiliary readers outside a sync (observer registration and previews)
 // share a profile lookup. Sync runs independently verify the account and
 // explicitly pin every key and request to that snapshot.
 const metricKeys = new Set(

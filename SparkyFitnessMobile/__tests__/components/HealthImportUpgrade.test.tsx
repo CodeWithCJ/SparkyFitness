@@ -4,6 +4,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import HealthImportUpgrade from '../../src/components/HealthImportUpgrade';
 import { initializeI18n } from '../../src/localization/i18n';
@@ -28,6 +29,7 @@ jest.mock('../../src/offline/accountGeneration', () => ({
   accountGeneration: () => mockGeneration,
 }));
 jest.mock('../../src/services/storage', () => ({
+  ...jest.requireActual('../../src/services/storage'),
   getActiveServerConfig: async () => ({
     id: 'active',
     url: 'https://sparky.example.com/',
@@ -128,6 +130,55 @@ it('restores once for the named destination with the original timestamp and matc
   profile.mockResolvedValue({ id: 'b' });
   expect(await pendingImportUpgrade()).toBeNull();
 });
+
+it.each(['ios', 'android'] as const)(
+  'restores the %s water deletion cursor from the active connection only',
+  async (platform) => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    const key = 'healthWaterSyncToken_' + platform;
+    await AsyncStorage.multiSet([
+      [weight, 'true'],
+      [key, 'device'],
+      [key + '_active', 'connection'],
+      [key + '_other', 'other'],
+    ]);
+    const prompt = (await pendingImportUpgrade())!;
+    expect(await decideImportUpgrade(prompt, true)).toBe(true);
+    expect(await AsyncStorage.getItem(key + '_' + prompt.scope)).toBe(
+      'connection'
+    );
+  }
+);
+
+it('falls back to a device token only on Restore and never replaces scoped water progress', async () => {
+  const key = 'healthWaterSyncToken_' + Platform.OS;
+  await AsyncStorage.multiSet([
+    [weight, 'true'],
+    [key, 'device'],
+    [key + '_other', 'other'],
+  ]);
+  const prompt = (await pendingImportUpgrade())!;
+  const target = key + '_' + prompt.scope;
+  expect(await AsyncStorage.getItem(target)).toBeNull();
+  expect(await decideImportUpgrade(prompt, true)).toBe(true);
+  expect(await AsyncStorage.getItem(target)).toBe('device');
+});
+
+it.each([true, false])(
+  'preserves existing water progress when restore is %s',
+  async (restore) => {
+    const key = 'healthWaterSyncToken_' + Platform.OS;
+    await AsyncStorage.multiSet([
+      [weight, 'true'],
+      [key, 'device'],
+    ]);
+    const prompt = (await pendingImportUpgrade())!;
+    const target = key + '_' + prompt.scope;
+    if (restore) await AsyncStorage.setItem(target, 'newer');
+    expect(await decideImportUpgrade(prompt, restore)).toBe(true);
+    expect(await AsyncStorage.getItem(target)).toBe(restore ? 'newer' : null);
+  }
+);
 
 it('preserves existing opt-outs and progress without borrowing another connection’s checkpoint', async () => {
   await AsyncStorage.setItem(weight, 'true');
