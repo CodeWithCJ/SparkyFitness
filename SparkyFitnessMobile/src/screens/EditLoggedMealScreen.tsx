@@ -43,7 +43,9 @@ import {
 import MealBatchWeightSection from '../components/MealBatchWeightSection';
 import { localizeFoodUnit } from '../utils/foodUnitLocalization';
 import { useMeal } from '../hooks/useMeals';
-import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
+import LiveDailyTotalsStrip, {
+  useWrapLiveDailyTotals,
+} from '../components/LiveDailyTotalsStrip';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import { usableFoodImages } from '../utils/foodImages';
 import NutritionMacroCard from '../components/NutritionMacroCard';
@@ -124,6 +126,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     : 'en-US';
   const { foodEntryMealId, initialMeal } = route.params;
   const insets = useSafeAreaInsets();
+  const scrollDailyTotals = useWrapLiveDailyTotals();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const calendarRef = useRef<CalendarSheetRef>(null);
   const timeSheetRef = useRef<TimeSheetRef>(null);
@@ -750,33 +753,36 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const scaledFiber =
     baseTotals.fiber != null ? baseTotals.fiber * displayScale : undefined;
 
+  const dailyTotals = effectiveDate && (
+    <LiveDailyTotalsStrip
+      date={effectiveDate}
+      delta={computeFoodNutritionDelta(
+        {
+          calories: scaledCalories,
+          protein: scaledProtein,
+          carbs: scaledCarbs,
+          fat: scaledFat,
+          fiber: scaledFiber ?? 0,
+        },
+        effectiveDate === initialDate
+          ? {
+              calories: meal.calories,
+              protein: meal.protein,
+              carbs: meal.carbs,
+              fat: meal.fat,
+              fiber: meal.dietary_fiber ?? 0,
+            }
+          : null
+      )}
+      showNetCarbs={showNetCarbs}
+      className={scrollDailyTotals ? '-mx-4 -mt-4' : undefined}
+    />
+  );
+
   return (
     <View className="flex-1 bg-background">
       {header}
-      {effectiveDate && (
-        <LiveDailyTotalsStrip
-          date={effectiveDate}
-          delta={computeFoodNutritionDelta(
-            {
-              calories: scaledCalories,
-              protein: scaledProtein,
-              carbs: scaledCarbs,
-              fat: scaledFat,
-              fiber: scaledFiber ?? 0,
-            },
-            effectiveDate === initialDate
-              ? {
-                  calories: meal.calories,
-                  protein: meal.protein,
-                  carbs: meal.carbs,
-                  fat: meal.fat,
-                  fiber: meal.dietary_fiber ?? 0,
-                }
-              : null
-          )}
-          showNetCarbs={showNetCarbs}
-        />
-      )}
+      {!scrollDailyTotals && dailyTotals}
 
       <ScrollView
         className="flex-1"
@@ -786,6 +792,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
         }}
         keyboardShouldPersistTaps="handled"
       >
+        {scrollDailyTotals && dailyTotals}
         {/* Name */}
         <View>
           <Text className="text-text-secondary text-sm mb-1">

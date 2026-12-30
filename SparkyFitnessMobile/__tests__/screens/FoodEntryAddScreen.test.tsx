@@ -1,6 +1,8 @@
 import React, { type ComponentProps } from 'react';
+import { testLiveDailyTotalsLayout } from './helpers/liveDailyTotalsLayoutTestUtils';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Keyboard, Platform } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   findHeaderItemByAccessibilityLabel,
   pressActionByAccessibilityLabel,
@@ -42,6 +44,10 @@ import type {
   RootStackScreenProps,
 } from '../../src/types/navigation';
 import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
+
+jest.mock('../../src/components/LiveDailyTotalsStrip', () =>
+  require('./helpers/liveDailyTotalsLayoutTestUtils').mockLiveDailyTotalsStrip()
+);
 
 jest.mock('../../src/hooks/useRecipeImport', () => ({
   ...jest.requireActual('../../src/hooks/useRecipeImport'),
@@ -620,6 +626,12 @@ describe('FoodEntryAddScreen', () => {
       invalidateCache: mockInvalidateMealCache,
     }));
   });
+
+  testLiveDailyTotalsLayout(
+    () => renderScreen({ item: baseLocalItem }),
+    KeyboardAwareScrollView,
+    '-mx-4 -mt-4'
+  );
 
   it('opens the exact missing-nutrition Mealie recipe as an ingredient meal without logging food', () => {
     const screen = renderScreen({

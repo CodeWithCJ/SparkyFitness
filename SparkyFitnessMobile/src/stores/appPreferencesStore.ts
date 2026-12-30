@@ -37,6 +37,8 @@ import {
   resolveAddMenuCards,
   type AddMenuRowStyleOverrides,
 } from '../utils/addMenu';
+import type { AppIconShortcutId } from '../constants/appIconShortcuts';
+import { resolveAppIconShortcuts } from '../utils/appIconShortcuts';
 import {
   DASHBOARD_CARD_KEYS,
   type DashboardCardKey,
@@ -230,6 +232,7 @@ export const PREFERENCE_DEFAULTS = {
   hiddenAddMenuItems: [] as AddMenuItemKey[],
   shownOptInAddMenuItems: [] as AddMenuItemKey[],
   addMenuRowStyles: {} as AddMenuRowStyleOverrides,
+  appIconShortcuts: null as AppIconShortcutId[] | null,
   watchPageOrder: [...WATCH_PAGE_KEYS] as WatchPageKey[],
   hiddenWatchPages: [] as WatchPageKey[],
   watchComplications: null as WatchComplicationDefinition[] | null,
@@ -431,6 +434,11 @@ export type AppPreferencesData = {
   shownOptInAddMenuItems: AddMenuItemKey[];
   /** Items shown as another style than their default (list, pair or button). */
   addMenuRowStyles: AddMenuRowStyleOverrides;
+  /**
+   * Ordered list of up to 4 shortcuts shown on app icon long-press; null uses
+   * the shipped defaults.
+   */
+  appIconShortcuts: AppIconShortcutId[] | null;
   /** Swipe order of the Apple Watch app's pages; sent to the watch. */
   watchPageOrder: WatchPageKey[];
   /** Watch pages turned off in Settings → Apple Watch. */
@@ -638,6 +646,8 @@ export interface AppPreferencesState extends AppPreferencesData {
   /** Shows an item as `style`; its own default style clears the choice. */
   setAddMenuRowStyle: (key: AddMenuItemKey, style: AddMenuRowStyle) => void;
   resetAddMenu: () => void;
+  setAppIconShortcuts: (ids: AppIconShortcutId[]) => void;
+  resetAppIconShortcuts: () => void;
   setWatchPageOrder: (order: WatchPageKey[]) => void;
   setWatchComplications: (list: WatchComplicationDefinition[] | null) => void;
   setWatchBuiltInStyles: (styles: WatchBuiltInStyles) => void;
@@ -992,6 +1002,9 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
           shownOptInAddMenuItems: [],
           addMenuRowStyles: {},
         }),
+      setAppIconShortcuts: (ids) =>
+        set({ appIconShortcuts: resolveAppIconShortcuts(ids) }),
+      resetAppIconShortcuts: () => set({ appIconShortcuts: null }),
       setWatchPageOrder: (order) => set({ watchPageOrder: order }),
       setWatchComplications: (list) => set({ watchComplications: list }),
       setWatchBuiltInStyles: (styles) => set({ watchBuiltInStyles: styles }),
@@ -1245,6 +1258,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         hiddenAddMenuItems: state.hiddenAddMenuItems,
         shownOptInAddMenuItems: state.shownOptInAddMenuItems,
         addMenuRowStyles: state.addMenuRowStyles,
+        appIconShortcuts: state.appIconShortcuts,
         watchPageOrder: state.watchPageOrder,
         hiddenWatchPages: state.hiddenWatchPages,
         watchComplications: state.watchComplications,
