@@ -398,8 +398,6 @@
       "weightDuration": "중량 및 시간 (중량 버티기)"
     },
     "importFit": {
-      "title": "FIT 파일 가져오기",
-      "description": "기기나 앱에서 내보낸 FIT 활동 파일을 업로드하세요(한 번에 최대 10개). 각 파일은 심박수, 랩, 기타 리포트 데이터와 함께 일지 기록이 돼요. 파일을 다시 업로드하면 해당 기록이 업데이트돼요.",
       "importButton": "파일 {{count}}개 가져오기",
       "importing": "가져오는 중...",
       "successTitle": "가져오기 완료",
@@ -1697,10 +1695,6 @@
       "food": {
         "description": "재사용할 수 있는 음식(1회 제공량과 영양 정보 포함)을 음식 라이브러리에 추가해요.",
         "title": "음식 데이터베이스 (CSV)"
-      },
-      "garminFit": {
-        "description": "바이너리 .fit 파일에서 운동과 활동 데이터를 가져와요.",
-        "title": "운동 활동 (FIT)"
       },
       "importButton": "가져오기",
       "title": "데이터 가져오기",
@@ -7951,28 +7945,21 @@
       "congratsTitle": "축하해요! 🎉",
       "dpo": "배란 후 일수 (DPO)",
       "fertileWindowChart": "가임기 임신 가능성",
-      "hptTestTitle": "임신 테스트 (HPT)",
       "implantationDesc": "수정란은 보통 배란 후 6~12일 사이에 착상해요. 이 시기에는 증상이 전혀 없거나 가벼운 복통과 소량의 출혈이 있을 수 있어요. 평소 PMS와 구분하기 어려울 수 있어요.",
       "implantationTitle": "착상 시기",
       "irregularCaveatDesc": "주기 변동 때문에 예측이 덜 정확할 수 있어요. 기초체온과 배란 테스트(OPK)를 매일 기록하면 가장 정확한 가임기를 알 수 있어요.",
       "irregularCaveatTitle": "불규칙한 주기가 감지됐어요",
       "logNegativeHpt": "음성 임신 테스트 기록",
       "logPositiveHpt": "양성 임신 테스트 기록",
-      "logTestError": "테스트를 기록하지 못했어요. 다시 시도해 주세요.",
       "noOvulationEstimate": "아직 배란 예상일이 없어요. 계속 기록하면 예측할 수 있어요.",
-      "opkTestTitle": "배란 테스트 (OPK / LH 급상승)",
       "ovulationEstimateBasis": " 기준: ",
       "ovulationEstimateDetail": "배란 예상일: ",
       "pregnancyModeStubDesc": "임신 모드는 4단계에서 곧 제공될 예정이에요! 그때 통계를 전환해 드릴게요.",
       "pregnancyModeStubTitle": "임신 모드",
       "startPregnancyMode": "임신 모드 시작",
       "testCountdown": "테스트는 10 DPO부터 가장 정확해요 ({{n}}일 후). 실망하거나 희미한 선 때문에 헷갈리지 않도록 기다려 보세요.",
-      "testDeleted": "테스트 삭제됨",
-      "testDeletedDesc": "테스트 기록을 삭제했어요.",
       "testLogged": "테스트 기록됨",
       "testLoggedDesc": "테스트 결과를 기록했어요.",
-      "testLoggingTitle": "배란 및 임신 테스트",
-      "testLogsHistory": "이번 주기의 테스트 기록",
       "testReady": "{{dpo}} DPO에 도달했어요! 지금 임신 테스트를 하면 정확도가 높아요. 가장 농도가 진한 첫 아침 소변을 사용하세요.",
       "twoWeekWaitTitle": "착상 대기기 (TWW)",
       "ovulationIsEstimatedOnBased": "배란 예상일은 <strong>{{ovulationDate}}</strong>이며, <span>{{basis}}</span>을(를) 기준으로 해요."
@@ -11218,18 +11205,6 @@
   "mainLayout": {
     "sparkyFitnessLogo": "SparkyFitness 로고"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "배란 테스트기 (LH)",
-      "pregnancyHPT": "임신 테스트기 (HPT)",
-      "negative": "음성",
-      "lowLH": "LH 낮음",
-      "highLH": "LH 높음",
-      "peakSurge": "LH 최고조",
-      "faintLine": "희미한 선",
-      "positive": "양성 ✓"
-    }
-  },
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "구성 요소를 불러오지 못했어요",
@@ -11273,24 +11248,14 @@
     }
   },
   "fitnessFatigue": {
-    "title": "준비도와 컨디션",
-    "subtitleRecovery": "오늘 얼마나 회복됐는지 보여 줘요. 최근 7일 밤의 수면 중 HRV와 안정 시 심박수를 평소와 비교하고, 최근 수면도 반영해요. 훈련 컨디션은 아래에 표시되지만 점수에는 반영되지 않아요.",
     "loadFailed": "준비도와 컨디션을 불러오지 못했어요.",
-    "outOf": "준비도 (100점 만점)",
     "fitness": "체력",
     "fatigue": "피로도",
     "form": "컨디션",
     "chartLabel": "최근 4주간 컨디션",
     "level": {
-      "high": "강도 높은 운동을 할 준비가 됐어요.",
-      "moderate": "보통 강도의 운동은 괜찮지만 가장 힘든 운동은 피하세요.",
-      "low": "회복되지 않았어요. 가볍게 운동하거나 쉬는 편이 좋아요.",
       "noVitals": "회복 점수를 계산하려면 시계나 링에서 측정한 수면 중 HRV 또는 안정 시 심박수가 필요해요. 동기화하면 점수를 볼 수 있어요.",
       "learningUsual": "평소 범위를 파악하는 중이에요. 밤에도 시계나 링을 계속 착용해 주세요. 14일 밤이 지나고 최근 7일 중 3일 이상 측정되면 점수가 표시돼요."
-    },
-    "warning": {
-      "respiration": "어젯밤 호흡수가 평소보다 훨씬 높았어요. 이로 인해 오늘 점수가 제한돼요. 진단은 아니에요.",
-      "skinTemperature": "피부 온도가 이틀 연속 평소보다 훨씬 높았어요. 이로 인해 오늘 점수가 제한돼요. 진단은 아니에요."
     },
     "overreaching": "훈련 강도가 높은 가운데 HRV는 평소보다 높고 안정 시 심박수는 낮아요. 오버리칭의 신호일 수도 있으니 높은 점수가 곧 안전하다는 뜻은 아니에요.",
     "learningShort": "파악 중",
@@ -12306,7 +12271,6 @@
       "photoTooLarge": "사진이 너무 커서 읽을 수 없어요 (최대 6 MB). 더 작은 사진이나 스크린샷을 사용해 보세요.",
       "readFailed": "파일을 열지 못했어요.",
       "reading": "기록을 읽는 중...",
-      "reviewHint": "기록과 백신 목록이 맞는지 확인하세요. 같은 날 이미 기록된 백신은 선택이 해제된 상태로 표시돼요.",
       "save_other": "예방접종 {{count}}건 저장",
       "saveFailed": "기록을 저장하지 못했어요. 아무것도 저장되지 않았어요.",
       "saved_other": "예방접종 {{count}}건 저장됨",
