@@ -16,6 +16,7 @@ import type {
   FoodPhotoLogItem,
   FoodPhotoScaleContext,
   ImmunizationResponse,
+  Injury,
   IndividualSessionResponse,
   MedicationEntry,
   MindfulnessSessionResponse,
@@ -186,6 +187,10 @@ export type RootStackParamList = {
   RunProgramEdit: { id?: string; fromProgramId?: string } | undefined;
   PersonalRecords: undefined;
   LabResults: undefined;
+  Injuries: undefined;
+  InjuryDetail: { id: string };
+  /** `injury` edits a saved injury; without it a new one is added. */
+  InjuryForm: { injury?: Injury };
   Immunizations: undefined;
   /** `immunization` edits a saved record; without it a new one is added. */
   ImmunizationForm: { immunization?: ImmunizationResponse };
@@ -207,6 +212,8 @@ export type RootStackParamList = {
   SocialProfile: { handle: string };
   SocialPeople: undefined;
   SocialNotifications: undefined;
+  /** XP, level, badges, events and the leaderboard. */
+  Achievements: undefined;
   Challenges: undefined;
   /** One challenge's standings; `name` titles the screen until it loads. */
   ChallengeDetail: { id: string; name?: string };
@@ -685,7 +692,7 @@ export type RootStackParamList = {
   DiarySettings: SettingsTargetParams;
   OfflineSettings: SettingsTargetParams;
   CustomCategories: undefined;
-  CustomCategoryEdit: { categoryId?: string } | undefined;
+  CustomCategoryEdit: { categoryId?: string; asRoutine?: boolean } | undefined;
   WorkoutSettings: SettingsTargetParams;
   WarmupSettings: SettingsTargetParams;
   TreadmillSettings: { settingId?: string } | undefined;

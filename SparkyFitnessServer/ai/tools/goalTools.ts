@@ -5,6 +5,7 @@ import {
   todayInZone,
   type CalorieCyclingDay,
   type LactationEnergy,
+  type WorkoutRefuelDay,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import goalService from '../../services/goalService.js';
@@ -23,6 +24,7 @@ import {
   formatZodError,
   isPermissionDenied,
 } from './errors.js';
+import { canReadGoals } from './goalAccess.js';
 import {
   dayString,
   formatConfirmation,
@@ -521,7 +523,7 @@ Actions:
 
     sparky_get_goal_snapshot: tool({
       description:
-        "Returns the nutrition, water and step goals active on a date (default today), as the app shows it: calories (kcal), macros (carbs are total carbs; sparky_get_day_status has net carbs for a user who counts those), fiber, sugars, added_sugars, alcohol_g and fats (g), water_goal_ml, minerals, vitamin_c, cholesterol and caffeine_mg (mg), vitamin_a (µg), target_steps and custom_nutrients. null means not set; so does 0 for protein, carbs, fat, steps, vitamins, minerals, cholesterol, fiber, sugars and the single fats. goal_directions says whether each goal is a minimum, a maximum or a target range; isDefault means the user never chose that direction; directions have no date, so these are the current ones for any date. calorie_cycling and breastfeeding say how they changed that day's calories. The target weight is not in it.",
+        "Returns the nutrition, water and step goals active on a date (default today), as the app shows it: calories (kcal), macros (carbs are total carbs; sparky_get_day_status has net carbs for a user who counts those), fiber, sugars, added_sugars, alcohol_g and fats (g), water_goal_ml, minerals, vitamin_c, cholesterol and caffeine_mg (mg), vitamin_a (µg), target_steps and custom_nutrients. null means not set; so does 0 for protein, carbs, fat, steps, vitamins, minerals, cholesterol, fiber, sugars and the single fats. goal_directions says whether each goal is a minimum, a maximum or a target range; isDefault means the user never chose that direction; directions have no date, so these are the current ones for any date. calorie_cycling, breastfeeding and workout_refuel (part of the day's workouts, already in calories) say how they changed that day's calories. The target weight is not in it.",
       inputSchema: goalSnapshotSchema,
       execute: async (rawArgs) => {
         const parsed = goalSnapshotSchema.safeParse(
@@ -531,6 +533,7 @@ Actions:
           return formatZodError(parsed.error);
         }
         try {
+          if (!(await canReadGoals(userId))) return ERRORS.NOT_ALLOWED();
           // adjust=true so the snapshot matches the goal-mode-calculated goal
           // shown on the Diary tab. set_goals works on the raw goals, since it
           // saves them.
@@ -583,6 +586,14 @@ Actions:
             data['breastfeeding'] = {
               status: breastfeeding.status,
               added_kcal: breastfeeding.addedKcal,
+            };
+          }
+          const refuel = goals.workout_refuel as WorkoutRefuelDay | undefined;
+          if (refuel) {
+            data['workout_refuel'] = {
+              percentage: refuel.percentage,
+              workout_kcal: refuel.workoutKcal,
+              added_kcal: refuel.addedKcal,
             };
           }
           if (effectiveGoalTypes) {

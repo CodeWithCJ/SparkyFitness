@@ -7,11 +7,16 @@ import {
   usePlateInventoryMutations,
 } from '../../src/hooks/usePlateInventory';
 import { initializeI18n } from '../../src/localization/i18n';
+import { ApiError } from '../../src/services/api/errors';
+import Toast from 'react-native-toast-message';
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
 jest.mock('../../src/hooks/usePlateInventory', () => ({
   usePlateInventory: jest.fn(),
   usePlateInventoryMutations: jest.fn(),
+  isPlateInventoryChanged: jest.requireActual(
+    '../../src/hooks/usePlateInventory'
+  ).isPlateInventoryChanged,
 }));
 // Renders the header's primary action as a plain Save button.
 jest.mock('../../src/hooks/useScreenHeader', () => {
@@ -49,10 +54,11 @@ jest.mock('../../src/components/ActiveWorkoutBar', () => ({
 const save = jest.fn();
 const reset = jest.fn();
 
-const renderScreen = (hasSaved = false) => {
+const renderScreen = (hasSaved = false, updatedAt: string | null = null) => {
   jest.mocked(usePlateInventory).mockReturnValue({
     inventory: presetInventory('kg'),
     hasSaved,
+    updatedAt,
     isLoading: false,
     isError: false,
     refetch: jest.fn(),
@@ -157,6 +163,35 @@ describe('PlateInventoryScreen', () => {
     expect(screen.getByText('6. Other bar')).toBeTruthy();
     fireEvent.changeText(screen.getAllByLabelText('Name')[5]!, 'Test 2');
     expect(screen.getByText('6. Test 2')).toBeTruthy();
+  });
+
+  it('sends the version of the inventory it opened with', () => {
+    renderScreen(true, '2026-12-01T10:00:00.000Z');
+    fireEvent.press(screen.getByText('Save'));
+    expect(save.mock.calls[0][0].expected_updated_at).toBe(
+      '2026-12-01T10:00:00.000Z'
+    );
+  });
+
+  it('says the plates were changed on another device when a save is refused', () => {
+    save.mockImplementation((_body, options) =>
+      options.onError(
+        new ApiError(
+          'Server error: 409',
+          409,
+          JSON.stringify({ error: 'changed', code: 'PLATE_INVENTORY_CHANGED' })
+        )
+      )
+    );
+    const { goBack } = renderScreen(true, '2026-12-01T10:00:00.000Z');
+    fireEvent.press(screen.getByText('Save'));
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text2: expect.stringContaining('changed on another device'),
+      })
+    );
+    expect(goBack).not.toHaveBeenCalled();
+    save.mockReset();
   });
 
   it('offers a reset only when something is saved', () => {

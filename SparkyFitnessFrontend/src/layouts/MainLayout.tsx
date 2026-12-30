@@ -45,6 +45,8 @@ import { useCycleSettings } from '@/hooks/useCycle';
 import { useHiddenWebTabs } from '@/hooks/Settings/useHiddenWebTabs';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { visibleModuleTabs } from '@/constants/webTabs';
+import { AchievementNews } from '@/components/Achievements/AchievementNews';
+import { useAchievementsAvailable } from '@/hooks/Achievements/useAchievements';
 import { useChallengesAvailable } from '@/hooks/Challenges/useChallenges';
 import { useSocialStatus } from '@/hooks/Social/useSocial';
 import { cn } from '@/lib/utils';
@@ -105,6 +107,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
   const { available: challengesAvailable } = useChallengesAvailable();
   const socialStatus = useSocialStatus();
   const socialAvailable = socialStatus.data?.enabled === true;
+  const achievementsAvailable = useAchievementsAvailable();
   const moduleTabs = useMemo(
     () =>
       visibleModuleTabs(
@@ -113,7 +116,8 @@ const MainLayout: React.FC<MainLayoutProps> = ({
         isFeatureOn,
         cycleSettings,
         challengesAvailable,
-        socialAvailable
+        socialAvailable,
+        achievementsAvailable
       ),
     [
       t,
@@ -122,6 +126,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
       cycleSettings,
       challengesAvailable,
       socialAvailable,
+      achievementsAvailable,
     ]
   );
 
@@ -624,6 +629,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
           {/* Don't mount a disallowed page while the redirect effect runs, or it
               fires requests the active profile isn't permitted to make. */}
           {isCurrentPathAllowed ? <Outlet /> : null}
+          <AchievementNews />
         </div>
 
         <SparkyChat />

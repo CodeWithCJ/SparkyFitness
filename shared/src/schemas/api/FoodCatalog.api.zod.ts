@@ -32,6 +32,41 @@ export type MatvaretabellenBulkImportRequest = z.infer<
   typeof matvaretabellenBulkImportRequestSchema
 >;
 
+/** CoFID is either the official GOV.UK download or an uploaded XLSX: no body fields. */
+export const cofidBulkImportRequestSchema = z.object({}).strict();
+
+export type CofidBulkImportRequest = z.infer<
+  typeof cofidBulkImportRequestSchema
+>;
+
+/** Frida is either the official DTU Data download or an uploaded XLSX: no body fields. */
+export const fridaBulkImportRequestSchema = z.object({}).strict();
+
+export type FridaBulkImportRequest = z.infer<
+  typeof fridaBulkImportRequestSchema
+>;
+
+/** AUSNUT is either the official FSANZ download or an uploaded XLSX: no body fields. */
+export const ausnutBulkImportRequestSchema = z.object({}).strict();
+
+export type AusnutBulkImportRequest = z.infer<
+  typeof ausnutBulkImportRequestSchema
+>;
+
+/** Ciqual is either the official XML ZIP download or an uploaded XML ZIP: no body fields. */
+export const ciqualBulkImportRequestSchema = z.object({}).strict();
+
+export type CiqualBulkImportRequest = z.infer<
+  typeof ciqualBulkImportRequestSchema
+>;
+
+/** OpenNutrition is either the official dataset download or an uploaded ZIP/TSV: no body fields. */
+export const openNutritionBulkImportRequestSchema = z.object({}).strict();
+
+export type OpenNutritionBulkImportRequest = z.infer<
+  typeof openNutritionBulkImportRequestSchema
+>;
+
 /**
  * The progress of the running or latest catalog import, kept in system.bulk_imports
  * (services/bulkImports.ts) so any instance answers it. Same shape as

@@ -2,16 +2,20 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type {
-  SocialAttachmentSnapshot,
-  SocialNutrition,
+import {
+  achievementRankForLevel,
+  type SocialAttachmentSnapshot,
+  type SocialNutrition,
 } from '@workspace/shared';
 import { useCSSVariable } from 'uniwind';
-import { formatLocalizedNumber } from '../../localization';
+import { formatLocalizedNumber, getAppLocale } from '../../localization';
 import Icon, { type IconName } from '../Icon';
 import RouteTileMap from '../exerciseStats/RouteTileMap';
 import { useEnergyUnit } from '../../hooks/useEnergyUnit';
 import { usePreferences } from '../../hooks/usePreferences';
+import { earnedTitle, rankName } from '../../utils/achievementCopy';
+import { formatDate } from '../../utils/dateUtils';
+import BadgeArt from '../achievements/BadgeArt';
 import { formatEnergy } from '../../utils/energyUnit';
 import { distanceFromKm, weightFromKg } from '../../utils/unitConversions';
 
@@ -59,6 +63,44 @@ const duration = (t: TFunction, minutes: number) =>
         minutes: minutes % 60,
       })
     : t('social.card.minutes', { defaultValue: '{{minutes}} min', minutes });
+
+/** Named here from its ids, so the reader sees it in their own language. */
+const Award: React.FC<{
+  card: Extract<SocialAttachmentSnapshot, { kind: 'award' }>;
+}> = ({ card }) => {
+  const { t } = useTranslation();
+  const level = t('achievements.level', {
+    defaultValue: 'Level {{level}}',
+    level: card.level,
+  });
+  const badge = card.badge
+    ? { badge: card.badge, tier: card.tier, event: card.event }
+    : null;
+  return (
+    <View className="flex-row items-center gap-3">
+      {badge ? (
+        <BadgeArt {...badge} size={64} />
+      ) : (
+        <View className="h-16 w-16 items-center justify-center rounded-full border-4 border-accent-primary">
+          <Text className="text-2xl font-bold text-text-primary">
+            {card.level}
+          </Text>
+        </View>
+      )}
+      <View className="flex-1">
+        <Text className="text-base font-semibold text-text-primary">
+          {badge ? earnedTitle(t, badge) : level}
+        </Text>
+        <Text className="text-sm text-text-secondary">
+          {[
+            badge ? level : rankName(t, achievementRankForLevel(card.level)),
+            formatDate(card.date, getAppLocale()),
+          ].join(' · ')}
+        </Text>
+      </View>
+    </View>
+  );
+};
 
 const AttachmentCard: React.FC<{
   snapshot: SocialAttachmentSnapshot;
@@ -187,6 +229,8 @@ const AttachmentCard: React.FC<{
         ) : null}
       </>
     );
+  } else if (card.kind === 'award') {
+    body = <Award card={card} />;
   } else if (card.kind === 'day') {
     body = (
       <>

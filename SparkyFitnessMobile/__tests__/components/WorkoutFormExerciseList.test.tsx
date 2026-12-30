@@ -25,13 +25,25 @@ jest.mock('../../src/components/ActiveWorkoutBar', () => ({
 
 // The list reads the bar weight for warm-ups; the standard set stands in for
 // the server's plate inventory.
+// The saved machines, read for plate-loaded machines an exercise names.
+jest.mock('../../src/hooks/useGymMachines', () => ({
+  useGymMachines: () => ({ machines: [] }),
+}));
+jest.mock('../../src/hooks/useExerciseEquipmentLinks', () => ({
+  useExerciseEquipmentLinks: () => ({ links: new Map(), isLoading: false }),
+  useSetExerciseEquipmentLinkMutation: () => ({
+    mutate: jest.fn(),
+    isPending: false,
+  }),
+}));
+let mockPlateInventoryLoading = false;
 jest.mock('../../src/hooks/usePlateInventory', () => {
   const { presetInventory } = jest.requireActual('@workspace/shared');
   return {
     usePlateInventory: (unit: 'kg' | 'lbs') => ({
       inventory: presetInventory(unit),
       hasSaved: false,
-      isLoading: false,
+      isLoading: mockPlateInventoryLoading,
       isError: false,
       refetch: jest.fn(),
     }),
@@ -525,6 +537,19 @@ describe('WorkoutFormExerciseList', () => {
         ],
         60
       );
+    });
+
+    it('hides Add warm-ups until the plates and bars are read', () => {
+      mockPlateInventoryLoading = true;
+      try {
+        const utils = renderList([makeExercise('a')], {
+          addWarmupSets: jest.fn(),
+        });
+        fireEvent.press(utils.getByTestId('card-a-overflow'));
+        expect(utils.queryByTestId('menu-item-warmups')).toBeNull();
+      } finally {
+        mockPlateInventoryLoading = false;
+      }
     });
 
     it('hides Add warm-ups with no weight on the first working set, or once one is logged', () => {

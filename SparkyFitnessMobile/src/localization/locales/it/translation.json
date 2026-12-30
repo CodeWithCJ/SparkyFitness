@@ -5405,26 +5405,6 @@
       "timestamp": "Timestamp"
     }
   },
-  "testQuickLog": {
-    "title": "Registra un Test",
-    "ovulation": "Ovulazione (OPK)",
-    "pregnancy": "Gravidanza (HPT)",
-    "recent": "Test Registrati Recentemente",
-    "testLogged": "Test registrato",
-    "logFailed": "Impossibile registrare il test",
-    "removeFailed": "Impossibile rimuovere il test",
-    "results": {
-      "negative": "Negativo",
-      "low": "Basso",
-      "high": "Alto",
-      "peak": "Picco",
-      "faint": "Debole",
-      "positive": "Positivo"
-    },
-    "ovulationShort": "Ovulazione",
-    "pregnancyShort": "Gravidanza",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "bumpPhotos": {
     "title": "Foto del pancione",
     "add": "Aggiungi foto",
@@ -9076,12 +9056,9 @@
         "lastNight": "ieri notte {{value}} {{unit}}"
       },
       "loadFailed": "Impossibile caricare il tuo livello di recupero.",
-      "outOf": "recupero su 100",
       "fitness": "Fitness",
       "fatigue": "Fatica",
-      "formLabel": "Forma",
-      "title": "Recupero e forma",
-      "subtitleRecovery": "Quanto sei recuperato oggi: HRV notturna e frequenza cardiaca a riposo delle ultime 7 notti rispetto al tuo solito, e sonno recente. La forma di allenamento è mostrata sotto ma non entra nel punteggio."
+      "formLabel": "Forma"
     },
     "paceByZone": {
       "title": "Passo per zona di frequenza cardiaca",
@@ -11309,11 +11286,7 @@
     "spike": "Molto sopra il tuo solito",
     "takeRest": "Prenditi un giorno di riposo o fai una sessione leggera.",
     "ready": "Sei riposato e pronto.",
-    "explain": "Somma quanto a lungo e quanto intensamente ti sei allenato. Il valore abituale è la tua media delle ultime 4 settimane. Le barre mostrano le ultime 4 settimane; il verde è questa settimana.",
-    "readiness": "Prontezza {{score}}",
-    "readinessHigh": "pronto per una sessione intensa",
-    "readinessModerate": "ok per una sessione normale",
-    "readinessLow": "vai piano oggi"
+    "explain": "Somma quanto a lungo e quanto intensamente ti sei allenato. Il valore abituale è la tua media delle ultime 4 settimane. Le barre mostrano le ultime 4 settimane; il verde è questa settimana."
   },
   "paceReference": {
     "title": "Il tuo passo gara",
@@ -13384,7 +13357,6 @@
       "nothingNew": "Non è stato salvato nulla di nuovo. Queste vaccinazioni erano già registrate.",
       "pickFailed": "Impossibile aprire quel file.",
       "reading": "Lettura del documento...",
-      "reviewHint": "Controlla i vaccini con il tuo documento. Quelli che hai già in quel giorno sono deselezionati.",
       "saveCount_one": "Salva {{count}} vaccinazione",
       "saveCount_other": "Salva {{count}} vaccinazioni",
       "saveFailed": "Impossibile confermare il salvataggio dei dati. Controlla l'elenco delle vaccinazioni prima di riprovare.",

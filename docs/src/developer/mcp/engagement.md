@@ -7,7 +7,7 @@ description: Tools for proactive user engagement, streak tracking, and contextua
 
 The engagement tools are designed to enhance user engagement through automated triggers, streak tracking, and context-aware nudges. These tools help to motivate users and provide timely, relevant feedback.
 
-**Tool Names:** `sparky_check_engagement`, `sparky_get_logging_streak`, `sparky_get_contextual_nudge` (a group of separate tools, not a single one)
+**Tool Names:** `sparky_check_engagement`, `sparky_get_logging_streak`, `sparky_get_contextual_nudge`, `sparky_get_achievements` (a group of separate tools, not a single one)
 
 ## Tools within Engagement
 
@@ -23,3 +23,7 @@ The engagement tools are designed to enhance user engagement through automated t
 ### `sparky_get_contextual_nudge`
 - **Description:** Generates a context-aware nudge based on recent user activity or inactivity.
 - **Parameters:** None. (Note: Logic for contextual nudge generation is a feature coming soon!)
+
+### `sparky_get_achievements`
+- **Description:** Reads the user's own level, XP, weekly quests, streak and earned badges. Read only: XP is only ever written by the server's scorer.
+- **Parameters:** None. It is not available while acting for a family member.

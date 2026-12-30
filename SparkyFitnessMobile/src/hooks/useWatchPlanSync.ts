@@ -11,8 +11,15 @@ import WatchConnectivity, {
 import { isTempSetId } from '../utils/workoutSession';
 import { saveActiveWorkoutSession } from './useActiveWorkoutAutosave';
 import { queryClient } from './queryClient';
-import { featureChoicesQueryKey, plateInventoryQueryKey } from './queryKeys';
+import {
+  exerciseEquipmentLinksQueryKey,
+  featureChoicesQueryKey,
+  gymMachinesQueryKey,
+  plateInventoryQueryKey,
+} from './queryKeys';
 import { fetchPlateInventory } from '../services/api/plateInventoryApi';
+import { fetchGymMachines } from '../services/api/gymMachinesApi';
+import { fetchExerciseEquipmentLinks } from '../services/api/exerciseEquipmentLinkApi';
 import {
   buildWatchWorkoutStartPayload,
   getAcceptedWatchStartPayload,
@@ -208,20 +215,38 @@ export function useWatchPlanSync(
 
     sync(useActiveWorkoutStore.getState());
     sendImages(useActiveWorkoutStore.getState());
-    // The plate inventory feeds the Plates tile; send it once it has loaded.
+    // The plate inventory feeds the Plates tile, and the gym machines and the
+    // exercise equipment links decide which bar an exercise uses or whether it
+    // is on a plate-loaded machine (no plates on the watch); send the plan
+    // again once any of them has loaded, whichever path armed it.
     void queryClient
       .prefetchQuery({
         queryKey: plateInventoryQueryKey,
         queryFn: fetchPlateInventory,
       })
       .catch(() => undefined);
+    void queryClient
+      .prefetchQuery({
+        queryKey: [...gymMachinesQueryKey],
+        queryFn: fetchGymMachines,
+      })
+      .catch(() => undefined);
+    void queryClient
+      .prefetchQuery({
+        queryKey: [...exerciseEquipmentLinksQueryKey],
+        queryFn: fetchExerciseEquipmentLinks,
+      })
+      .catch(() => undefined);
     const unsubscribeInventory = queryClient
       .getQueryCache()
       .subscribe((event) => {
+        const root = event.query.queryKey[0];
         if (
           event.type === 'updated' &&
-          (event.query.queryKey[0] === plateInventoryQueryKey[0] ||
-            event.query.queryKey[0] === featureChoicesQueryKey[0])
+          (root === plateInventoryQueryKey[0] ||
+            root === gymMachinesQueryKey[0] ||
+            root === exerciseEquipmentLinksQueryKey[0] ||
+            root === featureChoicesQueryKey[0])
         ) {
           sync(useActiveWorkoutStore.getState());
         }

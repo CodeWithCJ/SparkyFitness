@@ -30,7 +30,7 @@ function keys(count: number, value: boolean | null = true) {
 }
 
 describe('optional features registry', () => {
-  it('lists cycle, stored in cycle_settings, then medications, lab results, immunizations, blood pressure, oral care, routines, symptoms, fasting, mindfulness, AI coaches, the recipe book, the Recipes tab, seasonal effects and Nutri-Score, chosen per app', () => {
+  it('lists cycle, stored in cycle_settings, then medications, lab results, immunizations, blood pressure, oral care, routines, symptoms, injuries, fasting, mindfulness, AI coaches, the recipe book, the Recipes tab, seasonal effects, Achievements and Nutri-Score, chosen per app', () => {
     expect(FEATURE_KEYS).toEqual([
       'cycle',
       'medications',
@@ -40,6 +40,7 @@ describe('optional features registry', () => {
       'oralCare',
       'routines',
       'symptoms',
+      'injuries',
       'fasting',
       'mindfulness',
       'aiCoaches',
@@ -47,6 +48,7 @@ describe('optional features registry', () => {
       'recipesTab',
       'seasonal',
       'social',
+      'achievements',
       'repCounting',
       'nutriScore',
     ]);

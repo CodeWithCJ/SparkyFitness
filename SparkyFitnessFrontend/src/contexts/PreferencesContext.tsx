@@ -186,6 +186,10 @@ interface PreferencesContextType {
   exerciseMacroSplit: number[];
   /** How overlapping logged and synced workouts count toward the daily burn (#2613). */
   calorieBurnDedupMode: CalorieBurnDedupMode;
+  /** Percentage of logged workouts added to an adaptive goal; 0 is off. */
+  workoutRefuelPercentage: number;
+  /** Garmin's step goal for each day replaces the fixed one. */
+  useGarminStepGoal: boolean;
   breastfeedingMode: BreastfeedingMode;
   breastfeedingBabyBirthDate: string | null;
   breastfeedingKcalOverride: number | null;
@@ -355,6 +359,8 @@ export interface DefaultPreferences {
   exercise_macro_split_mode?: ExerciseMacroSplitMode;
   exercise_macro_split?: number[];
   calorie_burn_dedup_mode?: CalorieBurnDedupMode;
+  workout_refuel_percentage?: number;
+  use_garmin_step_goal?: boolean;
   breastfeeding_mode?: BreastfeedingMode;
   breastfeeding_baby_birth_date?: string | null;
   breastfeeding_kcal_override?: number | null;
@@ -499,6 +505,9 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const loadedWeightTrendEmaAlpha = useRef<number>(
     DEFAULT_WEIGHT_TREND_EMA_ALPHA
   );
+  // Likewise for Workout refuel: another device's newer percentage is not
+  // overwritten by an unrelated save here.
+  const loadedWorkoutRefuelPercentage = useRef(0);
   const [temperatureUnit, setTemperatureUnitState] = useState<TemperatureUnit>(
     DEFAULT_TEMPERATURE_UNIT
   );
@@ -521,6 +530,9 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   ]);
   const [calorieBurnDedupMode, setCalorieBurnDedupModeState] =
     useState<CalorieBurnDedupMode>('off');
+  const [useGarminStepGoal, setUseGarminStepGoalState] = useState(false);
+  const [workoutRefuelPercentage, setWorkoutRefuelPercentageState] =
+    useState(0);
   const [breastfeedingMode, setBreastfeedingModeState] =
     useState<BreastfeedingMode>('off');
   const [breastfeedingBabyBirthDate, setBreastfeedingBabyBirthDateState] =
@@ -848,6 +860,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         calorie_goal_adjustment_mode: 'dynamic' as const,
         energy_unit: 'kcal' as const,
         calorie_burn_dedup_mode: 'off' as const,
+        workout_refuel_percentage: 0,
         auto_scale_open_food_facts_imports: false,
         auto_scale_online_imports: true,
         selected_diet: 'balanced',
@@ -969,6 +982,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             setAddExerciseWaterToGoalState(
               data.add_exercise_water_to_goal ?? false
             );
+            setUseGarminStepGoalState(data.use_garmin_step_goal ?? false);
             setAddFoodWaterToIntakeState(
               data.add_food_water_to_intake ?? false
             );
@@ -1044,6 +1058,11 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
               data.exercise_macro_split ?? [...DEFAULT_EXERCISE_MACRO_SPLIT]
             );
             setCalorieBurnDedupModeState(data.calorie_burn_dedup_mode ?? 'off');
+            loadedWorkoutRefuelPercentage.current =
+              data.workout_refuel_percentage ?? 0;
+            setWorkoutRefuelPercentageState(
+              loadedWorkoutRefuelPercentage.current
+            );
             setBreastfeedingOwnerKey(requestAccount);
             setBreastfeedingModeState(data.breastfeeding_mode ?? 'off');
             setBreastfeedingBabyBirthDateState(
@@ -1296,6 +1315,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         show_net_carbs: edits.showNetCarbs ?? showNetCarbs,
         add_exercise_water_to_goal:
           edits.addExerciseWaterToGoal ?? addExerciseWaterToGoal,
+        // Sent only when changed here, so another device's choice is kept.
+        ...(edits.useGarminStepGoal !== undefined
+          ? { use_garmin_step_goal: edits.useGarminStepGoal }
+          : {}),
         add_food_water_to_intake:
           edits.addFoodWaterToIntake ?? addFoodWaterToIntake,
         ai_assisted_conversions:
@@ -1379,6 +1402,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       const smoothingMethod =
         edits.weightTrendSmoothing ?? weightTrendSmoothing;
       const smoothingAlpha = edits.weightTrendEmaAlpha ?? weightTrendEmaAlpha;
+      const refuelPercentage =
+        edits.workoutRefuelPercentage ?? workoutRefuelPercentage;
 
       try {
         // The reload stays in the queue too, so the last reload always runs
@@ -1396,6 +1421,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
               ...(smoothingAlpha !== loadedWeightTrendEmaAlpha.current
                 ? { weight_trend_ema_alpha: smoothingAlpha }
                 : {}),
+              // 0 is sent too: it turns refuel off.
+              ...(refuelPercentage !== loadedWorkoutRefuelPercentage.current
+                ? { workout_refuel_percentage: refuelPercentage }
+                : {}),
             };
             await updatePreferences({ ...prefsToSave, ...smoothing });
             // The server accepted it, so it is the new baseline even if the reload
@@ -1403,6 +1432,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             if (currentAccount.current === account) {
               loadedWeightTrendSmoothing.current = smoothingMethod;
               loadedWeightTrendEmaAlpha.current = smoothingAlpha;
+              loadedWorkoutRefuelPercentage.current = refuelPercentage;
             }
             // A save queued while the reload waits has newer edits and
             // reloads itself, so this answer is dropped then.
@@ -1483,6 +1513,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       exerciseMacroSplitMode,
       exerciseMacroSplit,
       calorieBurnDedupMode,
+      workoutRefuelPercentage,
       goalModeCustomPercentage,
       goalModeWeeklyChangeKg,
       calorieSafetyFloorMode,
@@ -1863,6 +1894,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       exerciseMacroSplitMode,
       exerciseMacroSplit,
       calorieBurnDedupMode,
+      useGarminStepGoal,
+      workoutRefuelPercentage,
       goalModeCustomPercentage,
       goalModeWeeklyChangeKg,
       calorieSafetyFloorMode,
@@ -2002,6 +2035,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       exerciseMacroSplitMode,
       exerciseMacroSplit,
       calorieBurnDedupMode,
+      useGarminStepGoal,
+      workoutRefuelPercentage,
       goalModeCustomPercentage,
       goalModeWeeklyChangeKg,
       calorieSafetyFloorMode,

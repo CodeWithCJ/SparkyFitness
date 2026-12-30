@@ -136,6 +136,49 @@ describe('exercise model search query builder', () => {
     ]);
   });
 
+  it("matches equipment tags or the account's own links in every query", async () => {
+    const equipment = ['barbell', 'machine'];
+    await exerciseDb.getExercisesWithPagination(
+      'user-1',
+      null,
+      null,
+      null,
+      equipment,
+      [],
+      10,
+      0
+    );
+    await exerciseDb.countExercises('user-1', null, null, null, equipment, []);
+    await exerciseDb.searchExercises(null, 'user-1', equipment, []);
+    await exerciseDb.searchExercisesPaginated(
+      null,
+      'user-1',
+      equipment,
+      [],
+      10,
+      0
+    );
+    // Rows and count for the list, one search, and count plus rows for the
+    // paginated search: every one must use the same match.
+    const calls = mockClient.query.mock.calls;
+    expect(calls).toHaveLength(5);
+    for (const [sql, params] of calls) {
+      expect(sql).toMatch(/equipment::jsonb \?\| \$\d+::text\[\]/);
+      expect(sql).toContain('FROM exercise_equipment_links l');
+      expect(sql).toContain('l.exercise_id = exercises.id');
+      // Tags exactly as given (one bounded array), then the bar kinds and
+      // machine flag that count as them, then whose links.
+      expect(params).toEqual(
+        expect.arrayContaining([
+          ['barbell', 'machine'],
+          ['barbell', 'womens', 'trap', 'other'],
+          true,
+          'user-1',
+        ])
+      );
+    }
+  });
+
   describe('countExercises', () => {
     it('uses split terms but does not push exact match parameter for counting', async () => {
       await exerciseDb.countExercises(
@@ -203,11 +246,20 @@ describe('exercise model search query builder', () => {
 
       const [countSql, countParams] = mockClient.query.mock.calls[0];
       expect(countSql).toContain('equipment::jsonb ?| $1::text[]');
-      expect(countParams).toEqual([huge.slice(0, 40)]);
+      // The tags, then the link match (no bar kind or machine counts as
+      // these names) and whose links.
+      expect(countParams).toEqual([huge.slice(0, 40), [], false, 'user-1']);
 
       const [selectSql, selectParams] = mockClient.query.mock.calls[1];
       expect(selectSql).toContain('equipment::jsonb ?| $1::text[]');
-      expect(selectParams).toEqual([huge.slice(0, 40), 10, 0]);
+      expect(selectParams).toEqual([
+        huge.slice(0, 40),
+        [],
+        false,
+        'user-1',
+        10,
+        0,
+      ]);
     });
 
     it('keeps both spellings of the 20 equipment names the AI search takes', async () => {
@@ -228,7 +280,12 @@ describe('exercise model search query builder', () => {
         0
       );
 
-      expect(mockClient.query.mock.calls[0][1]).toEqual([spellings]);
+      expect(mockClient.query.mock.calls[0][1]).toEqual([
+        spellings,
+        [],
+        false,
+        'user-1',
+      ]);
     });
 
     it('combines split search, counting, and paginated queries correctly', async () => {

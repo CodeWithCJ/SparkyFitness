@@ -6458,26 +6458,6 @@
       "timestamp": "Data e hora"
     }
   },
-  "testQuickLog": {
-    "title": "Registrar um teste",
-    "ovulation": "Ovulação (teste de LH)",
-    "pregnancy": "Gravidez (teste de farmácia)",
-    "recent": "Testes registrados recentemente",
-    "testLogged": "Teste registrado",
-    "logFailed": "Não foi possível registrar o teste",
-    "removeFailed": "Não foi possível remover o teste",
-    "results": {
-      "negative": "Negativo",
-      "low": "Baixo",
-      "high": "Alto",
-      "peak": "Pico",
-      "faint": "Linha fraca",
-      "positive": "Positivo"
-    },
-    "ovulationShort": "Ovulação",
-    "pregnancyShort": "Gravidez",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "bumpPhotos": {
     "title": "Fotos da barriga",
     "add": "Adicionar foto",
@@ -8749,11 +8729,9 @@
         "hrv": "VFC"
       },
       "loadFailed": "Não foi possível carregar a sua prontidão.",
-      "outOf": "prontidão de 0 a 100",
       "fitness": "Condicionamento",
       "fatigue": "Fadiga",
       "formLabel": "Forma",
-      "title": "Prontidão e forma",
       "warning": {
         "respiration": "Sua frequência respiratória na noite passada ficou bem acima do seu normal. Isso limita a pontuação de hoje; não é um diagnóstico.",
         "skinTemperature": "Sua temperatura da pele ficou bem acima do seu normal por duas noites seguidas. Isso limita a pontuação de hoje; não é um diagnóstico."
@@ -8765,8 +8743,7 @@
         "weekRange": "{{current}} {{unit}} nas últimas {{recent}} noites; o seu normal é de {{low}} a {{high}} {{unit}} (com base em {{count}} noites)",
         "weekLearning": "{{current}} {{unit}} nas últimas {{recent}} noites; o seu normal até agora é {{baseline}} {{unit}} (com base em {{count}} noites)",
         "lastNight": "noite passada: {{value}} {{unit}}"
-      },
-      "subtitleRecovery": "O quanto você parece recuperado hoje: VFC noturna e frequência cardíaca em repouso nas últimas 7 noites em relação ao seu normal, e o sono recente. A forma no treino aparece abaixo, mas não entra na pontuação."
+      }
     },
     "volume": {
       "title": "Volume semanal por músculo",
@@ -10920,11 +10897,7 @@
     "spike": "Bem acima do seu normal",
     "takeRest": "Tire um dia de descanso ou faça uma sessão leve.",
     "ready": "Você está descansado e pronto.",
-    "explain": "Soma quanto tempo e com que intensidade você treinou. O normal é a sua média de 4 semanas. As barras mostram as últimas 4 semanas; verde é esta semana.",
-    "readiness": "Prontidão {{score}}",
-    "readinessHigh": "pronto para um treino forte",
-    "readinessModerate": "bom para um treino normal",
-    "readinessLow": "vá com calma hoje"
+    "explain": "Soma quanto tempo e com que intensidade você treinou. O normal é a sua média de 4 semanas. As barras mostram as últimas 4 semanas; verde é esta semana."
   },
   "paceReference": {
     "title": "Seu ritmo de prova",
@@ -13900,7 +13873,6 @@
       "include": "Incluir {{name}}",
       "nothingNew": "Nada de novo foi salvo. Essas vacinas já estavam registradas.",
       "pickFailed": "Não foi possível abrir esse arquivo.",
-      "reviewHint": "Confira as vacinas com o seu documento. As que você já tem nesse dia começam desmarcadas.",
       "saveCount_one": "Salvar {{count}} vacina",
       "saveCount_many": "Salvar {{count}} vacinas",
       "saveCount_other": "Salvar {{count}} vacinas",

@@ -22,6 +22,7 @@ You see the new target on the Diary at once: the calorie card, the macro bars an
 | Macros | Protein, carbs and fat. Each takes its own unit |
 | Other nutrients | Any nutrient, fixed or custom. Which ones appear is set in [Nutrient Display](/features/settings/nutrient-display-settings) |
 | Daily Steps Goal | A step target for the day. The Diary fills towards it |
+| Use Garmin's daily step goal | Shown while Garmin is connected. Each day uses the step goal Garmin set for it, so an auto goal that changes every day is followed. Days without one, such as today before the first sync, use your **Daily Steps Goal** |
 | Save Goals | Saves the values for today and for the days after it |
 
 ### The three macro units

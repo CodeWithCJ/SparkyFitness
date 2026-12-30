@@ -10,7 +10,7 @@ title: ✨ Starting 2027 — Focusing on Polish, Stability & Community Prioritie
 
 - **🐛 Bug fixes remain #1:** Stability and fixing issues will always be our top priority.
 - **⏸️ Feature requests need community interest:** New feature requests will generally stay in the backlog as low priority until they reach at least **5 👍 reactions** on **[GitHub Issues](https://github.com/CodeWithCJ/SparkyFitness/issues)**. This helps us focus our limited maintainer time on improvements that help the most users.
-- **🙌 Pull Requests are always welcome:** This doesn't mean we're saying no to new features! If there's something you'd like to see implemented, you're always welcome to submit a PR—this shift simply means the core team will be focusing our own time on polish, stability, and high-interest requests.
+- **🙌 Pull Requests are always welcome:** This doesn't mean we're saying no to new features! If there's something you'd like to see implemented, you're always welcome to submit a PR post maintainer's approval—this shift simply means the core team will be focusing our own time on polish, stability, and high-interest requests.
 
 ### 💬 Have an Idea?
 

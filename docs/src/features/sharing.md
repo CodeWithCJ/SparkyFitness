@@ -10,6 +10,8 @@ Three ways to share: with people, with apps, and as a file you keep.
 
 **Challenges** share your display name, your scores and the workouts behind them, and nothing else. See [Challenges](/features/challenges).
 
+**The Achievements leaderboard**, once you join it, shows the name you chose, your level and your XP. See [Achievements](/features/achievements).
+
 **Public foods and exercises** are visible to everyone using the server.
 
 | Where | The control |

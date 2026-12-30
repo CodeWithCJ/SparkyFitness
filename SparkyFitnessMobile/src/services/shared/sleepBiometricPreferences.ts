@@ -4,7 +4,8 @@ import type { PreferenceFunctions } from './preferences';
 // can require another profile request midway through an otherwise valid run.
 export function loadSleepBiometricPreferences(
   load: PreferenceFunctions['loadHealthPreference'],
-  importScope = ''
+  importScope = '',
+  additionalKeys: readonly string[] = []
 ) {
   const enabled = async (key: string) => {
     try {
@@ -16,5 +17,6 @@ export function loadSleepBiometricPreferences(
   return Promise.all([
     enabled('syncHeartRateVariabilityEnabled'),
     enabled('syncRestingHeartRateEnabled'),
+    ...additionalKeys.map(enabled),
   ]);
 }

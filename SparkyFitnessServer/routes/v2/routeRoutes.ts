@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   createRouteBodySchema,
+  GARMIN_PROVIDER_TYPES,
   generateRouteBodySchema,
   generateRouteResponseSchema,
   importGpxRouteBodySchema,
@@ -497,9 +498,9 @@ router.post('/:id/garmin', async (req, res, next) => {
     );
     if (!route) return res.status(404).json({ error: 'Route not found' });
     const provider =
-      await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+      await externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes(
         req.userId,
-        'garmin'
+        GARMIN_PROVIDER_TYPES
       );
     if (!provider || provider.user_id !== req.userId) {
       return res

@@ -1,1 +1,45 @@
-{}
+{
+  "email": {
+    "passwordReset": {
+      "subject": "Tilbakestill passord for SparkyFitness",
+      "intro": "Du har bedt om å tilbakestille passordet for SparkyFitness-kontoen din.",
+      "actionPrompt": "Klikk på lenken nedenfor for å tilbakestille passordet ditt:",
+      "expiry": "Denne lenken utløper om {{expiresInHours}} time(r).",
+      "ignoreNotice": "Hvis du ikke ba om å tilbakestille passordet, kan du se bort fra denne e-posten."
+    },
+    "mfaCode": {
+      "subject": "Din bekreftelseskode for SparkyFitness",
+      "intro": "Koden for flerfaktorautentisering er:",
+      "expiry": "Denne koden er gyldig i {{expiresInMinutes}} minutter.",
+      "ignoreNotice": "Hvis du ikke ba om denne koden, kan du se bort fra denne e-posten."
+    },
+    "magicLink": {
+      "subject": "Innloggingslenken din til SparkyFitness",
+      "intro": "Du har bedt om passordfri innlogging til SparkyFitness-kontoen din.",
+      "actionPrompt": "Klikk på lenken nedenfor for å logge inn:",
+      "expiry": "Denne lenken utløper om {{expiresInMinutes}} minutter og kan bare brukes én gang.",
+      "ignoreNotice": "Hvis du ikke ba om dette, kan du se bort fra denne e-posten."
+    },
+    "emailVerification": {
+      "subject": "Bekreft e-postadressen din for SparkyFitness",
+      "intro": "Bekreft e-postadressen for SparkyFitness-kontoen din.",
+      "actionPrompt": "Klikk på lenken nedenfor for å bekrefte e-postadressen din:",
+      "expiry": "Denne lenken utløper om {{expiresInMinutes}} minutter.",
+      "ignoreNotice": "Hvis du ikke opprettet en konto, kan du trygt se bort fra denne e-posten."
+    },
+    "accountInvite": {
+      "subject": "Du er invitert til SparkyFitness",
+      "intro": "En administrator har invitert deg til SparkyFitness.",
+      "actionPrompt": "Åpne denne lenken for å velge navn og passord:",
+      "expiry": "Denne lenken utløper om {{expiresInDays}} dager.",
+      "ignoreNotice": "Hvis du ikke ventet denne invitasjonen, kan du se bort fra denne e-posten."
+    },
+    "recoveryStarted": {
+      "subject": "Tilbakestilling av passord er startet på SparkyFitness-kontoen din",
+      "intro": "Din betrodde kontakt {{contactEmail}} startet en tilbakestilling av passordet. Den kan brukes fra {{availableDate}}.",
+      "actionPrompt": "Hvis du ikke ba om dette, logg inn og avbryt den:",
+      "expiry": "Ingenting endres før denne datoen.",
+      "ignoreNotice": "Hvis du ba kontakten din om å gjøre dette, kan du se bort fra denne e-posten."
+    }
+  }
+}
