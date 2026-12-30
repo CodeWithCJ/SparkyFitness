@@ -1,7 +1,7 @@
 import { log } from '../config/logging.js';
 import { restoreRememberedCalorieLinks } from './exerciseCalorieLinkService.js';
 import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
-import { isValidNumericMeasurementValue } from '../utils/customMeasurementUnits.js';
+import { isValidNumericMeasurementValue } from '@workspace/shared';
 import { withTransaction, type TransactionClient } from '../db/clientScope.js';
 import measurementRepository, {
   WATER_ENTRY_CLIENT_ID_INDEX,

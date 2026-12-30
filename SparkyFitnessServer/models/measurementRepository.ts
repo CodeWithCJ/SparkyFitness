@@ -14,12 +14,12 @@ import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { ValidationError } from '../utils/errors.js';
 import {
-  canonicalEditTargetUnit,
+  areSameScaleCustomUnits,
+  canonicalCustomStorageUnit,
   convertCustomMeasurement,
-  isAmbiguousLegacyWebUnit,
   isConvertibleCustomUnit,
   isValidNumericMeasurementValue,
-} from '../utils/customMeasurementUnits.js';
+} from '@workspace/shared';
 import foodRepository from './foodMisc.js';
 import preferenceRepository from './preferenceRepository.js';
 import {
@@ -1225,12 +1225,17 @@ async function updateCustomCategory(
         oldRawUnit.trim().toLowerCase() ===
         requestedNewUnit.trim().toLowerCase()
       ) {
-        // Unchanged unit (e.g. display-name edit): preserve stored unit verbatim.
-        persistedMeasurementType = oldRawUnit;
+        // Same unit ignoring case: preserve stored unit verbatim on unchanged
+        // edits (e.g. display-name edits), but allow intentional case fixes
+        // (e.g. `mmhg` -> `mmHg`, `l` -> `L`) without converting rows.
+        persistedMeasurementType =
+          oldRawUnit.trim() === requestedNewUnit.trim()
+            ? oldRawUnit
+            : requestedNewUnit.trim();
       } else {
         const targetUnit =
           dataType === 'numeric'
-            ? canonicalEditTargetUnit(requestedNewUnit)
+            ? canonicalCustomStorageUnit(requestedNewUnit)
             : requestedNewUnit;
         persistedMeasurementType = targetUnit;
         // Lock existing measurement rows so a concurrent writer cannot commit
@@ -1247,51 +1252,47 @@ async function updateCustomCategory(
             'Cannot change both data type and measurement unit while readings exist.'
           );
         }
-        const numeric =
-          oldDataType === 'numeric' && dataType === 'numeric'
-            ? nonEmpty.filter((row) =>
-                isValidNumericMeasurementValue(row.value)
-              )
-            : [];
         if (
           oldDataType === 'numeric' &&
           dataType === 'numeric' &&
-          numeric.length !== nonEmpty.length
+          nonEmpty.length > 0
         ) {
-          throw new ValidationError(
-            'Cannot change measurement unit because one or more readings are not valid numbers.'
-          );
-        }
-        if (numeric.length > 0 && isAmbiguousLegacyWebUnit(oldRawUnit)) {
-          throw new ValidationError(
-            `Cannot safely convert existing readings from legacy "${oldRawUnit}" to "${requestedNewUnit}" because historical entries may mix metric and imperial units.`
-          );
-        }
-        if (
-          oldRawUnit.trim().toLowerCase() !== targetUnit.trim().toLowerCase()
-        ) {
+          const effectiveOldUnit = canonicalCustomStorageUnit(oldRawUnit);
+          const bothKnownConvertible =
+            isConvertibleCustomUnit(effectiveOldUnit) &&
+            isConvertibleCustomUnit(targetUnit);
           if (
-            numeric.length > 0 &&
-            convertCustomMeasurement(0, oldRawUnit, targetUnit) === null
+            bothKnownConvertible &&
+            !areSameScaleCustomUnits(effectiveOldUnit, targetUnit)
           ) {
-            throw new ValidationError(
-              `Cannot change measurement unit from "${oldRawUnit}" to "${requestedNewUnit}" while numeric readings exist.`
-            );
-          }
-          const convertedValues = numeric.map((row) => {
-            const converted = convertCustomMeasurement(
-              Number(row.value),
-              oldRawUnit,
-              targetUnit
-            );
-            if (converted === null || !Number.isFinite(converted)) {
+            if (
+              convertCustomMeasurement(0, effectiveOldUnit, targetUnit) === null
+            ) {
               throw new ValidationError(
-                'Cannot safely convert the category readings.'
+                `Cannot change measurement unit from "${oldRawUnit}" to "${requestedNewUnit}" while numeric readings exist.`
               );
             }
-            return String(converted);
-          });
-          if (numeric.length) {
+            const numeric = nonEmpty.filter((row) =>
+              isValidNumericMeasurementValue(row.value)
+            );
+            if (numeric.length !== nonEmpty.length) {
+              throw new ValidationError(
+                'Cannot change measurement unit because one or more readings are not valid numbers.'
+              );
+            }
+            const convertedValues = numeric.map((row) => {
+              const converted = convertCustomMeasurement(
+                Number(row.value),
+                effectiveOldUnit,
+                targetUnit
+              );
+              if (converted === null || !Number.isFinite(converted)) {
+                throw new ValidationError(
+                  'Cannot safely convert the category readings.'
+                );
+              }
+              return String(converted);
+            });
             const result = await client.query(
               'UPDATE custom_measurements cm SET value = v.value FROM unnest($1::uuid[], $2::text[]) AS v(id, value) WHERE cm.id = v.id AND cm.user_id = $3',
               [numeric.map((row) => row.id), convertedValues, userId]
@@ -1897,34 +1898,38 @@ async function upsertCustomMeasurement(
           numericValue = Number(value);
         }
         if (numericValue !== null) {
+          if (!category.rows.length) {
+            await client.query('COMMIT');
+            return null;
+          }
           // Legacy mixed-unit categories store 'health' as a placeholder marker;
           // preserve existing imports into them unchanged instead of rejecting.
-          if (storedUnit.trim().toLowerCase() !== 'health') {
-            const normalizedStored = storedUnit.trim().toLowerCase();
-            const normalizedIncoming = incomingUnit.trim().toLowerCase();
-            if (
-              normalizedStored !== '' &&
-              normalizedStored === normalizedIncoming
-            ) {
-              value = numericValue;
-            } else {
-              if (isAmbiguousLegacyWebUnit(storedUnit)) {
-                await client.query('COMMIT');
-                return null;
-              }
-              const converted = category.rows.length
-                ? convertCustomMeasurement(
-                    numericValue,
-                    incomingUnit,
-                    storedUnit
-                  )
-                : null;
-              if (converted === null || !Number.isFinite(converted)) {
-                await client.query('COMMIT');
-                return null;
-              }
-              value = converted;
+          const normalizedRawStored = storedUnit.trim().toLowerCase();
+          const effectiveStored = canonicalCustomStorageUnit(storedUnit);
+          const normalizedEffectiveStored = effectiveStored
+            .trim()
+            .toLowerCase();
+          const normalizedIncoming = incomingUnit.trim().toLowerCase();
+          if (
+            normalizedRawStored === 'health' ||
+            (normalizedEffectiveStored !== '' &&
+              normalizedEffectiveStored === normalizedIncoming)
+          ) {
+            value = numericValue;
+          } else if (
+            isConvertibleCustomUnit(incomingUnit) &&
+            isConvertibleCustomUnit(effectiveStored)
+          ) {
+            const converted = convertCustomMeasurement(
+              numericValue,
+              incomingUnit,
+              effectiveStored
+            );
+            if (converted === null || !Number.isFinite(converted)) {
+              await client.query('COMMIT');
+              return null;
             }
+            value = converted;
           } else {
             value = numericValue;
           }
@@ -1975,9 +1980,11 @@ export interface BulkCustomMeasurementInputRow {
  * record. Rows are deduped by the same existence keys it checks (last row in
  * payload order wins, matching the sequential net effect); 'Unlimited'/'All'
  * frequencies always insert. For generic health-sync `incomingUnit`, values are
- * converted (or skipped on mismatch/ambiguous legacy web units) only when the
- * units differ and conversion applies; matching units or non-convertible labels
- * (e.g. 'N/A', '%' vs 'percent', custom labels) are stored unchanged.
+ * converted (or skipped on incompatible unit families) when both units are
+ * convertible, resolving Web's metric-stored aliases (`lbs`/`st_lbs` -> `kg`,
+ * `inches`/`ft_in` -> `cm`) to canonical metric storage; matching units or
+ * non-convertible labels (e.g. 'N/A', '%' vs 'percent', custom labels) are
+ * stored unchanged.
  * Identity handling mirrors upsertCustomMeasurement: getClient(actingUserId)
  * for RLS context, rows target userId, and actingUserId stamps the audit
  * columns on both INSERT and UPDATE.
@@ -2089,32 +2096,31 @@ async function bulkUpsertCustomMeasurements(
             if (meta === undefined) {
               skippedIndexes.add(idx);
             } else {
-              const normalizedStored = storedUnit.trim().toLowerCase();
+              const normalizedRawStored = storedUnit.trim().toLowerCase();
+              const effectiveStored = canonicalCustomStorageUnit(storedUnit);
+              const normalizedEffectiveStored = effectiveStored
+                .trim()
+                .toLowerCase();
               const normalizedIncoming = row.incomingUnit.trim().toLowerCase();
               if (
-                normalizedStored === 'health' ||
-                (normalizedStored !== '' &&
-                  normalizedStored === normalizedIncoming)
+                normalizedRawStored === 'health' ||
+                (normalizedEffectiveStored !== '' &&
+                  normalizedEffectiveStored === normalizedIncoming)
               ) {
                 resolvedValue = numericValue;
               } else if (
                 isConvertibleCustomUnit(row.incomingUnit) &&
-                (isConvertibleCustomUnit(storedUnit) ||
-                  isAmbiguousLegacyWebUnit(storedUnit))
+                isConvertibleCustomUnit(effectiveStored)
               ) {
-                if (isAmbiguousLegacyWebUnit(storedUnit)) {
+                const converted = convertCustomMeasurement(
+                  numericValue,
+                  row.incomingUnit,
+                  effectiveStored
+                );
+                if (converted === null || !Number.isFinite(converted)) {
                   skippedIndexes.add(idx);
                 } else {
-                  const converted = convertCustomMeasurement(
-                    numericValue,
-                    row.incomingUnit,
-                    storedUnit
-                  );
-                  if (converted === null || !Number.isFinite(converted)) {
-                    skippedIndexes.add(idx);
-                  } else {
-                    resolvedValue = converted;
-                  }
+                  resolvedValue = converted;
                 }
               } else {
                 resolvedValue = numericValue;

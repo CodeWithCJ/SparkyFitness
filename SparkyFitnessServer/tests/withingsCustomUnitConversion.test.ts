@@ -5,11 +5,14 @@ import measurementRepository from '../models/measurementRepository.js';
 import { customMeasurementHandler } from '../services/healthDataHandlers.js';
 import { processWithingsMeasures } from '../integrations/withings/withingsDataProcessor.js';
 import {
-  canonicalEditTargetUnit,
+  areSameScaleCustomUnits,
+  canonicalCustomStorageUnit,
   convertCustomMeasurement,
-  isAmbiguousLegacyWebUnit,
+  isMetricStoredCustomUnit,
+  isMetricStoredLengthUnit,
+  isMetricStoredWeightUnit,
   isValidNumericMeasurementValue,
-} from '../utils/customMeasurementUnits.js';
+} from '@workspace/shared';
 
 const capturedBulkInsertRows: unknown[][][] = [];
 vi.mock('pg-format', async (importOriginal) => {
@@ -74,7 +77,8 @@ describe('Withings custom category unit changes (#4703)', () => {
             },
           ],
         };
-      if (sql.startsWith('SELECT measurement_type'))
+      if (sql.startsWith('SELECT measurement_type')) {
+        if (params[0] && params[0] !== category.id) return { rows: [] };
         return {
           rows: [
             {
@@ -83,6 +87,7 @@ describe('Withings custom category unit changes (#4703)', () => {
             },
           ],
         };
+      }
       if (sql.startsWith('SELECT id, value FROM custom_measurements'))
         return {
           rows: rows
@@ -259,34 +264,170 @@ describe('Withings custom category unit changes (#4703)', () => {
     }
   );
 
-  it('blocks automatic migration and metric imports on ambiguous legacy lbs histories with readings', async () => {
-    category.measurement_type = 'lbs';
+  it.each([
+    ['lbs', 'kg', 60, 61],
+    ['st_lbs', 'kg', 60, 61],
+  ])(
+    'keeps Withings metric imports working on web-relabeled %s categories and allows relabeling back to %s without converting',
+    async (legacyUnit, canonicalUnit, initialKg, importedKg) => {
+      category.measurement_type = legacyUnit;
+      rows = [
+        {
+          id: 'web-1',
+          category_id: 'category',
+          value: String(initialKg),
+          date: '2025-06-15',
+          source: 'manual',
+        },
+      ];
+
+      await importMass(importedKg, 1750086400);
+      expect(rows).toHaveLength(2);
+      expect(Number(rows[1].value)).toBe(importedKg);
+      expect(log).not.toHaveBeenCalledWith(
+        'warn',
+        expect.stringContaining('incompatible')
+      );
+
+      const relabeled = await measurementRepository.updateCustomCategory(
+        'category',
+        'user',
+        'user',
+        { measurement_type: canonicalUnit }
+      );
+      expect(relabeled?.measurement_type).toBe(canonicalUnit);
+      expect(category.measurement_type).toBe(canonicalUnit);
+      expect(rows[0].value).toBe(String(initialKg));
+      expect(rows[1].value).toBe(String(importedKg));
+    }
+  );
+
+  it.each(['inches', 'ft_in'])(
+    'relabels metric-stored %s categories back to cm without converting and converts when changing to literal in',
+    async (legacyUnit) => {
+      category.measurement_type = legacyUnit;
+      rows = [
+        {
+          id: 'bicep-1',
+          category_id: 'category',
+          value: '38.1',
+          date: '2025-06-15',
+          source: 'manual',
+        },
+      ];
+
+      const toCm = await measurementRepository.updateCustomCategory(
+        'category',
+        'user',
+        'user',
+        { measurement_type: 'cm' }
+      );
+      expect(toCm?.measurement_type).toBe('cm');
+      expect(rows[0].value).toBe('38.1');
+
+      category.measurement_type = legacyUnit;
+      const toLiteralIn = await measurementRepository.updateCustomCategory(
+        'category',
+        'user',
+        'user',
+        { measurement_type: 'in' }
+      );
+      expect(toLiteralIn?.measurement_type).toBe('in');
+      expect(Number(rows[0].value)).toBeCloseTo(15, 4);
+    }
+  );
+
+  it('converts distance (km/miles/ft) and volume (ml/L) readings on category unit edits', async () => {
+    category.measurement_type = 'km';
     rows = [
       {
-        id: 'mobile-1',
+        id: 'run-1',
         category_id: 'category',
-        value: '150',
+        value: '10',
         date: '2025-06-15',
         source: 'manual',
       },
     ];
-    await expect(
-      measurementRepository.updateCustomCategory('category', 'user', 'user', {
-        measurement_type: 'kg',
-      })
-    ).rejects.toMatchObject({ name: 'ValidationError' });
-    expect(category.measurement_type).toBe('lbs');
-    expect(rows[0].value).toBe('150');
-
-    await importMass(61, 1750086400);
-    expect(rows).toHaveLength(1);
-    expect(log).toHaveBeenCalledWith(
-      'warn',
-      expect.stringContaining('incompatible')
+    await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: 'miles' }
     );
+    expect(category.measurement_type).toBe('miles');
+    expect(Number(rows[0].value)).toBeCloseTo(6.21371, 4);
 
-    // Once empty, editing a legacy lbs category to kg is allowed.
-    rows = [];
+    // Same-scale relabel (`miles` -> `mi`) preserves exact value without float drift.
+    rows[0].value = '0.3';
+    await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: 'mi' }
+    );
+    expect(category.measurement_type).toBe('mi');
+    expect(rows[0].value).toBe('0.3');
+
+    // Volume conversion (`ml` <-> `L`).
+    category.measurement_type = 'ml';
+    rows[0].value = '1500';
+    await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: 'L' }
+    );
+    expect(category.measurement_type).toBe('L');
+    expect(Number(rows[0].value)).toBe(1.5);
+
+    // Converting literal `lb` -> web metric-stored `lbs` converts values to canonical `kg`.
+    category.measurement_type = 'lb';
+    rows[0].value = '132.277357';
+    const toCanonicalKg = await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: 'lbs' }
+    );
+    expect(toCanonicalKg?.measurement_type).toBe('kg');
+    expect(category.measurement_type).toBe('kg');
+    expect(Number(rows[0].value)).toBeCloseTo(60, 2);
+
+    // Case-only unit fixes (e.g. `mmhg` -> `mmHg`) persist updated casing without converting rows.
+    category.measurement_type = 'mmhg';
+    rows[0].value = '120';
+    const fixedCasing = await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: 'mmHg' }
+    );
+    expect(fixedCasing?.measurement_type).toBe('mmHg');
+    expect(category.measurement_type).toBe('mmHg');
+    expect(rows[0].value).toBe('120');
+  });
+
+  it('allows relabeling unknown custom units without converting while readings exist', async () => {
+    category.measurement_type = 'rep';
+    rows = [
+      {
+        id: 'rep-1',
+        category_id: 'category',
+        value: '12',
+        date: '2025-06-15',
+        source: 'manual',
+      },
+    ];
+    const updated = await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: 'reps' }
+    );
+    expect(updated?.measurement_type).toBe('reps');
+    expect(rows[0].value).toBe('12');
+
+    // Relabeling an unknown unit to a known unit (or known to unknown) keeps readings untouched.
     await measurementRepository.updateCustomCategory(
       'category',
       'user',
@@ -294,6 +435,16 @@ describe('Withings custom category unit changes (#4703)', () => {
       { measurement_type: 'kg' }
     );
     expect(category.measurement_type).toBe('kg');
+    expect(rows[0].value).toBe('12');
+
+    await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: 'score' }
+    );
+    expect(category.measurement_type).toBe('score');
+    expect(rows[0].value).toBe('12');
   });
 
   it('converts Withings kg imports into lb for pre-existing literal lb categories', async () => {
@@ -628,8 +779,8 @@ describe('Withings custom category unit changes (#4703)', () => {
     ['%', 'percent', 98],
     ['my_custom_label', 'kg', 61],
     ['lb', 'percent', 98],
-    ['lbs', 'lbs', 150],
-    ['inches', 'inches', 32],
+    ['lb', 'lb', 150],
+    ['in', 'in', 32],
     ['lbs', 'percent', 98],
   ])(
     'stores generic health sync readings unchanged when stored unit "%s" and incoming unit "%s" match or are non-convertible',
@@ -663,17 +814,24 @@ describe('Withings custom category unit changes (#4703)', () => {
     }
   );
 
-  it.each(['lbs', 'st_lbs'])(
-    'rejects generic health sync conversion from convertible kg into ambiguous legacy unit "%s"',
-    async (storedUnit) => {
+  it.each([
+    ['lbs', 'kg', 61, 61],
+    ['st_lbs', 'kg', 61, 61],
+    ['lbs', 'lbs', 150, 68.0389],
+    ['inches', 'cm', 38.1, 38.1],
+    ['ft_in', 'cm', 180, 180],
+    ['inches', 'inches', 15, 38.1],
+  ])(
+    'stores canonical metric values on generic health sync for web metric-stored "%s" categories (incoming "%s")',
+    async (storedUnit, incomingUnit, incomingValue, expectedStored) => {
       category.measurement_type = storedUnit;
       const outcomes = await customMeasurementHandler.handleBatch!(
         [
           {
             entry: {
               type: 'LeanBodyMass',
-              value: 61,
-              unit: 'kg',
+              value: incomingValue,
+              unit: incomingUnit,
               source: 'health_connect',
             },
             parsedDate: '2025-06-16',
@@ -688,10 +846,39 @@ describe('Withings custom category unit changes (#4703)', () => {
         } as never
       );
 
-      expect(outcomes[0]).toMatchObject({ status: 'error' });
-      expect(rows).toHaveLength(0);
+      expect(outcomes[0]).toMatchObject({ status: 'success' });
+      expect(
+        Number((outcomes[0] as { data: { value: string } }).data.value)
+      ).toBeCloseTo(expectedStored, 2);
     }
   );
+
+  it('rejects incompatible generic health sync units into web metric-stored lbs categories', async () => {
+    category.measurement_type = 'lbs';
+    const outcomes = await customMeasurementHandler.handleBatch!(
+      [
+        {
+          entry: {
+            type: 'LeanBodyMass',
+            value: 180,
+            unit: 'cm',
+            source: 'health_connect',
+          },
+          parsedDate: '2025-06-16',
+          entryTimestamp: '2025-06-16T08:00:00Z',
+          entryHour: 8,
+        },
+      ],
+      {
+        userId: 'user',
+        actingUserId: 'user',
+        resolveCategory: async () => category,
+      } as never
+    );
+
+    expect(outcomes[0]).toMatchObject({ status: 'error' });
+    expect(rows).toHaveLength(0);
+  });
 
   it('skips missing categories on bulk upsert with incomingUnit instead of inserting an orphan row', async () => {
     const bulkResult = await measurementRepository.bulkUpsertCustomMeasurements(
@@ -752,33 +939,95 @@ describe('Withings custom category unit changes (#4703)', () => {
     ).rejects.toMatchObject({ name: 'ValidationError' });
   });
 
-  it('rejects incompatible edits with readings but allows empty categories', async () => {
+  it('rejects known-but-incompatible edits with readings but allows empty categories', async () => {
     await importMass(60, 1750000000);
-    await expect(
-      measurementRepository.updateCustomCategory('category', 'user', 'user', {
-        measurement_type: 'bpm',
-      })
-    ).rejects.toMatchObject({ name: 'ValidationError' });
-    expect(category.measurement_type).toBe('kg');
-    expect(rows[0].value).toBe('60');
+    for (const [fromUnit, toUnit] of [
+      ['kg', 'cm'],
+      ['km', 'kg'],
+      ['ml', 'g'],
+      ['lbs', 'cm'],
+      ['inches', 'kg'],
+    ]) {
+      category.measurement_type = fromUnit;
+      await expect(
+        measurementRepository.updateCustomCategory('category', 'user', 'user', {
+          measurement_type: toUnit,
+        })
+      ).rejects.toMatchObject({ name: 'ValidationError' });
+      expect(category.measurement_type).toBe(fromUnit);
+      expect(rows[0].value).toBe('60');
+    }
+    category.measurement_type = 'kg';
     rows = [];
     await measurementRepository.updateCustomCategory(
       'category',
       'user',
       'user',
-      { measurement_type: 'bpm' }
+      { measurement_type: 'cm' }
     );
-    expect(category.measurement_type).toBe('bpm');
+    expect(category.measurement_type).toBe('cm');
   });
 
   it('skips and warns when an import unit is incompatible', async () => {
-    category.measurement_type = 'ms';
+    category.measurement_type = 'cm';
     await importMass(61, 1750000000);
     expect(rows).toEqual([]);
     expect(log).toHaveBeenCalledWith(
       'warn',
       expect.stringContaining('incompatible')
     );
+  });
+
+  it('preserves non-convertible single-row imports and skips missing categories on upsertCustomMeasurement', async () => {
+    category.measurement_type = 'percent';
+    const spo2 = await measurementRepository.upsertCustomMeasurement(
+      'user',
+      'user',
+      'category',
+      98,
+      '2025-06-15',
+      0,
+      '2025-06-15T00:00:00Z',
+      null,
+      'Daily',
+      'Withings',
+      undefined,
+      '%'
+    );
+    expect(Number((spo2 as { value: string }).value)).toBe(98);
+
+    category.measurement_type = 'N/A';
+    const naRow = await measurementRepository.upsertCustomMeasurement(
+      'user',
+      'user',
+      'category',
+      61,
+      '2025-06-16',
+      0,
+      '2025-06-16T00:00:00Z',
+      null,
+      'Daily',
+      'Withings',
+      undefined,
+      'kg'
+    );
+    expect(Number((naRow as { value: string }).value)).toBe(61);
+
+    const missing = await measurementRepository.upsertCustomMeasurement(
+      'user',
+      'user',
+      'deleted-category',
+      61,
+      '2025-06-17',
+      0,
+      '2025-06-17T00:00:00Z',
+      null,
+      'Daily',
+      'Withings',
+      undefined,
+      'kg'
+    );
+    expect(missing).toBeNull();
   });
 
   it('preserves imports into legacy health categories without skipping', async () => {
@@ -807,20 +1056,30 @@ describe('Withings custom category unit changes (#4703)', () => {
     expect(rows[0].value).toBe('1,234');
   });
 
-  it('normalizes web-canonical edit targets and supports physical unit conversions', () => {
-    expect(canonicalEditTargetUnit('lb')).toBe('lb');
-    expect(canonicalEditTargetUnit('lbs')).toBe('kg');
-    expect(canonicalEditTargetUnit('st_lbs')).toBe('kg');
-    expect(canonicalEditTargetUnit('inches')).toBe('cm');
-    expect(canonicalEditTargetUnit('ft_in')).toBe('cm');
-    expect(canonicalEditTargetUnit('mg/dL')).toBe('mg/dL');
-    expect(isAmbiguousLegacyWebUnit('lbs')).toBe(true);
-    expect(isAmbiguousLegacyWebUnit('lb')).toBe(false);
+  it('normalizes web-canonical storage units and supports physical unit conversions', () => {
+    expect(canonicalCustomStorageUnit('lb')).toBe('lb');
+    expect(canonicalCustomStorageUnit('lbs')).toBe('kg');
+    expect(canonicalCustomStorageUnit('st_lbs')).toBe('kg');
+    expect(canonicalCustomStorageUnit('inches')).toBe('cm');
+    expect(canonicalCustomStorageUnit('ft_in')).toBe('cm');
+    expect(canonicalCustomStorageUnit('mg/dL')).toBe('mg/dL');
+    expect(isMetricStoredWeightUnit('lbs')).toBe(true);
+    expect(isMetricStoredWeightUnit('lb')).toBe(false);
+    expect(isMetricStoredLengthUnit('inches')).toBe(true);
+    expect(isMetricStoredLengthUnit('in')).toBe(false);
+    expect(isMetricStoredCustomUnit('ft_in')).toBe(true);
+    expect(isMetricStoredCustomUnit('km')).toBe(false);
+    expect(areSameScaleCustomUnits('mi', 'miles')).toBe(true);
+    expect(areSameScaleCustomUnits('°C', 'c')).toBe(true);
+    expect(areSameScaleCustomUnits('km', 'miles')).toBe(false);
     expect(isValidNumericMeasurementValue('60.5')).toBe(true);
     expect(isValidNumericMeasurementValue('1,234')).toBe(false);
     expect(convertCustomMeasurement(1, 'LB', 'kg')).toBeCloseTo(0.45359237);
     expect(convertCustomMeasurement(1000, 'g', 'kg')).toBe(1);
     expect(convertCustomMeasurement(1, 'm', 'in')).toBeCloseTo(39.3701, 3);
+    expect(convertCustomMeasurement(10, 'km', 'miles')).toBeCloseTo(6.21371, 4);
+    expect(convertCustomMeasurement(1, 'ft', 'cm')).toBeCloseTo(30.48, 4);
+    expect(convertCustomMeasurement(2500, 'ml', 'L')).toBeCloseTo(2.5, 4);
     expect(convertCustomMeasurement(32, '\u00b0F', '\u00b0C')).toBe(0);
     expect(convertCustomMeasurement(100, 'C', 'F')).toBe(212);
     expect(convertCustomMeasurement(1, 'kg', 'ms')).toBeNull();

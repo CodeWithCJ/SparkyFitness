@@ -22,6 +22,8 @@ import {
   CheckInMeasurementsResponse,
   CustomMeasurementsResponse,
   entryCaloriesCounted,
+  isMetricStoredLengthUnit,
+  isMetricStoredWeightUnit,
 } from '@workspace/shared';
 import { CustomCategoriesResponse } from '@workspace/shared';
 import { formatHeight, formatWeight } from './unitConversions';
@@ -1023,11 +1025,11 @@ export const resolveCustomCategoryDisplayUnit = (
   defaultMeasurementUnit: MeasurementUnit,
   defaultWeightUnit?: WeightUnit
 ): string => {
-  const unitLower = measurementType.trim().toLowerCase();
-  if (unitLower === 'kg' && defaultWeightUnit) {
+  if (isMetricStoredWeightUnit(measurementType)) {
+    if (!defaultWeightUnit) return 'kg';
     return defaultWeightUnit === 'st_lbs' ? 'lbs' : defaultWeightUnit;
   }
-  if (unitLower === 'cm') {
+  if (isMetricStoredLengthUnit(measurementType)) {
     return defaultMeasurementUnit === 'ft_in'
       ? 'inches'
       : defaultMeasurementUnit;
@@ -1052,9 +1054,12 @@ export const formatCustomChartData = (
     loggingLevel,
     `Reports: Formatting custom chart data for category: ${category.name} (${category.frequency})`
   );
-  const unitLower = category.measurement_type.trim().toLowerCase();
-  const isConvertibleWeight = unitLower === 'kg';
-  const isConvertibleLength = unitLower === 'cm';
+  const isConvertibleWeight = isMetricStoredWeightUnit(
+    category.measurement_type
+  );
+  const isConvertibleLength = isMetricStoredLengthUnit(
+    category.measurement_type
+  );
   const targetWeightUnit: WeightUnit =
     defaultWeightUnit === 'st_lbs' ? 'lbs' : (defaultWeightUnit ?? 'kg');
   const targetLengthUnit: MeasurementUnit =

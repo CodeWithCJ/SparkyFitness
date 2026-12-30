@@ -54,6 +54,7 @@ import {
   UpdateCheckInMeasurementsRequest,
   UpdateCustomMeasurementsRequest,
   ageFromDateOfBirth,
+  isMetricStoredCustomUnit,
   isRawSeriesCategory,
   withoutHiddenCategories,
 } from '@workspace/shared';
@@ -272,8 +273,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     useState(true);
 
   const shouldConvertCustomMeasurement = useCallback((unit: string) => {
-    const convertibleUnits = ['kg', 'lbs', 'st_lbs', 'cm', 'inches', 'ft_in'];
-    return convertibleUnits.includes(unit.toLowerCase());
+    return isMetricStoredCustomUnit(unit);
   }, []);
 
   // Keep just the user's edits. Background check-ins can refresh every other

@@ -4,7 +4,7 @@ import {
   checkInBodyFat,
 } from '../schemas/measurementSchemas.js';
 import { log } from '../config/logging.js';
-import { isConvertibleCustomUnit } from '../utils/customMeasurementUnits.js';
+import { isConvertibleCustomUnit } from '@workspace/shared';
 import { dbContextStorage } from '../db/poolManager.js';
 import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
 import measurementRepository, {
