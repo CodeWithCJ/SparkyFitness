@@ -45,6 +45,10 @@ export const requestGrantedHealthPermissions = async (
 // HealthKit grants unlimited history with the normal read authorization — there is
 // no separate history permission to request (Android Health Connect counterpart).
 export const ensureHistoryReadPermission = async (): Promise<boolean> => true;
+// HealthKit keeps read grants private. Continue to query each type directly.
+export const getReadableRecordTypes = async (): Promise<Set<string> | null> =>
+  null;
+
 export const readHealthRecords = HealthKit.readHealthRecords;
 export const readHealthRecordsDetailed = HealthKit.readHealthRecordsDetailed;
 export const readMinMaxAvgByDayDetailed = HealthKit.readMinMaxAvgByDayDetailed;
