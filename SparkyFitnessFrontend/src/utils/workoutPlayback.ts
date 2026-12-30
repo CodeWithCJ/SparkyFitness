@@ -178,6 +178,11 @@ export type WorkoutSetEditableField =
   | 'notes'
   | 'timer_started_at_ms';
 
+interface SavedSplitScore {
+  provider_name: string;
+  detail_data: Record<string, unknown>;
+}
+
 export interface WorkoutPlaybackDraft {
   version: 1;
   preset_id: string;
@@ -201,6 +206,8 @@ export interface WorkoutPlaybackDraft {
   split_started_at?: string | null;
   /** The finish time aimed for, in seconds. */
   split_target_seconds?: number | null;
+  /** The score a resumed race was saved with, rewritten on finish. */
+  split_saved_score?: SavedSplitScore;
   active_exercise_index: number;
   active_set_index: number;
   rest_timer: WorkoutPlaybackRestTimer;
@@ -1754,22 +1761,49 @@ export function buildPresetSessionUpdateRequestFromDraft(
   if (draft.revision != null) {
     update.revision = Number(draft.revision);
   }
+  // A resumed race keeps its saved score's status and notes but takes the new
+  // total, under the provider it was saved with so the old row is replaced.
+  const saved = draft.split_saved_score;
+  if (saved) {
+    const split = draftSplitSummary(draft);
+    const elapsed = split?.finished
+      ? split.totalSeconds
+      : draft.started_at
+        ? Math.max(
+            0,
+            Math.floor((Date.now() - Date.parse(draft.started_at)) / 1000)
+          )
+        : null;
+    update.activity_details = [
+      {
+        provider_name: saved.provider_name,
+        detail_type: 'wod_score',
+        detail_data: {
+          ...saved.detail_data,
+          ...(elapsed != null ? { elapsed_seconds: elapsed } : {}),
+        },
+      },
+    ];
+  }
   return update;
 }
 
-type SavedSplit = { target_seconds?: number | null };
-type SavedSplitData = SavedSplit & { kind?: string };
+type SavedSplitData = { kind?: string; target_seconds?: number | null };
 
 /** The split-clock score saved with a session, when it has one. */
-function savedSplitClock(session: PresetSessionResponse): SavedSplit | null {
+function savedSplitClock(
+  session: PresetSessionResponse
+): SavedSplitScore | null {
   const detail = (session.activity_details ?? []).find(
     (d) => d.detail_type === 'wod_score'
   );
   const data = detail?.detail_data as SavedSplitData | undefined;
-  if (data?.kind !== 'split_clock' && data?.kind !== 'hybrid_race') {
-    return null;
-  }
-  return { target_seconds: data.target_seconds };
+  if (!detail || !data) return null;
+  if (data.kind !== 'split_clock' && data.kind !== 'hybrid_race') return null;
+  return {
+    provider_name: detail.provider_name,
+    detail_data: data as Record<string, unknown>,
+  };
 }
 
 /**
@@ -1864,7 +1898,9 @@ export function createWorkoutPlaybackDraftFromSession(
       ? {
           split_clock: true,
           split_started_at: splitStartedAt ?? null,
-          split_target_seconds: split.target_seconds ?? null,
+          split_target_seconds:
+            (split.detail_data as SavedSplitData).target_seconds ?? null,
+          split_saved_score: split,
         }
       : {}),
     active_exercise_index: 0,

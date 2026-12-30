@@ -128,7 +128,9 @@ const isTimed = (exercise: WorkoutPlaybackExerciseDraft): boolean =>
   exercise.modality === 'duration_distance' ||
   exercise.modality === 'duration' ||
   exercise.modality === 'weight_duration' ||
-  exercise.category?.toLowerCase() === 'cardio';
+  exercise.category?.toLowerCase() === 'cardio' ||
+  // A resumed session has no modality; a set with a time and no reps is timed.
+  exercise.sets.some((set) => set.duration != null && set.reps == null);
 
 function patchSets(
   draft: WorkoutPlaybackDraft,

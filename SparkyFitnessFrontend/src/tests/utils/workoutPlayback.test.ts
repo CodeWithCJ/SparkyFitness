@@ -1170,6 +1170,48 @@ describe('#1995 phase 1 resume lifecycle', () => {
     expect(draft.exercises[0]!.sets[1]!.completed).toBe(false);
   });
 
+  it('rewrites a resumed race score with the saved provider and metadata', () => {
+    const session = {
+      ...buildResumedSession(5),
+      activity_details: [
+        {
+          id: 'detail-1',
+          provider_name: 'SparkyFitness',
+          detail_type: 'wod_score',
+          detail_data: {
+            workout_format: 'for_time',
+            kind: 'hybrid_race',
+            score_type: 'time',
+            elapsed_seconds: 300,
+            status: 'scaled',
+            scaling_notes: 'lighter sled',
+          },
+        },
+      ],
+    };
+    const draft = createWorkoutPlaybackDraftFromSession(session)!;
+    const update = buildPresetSessionUpdateRequestFromDraft(draft, 'UTC');
+    expect(update.activity_details).toHaveLength(1);
+    const detail = update.activity_details![0]!;
+    expect(detail.provider_name).toBe('SparkyFitness');
+    expect(detail.detail_type).toBe('wod_score');
+    expect(detail.detail_data).toMatchObject({
+      status: 'scaled',
+      scaling_notes: 'lighter sled',
+    });
+    expect(
+      (detail.detail_data as { elapsed_seconds: number }).elapsed_seconds
+    ).toBeGreaterThan(300);
+  });
+
+  it('sends no score update when resuming an ordinary session', () => {
+    const draft = createWorkoutPlaybackDraftFromSession(
+      buildResumedSession(5)
+    )!;
+    const update = buildPresetSessionUpdateRequestFromDraft(draft, 'UTC');
+    expect(update.activity_details).toBeUndefined();
+  });
+
   it('keeps the stored set rows, sides and volume counting through a resume and finish', () => {
     const draft = createWorkoutPlaybackDraftFromSession(
       buildResumedSession(5)
