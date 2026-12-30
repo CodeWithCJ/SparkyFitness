@@ -20,6 +20,7 @@ import {
   type AdaptiveReason,
   type CreatePresetSessionRequest,
   type ExerciseCoachingSignal,
+  type ExerciseEquipmentLinkRef,
   type ExerciseModality,
   type ExerciseRecentSessionSet,
   type LiveAssumeSources,
@@ -1001,6 +1002,8 @@ export interface DraftTargetOptions {
   workoutFormat: WorkoutFormat;
   /** The plate inventory, for a barbell exercise's empty bar. */
   inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null;
+  /** The bar or machine remembered for this exercise, which sets the bar. */
+  link?: ExerciseEquipmentLinkRef | null;
 }
 
 /** One exercise's targets, with and without adaptive coaching. */
@@ -1147,7 +1150,8 @@ export function resolveDraftExerciseTargets(
       [exercise.equipment],
       {},
       options.inventory,
-      unit
+      unit,
+      [options.link]
     )
   );
   const sources: LiveAssumeSources = {

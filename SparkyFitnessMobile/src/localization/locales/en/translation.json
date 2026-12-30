@@ -982,6 +982,8 @@
         "onBar": "on a {{bar}} {{unit}} bar",
         "nearest": "Nearest {{weight}} {{unit}}",
         "perSideLower": "per side",
+        "perHornLower": "per horn",
+        "perHornUnitLower": "{{unit}} per horn",
         "perSideUnitLower": "{{unit}} per side",
         "calculator": "Plate calculator"
       },
@@ -9920,6 +9922,14 @@
     "settingsTitle": "Machine settings",
     "settingsSaveFailed": "Could not save the settings",
     "settingsHint": "Saved on the machine, so every workout that uses it shows the change.",
+    "plateLoaded": "Plate loaded",
+    "plateLoadedHint": "The plate calculator subtracts the starting weight from the weight you log and splits the plates evenly over the horns.",
+    "baseWeight": "Starting weight ({{unit}})",
+    "baseWeightHint": "What the sled or arms weigh with no plates on. Leave it blank to log plates only.",
+    "baseWeightInvalid": "Enter a weight of 0 or more.",
+    "weightHorns": "Weight horns you load",
+    "fewerHorns": "Fewer horns",
+    "moreHorns": "More horns",
     "stack": {
       "title": "Weight stack",
       "span": "Stack {{lightest}}–{{heaviest}} {{unit}}",
@@ -13281,6 +13291,7 @@
     "shortBy": "{{diff}} {{unit}} short of the target",
     "overBy": "{{diff}} {{unit}} over the target",
     "nothingBelow": "The target is lighter than the empty bar, collars included.",
+    "nothingBelowMachine": "The target is lighter than the machine's starting weight.",
     "nothingAbove": "The target is heavier than your plates can load.",
     "tooLarge": "This inventory is too large to search. Remove some plates or pairs.",
     "barKind": {
@@ -13314,6 +13325,7 @@
     "collarWeight": "Weight of one collar ({{unit}})",
     "invalid": "Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.",
     "saveFailed": "Failed to save plates and bars",
+    "changedElsewhere": "They were changed on another device after you opened this. Go back and open it again to see them, then make your change again.",
     "resetTitle": "Reset to standard?",
     "resetDescription": "Your saved plates and bars are removed and the standard set is used again.",
     "resetToStandard": "Reset to standard",
@@ -13333,6 +13345,8 @@
     "perSideSummary": "{{plates}} · {{weight}} {{unit}} per side",
     "drawingLabel": "Per side: {{plates}} {{unit}}",
     "drawingEmpty": "Per side: no plates, empty bar",
+    "drawingLabelMachine": "Per horn: {{plates}} {{unit}}",
+    "drawingEmptyMachine": "Per horn: no plates, starting weight only",
     "setNumber": "set {{number}}",
     "barsHint": "Bars come from your equipment list.",
     "nearbyWeights": "Nearby weights you can load",
@@ -13345,7 +13359,15 @@
     "unitLb": "lb",
     "cantBeMade": "When the weight can't be made",
     "oneSide": "One side of the bar",
-    "sheetBreakdown": "{{bar}} {{unit}} bar + {{plates}} {{unit}} of plates."
+    "sheetBreakdown": "{{bar}} {{unit}} bar + {{plates}} {{unit}} of plates.",
+    "oneHorn": "One horn of {{machine}}",
+    "perHornSummary": "{{plates}} · {{weight}} {{unit}} per horn",
+    "machineBreakdown_one": "{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates on {{count}} horn.",
+    "machineBreakdown_other": "{{base}} {{unit}} starting weight + {{plates}} {{unit}} of plates over {{count}} horns.",
+    "graphicLabelMachine": "{{perSide}} {{unit}} per horn on {{base}} {{unit}} starting weight",
+    "graphicBelowBase": "Plates: lighter than the starting weight",
+    "rememberForExercise": "Remember for this exercise",
+    "failedToSaveLink": "Failed to save the bar or machine for this exercise."
   },
   "trainingCalendar": {
     "tips": {
@@ -15465,6 +15487,13 @@
     "skip": "Skip",
     "skipHint": "Skip to enter the nutrients for this unit yourself.",
     "saveFailed": "Couldn't save the unit"
+  },
+  "exerciseForm": {
+    "equipmentLink": {
+      "label": "Bar or machine",
+      "automatic": "Automatic",
+      "hint": "The plate calculator loads this for the exercise. Automatic picks a bar from the equipment."
+    }
   },
   "journal": {
     "categories": {
