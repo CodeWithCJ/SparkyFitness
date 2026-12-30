@@ -1868,6 +1868,7 @@ BEGIN
        AND NEW.breastfeeding_mode = 'off'
        AND NEW.calorie_burn_dedup_mode = 'off'
        AND NEW.workout_refuel_percentage = 0
+       AND NOT NEW.weekly_calorie_budget_enabled
        AND NOT EXISTS (
          SELECT 1 FROM public.user_calorie_rule_history WHERE user_id = NEW.user_id
        ) THEN
@@ -1882,6 +1883,7 @@ BEGIN
     prior_preferences.breastfeeding_mode := 'off';
     prior_preferences.calorie_burn_dedup_mode := 'off';
     prior_preferences.workout_refuel_percentage := 0;
+    prior_preferences.weekly_calorie_budget_enabled := FALSE;
   ELSE
     prior_preferences := OLD;
     EXECUTE format(
@@ -7435,6 +7437,9 @@ CREATE TABLE public.user_calorie_rule_history (
     breastfeeding_kcal_override smallint,
     calorie_burn_dedup_mode text DEFAULT 'off'::text NOT NULL,
     workout_refuel_percentage smallint DEFAULT 0 NOT NULL,
+    weekly_calorie_budget_enabled boolean DEFAULT false CONSTRAINT user_calorie_rule_history_weekly_calorie_budget_enable_not_null NOT NULL,
+    weekly_calorie_budget_max_shift_percent smallint DEFAULT 20 CONSTRAINT user_calorie_rule_history_weekly_calorie_budget_max_sh_not_null NOT NULL,
+    first_day_of_week smallint,
     CONSTRAINT user_calorie_rule_history_breastfeeding_birth_date_check CHECK (((breastfeeding_baby_birth_date IS NULL) OR (breastfeeding_baby_birth_date >= '2000-01-01'::date))),
     CONSTRAINT user_calorie_rule_history_breastfeeding_kcal_override_check CHECK (((breastfeeding_kcal_override IS NULL) OR ((breastfeeding_kcal_override >= 0) AND (breastfeeding_kcal_override <= 1500)))),
     CONSTRAINT user_calorie_rule_history_breastfeeding_mode_check CHECK ((breastfeeding_mode = ANY (ARRAY['off'::text, 'exclusive'::text, 'partial'::text]))),
@@ -7958,10 +7963,13 @@ CREATE TABLE public.user_preferences (
     cycling_ftp_watts integer,
     workout_refuel_percentage smallint DEFAULT 0 NOT NULL,
     use_garmin_step_goal boolean DEFAULT false NOT NULL,
+    weekly_calorie_budget_enabled boolean DEFAULT false NOT NULL,
+    weekly_calorie_budget_max_shift_percent smallint DEFAULT 20 CONSTRAINT user_preferences_weekly_calorie_budget_max_shift_perce_not_null NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
     CONSTRAINT chk_user_preferences_oral_care_target_seconds CHECK (((oral_care_target_seconds >= 30) AND (oral_care_target_seconds <= 600))),
+    CONSTRAINT chk_weekly_calorie_budget_max_shift_percent CHECK (((weekly_calorie_budget_max_shift_percent >= 5) AND (weekly_calorie_budget_max_shift_percent <= 50))),
     CONSTRAINT logging_level_check CHECK ((logging_level = ANY (ARRAY['DEBUG'::text, 'INFO'::text, 'WARN'::text, 'ERROR'::text, 'SILENT'::text]))),
     CONSTRAINT user_preferences_bac_display_unit_check CHECK ((bac_display_unit = ANY (ARRAY['permille'::text, 'percent'::text]))),
     CONSTRAINT user_preferences_bac_distribution_formula_check CHECK ((bac_distribution_formula = ANY (ARRAY['widmark'::text, 'watson'::text, 'seidl'::text, 'forrest'::text]))),
