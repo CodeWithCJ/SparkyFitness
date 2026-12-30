@@ -258,8 +258,37 @@ class FacadeTests(unittest.TestCase):
         )
         self.assertEqual(
             garmin.get_sleep_data("2026-12-28"),
-            {"dailySleepDTO": raw_sleep},
+            {**raw_sleep, "dailySleepDTO": raw_sleep},
         )
+
+    def test_sleep_preserves_outer_level_fields_alongside_daily_sleep_dto(self):
+        raw_sleep = {
+            "calendarDate": "2026-12-28",
+            "sleepTimeSeconds": 25200,
+            "sleepStartTimestampGMT": 1798440000000,
+            "sleepEndTimestampGMT": 1798465200000,
+            "sleepLevels": [
+                {
+                    "startGMT": "2026-12-28T05:00:00.0",
+                    "endGMT": "2026-12-28T06:00:00.0",
+                    "activityLevel": 0.0,
+                }
+            ],
+            "avgOvernightHrv": 58.0,
+            "restingHeartRate": 50,
+            "bodyBatteryChange": 42,
+            "restlessMomentsCount": 14,
+        }
+        garmin, _ = self.client(
+            {"/sleep-service/sleep/dailySleep": FakeResponse(200, raw_sleep)}
+        )
+        result = garmin.get_sleep_data("2026-12-28")
+        self.assertEqual(result["dailySleepDTO"], raw_sleep)
+        self.assertEqual(result["sleepLevels"], raw_sleep["sleepLevels"])
+        self.assertEqual(result["avgOvernightHrv"], 58.0)
+        self.assertEqual(result["restingHeartRate"], 50)
+        self.assertEqual(result["bodyBatteryChange"], 42)
+        self.assertEqual(result["restlessMomentsCount"], 14)
 
     def test_sleep_keeps_already_wrapped_dto_and_empty_answers_unchanged(self):
         wrapped = {"dailySleepDTO": {"calendarDate": "2026-12-28", "sleepTimeSeconds": 100}}
@@ -368,6 +397,12 @@ class FakePersonalGarmin:
         FakePersonalGarmin.calls.append(("get_user_summary", cdate))
         return {"totalSteps": 1234, "calendarDate": cdate}
 
+    sleep_data = None
+
+    def get_sleep_data(self, cdate):
+        FakePersonalGarmin.calls.append(("get_sleep_data", cdate))
+        return FakePersonalGarmin.sleep_data
+
     def get_activities_by_date(self, startdate, enddate=None, activitytype=None):
         return [{"activityId": 7, "calories": 500, "bmrCalories": 100}]
 
@@ -384,6 +419,7 @@ class PersonalApiRouteTests(unittest.TestCase):
     def setUp(self):
         FakePersonalGarmin.calls = []
         FakePersonalGarmin.original_file = None
+        FakePersonalGarmin.sleep_data = None
         patches = [
             mock.patch.object(routes, "PersonalApiGarmin", FakePersonalGarmin),
             mock.patch.object(routes, "logger"),
@@ -445,6 +481,27 @@ class PersonalApiRouteTests(unittest.TestCase):
         self.assertEqual(FakePersonalGarmin.calls, [("get_user_summary", "2026-12-01")])
         self.assertIsNone(result["new_tokens"])
         self.assertEqual(result["data"]["steps"][0]["value"], 1234)
+
+    def test_sleep_sync_skips_naps_for_personal_api(self):
+        dto = {
+            "calendarDate": "2026-12-01",
+            "sleepTimeSeconds": 25200,
+            "sleepStartTimestampGMT": 1796101200000,
+            "sleepEndTimestampGMT": 1796126400000,
+            "napTimeSeconds": 1800,
+        }
+        FakePersonalGarmin.sleep_data = {**dto, "dailySleepDTO": dto}
+        request = HealthAndWellnessRequest(
+            user_id="u1",
+            personal_api_token="bearer",
+            start_date="2026-12-01",
+            end_date="2026-12-01",
+            metric_types=["sleep"],
+        )
+        result = asyncio.run(routes.get_health_and_wellness(request))
+        self.assertEqual(FakePersonalGarmin.calls, [("get_sleep_data", "2026-12-01")])
+        self.assertEqual(len(result["data"]["sleep"]), 1)
+        routes.logger.warning.assert_not_called()
 
     def test_activities_come_back_as_summaries_without_workouts(self):
         request = ActivitiesAndWorkoutsRequest(

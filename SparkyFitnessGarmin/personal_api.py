@@ -345,11 +345,11 @@ class PersonalApiGarmin:
         return self._json("/wellness-service/wellness/dailyHeartRate", {"date": cdate}) or {}
 
     def get_sleep_data(self, cdate: str) -> Any:
-        """Wrap the Personal API's flat sleep DTO under garminconnect's `dailySleepDTO` key."""
+        """Expose a flat Personal API sleep response both at top level and under `dailySleepDTO`."""
         data = self._json("/sleep-service/sleep/dailySleep", {"date": cdate})
         if not isinstance(data, dict) or not data or isinstance(data.get("dailySleepDTO"), dict):
             return data
-        return {"dailySleepDTO": data}
+        return {**data, "dailySleepDTO": data}
 
     def get_spo2_data(self, cdate: str) -> Any:
         return self._json(f"/wellness-service/wellness/daily/spo2acclimation/{cdate}")
