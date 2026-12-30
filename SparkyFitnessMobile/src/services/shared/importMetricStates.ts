@@ -1,3 +1,4 @@
+import { WRITEBACK_METRICS } from '../../WritebackMetrics';
 import { HEALTH_METRICS } from '../../HealthMetrics';
 import { loadHealthPreference } from '../healthConnectService';
 import type { WritebackAccount } from './writebackAccount';
@@ -17,4 +18,25 @@ export async function loadImportMetricStates(
     })
   );
   return states;
+}
+
+export async function hasEnabledExports(owner: WritebackAccount) {
+  const enabled = await Promise.all(
+    WRITEBACK_METRICS.map((metric) =>
+      loadHealthPreference<boolean>(
+        owner.key(metric.preferenceKey),
+        'permission'
+      )
+    )
+  );
+  return enabled.includes(true);
+}
+
+// An empty import list is still a valid sync when exports are enabled.
+// Return null only when neither direction has work to do.
+export async function loadSyncMetricStates(owner: WritebackAccount) {
+  const states = await loadImportMetricStates(owner);
+  if (Object.values(states).some(Boolean) || (await hasEnabledExports(owner)))
+    return states;
+  return null;
 }

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
+import { forgetImportDestination } from './shared/importDestination';
 import { CATEGORY_ORDER } from '../HealthMetrics';
 import { addLog } from './LogService';
 import { getErrorMessage } from '../utils/errors';
@@ -116,6 +117,8 @@ export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
   activeServerConfigTransitions += 1;
   configGeneration += 1;
   try {
+    // Saving credentials may replace the login under the same config ID.
+    await forgetImportDestination();
     // Persist the coach-notification cleanup marker before writing replacement
     // credentials so an exit or failed write before notifyIdentityChanged
     // never lets a successor inherit previous-account cursors or banners.
@@ -403,9 +406,10 @@ const outgoingServerConfigIds = new Set<string>();
 
 const rememberOutgoingServerConfig = async (
   nextId: string | null
-): Promise<void> => {
+): Promise<boolean> => {
   const current = await AsyncStorage.getItem(ACTIVE_SERVER_CONFIG_ID_KEY);
   if (current && current !== nextId) outgoingServerConfigIds.add(current);
+  return current !== nextId;
 };
 
 /**
@@ -427,13 +431,14 @@ export const takeIdentityChangeServerConfigIds = async (): Promise<
 
 const setActiveServerConfigInternal = async (
   configId: string,
-  markCoachCleanupPending: boolean
+  explicitSwitch: boolean
 ): Promise<void> => {
   activeServerConfigTransitions += 1;
   configGeneration += 1;
   try {
-    await rememberOutgoingServerConfig(configId);
-    if (markCoachCleanupPending) {
+    const changed = await rememberOutgoingServerConfig(configId);
+    if (explicitSwitch) {
+      if (changed) await forgetImportDestination();
       await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
     }
     await AsyncStorage.setItem(ACTIVE_SERVER_CONFIG_ID_KEY, configId);
@@ -506,6 +511,7 @@ export const deleteServerConfig = async (configId: string): Promise<void> => {
       activeServerConfigTransitions += 1;
       configGeneration += 1;
       trackingTransition = true;
+      await forgetImportDestination();
       await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
     }
     let stored = await getRawStoredConfigs();

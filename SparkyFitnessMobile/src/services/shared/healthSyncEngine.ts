@@ -539,7 +539,7 @@ export const runForegroundSync = async (
       ? healthMetricStates
       : {};
   // UI state can be stale after switching profiles or disabling a metric.
-  // Only the current profile's explicit, persisted choices authorize reads.
+  // Require both the phone's selection and approval for this destination.
   const metricsToSync = await filterConsentedMetrics(
     owner,
     HEALTH_METRICS.filter((metric) => enabledMetricStates[metric.stateKey])

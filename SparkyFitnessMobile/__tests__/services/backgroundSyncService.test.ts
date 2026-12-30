@@ -1,3 +1,7 @@
+import { importDecision } from '../../src/services/shared/importDestination';
+jest.mock('../../src/services/shared/importDestination', () => ({
+  importDecision: jest.fn(async () => 'allowed'),
+}));
 import { runWriteback } from '../../src/services/writeback';
 jest.mock('../../src/services/writeback', () => ({ runWriteback: jest.fn() }));
 import {
@@ -674,6 +678,21 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       expect(api.syncHealthData).not.toHaveBeenCalled();
       expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
       expect(logsMatching('initialization failed')).toHaveLength(1);
+    });
+
+    test('approval after a paused snapshot waits until the next run, without blocking exports', async () => {
+      // Later reads would all see approval. Never start halfway through the selection.
+      jest.mocked(importDecision).mockResolvedValueOnce('pending');
+      healthService.loadHealthPreference.mockResolvedValue(true);
+      await performBackgroundSync('healthDataSync');
+      expect(runWriteback).toHaveBeenCalledTimes(1);
+      expect(storage.loadLastSyncedTime).not.toHaveBeenCalled();
+      expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
+      expect(api.syncHealthData).not.toHaveBeenCalled();
+      expect(healthService.loadHealthPreference).not.toHaveBeenCalledWith(
+        'isStepsSyncEnabled',
+        'permission'
+      );
     });
 
     test('an unavailable import cursor cannot block export-only sync', async () => {
