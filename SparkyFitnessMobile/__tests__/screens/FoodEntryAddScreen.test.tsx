@@ -1,6 +1,7 @@
 import React, { type ComponentProps } from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Keyboard, Platform } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   findHeaderItemByAccessibilityLabel,
   pressActionByAccessibilityLabel,
@@ -263,11 +264,13 @@ jest.mock('../../src/components/ui/Button', () => {
 jest.mock('../../src/components/StepperInput', () => {
   const React = require('react');
   const { TextInput } = require('react-native');
-  const ActualStepperInput = jest.requireActual<
+  const stepper = jest.requireActual<
     typeof import('../../src/components/StepperInput')
-  >('../../src/components/StepperInput').default;
+  >('../../src/components/StepperInput');
+  const ActualStepperInput = stepper.default;
   return {
     __esModule: true,
+    ...stepper,
     default: (
       props: ComponentProps<
         typeof import('../../src/components/StepperInput').default
@@ -1288,15 +1291,20 @@ describe('FoodEntryAddScreen', () => {
   );
 
   it.each([
-    [320, 1],
-    [360, 1.12],
-    [360, 1.15],
-    [360, 1.65],
-    [360, 3.2],
-    [1024, 3.571],
-  ])(
+    // Window, font scale, measured row, width for "1234.5".
+    [320, 1, 288, 80],
+    [360, 1.12, 328, 89],
+    [360, 1.15, 328, 91],
+    [360, 1.65, 328, 127],
+    [320, 3.2, 288, '100%'],
+    [320, 3.571, 288, '100%'],
+    [360, 3.571, 328, 246],
+    [360, 3.2, 328, 239],
+    [1024, 3.571, 688, 266],
+    [1024, 3.2, 300, '100%'],
+  ] as const)(
     'keeps the quantity editable at width %i and font scale %f',
-    (width, fontScale) => {
+    (width, fontScale, rowWidth, longWidth) => {
       const dimensions = mockWindowSize(width, fontScale);
       try {
         mockUseRealStepperInput = true;
@@ -1306,16 +1314,44 @@ describe('FoodEntryAddScreen', () => {
           entryTime: '08:15',
         });
         const input = screen.getByTestId('quantity-input');
+        const stacked = longWidth === '100%';
         expect(input).toHaveStyle({
           height: Math.max(40, Math.ceil(24 * fontScale)),
-          width: Math.ceil(48 * fontScale + 8),
+          width:
+            width === 320 && stacked ? '100%' : Math.ceil(48 * fontScale + 8),
           fontSize: 20,
         });
+        fireEvent(screen.getByTestId('quantity-row'), 'layout', {
+          nativeEvent: { layout: { width: rowWidth } },
+        });
+        const shortWidth = stacked ? '100%' : Math.ceil(48 * fontScale + 8);
+        expect(input).toHaveStyle({ width: shortWidth });
+        fireEvent(input, 'focus');
         fireEvent.changeText(input, '250/3');
         expect(input.props.value).toBe('250/3');
         expect(screen.queryByTestId('icon-add')).toBeNull();
+        const scroll = screen.UNSAFE_getByType(KeyboardAwareScrollView);
+        const expressionOffset = scroll.props.bottomOffset;
         fireEvent.changeText(input, '1234.5');
         expect(input.props.value).toBe('1234.5');
+        expect(input).toHaveStyle({ width: longWidth });
+        expect(scroll.props.bottomOffset).toBe(
+          expressionOffset + (stacked ? 44 : 0)
+        );
+        expect(screen.getByTestId('icon-add')).toBeTruthy();
+        expect(screen.getByTestId('icon-remove')).toBeTruthy();
+        if (stacked) {
+          const increase = screen.getByLabelText('Increase quantity');
+          const decrease = screen.getByLabelText('Decrease quantity');
+          expect(increase).toHaveStyle({ flex: 1, height: 44 });
+          expect(decrease).toHaveStyle({ flex: 1, height: 44 });
+          fireEvent.press(increase);
+          expect(input.props.value).toBe('1235');
+          expect(input).toHaveStyle({ width: '100%' });
+          fireEvent.press(decrease);
+          expect(input.props.value).toBe('1234.5');
+        }
+        expect(screen.getByTestId('quantity-operator-chips')).toBeTruthy();
         fireEvent.press(screen.getByText('Clear'));
         expect(screen.queryByText('Clear')).toBeNull();
         fireEvent.press(screen.getByText('Use Today'));

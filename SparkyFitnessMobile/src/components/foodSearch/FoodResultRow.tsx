@@ -1,11 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  useWindowDimensions,
-} from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import Icon from '../Icon';
 import AllergenBadges from '../AllergenBadges';
 import ShareStatusBadge from '../ShareStatusBadge';
@@ -14,6 +9,7 @@ import { deriveShareStatus } from '../../utils/shareStatus';
 import { formatServingUnit } from '../../utils/foodDetails';
 import { foodItemToFoodInfo } from '../../types/foodInfo';
 import FoodThumbnail from '../FoodThumbnail';
+import { useFoodResultLayout } from './useFoodResultLayout';
 import { useFoodImageSourceContext } from '../FoodImageSourceProvider';
 import { primaryImageOf, usableFoodImages } from '../../utils/foodImages';
 import { useOpenLightbox } from '../LightboxProvider';
@@ -57,8 +53,7 @@ const FoodResultRow: React.FC<FoodResultRowProps> = ({
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
-  const { width, fontScale } = useWindowDimensions();
-  const stacked = width / fontScale < 270;
+  const { stacked, onLayout } = useFoodResultLayout();
   const status = deriveShareStatus(
     item.user_id,
     item.shared_with_public,
@@ -73,7 +68,7 @@ const FoodResultRow: React.FC<FoodResultRowProps> = ({
   // nesting leaves the inner one live while the parent is disabled. Matches
   // FoodLibraryRow.
   return (
-    <View className="border-b border-border-subtle">
+    <View className="border-b border-border-subtle" onLayout={onLayout}>
       <View className="flex-row items-center">
         <View className="pl-4 py-2">
           <FoodThumbnail

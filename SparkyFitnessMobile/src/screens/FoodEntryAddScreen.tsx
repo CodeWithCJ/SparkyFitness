@@ -36,7 +36,10 @@ import { StackActions, useFocusEffect } from '@react-navigation/native';
 import { useCSSVariable } from 'uniwind';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Icon from '../components/Icon';
-import StepperInput from '../components/StepperInput';
+import StepperInput, {
+  STEPPER_BUTTON_ROW_HEIGHT,
+} from '../components/StepperInput';
+import { READABLE_CONTENT_MAX_WIDTH } from '../components/ReadableWidthLayout';
 import MarkdownNotesField from '../components/MarkdownNotesField';
 import { NoteMarkdown } from '../components/NoteMarkdown';
 import { externalFoodImage, usableFoodImages } from '../utils/foodImages';
@@ -545,7 +548,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   route,
 }) => {
   const { item, date: initialDate } = route.params;
-  const { fontScale } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  const [quantityRowWidth, setQuantityRowWidth] = useState(0);
   const { t } = useTranslation();
   const pickerMode = route.params?.pickerMode ?? 'log-entry';
   const returnDepth = route.params?.returnDepth ?? 1;
@@ -3231,11 +3235,19 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   });
 
   const editingExpression = hasOperator(quantityText);
-  const inputWidth = Math.max(
-    Math.ceil(48 * fontScale + 8),
-    editingExpression
-      ? 0
-      : Math.min(112, Math.ceil(quantityText.length * 12 * fontScale + 8))
+  const availableWidth =
+    quantityRowWidth || Math.min(width, READABLE_CONTENT_MAX_WIDTH) - 32;
+  // Reserve two 40 dp buttons and the border. Budget for five tabular digits
+  // and a decimal separator so the buttons stay put while the value changes.
+  const inlineWidth = availableWidth - 2 * 40 - 2;
+  const stackButtons = inlineWidth < 66 * fontScale + 8;
+  const buttonOffset =
+    stackButtons && !editingExpression ? STEPPER_BUTTON_ROW_HEIGHT : 0;
+  const characters = editingExpression ? 4 : Math.max(4, quantityText.length);
+  const inputWidth = Math.min(
+    Math.ceil(characters * 12 * fontScale + 8),
+    Math.ceil(112 * fontScale),
+    Math.max(0, inlineWidth)
   );
   const unitStyle = { flexBasis: 110 * fontScale };
 
@@ -3265,10 +3277,12 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         className="flex-1"
         contentContainerClassName="px-4 pt-4 pb-4 gap-4"
         keyboardShouldPersistTaps="handled"
-        // The operator chip bar sits above the keyboard while the quantity
-        // field is focused; clear it from the scroll bottom.
+        // The keyboard controller measures to the input's bottom edge.
+        // Leave room for any buttons below it and the operator bar.
         bottomOffset={
-          quantityFieldFocused && !quantityLocked ? quantityBarHeight + 16 : 0
+          quantityFieldFocused && !quantityLocked
+            ? quantityBarHeight + buttonOffset + 16
+            : 0
         }
       >
         {recipeImportTarget && (
@@ -3370,7 +3384,13 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           )}
 
         <View className="mt-2">
-          <View className="flex-row flex-wrap items-center gap-2">
+          <View
+            testID="quantity-row"
+            className="flex-row flex-wrap items-center gap-2"
+            onLayout={(event) =>
+              setQuantityRowWidth(event.nativeEvent.layout.width)
+            }
+          >
             <StepperInput
               value={quantityText}
               onChangeText={updateQuantityText}
@@ -3378,6 +3398,21 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               onDecrement={() => adjustQuantity(-1)}
               onIncrement={() => adjustQuantity(1)}
               hideSteppers={editingExpression}
+              stacked={stackButtons}
+              accessibilityLabels={{
+                decrement: t(
+                  'foodEntryMultiAdd.accessibility.decreaseQuantity',
+                  {
+                    defaultValue: 'Decrease quantity',
+                  }
+                ),
+                increment: t(
+                  'foodEntryMultiAdd.accessibility.increaseQuantity',
+                  {
+                    defaultValue: 'Increase quantity',
+                  }
+                ),
+              }}
               inputWidth={inputWidth}
               controlHeight={Math.max(40, Math.ceil(24 * fontScale))}
               inputProps={{

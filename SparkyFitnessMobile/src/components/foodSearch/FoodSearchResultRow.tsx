@@ -1,19 +1,14 @@
 import AllergenBadges from '../AllergenBadges';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  ActivityIndicator,
-  useWindowDimensions,
-} from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import Button from '../ui/Button';
 import MealLibraryRow from '../MealLibraryRow';
 import VerifiedBadge from '../VerifiedBadge';
 import FoodResultRow from './FoodResultRow';
 import type { FoodRowSelection } from './FoodResultRow';
 import FoodThumbnail from '../FoodThumbnail';
+import { useFoodResultLayout } from './useFoodResultLayout';
 import { useFoodImageSourceContext } from '../FoodImageSourceProvider';
 import { externalFoodImage } from '../../utils/foodImages';
 import { useOpenLightbox } from '../LightboxProvider';
@@ -60,8 +55,7 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
-  const { width, fontScale } = useWindowDimensions();
-  const stacked = width / fontScale < 270;
+  const { stacked, onLayout } = useFoodResultLayout();
   const { preferences } = usePreferences();
   const { carbDisplayBasis } = useFoodLoggingPreferences();
   const useNetCarbs =
@@ -75,7 +69,7 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
   const image = externalFoodImage(item);
   // Sibling thumbnail, not nested in the row's pressable — see FoodResultRow.
   return (
-    <View className="border-b border-border-subtle">
+    <View className="border-b border-border-subtle" onLayout={onLayout}>
       <View className="flex-row items-center">
         <View className="pl-4 py-2">
           <FoodThumbnail
