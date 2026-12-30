@@ -1,16 +1,8 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
-import Svg, {
-  Circle,
-  Defs,
-  G,
-  LinearGradient,
-  Path,
-  Rect,
-  Stop,
-} from 'react-native-svg';
-import { useCSSVariable, useUniwind } from 'uniwind';
+import Svg, { Circle, G, Path } from 'react-native-svg';
+import { useCSSVariable } from 'uniwind';
 import Icon from '../../Icon';
 import { formatLocalizedNumber } from '../../../localization';
 import type { DashboardSize } from './defineDashboardCard';
@@ -40,9 +32,6 @@ export function AdditionCard({
   onPress?: () => void;
   children: ReactNode;
 }) {
-  const { theme } = useUniwind();
-  const gradient = useId();
-  const color = useCSSVariable(`--color-${tone}`) as string;
   const accent = useCSSVariable('--color-accent-primary') as string;
   const { fontScale } = useWindowDimensions();
   const compact = size.rowSpan === 1;
@@ -56,29 +45,6 @@ export function AdditionCard({
       testID={`dashboard-addition-${tone}`}
       onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
     >
-      <View
-        pointerEvents="none"
-        className="absolute inset-0"
-        importantForAccessibility="no-hide-descendants"
-      >
-        <Svg width="100%" height="100%">
-          <Defs>
-            <LinearGradient id={gradient} x1="0%" y1="0%" x2="46%" y2="100%">
-              <Stop
-                offset="0%"
-                stopColor={color}
-                stopOpacity={theme === 'light' ? 0.15 : 0.23}
-              />
-              <Stop
-                offset={theme === 'light' ? '72%' : '76%'}
-                stopColor={color}
-                stopOpacity={0}
-              />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill={`url(#${gradient})`} />
-        </Svg>
-      </View>
       {/* Measure natural content height independently of the fixed grid cell.
           The transform changes the display size without changing that layout. */}
       <View
