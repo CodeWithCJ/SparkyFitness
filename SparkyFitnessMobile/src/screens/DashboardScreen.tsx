@@ -76,6 +76,8 @@ import { oralCareQueryKeyRoot } from '../hooks/useOralCare';
 import RoutinesCard from '../components/RoutinesCard';
 import YearInReviewCard from '../components/YearInReviewCard';
 import { routinesQueryKeyRoot, useRoutinesForDay } from '../hooks/useRoutines';
+import AchievementsCard from '../components/achievements/AchievementsCard';
+import { achievementsQueryKeyRoot } from '../hooks/useAchievements';
 import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
@@ -641,6 +643,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     routinesCardShown
   );
   const hasDashboardRoutines = (dashboardRoutines?.routines.length ?? 0) > 0;
+  const achievementsCardVisible = useAppPreferencesStore(
+    (s) => s.achievementsCardVisible
+  );
   const showRoutinesSetup =
     !!dashboardRoutines &&
     !hasDashboardRoutines &&
@@ -758,6 +763,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       challengesCardVisible
         ? queryClient.invalidateQueries({ queryKey: challengesQueryKeyRoot })
         : Promise.resolve(),
+      // AchievementsCard owns its query.
+      achievementsCardVisible
+        ? queryClient.invalidateQueries({ queryKey: achievementsQueryKeyRoot })
+        : Promise.resolve(),
       // TrainingLoadDashboardCard owns its query, and a pull is not a focus.
       trainingLoadCardVisible
         ? queryClient.invalidateQueries({ queryKey: trainingLoadRootQueryKey })
@@ -783,6 +792,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     dailyScoresCardVisible,
     bodyBatteryStressCardVisible,
     challengesCardVisible,
+    achievementsCardVisible,
     queryClient,
   ]);
 
@@ -1334,6 +1344,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                             })
                         : undefined
                     }
+                  />
+                ) : null;
+              case 'achievements':
+                return achievementsCardVisible ? (
+                  <AchievementsCard
+                    key="achievements"
+                    navigation={navigation}
                   />
                 ) : null;
               case 'challenges':

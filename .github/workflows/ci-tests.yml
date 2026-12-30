@@ -13,6 +13,7 @@ on:
       - "SparkyFitnessServer/**"
       - "SparkyFitnessGarmin/**"
       - "shared/**"
+      - "awards/**"
       - ".github/workflows/ci-tests.yml"
   push:
     branches: [main]
@@ -25,6 +26,7 @@ on:
       - "SparkyFitnessServer/**"
       - "SparkyFitnessGarmin/**"
       - "shared/**"
+      - "awards/**"
       - ".github/workflows/ci-tests.yml"
 
 permissions:
@@ -50,7 +52,7 @@ jobs:
       mobile: ${{ steps.filter.outputs.mobile }}
       server: ${{ steps.filter.outputs.server }}
       garmin: ${{ steps.filter.outputs.garmin }}
-      shared: ${{ steps.filter.outputs.shared }}
+      shared: ${{ steps.filter.outputs.shared == 'true' || steps.filter.outputs.awards == 'true' }}
       migrations: ${{ steps.filter.outputs.migrations }}
     steps:
       - name: Checkout code
@@ -81,6 +83,9 @@ jobs:
               - *shared
             garmin:
               - 'SparkyFitnessGarmin/**'
+            # awards:check compares these with the generated lists.
+            awards:
+              - 'awards/**'
             # Files whose change can break a fresh-install migration run.
             # Includes the jobs' own execution path (workflow + script) so a
             # change there can't break migration CI while the jobs gate out.

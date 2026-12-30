@@ -1,6 +1,7 @@
 import preferenceRepository, {
   type FeatureChoicesMergeResult,
 } from '../models/preferenceRepository.js';
+import achievementRepository from '../models/achievementRepository.js';
 import { log } from '../config/logging.js';
 import {
   isValidTimeZone,
@@ -855,6 +856,16 @@ async function updateFeatureChoices(
   patch: FeatureChoicesPatch
 ): Promise<FeatureChoicesMergeResult> {
   try {
+    // Nobody stays ranked on a screen they cannot see (Achievements).
+    if (
+      patch.web?.achievements !== undefined ||
+      patch.mobile?.achievements !== undefined
+    )
+      return await achievementRepository.syncLeaderboardVisibility(
+        userId,
+        (client) =>
+          preferenceRepository.mergeFeatureChoices(userId, patch, client)
+      );
     return await preferenceRepository.mergeFeatureChoices(userId, patch);
   } catch (error) {
     log('error', `Error updating feature choices for user ${userId}:`, error);

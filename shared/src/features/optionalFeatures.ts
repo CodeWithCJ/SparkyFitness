@@ -126,6 +126,15 @@ export const OPTIONAL_FEATURES = {
     storage: 'choices',
     platforms: ['web', 'mobile'],
   },
+  // XP, levels, badges and the leaderboard. The switch hides them; scoring goes
+  // on, so nothing is lost while it is off. Off on every platform also hides the
+  // person from the leaderboard (the feature choices route does that).
+  achievements: {
+    group: 'wellbeing',
+    defaultEnabled: true,
+    storage: 'choices',
+    platforms: ['web', 'mobile'],
+  },
   // Rep counting by watch, camera and video (#2758). Beta, so off by default.
   repCounting: { group: 'training', defaultEnabled: false, storage: 'choices' },
   // Regional label, rejected or restricted in several countries: off by default.

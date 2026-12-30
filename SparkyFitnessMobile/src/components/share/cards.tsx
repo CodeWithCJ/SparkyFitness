@@ -6,6 +6,7 @@ import {
   addDays,
   averageSessionHeartRate,
   bodyWeightOnDay,
+  buildAwardCard,
   buildCardioCard,
   buildDayCard,
   buildMealCard,
@@ -47,6 +48,12 @@ import {
   DEFAULT_API_TIMEOUT_MS,
   fetchWithTimeout,
 } from '../../utils/concurrency';
+import {
+  earnedName,
+  earnedTier,
+  earnedTitle,
+  rankName,
+} from '../../utils/achievementCopy';
 import { formatDate } from '../../utils/dateUtils';
 import { workoutShareText } from '../../utils/workoutShareText';
 import { getOverview } from '../../services/api/cycleApi';
@@ -468,6 +475,45 @@ const StreakShare: React.FC = () => {
   );
 };
 
+const AwardShare: React.FC<Request<'award'>> = ({ award, overview }) => {
+  const { t } = useTranslation();
+  const today = useToday();
+  const { level } = overview.level;
+  const levelName = t('achievements.level', {
+    defaultValue: 'Level {{level}}',
+    level,
+  });
+  const isLevel = award === 'level';
+  const label = isLevel ? levelName : earnedTitle(t, award);
+  return (
+    <ShareCardEditor
+      kind="award"
+      fileName={label}
+      hiddenFields={isLevel ? ['level'] : []}
+      social={{
+        kind: 'award',
+        id: isLevel ? 'level' : `${award.badge}:${award.tier}`,
+        label,
+      }}
+      build={(context) =>
+        buildAwardCard(
+          {
+            date: day(isLevel ? today : award.earned_on),
+            name: isLevel ? levelName : earnedName(t, award),
+            detail: isLevel
+              ? rankName(t, overview.level.rank)
+              : (earnedTier(t, award) ?? (award.year ? `${award.year}` : null)),
+            level,
+            totalXp: overview.total_xp,
+            streakWeeks: overview.streak.weeks,
+          },
+          context
+        )
+      }
+    />
+  );
+};
+
 const ProgressShare: React.FC = () => {
   const { t } = useTranslation();
   const { isEnabled } = useMobileFeatures();
@@ -686,6 +732,8 @@ export const ShareCardFor: React.FC<{ request: ShareRequest }> = ({
       return <RecordShare {...request} />;
     case 'photos':
       return <PhotosShare {...request} />;
+    case 'award':
+      return <AwardShare {...request} />;
     case 'year':
       return <YearShare {...request} />;
   }

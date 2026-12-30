@@ -1,4 +1,5 @@
 import type { DatabaseClient } from '../db/clientScope.js';
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
   MAX_FEATURE_CHOICES,
@@ -693,9 +694,11 @@ export type FeatureChoicesMergeResult =
  */
 async function mergeFeatureChoices(
   userId: string,
-  patch: FeatureChoicesPatch
+  patch: FeatureChoicesPatch,
+  /** A caller's own transaction; it keeps and releases this connection. */
+  held?: DatabaseClient
 ): Promise<FeatureChoicesMergeResult> {
-  const client = await getClient(userId);
+  const client = held ?? (await getClient(userId));
   try {
     const result = await client.query(
       // Both sides are worked out from the row being updated, not a separate
@@ -741,7 +744,7 @@ async function mergeFeatureChoices(
     );
     return existing.rowCount ? { status: 'tooMany' } : { status: 'noRow' };
   } finally {
-    client.release();
+    if (!held) (client as PoolClient).release();
   }
 }
 
