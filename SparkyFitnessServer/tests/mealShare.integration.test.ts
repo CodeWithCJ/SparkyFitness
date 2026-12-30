@@ -77,6 +77,8 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
   const publisher = randomUUID();
   // A second recipient, so the opener rate limit is not used up by one.
   const taster = randomUUID();
+  // Opens the link in the column check, with its own opener rate limit.
+  const copier = randomUUID();
   const ids: Record<string, string> = {};
   const uploadsDir = mkdtempSync(path.join(tmpdir(), 'meal-share-uploads-'));
   const previousUploadsDir =
@@ -156,7 +158,7 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
   beforeAll(async () => {
     db = ownerClient();
     await db.connect();
-    for (const id of [owner, recipient, publisher, taster]) {
+    for (const id of [owner, recipient, publisher, taster, copier]) {
       await db.query(
         'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
         [id, `meal-share-${id}@example.com`]
@@ -212,7 +214,7 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
     }
     rmSync(uploadsDir, { recursive: true, force: true });
     await db.query('DELETE FROM public."user" WHERE id = ANY($1::uuid[])', [
-      [owner, recipient, publisher, taster],
+      [owner, recipient, publisher, taster, copier],
     ]);
     await db.end();
     await pools?.endPool();
@@ -568,6 +570,195 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
         publisher,
       ]);
     }
+  });
+
+  it('copies every food, serving, meal and ingredient column', async () => {
+    // Columns a copy is meant to set itself rather than carry over.
+    const differs: Record<string, string[]> = {
+      foods: [
+        'id',
+        'user_id',
+        'created_at',
+        'updated_at',
+        'shared_with_public',
+        'provider_verified',
+        'images',
+        'client_id',
+      ],
+      food_variants: ['id', 'food_id', 'created_at', 'updated_at'],
+      meals: [
+        'id',
+        'user_id',
+        'created_at',
+        'updated_at',
+        'is_public',
+        'shared_with_public',
+        'images',
+      ],
+      meal_foods: [
+        'id',
+        'meal_id',
+        'food_id',
+        'variant_id',
+        'child_meal_id',
+        'item_type',
+        'created_at',
+        'updated_at',
+      ],
+    };
+    // Values for columns a check constraint limits.
+    const fixed: Record<string, unknown> = {
+      glycemic_index: 'Low',
+      source: 'imported',
+      ai_confidence: 'medium',
+      barcode: '5701234567892',
+      provider_nutriscore_grade: 'b',
+      nutri_score_category: 'cheese',
+      source_url: 'https://example.com/recipe',
+      serving_unit: 'g',
+      custom_nutrients: { zinc: 3 },
+      recipe_steps: [
+        { text: 'Mix everything.', section: 'Sauce', timer_seconds: 90 },
+      ],
+    };
+    const columnsOf = async (table: string) =>
+      (
+        await db.query(
+          `SELECT column_name, data_type FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = $1
+            ORDER BY ordinal_position`,
+          [table]
+        )
+      ).rows.filter(
+        (c: { column_name: string }) => !differs[table].includes(c.column_name)
+      ) as Array<{ column_name: string; data_type: string }>;
+    const valueFor = (
+      column: { column_name: string; data_type: string },
+      n: number
+    ): unknown => {
+      if (column.column_name in fixed) {
+        const v = fixed[column.column_name];
+        return typeof v === 'object' && !Array.isArray(v)
+          ? JSON.stringify(v)
+          : Array.isArray(v)
+            ? JSON.stringify(v)
+            : v;
+      }
+      switch (column.data_type) {
+        case 'numeric':
+        case 'integer':
+          return n;
+        case 'boolean':
+          return true;
+        case 'ARRAY':
+          return [`v-${column.column_name}`];
+        case 'jsonb':
+          return JSON.stringify({ [column.column_name]: n });
+        default:
+          return `v-${column.column_name}`;
+      }
+    };
+    const insert = async (
+      table: string,
+      columns: Array<{ column_name: string; data_type: string }>,
+      extra: Record<string, unknown>,
+      seed: number
+    ): Promise<string> => {
+      const names = [
+        ...Object.keys(extra),
+        ...columns.map((c) => c.column_name),
+      ];
+      const values = [
+        ...Object.values(extra),
+        ...columns.map((c, i) => valueFor(c, seed + i)),
+      ];
+      const { rows } = await db.query(
+        `INSERT INTO ${table} (${names.join(', ')})
+         VALUES (${names.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
+        values
+      );
+      return rows[0].id as string;
+    };
+    const tables = {
+      foods: await columnsOf('foods'),
+      food_variants: await columnsOf('food_variants'),
+      meals: await columnsOf('meals'),
+      meal_foods: await columnsOf('meal_foods'),
+    };
+    const food = await insert('foods', tables.foods, { user_id: owner }, 1);
+    // Two servings, so both the default and an extra one are checked.
+    const variants = [
+      await insert('food_variants', tables.food_variants, { food_id: food }, 2),
+      await insert('food_variants', tables.food_variants, { food_id: food }, 3),
+    ];
+    await db.query(
+      'UPDATE food_variants SET is_default = (id = $1) WHERE food_id = $2',
+      [variants[0], food]
+    );
+    const meal = await insert('meals', tables.meals, { user_id: owner }, 4);
+    await insert(
+      'meal_foods',
+      tables.meal_foods,
+      {
+        meal_id: meal,
+        food_id: food,
+        variant_id: variants[1],
+        item_type: 'food',
+      },
+      5
+    );
+
+    const { code } = await service.createLink(owner, meal, 14);
+    const result = await service.redeem(copier, code);
+
+    const pick = (row: Record<string, unknown>, table: keyof typeof tables) =>
+      Object.fromEntries(
+        tables[table].map((c) => [c.column_name, row[c.column_name]])
+      );
+    const one = async (sql: string, params: unknown[]) =>
+      (await db.query(sql, params)).rows;
+
+    const [origMeal] = await one('SELECT * FROM meals WHERE id = $1', [meal]);
+    const [copyMeal] = await one('SELECT * FROM meals WHERE id = $1', [
+      result.meal_id,
+    ]);
+    expect(pick(copyMeal, 'meals')).toEqual(pick(origMeal, 'meals'));
+
+    const [origItem] = await one(
+      'SELECT * FROM meal_foods WHERE meal_id = $1',
+      [meal]
+    );
+    const [copyItem] = await one(
+      'SELECT * FROM meal_foods WHERE meal_id = $1',
+      [result.meal_id]
+    );
+    expect(pick(copyItem, 'meal_foods')).toEqual(pick(origItem, 'meal_foods'));
+
+    const [origFood] = await one('SELECT * FROM foods WHERE id = $1', [food]);
+    const [copyFood] = await one('SELECT * FROM foods WHERE id = $1', [
+      copyItem.food_id,
+    ]);
+    expect(copyFood.user_id).toBe(copier);
+    expect(pick(copyFood, 'foods')).toEqual(pick(origFood, 'foods'));
+
+    const servings = async (foodId: string) =>
+      (
+        await one(
+          'SELECT * FROM food_variants WHERE food_id = $1 ORDER BY is_default DESC, serving_size',
+          [foodId]
+        )
+      ).map((row) => pick(row, 'food_variants'));
+    expect(await servings(copyFood.id)).toEqual(await servings(food));
+    // The copied ingredient points at the copy of the serving it used.
+    const [usedServing] = await one(
+      'SELECT serving_size FROM food_variants WHERE id = $1',
+      [copyItem.variant_id]
+    );
+    const [origServing] = await one(
+      'SELECT serving_size FROM food_variants WHERE id = $1',
+      [variants[1]]
+    );
+    expect(usedServing).toEqual(origServing);
   });
 
   it('refuses a food with more servings than a link may carry', async () => {

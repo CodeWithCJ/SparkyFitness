@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { recipeStepSchema } from '../api/Recipe.api.zod.ts';
+import { FOOD_VARIANT_NUTRIENT_FIELDS } from '../../constants/foodVariantNutrients.ts';
 
 const nullableNumber = z.number().finite().nullable();
 
@@ -7,6 +8,23 @@ const nullableNumber = z.number().finite().nullable();
 export const MEAL_SHARE_MAX_SERVINGS_PER_FOOD = 100;
 /** Ingredient rows one shared meal may hold. */
 export const MEAL_SHARE_MAX_ITEMS_PER_MEAL = 500;
+
+/**
+ * The numeric columns of a serving that a share copies: the shared nutrient
+ * list plus the two serving facts it leaves out.
+ */
+export const MEAL_SHARE_VARIANT_NUMBER_FIELDS = [
+  ...FOOD_VARIANT_NUTRIENT_FIELDS,
+  'water_ml',
+  'abv_percent',
+] as const;
+
+const variantNumbers = Object.fromEntries(
+  MEAL_SHARE_VARIANT_NUMBER_FIELDS.map((field) => [field, nullableNumber])
+) as Record<
+  (typeof MEAL_SHARE_VARIANT_NUMBER_FIELDS)[number],
+  typeof nullableNumber
+>;
 
 /** One serving of a copied food, as stored in a share snapshot. */
 export const mealShareSnapshotVariantSchema = z.object({
@@ -16,28 +34,7 @@ export const mealShareSnapshotVariantSchema = z.object({
   is_default: z.boolean(),
   serving_size: z.number().positive(),
   serving_unit: z.string(),
-  calories: nullableNumber,
-  protein: nullableNumber,
-  carbs: nullableNumber,
-  fat: nullableNumber,
-  saturated_fat: nullableNumber,
-  polyunsaturated_fat: nullableNumber,
-  monounsaturated_fat: nullableNumber,
-  trans_fat: nullableNumber,
-  cholesterol: nullableNumber,
-  sodium: nullableNumber,
-  potassium: nullableNumber,
-  dietary_fiber: nullableNumber,
-  sugars: nullableNumber,
-  vitamin_a: nullableNumber,
-  vitamin_c: nullableNumber,
-  calcium: nullableNumber,
-  iron: nullableNumber,
-  caffeine_mg: nullableNumber,
-  water_ml: nullableNumber,
-  alcohol_g: nullableNumber,
-  abv_percent: nullableNumber,
-  added_sugars: nullableNumber,
+  ...variantNumbers,
   glycemic_index: z.string().nullable(),
   custom_nutrients: z.record(z.string(), z.unknown()).nullable(),
   source: z.string().nullable(),
@@ -58,6 +55,10 @@ export const mealShareSnapshotFoodSchema = z.object({
   provider_type: z.string().nullable(),
   provider_external_id: z.string().nullable(),
   fruit_veg_legume_percent: nullableNumber,
+  /** Health score inputs; links made before they were shared have none. */
+  provider_nutriscore_grade: z.string().nullable().default(null),
+  nutri_score_category: z.string().nullable().default(null),
+  is_quick_food: z.boolean().default(false),
   variants: z
     .array(mealShareSnapshotVariantSchema)
     .min(1)

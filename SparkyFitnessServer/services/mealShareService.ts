@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import {
+  FOOD_VARIANT_NUTRIENT_FIELDS,
   MEAL_SHARE_MAX_ITEMS_PER_MEAL,
   MEAL_SHARE_MAX_SERVINGS_PER_FOOD,
+  MEAL_SHARE_VARIANT_NUMBER_FIELDS,
   mealRecipeFieldsSchema,
   mealShareCodeSchema,
   mealShareSnapshotSchema,
@@ -108,54 +110,10 @@ export const MAX_SHARED_MEALS = 50;
 const ITEM_VALUE_COLUMNS = [
   'serving_size',
   'serving_unit',
-  'calories',
-  'protein',
-  'carbs',
-  'fat',
-  'saturated_fat',
-  'polyunsaturated_fat',
-  'monounsaturated_fat',
-  'trans_fat',
-  'cholesterol',
-  'sodium',
-  'potassium',
-  'dietary_fiber',
-  'sugars',
-  'vitamin_a',
-  'vitamin_c',
-  'calcium',
-  'iron',
-  'caffeine_mg',
+  ...FOOD_VARIANT_NUTRIENT_FIELDS,
   'water_ml',
-  'alcohol_g',
-  'added_sugars',
   'glycemic_index',
   'custom_nutrients',
-] as const;
-
-const VARIANT_NUMBER_COLUMNS = [
-  'calories',
-  'protein',
-  'carbs',
-  'fat',
-  'saturated_fat',
-  'polyunsaturated_fat',
-  'monounsaturated_fat',
-  'trans_fat',
-  'cholesterol',
-  'sodium',
-  'potassium',
-  'dietary_fiber',
-  'sugars',
-  'vitamin_a',
-  'vitamin_c',
-  'calcium',
-  'iron',
-  'caffeine_mg',
-  'water_ml',
-  'alcohol_g',
-  'abv_percent',
-  'added_sugars',
 ] as const;
 
 export function hashShareCode(code: string): string {
@@ -403,6 +361,9 @@ function snapshotFood(
     provider_type: text(row.provider_type),
     provider_external_id: text(row.provider_external_id),
     fruit_veg_legume_percent: num(row.fruit_veg_legume_percent),
+    provider_nutriscore_grade: text(row.provider_nutriscore_grade),
+    nutri_score_category: text(row.nutri_score_category),
+    is_quick_food: !!row.is_quick_food,
     variants: row.variants.map((v) => {
       const variant = {
         ref: variantRef(v.id),
@@ -420,7 +381,7 @@ function snapshotFood(
         allergens: stringList(v.allergens),
         traces: stringList(v.traces),
       } as MealShareSnapshotFood['variants'][number];
-      for (const column of VARIANT_NUMBER_COLUMNS) {
+      for (const column of MEAL_SHARE_VARIANT_NUMBER_FIELDS) {
         variant[column] = num(v[column]);
       }
       return variant;

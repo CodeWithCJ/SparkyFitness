@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
+  MEAL_SHARE_VARIANT_NUMBER_FIELDS,
   mealShareSnapshotSchema,
   type MealShareSnapshot,
   type MealShareSnapshotFood,
@@ -24,6 +25,9 @@ export interface ShareFoodRow {
   provider_type: string | null;
   provider_external_id: string | null;
   fruit_veg_legume_percent: string | number | null;
+  provider_nutriscore_grade: string | null;
+  nutri_score_category: string | null;
+  is_quick_food: boolean | null;
   variants: Array<Record<string, unknown> & { id: string }>;
 }
 
@@ -58,7 +62,8 @@ async function getFoodsWithVariants(
   return asUser(userId, async (client) => {
     const foods = await client.query(
       `SELECT id, user_id, name, brand, barcode, notes, is_custom, shared_with_public,
-              provider_type, provider_external_id, fruit_veg_legume_percent
+              provider_type, provider_external_id, fruit_veg_legume_percent,
+              provider_nutriscore_grade, nutri_score_category, is_quick_food
          FROM foods WHERE id = ANY($1::uuid[])`,
       [foodIds]
     );
@@ -194,28 +199,7 @@ async function findLiveLinkByHash(
 const VARIANT_COLUMNS = [
   'serving_size',
   'serving_unit',
-  'calories',
-  'protein',
-  'carbs',
-  'fat',
-  'saturated_fat',
-  'polyunsaturated_fat',
-  'monounsaturated_fat',
-  'trans_fat',
-  'cholesterol',
-  'sodium',
-  'potassium',
-  'dietary_fiber',
-  'sugars',
-  'vitamin_a',
-  'vitamin_c',
-  'calcium',
-  'iron',
-  'caffeine_mg',
-  'water_ml',
-  'alcohol_g',
-  'abv_percent',
-  'added_sugars',
+  ...MEAL_SHARE_VARIANT_NUMBER_FIELDS,
   'glycemic_index',
   'custom_nutrients',
   'source',
@@ -415,6 +399,9 @@ async function importSnapshot(
         provider_type: food.provider_type,
         provider_external_id: food.provider_external_id,
         fruit_veg_legume_percent: food.fruit_veg_legume_percent,
+        provider_nutriscore_grade: food.provider_nutriscore_grade,
+        nutri_score_category: food.nutri_score_category,
+        is_quick_food: food.is_quick_food,
         shared_with_public: false,
         images: [],
         ...main,
