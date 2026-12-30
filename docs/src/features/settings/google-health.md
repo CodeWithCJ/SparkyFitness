@@ -42,7 +42,7 @@ This is what a connected Google Health provider syncs. Health Connect on the pho
 | --- | --- |
 | Steps, Active Zone Minutes, activity minutes, distance, floors | Daily health summary and reports |
 | Resting heart rate, HRV, SpO2, breathing rate, skin temperature, body fat, VO2 max, calories, weight | Daily summary and check-in measurements |
-| Sleep, with light, deep, REM and awake time, and restlessness | Sleep entries, with overnight HRV and resting heart rate |
+| Sleep, with light, deep, REM and awake time, and restlessness | Sleep entries, with overnight HRV, resting heart rate, breathing rate and SpO2; nightly skin temperature feeds Sleep Details and Morning Recovery vitals |
 | Workouts logged in Google Health | Exercise entries |
 | All-day heart rate | Heart rate samples, under the source `Google Health` |
 | Heart rate during a workout you logged here | The workout's average, maximum, zones and graph |
@@ -120,7 +120,7 @@ SparkyFitness pulls the following data from a connected Google Health provider (
 
 - **Activity**: Steps, Active Zone Minutes (fat burn / cardio / peak), Activity Minutes (sedentary / lightly / moderately / very active), Distance, Floors
 - **Health metrics**: Resting heart rate, Heart rate variability (HRV), Blood oxygen (SpO2), Respiratory rate, Skin temperature variation, Body fat percentage, VO2 Max, Daily calories, Weight
-- **Sleep**: Sleep sessions with stage breakdown (light, deep, REM, awake), and restlessness, which only the Google Health provider supplies. Overnight HRV and resting heart rate also appear on each night's sleep entry.
+- **Sleep**: Sleep sessions with stage breakdown (light, deep, REM, awake), and restlessness, which only the Google Health provider supplies. Overnight HRV, resting heart rate, breathing rate and blood oxygen (SpO2) attach to each night's sleep entry, while nightly skin temperature feeds Sleep Details and Morning Recovery vitals.
 - **Exercise**: Workouts logged in Google Health, including duration and calories
 - **All-day heart rate**: every heart rate reading your tracker records through the day, stored as heart rate samples under the `Google Health` source. Each sync re-reads whole days in your time zone and replaces that day's readings, so syncing again never adds duplicates, and readings already attached to a workout are kept once.
 - **Heart rate on workouts logged in SparkyFitness**: a workout you log in SparkyFitness (the live workout tracker, the web workout player, or by hand with a start time) gets its average and max heart rate, time in each heart rate zone and a heart rate graph from the readings your tracker took during it, the same as a paired Apple Watch gives. Nothing needs to be started on the tracker. It is filled in by the first sync after the tracker has uploaded readings past the end of the workout, so usually within the hour, and only for workouts that have no heart rate yet. Calories are not changed; to count a session your tracker also recorded only once, link the two entries. A cardio exercise added inside a live workout on mobile has no start time yet, so it is skipped.

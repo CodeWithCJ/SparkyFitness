@@ -5,6 +5,7 @@ import {
   hiddenFeatureCustomCategories,
   isFeatureEnabled,
   isFeatureExplicitlyOff,
+  isFeatureExplicitlyOn,
   type FeatureKey,
 } from '@workspace/shared';
 import { useCycleSettingsQuery, useSetCycleEnabled } from './useCycleSettings';
@@ -46,6 +47,10 @@ export function useMobileFeatures() {
     (key: FeatureKey) => isFeatureExplicitlyOff(key, 'mobile', sources),
     [sources]
   );
+  const isExplicitlyOn = useCallback(
+    (key: FeatureKey) => isFeatureExplicitlyOn(key, 'mobile', sources),
+    [sources]
+  );
   // Custom categories of features turned off on purpose. Measurement lists
   // leave them out (`withoutHiddenCategories` from shared); Settings > Custom
   // Measurements keeps them. Memoized: forms depend on the lists built from it.
@@ -53,7 +58,12 @@ export function useMobileFeatures() {
     () => hiddenFeatureCustomCategories('mobile', sources),
     [sources]
   );
-  return { isEnabled, isExplicitlyOff, hiddenCustomCategories };
+  return {
+    isEnabled,
+    isExplicitlyOff,
+    isExplicitlyOn,
+    hiddenCustomCategories,
+  };
 }
 
 /** Restore the saved tab choice when the recipe book is turned back on. */

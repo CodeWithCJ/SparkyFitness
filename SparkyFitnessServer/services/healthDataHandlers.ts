@@ -34,6 +34,7 @@ import {
   type SyncedBloodPressureReading,
 } from './bloodPressureSyncService.js';
 import {
+  addDays,
   computeTimeInZones,
   bucketsFromAppleWorkoutZones,
   appleWorkoutZonesFromWire,
@@ -766,10 +767,36 @@ function checkInEntrySource(entry: {
 }
 
 // Health Connect only exposes body water as a mass (BodyWaterMassRecord, kg),
-// while check_in_measurements stores it as body_water_percentage. The bulk
-// write calls this under its lock with the weight the day will keep. Without a
-// weight for that day the record is skipped rather than estimated from another
-// day.
+// while check_in_measurements stores it as body_water_percentage. When a
+// timestamped reading shares its source and instant with a unique weight in
+// the batch, convert against that paired reading; otherwise the bulk write
+// converts under its lock with the weight the day will keep. Without a weight
+// for that day the record is skipped rather than estimated from another day.
+function explicitEntryInstant(entry: { timestamp?: unknown }): string | null {
+  const raw = entry?.timestamp;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return null;
+    const date = new Date(raw);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  }
+  if (raw instanceof Date) {
+    return Number.isFinite(raw.getTime()) ? raw.toISOString() : null;
+  }
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed === '' ||
+    isDayString(trimmed) ||
+    !/[T\s]\d{1,2}:\d{2}/.test(trimmed)
+  ) {
+    return null;
+  }
+  const parsed = new Date(trimmed);
+  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
+}
+
 function bodyWaterFromWeight(
   type: string,
   massKg: number,
@@ -895,6 +922,36 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     }
   }
 
+  const hasBodyWaterMass = entries.some(
+    (e) => (TYPE_ALIASES[e.entry?.type] ?? e.entry?.type) === 'body_water_mass'
+  );
+  const uniqueWeightBySourceAndInstant = new Map<string, number | null>();
+  if (hasBodyWaterMass) {
+    for (const { entry, parsedDate } of entries) {
+      if ((TYPE_ALIASES[entry?.type] ?? entry?.type) !== 'weight') continue;
+      const instant = explicitEntryInstant(entry);
+      if (!instant) continue;
+      const entrySource = checkInEntrySource(entry);
+      if ('error' in entrySource) continue;
+      const preparedWeight = prepareCheckInMeasurement(entry);
+      if (
+        'error' in preparedWeight ||
+        preparedWeight.measurements.weight === undefined
+      ) {
+        continue;
+      }
+      const key = `${parsedDate}\0${entrySource.source}\0${instant}`;
+      if (uniqueWeightBySourceAndInstant.has(key)) {
+        uniqueWeightBySourceAndInstant.set(key, null);
+      } else {
+        uniqueWeightBySourceAndInstant.set(
+          key,
+          preparedWeight.measurements.weight
+        );
+      }
+    }
+  }
+
   for (let i = 0; i < entries.length; i++) {
     const entrySource = checkInEntrySource(entries[i].entry);
     if ('error' in entrySource) {
@@ -909,6 +966,30 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
           status: 'error',
           error: `Invalid value for ${entry.type}. Must be a positive number.`,
         };
+        continue;
+      }
+      const instant = explicitEntryInstant(entry);
+      const matchedWeight = instant
+        ? (uniqueWeightBySourceAndInstant.get(
+            `${parsedDate}\0${entrySource.source}\0${instant}`
+          ) ?? undefined)
+        : undefined;
+      if (matchedWeight !== undefined) {
+        const converted = bodyWaterFromWeight(
+          entry.type,
+          massKg,
+          matchedWeight
+        );
+        if (!('measurements' in converted)) {
+          outcomes[i] = converted.outcome;
+          continue;
+        }
+        writes.push({
+          index: i,
+          entryDate: parsedDate,
+          measurements: converted.measurements,
+          source: entrySource.source,
+        });
         continue;
       }
       writes.push({
@@ -1473,15 +1554,39 @@ const bmrHandler: HealthTypeHandler = {
   handleBatch: checkInHandleBatch,
 };
 
-// Overnight HRV / resting heart rate ride along on Health Connect sleep
-// sessions. Only finite, positive numbers are kept; anything else is dropped so
-// the stored value is left alone rather than overwritten with junk.
+// Overnight HRV, resting heart rate, SpO2, and respiratory rate ride along on
+// Health Connect sleep sessions. Only finite, plausible numbers are kept;
+// anything else is dropped so stored values are left alone rather than
+// overwritten with junk.
 function positiveBiometrics(entry: {
   avg_overnight_hrv?: unknown;
   resting_heart_rate?: unknown;
-}): { avg_overnight_hrv?: number; resting_heart_rate?: number } {
-  const result: { avg_overnight_hrv?: number; resting_heart_rate?: number } =
-    {};
+  average_spo2_value?: unknown;
+  lowest_spo2_value?: unknown;
+  highest_spo2_value?: unknown;
+  average_respiration_value?: unknown;
+  lowest_respiration_value?: unknown;
+  highest_respiration_value?: unknown;
+}): {
+  avg_overnight_hrv?: number;
+  resting_heart_rate?: number;
+  average_spo2_value?: number;
+  lowest_spo2_value?: number;
+  highest_spo2_value?: number;
+  average_respiration_value?: number;
+  lowest_respiration_value?: number;
+  highest_respiration_value?: number;
+} {
+  const result: {
+    avg_overnight_hrv?: number;
+    resting_heart_rate?: number;
+    average_spo2_value?: number;
+    lowest_spo2_value?: number;
+    highest_spo2_value?: number;
+    average_respiration_value?: number;
+    lowest_respiration_value?: number;
+    highest_respiration_value?: number;
+  } = {};
   const hrv = entry.avg_overnight_hrv;
   if (typeof hrv === 'number' && Number.isFinite(hrv) && hrv > 0) {
     result.avg_overnight_hrv = hrv;
@@ -1490,6 +1595,34 @@ function positiveBiometrics(entry: {
   if (typeof rhr === 'number' && Number.isFinite(rhr) && rhr > 0) {
     result.resting_heart_rate = rhr;
   }
+  const normalizeSpo2 = (raw: unknown): number | undefined => {
+    if (
+      typeof raw !== 'number' ||
+      !Number.isFinite(raw) ||
+      raw <= 0 ||
+      raw > 100
+    ) {
+      return undefined;
+    }
+    return raw <= 1 ? Math.round(raw * 1000) / 10 : raw;
+  };
+  const avgSpo2 = normalizeSpo2(entry.average_spo2_value);
+  if (avgSpo2 !== undefined) result.average_spo2_value = avgSpo2;
+  const lowSpo2 = normalizeSpo2(entry.lowest_spo2_value);
+  if (lowSpo2 !== undefined) result.lowest_spo2_value = lowSpo2;
+  const highSpo2 = normalizeSpo2(entry.highest_spo2_value);
+  if (highSpo2 !== undefined) result.highest_spo2_value = highSpo2;
+
+  const validRespiration = (raw: unknown): number | undefined =>
+    typeof raw === 'number' && Number.isFinite(raw) && raw >= 1 && raw <= 120
+      ? raw
+      : undefined;
+  const avgResp = validRespiration(entry.average_respiration_value);
+  if (avgResp !== undefined) result.average_respiration_value = avgResp;
+  const lowResp = validRespiration(entry.lowest_respiration_value);
+  if (lowResp !== undefined) result.lowest_respiration_value = lowResp;
+  const highResp = validRespiration(entry.highest_respiration_value);
+  if (highResp !== undefined) result.highest_respiration_value = highResp;
   return result;
 }
 
@@ -3396,10 +3529,13 @@ const vo2MaxHandler = createDailySummaryReadingHandler(
   VO2_MAX_BOUNDS
 );
 
-// Apple's sleeping wrist temperature arrives as a plain record, one per night.
-// It is kept as a `skin_temperature` sample, not a custom measurement, so the
-// Sleep screen reads it from the same place as Polar's skin temperature.
+// Apple's sleeping wrist temperature and Android Health Connect's
+// SkinTemperature arrive as plain records, one per night. They are kept as
+// `skin_temperature` samples (carrying absolute °C and/or deviation from
+// baseline °C), not custom measurements, so Sleep and Recovery read them from
+// the same place as Polar and Google Health.
 const SKIN_TEMPERATURE_BOUNDS = { min: 20, max: 45 };
+const SKIN_TEMPERATURE_DEVIATION_BOUNDS = { min: -10, max: 10 };
 
 const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const outcomes: HandlerOutcome[] = new Array(entries.length);
@@ -3410,18 +3546,30 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
     site: SkinTemperatureSite | undefined;
     indexes: number[];
     samples: FlatHealthSample[];
+    replaceByDay: Map<string, Set<number>>;
+    replaceSourceIdsByDay: Map<string, Set<string>>;
   }
   const byProvider = new Map<string, SiteGroup>();
 
+  const registerSourceIdCleanup = (
+    group: SiteGroup,
+    sourceId: string,
+    anchorDay: string
+  ) => {
+    for (const day of [
+      addDays(anchorDay, -1),
+      anchorDay,
+      addDays(anchorDay, 1),
+    ]) {
+      const set = group.replaceSourceIdsByDay.get(day) ?? new Set<string>();
+      set.add(sourceId);
+      group.replaceSourceIdsByDay.set(day, set);
+    }
+  };
+
   entries.forEach(({ entry, parsedDate, entryTimestamp }, i) => {
-    const celsius = parseDailySummaryReading(entry.value);
     const timestamp = new Date(entryTimestamp);
-    if (
-      celsius === null ||
-      celsius < SKIN_TEMPERATURE_BOUNDS.min ||
-      celsius > SKIN_TEMPERATURE_BOUNDS.max ||
-      !Number.isFinite(timestamp.getTime())
-    ) {
+    if (!Number.isFinite(timestamp.getTime())) {
       outcomes[i] = {
         status: 'error',
         error: `Invalid skin temperature value: ${String(entry.value)}`,
@@ -3441,29 +3589,131 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
       };
       return;
     }
+
+    const sourceId =
+      typeof entry.source_id === 'string' && entry.source_id.trim().length > 0
+        ? entry.source_id.trim().slice(0, 256)
+        : undefined;
     const provider = normalizeHealthSourceProvider(entry.source);
     const site = isSkinTemperatureSite(entry.site) ? entry.site : undefined;
     const key = `${provider}|${site ?? ''}`;
-    const group: SiteGroup = byProvider.get(key) ?? {
-      provider,
-      site,
-      indexes: [],
-      samples: [],
+    const getGroup = (): SiteGroup => {
+      const existing = byProvider.get(key);
+      if (existing) return existing;
+      const created: SiteGroup = {
+        provider,
+        site,
+        indexes: [],
+        samples: [],
+        replaceByDay: new Map(),
+        replaceSourceIdsByDay: new Map(),
+      };
+      byProvider.set(key, created);
+      return created;
     };
+
+    if (entry.remove === true) {
+      const group = getGroup();
+      group.indexes.push(i);
+      const set = group.replaceByDay.get(parsedDate) ?? new Set<number>();
+      set.add(timestamp.getTime());
+      group.replaceByDay.set(parsedDate, set);
+      if (sourceId) {
+        registerSourceIdCleanup(group, sourceId, parsedDate);
+      }
+      return;
+    }
+
+    const hasValue = entry.value !== undefined && entry.value !== null;
+    const celsius = hasValue ? parseDailySummaryReading(entry.value) : null;
+    if (
+      hasValue &&
+      (celsius === null ||
+        celsius < SKIN_TEMPERATURE_BOUNDS.min ||
+        celsius > SKIN_TEMPERATURE_BOUNDS.max)
+    ) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature value: ${String(entry.value)}`,
+      };
+      return;
+    }
+
+    const rawDeviation = entry.deviation_celsius ?? entry.deviation;
+    const hasDeviation = rawDeviation !== undefined && rawDeviation !== null;
+    const deviation = hasDeviation
+      ? parseDailySummaryReading(rawDeviation)
+      : null;
+    if (
+      hasDeviation &&
+      (deviation === null ||
+        deviation < SKIN_TEMPERATURE_DEVIATION_BOUNDS.min ||
+        deviation > SKIN_TEMPERATURE_DEVIATION_BOUNDS.max)
+    ) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature deviation: ${String(rawDeviation)}`,
+      };
+      return;
+    }
+
+    if (celsius === null && deviation === null) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature value: ${String(entry.value)}`,
+      };
+      return;
+    }
+
+    const group = getGroup();
     group.indexes.push(i);
     group.samples.push({
       entry_date: parsedDate,
       timestamp,
-      celsius: Math.round(celsius * 100) / 100,
+      ...(celsius !== null ? { celsius: Math.round(celsius * 100) / 100 } : {}),
+      ...(deviation !== null
+        ? { deviation_celsius: Math.round(deviation * 100) / 100 }
+        : {}),
       // Wrist and overnight body temperature both come from one source, so the
       // site keeps their baselines apart.
       ...(site ? { site } : {}),
+      ...(sourceId ? { source_id: sourceId } : {}),
       device_name: typeof entry.source === 'string' ? entry.source : null,
     });
-    byProvider.set(key, group);
+    if (sourceId) {
+      registerSourceIdCleanup(group, sourceId, parsedDate);
+    }
+    if (typeof entry.replaced_timestamp === 'string') {
+      const replacedMs = Date.parse(entry.replaced_timestamp);
+      if (Number.isFinite(replacedMs)) {
+        const replacedDate =
+          typeof entry.replaced_date === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(entry.replaced_date) &&
+          Number.isFinite(Date.parse(`${entry.replaced_date}T00:00:00Z`)) &&
+          new Date(`${entry.replaced_date}T00:00:00Z`)
+            .toISOString()
+            .slice(0, 10) === entry.replaced_date
+            ? entry.replaced_date
+            : parsedDate;
+        if (replacedMs !== timestamp.getTime() || replacedDate !== parsedDate) {
+          const set = group.replaceByDay.get(replacedDate) ?? new Set<number>();
+          set.add(replacedMs);
+          group.replaceByDay.set(replacedDate, set);
+        }
+        if (sourceId && replacedDate !== parsedDate) {
+          registerSourceIdCleanup(group, sourceId, replacedDate);
+        }
+      }
+    }
   });
 
-  for (const { provider, site, ...group } of byProvider.values()) {
+  for (const {
+    provider,
+    site,
+    replaceByDay,
+    replaceSourceIdsByDay,
+    ...group
+  } of byProvider.values()) {
     try {
       await upsertSamplesByDay(
         ctx.userId,
@@ -3475,8 +3725,14 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
           // One row per (user, metric, day, provider): replace only the span
           // these readings cover, so a re-sync does not duplicate a night.
           mode: 'merge',
-          window: minMax(group.samples.map((s) => s.timestamp.getTime())),
+          ...(group.samples.length > 0
+            ? {
+                window: minMax(group.samples.map((s) => s.timestamp.getTime())),
+              }
+            : {}),
           ...(site ? { site } : {}),
+          ...(replaceByDay.size > 0 ? { replaceByDay } : {}),
+          ...(replaceSourceIdsByDay.size > 0 ? { replaceSourceIdsByDay } : {}),
         }
       );
       for (const i of group.indexes) {
@@ -4027,6 +4283,7 @@ export const TYPE_ALIASES: Record<string, string> = {
   toothbrushing: 'Toothbrushing',
   RestingHeartRate: 'resting_heart_rate',
   Vo2Max: 'vo2_max',
+  SkinTemperature: 'skin_temperature',
 };
 
 /**

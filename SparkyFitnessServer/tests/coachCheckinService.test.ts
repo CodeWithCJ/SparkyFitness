@@ -973,6 +973,21 @@ describe('runCoachCheckins', () => {
       expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
     });
 
+    it.each([
+      ['Upper Body A', 'Upper Body A'],
+      [null, 'Squats'],
+    ])(
+      'names the workout after its session (%s), else the exercise',
+      async (sessionName, expected) => {
+        mocks.getEntriesCreatedSince.mockResolvedValue([
+          entry({ exercise_preset_entry_name: sessionName }),
+        ]);
+        await runCoachCheckins(NOW);
+        const input = mocks.composeCoachMessage.mock.calls[0][0];
+        expect(input.extraFacts).toMatchObject({ workout: expected });
+      }
+    );
+
     it('stays quiet about a synced workout from days ago', async () => {
       mocks.describeWorkout.mockReturnValue(
         workout({ start: new Date('2026-11-21T10:00:00Z') })

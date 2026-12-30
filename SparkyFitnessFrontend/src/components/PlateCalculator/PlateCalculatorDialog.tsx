@@ -1,14 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  barForExercise,
   calculatePlateLoad,
   convertPlateWeight,
   getPrecision,
+  gymMachineTitle,
   inventoryConfigFrom,
+  machineBaseWeightIn,
   plateCalcInputFor,
+  plateCalcInputForMachine,
   suggestBar,
   type PlateBar,
   type PlateLoad,
+  type PlateLoadedMachineFields,
   type PlateUnit,
 } from '@workspace/shared';
 import {
@@ -18,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -26,7 +32,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { usePlateInventory } from '@/hooks/PlateInventory/usePlateInventory';
+import {
+  usePlateInventory,
+  usePlateMachines,
+} from '@/hooks/PlateInventory/usePlateInventory';
+import {
+  useExerciseEquipmentLinks,
+  useSetExerciseEquipmentLinkMutation,
+} from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import type { WeightUnit } from '@/contexts/PreferencesContext';
 import { kgToLbs } from '@/utils/unitConversions';
 import { barLabel, formatPlateWeight } from './plateFormat';
@@ -38,7 +52,22 @@ interface PlateCalculatorDialogProps {
   weightKg: number | null | undefined;
   weightUnit: WeightUnit;
   equipment?: string[] | null;
+  /**
+   * The machine the exercise's workout preset links. A plate-loaded one is
+   * loaded instead of a bar, and the choice below is not offered.
+   */
+  machine?: PlateLoadedMachineFields | null;
+  /**
+   * The exercise, for the bar or plate-loaded machine the person linked to
+   * it and for "Remember for this exercise". Without it the choice is for
+   * this time only.
+   */
+  exerciseId?: string | null;
 }
+
+/** A choice in the bar or machine picker. */
+const barKey = (id: string) => `bar:${id}`;
+const machineKey = (id: string) => `machine:${id}`;
 
 /** Plates are measured in kg or lb; stones show as pounds. */
 const plateUnitFor = (unit: WeightUnit): PlateUnit =>
@@ -47,18 +76,29 @@ const plateUnitFor = (unit: WeightUnit): PlateUnit =>
 const PlateLoadView: React.FC<{
   load: PlateLoad;
   unit: PlateUnit;
-}> = ({ load, unit }) => {
+  /** Loaded on a machine's horns rather than a bar's two sides. */
+  onMachine?: boolean;
+}> = ({ load, unit, onMachine = false }) => {
   const { t } = useTranslation();
   return (
     <div className="space-y-1">
       {load.plates.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {t('plates.noPlates', 'No plates, the bar alone.')}
+          {onMachine
+            ? t(
+                'plates.noPlatesMachine',
+                'No plates, the starting weight alone.'
+              )
+            : t('plates.noPlates', 'No plates, the bar alone.')}
         </p>
       ) : (
         <ul
           className="flex flex-wrap gap-2"
-          aria-label={t('plates.perSide', 'Plates on each side')}
+          aria-label={
+            onMachine
+              ? t('plates.perHorn', 'Plates on each horn')
+              : t('plates.perSide', 'Plates on each side')
+          }
         >
           {load.plates.map((plate) => (
             <li
@@ -71,15 +111,25 @@ const PlateLoadView: React.FC<{
         </ul>
       )}
       <p className="text-xs text-muted-foreground tabular-nums">
-        {t(
-          'plates.loadSummary',
-          '{{perSide}} {{unit}} per side · {{total}} {{unit}} total',
-          {
-            perSide: formatPlateWeight(load.perSideWeight),
-            total: formatPlateWeight(load.totalWeight),
-            unit,
-          }
-        )}
+        {onMachine
+          ? t(
+              'plates.loadSummaryMachine',
+              '{{perSide}} {{unit}} per horn · {{total}} {{unit}} total',
+              {
+                perSide: formatPlateWeight(load.perSideWeight),
+                total: formatPlateWeight(load.totalWeight),
+                unit,
+              }
+            )
+          : t(
+              'plates.loadSummary',
+              '{{perSide}} {{unit}} per side · {{total}} {{unit}} total',
+              {
+                perSide: formatPlateWeight(load.perSideWeight),
+                total: formatPlateWeight(load.totalWeight),
+                unit,
+              }
+            )}
       </p>
     </div>
   );
@@ -91,19 +141,81 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
   weightKg,
   weightUnit,
   equipment,
+  machine: presetMachine,
+  exerciseId,
 }) => {
   const { t } = useTranslation();
+  const { isActingOnBehalf } = useActiveUser();
   const { data: stored } = usePlateInventory();
+  const machines = usePlateMachines();
+  const { data: links } = useExerciseEquipmentLinks();
+  const saveLink = useSetExerciseEquipmentLinkMutation();
+  const link = exerciseId ? (links?.get(exerciseId) ?? null) : null;
   const targetUnit = plateUnitFor(weightUnit);
   const inventory = useMemo(
     () => inventoryConfigFrom(stored, targetUnit),
     [stored, targetUnit]
   );
+  const plateMachines = useMemo(
+    () => (machines ?? []).filter((m) => m.plate_loaded),
+    [machines]
+  );
+  // The preset's plate-loaded machine decides; otherwise the person picks a
+  // bar or plate-loaded machine, starting from the exercise's link.
+  const fixedMachine = presetMachine?.plate_loaded ? presetMachine : null;
+  const linkedMachine = link?.gym_machine_id
+    ? (plateMachines.find((m) => m.id === link.gym_machine_id) ?? null)
+    : null;
+  const linkedKey = linkedMachine
+    ? machineKey(linkedMachine.id)
+    : link?.bar_id && inventory.bars.some((b) => b.id === link.bar_id)
+      ? barKey(link.bar_id)
+      : null;
+  const suggested = barForExercise(equipment, link, inventory.bars);
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
+  const selectedKey =
+    chosenKey ?? linkedKey ?? (suggested ? barKey(suggested.id) : null);
 
-  const [chosenBarId, setChosenBarId] = useState<string | null>(null);
-  const bar: PlateBar | null =
-    inventory.bars.find((b) => b.id === chosenBarId) ??
-    suggestBar(equipment, inventory.bars);
+  const pickedMachine = fixedMachine
+    ? null
+    : (plateMachines.find((m) => machineKey(m.id) === selectedKey) ?? null);
+  const machine: PlateLoadedMachineFields | null =
+    fixedMachine ?? pickedMachine;
+  // A plate-loaded machine is loaded on its horns instead of a bar.
+  const bar: PlateBar | null = machine
+    ? null
+    : (inventory.bars.find((b) => barKey(b.id) === selectedKey) ??
+      suggestBar(equipment, inventory.bars));
+  const shownKey = machine
+    ? fixedMachine
+      ? null
+      : selectedKey
+    : bar
+      ? barKey(bar.id)
+      : null;
+  const canRemember =
+    exerciseId != null &&
+    !fixedMachine &&
+    !isActingOnBehalf &&
+    shownKey != null;
+  const remembered = linkedKey != null && linkedKey === shownKey;
+  const setRemembered = (on: boolean) => {
+    if (!exerciseId) return;
+    if (!on) {
+      // Keep this bar or machine on screen; only the next opening changes.
+      setChosenKey(shownKey);
+      saveLink.mutate({ exerciseId, link: null });
+      return;
+    }
+    if (pickedMachine) {
+      saveLink.mutate({
+        exerciseId,
+        link: { gym_machine_id: pickedMachine.id },
+      });
+    } else if (bar) {
+      saveLink.mutate({ exerciseId, link: { bar_id: bar.id } });
+    }
+  };
 
   // The weight as the set row shows it, so the target is what the person
   // sees, not a longer decimal from the stored kilograms.
@@ -114,11 +226,17 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
   }, [weightKg, targetUnit]);
 
   const result = useMemo(() => {
-    if (!bar || target == null) return null;
+    if (target == null) return null;
+    if (machine) {
+      return calculatePlateLoad(
+        plateCalcInputForMachine(inventory, machine, target, targetUnit)
+      );
+    }
+    if (!bar) return null;
     return calculatePlateLoad(
       plateCalcInputFor(inventory, bar, target, targetUnit)
     );
-  }, [inventory, bar, target, targetUnit]);
+  }, [inventory, bar, machine, target, targetUnit]);
 
   const unit = inventory.unit;
   const inTargetUnit = (value: number) =>
@@ -141,23 +259,71 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
           </DialogDescription>
         </DialogHeader>
 
-        {bar && target != null && result && (
+        {(bar || machine) && target != null && result && (
           <div className="space-y-4">
-            <div className="space-y-1">
-              <Label htmlFor="plate-calc-bar">{t('plates.bar', 'Bar')}</Label>
-              <Select value={bar.id} onValueChange={setChosenBarId}>
-                <SelectTrigger id="plate-calc-bar">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {inventory.bars.map((b) => (
-                    <SelectItem key={b.id} value={b.id}>
-                      {barLabel(t, b)} · {formatPlateWeight(b.weight)} {unit}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {machine && (
+              <p className="text-sm tabular-nums">
+                {t(
+                  'plates.machineSummary',
+                  '{{machine}} · starting weight {{weight}} {{unit}} · {{count}} horns',
+                  {
+                    machine: machine.name,
+                    weight: formatPlateWeight(
+                      machineBaseWeightIn(machine.base_weight_kg, unit)
+                    ),
+                    count: result.loadingPoints,
+                    unit,
+                  }
+                )}
+              </p>
+            )}
+            {!fixedMachine && shownKey != null && (
+              <div className="space-y-1">
+                <Label htmlFor="plate-calc-bar">
+                  {plateMachines.length > 0
+                    ? t('plates.barOrMachine', 'Bar or machine')
+                    : t('plates.bar', 'Bar')}
+                </Label>
+                <Select value={shownKey} onValueChange={setChosenKey}>
+                  <SelectTrigger id="plate-calc-bar">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {inventory.bars.map((b) => (
+                      <SelectItem key={b.id} value={barKey(b.id)}>
+                        {barLabel(t, b)} · {formatPlateWeight(b.weight)} {unit}
+                      </SelectItem>
+                    ))}
+                    {plateMachines.map((m) => (
+                      <SelectItem key={m.id} value={machineKey(m.id)}>
+                        {gymMachineTitle(m)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {canRemember && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <Checkbox
+                      id="plate-calc-remember"
+                      checked={remembered}
+                      disabled={saveLink.isPending}
+                      onCheckedChange={(checked) =>
+                        setRemembered(checked === true)
+                      }
+                    />
+                    <Label
+                      htmlFor="plate-calc-remember"
+                      className="text-sm font-normal"
+                    >
+                      {t(
+                        'plates.rememberForExercise',
+                        'Remember for this exercise'
+                      )}
+                    </Label>
+                  </div>
+                )}
+              </div>
+            )}
 
             {result.status === 'invalid' && (
               <p role="status" className="text-sm text-muted-foreground">
@@ -176,10 +342,19 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
             {result.status === 'exact' && result.load && (
               <section className="space-y-2">
                 <p className="text-sm tabular-nums">
-                  {t('plates.barWeight', 'Bar {{weight}} {{unit}}', {
-                    weight: formatPlateWeight(result.barWeight),
-                    unit,
-                  })}
+                  {machine
+                    ? t(
+                        'plates.baseWeight',
+                        'Starting weight {{weight}} {{unit}}',
+                        {
+                          weight: formatPlateWeight(result.barWeight),
+                          unit,
+                        }
+                      )
+                    : t('plates.barWeight', 'Bar {{weight}} {{unit}}', {
+                        weight: formatPlateWeight(result.barWeight),
+                        unit,
+                      })}
                   {result.collarsWeight > 0 &&
                     ` · ${t(
                       'plates.collarsWeight',
@@ -190,7 +365,11 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
                       }
                     )}`}
                 </p>
-                <PlateLoadView load={result.load} unit={unit} />
+                <PlateLoadView
+                  load={result.load}
+                  unit={unit}
+                  onMachine={machine != null}
+                />
                 {unit !== targetUnit && (
                   <p className="text-xs text-muted-foreground tabular-nums">
                     {t('plates.convertedTotal', '= {{weight}} {{unit}}', {
@@ -233,14 +412,23 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
                         }
                       )}
                     </p>
-                    <PlateLoadView load={result.below} unit={unit} />
+                    <PlateLoadView
+                      load={result.below}
+                      unit={unit}
+                      onMachine={machine != null}
+                    />
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    {t(
-                      'plates.nothingBelow',
-                      'The target is lighter than the empty bar, collars included.'
-                    )}
+                    {machine
+                      ? t(
+                          'plates.nothingBelowMachine',
+                          "The target is lighter than the machine's starting weight."
+                        )
+                      : t(
+                          'plates.nothingBelow',
+                          'The target is lighter than the empty bar, collars included.'
+                        )}
                   </p>
                 )}
                 {result.above ? (
@@ -261,7 +449,11 @@ export const PlateCalculatorDialog: React.FC<PlateCalculatorDialogProps> = ({
                         unit,
                       })}
                     </p>
-                    <PlateLoadView load={result.above} unit={unit} />
+                    <PlateLoadView
+                      load={result.above}
+                      unit={unit}
+                      onMachine={machine != null}
+                    />
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">

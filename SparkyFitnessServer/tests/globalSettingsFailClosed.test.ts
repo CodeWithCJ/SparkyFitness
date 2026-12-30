@@ -25,6 +25,7 @@ describe('global settings policy lookups with the database unreachable', () => {
     'isMockDataEnabled',
     'isVersionCheckEnabled',
     'isChallengesEnabled',
+    'isAchievementsEnabled',
   ] as const;
 
   beforeEach(() => {

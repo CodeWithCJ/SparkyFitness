@@ -167,6 +167,13 @@ public class SideBarMetricsModule: Module {
         }
     }
 
+    /// Whether the system's bar runs down a side of the screen. Only then do the
+    /// header's buttons form a column that a live activity can push around.
+    static func hasVerticalBar() -> Bool {
+        let edge = verticalBarEdgeNow()
+        return edge == "leading" || edge == "trailing"
+    }
+
     /// Size of the window the regions are read from; changes on fold or rotation.
     static func primaryWindowSize() -> CGSize {
         let windows = visibleWindows()
@@ -192,7 +199,10 @@ public class SideBarMetricsModule: Module {
     static func headerColumnNow() -> (view: UIView, window: UIWindow)? { headerColumn() }
 
     /// The narrow glass group holding the header's bar buttons, with its window.
+    /// `nil` with a horizontal header: a lone round button there (the family
+    /// button) is just as narrow, but it is not a column.
     private static func headerColumn() -> (view: UIView, window: UIWindow)? {
+        guard hasVerticalBar() else { return nil }
         var found: (UIView, UIWindow)?
         func walk(_ v: UIView, in window: UIWindow) {
             if found != nil || v.isHidden || v.alpha < 0.01 { return }
@@ -578,6 +588,11 @@ final class OcclusionWatcher: NSObject {
         // done every frame. Only when it has lost its column is the view tree
         // walked to find the new one, and that walk is rationed to a few times a
         // second.
+        if ColumnMotionGuard.shared.isOnLiveColumn, !SideBarMetricsModule.hasVerticalBar() {
+            // Folded or rotated to a horizontal header: nothing to guard.
+            ColumnMotionGuard.shared.detach()
+            SideBarMetricsModule.abortCover()
+        }
         if !ColumnMotionGuard.shared.isOnLiveColumn, now - lastAttachCheck > 0.25 {
             lastAttachCheck = now
             if let (column, window) = SideBarMetricsModule.headerColumnNow() {
@@ -678,10 +693,20 @@ final class ColumnMotionGuard {
         }
     }
 
+    func detach() {
+        observations.removeAll()
+        pending = nil
+        column = nil
+        window = nil
+    }
+
     private var lastSnapshotAt: CFTimeInterval = 0
 
     private func changed(prior: Bool) {
         guard let column, let window, column.window === window else { return }
+        // A horizontal header slides away as the page scrolls. That is not a
+        // live activity, and a picture put over it would sit on the content.
+        guard SideBarMetricsModule.hasVerticalBar() else { return }
         let now = CACurrentMediaTime()
         if prior {
             // A fold or rotation changes the column hundreds of times in a few

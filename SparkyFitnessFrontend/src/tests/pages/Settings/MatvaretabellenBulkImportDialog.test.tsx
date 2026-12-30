@@ -22,13 +22,33 @@ jest.mock('@/hooks/Foods/useMatvaretabellen', () => ({
 describe('MatvaretabellenBulkImportDialog', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('offers no upload and starts the download with one click', () => {
+  it('starts the official download by default and offers an optional ZIP upload', () => {
     render(<MatvaretabellenBulkImportDialog open onOpenChange={() => {}} />);
 
-    expect(screen.queryByLabelText('Source')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Source')).toBeInTheDocument();
     expect(document.querySelector('input[type="file"]')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Start Import' }));
-    expect(startImport).toHaveBeenCalledTimes(1);
+    expect(startImport).toHaveBeenCalledWith(undefined);
+  });
+
+  it('forwards an uploaded ZIP file when upload source is selected', () => {
+    render(<MatvaretabellenBulkImportDialog open onOpenChange={() => {}} />);
+
+    fireEvent.click(screen.getByRole('combobox'));
+    fireEvent.click(screen.getByText('Upload local ZIP archive'));
+
+    const fileInput = document.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement | null;
+    expect(fileInput).not.toBeNull();
+
+    const zipFile = new File(['zip'], 'matvaretabellen.zip', {
+      type: 'application/zip',
+    });
+    fireEvent.change(fileInput!, { target: { files: [zipFile] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start Import' }));
+
+    expect(startImport).toHaveBeenCalledWith({ file: zipFile });
   });
 });

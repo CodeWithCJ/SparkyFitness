@@ -481,3 +481,9 @@ export function isPlannedEntryRow(row: PlannedEntryRowInput): boolean {
     )
   );
 }
+
+/**
+ * The name of a synced daily active-calorie total. Such a row holds the day's
+ * calories, not a workout.
+ */
+export const DAILY_SUMMARY_EXERCISE_NAME = 'Active Calories';

@@ -9,6 +9,9 @@ export const QUICK_LOG_SUGGESTIONS = [
 ] as const;
 export type QuickLogSuggestion = (typeof QUICK_LOG_SUGGESTIONS)[number];
 
+/** A category needs a unit; a yes/no one never shows a number with it. */
+export const ROUTINE_UNIT = 'yes/no';
+
 /** The longest name a custom category can have. */
 export const QUICK_LOG_NAME_MAX = 50;
 
@@ -17,8 +20,7 @@ export function quickLogRoutinePayload(name: string) {
   return {
     name: trimmed,
     display_name: trimmed,
-    // A category needs a unit; a yes/no one never shows a number with it.
-    measurement_type: 'yes/no',
+    measurement_type: ROUTINE_UNIT,
     frequency: 'Daily' as const,
     data_type: 'boolean' as const,
     is_routine: true,

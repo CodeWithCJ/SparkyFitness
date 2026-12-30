@@ -119,6 +119,7 @@ import {
 } from '@workspace/shared';
 import { ExerciseMacroSplitSettings } from '@/components/ExerciseMacroSplitSettings';
 import { BreastfeedingSettings } from '@/components/BreastfeedingSettings';
+import { WorkoutRefuelSettings } from './WorkoutRefuelSettings';
 import { parseExerciseMacroSplit } from '@/utils/exerciseMacroSplit';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { CalorieCyclingSettings } from '@/components/CalorieCyclingSettings';
@@ -233,6 +234,7 @@ const CalculationSettings = () => {
     exerciseMacroSplitMode: contextExerciseMacroSplitMode,
     exerciseMacroSplit: contextExerciseMacroSplit,
     calorieBurnDedupMode: contextCalorieBurnDedupMode,
+    workoutRefuelPercentage: contextWorkoutRefuelPercentage,
     breastfeedingMode: contextBreastfeedingMode,
     breastfeedingBabyBirthDate: contextBreastfeedingBabyBirthDate,
     breastfeedingKcalOverride: contextBreastfeedingKcalOverride,
@@ -279,6 +281,12 @@ const CalculationSettings = () => {
     useState<CalorieBurnDedupMode>(savedCalorieBurnDedupMode);
   useOnChange([savedCalorieBurnDedupMode], () => {
     setCalorieBurnDedupMode(savedCalorieBurnDedupMode);
+  });
+  const savedWorkoutRefuel = contextWorkoutRefuelPercentage ?? 0;
+  const [workoutRefuelPercentage, setWorkoutRefuelPercentage] =
+    useState(savedWorkoutRefuel);
+  useOnChange([savedWorkoutRefuel], () => {
+    setWorkoutRefuelPercentage(savedWorkoutRefuel);
   });
   const [exerciseSplitInputs, setExerciseSplitInputs] = useState<string[]>(
     savedSplit.map(String)
@@ -594,6 +602,7 @@ const CalculationSettings = () => {
         calorieCyclingOffsets: calorieCycling.offsets,
         exerciseMacroSplitMode,
         calorieBurnDedupMode,
+        workoutRefuelPercentage,
         // An unfinished split is not sent: it cannot apply while it is off.
         ...(isValidExerciseMacroSplit(exerciseSplit)
           ? { exerciseMacroSplit: exerciseSplit }
@@ -1869,6 +1878,22 @@ const CalculationSettings = () => {
             disabled={isSaving}
           />
         )}
+
+        <WorkoutRefuelSettings
+          rules={{
+            calorie_goal_adjustment_mode: calorieGoalAdjustmentMode,
+            goal_mode_calculation_method: goalModeCalculationMethod,
+            adaptive_activity_separate: adaptiveActivitySeparate,
+            calorie_cycling_mode: calorieCycling.mode,
+            calorie_cycling_offsets: calorieCycling.offsets,
+          }}
+          percentage={workoutRefuelPercentage}
+          onChange={setWorkoutRefuelPercentage}
+          weightUnit={weightUnit}
+          formatEnergy={(kcal) =>
+            `${Math.round(convertEnergy(kcal, 'kcal', energyUnit))} ${getEnergyUnitString(energyUnit)}`
+          }
+        />
 
         <div className="mb-4 rounded-lg border p-3 space-y-2">
           <Label htmlFor="calorie-burn-dedup-mode">

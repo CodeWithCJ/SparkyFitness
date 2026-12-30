@@ -27,7 +27,7 @@ vi.mock('../services/garminHeartRateZoneImport.js', () => ({
   getGarminHeartRateZones: vi.fn(),
 }));
 vi.mock('../models/externalProviderRepository.js', () => ({
-  default: { getExternalDataProviderByUserIdAndProviderName: vi.fn() },
+  default: { getExternalDataProviderByUserIdAndProviderTypes: vi.fn() },
 }));
 
 let actingAs = 'test-user-id';
@@ -145,7 +145,7 @@ describe('heart rate zone routes', () => {
 
 describe('GET /api/v2/heart-rate-zones/garmin', () => {
   const link = vi.mocked(
-    externalProviderRepository.getExternalDataProviderByUserIdAndProviderName
+    externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes
   );
 
   beforeEach(() => {

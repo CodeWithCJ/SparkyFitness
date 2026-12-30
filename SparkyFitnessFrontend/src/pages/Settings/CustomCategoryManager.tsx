@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,7 +27,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { toast } from '@/hooks/use-toast';
-import { routineSummary, todayInZone } from '@workspace/shared';
+import { ROUTINE_UNIT, routineSummary, todayInZone } from '@workspace/shared';
 import { weekdayLabel } from '@/utils/runPrograms';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
 import {
@@ -433,6 +434,28 @@ const CustomCategoryManager = () => {
   const [editRoutine, setEditRoutine] = useState<RoutineDraft>(() =>
     routineDraftFromCategory(null, today)
   );
+  // `?add=routine` (the routine setup links) opens the usual Add dialog with
+  // Yes / No and Show as a routine already chosen.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const addingRoutine = routinesShown && searchParams.get('add') === 'routine';
+  const [routinePreset, setRoutinePreset] = useState(false);
+  if (addingRoutine !== routinePreset) {
+    setRoutinePreset(addingRoutine);
+    setNewCategory((current) => ({
+      ...current,
+      measurement_type: addingRoutine ? ROUTINE_UNIT : '',
+      data_type: addingRoutine ? 'boolean' : 'numeric',
+    }));
+    setNewRoutine((current) => ({ ...current, is_routine: addingRoutine }));
+  }
+  const setAddDialogOpen = (open: boolean) => {
+    setIsAddDialogOpen(open);
+    if (!open && searchParams.has('add')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('add');
+      setSearchParams(next, { replace: true });
+    }
+  };
   const routineGroups = Array.from(
     new Set(
       categories
@@ -506,7 +529,7 @@ const CustomCategoryManager = () => {
         data_type: 'numeric',
       });
       setNewRoutine(routineDraftFromCategory(null, today));
-      setIsAddDialogOpen(false);
+      setAddDialogOpen(false);
     } catch (error) {
       console.error('Error adding custom category:', error);
     }
@@ -598,14 +621,17 @@ const CustomCategoryManager = () => {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-end">
-        <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
+        <Dialog
+          open={isAddDialogOpen || addingRoutine}
+          onOpenChange={setAddDialogOpen}
+        >
           <DialogTrigger asChild>
             <Button size="sm">
               <Plus className="w-4 h-4 mr-2" />
               {t('customCategoryManager.addCategoryButton', 'Add Category')}
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {t(
@@ -864,7 +890,7 @@ const CustomCategoryManager = () => {
 
       {/* Edit Dialog */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {t(

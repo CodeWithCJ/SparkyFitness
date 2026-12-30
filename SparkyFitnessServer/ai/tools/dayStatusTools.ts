@@ -12,6 +12,7 @@ import nutrientGoalPreferenceService from '../../services/nutrientGoalPreference
 import preferenceService from '../../services/preferenceService.js';
 import reportRepository from '../../models/reportRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
+import { canReadGoals } from './goalAccess.js';
 import { formatJsonResult } from './formatting.js';
 import { optionalDateSchema, withDayNote } from './schemas/common.js';
 import { normalizeDayKeywords } from './dates.js';
@@ -149,6 +150,7 @@ export function buildDayStatusTools(userId: string, tz: string) {
         if (!parsed.success) return formatZodError(parsed.error);
         const date = parsed.data.date ?? todayInZone(tz);
         try {
+          if (!(await canReadGoals(userId))) return ERRORS.NOT_ALLOWED();
           const [stats, totalsRows, goals, goalTypes, meals, prefs] =
             await Promise.all([
               dashboardService.getDashboardStats(

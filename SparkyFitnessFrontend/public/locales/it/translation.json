@@ -415,8 +415,6 @@
       "otherWorkout": "L'altro allenamento ({{value}})"
     },
     "importFit": {
-      "title": "Importa file FIT",
-      "description": "Carica i file di attività FIT esportati dal tuo dispositivo o dalla tua app (fino a 10 alla volta). Ogni file diventa una voce del diario con frequenza cardiaca, giri e altri dati del report. Ricaricare un file aggiorna la sua voce.",
       "importButton": "Importa {{count}} file",
       "importing": "Importazione...",
       "successTitle": "Importazione completata",
@@ -1800,10 +1798,6 @@
       "food": {
         "description": "Aggiungi alimenti riutilizzabili (con porzioni e valori nutrizionali) alla tua libreria degli alimenti.",
         "title": "Database degli alimenti (CSV)"
-      },
-      "garminFit": {
-        "description": "Importa allenamenti e dati di attività da file binari .fit.",
-        "title": "Attività di allenamento (FIT)"
       },
       "importButton": "Importa",
       "title": "Importazione dati",
@@ -10346,7 +10340,6 @@
       "clinicalCta": "Da C-CDA (XML / zip)",
       "photoTooLarge": "La foto è troppo grande per essere letta (limite 6 MB). Prova con una foto più piccola o con uno screenshot.",
       "readFailed": "Impossibile aprire il file.",
-      "reviewHint": "Controlla i vaccini con il tuo libretto. Quelli che hai già in quella data partono deselezionati.",
       "save_one": "Salva {{count}} vaccinazione",
       "save_other": "Salva {{count}} vaccinazioni",
       "saveFailed": "Impossibile salvare i dati. Non è stato salvato nulla.",
@@ -11408,28 +11401,21 @@
       "congratsTitle": "Congratulazioni! 🎉",
       "dpo": "Giorni dopo l'ovulazione (DPO)",
       "fertileWindowChart": "Probabilità di concepimento nella finestra fertile",
-      "hptTestTitle": "Test di gravidanza (HPT)",
       "implantationDesc": "Di solito l'ovulo fecondato si impianta 6–12 giorni dopo l'ovulazione. In questa fase è normale non avere alcun sintomo, oppure avere lievi crampi e piccole perdite. Possono essere identici ai normali sintomi della sindrome premestruale.",
       "implantationTitle": "Finestra di impianto",
       "irregularCaveatDesc": "Le previsioni potrebbero essere meno precise a causa della variabilità del ciclo. Registrare ogni giorno BBT e test OPK permette di individuare la finestra fertile con maggiore precisione.",
       "irregularCaveatTitle": "Ciclo irregolare rilevato",
       "logNegativeHpt": "Registra HPT negativo",
       "logPositiveHpt": "Registra HPT positivo",
-      "logTestError": "Impossibile registrare il test. Riprova.",
       "noOvulationEstimate": "Nessuna stima dell'ovulazione disponibile. Continua a registrare per ottenere una previsione.",
-      "opkTestTitle": "Test di ovulazione (OPK / picco di LH)",
       "ovulationEstimateBasis": " in base a ",
       "ovulationEstimateDetail": "L'ovulazione è stimata il ",
       "pregnancyModeStubDesc": "La modalità gravidanza arriverà presto nella Fase 4! Allora passeremo alle tue statistiche.",
       "pregnancyModeStubTitle": "Modalità gravidanza",
       "startPregnancyMode": "Attiva la modalità gravidanza",
       "testCountdown": "Il test è più affidabile a partire dal 10° DPO (tra {{n}} giorni). Prova ad aspettare per evitare delusioni o dubbi su linee deboli.",
-      "testDeleted": "Test eliminato",
-      "testDeletedDesc": "Test rimosso.",
       "testLogged": "Test registrato",
       "testLoggedDesc": "Risultato del test registrato.",
-      "testLoggingTitle": "Test di ovulazione e gravidanza",
-      "testLogsHistory": "Test registrati in questo ciclo",
       "testReady": "Hai raggiunto {{dpo}} DPO! Un test di gravidanza fatto ora è molto affidabile. Usa la prima urina del mattino per la massima concentrazione.",
       "twoWeekWaitTitle": "Attesa di due settimane (TWW)",
       "ovulationIsEstimatedOnBased": "L'ovulazione è stimata il <strong>{{ovulationDate}}</strong> in base a <span>{{basis}}</span>."
@@ -13199,18 +13185,6 @@
   "mainLayout": {
     "sparkyFitnessLogo": "Logo SparkyFitness"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "Test ovulazione (LH)",
-      "pregnancyHPT": "Gravidanza (HPT)",
-      "negative": "Negativo",
-      "lowLH": "LH bassa",
-      "highLH": "LH alta",
-      "peakSurge": "Picco di LH",
-      "faintLine": "Linea debole",
-      "positive": "Positivo ✓"
-    }
-  },
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "Impossibile caricare il componente",
@@ -13254,17 +13228,12 @@
     }
   },
   "fitnessFatigue": {
-    "title": "Prontezza e forma",
     "loadFailed": "Impossibile caricare prontezza e forma.",
-    "outOf": "prontezza su 100",
     "fitness": "Fitness",
     "fatigue": "Affaticamento",
     "form": "Forma",
     "chartLabel": "Forma nelle ultime quattro settimane",
     "level": {
-      "high": "Sei pronto per una sessione intensa.",
-      "moderate": "Va bene per una sessione normale, ma non per la più dura.",
-      "low": "Non sei recuperato. Meglio un giorno leggero o di riposo.",
       "noVitals": "Il recupero richiede HRV notturna o frequenza cardiaca a riposo da uno smartwatch o un anello. Sincronizzane uno per vedere il tuo punteggio.",
       "learningUsual": "Sto imparando il tuo intervallo abituale. Continua a indossare lo smartwatch o l'anello di notte: il punteggio appare dopo 14 notti, con almeno 3 delle ultime 7."
     },
@@ -13279,11 +13248,6 @@
       "sleep": "Sonno",
       "restingHeartRate": "Frequenza cardiaca a riposo",
       "hrv": "HRV"
-    },
-    "subtitleRecovery": "Quanto sei recuperato oggi: HRV notturna e frequenza cardiaca a riposo delle ultime 7 notti rispetto al tuo solito, e sonno recente. La forma di allenamento è mostrata sotto ma non entra nel punteggio.",
-    "warning": {
-      "respiration": "Ieri notte la tua frequenza respiratoria era molto sopra il solito. Questo limita il punteggio di oggi; non è una diagnosi.",
-      "skinTemperature": "La temperatura della tua pelle è stata molto sopra il solito per due notti di fila. Questo limita il punteggio di oggi; non è una diagnosi."
     },
     "overreaching": "HRV sopra e frequenza cardiaca a riposo sotto il tuo solito, mentre l'allenamento è intenso. Può essere anche un segno di sovrallenamento, quindi un punteggio alto non significa via libera.",
     "learningShort": "Apprendimento",

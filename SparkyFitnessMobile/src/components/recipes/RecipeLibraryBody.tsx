@@ -13,7 +13,8 @@ import Button from '../ui/Button';
 import Icon from '../Icon';
 import RouteChip from '../RouteChip';
 import StatusView from '../StatusView';
-import ServerGate from '../ServerGate';
+import OfflineBanner from '../OfflineBanner';
+import ServerGate, { ServerStatusView } from '../ServerGate';
 import LibrarySearchBar from '../LibrarySearchBar';
 import { useActiveWorkoutBarPadding } from '../ActiveWorkoutBar';
 import {
@@ -45,7 +46,11 @@ interface RecipeLibraryBodyProps {
   onImportSource: () => void;
   /** Shown above the search bar (the tab's title and actions). */
   listHeader?: ReactElement | null;
-  /** Let the system adjust the insets under a native bar (native tabs). */
+  /**
+   * The page runs under a native bar (native tabs). Everything then scrolls in
+   * one list, because the system only insets a scroll view: anything placed
+   * above it lands under the bar, which takes its taps.
+   */
   automaticInsets?: boolean;
   /** Room the tab bar or the workout bar takes below the list. */
   activeWorkoutBarContext?: 'stack' | 'tabs';
@@ -293,11 +298,13 @@ export default function RecipeLibraryBody({
     );
   };
 
-  const renderContent = () => {
+  // Shown in place of the meals while they load or when they fail to.
+  const renderStatus = () => {
     if (isLoading) {
       return (
         <StatusView
           loading
+          inline={automaticInsets}
           title={t('mealLibrary.loading', { defaultValue: 'Loading meals...' })}
         />
       );
@@ -306,6 +313,7 @@ export default function RecipeLibraryBody({
     if (isError) {
       return (
         <StatusView
+          inline={automaticInsets}
           icon="alert-circle"
           iconTone="danger"
           iconSize={64}
@@ -331,57 +339,93 @@ export default function RecipeLibraryBody({
       );
     }
 
-    return (
-      <FlatList
-        onScroll={
-          activeWorkoutBarContext === 'tabs' ? onTabBarScroll : undefined
-        }
-        scrollEventThrottle={16}
-        data={filteredMeals}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <RecipeLibraryCard
-            showRecipeBook={showRecipeBook}
-            meal={item}
-            isFavorite={favoriteMealIds.has(item.id)}
-            onPress={() => onOpenMeal(item)}
-          />
-        )}
-        ListHeaderComponent={header}
-        ListEmptyComponent={renderEmpty}
-        keyboardShouldPersistTaps="handled"
-        contentInsetAdjustmentBehavior={automaticInsets ? 'automatic' : 'never'}
-        automaticallyAdjustsScrollIndicatorInsets={automaticInsets}
-        refreshControl={
+    return null;
+  };
+
+  const searchBar = canRead ? (
+    <LibrarySearchBar
+      value={searchText}
+      onChangeText={setSearchText}
+      placeholder={t('mealLibrary.search', {
+        defaultValue: 'Search meals...',
+      })}
+      isSearching={isSearching}
+    />
+  ) : null;
+
+  const renderList = ({
+    data,
+    listHeaderElement,
+    empty,
+  }: {
+    data: Meal[];
+    listHeaderElement: ReactElement;
+    empty: ReactElement;
+  }) => (
+    <FlatList
+      onScroll={activeWorkoutBarContext === 'tabs' ? onTabBarScroll : undefined}
+      scrollEventThrottle={16}
+      data={data}
+      keyExtractor={(item) => item.id}
+      renderItem={({ item }) => (
+        <RecipeLibraryCard
+          showRecipeBook={showRecipeBook}
+          meal={item}
+          isFavorite={favoriteMealIds.has(item.id)}
+          onPress={() => onOpenMeal(item)}
+        />
+      )}
+      ListHeaderComponent={listHeaderElement}
+      ListEmptyComponent={empty}
+      keyboardShouldPersistTaps="handled"
+      contentInsetAdjustmentBehavior={automaticInsets ? 'automatic' : 'never'}
+      automaticallyAdjustsScrollIndicatorInsets={automaticInsets}
+      refreshControl={
+        canRead ? (
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
             tintColor={accentColor}
           />
-        }
-        contentContainerStyle={{
-          paddingBottom: insets.bottom + activeWorkoutBarPadding + 16,
-          flexGrow: 1,
-        }}
-      />
-    );
-  };
+        ) : undefined
+      }
+      contentContainerStyle={{
+        paddingBottom: insets.bottom + activeWorkoutBarPadding + 16,
+        flexGrow: 1,
+      }}
+    />
+  );
+
+  const statusView = canRead ? renderStatus() : <ServerStatusView inline />;
+
+  if (automaticInsets) {
+    return renderList({
+      data: statusView ? [] : filteredMeals,
+      listHeaderElement: (
+        <>
+          {listHeader}
+          {searchBar}
+          {canRead && !isConnected ? <OfflineBanner /> : null}
+          {statusView ? importCard : header}
+        </>
+      ),
+      empty: statusView ?? renderEmpty(),
+    });
+  }
 
   return (
     <>
       {listHeader}
-      {canRead ? (
-        <LibrarySearchBar
-          value={searchText}
-          onChangeText={setSearchText}
-          placeholder={t('mealLibrary.search', {
-            defaultValue: 'Search meals...',
-          })}
-          isSearching={isSearching}
-        />
-      ) : null}
+      {searchBar}
       {isLoading || isError ? importCard : null}
-      <ServerGate offlineCapable>{renderContent()}</ServerGate>
+      <ServerGate offlineCapable>
+        {renderStatus() ??
+          renderList({
+            data: filteredMeals,
+            listHeaderElement: header,
+            empty: renderEmpty(),
+          })}
+      </ServerGate>
     </>
   );
 }

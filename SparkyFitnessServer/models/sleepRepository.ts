@@ -255,6 +255,17 @@ async function upsertSleepEntry(
       );
       const ifSent = (column: string, value: string) =>
         `CASE WHEN '${column}' = ANY($28::text[]) THEN ${value} ELSE sleep_entries.${column} END`;
+      // When a sync replaces a biometric average without supplying new extrema
+      // (e.g. a single sample or daily average), clear stale min/max bounds so
+      // they cannot contradict the new average; when the average itself is
+      // absent or null (failed read), preserve stored extrema.
+      const ifSentOrClearedByAvg = (
+        column: string,
+        value: string,
+        avgColumn: string,
+        avgParam: string
+      ) =>
+        `CASE WHEN '${column}' = ANY($28::text[]) THEN ${value} WHEN '${avgColumn}' = ANY($28::text[]) AND ${avgParam} IS NOT NULL THEN NULL ELSE sleep_entries.${column} END`;
       const stageAggregates = {
         bedtime: '$4',
         wake_time: '$5',
@@ -277,12 +288,50 @@ async function upsertSleepEntry(
         ),
         sleep_score: 'COALESCE($8, sleep_entries.sleep_score)',
         source: '$9::varchar',
-        average_spo2_value: ifSent('average_spo2_value', '$14'),
-        lowest_spo2_value: ifSent('lowest_spo2_value', '$15'),
-        highest_spo2_value: ifSent('highest_spo2_value', '$16'),
-        average_respiration_value: ifSent('average_respiration_value', '$17'),
-        lowest_respiration_value: ifSent('lowest_respiration_value', '$18'),
-        highest_respiration_value: ifSent('highest_respiration_value', '$19'),
+        average_spo2_value: ifSent(
+          'average_spo2_value',
+          keepBiometrics
+            ? 'COALESCE($14, sleep_entries.average_spo2_value)'
+            : '$14'
+        ),
+        lowest_spo2_value: ifSentOrClearedByAvg(
+          'lowest_spo2_value',
+          keepBiometrics
+            ? 'CASE WHEN $14 IS NOT NULL THEN $15 ELSE COALESCE($15, sleep_entries.lowest_spo2_value) END'
+            : '$15',
+          'average_spo2_value',
+          '$14'
+        ),
+        highest_spo2_value: ifSentOrClearedByAvg(
+          'highest_spo2_value',
+          keepBiometrics
+            ? 'CASE WHEN $14 IS NOT NULL THEN $16 ELSE COALESCE($16, sleep_entries.highest_spo2_value) END'
+            : '$16',
+          'average_spo2_value',
+          '$14'
+        ),
+        average_respiration_value: ifSent(
+          'average_respiration_value',
+          keepBiometrics
+            ? 'COALESCE($17, sleep_entries.average_respiration_value)'
+            : '$17'
+        ),
+        lowest_respiration_value: ifSentOrClearedByAvg(
+          'lowest_respiration_value',
+          keepBiometrics
+            ? 'CASE WHEN $17 IS NOT NULL THEN $18 ELSE COALESCE($18, sleep_entries.lowest_respiration_value) END'
+            : '$18',
+          'average_respiration_value',
+          '$17'
+        ),
+        highest_respiration_value: ifSentOrClearedByAvg(
+          'highest_respiration_value',
+          keepBiometrics
+            ? 'CASE WHEN $17 IS NOT NULL THEN $19 ELSE COALESCE($19, sleep_entries.highest_respiration_value) END'
+            : '$19',
+          'average_respiration_value',
+          '$17'
+        ),
         awake_count: ifSent('awake_count', '$20'),
         avg_sleep_stress: ifSent('avg_sleep_stress', '$21'),
         restless_moments_count: ifSent('restless_moments_count', '$22'),

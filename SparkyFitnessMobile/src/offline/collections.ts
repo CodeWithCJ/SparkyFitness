@@ -26,6 +26,8 @@ export const CACHE_COLLECTIONS = {
   /** Single documents: the account's preferences, plate inventory. */
   preferences: 'preferences',
   plateInventory: 'plate_inventory',
+  /** The bar or machine each exercise uses (one document). */
+  exerciseEquipmentLinks: 'exercise_equipment_links',
   /** Rep counting movement guides (one document). */
   movementGuides: 'movement_guides',
   /** The shopping list as last loaded (one document). */
@@ -65,6 +67,8 @@ export const CACHE_COLLECTIONS = {
   immunizations: 'immunizations',
   /** Routines with due/done/streak state, keyed by YYYY-MM-DD. */
   routines: 'routines',
+  /** Achievements: `status`, `overview`, `history` and `events`. */
+  achievements: 'achievements',
   /** The person's saved custom reports (one document). */
   customReports: 'custom_reports',
   /** The person's medications, keyed `all` or `active`. */

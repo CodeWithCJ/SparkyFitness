@@ -77,7 +77,9 @@ export default defineConfig({
           { text: 'Medications', link: '/features/medications' },
           { text: 'Lab Results', link: '/features/lab-results' },
           { text: 'Immunizations', link: '/features/immunizations' },
+          { text: 'Injuries and pain', link: '/features/injuries' },
           { text: 'Challenges', link: '/features/challenges' },
+          { text: 'Achievements', link: '/features/achievements' },
           { text: 'Social', link: '/features/social' },
           { text: 'Share Cards', link: '/features/share-cards' },
           { text: 'AI Nutrition Assistant', link: '/features/ai-assistant' },
@@ -272,6 +274,7 @@ export default defineConfig({
             { text: 'Medications & Supplements', link: '/features/medications' },
             { text: 'Lab Results', link: '/features/lab-results' },
             { text: 'Immunizations', link: '/features/immunizations' },
+            { text: 'Injuries and pain', link: '/features/injuries' },
           ],
         },
         {
@@ -298,6 +301,7 @@ export default defineConfig({
           collapsed: true,
           items: [
             { text: 'Challenges', link: '/features/challenges' },
+            { text: 'Achievements', link: '/features/achievements' },
             { text: 'Social', link: '/features/social' },
             { text: 'Share Cards', link: '/features/share-cards' },
           ],
@@ -396,6 +400,7 @@ export default defineConfig({
             { text: 'Global AI Service', link: '/features/settings/admin/global-ai' },
             { text: 'Global Data Providers', link: '/features/settings/admin/data-providers' },
             { text: 'Challenges', link: '/features/settings/admin/challenges' },
+            { text: 'Achievements', link: '/features/settings/admin/achievements' },
             { text: 'Backups', link: '/features/settings/admin/backups' },
             { text: 'User Management', link: '/features/settings/admin/users' },
           ],

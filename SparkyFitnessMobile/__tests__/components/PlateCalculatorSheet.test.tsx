@@ -12,8 +12,42 @@ import PlateCalculatorSheet from '../../src/components/PlateCalculatorSheet';
 import { usePlateInventory } from '../../src/hooks/usePlateInventory';
 import { initializeI18n } from '../../src/localization/i18n';
 
-jest.mock('../../src/hooks/usePlateInventory', () => ({
-  usePlateInventory: jest.fn(),
+// usePlateSetup reads the same mocked inventory; the machine comes from the
+// preset `machine` a test passes or the exercise's link to a listed machine.
+let mockPlateMachines: { id: string; name: string; plate_loaded: boolean }[] =
+  [];
+let mockLink: { bar_id: string | null; gym_machine_id: string | null } | null =
+  null;
+let mockEquipmentLoading = false;
+jest.mock('../../src/hooks/usePlateInventory', () => {
+  const usePlateInventory = jest.fn();
+  const { plateMachineFor } = jest.requireActual('@workspace/shared');
+  return {
+    usePlateInventory,
+    usePlateSetup: (
+      unit: 'kg' | 'lbs',
+      presetMachine: unknown,
+      exerciseId: string | null | undefined
+    ) => {
+      const link = exerciseId ? mockLink : null;
+      return {
+        ...usePlateInventory(unit),
+        machine: plateMachineFor(presetMachine, link, mockPlateMachines),
+        link,
+        equipmentLoading: exerciseId != null && mockEquipmentLoading,
+      };
+    },
+  };
+});
+jest.mock('../../src/hooks/useGymMachines', () => ({
+  useGymMachines: () => ({ machines: mockPlateMachines }),
+}));
+const mockSaveLink = jest.fn();
+jest.mock('../../src/hooks/useExerciseEquipmentLinks', () => ({
+  useSetExerciseEquipmentLinkMutation: () => ({
+    mutate: mockSaveLink,
+    isPending: false,
+  }),
 }));
 
 const mockInventory = (inventory: PlateInventoryConfig) =>
@@ -43,6 +77,10 @@ beforeAll(async () => {
   await initializeI18n('en');
 });
 beforeEach(() => {
+  mockPlateMachines = [];
+  mockLink = null;
+  mockEquipmentLoading = false;
+  mockSaveLink.mockClear();
   mockInventory(presetInventory('kg'));
 });
 
@@ -80,6 +118,179 @@ describe('PlateCalculatorSheet', () => {
     fireEvent.press(screen.getByText('Done'));
     fireEvent.press(screen.getByTestId('focus-sheet-backdrop'));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads a plate-loaded machine on its horns after the starting weight', () => {
+    renderSheet({
+      targetWeight: 100,
+      equipment: ['machine'],
+      machine: {
+        name: 'Leg press',
+        plate_loaded: true,
+        base_weight_kg: 20,
+        weight_horns: 1,
+      },
+    });
+    expect(screen.getByText('One horn of Leg press')).toBeTruthy();
+    // 80 kg of plates on the one horn: 25 + 25 + 15 + 15.
+    expect(screen.getByText(/per horn/)).toBeTruthy();
+    expect(
+      screen.getByText('20 kg starting weight + 80 kg of plates on 1 horn.')
+    ).toBeTruthy();
+    expect(screen.queryByText(/One side of the bar/)).toBeNull();
+  });
+
+  it('loads the plate-loaded machine linked to the exercise', () => {
+    mockPlateMachines = [{ id: 'm1', name: 'Hack squat', plate_loaded: true }];
+    mockLink = { bar_id: null, gym_machine_id: 'm1' };
+    renderSheet({ targetWeight: 100, exerciseId: 'e1' });
+    expect(screen.getByText('One horn of Hack squat')).toBeTruthy();
+  });
+
+  it('never picks a machine by its name', () => {
+    mockPlateMachines = [{ id: 'm1', name: 'Hack squat', plate_loaded: true }];
+    renderSheet({ targetWeight: 100, equipment: ['Hack squat', 'barbell'] });
+    expect(screen.getByText('One side of the bar')).toBeTruthy();
+  });
+
+  describe('remember for this exercise', () => {
+    it('starts from the linked bar and clears the link when turned off', () => {
+      mockLink = { bar_id: 'preset-trap', gym_machine_id: null };
+      renderSheet({ targetWeight: 82.5, exerciseId: 'e1' });
+      expect(
+        screen.getByText(/25 kg bar \+ 57\.5 kg of plates\./)
+      ).toBeTruthy();
+      const remember = screen.getByLabelText('Remember for this exercise');
+      expect(remember.props.value).toBe(true);
+      fireEvent(remember, 'valueChange', false);
+      expect(mockSaveLink).toHaveBeenCalledWith(
+        { exerciseId: 'e1', link: null },
+        expect.anything()
+      );
+    });
+
+    it('keeps the bar on screen after turning off, once the link is gone', () => {
+      mockLink = { bar_id: 'preset-trap', gym_machine_id: null };
+      const view = renderSheet({ targetWeight: 82.5, exerciseId: 'e1' });
+      fireEvent(
+        screen.getByLabelText('Remember for this exercise'),
+        'valueChange',
+        false
+      );
+      // The cleared link arrives; the calculation stays on the trap bar.
+      mockLink = null;
+      view.rerender(
+        <PlateCalculatorSheet
+          visible
+          onClose={jest.fn()}
+          targetWeight={82.5}
+          weightUnit="kg"
+          equipment={['barbell']}
+          exerciseId="e1"
+        />
+      );
+      expect(
+        screen.getByText(/25 kg bar \+ 57\.5 kg of plates\./)
+      ).toBeTruthy();
+    });
+
+    it('saves the bar or machine picked from the chips', () => {
+      mockPlateMachines = [
+        { id: 'm1', name: 'Hack squat', plate_loaded: true },
+      ];
+      renderSheet({ targetWeight: 82.5, exerciseId: 'e1' });
+      const remember = screen.getByLabelText('Remember for this exercise');
+      expect(remember.props.value).toBe(false);
+      fireEvent.press(screen.getByText('Hack squat'));
+      fireEvent(
+        screen.getByLabelText('Remember for this exercise'),
+        'valueChange',
+        true
+      );
+      expect(mockSaveLink).toHaveBeenCalledWith(
+        { exerciseId: 'e1', link: { gym_machine_id: 'm1' } },
+        expect.anything()
+      );
+    });
+
+    it('is not offered for a bar of the other unit the person does not have', () => {
+      // Saved kg plates with only a custom bar; the lb exercise loads from
+      // the standard lb set, whose bars are not saved.
+      mockInventory({
+        ...presetInventory('kg'),
+        bars: [{ id: 'bar-ssb', name: 'SSB', kind: 'barbell', weight: 30 }],
+      });
+      renderSheet({
+        targetWeight: 135,
+        weightUnit: 'lbs',
+        preferredWeightUnit: 'kg',
+        exerciseId: 'e1',
+      });
+      expect(screen.getByText('45 · 45 lb per side')).toBeTruthy();
+      expect(screen.queryByLabelText('Remember for this exercise')).toBeNull();
+    });
+
+    it('is not offered for the other unit standard bar sharing a saved id', () => {
+      // The saved kg standard bars have the same ids as the lb ones shown.
+      mockInventory(presetInventory('kg'));
+      renderSheet({
+        targetWeight: 135,
+        weightUnit: 'lbs',
+        preferredWeightUnit: 'kg',
+        exerciseId: 'e1',
+      });
+      expect(screen.getByText('45 · 45 lb per side')).toBeTruthy();
+      expect(screen.queryByLabelText('Remember for this exercise')).toBeNull();
+      expect(mockSaveLink).not.toHaveBeenCalled();
+    });
+
+    it('loads the remembered bar, converted, on a switched exercise', () => {
+      // Saved kg plates with a remembered 30 kg bar; the lb exercise loads the
+      // standard lb plates on that bar, as its warm-ups do.
+      mockInventory({
+        ...presetInventory('kg'),
+        bars: [{ id: 'bar-ssb', name: 'SSB', kind: 'barbell', weight: 30 }],
+      });
+      mockLink = { bar_id: 'bar-ssb', gym_machine_id: null };
+      renderSheet({
+        targetWeight: 135,
+        weightUnit: 'lbs',
+        preferredWeightUnit: 'kg',
+        exerciseId: 'e1',
+      });
+      // The remembered bar is in the lb set, at its own weight.
+      expect(screen.getByText('SSB 66.139 lb')).toBeTruthy();
+      expect(screen.queryByText('45 · 45 lb per side')).toBeNull();
+      const remember = screen.getByLabelText('Remember for this exercise');
+      expect(remember.props.value).toBe(true);
+      fireEvent(remember, 'valueChange', false);
+      expect(mockSaveLink).toHaveBeenCalledWith(
+        { exerciseId: 'e1', link: null },
+        expect.anything()
+      );
+    });
+
+    it('is not offered without an exercise or for a preset machine', () => {
+      renderSheet({ targetWeight: 82.5 });
+      expect(screen.queryByLabelText('Remember for this exercise')).toBeNull();
+      renderSheet({
+        targetWeight: 100,
+        exerciseId: 'e1',
+        machine: { name: 'Leg press', plate_loaded: true, weight_horns: 2 },
+      });
+      expect(screen.queryByLabelText('Remember for this exercise')).toBeNull();
+    });
+  });
+
+  it('offers no other weight while the exercise link is still loading', () => {
+    mockEquipmentLoading = true;
+    renderSheet({ targetWeight: 100, exerciseId: 'e1' });
+    expect(
+      screen.getByLabelText('Next weight').props.accessibilityState.disabled
+    ).toBe(true);
+    expect(
+      screen.getByLabelText('Previous weight').props.accessibilityState.disabled
+    ).toBe(true);
   });
 
   it('offers Use only when the caller can write the weight', () => {

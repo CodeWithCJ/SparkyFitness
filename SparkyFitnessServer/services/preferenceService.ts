@@ -1,6 +1,7 @@
 import preferenceRepository, {
   type FeatureChoicesMergeResult,
 } from '../models/preferenceRepository.js';
+import achievementRepository from '../models/achievementRepository.js';
 import { log } from '../config/logging.js';
 import {
   isValidTimeZone,
@@ -152,6 +153,25 @@ function validateCalorieBurnDedupMode(
     throw Object.assign(
       new Error(
         `Invalid calorie_burn_dedup_mode: '${String(value)}'. Must be one of: ${CALORIE_BURN_DEDUP_MODES.join(', ')}.`
+      ),
+      { status: 400 }
+    );
+  }
+}
+/** Workout refuel: a whole percentage from 0 (off) to 100. */
+function validateWorkoutRefuel(
+  preferences: Pick<UserPreferencesMutator, 'workout_refuel_percentage'>
+): void {
+  const value = preferences.workout_refuel_percentage;
+  if (
+    value !== undefined &&
+    !userPreferencesMutatorSchema.shape.workout_refuel_percentage.safeParse(
+      value
+    ).success
+  ) {
+    throw Object.assign(
+      new Error(
+        'workout_refuel_percentage must be a whole percentage between 0 and 100.'
       ),
       { status: 400 }
     );
@@ -591,6 +611,8 @@ function getDefaultPreferences() {
     exercise_macro_split_mode: 'goal',
     exercise_macro_split: [...DEFAULT_EXERCISE_MACRO_SPLIT],
     calorie_burn_dedup_mode: DEFAULT_CALORIE_BURN_DEDUP_MODE,
+    workout_refuel_percentage: 0,
+    use_garmin_step_goal: false,
     breastfeeding_mode: 'off',
     breastfeeding_baby_birth_date: null,
     breastfeeding_kcal_override: null,
@@ -641,6 +663,7 @@ async function updateUserPreferences(
     validateCalorieCycling(preferenceData);
     validateExerciseMacroSplit(preferenceData);
     validateCalorieBurnDedupMode(preferenceData);
+    validateWorkoutRefuel(preferenceData);
     await validateBreastfeeding(targetUserId, preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);
@@ -779,6 +802,7 @@ async function upsertUserPreferences(
     validateCalorieCycling(preferenceData);
     validateExerciseMacroSplit(preferenceData);
     validateCalorieBurnDedupMode(preferenceData);
+    validateWorkoutRefuel(preferenceData);
     await validateBreastfeeding(authenticatedUserId, preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);
@@ -833,6 +857,16 @@ async function updateFeatureChoices(
   patch: FeatureChoicesPatch
 ): Promise<FeatureChoicesMergeResult> {
   try {
+    // Nobody stays ranked on a screen they cannot see (Achievements).
+    if (
+      patch.web?.achievements !== undefined ||
+      patch.mobile?.achievements !== undefined
+    )
+      return await achievementRepository.syncLeaderboardVisibility(
+        userId,
+        (client) =>
+          preferenceRepository.mergeFeatureChoices(userId, patch, client)
+      );
     return await preferenceRepository.mergeFeatureChoices(userId, patch);
   } catch (error) {
     log('error', `Error updating feature choices for user ${userId}:`, error);

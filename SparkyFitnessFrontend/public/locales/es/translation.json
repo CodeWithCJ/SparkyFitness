@@ -365,8 +365,6 @@
       "stepCount": "Paso {{currentInstructionIndex}} de {{totalInstructions}}"
     },
     "importFit": {
-      "title": "Importar archivos FIT",
-      "description": "Sube archivos de actividad FIT exportados desde tu dispositivo o aplicación (hasta 10 a la vez). Cada archivo se convertirá en una entrada del diario con frecuencia cardíaca, vueltas y otros datos. Si vuelves a subir un archivo, se actualizará su entrada.",
       "importButton": "Importar {{count}} archivo(s)",
       "importing": "Importando...",
       "successTitle": "Importación completada",
@@ -1604,10 +1602,6 @@
       "food": {
         "description": "Añade alimentos reutilizables (con raciones e información nutricional) a tu biblioteca de alimentos.",
         "title": "Base de datos de alimentos (CSV)"
-      },
-      "garminFit": {
-        "description": "Importa entrenamientos y datos de actividad desde archivos binarios .fit.",
-        "title": "Actividades de entrenamiento (FIT)"
       },
       "importButton": "Importar",
       "title": "Importación de datos"
@@ -6973,28 +6967,21 @@
       "congratsTitle": "¡Felicidades! 🎉",
       "dpo": "Días postovulación (DPO)",
       "fertileWindowChart": "Probabilidad de concepción en la ventana fértil",
-      "hptTestTitle": "Test de embarazo (HPT)",
       "implantationDesc": "Un óvulo fertilizado suele implantarse de 6 a 12 días después de la ovulación. Durante esta ventana, es común no sentir ningún síntoma o experimentar leves cólicos y manchado, idénticos al síndrome premenstrual habitual.",
       "implantationTitle": "Ventana de implantación",
       "irregularCaveatDesc": "Las predicciones pueden ser menos precisas debido a las variaciones del ciclo. Registrar la TCB diaria y los test de ovulación proporcionará la ventana fértil más exacta.",
       "irregularCaveatTitle": "Ciclo irregular detectado",
       "logNegativeHpt": "Registrar test de embarazo negativo",
       "logPositiveHpt": "Registrar test de embarazo positivo",
-      "logTestError": "Error al registrar el test. Por favor, inténtalo de nuevo.",
       "noOvulationEstimate": "Aún no hay una estimación de ovulación disponible. Sigue registrando datos para obtener predicciones.",
-      "opkTestTitle": "Test de ovulación (OPK / Pico de LH)",
       "ovulationEstimateBasis": " basado en ",
       "ovulationEstimateDetail": "La ovulación se estima el ",
       "pregnancyModeStubDesc": "¡El Modo Embarazo llegará muy pronto en la Fase 4! Transferiremos tus estadísticas en ese momento.",
       "pregnancyModeStubTitle": "Modo Embarazo",
       "startPregnancyMode": "Iniciar Modo Embarazo",
       "testCountdown": "La prueba es más precisa a partir de los 10 DPO (en {{n}} días). Intenta esperar para evitar desilusiones o confusión con líneas borrosas.",
-      "testDeleted": "Prueba eliminada",
-      "testDeletedDesc": "Registro de prueba eliminado.",
       "testLogged": "Prueba registrada",
       "testLoggedDesc": "Resultado de la prueba registrado con éxito.",
-      "testLoggingTitle": "Pruebas de ovulación y embarazo",
-      "testLogsHistory": "Registros de pruebas de este ciclo",
       "testReady": "¡Has alcanzado los {{dpo}} DPO! Una prueba de embarazo registrada ahora es muy precisa. Usa la primera orina de la mañana para obtener la mejor concentración.",
       "twoWeekWaitTitle": "Espera de dos semanas (TWW)",
       "ovulationIsEstimatedOnBased": "La ovulación se estima el <strong>{{ovulationDate}}</strong> según <span>{{basis}}</span>."
@@ -9937,18 +9924,6 @@
   "mainLayout": {
     "sparkyFitnessLogo": "Logo de SparkyFitness"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "TO (LH)",
-      "pregnancyHPT": "Embarazo (TE)",
-      "negative": "Negativo",
-      "lowLH": "LH bajo",
-      "highLH": "LH alto",
-      "peakSurge": "Pico máximo",
-      "faintLine": "Línea tenue",
-      "positive": "Positivo ✓"
-    }
-  },
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "Error al cargar el componente",
@@ -10328,18 +10303,11 @@
     "invalidExpression": "Introduce un cálculo válido dentro del rango permitido."
   },
   "fitnessFatigue": {
-    "title": "Preparación y estado de forma",
     "loadFailed": "Error al cargar la preparación y el estado de forma.",
-    "outOf": "preparación sobre 100",
     "fitness": "Forma física",
     "fatigue": "Fatiga",
     "form": "Estado de forma",
     "chartLabel": "Estado de forma en las últimas cuatro semanas",
-    "level": {
-      "high": "¡A tope! Listo para una sesión intensa.",
-      "moderate": "Bien para una sesión normal, pero no la más exigente.",
-      "low": "Sin recuperar. Lo mejor es optar por un día suave o descansar."
-    },
     "status": {
       "fresh": "Fresco: el entrenamiento reciente es liviano comparado con la base que has construido.",
       "tired": "Cansado: el entrenamiento reciente es pesado comparado con la base que has construido.",

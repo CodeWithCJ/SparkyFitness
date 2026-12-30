@@ -2,6 +2,7 @@ import type {
   AdaptiveTdeeResult,
   CalorieCyclingDay,
   LactationEnergy,
+  WorkoutRefuelDay,
   CalorieTargetResult,
 } from '@workspace/shared';
 
@@ -39,4 +40,6 @@ export interface CalorieTargetBreakdownProps {
   calorieCycling?: CalorieCyclingDay;
   /** Extra calories while breastfeeding (#1929) on this day. */
   breastfeeding?: LactationEnergy;
+  /** What the day's workouts added to the goal (Workout refuel). */
+  workoutRefuel?: WorkoutRefuelDay;
 }

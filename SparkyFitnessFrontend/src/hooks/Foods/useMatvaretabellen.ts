@@ -1,5 +1,9 @@
 import { useTranslation } from 'react-i18next';
-import { matvaretabellenApi } from '@/api/Foods/matvaretabellen';
+import {
+  matvaretabellenApi,
+  triggerMatvaretabellenBulkImport,
+  type TriggerMatvaretabellenBulkImportParams,
+} from '@/api/Foods/matvaretabellen';
 import {
   useCatalogStatusQuery,
   useCatalogImportMutation,
@@ -21,9 +25,11 @@ export function useMatvaretabellenStatusQuery(options?: { enabled?: boolean }) {
 export function useMatvaretabellenBulkImportMutation() {
   const { t } = useTranslation();
 
-  return useCatalogImportMutation<void>(
+  return useCatalogImportMutation<
+    TriggerMatvaretabellenBulkImportParams | undefined
+  >(
     matvaretabellenKeys.status,
-    () => matvaretabellenApi.startDownload(),
+    (params) => triggerMatvaretabellenBulkImport(params),
     {
       successTitle: t(
         'hooks.useMatvaretabellen.import',
