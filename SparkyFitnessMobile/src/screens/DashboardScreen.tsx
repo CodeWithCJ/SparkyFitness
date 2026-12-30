@@ -64,6 +64,7 @@ import { useBackgroundWaterSync } from '../hooks/useBackgroundWaterSync';
 import Icon from '../components/Icon';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { breastfeedingLabel } from '../utils/breastfeedingLabel';
+import { workoutRefuelLabel } from '../utils/workoutRefuelLabel';
 import DashboardNutrientsCard from '../components/DashboardNutrientsCard';
 import MedicationsCard from '../components/MedicationsCard';
 import { MindfulnessCard } from '../components/mindfulness/MindfulnessCard';
@@ -75,6 +76,8 @@ import { oralCareQueryKeyRoot } from '../hooks/useOralCare';
 import RoutinesCard from '../components/RoutinesCard';
 import YearInReviewCard from '../components/YearInReviewCard';
 import { routinesQueryKeyRoot, useRoutinesForDay } from '../hooks/useRoutines';
+import AchievementsCard from '../components/achievements/AchievementsCard';
+import { achievementsQueryKeyRoot } from '../hooks/useAchievements';
 import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
@@ -505,7 +508,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     () => selectPinnedCustomReports(savedCustomReports, pinnedCustomReportIds),
     [savedCustomReports, pinnedCustomReportIds]
   );
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const { isEnabled: isFeatureOn, isExplicitlyOn: isFeatureExplicitlyOn } =
+    useMobileFeatures();
   // A graph of a feature turned off in Settings → Features leaves the pager (and is not
   // fetched); its place and switch are kept for when the feature comes back.
   const visibleTrends = useMemo(
@@ -630,14 +634,22 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const routinesCardVisible = useAppPreferencesStore(
     (s) => s.routinesCardVisible
   );
-  // The same day query the card reads: with no routines the card draws
-  // nothing, so it is left out of the grid rather than leaving an empty cell.
+  // The same day query the card reads: with no routines the card is left out
+  // of the grid, unless the person turned Routines on themselves and so gets
+  // the setup note.
   const routinesCardShown = routinesCardVisible && isFeatureOn('routines');
   const { data: dashboardRoutines } = useRoutinesForDay(
     selectedDate,
     routinesCardShown
   );
   const hasDashboardRoutines = (dashboardRoutines?.routines.length ?? 0) > 0;
+  const achievementsCardVisible = useAppPreferencesStore(
+    (s) => s.achievementsCardVisible
+  );
+  const showRoutinesSetup =
+    !!dashboardRoutines &&
+    !hasDashboardRoutines &&
+    isFeatureExplicitlyOn('routines');
   const challengesCardVisible = useAppPreferencesStore(
     (s) => s.challengesCardVisible
   );
@@ -751,6 +763,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       challengesCardVisible
         ? queryClient.invalidateQueries({ queryKey: challengesQueryKeyRoot })
         : Promise.resolve(),
+      // AchievementsCard owns its query.
+      achievementsCardVisible
+        ? queryClient.invalidateQueries({ queryKey: achievementsQueryKeyRoot })
+        : Promise.resolve(),
       // TrainingLoadDashboardCard owns its query, and a pull is not a focus.
       trainingLoadCardVisible
         ? queryClient.invalidateQueries({ queryKey: trainingLoadRootQueryKey })
@@ -776,12 +792,22 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     dailyScoresCardVisible,
     bodyBatteryStressCardVisible,
     challengesCardVisible,
+    achievementsCardVisible,
     queryClient,
   ]);
 
   // The hydration card, shared by the full Dashboard and the one shown with the
   // server away. The history screen reads the server, so it is not offered
   // offline.
+  // A short line under the calorie ring for what moved the day's goal.
+  const ringNote = (daySummary: DailySummary) =>
+    [
+      breastfeedingLabel(daySummary.breastfeeding, energyUnit, t),
+      workoutRefuelLabel(daySummary.workoutRefuel, energyUnit, t),
+    ]
+      .filter(Boolean)
+      .join(' · ') || null;
+
   const renderHydrationGauge = (daySummary: DailySummary) => (
     <HydrationGauge
       key="hydration"
@@ -856,7 +882,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
             calorieGoal={eaten + remaining}
             remainingCalories={remaining}
             progressPercent={progress / 100}
-            note={breastfeedingLabel(daySummary.breastfeeding, energyUnit, t)}
+            note={ringNote(daySummary)}
           />
         ) : null}
         {hydrationCardVisible ? renderHydrationGauge(daySummary) : null}
@@ -1025,11 +1051,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     calorieGoal={eaten + remaining}
                     remainingCalories={remaining}
                     progressPercent={progress / 100}
-                    note={breastfeedingLabel(
-                      summary.breastfeeding,
-                      energyUnit,
-                      t
-                    )}
+                    note={ringNote(summary)}
                   />
                 ) : null;
               case 'askSparky':
@@ -1307,11 +1329,28 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                   />
                 ) : null;
               case 'routines':
-                return routinesCardShown && hasDashboardRoutines ? (
+                return routinesCardShown &&
+                  (hasDashboardRoutines || showRoutinesSetup) ? (
                   <RoutinesCard
                     key="routines"
                     variant="card"
                     selectedDate={selectedDate}
+                    onEdit={() => navigation.navigate('CustomCategories')}
+                    onSetUp={
+                      showRoutinesSetup
+                        ? () =>
+                            navigation.navigate('CustomCategoryEdit', {
+                              asRoutine: true,
+                            })
+                        : undefined
+                    }
+                  />
+                ) : null;
+              case 'achievements':
+                return achievementsCardVisible ? (
+                  <AchievementsCard
+                    key="achievements"
+                    navigation={navigation}
                   />
                 ) : null;
               case 'challenges':

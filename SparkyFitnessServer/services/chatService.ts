@@ -2510,7 +2510,7 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
   {
     category: 'coaching',
     keywords:
-      /\b(advice|advise|tips?|motivat\w*|recommend\w*|suggest\w*|coach(?:ing)?|plan|recalibrat\w*|maintenance calories|tdee)\b/i,
+      /\b(advice|advise|tips?|motivat\w*|recommend\w*|suggest\w*|coach(?:ing)?|plan|recalibrat\w*|maintenance calories|tdee|xp|achievements?|badges?|leaderboard|my\s+level)\b/i,
   },
   {
     category: 'vision',

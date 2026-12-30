@@ -3910,26 +3910,6 @@
       "timestamp": "Zaman damgası"
     }
   },
-  "testQuickLog": {
-    "title": "Test Kaydet",
-    "ovulation": "Ovulasyon (LH)",
-    "pregnancy": "Gebelik Testi",
-    "recent": "Son Kaydedilen Testler",
-    "testLogged": "Test kaydedildi",
-    "logFailed": "Test kaydedilemedi",
-    "removeFailed": "Test kaldırılamadı",
-    "results": {
-      "negative": "Negatif",
-      "low": "Düşük",
-      "high": "Yüksek",
-      "peak": "Zirve",
-      "faint": "Soluk",
-      "positive": "Pozitif"
-    },
-    "ovulationShort": "Yumurtlama",
-    "pregnancyShort": "Hamilelik",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "bumpPhotos": {
     "title": "Karın Fotoğrafları",
     "add": "Fotoğraf Ekle",

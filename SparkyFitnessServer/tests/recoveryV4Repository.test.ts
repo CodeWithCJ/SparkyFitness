@@ -156,7 +156,7 @@ it('keeps the previous complete HealthKit day separate from the night', async ()
   const sql = query.mock.calls[2]![0];
   expect(sql).toContain('cc.user_id = cm.user_id');
   expect(sql).toContain('cm.user_id = $1');
-  expect(sql).toContain("LOWER(cm.source) = 'healthkit'");
+  expect(sql).toContain("LOWER(cm.source) IN ('healthkit', 'health connect')");
   expect(sql).toContain('(cm.entry_hour IS NULL OR cm.entry_hour = 0)');
   expect(sql).toContain("cc.frequency = 'Daily' AND cc.data_type = 'numeric'");
   expect(sql).toContain("cc.measurement_type = 'breaths/min'");
@@ -523,4 +523,383 @@ it('looks up only the newest Apple Health day with its stages and wrist samples 
   );
   expect(sql).toContain('n.entry_date BETWEEN $2::date AND $3::date');
   expect(release).toHaveBeenCalledOnce();
+});
+
+it('loads Google Health skin temperature samples without mixing sources', async () => {
+  const googleNight = {
+    ...block('2024-02-28T22:00:00Z', '2024-02-29T06:00:00Z', 28800, 48),
+    source: 'Google Health',
+    resp: 14.8,
+    spo2: 97.5,
+    skin_temp_deviation: 0.3,
+  };
+  const appleNight = {
+    ...block('2024-02-28T22:00:00Z', '2024-02-29T06:00:00Z', 28800, 55),
+    source: 'HealthKit',
+  };
+  query
+    .mockResolvedValueOnce({ rows: [googleNight, appleNight] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date,
+          source_provider: 'Google Health',
+          samples: [
+            {
+              t: '2024-02-29T00:00:00Z',
+              celsius: 34.1,
+              deviation_celsius: 0.3,
+            },
+          ],
+        },
+        {
+          date,
+          source_provider: 'healthkit',
+          samples: [
+            { t: '2024-02-29T05:30:00Z', site: 'wrist', celsius: 35.6 },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [
+        { mood: null, energy: null, focus: null },
+        { mood: null, energy: null, focus: null },
+      ],
+    });
+
+  const result = await getRecoveryV4Nights('user-x', date, date);
+  const google = result.find((n) => n.source === 'Google Health');
+  const apple = result.find((n) => n.source === 'HealthKit');
+  expect(google).toMatchObject({
+    source: 'Google Health',
+    hrv: 48,
+    rhr: 60,
+    resp: 14.8,
+    spo2: 97.5,
+    wrist: 34.1,
+    skinTempDeviationC: 0.3,
+  });
+  expect(apple).toMatchObject({
+    source: 'HealthKit',
+    wrist: 35.6,
+  });
+});
+
+it('loads Health Connect daily vitals fallback and health_connect skin temperature without mixing sources', async () => {
+  const hcNight = {
+    ...block('2024-02-28T23:00:00Z', '2024-02-29T07:00:00Z', 28800, 42),
+    source: 'Health Connect',
+    resp: null,
+    spo2: null,
+  };
+  const appleNight = {
+    ...block('2024-02-28T22:30:00Z', '2024-02-29T06:30:00Z', 28800, 50),
+    source: 'HealthKit',
+    resp: null,
+    spo2: null,
+  };
+  query
+    .mockResolvedValueOnce({ rows: [hcNight, appleNight] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date,
+          source_provider: 'health_connect',
+          samples: [
+            {
+              t: '2024-02-29T07:00:00Z',
+              site: 'wrist',
+              celsius: 34.4,
+              deviation_celsius: 0.2,
+            },
+          ],
+        },
+        {
+          date,
+          source_provider: 'healthkit',
+          samples: [
+            { t: '2024-02-29T06:00:00Z', site: 'wrist', celsius: 35.9 },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date: '2024-02-28',
+          source: 'Health Connect',
+          name: 'respiratory_rate_avg',
+          value: '15.2',
+        },
+        {
+          date: '2024-02-28',
+          source: 'Health Connect',
+          name: 'blood_oxygen_saturation_avg',
+          value: '97.8',
+        },
+        {
+          date: '2024-02-28',
+          source: 'HealthKit',
+          name: 'respiratory_rate_avg',
+          value: '14.0',
+        },
+      ],
+    })
+    .mockResolvedValueOnce({
+      rows: [
+        { mood: null, energy: null, focus: null },
+        { mood: null, energy: null, focus: null },
+      ],
+    });
+
+  const result = await getRecoveryV4Nights('user-x', date, date);
+  const hc = result.find((n) => n.source === 'Health Connect');
+  const apple = result.find((n) => n.source === 'HealthKit');
+  expect(hc).toMatchObject({
+    source: 'Health Connect',
+    wrist: 34.4,
+    daily: { date: '2024-02-28', resp: 15.2, spo2: 97.8 },
+  });
+  expect(apple).toMatchObject({
+    source: 'HealthKit',
+    wrist: 35.9,
+    daily: { date: '2024-02-28', resp: 14.0 },
+  });
+  expect(apple?.daily).not.toHaveProperty('spo2');
+});
+
+it('falls back to Health Connect skin_temperature deviation_celsius when absolute celsius is absent', async () => {
+  const hcNight = {
+    ...block('2024-02-28T23:00:00Z', '2024-02-29T07:00:00Z', 28800, 42),
+    source: 'Health Connect',
+  };
+  query
+    .mockResolvedValueOnce({ rows: [hcNight] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date,
+          source_provider: 'health_connect',
+          samples: [
+            {
+              t: '2024-02-29T07:00:00Z',
+              site: 'wrist',
+              deviation_celsius: -0.4,
+            },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [{ mood: null, energy: null, focus: null }],
+    });
+
+  const [hc] = await getRecoveryV4Nights('user-x', date, date);
+  expect(hc).toMatchObject({
+    source: 'Health Connect',
+    wrist: null,
+    skinTempDeviationC: -0.4,
+  });
+});
+
+it('ignores daytime Health Connect skin_temperature samples outside the sleep window', async () => {
+  const hcNight = {
+    ...block('2024-02-28T23:00:00Z', '2024-02-29T07:00:00Z', 28800, 42),
+    source: 'Health Connect',
+  };
+  query
+    .mockResolvedValueOnce({ rows: [hcNight] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date,
+          source_provider: 'health_connect',
+          samples: [
+            {
+              t: '2024-02-29T18:00:00Z',
+              site: 'wrist',
+              celsius: 36.2,
+              deviation_celsius: 0.9,
+            },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [{ mood: null, energy: null, focus: null }],
+    });
+
+  const [hc] = await getRecoveryV4Nights('user-x', date, date);
+  expect(hc?.wrist).toBeNull();
+  expect(hc).not.toHaveProperty('skinTempDeviationC');
+});
+
+it('preserves Health Connect measurement site for finger-only nights and prefers wrist on mixed-site nights', async () => {
+  const hcNight = {
+    ...block('2024-02-28T23:00:00Z', '2024-02-29T07:00:00Z', 28800, 42),
+    source: 'Health Connect',
+  };
+
+  // Finger-only night carries wristSite='finger'
+  query
+    .mockResolvedValueOnce({ rows: [hcNight] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date,
+          source_provider: 'health_connect',
+          samples: [
+            { t: '2024-02-29T07:00:00Z', site: 'finger', celsius: 32.6 },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [{ mood: null, energy: null, focus: null }],
+    });
+
+  const [fingerOnly] = await getRecoveryV4Nights('user-x', date, date);
+  expect(fingerOnly).toMatchObject({
+    source: 'Health Connect',
+    wrist: 32.6,
+    wristSite: 'finger',
+  });
+
+  // Mixed finger + wrist readings on the same night keep the wrist reading
+  query
+    .mockResolvedValueOnce({ rows: [hcNight] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date,
+          source_provider: 'health_connect',
+          samples: [
+            { t: '2024-02-29T07:00:00Z', site: 'finger', celsius: 32.6 },
+            { t: '2024-02-29T07:00:00Z', site: 'wrist', celsius: 34.2 },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [{ mood: null, energy: null, focus: null }],
+    });
+
+  const [mixed] = await getRecoveryV4Nights('user-x', date, date);
+  expect(mixed).toMatchObject({
+    source: 'Health Connect',
+    wrist: 34.2,
+    wristSite: 'wrist',
+  });
+});
+
+it('matches adjacent-day Health Connect skin temperature samples within the midnight ±2h tolerance', async () => {
+  const sleepDay = '2026-11-23';
+  const nextDay = '2026-11-24';
+  const midnightSleep = {
+    ...block('2026-11-23T15:30:00Z', '2026-11-23T23:30:00Z', 28800, 42),
+    date: sleepDay,
+    source: 'Health Connect',
+  };
+
+  query
+    .mockResolvedValueOnce({ rows: [midnightSleep] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date: nextDay,
+          source_provider: 'health_connect',
+          samples: [
+            // Within +2h of 23:30 wake, filed on 2026-11-24
+            {
+              t: '2026-11-24T00:30:00Z',
+              site: 'wrist',
+              celsius: 34.15,
+              deviation_celsius: 0.25,
+            },
+            // Outside +2h window — must be ignored
+            {
+              t: '2026-11-24T07:00:00Z',
+              site: 'wrist',
+              celsius: 35.5,
+            },
+            // Untimed sample on next day — must not leak onto sleepDay
+            { site: 'wrist', celsius: 36.1 },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [{ mood: null, energy: null, focus: null }],
+    });
+
+  const [hc] = await getRecoveryV4Nights('user-x', sleepDay, sleepDay);
+  expect(query.mock.calls[1]?.[0]).toContain(
+    'entry_date BETWEEN $2::date - 1 AND $3::date + 1'
+  );
+  expect(hc).toMatchObject({
+    date: sleepDay,
+    source: 'Health Connect',
+    wrist: 34.15,
+    wristSite: 'wrist',
+  });
+});
+
+it('prefers in-window Health Connect temperature readings over adjacent-day tolerance readings', async () => {
+  const day1 = '2026-11-23';
+  const day2 = '2026-11-24';
+  const sleep1 = {
+    ...block('2026-11-23T20:00:00Z', '2026-11-23T23:00:00Z', 10800, 42),
+    date: day1,
+    source: 'Health Connect',
+  };
+  const sleep2 = {
+    ...block('2026-11-24T00:00:00Z', '2026-11-24T03:00:00Z', 10800, 44),
+    date: day2,
+    source: 'Health Connect',
+  };
+
+  query
+    .mockResolvedValueOnce({ rows: [sleep1, sleep2] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date: day1,
+          source_provider: 'health_connect',
+          samples: [
+            { t: '2026-11-23T23:00:00Z', site: 'wrist', celsius: 34.2 },
+          ],
+        },
+        {
+          date: day2,
+          source_provider: 'health_connect',
+          samples: [
+            { t: '2026-11-24T03:00:00Z', site: 'wrist', celsius: 34.8 },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [{ mood: null, energy: null, focus: null }],
+    });
+
+  const nights = await getRecoveryV4Nights('user-x', day1, day2);
+  expect(nights).toHaveLength(2);
+  expect(nights[0]).toMatchObject({
+    date: day1,
+    wrist: 34.2,
+    wristSite: 'wrist',
+  });
+  expect(nights[1]).toMatchObject({
+    date: day2,
+    wrist: 34.8,
+    wristSite: 'wrist',
+  });
 });

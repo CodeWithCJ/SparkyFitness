@@ -278,8 +278,9 @@ describe('useAppBootstrap', () => {
 
     await waitFor(() => {
       expect(getByText('Save')).toBeTruthy();
+      // The mount effect can run a moment after the text appears.
+      expect(screenMountCount).toBe(1);
     });
-    expect(screenMountCount).toBe(1);
 
     fireEvent.press(getByTestId('increment'));
     await waitFor(() => expect(getByText('1')).toBeTruthy());

@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CreateGymMachineBody,
@@ -14,6 +15,7 @@ import {
 import { gymMachinesQueryKey } from './queryKeys';
 import { invalidateWorkoutPresetCaches } from './useWorkoutPresetMutations';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
+import { invalidateEquipmentLinkCaches } from './useExerciseMutations';
 
 /** The person's gym machines (#3990). */
 export function useGymMachines(options?: { enabled?: boolean }) {
@@ -23,12 +25,22 @@ export function useGymMachines(options?: { enabled?: boolean }) {
     enabled: options?.enabled ?? true,
   });
 
-  useRefetchOnFocus(query.refetch, options?.enabled ?? true);
+  // Every card on a workout screen calls this hook, so a focus refresh must
+  // join a read already on its way instead of cancelling and restarting it,
+  // or each card sends its own request.
+  const { refetch } = query;
+  const refetchShared = useCallback(
+    () => void refetch({ cancelRefetch: false }),
+    [refetch]
+  );
+  useRefetchOnFocus(refetchShared, options?.enabled ?? true);
 
   return {
     machines: query.data ?? [],
     isLoading: query.isLoading,
     isError: query.isError,
+    /** The first read failed, so the list is unknown (not empty). */
+    isLoadingError: query.isLoadingError,
     /** Set by a read in flight; a cached list may be older than it. */
     isFetching: query.isFetching,
     isSuccess: query.isSuccess,
@@ -58,12 +70,20 @@ export function useGymMachineMutations() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateGymMachineBody }) =>
       updateGymMachine(id, data),
-    onSuccess: refreshMachinesAndPresets,
+    onSuccess: () => {
+      refreshMachinesAndPresets();
+      // Switching plate loading changes whether linked exercises count it.
+      invalidateEquipmentLinkCaches(queryClient);
+    },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteGymMachine(id),
-    onSuccess: refreshMachinesAndPresets,
+    onSuccess: () => {
+      refreshMachinesAndPresets();
+      // Exercise links to the machine are removed with it.
+      invalidateEquipmentLinkCaches(queryClient);
+    },
   });
 
   // Presets carry the machine's photo too, so both caches are refreshed.

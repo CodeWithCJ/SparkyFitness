@@ -4,6 +4,7 @@ import { log } from '../../config/logging.js';
 import { getActiveCaffeineKinetics } from '../../services/caffeineKineticsService.js';
 import goalService from '../../services/goalService.js';
 import { ERRORS, formatZodError } from './errors.js';
+import { canReadGoals } from './goalAccess.js';
 import { formatJsonResult } from './formatting.js';
 import { normalizeActionArgs, withLocalDateTime } from './dates.js';
 import {
@@ -89,6 +90,7 @@ export function buildCaffeineKineticsTools(userId: string, tz: string) {
         }
         const args: CaffeineKineticsInput = parsed.data;
         try {
+          if (!(await canReadGoals(userId))) return ERRORS.NOT_ALLOWED();
           switch (args.action) {
             case 'active_caffeine': {
               const date = args.date ?? todayInZone(tz);

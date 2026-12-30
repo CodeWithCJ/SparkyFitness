@@ -42,6 +42,7 @@ export const CALORIE_RULE_DEFAULTS: ResolvedCalorieRules = {
   breastfeeding_baby_birth_date: null,
   breastfeeding_kcal_override: null,
   calorie_burn_dedup_mode: DEFAULT_CALORIE_BURN_DEDUP_MODE,
+  workout_refuel_percentage: 0,
 };
 
 /** The calorie settings of `preferences`, with the defaults for unset ones. */

@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 // Read-only queries that gather the diary around a symptom entry. Every query
 // goes through `getClient(userId)`, so row-level security decides what the caller
@@ -81,6 +82,7 @@ async function getFoodNames(
         WHERE user_id = $1
           AND entry_date BETWEEN $2 AND $3
           AND food_name IS NOT NULL
+          AND NOT ${standaloneCaffeineSql('food_entries')}
         ORDER BY entry_date, entry_time NULLS LAST, created_at`,
       [userId, fromDate, toDate]
     );

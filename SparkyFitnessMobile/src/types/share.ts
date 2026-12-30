@@ -1,4 +1,6 @@
 import type {
+  AchievementBadge,
+  AchievementsOverview,
   PresetSessionResponse,
   YearInReviewResponse,
   IndividualSessionResponse,
@@ -44,4 +46,10 @@ export type ShareRequest =
       };
     }
   | { kind: 'photos'; before: SharePhotoSide; after: SharePhotoSide }
+  /** An earned badge, or the level the person is on. */
+  | {
+      kind: 'award';
+      award: AchievementBadge | 'level';
+      overview: AchievementsOverview;
+    }
   | { kind: 'year'; data: YearInReviewResponse };

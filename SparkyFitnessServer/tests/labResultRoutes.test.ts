@@ -21,6 +21,12 @@ vi.mock('../models/labResultRepository.js', () => ({
   importLabReport: vi.fn(),
   deleteLabReports: vi.fn(),
   deleteResultsForMarkerKey: vi.fn(),
+  listLabMarkerAliases: vi.fn(),
+  deleteLabMarkerAlias: vi.fn(),
+  mergeLabMarkers: vi.fn(),
+  listLabMarkerNames: vi.fn(),
+  setLabMarkerName: vi.fn(),
+  deleteLabMarkerName: vi.fn(),
 }));
 
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -135,6 +141,214 @@ describe('Lab result routes (v2)', () => {
         (await request(app).delete(`/api/v2/lab-results/markers/${ID}`))
           .statusCode
       ).toBe(404);
+    });
+  });
+
+  describe('merging markers', () => {
+    const summary = {
+      dry_run: true,
+      moved: 2,
+      deleted_markers: 1,
+      unit_conflicts: [],
+      same_day: [],
+    };
+
+    it('previews a merge into a built-in marker', async () => {
+      vi.mocked(labRepo.mergeLabMarkers).mockResolvedValue(summary);
+      const res = await request(app)
+        .post('/api/v2/lab-results/markers/merge')
+        .send({
+          target: { marker_key: 'total_cholesterol' },
+          sources: [{ custom_marker_id: ID }],
+          dry_run: true,
+        });
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual(summary);
+      expect(labRepo.mergeLabMarkers).toHaveBeenCalledWith(
+        'test-user-id',
+        {
+          target: { marker_key: 'total_cholesterol' },
+          sources: [{ custom_marker_id: ID }],
+          dry_run: true,
+        },
+        'test-user-id'
+      );
+    });
+
+    it('rejects merging a marker into itself or an unknown key', async () => {
+      const self = await request(app)
+        .post('/api/v2/lab-results/markers/merge')
+        .send({
+          target: { custom_marker_id: ID },
+          sources: [{ custom_marker_id: ID }],
+        });
+      expect(self.statusCode).toBe(400);
+      const unknown = await request(app)
+        .post('/api/v2/lab-results/markers/merge')
+        .send({
+          target: { marker_key: 'not_a_marker' },
+          sources: [{ custom_marker_id: ID }],
+        });
+      expect(unknown.statusCode).toBe(400);
+      const both = await request(app)
+        .post('/api/v2/lab-results/markers/merge')
+        .send({
+          target: { marker_key: 'hba1c', custom_marker_id: ID },
+          sources: [{ custom_marker_id: uuidv4() }],
+        });
+      expect(both.statusCode).toBe(400);
+      expect(labRepo.mergeLabMarkers).not.toHaveBeenCalled();
+    });
+
+    it("returns 404 when a marker is not the user's", async () => {
+      vi.mocked(labRepo.mergeLabMarkers).mockResolvedValue(null);
+      const res = await request(app)
+        .post('/api/v2/lab-results/markers/merge')
+        .send({
+          target: { marker_key: 'hba1c' },
+          sources: [{ custom_marker_id: ID }],
+        });
+      expect(res.statusCode).toBe(404);
+    });
+
+    it('lists and deletes aliases', async () => {
+      vi.mocked(labRepo.listLabMarkerAliases).mockResolvedValue([]);
+      expect(
+        (await request(app).get('/api/v2/lab-results/markers/aliases'))
+          .statusCode
+      ).toBe(200);
+      expect(
+        (await request(app).delete('/api/v2/lab-results/markers/aliases/x'))
+          .statusCode
+      ).toBe(404);
+      vi.mocked(labRepo.deleteLabMarkerAlias).mockResolvedValue(true);
+      expect(
+        (await request(app).delete(`/api/v2/lab-results/markers/aliases/${ID}`))
+          .statusCode
+      ).toBe(200);
+    });
+  });
+
+  describe('built-in marker names', () => {
+    it('lists, sets and clears a name', async () => {
+      vi.mocked(labRepo.listLabMarkerNames).mockResolvedValue([]);
+      expect(
+        (await request(app).get('/api/v2/lab-results/markers/names')).statusCode
+      ).toBe(200);
+
+      const named = {
+        marker_key: 'hba1c',
+        display_name: 'A1C',
+        updated_at: '2026-12-08T00:00:00.000Z',
+      };
+      vi.mocked(labRepo.setLabMarkerName).mockResolvedValue(named);
+      const set = await request(app)
+        .put('/api/v2/lab-results/markers/names/hba1c')
+        .send({ display_name: '  A1C ' });
+      expect(set.statusCode).toBe(200);
+      expect(labRepo.setLabMarkerName).toHaveBeenCalledWith(
+        'test-user-id',
+        'hba1c',
+        'A1C',
+        'test-user-id'
+      );
+
+      vi.mocked(labRepo.deleteLabMarkerName).mockResolvedValue(false);
+      expect(
+        (await request(app).delete('/api/v2/lab-results/markers/names/hba1c'))
+          .statusCode
+      ).toBe(404);
+    });
+
+    it('refuses an unknown marker key and an empty name', async () => {
+      vi.mocked(labRepo.setLabMarkerName).mockClear();
+      expect(
+        (
+          await request(app)
+            .put('/api/v2/lab-results/markers/names/not_a_marker')
+            .send({ display_name: 'X' })
+        ).statusCode
+      ).toBe(404);
+      expect(
+        (
+          await request(app)
+            .put('/api/v2/lab-results/markers/names/hba1c')
+            .send({ display_name: '  ' })
+        ).statusCode
+      ).toBe(400);
+      expect(labRepo.setLabMarkerName).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('moving a result', () => {
+    it('accepts one target marker and refuses two', async () => {
+      vi.mocked(labRepo.updateLabResult).mockResolvedValue(result);
+      expect(
+        (
+          await request(app)
+            .put(`/api/v2/lab-results/entries/${ID}`)
+            .send({ marker_key: 'ldl' })
+        ).statusCode
+      ).toBe(200);
+      expect(
+        (
+          await request(app)
+            .put(`/api/v2/lab-results/entries/${ID}`)
+            .send({ marker_key: 'ldl', custom_marker_id: ID })
+        ).statusCode
+      ).toBe(400);
+      expect(
+        (
+          await request(app)
+            .put(`/api/v2/lab-results/entries/${ID}`)
+            .send({ marker_key: 'nope' })
+        ).statusCode
+      ).toBe(400);
+    });
+  });
+
+  describe('fasting', () => {
+    it('accepts the flag on a new result and on an edit', async () => {
+      vi.mocked(labRepo.createLabResult).mockResolvedValue({
+        ...result,
+        fasting: true,
+      });
+      const created = await request(app)
+        .post('/api/v2/lab-results/entries')
+        .send({
+          marker_key: 'hba1c',
+          entry_date: '2026-09-12',
+          value_numeric: 5.1,
+          fasting: true,
+        });
+      expect(created.statusCode).toBe(201);
+      expect(labRepo.createLabResult).toHaveBeenCalledWith(
+        'test-user-id',
+        expect.objectContaining({ fasting: true }),
+        'test-user-id'
+      );
+
+      vi.mocked(labRepo.updateLabResult).mockResolvedValue({
+        ...result,
+        fasting: null,
+      });
+      const edited = await request(app)
+        .put(`/api/v2/lab-results/entries/${ID}`)
+        .send({ fasting: null });
+      expect(edited.statusCode).toBe(200);
+      expect(labRepo.updateLabResult).toHaveBeenCalledWith(
+        'test-user-id',
+        ID,
+        expect.objectContaining({ fasting: null }),
+        'test-user-id'
+      );
+    });
+
+    it('rejects a fasting value that is not a boolean', async () => {
+      const res = await request(app)
+        .put(`/api/v2/lab-results/entries/${ID}`)
+        .send({ fasting: 'yes' });
+      expect(res.statusCode).toBe(400);
     });
   });
 

@@ -36,6 +36,7 @@ SparkyFitness records the things that move your health: what you eat and drink, 
 | [Lab results](/features/lab-results) | Markers over time, each against the range on its report |
 | [Immunizations](/features/immunizations) | Vaccine records, due dates and import from a record |
 | [Challenges](/features/challenges) | Steps, points or distance against other people on your server |
+| [Achievements](/features/achievements) | XP, levels and badges for what you log, with an optional leaderboard |
 | [AI nutrition assistant](/features/ai-assistant) | Photo logging and questions about your data |
 | [AI coaches](/features/ai-coaches) | Check-in messages built from your own history |
 | [Family & Friends sharing](/features/family-friends-sharing) | Invite someone to log or read parts of your data |

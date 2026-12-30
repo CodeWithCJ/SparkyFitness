@@ -124,7 +124,7 @@ const DELIBERATE_OMISSIONS: Omission[] = [
       'Neither HealthKit nor Health Connect has an alcohol or added-sugars field on their nutrition records.',
   },
   {
-    file: /^services\/(cnfBulkImportService|livsmedelsverketBulkImportService|blsBulkImportService|fineliBulkImportService|matvaretabellenBulkImportService)\.ts$/,
+    file: /^services\/(cnfBulkImportService|livsmedelsverketBulkImportService|blsBulkImportService|fineliBulkImportService|matvaretabellenBulkImportService|cofidBulkImportService|fridaBulkImportService|ausnutBulkImportService|ciqualBulkImportService|openNutritionBulkImportService)\.ts$/,
     columns: ['added_sugars'],
     reason:
       'The bulk importers map a fixed set of source nutrient codes (CNF nutrient ids, EuroFIR codes) ' +
@@ -137,9 +137,14 @@ const DELIBERATE_OMISSIONS: Omission[] = [
     reason: 'The Fineli Basic packages publish no caffeine.',
   },
   {
-    file: /^services\/matvaretabellenBulkImportService\.ts$/,
+    file: /^services\/(matvaretabellenBulkImportService|cofidBulkImportService|ciqualBulkImportService)\.ts$/,
     columns: ['caffeine_mg'],
-    reason: 'Matvaretabellen publishes no caffeine.',
+    reason: 'Matvaretabellen, CoFID and Ciqual publish no caffeine.',
+  },
+  {
+    file: /^services\/ciqualBulkImportService\.ts$/,
+    columns: ['trans_fat'],
+    reason: 'Ciqual 2020 XML publishes no total trans-fat column.',
   },
   {
     file: /^services\/garmin\//,

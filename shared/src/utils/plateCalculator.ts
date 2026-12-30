@@ -10,6 +10,11 @@
  * Nothing is rounded to make a target fit.
  */
 
+import {
+  normalizeEquipment,
+  type CanonicalEquipment,
+} from '../constants/exerciseTaxonomy.ts';
+
 const KG_PER_LB = 0.45359237;
 
 export type PlateUnit = 'kg' | 'lbs';
@@ -112,7 +117,7 @@ export function isValidPlateWeight(value: number): boolean {
   return Math.abs(scaled - Math.round(scaled)) < 1e-6;
 }
 
-/** One kind of plate on one side of the bar. */
+/** One kind of plate on one side of the bar (or one horn of a machine). */
 export interface PlateCount {
   weight: number;
   count: number;
@@ -123,7 +128,7 @@ export interface PlateLoad {
   /** Plates on each side, heaviest first. */
   plates: PlateCount[];
   perSideWeight: number;
-  /** Bar, both collars (when counted) and plates on both sides. */
+  /** Bar, the collars (when counted) and plates on every side. */
   totalWeight: number;
   /** Plates on one side. */
   plateCountPerSide: number;
@@ -139,7 +144,16 @@ export interface PlateCalcInput {
   plates: readonly PlateDenomination[];
   /** Weight of one collar; 0 or omitted when collars are not used. */
   collarWeight?: number;
+  /**
+   * Sides plates go on: 2 for a bar (the default), or a plate-loaded
+   * machine's weight horns. Plates are split evenly over them, so each side
+   * can use the plates owned divided by this, rounded down.
+   */
+  loadingPoints?: number;
 }
+
+/** Most weight horns a plate-loaded machine can have. */
+export const LOADING_POINTS_MAX = 8;
 
 export type PlateCalcStatus = 'exact' | 'inexact' | 'invalid' | 'too_large';
 
@@ -150,8 +164,10 @@ export interface PlateCalcResult {
   /** The target converted to `unit`, unrounded. */
   target: number;
   barWeight: number;
-  /** Both collars together. */
+  /** Every collar together. */
   collarsWeight: number;
+  /** Sides the plates are split over (2 for a bar). */
+  loadingPoints: number;
   /** The target load when it can be built exactly. */
   load: PlateLoad | null;
   /** Heaviest loadable weight under the target when it is not loadable. */
@@ -291,13 +307,14 @@ function buildLoad(
   plates: PlateCount[],
   cell: number,
   step: number,
-  fixedUnits: number
+  fixedUnits: number,
+  points: number
 ): PlateLoad {
   const perSideUnits = cell * step;
   return {
     plates,
     perSideWeight: perSideUnits / SCALE,
-    totalWeight: (fixedUnits + 2 * perSideUnits) / SCALE,
+    totalWeight: (fixedUnits + points * perSideUnits) / SCALE,
     plateCountPerSide: plates.reduce((n, p) => n + p.count, 0),
   };
 }
@@ -314,6 +331,7 @@ function emptyResult(
     target,
     barWeight: input.barWeight,
     collarsWeight,
+    loadingPoints: input.loadingPoints ?? 2,
     load: null,
     below: null,
     above: null,
@@ -326,7 +344,8 @@ function emptyResult(
 const EXACT_NOISE = 1e-9;
 
 /**
- * Plates per side for `targetWeight` on a bar. All result weights are in the
+ * Plates per side for `targetWeight` on a bar, or per horn on a plate-loaded
+ * machine (`loadingPoints`). All result weights are in the
  * inventory's unit; the target is converted exactly (never rounded) when the
  * units differ. When the target cannot be loaded, `below` and `above` are the
  * nearest loadable totals and `shortBy`/`overBy` how far each is from it.
@@ -338,8 +357,12 @@ export function calculatePlateLoad(input: PlateCalcInput): PlateCalcResult {
     input.inventoryUnit
   );
   const collar = input.collarWeight ?? 0;
-  const collarsWeight = collar * 2;
+  const points = input.loadingPoints ?? 2;
+  const collarsWeight = collar * points;
   if (
+    !Number.isInteger(points) ||
+    points < 1 ||
+    points > LOADING_POINTS_MAX ||
     !Number.isFinite(target) ||
     target <= 0 ||
     !isValidPlateWeight(input.barWeight) ||
@@ -350,10 +373,17 @@ export function calculatePlateLoad(input: PlateCalcInput): PlateCalcResult {
     return emptyResult(input, target, collarsWeight);
   }
 
-  const plates = normalizePlates(input.plates);
-  const fixedUnits = toUnits(input.barWeight) + 2 * toUnits(collar);
+  // The plates one side may use: the pairs owned are two plates each, shared
+  // evenly over the sides (a bar's two sides get one plate of each pair).
+  const plates = normalizePlates(
+    normalizePlates(input.plates).map((p) => ({
+      weight: p.weight,
+      pairs: Math.floor((p.pairs * 2) / points),
+    }))
+  );
+  const fixedUnits = toUnits(input.barWeight) + points * toUnits(collar);
   // Per-side target in integer units; may be fractional or negative.
-  const sideUnits = (target * SCALE - fixedUnits) / 2;
+  const sideUnits = (target * SCALE - fixedUnits) / points;
 
   const step = plates.reduce((g, p) => gcd(g, toUnits(p.weight)), 0) || 1;
   const maxSide = plates.reduce((n, p) => n + toUnits(p.weight) * p.pairs, 0);
@@ -367,7 +397,7 @@ export function calculatePlateLoad(input: PlateCalcInput): PlateCalcResult {
 
   const search = new PlateSearch(plates, cap, step);
   const load = (cell: number): PlateLoad =>
-    buildLoad(search.plates(cell), cell, step, fixedUnits);
+    buildLoad(search.plates(cell), cell, step, fixedUnits, points);
 
   const nearInt = Math.round(sideUnits);
   // Only floating-point noise from a unit conversion (about 1e-11 here) may
@@ -429,13 +459,16 @@ export function nextLoadableWeight(
 const EZ_BAR = /\be-?z[ -]?(curl )?bar\b|\bsz[ -]?bar\b/;
 const TRAP_BAR = /\b(trap|hex) bar\b/;
 
+type EquipmentTags = readonly string[] | string | null | undefined;
+
+function equipmentItems(equipment: EquipmentTags): readonly string[] {
+  if (equipment == null) return [];
+  return typeof equipment === 'string' ? [equipment] : equipment;
+}
+
 /** Whether an exercise's equipment list is loaded with plates on a bar. */
-export function usesBarbell(
-  equipment: readonly string[] | string | null | undefined
-): boolean {
-  if (equipment == null) return false;
-  const list = typeof equipment === 'string' ? [equipment] : equipment;
-  return list.some((item) => {
+export function usesBarbell(equipment: EquipmentTags): boolean {
+  return equipmentItems(equipment).some((item) => {
     const name = item.toLowerCase();
     return name.includes('barbell') || EZ_BAR.test(name) || TRAP_BAR.test(name);
   });
@@ -446,16 +479,11 @@ export function usesBarbell(
  * equipment says so, otherwise the standard barbell, else the first bar.
  */
 export function suggestBar<T extends { kind: BarKind }>(
-  equipment: readonly string[] | string | null | undefined,
+  equipment: EquipmentTags,
   bars: readonly T[]
 ): T | null {
   if (bars.length === 0) return null;
-  const list =
-    equipment == null
-      ? []
-      : (typeof equipment === 'string' ? [equipment] : equipment).map((e) =>
-          e.toLowerCase()
-        );
+  const list = equipmentItems(equipment).map((e) => e.toLowerCase());
   const wants: BarKind = list.some((e) => TRAP_BAR.test(e))
     ? 'trap'
     : list.some((e) => EZ_BAR.test(e))
@@ -478,6 +506,34 @@ export interface PlateInventoryConfig {
   collarWeight: number;
 }
 
+/** The bar kinds the standard set has a bar of. */
+const PRESET_BAR_KINDS: readonly BarKind[] = [
+  'barbell',
+  'womens',
+  'ez',
+  'trap',
+];
+
+/** The fixed id of the standard set's bar of `kind` (`preset-barbell`). */
+export function presetBarId(kind: BarKind): string {
+  return `preset-${kind}`;
+}
+
+/**
+ * Whether a bar takes a `preset-` id that is not its own: those ids belong to
+ * the standard set's bars, each to the bar of its kind, so no other bar may
+ * be created with one.
+ */
+export function misusesPresetBarId(bar: {
+  id: string;
+  kind: BarKind;
+}): boolean {
+  if (!bar.id.startsWith('preset-')) return false;
+  return (
+    !PRESET_BAR_KINDS.includes(bar.kind) || bar.id !== presetBarId(bar.kind)
+  );
+}
+
 /** A starting inventory from the standard kg or lb preset. */
 export function presetInventory(unit: PlateUnit): PlateInventoryConfig {
   // The unit can come straight from a stored preference; never index the
@@ -486,7 +542,7 @@ export function presetInventory(unit: PlateUnit): PlateInventoryConfig {
   const preset = PLATE_PRESETS[safeUnit];
   return {
     unit: safeUnit,
-    bars: preset.bars.map((bar) => ({ ...bar, id: `preset-${bar.kind}` })),
+    bars: preset.bars.map((bar) => ({ ...bar, id: presetBarId(bar.kind) })),
     plates: preset.plates.map((plate) => ({ ...plate })),
     collarsEnabled: false,
     collarWeight: preset.collarWeight,
@@ -544,5 +600,158 @@ export function inventoryConfigToBody(
     plates: config.plates,
     collars_enabled: config.collarsEnabled,
     collar_weight: config.collarWeight,
+  };
+}
+
+/** The fields of a gym machine the plate calculator reads. */
+export interface PlateLoadedMachineFields {
+  name: string;
+  plate_loaded?: boolean | null;
+  /** Starting resistance (sled or carriage), in kg; null or 0 for none. */
+  base_weight_kg?: number | null;
+  /** Weight horns the plates are loaded on. */
+  weight_horns?: number | null;
+}
+
+/**
+ * The bar or plate-loaded machine a person chose for an exercise
+ * (`exercise_equipment_links`): exactly one of the two ids is set.
+ */
+export interface ExerciseEquipmentLinkRef {
+  bar_id: string | null;
+  gym_machine_id: string | null;
+}
+
+/**
+ * The plate-loaded machine an exercise uses: the machine its workout preset
+ * links when that one is plate loaded, else the plate-loaded machine the
+ * person linked to the exercise. Null when neither, so the bar rules apply.
+ */
+export function plateMachineFor<
+  P extends PlateLoadedMachineFields,
+  M extends PlateLoadedMachineFields & { id: string },
+>(
+  presetMachine: P | null | undefined,
+  link: ExerciseEquipmentLinkRef | null | undefined,
+  machines: readonly M[] | null | undefined
+): P | M | null {
+  if (presetMachine?.plate_loaded) return presetMachine;
+  const id = link?.gym_machine_id;
+  if (!id) return null;
+  return (
+    (machines ?? []).find(
+      (machine) => machine.id === id && machine.plate_loaded
+    ) ?? null
+  );
+}
+
+/**
+ * The bar to load for an exercise: the bar the person linked to it, else the
+ * one its equipment suggests (`suggestBar`).
+ */
+export function barForExercise<T extends { id: string; kind: BarKind }>(
+  equipment: EquipmentTags,
+  link: ExerciseEquipmentLinkRef | null | undefined,
+  bars: readonly T[]
+): T | null {
+  const id = link?.bar_id;
+  const linked = id ? bars.find((bar) => bar.id === id) : undefined;
+  return linked ?? suggestBar(equipment, bars);
+}
+
+/**
+ * Whether an exercise gets the plate calculator: it uses a plate-loaded
+ * machine (`plateMachineFor`), is linked to a bar, or its equipment is
+ * loaded on a bar (`usesBarbell`).
+ */
+export function usesPlates(
+  equipment: EquipmentTags,
+  presetMachine: PlateLoadedMachineFields | null | undefined,
+  link: ExerciseEquipmentLinkRef | null | undefined,
+  machines:
+    readonly (PlateLoadedMachineFields & { id: string })[] | null | undefined
+): boolean {
+  return (
+    plateMachineFor(presetMachine, link, machines) != null ||
+    Boolean(link?.bar_id) ||
+    usesBarbell(equipment)
+  );
+}
+
+/**
+ * A machine's starting resistance in the inventory's unit. Stored in kg to
+ * three decimals, so pounds are rounded to two decimals to give back what was
+ * typed (150 lb is stored as 68.039 kg).
+ */
+export function machineBaseWeightIn(
+  baseWeightKg: number | null | undefined,
+  unit: PlateUnit
+): number {
+  const kg = baseWeightKg != null && baseWeightKg > 0 ? baseWeightKg : 0;
+  return unit === 'kg'
+    ? Number(kg.toFixed(PLATE_WEIGHT_DECIMALS))
+    : Number((kg / KG_PER_LB).toFixed(2));
+}
+
+/**
+ * The calculator input for loading a plate-loaded machine from `inventory`:
+ * the logged total less the starting resistance, split evenly over the
+ * weight horns. Collars are not counted on machines.
+ */
+export function plateCalcInputForMachine(
+  inventory: PlateInventoryConfig,
+  machine: PlateLoadedMachineFields,
+  targetWeight: number,
+  targetUnit: PlateUnit
+): PlateCalcInput {
+  return {
+    targetWeight,
+    targetUnit,
+    inventoryUnit: inventory.unit,
+    barWeight: machineBaseWeightIn(machine.base_weight_kg, inventory.unit),
+    plates: inventory.plates,
+    collarWeight: 0,
+    loadingPoints: machine.weight_horns ?? 2,
+  };
+}
+
+/** The built-in equipment a bar of each kind counts as. */
+const BAR_KIND_EQUIPMENT: Record<BarKind, CanonicalEquipment> = {
+  barbell: 'barbell',
+  womens: 'barbell',
+  ez: 'e-z curl bar',
+  trap: 'barbell',
+  other: 'barbell',
+};
+
+/**
+ * The built-in equipment a linked bar or plate-loaded machine counts as, so
+ * an exercise linked to a safety squat bar is found under Barbell and ranked
+ * with barbell exercises. Null for a machine that is not plate loaded.
+ */
+export function equipmentForLink(
+  target: { bar_kind: BarKind } | { machine_plate_loaded: boolean }
+): CanonicalEquipment | null {
+  if ('bar_kind' in target) return BAR_KIND_EQUIPMENT[target.bar_kind];
+  return target.machine_plate_loaded ? 'machine' : null;
+}
+
+/**
+ * For an equipment filter's values: the bar kinds whose linked exercises it
+ * also matches, and whether exercises linked to a plate-loaded machine match.
+ */
+export function linkMatchesForEquipment(equipment: readonly string[]): {
+  barKinds: BarKind[];
+  machine: boolean;
+} {
+  const wanted = new Set(
+    equipment.flatMap((value) => {
+      const canonical = normalizeEquipment(value);
+      return canonical ? [canonical] : [];
+    })
+  );
+  return {
+    barKinds: BAR_KINDS.filter((kind) => wanted.has(BAR_KIND_EQUIPMENT[kind])),
+    machine: wanted.has('machine'),
   };
 }

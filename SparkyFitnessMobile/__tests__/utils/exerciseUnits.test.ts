@@ -1,9 +1,15 @@
-import { presetInventory } from '@workspace/shared';
 import {
+  convertPlateWeight,
+  presetInventory,
+  warmupBarWeightKg,
+} from '@workspace/shared';
+import {
+  calculatorInventoryForExerciseUnit,
   exerciseDistanceUnit,
   exerciseWeightUnit,
   inventoryForExerciseUnit,
   toggleWorkoutUnits,
+  warmupInventoryForExerciseUnit,
   WORKOUT_UNITS_KEY,
 } from '../../src/utils/exerciseUnits';
 
@@ -62,6 +68,102 @@ describe('exerciseUnits', () => {
       expect(inventoryForExerciseUnit(kg, 'kg', 'kg')).toBe(kg);
       const lb = presetInventory('lbs');
       expect(inventoryForExerciseUnit(lb, 'lbs', 'kg')).toBe(lb);
+    });
+
+    it('keeps a remembered bar from the saved kg plates for an exercise shown in lb', () => {
+      const saved = presetInventory('kg');
+      saved.bars = [
+        ...saved.bars,
+        { id: 'ssb', name: 'Safety squat bar', kind: 'barbell', weight: 25 },
+      ];
+      const link = { bar_id: 'ssb', gym_machine_id: null };
+      const inventory = warmupInventoryForExerciseUnit(
+        saved,
+        'lbs',
+        'kg',
+        link
+      );
+      expect(inventory).toBe(saved);
+      expect(warmupBarWeightKg(['barbell'], inventory, link)).toBe(25);
+    });
+  });
+
+  describe('calculatorInventoryForExerciseUnit', () => {
+    const ssb = {
+      id: 'ssb',
+      name: 'Safety squat bar',
+      kind: 'barbell' as const,
+      weight: 25,
+    };
+    const savedWithSsb = () => {
+      const saved = presetInventory('kg');
+      saved.bars = [...saved.bars, ssb];
+      return saved;
+    };
+
+    it('adds the remembered bar, converted, to the standard set of the switched unit', () => {
+      const saved = savedWithSsb();
+      const link = { bar_id: 'ssb', gym_machine_id: null };
+      const inventory = calculatorInventoryForExerciseUnit(
+        saved,
+        'lbs',
+        'kg',
+        link
+      );
+      const lb = presetInventory('lbs');
+      expect(inventory.unit).toBe('lbs');
+      // The plates stay the standard lb ones; only the bar is converted.
+      expect(inventory.plates).toEqual(lb.plates);
+      expect(inventory.bars[0]).toEqual({
+        ...ssb,
+        weight: convertPlateWeight(25, 'kg', 'lbs'),
+      });
+      expect(inventory.bars.slice(1)).toEqual(lb.bars);
+      // The warm-ups load the same bar.
+      expect(warmupBarWeightKg(['barbell'], inventory, link)).toBeCloseTo(
+        25,
+        6
+      );
+    });
+
+    it('replaces the standard bar that shares the remembered bar id', () => {
+      const saved = presetInventory('kg');
+      const remembered = saved.bars[0];
+      const inventory = calculatorInventoryForExerciseUnit(saved, 'lbs', 'kg', {
+        bar_id: remembered.id,
+        gym_machine_id: null,
+      });
+      const withId = inventory.bars.filter((bar) => bar.id === remembered.id);
+      expect(withId).toEqual([
+        {
+          ...remembered,
+          weight: convertPlateWeight(remembered.weight, 'kg', 'lbs'),
+        },
+      ]);
+      expect(inventory.bars).toHaveLength(presetInventory('lbs').bars.length);
+    });
+
+    it('is the standard set without a remembered bar it holds', () => {
+      const saved = savedWithSsb();
+      expect(
+        calculatorInventoryForExerciseUnit(saved, 'lbs', 'kg', null)
+      ).toEqual(presetInventory('lbs'));
+      expect(
+        calculatorInventoryForExerciseUnit(saved, 'lbs', 'kg', {
+          bar_id: 'gone',
+          gym_machine_id: null,
+        })
+      ).toEqual(presetInventory('lbs'));
+    });
+
+    it('keeps the saved inventory when the exercise is not switched', () => {
+      const saved = savedWithSsb();
+      expect(
+        calculatorInventoryForExerciseUnit(saved, 'kg', 'kg', {
+          bar_id: 'ssb',
+          gym_machine_id: null,
+        })
+      ).toBe(saved);
     });
   });
 });

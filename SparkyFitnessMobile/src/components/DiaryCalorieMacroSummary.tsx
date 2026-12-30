@@ -24,6 +24,7 @@ import {
   breastfeedingLabel,
   fromExerciseNote,
 } from '../utils/breastfeedingLabel';
+import { workoutRefuelLabel } from '../utils/workoutRefuelLabel';
 import NutrientPill from './NutrientPill';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { dayNutrient, getNetCarbsValue } from '../utils/nutrientUtils';
@@ -303,6 +304,8 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
     t
   );
 
+  const refuelLabel = workoutRefuelLabel(summary.workoutRefuel, energyUnit, t);
+
   const handleToggleExpanded = () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setDiarySummaryExpanded(!diarySummaryExpanded);
@@ -396,6 +399,14 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
             testID="breastfeeding-label"
           >
             {lactationLabel}
+          </Text>
+        )}
+        {refuelLabel && (
+          <Text
+            className="text-xs text-text-muted mt-1"
+            testID="workout-refuel-label"
+          >
+            {refuelLabel}
           </Text>
         )}
       </TouchableOpacity>

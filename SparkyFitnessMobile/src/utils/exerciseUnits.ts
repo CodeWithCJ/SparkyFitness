@@ -4,10 +4,12 @@
 // working.
 export {
   WORKOUT_UNITS_KEY,
+  calculatorInventoryForExerciseUnit,
   exerciseDistanceUnit,
   exerciseWeightUnit,
   inventoryForExerciseUnit,
   toggleWorkoutUnits,
+  warmupInventoryForExerciseUnit,
 } from '@workspace/shared';
 export type {
   AccountDistanceUnit,

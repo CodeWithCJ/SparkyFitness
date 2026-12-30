@@ -3441,18 +3441,11 @@
       "form": "Phong độ tập luyện",
       "restingHeartRate": "Nhịp tim lúc nghỉ"
     },
-    "title": "Mức sẵn sàng và phong độ",
     "loadFailed": "Không tải được dữ liệu về mức sẵn sàng và phong độ.",
-    "outOf": "điểm sẵn sàng trên 100",
     "fitness": "Thể lực",
     "fatigue": "Mức mệt mỏi",
     "form": "Phong độ",
     "chartLabel": "Phong độ trong bốn tuần qua",
-    "level": {
-      "high": "Sẵn sàng cho một buổi tập nặng.",
-      "moderate": "Có thể tập như thường lệ, nhưng nên tránh gắng sức tối đa.",
-      "low": "Bạn chưa hồi phục. Nên tập nhẹ hoặc nghỉ ngơi."
-    },
     "status": {
       "fresh": "Sung sức: tải tập gần đây nhẹ so với mức thể lực bạn đã tích lũy.",
       "tired": "Mệt mỏi: tải tập gần đây cao so với mức thể lực bạn đã tích lũy.",
@@ -6085,18 +6078,6 @@
     "stepsMin": "bước/phút",
     "seconds": "giây",
     "level": "mức"
-  },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "Que thử rụng trứng (LH)",
-      "pregnancyHPT": "Que thử thai (HPT)",
-      "negative": "Âm tính",
-      "lowLH": "LH thấp",
-      "highLH": "LH cao",
-      "peakSurge": "Đỉnh LH",
-      "faintLine": "Vạch mờ",
-      "positive": "Dương tính ✓"
-    }
   },
   "dietTemplates": {
     "wellRoundedNutritionForGeneral": "Dinh dưỡng cân đối cho sức khỏe tổng thể",
