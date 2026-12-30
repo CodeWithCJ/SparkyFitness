@@ -2,44 +2,27 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTranslation } from 'react-i18next';
-import { HEALTH_METRICS } from '../HealthMetrics';
 import { WRITEBACK_METRICS } from '../WritebackMetrics';
 import { HEALTH_PREFERENCE_PREFIX } from '../services/healthConnectService';
 import Button from './ui/Button';
 
-const exportNotice = HEALTH_PREFERENCE_PREFIX + ':writebackUpgradeDismissed';
-const importNotice = HEALTH_PREFERENCE_PREFIX + ':importUpgradeDismissed';
+const dismissedKey = HEALTH_PREFERENCE_PREFIX + ':writebackUpgradeDismissed';
 
-async function needsNotice(
-  dismissedKey: string,
-  metrics: readonly { preferenceKey: string }[]
-) {
-  if (await AsyncStorage.getItem(dismissedKey)) return false;
-  const keys = metrics.map(
-    ({ preferenceKey }) => HEALTH_PREFERENCE_PREFIX + ':' + preferenceKey
-  );
-  const legacy = await AsyncStorage.multiGet(keys);
-  return legacy.some(([, value]) => value === 'true');
-}
-
-// The old choices were device-wide. They can explain why sync stopped,
+// The old choices were device-wide. They can explain why exports stopped,
 // but cannot authorize any profile or identify whose choices they were.
 export default function HealthSyncUpgradeNotice() {
   const { t } = useTranslation();
-  const [notices, setNotices] = useState<string[]>([]);
+  const [visible, setVisible] = useState(false);
 
   useEffect(() => {
     let active = true;
     async function checkUpgrade() {
-      const [exportsChanged, importsChanged] = await Promise.all([
-        needsNotice(exportNotice, WRITEBACK_METRICS),
-        needsNotice(importNotice, HEALTH_METRICS),
-      ]);
-      if (!active) return;
-      const pending = [];
-      if (exportsChanged) pending.push(exportNotice);
-      if (importsChanged) pending.push(importNotice);
-      setNotices(pending);
+      if (await AsyncStorage.getItem(dismissedKey)) return;
+      const keys = WRITEBACK_METRICS.map(
+        ({ preferenceKey }) => HEALTH_PREFERENCE_PREFIX + ':' + preferenceKey
+      );
+      const legacy = await AsyncStorage.multiGet(keys);
+      if (active) setVisible(legacy.some(([, value]) => value === 'true'));
     }
     // A storage failure must not block sync or count as acknowledgement.
     void checkUpgrade().catch(() => {});
@@ -48,38 +31,26 @@ export default function HealthSyncUpgradeNotice() {
     };
   }, []);
 
-  if (!notices.length) return null;
+  if (!visible) return null;
   return (
     <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
       <Text className="text-base font-semibold text-text-primary">
-        {t('syncScreen.healthUpgradeTitle', {
-          defaultValue: 'Health sync settings have changed',
+        {t('syncScreen.writebackUpgrade.title', {
+          defaultValue: 'Health export settings have changed',
         })}
       </Text>
-      {notices.includes(exportNotice) && (
-        <Text className="mt-1 text-sm text-text-secondary">
-          {t('syncScreen.exportUpgradeMessage', {
-            defaultValue:
-              'Exports are now set up separately for each account. To resume, turn on the items you want to export below. Records written before the upgrade stay in your health app.',
-          })}
-        </Text>
-      )}
-      {notices.includes(importNotice) && (
-        <Text className="mt-1 text-sm text-text-secondary">
-          {t('syncScreen.importUpgradeMessage', {
-            defaultValue:
-              'To resume imports, choose which health data to send to this account below. You’ll need to choose again if you change the server address.',
-          })}
-        </Text>
-      )}
+      <Text className="mt-1 text-sm text-text-secondary">
+        {t('syncScreen.writebackUpgrade.message', {
+          defaultValue:
+            'Exports are now set up separately for each account. To resume, turn on the items you want to export below. Records written before the upgrade stay in your health app.',
+        })}
+      </Text>
       <Button
         variant="ghost"
         className="self-end"
         onPress={() => {
-          setNotices([]);
-          void AsyncStorage.multiSet(
-            notices.map((key): [string, string] => [key, 'true'])
-          ).catch(() => {});
+          setVisible(false);
+          void AsyncStorage.setItem(dismissedKey, 'true').catch(() => {});
         }}
       >
         {t('common.dismiss', { defaultValue: 'Dismiss' })}

@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { addLog } from './LogService';
 import { getErrorMessage } from '../utils/errors';
 
-const backfillKeyForConfig = (configId: string): string =>
+export const backfillKeyForConfig = (configId: string): string =>
   `@Backfill:state:${configId}`;
 
 export interface BackfillCheckpoint {
