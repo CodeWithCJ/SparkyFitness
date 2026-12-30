@@ -279,6 +279,67 @@ describe('CustomTabBar', () => {
     }
   );
 
+  it.each([
+    [false, 304, 672],
+    [true, 368, 0],
+  ] as const)(
+    'keeps Settings visible after Android lays out a wider strip (RTL: %s)',
+    (rtl, staleOffset, expectedOffset) => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      jest.replaceProperty(I18nManager, 'isRTL', rtl);
+      jest.spyOn(Dimensions, 'get').mockReturnValue({
+        ...frame,
+        width: 360,
+        scale: 3,
+        fontScale: 1.75,
+      });
+      const scrollTo = jest
+        .spyOn(ScrollView.prototype, 'scrollTo')
+        .mockImplementation(() => {});
+      const props = createProps();
+      const screen = render(
+        <SafeAreaProvider initialMetrics={{ insets, frame }}>
+          <CustomTabBar {...props} state={{ ...props.state, index: 4 }} />
+        </SafeAreaProvider>
+      );
+      const tabs = screen.getByTestId('scrollable-tabs');
+      fireEvent(tabs, 'contentSizeChange', 560, 64);
+      fireEvent(screen.getByTestId('custom-tab-bar'), 'layout', {
+        nativeEvent: { layout: { width: 320 } },
+      });
+      // Android can clamp to the old content or preserve the RTL end offset.
+      fireEvent.scroll(tabs, {
+        nativeEvent: { contentOffset: { x: staleOffset, y: 0 } },
+      });
+      scrollTo.mockClear();
+      fireEvent(tabs, 'contentSizeChange', 928, 64);
+      expect(scrollTo).toHaveBeenLastCalledWith({
+        x: expectedOffset,
+        animated: false,
+      });
+      scrollTo.mockClear();
+      fireEvent(tabs, 'contentSizeChange', 928, 80);
+      expect(scrollTo).not.toHaveBeenCalled();
+
+      // Going through a fixed layout mounts a new strip at the same width.
+      const bar = screen.getByTestId('custom-tab-bar');
+      fireEvent(bar, 'layout', { nativeEvent: { layout: { width: 600 } } });
+      expect(screen.queryByTestId('scrollable-tabs')).toBeNull();
+      fireEvent(bar, 'layout', { nativeEvent: { layout: { width: 320 } } });
+      scrollTo.mockClear();
+      fireEvent(
+        screen.getByTestId('scrollable-tabs'),
+        'contentSizeChange',
+        928,
+        64
+      );
+      expect(scrollTo).toHaveBeenLastCalledWith({
+        x: expectedOffset,
+        animated: false,
+      });
+    }
+  );
+
   it('uses the rendered width after resizing a large-text tablet window', () => {
     jest
       .spyOn(Dimensions, 'get')

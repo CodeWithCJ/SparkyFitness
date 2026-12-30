@@ -77,6 +77,10 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
   const destinationCount = state.routes.length - (addIndex < 0 ? 0 : 1);
   const lastStart = Math.max(0, destinationCount - visible);
   const firstVisible = useRef(0);
+  // Android can clamp scrollTo against the old width before layout completes.
+  // A remounted strip needs its first measurement even at the same width.
+  const [contentWidth, setContentWidth] = useState(0);
+  if (!scrollable && contentWidth !== 0) setContentWidth(0);
   useEffect(() => {
     // Preserve a manual swipe when the destination is already fully visible.
     const first = Math.min(firstVisible.current, lastStart);
@@ -88,7 +92,7 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
     // Horizontal ScrollView offsets are measured from the left on both platforms.
     const x = I18nManager.isRTL ? lastStart - start : start;
     scroll.current?.scrollTo({ x: x * labelWidth, animated: false });
-  }, [selectedIndex, visible, labelWidth, scrollable, lastStart]);
+  }, [selectedIndex, visible, labelWidth, scrollable, lastStart, contentWidth]);
 
   const buttons = state.routes.map((route, index) => {
     const { options } = descriptors[route.key];
@@ -226,6 +230,9 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
             persistentScrollbar
             disableIntervalMomentum
             snapToInterval={labelWidth}
+            onContentSizeChange={
+              Platform.OS === 'android' ? setContentWidth : undefined
+            }
             onScroll={({ nativeEvent }) => {
               const x = Math.round(nativeEvent.contentOffset.x / labelWidth);
               firstVisible.current = Math.max(
