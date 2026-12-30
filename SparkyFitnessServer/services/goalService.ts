@@ -904,19 +904,6 @@ async function getUserGoalsForRange(
       }
 
       if (dayPreferences) {
-        if (budget && dateStr >= requestedStartDate) {
-          // Refuel belongs to the day it was earned on: it raises what the day
-          // allows, and the budget never spreads it.
-          processedGoals.weekly_calorie_budget = {
-            ...budget,
-            baseTarget: budget.baseTarget + refuelKcal,
-            target: budget.target + refuelKcal,
-            weekBudget: budget.weekBudget + refuelKcal,
-          };
-        }
-        // What the day allowed counts its credited exercise or refuel, so a
-        // workout is counted once, on its own day.
-        const eaten = eatenByDate.get(dateStr);
         const extraKcal = projectionExtraKcal(processedGoals);
         const plannedAllowance = budgeted
           ? Math.round(
@@ -937,6 +924,22 @@ async function getUserGoalsForRange(
             ) - plannedAllowance
           );
         }
+        if (budget && dateStr >= requestedStartDate) {
+          // Refuel belongs to the day it was earned on: it raises what the day
+          // allows, and the budget never spreads it.
+          const heldAtFloor = appliedShift !== budget.shift;
+          processedGoals.weekly_calorie_budget = {
+            ...budget,
+            shift: appliedShift,
+            baseTarget: budget.baseTarget + refuelKcal,
+            target: budget.baseTarget + appliedShift + refuelKcal,
+            weekBudget: budget.weekBudget + refuelKcal,
+            limitedBy: heldAtFloor ? 'floor' : budget.limitedBy,
+          };
+        }
+        // What the day allowed counts its credited exercise or refuel, so a
+        // workout is counted once, on its own day.
+        const eaten = eatenByDate.get(dateStr);
         budgetLedger.push({
           date: dateStr,
           budgeted,
