@@ -95,6 +95,24 @@ describe('upsertSleepEntry keepExistingBiometrics', () => {
     expect(text).toMatch(
       /THEN COALESCE\(\$25, sleep_entries\.resting_heart_rate\) ELSE/
     );
+    expect(text).toMatch(
+      /THEN COALESCE\(\$14, sleep_entries\.average_spo2_value\) ELSE/
+    );
+    expect(text).toMatch(
+      /THEN CASE WHEN \$14 IS NOT NULL THEN \$15 ELSE COALESCE\(\$15, sleep_entries\.lowest_spo2_value\) END WHEN 'average_spo2_value' = ANY\(\$28::text\[\]\) AND \$14 IS NOT NULL THEN NULL ELSE/
+    );
+    expect(text).toMatch(
+      /THEN CASE WHEN \$14 IS NOT NULL THEN \$16 ELSE COALESCE\(\$16, sleep_entries\.highest_spo2_value\) END WHEN 'average_spo2_value' = ANY\(\$28::text\[\]\) AND \$14 IS NOT NULL THEN NULL ELSE/
+    );
+    expect(text).toMatch(
+      /THEN COALESCE\(\$17, sleep_entries\.average_respiration_value\) ELSE/
+    );
+    expect(text).toMatch(
+      /THEN CASE WHEN \$17 IS NOT NULL THEN \$18 ELSE COALESCE\(\$18, sleep_entries\.lowest_respiration_value\) END WHEN 'average_respiration_value' = ANY\(\$28::text\[\]\) AND \$17 IS NOT NULL THEN NULL ELSE/
+    );
+    expect(text).toMatch(
+      /THEN CASE WHEN \$17 IS NOT NULL THEN \$19 ELSE COALESCE\(\$19, sleep_entries\.highest_respiration_value\) END WHEN 'average_respiration_value' = ANY\(\$28::text\[\]\) AND \$17 IS NOT NULL THEN NULL ELSE/
+    );
   });
 
   it('keep flag: id-UPDATE coalesces with the stored values', async () => {

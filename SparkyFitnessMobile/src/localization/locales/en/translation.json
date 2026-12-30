@@ -1411,6 +1411,7 @@
     "bodyTemperature": "Body Temperature",
     "sleepingWristTemperature": "Sleeping Wrist Temperature",
     "overnightBodyTemperature": "Overnight Body Temperature",
+    "skinTemperature": "Skin Temperature",
     "distance": "Distance",
     "exerciseSession": "Exercise Session",
     "floorsClimbed": "Floors Climbed",
