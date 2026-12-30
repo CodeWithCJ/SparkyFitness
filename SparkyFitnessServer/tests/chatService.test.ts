@@ -2234,6 +2234,9 @@ describe('chatService', () => {
       beforeEach(() => {
         vi.mocked(loadMcpServerTools).mockReset().mockResolvedValue(tools());
         vi.mocked(chatRepository.claimChatApproval).mockResolvedValue(true);
+        vi.mocked(chatRepository.saveApprovalContinuation).mockResolvedValue(
+          true
+        );
       });
       it('stops publishing hosted web_search after an outside result', async () => {
         vi.mocked(loadMcpServerTools).mockResolvedValue({
@@ -2971,6 +2974,17 @@ describe('chatService', () => {
             );
         }
       );
+      it('says so when the reply it continues was deleted', async () => {
+        scripted([doneStep]);
+        vi.mocked(
+          chatRepository.saveApprovalContinuation
+        ).mockResolvedValueOnce(false);
+        expect((await resume(true)).at(-1)).toEqual({
+          type: 'error',
+          errorText:
+            'This answer may not have been saved, so it could be gone after a reload.',
+        });
+      });
       it('settles a claim when setup throws before streaming', async () => {
         scripted([doneStep]);
         vi.mocked(getChatToolServerNames).mockImplementationOnce(() => {
@@ -3615,6 +3629,83 @@ describe('chatService', () => {
       expect(supportsTemperature('openai_compatible', 'reasoning-1')).toBe(
         false
       );
+    });
+
+    const answer = [
+      { type: 'text-start', id: 'text' },
+      { type: 'text-delta', id: 'text', delta: 'Eat a banana.' },
+    ];
+    const errorsFor = async () => {
+      const { stream } = await chatService.processChatMessageStream(
+        [{ role: 'user', content: 'hello' }],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+      return (await drainStream(stream)).filter(({ type }) => type === 'error');
+    };
+
+    it('says so when the answer could not be saved', async () => {
+      streamModel([
+        ...answer,
+        { type: 'text-end', id: 'text' },
+        {
+          type: 'finish',
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage,
+        },
+      ]);
+      vi.mocked(chatRepository.saveChatHistory).mockRejectedValueOnce(
+        new Error('chat deleted')
+      );
+      expect(await errorsFor()).toEqual([
+        {
+          type: 'error',
+          errorText:
+            'This answer may not have been saved, so it could be gone after a reload.',
+        },
+      ]);
+    });
+
+    it('sends one error when an empty answer could not be saved', async () => {
+      streamModel([
+        {
+          type: 'finish',
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage,
+        },
+      ]);
+      vi.mocked(chatRepository.saveChatHistory).mockRejectedValueOnce(
+        new Error('chat deleted')
+      );
+      expect(await errorsFor()).toEqual([
+        {
+          type: 'error',
+          errorText:
+            'The AI service returned an empty response. Please try again.',
+        },
+      ]);
+    });
+
+    it('says so when the connection drops during the answer', async () => {
+      const parts = [...answer];
+      mockModelHolder.current = new MockLanguageModelV3({
+        doStream: async () => ({
+          stream: new ReadableStream({
+            pull(controller) {
+              const part = parts.shift();
+              if (part) controller.enqueue(part as never);
+              else controller.error(new Error('terminated'));
+            },
+          }),
+        }),
+      });
+      expect(await errorsFor()).toEqual([
+        {
+          type: 'error',
+          errorText: 'The AI service could not complete the request.',
+        },
+      ]);
     });
 
     // APICallError.requestBodyValues holds the whole request — the user's chat
