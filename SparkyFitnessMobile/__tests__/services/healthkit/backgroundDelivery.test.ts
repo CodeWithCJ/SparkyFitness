@@ -285,6 +285,20 @@ describe('rebuildSubscriptions race condition', () => {
   });
 });
 
+// HealthKit keeps these delivery types independently of the JS subscriptions.
+function trackNativeDelivery() {
+  const native = new Set<string>();
+  mockEnableBgDelivery.mockImplementation(async (type: string) => {
+    native.add(type);
+    return true;
+  });
+  jest.mocked(disableAllBackgroundDelivery).mockImplementation(async () => {
+    native.clear();
+    return true;
+  });
+  return native;
+}
+
 describe('restoring HealthKit observers at startup', () => {
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   const profile = jest.mocked(apiFetch);
@@ -335,6 +349,63 @@ describe('restoring HealthKit observers at startup', () => {
     expect(mockEnableBgDelivery).toHaveBeenCalledTimes(1);
     expect(disableAllBackgroundDelivery).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['bulk', 'before unmount'],
+    ['bulk', 'after unmount'],
+    ['single', 'after unmount'],
+  ] as const)(
+    'retries %s cleanup after remount when HealthKit reports failure %s',
+    async (kind, when) => {
+      const owner = await verify('A');
+      const clear = jest.mocked(disableAllBackgroundDelivery);
+      const native = trackNativeDelivery();
+      let finish!: (success: boolean) => void;
+      const pending = new Promise<boolean>((resolve) => {
+        finish = resolve;
+      });
+      if (kind === 'bulk') clear.mockReturnValueOnce(pending);
+      else mockDisableBgDelivery.mockReturnValueOnce(pending);
+      try {
+        startObservers(jest.fn(), owner);
+        await flush();
+        expect([...native]).toEqual([steps]);
+        enabled.clear();
+        enabled.add(owner.importKey('syncWeightEnabled'));
+        refreshSubscriptions(
+          owner,
+          kind === 'single'
+            ? { recordType: 'Steps', enabled: false }
+            : undefined
+        );
+        await flush();
+
+        // HealthKit can finish removing the old types on either side of
+        // React teardown. Neither timing should lose the failed cleanup.
+        if (when === 'after unmount') stopObservers('unmount');
+        finish(false);
+        await flush();
+        if (when === 'before unmount') stopObservers('unmount');
+
+        profile.mockRejectedValueOnce(new Error('offline'));
+        startObservers(jest.fn());
+        await flush();
+        const clearsBeforeRetry = kind === 'bulk' ? 1 : 0;
+        expect(clear).toHaveBeenCalledTimes(clearsBeforeRetry);
+        expect([...native]).toEqual([steps, weight]);
+
+        await verify('A');
+        await flush();
+        expect([...native]).toEqual([weight]);
+        await verify('A');
+        await flush();
+        expect(clear).toHaveBeenCalledTimes(clearsBeforeRetry + 1);
+      } finally {
+        clear.mockReset().mockResolvedValue(true);
+        mockEnableBgDelivery.mockReset().mockResolvedValue(true);
+      }
+    }
+  );
 
   it('replaces cached observers when live verification identifies another profile', async () => {
     const other = await verify('B');
@@ -549,7 +620,7 @@ it.each(['switch', 'bulk'] as const)(
     const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
     const profile = jest.mocked(apiFetch);
     const clear = jest.mocked(disableAllBackgroundDelivery);
-    const native = new Set<string>();
+    const native = trackNativeDelivery();
     const steps = 'HKQuantityTypeIdentifierStepCount';
     const weight = 'HKQuantityTypeIdentifierBodyMass';
     const verify = async (id: string) => {
@@ -564,14 +635,6 @@ it.each(['switch', 'bulk'] as const)(
       enabled.has(key)
     );
     mockSubscribeToChanges.mockReturnValue({ remove: jest.fn() });
-    mockEnableBgDelivery.mockImplementation(async (type: string) => {
-      native.add(type);
-      return true;
-    });
-    clear.mockImplementation(async () => {
-      native.clear();
-      return true;
-    });
     try {
       startObservers(jest.fn(), first);
       await flush();
