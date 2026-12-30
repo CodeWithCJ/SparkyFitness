@@ -30,7 +30,7 @@ A second card, **Body Battery & Stress**, draws both measures on one chart: the 
 | Legend | The time spent in each stress band |
 | Sleep and workouts | One row for each, with its length and the points it added or used. A workout's number is the Body Battery at its end minus the one at its start. A nap has no number when the device sends none |
 
-The card appears only on days your watch sent one of the two. In the app, turn it off or move it in the Dashboard settings.
+The card appears only on days your watch sent one of the two. In the app, press and hold the Dashboard page tab to open its editor. Move **Body Battery & Stress** there, or select it and choose **Remove from page**.
 
 ## Where it comes from
 
