@@ -81,9 +81,11 @@ export interface SampleWriteOptions {
   /**
    * Specific prior instants (epoch ms) to remove from named days during a
    * `merge` write (for example, when re-syncing a clipped skin-temperature
-   * record whose timestamp shifted). On days with no incoming samples that are
-   * not also in `days`, only these exact timestamps (matching `site`) are
-   * removed without applying `window` to other samples on those days.
+   * record whose timestamp shifted). Only removes unkeyed legacy samples
+   * (samples without a `source_id`) matching `site`; keyed samples are
+   * reconciled exclusively by `replaceSourceIdsByDay`. On days with no
+   * incoming samples that are not also in `days`, only explicit removals run
+   * without applying `window` to other samples on those days.
    */
   replaceByDay?: ReadonlyMap<string, ReadonlySet<number>>;
   /**
@@ -363,8 +365,12 @@ export async function upsertSamplesByDayWithClient(
           window !== undefined &&
           ms >= window.startMs &&
           ms <= window.endMs;
+        const isUnkeyed =
+          typeof sample.source_id !== 'string' || sample.source_id.length === 0;
         const matchesReplaced =
-          bucketReplaceTimes !== undefined && bucketReplaceTimes.has(ms);
+          isUnkeyed &&
+          bucketReplaceTimes !== undefined &&
+          bucketReplaceTimes.has(ms);
         if (!insideWindow && !matchesReplaced) return true;
         // Without an entry id, the whole span is replaced. With one, another
         // entry's samples in that span stay, unless that entry is gone.

@@ -850,3 +850,56 @@ it('matches adjacent-day Health Connect skin temperature samples within the midn
     wristSite: 'wrist',
   });
 });
+
+it('prefers in-window Health Connect temperature readings over adjacent-day tolerance readings', async () => {
+  const day1 = '2026-11-23';
+  const day2 = '2026-11-24';
+  const sleep1 = {
+    ...block('2026-11-23T20:00:00Z', '2026-11-23T23:00:00Z', 10800, 42),
+    date: day1,
+    source: 'Health Connect',
+  };
+  const sleep2 = {
+    ...block('2026-11-24T00:00:00Z', '2026-11-24T03:00:00Z', 10800, 44),
+    date: day2,
+    source: 'Health Connect',
+  };
+
+  query
+    .mockResolvedValueOnce({ rows: [sleep1, sleep2] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date: day1,
+          source_provider: 'health_connect',
+          samples: [
+            { t: '2026-11-23T23:00:00Z', site: 'wrist', celsius: 34.2 },
+          ],
+        },
+        {
+          date: day2,
+          source_provider: 'health_connect',
+          samples: [
+            { t: '2026-11-24T03:00:00Z', site: 'wrist', celsius: 34.8 },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [{ mood: null, energy: null, focus: null }],
+    });
+
+  const nights = await getRecoveryV4Nights('user-x', day1, day2);
+  expect(nights).toHaveLength(2);
+  expect(nights[0]).toMatchObject({
+    date: day1,
+    wrist: 34.2,
+    wristSite: 'wrist',
+  });
+  expect(nights[1]).toMatchObject({
+    date: day2,
+    wrist: 34.8,
+    wristSite: 'wrist',
+  });
+});

@@ -418,10 +418,13 @@ function healthConnectSkinTemperatureReading(
   ) {
     return null;
   }
-  const nearBySite = new Map<string | null, Set<number>>();
+  const inWindowBySite = new Map<string | null, Set<number>>();
+  const toleranceBySite = new Map<string | null, Set<number>>();
   const untimedBySite = new Map<string | null, Set<number>>();
-  const start = row.bedtime.getTime() - twoHours;
-  const end = row.wake_time.getTime() + twoHours;
+  const bedtime = row.bedtime.getTime();
+  const wake = row.wake_time.getTime();
+  const start = bedtime - twoHours;
+  const end = wake + twoHours;
   for (const sample of samples) {
     if (!sample || typeof sample !== 'object') continue;
     const rec = sample as Record<string, unknown>;
@@ -438,10 +441,14 @@ function healthConnectSkinTemperatureReading(
     if (typeof t === 'string') {
       const instant = Date.parse(t);
       if (Number.isFinite(instant)) {
-        if (instant >= start && instant <= end) {
-          const set = nearBySite.get(site) ?? new Set<number>();
+        if (instant >= bedtime && instant <= wake) {
+          const set = inWindowBySite.get(site) ?? new Set<number>();
           set.add(raw);
-          nearBySite.set(site, set);
+          inWindowBySite.set(site, set);
+        } else if (instant >= start && instant <= end) {
+          const set = toleranceBySite.get(site) ?? new Set<number>();
+          set.add(raw);
+          toleranceBySite.set(site, set);
         }
         continue;
       }
@@ -450,13 +457,18 @@ function healthConnectSkinTemperatureReading(
     set.add(raw);
     untimedBySite.set(site, set);
   }
-  const pool = nearBySite.size ? nearBySite : untimedBySite;
-  const candidateSites = [
-    ...HEALTH_CONNECT_SITE_ORDER,
-    ...[...pool.keys()].filter((s) => !HEALTH_CONNECT_SITE_ORDER.includes(s)),
-  ];
+  const hasTimed = inWindowBySite.size > 0 || toleranceBySite.size > 0;
+  const extraSites = new Set<string | null>();
+  for (const key of hasTimed
+    ? [...inWindowBySite.keys(), ...toleranceBySite.keys()]
+    : untimedBySite.keys()) {
+    if (!HEALTH_CONNECT_SITE_ORDER.includes(key)) extraSites.add(key);
+  }
+  const candidateSites = [...HEALTH_CONNECT_SITE_ORDER, ...extraSites];
   for (const site of candidateSites) {
-    const values = pool.get(site);
+    const values = hasTimed
+      ? (inWindowBySite.get(site) ?? toleranceBySite.get(site))
+      : untimedBySite.get(site);
     if (values && values.size === 1) {
       const value = [...values][0];
       if (value !== undefined) return { value, site };

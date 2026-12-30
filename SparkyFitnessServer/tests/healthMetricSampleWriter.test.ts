@@ -965,5 +965,51 @@ describe('upsertSamplesByDay', () => {
         },
       ]);
     });
+
+    it('preserves unrelated keyed samples sharing a timestamp during timestamp cleanup while removing unkeyed legacy samples', async () => {
+      const cleanupDay = '2026-12-29';
+      storedByDay[cleanupDay] = [
+        // Keyed sample B at 08:00 — must NOT be removed when cleaning up ID A at 08:00
+        {
+          t: `${cleanupDay}T08:00:00.000Z`,
+          celsius: 34.5,
+          site: 'wrist',
+          source_id: 'hc-temp-B',
+        },
+        // Unkeyed legacy sample at 08:00 — removed by timestamp fallback
+        {
+          t: `${cleanupDay}T08:00:00.000Z`,
+          celsius: 35.1,
+          site: 'wrist',
+        },
+      ];
+
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'skin_temperature',
+        'health_connect',
+        [],
+        {
+          mode: 'merge',
+          site: 'wrist',
+          replaceByDay: new Map([
+            [cleanupDay, new Set([Date.parse(`${cleanupDay}T08:00:00.000Z`)])],
+          ]),
+          replaceSourceIdsByDay: new Map([
+            [cleanupDay, new Set(['hc-temp-A'])],
+          ]),
+        }
+      );
+
+      expect(writtenByDay()[cleanupDay]).toEqual([
+        {
+          t: `${cleanupDay}T08:00:00.000Z`,
+          celsius: 34.5,
+          site: 'wrist',
+          source_id: 'hc-temp-B',
+        },
+      ]);
+    });
   });
 });
