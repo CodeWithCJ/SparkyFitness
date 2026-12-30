@@ -6935,9 +6935,25 @@ class WorkoutSessionStore(private val context: Context) {
       }
     }
 
+    // The phone knows when the part still to do truly began, which can be well
+    // before this update arrived. A part the wrist advanced keeps its own clock.
+    val phonePartStart = update.partStartedAtMs
+    if (
+      phonePartStart != null &&
+      phonePartStart != lastPhonePartStartedAtMs &&
+      curPlan.splitClock &&
+      (curStepBefore == null || curStepBefore.setId !in prevWristLogged)
+    ) {
+      val agoSec = max(0L, (System.currentTimeMillis() - phonePartStart) / 1000L).toInt()
+      _partStartSeconds.value = max(0, _elapsedSeconds.value - agoSec)
+    }
+    lastPhonePartStartedAtMs = phonePartStart
+
     checkAndCelebratePrs(update.prSetIds)
     seedDraftsForCurrentStep()
   }
+
+  private var lastPhonePartStartedAtMs: Long? = null
 
   private fun syncLoggedOrder(allSteps: List<WorkoutStep> = _steps.value) {
     _loggedSetOrder.value = LoggedSetOrder.synced(

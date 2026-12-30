@@ -1526,6 +1526,11 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
      */
     prSetIds?: string[];
     /**
+     * Split clock only: when the part still to do began, epoch ms. The watch
+     * counts that part from it instead of from when this update arrived.
+     */
+    partStartedAt?: number;
+    /**
      * The phone's rest timer. The watch's rest follows it (+15s, pause,
      * Skip), except from an update that does not yet list a set logged on
      * the wrist: that one predates the rest the wrist just started.

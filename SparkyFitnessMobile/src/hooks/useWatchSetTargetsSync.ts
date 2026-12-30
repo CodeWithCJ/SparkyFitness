@@ -4,6 +4,7 @@ import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import WatchConnectivity, {
   type WatchSetTargetPayload,
 } from '../../modules/watch-connectivity';
+import { isSplitClockOn, splitOriginMs } from '../utils/splitClock';
 import {
   effectiveSetDurationSec,
   historyForExercise,
@@ -228,12 +229,23 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
                   ? ('paused' as const)
                   : ('ready' as const),
             };
+      // The part still to do began now or earlier: the watch counts it from
+      // here, not from when this update reaches it.
+      const nextPart = isSplitClockOn(state)
+        ? state.steps.find((s) => state.completedSetIds[s.setId] == null)
+        : undefined;
+      const partStartedAt = finiteNumberOrUndefined(
+        nextPart != null
+          ? (state.setStartedAt[nextPart.setId] ?? splitOriginMs(state))
+          : undefined
+      );
       const key = JSON.stringify([
         watchArmedAt,
         targets,
         completedSetIds,
         setTimers,
         prSetIds,
+        partStartedAt,
         rest,
       ]);
       if (lastSent?.sessionId === session.id && lastSent.key === key) return;
@@ -249,6 +261,7 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
         completedSetIds,
         setTimers,
         prSetIds,
+        ...(partStartedAt !== undefined ? { partStartedAt } : {}),
         ...rest,
       });
     };
@@ -259,6 +272,7 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
         state.session === prev.session &&
         state.completedSetIds === prev.completedSetIds &&
         state.setTimerStartedAt === prev.setTimerStartedAt &&
+        state.setStartedAt === prev.setStartedAt &&
         state.prSetIds === prev.prSetIds &&
         state.watchArmedAt === prev.watchArmedAt &&
         state.rest === prev.rest &&

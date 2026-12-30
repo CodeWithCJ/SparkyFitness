@@ -643,7 +643,9 @@ object ContextPayloadMapper {
     val rest: PhoneRest?,
     val armedAtMs: Long?,
     val prSetIds: Set<String>,
-    val setTimers: Map<String, Long>
+    val setTimers: Map<String, Long>,
+    /** When the part still to do began, on the phone's clock (epoch ms). */
+    val partStartedAtMs: Long? = null
   )
 
   fun parseSetTargets(obj: JSONObject): SetTargetsUpdate? {
@@ -705,7 +707,8 @@ object ContextPayloadMapper {
       rest = rest,
       armedAtMs = obj.optDoubleOrNull("armedAt")?.toLong(),
       prSetIds = prSetIds,
-      setTimers = timers
+      setTimers = timers,
+      partStartedAtMs = obj.optDoubleOrNull("partStartedAt")?.toLong()
     )
   }
 

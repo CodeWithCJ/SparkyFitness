@@ -828,6 +828,13 @@ enum ContextPayloadMapper {
         return timers
     }
 
+    /// Split clock: when the phone says the part still to do began. Nil from a
+    /// phone that does not send it.
+    static func partStartedAt(from payload: [String: Any]) -> Date? {
+        guard let ms = doubleValue(payload["partStartedAt"]) else { return nil }
+        return Date(timeIntervalSince1970: ms / 1000)
+    }
+
     /// Current weight/reps targets for the live session's sets. `revision`
     /// is a JS millisecond timestamp, read as a Double: `Int` is 32-bit on
     /// arm64_32 watches and cannot hold it.

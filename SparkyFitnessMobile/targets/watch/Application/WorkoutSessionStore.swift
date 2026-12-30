@@ -351,7 +351,8 @@ final class WorkoutSessionStore: ObservableObject {
         completedSetIds phoneCompleted: Set<String> = [],
         phoneRest: PhoneRest? = nil,
         setTimers: [String: Date]? = nil,
-        prSetIds: Set<String> = []
+        prSetIds: Set<String> = [],
+        partStartedAt phonePartStartedAt: Date? = nil
     ) {
         guard plan?.sessionId == sessionId, revision > targetRevision else { return }
         targetRevision = revision
@@ -408,6 +409,13 @@ final class WorkoutSessionStore: ObservableObject {
                     lastPhoneRest = phoneRest
                 }
             }
+        }
+        // A part the phone completed began when the phone says, which can be
+        // well before this update arrived. A part the wrist advanced keeps its
+        // own clock. The first part runs from the race clock, not from here.
+        if !newlyCompleted.isEmpty, plan?.splitClock == true,
+           currentStepIndex > 0, let phonePartStartedAt {
+            partStartedAt = phonePartStartedAt
         }
         // Sets logged here the phone has not listed yet. Only sets the phone
         // still has count: one it has since deleted will never be listed.

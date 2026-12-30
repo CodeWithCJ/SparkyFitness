@@ -1314,7 +1314,8 @@ final class WatchSessionManager: NSObject, ObservableObject {
                 completedSetIds: update.completedSetIds,
                 phoneRest: update.rest,
                 setTimers: ContextPayloadMapper.setTimers(from: payload),
-                prSetIds: update.prSetIds
+                prSetIds: update.prSetIds,
+                partStartedAt: ContextPayloadMapper.partStartedAt(from: payload)
             )
             return
         }
