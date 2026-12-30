@@ -23,6 +23,7 @@ import {
   readEarliestRecordDetailed,
   enrichExerciseSessions,
   enrichSleepSessions,
+  clipSkinTemperatureToSleep,
   keepMostDetailedSleepSessions,
   resetClientUnavailableState,
   beginWaterDeletionRun,
@@ -110,6 +111,9 @@ export const postProcessRaw = async (
       keepMostDetailedSleepSessions(records),
       telemetry
     );
+  }
+  if (metric.recordType === 'SkinTemperature') {
+    return clipSkinTemperatureToSleep(records, telemetry);
   }
   return records;
 };

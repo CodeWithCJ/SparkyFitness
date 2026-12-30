@@ -4231,7 +4231,9 @@
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
       },
       "routines": {
-        "description": "Scheduled personal-care routines to tick off each day, with streaks and reminders in the mobile app."
+        "description": "Scheduled personal-care routines to tick off each day, with streaks and reminders in the mobile app.",
+        "setupAction": "Add a routine",
+        "setupNote": "Routines are Yes / No custom categories. Add and edit them in Settings → Custom categories."
       },
       "symptoms": {
         "description": "Log symptoms and episodes with their severity, triggers and what helped, and see patterns in Reports."
@@ -4510,6 +4512,19 @@
       "confirmDeleteDesc": "This removes the imported Ciqual edition from this instance. Foods already logged in diaries are kept as snapshots.",
       "release": "Edition {{version}}.",
       "credit": "Food data: <site>Table de composition nutritionnelle des aliments Ciqual</site>, ANSES. Licensed under <licence>Etalab Open Licence 2.0</licence>. Adapted for SparkyFitness: fibre is added to available carbohydrate."
+    },
+    "opennutrition": {
+      "dialogTitle": "OpenNutrition Bulk Import",
+      "dialogDescription": "Import or update the OpenNutrition food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No OpenNutrition dataset has been imported on this instance yet. Start Import downloads the official dataset archive, or upload the ZIP file below.",
+      "downloadFileLink": "Download Official OpenNutrition ZIP (60 MB)",
+      "archiveFileLabel": "OpenNutrition ZIP archive",
+      "uploadHelp": "Select the official OpenNutrition dataset ZIP archive.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the OpenNutrition catalog?",
+      "confirmDeleteDesc": "This removes the imported OpenNutrition dataset from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Dataset {{version}}.",
+      "credit": "Food data: <site>OpenNutrition</site>. Licensed under <odbl>Open Database License (ODbL v1.0)</odbl> and <dbcl>Database Contents License (DbCL v1.0)</dbcl>."
     }
   },
   "admin": {
@@ -5165,7 +5180,8 @@
     "unit": "Unit",
     "value": "Value",
     "apply": "Apply",
-    "done": "Done"
+    "done": "Done",
+    "clear": "Clear"
   },
   "diary": {
     "customReport": {
@@ -5806,6 +5822,7 @@
     "editingTemporarilyUnavailable": "Editing food details is temporarily unavailable due to schema changes."
   },
   "checkIn": {
+    "chooseYesNoForNote": "Choose Yes or No to save the note.",
     "newCheckin": "New check-in",
     "editCheckin": "Edit check-in",
     "addCheckin": "Add check-in",
@@ -8099,7 +8116,6 @@
   },
   "routines": {
     "title": "Routines",
-    "empty2": "No routines yet. Mark a yes/no category as a routine in <site>Settings → Custom categories</site>.",
     "noneDue": "No routines are due on this day.",
     "ungrouped": "Other routines",
     "notDueToday": "Not due today ({{count}})",
@@ -8109,7 +8125,10 @@
     "hideNotes": "Hide notes",
     "errors": {
       "save": "Could not save the routine."
-    }
+    },
+    "none": "No routines yet. Routines are Yes / No custom categories.",
+    "add": "Add a routine",
+    "editLink": "Edit in Custom categories"
   },
   "customFoodForm": {
     "portions": "Named portions",
@@ -11622,6 +11641,11 @@
       "import": "Ciqual Import",
       "catalogDeleted": "Ciqual Catalog Deleted",
       "catalogRemoved": "The Ciqual catalog was removed from this instance."
+    },
+    "useOpenNutrition": {
+      "import": "OpenNutrition Import",
+      "catalogDeleted": "OpenNutrition Catalog Deleted",
+      "catalogRemoved": "The OpenNutrition catalog was removed from this instance."
     }
   },
   "allergenBadges": {
@@ -13728,6 +13752,7 @@
     "markers": {
       "hba1c": "HbA1c",
       "fasting_glucose": "Fasting Glucose",
+      "glucose": "Glucose",
       "total_cholesterol": "Total Cholesterol",
       "hdl": "HDL Cholesterol",
       "ldl": "LDL Cholesterol",
@@ -13849,7 +13874,8 @@
       },
       "chooseFile": "Choose a PDF or photo",
       "introWeb": "Choose a lab report PDF, or a photo or screenshot of one. Your AI provider reads it and you review the results before anything is saved. The report itself is not stored.",
-      "editHintWeb": "Check the values against your report. Click a name to change its marker, unit or range. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
+      "dateNotRead": "The test date could not be read, so this is today. Check it against your report.",
+      "editHintWeb": "Check the values against your report. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
       "tooLarge": "That file is too large to read (limit 14 MB).",
       "nothingFound": "No results were found in that report.",
       "readFailed": "Could not open that file.",
@@ -13875,7 +13901,69 @@
     "historyCutOff": "History shows at most the newest {{count}} results.",
     "dateInvalid": "Enter the date of the test.",
     "refRange": "Ref Range",
-    "testName": "Test Name"
+    "testName": "Test Name",
+    "fasting": {
+      "unknown": "Not recorded",
+      "yes": "Fasting",
+      "no": "Not fasting",
+      "label": "Taken fasting?",
+      "reportLabel": "Were these samples taken fasting?",
+      "filter": "Show results",
+      "all": "All",
+      "rowHint": "The report marks some results as fasting or not; they are saved that way. A choice above applies to every result."
+    },
+    "merge": {
+      "done_one": "Moved {{count}} result to {{name}}",
+      "done_other": "Moved {{count}} results to {{name}}",
+      "title": "Merge markers",
+      "description": "Move every result of the ticked markers to the marker you keep. Your own markers that are merged away are deleted, and their names are remembered so later imports use the kept marker.",
+      "keep": "Keep this marker",
+      "pickTarget": "Choose a marker",
+      "sources": "Merge into it",
+      "previewMoved_one": "{{count}} result will move to {{name}}.",
+      "previewMoved_other": "{{count}} results will move to {{name}}.",
+      "previewDeleted_one": "{{count}} marker of your own will be deleted.",
+      "previewDeleted_other": "{{count}} markers of your own will be deleted.",
+      "unitConflict_one": "{{count}} result is in {{unit}}, another unit. It is not converted, and the chart shows one unit at a time.",
+      "unitConflict_other": "{{count}} results are in {{unit}}, another unit. They are not converted, and the chart shows one unit at a time.",
+      "sameDay": "These days will have more than one result: {{days}}. You can delete the extra ones afterwards.",
+      "cannotUndo": "This cannot be undone.",
+      "confirm": "Merge",
+      "preview": "Preview",
+      "menu": "Merge markers…",
+      "withThis": "Merge this marker into another",
+      "failed": "The merge may not have finished. Your markers were refreshed; check them before trying again."
+    },
+    "rename": {
+      "title": "Rename marker",
+      "name": "Name",
+      "taken": "You already have a marker with that name.",
+      "mergeInstead": "Merge them instead",
+      "failed": "Could not rename the marker.",
+      "builtinHint": "Only you see this name. Reports that print it are matched to this marker.",
+      "reset": "Use \"{{name}}\""
+    },
+    "byDate": {
+      "pick": "Date of test",
+      "days": "Days with results",
+      "limit": "Showing your newest 5,000 results. Older days are not listed.",
+      "none": "No results on this day.",
+      "resultsOn": "Results on {{date}}",
+      "unknownMarker": "Unknown marker"
+    },
+    "view": {
+      "byMarker": "By marker",
+      "byDate": "By date"
+    },
+    "move": {
+      "done": "Moved to {{name}}",
+      "title": "Move result",
+      "description": "Move {{value}} from {{date}} to another marker. Its unit and range stay as they are.",
+      "to": "Move to",
+      "pick": "Choose a marker",
+      "confirm": "Move",
+      "failed": "Could not move the result."
+    }
   },
   "oralCare": {
     "title": "Oral care",

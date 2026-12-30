@@ -55,7 +55,15 @@ export const ApprovalCard: ToolCallMessagePartComponent = ({
   );
   const wasPending = useRef(state.pending);
   useEffect(() => {
-    if (wasPending.current && !state.pending) statusRef.current?.focus();
+    // The focus is on the body once the pressed button is gone. A new message
+    // skips the card while the person is still in the composer: leave it there.
+    if (
+      wasPending.current &&
+      !state.pending &&
+      document.activeElement === document.body
+    ) {
+      statusRef.current?.focus();
+    }
     wasPending.current = state.pending;
   }, [state.pending]);
   if (!approval) return null;

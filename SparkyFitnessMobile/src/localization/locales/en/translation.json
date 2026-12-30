@@ -1411,6 +1411,7 @@
     "bodyTemperature": "Body Temperature",
     "sleepingWristTemperature": "Sleeping Wrist Temperature",
     "overnightBodyTemperature": "Overnight Body Temperature",
+    "skinTemperature": "Skin Temperature",
     "distance": "Distance",
     "exerciseSession": "Exercise Session",
     "floorsClimbed": "Floors Climbed",
@@ -3846,7 +3847,9 @@
     },
     "routines": {
       "title": "Routines",
-      "description": "Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on."
+      "description": "Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on.",
+      "setupAction": "Add a routine",
+      "setupNote": "Routines are Yes / No custom measurements. Add and edit them in Settings → Custom Measurements."
     },
     "fasting": {
       "title": "Fasting",
@@ -13535,6 +13538,7 @@
     "markers": {
       "hba1c": "HbA1c",
       "fasting_glucose": "Fasting Glucose",
+      "glucose": "Glucose",
       "total_cholesterol": "Total Cholesterol",
       "hdl": "HDL Cholesterol",
       "ldl": "LDL Cholesterol",
@@ -13648,6 +13652,7 @@
       "scanFailed": "Could not read that report.",
       "takePhoto": "Take a photo",
       "tooLarge": "That PDF is too large to read (limit 14 MB).",
+      "dateNotRead": "The test date could not be read, so this is today. Check it against your report.",
       "editHint": "Check the values against your report. Tap a value to correct it, or tap a name to change its marker, unit or range. Each result is saved with the unit and reference range the report printed.",
       "valueFor": "Result for {{name}}",
       "deleteTitle": "Delete imported results",
@@ -13673,7 +13678,59 @@
     "deleteMarker": "Delete marker and all results",
     "deleteMarkerTitle": "Delete marker",
     "deleteMarkerMessage": "Delete {{name}} and all of its results? This cannot be undone.",
-    "deleteMarkerFailed": "Could not delete the marker"
+    "deleteMarkerFailed": "Could not delete the marker",
+    "fasting": {
+      "reportLabel": "Were these samples taken fasting?",
+      "all": "All",
+      "yes": "Fasting",
+      "no": "Not fasting",
+      "label": "Taken fasting?",
+      "unknown": "Not recorded",
+      "rowHint": "The report marks some results as fasting or not; they are saved that way. A choice above applies to every result."
+    },
+    "rename": {
+      "title": "Rename marker",
+      "name": "Name",
+      "taken": "You already have a marker with that name.",
+      "mergeInstead": "Merge them instead",
+      "failed": "Could not rename the marker.",
+      "builtinHint": "Only you see this name. Reports that print it are matched to this marker.",
+      "reset": "Use \"{{name}}\""
+    },
+    "move": {
+      "title": "Move result",
+      "description": "Move {{value}} from {{date}} to another marker. Its unit and range stay as they are.",
+      "to": "Move to",
+      "pick": "Choose a marker",
+      "confirm": "Move",
+      "done": "Moved to {{name}}",
+      "failed": "Could not move the result.",
+      "oldServer": "Your server is too old to move results. Update it and try again."
+    },
+    "merge": {
+      "withThis": "Merge this marker into another",
+      "done_one": "Moved {{count}} result to {{name}}",
+      "done_other": "Moved {{count}} results to {{name}}",
+      "failed": "The merge may not have finished. Your markers were refreshed; check them before trying again.",
+      "into": "Merge {{name}} into…",
+      "previewMoved_one": "{{count}} result will move to {{name}}.",
+      "previewMoved_other": "{{count}} results will move to {{name}}.",
+      "unitConflict_one": "{{count}} result is in {{unit}}, another unit. It is not converted, and the chart shows one unit at a time.",
+      "unitConflict_other": "{{count}} results are in {{unit}}, another unit. They are not converted, and the chart shows one unit at a time.",
+      "sameDay": "These days will have more than one result: {{days}}. You can delete the extra ones afterwards.",
+      "cannotUndo": "This cannot be undone.",
+      "confirm": "Merge",
+      "preview": "Preview"
+    },
+    "view": {
+      "byMarker": "By marker",
+      "byDate": "By date"
+    },
+    "byDate": {
+      "days": "Days with results",
+      "limit": "Showing your newest 5,000 results. Older days are not listed.",
+      "unknownMarker": "Unknown marker"
+    }
   },
   "serverStatus": {
     "updateApp": "App update recommended",
@@ -13927,7 +13984,10 @@
     "streak_other": "🔥 {{count}} days",
     "errors": {
       "save": "Could not save the routine."
-    }
+    },
+    "setupAction": "Add a routine",
+    "none": "No routines yet. Routines are Yes / No custom measurements.",
+    "editLink": "Edit in Custom Measurements"
   },
   "oralCare": {
     "title": "Oral care",

@@ -50,7 +50,7 @@ describe('intervalsService.syncIntervalsData', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     query = vi.fn(async (sql: string) =>
-      sql.includes("provider_name = 'garmin'")
+      sql.includes("provider_type IN ('garmin', 'garmin_personal')")
         ? { rows: [], rowCount: 0 }
         : { rows: [providerRow], rowCount: 1 }
     );
@@ -156,13 +156,14 @@ describe('intervalsService.syncIntervalsData', () => {
   it('counts only a Garmin connection as Garmin being connected', async () => {
     await intervalsService.syncIntervalsData('user-1', 'user-1', 'provider-1');
 
-    // Any provider can be named `garmin`; it must be a Garmin type as well.
+    // Any provider can be named `garmin`; lookup uses Garmin provider_type.
     const garminLookup = query.mock.calls
       .map(([sql]) => String(sql))
-      .find((sql) => sql.includes("provider_name = 'garmin'"));
-    expect(garminLookup).toContain(
-      "provider_type IN ('garmin', 'garmin_personal')"
-    );
+      .find((sql) =>
+        sql.includes("provider_type IN ('garmin', 'garmin_personal')")
+      );
+    expect(garminLookup).toBeDefined();
+    expect(garminLookup).not.toContain("provider_name = 'garmin'");
   });
 
   it('waits out a 429 once using Retry-After', async () => {

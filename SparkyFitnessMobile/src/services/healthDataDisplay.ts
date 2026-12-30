@@ -478,6 +478,54 @@ const RAW_FORMATTERS: Record<
   BasalBodyTemperature: formatTemperature,
   BodyTemperature: formatTemperature,
   SleepingWristTemperature: formatTemperature,
+  SkinTemperature: (records) => {
+    const latest = (
+      records as {
+        endTime?: string;
+        startTime?: string;
+        time?: string;
+        baseline?: { inCelsius?: number };
+        deltas?: { delta?: { inCelsius?: number } }[];
+      }[]
+    ).sort(
+      (a, b) =>
+        new Date(b.endTime || b.startTime || b.time || '').getTime() -
+        new Date(a.endTime || a.startTime || a.time || '').getTime()
+    )[0];
+    if (!latest) return NO_DATA_DISPLAY;
+    const baseline =
+      typeof latest.baseline?.inCelsius === 'number' &&
+      Number.isFinite(latest.baseline.inCelsius)
+        ? latest.baseline.inCelsius
+        : null;
+    const deltas = (latest.deltas ?? [])
+      .map((d) => d.delta?.inCelsius)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+    const avgDelta =
+      deltas.length > 0
+        ? deltas.reduce((sum, v) => sum + v, 0) / deltas.length
+        : null;
+    if (baseline !== null) {
+      return t('healthDataDisplay.celsius', {
+        defaultValue: '{{value}}°C',
+        value: number(baseline + (avgDelta ?? 0), {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+        }),
+      });
+    }
+    if (avgDelta !== null) {
+      return t('healthDataDisplay.celsius', {
+        defaultValue: '{{value}}°C',
+        value: number(avgDelta, {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+          signDisplay: 'exceptZero',
+        }),
+      });
+    }
+    return NO_DATA_DISPLAY;
+  },
   // Pre-aggregated nights ({ value, timestamp } in °C), not raw samples.
   OvernightBodyTemperature: (records) => {
     const latest = (records as { value?: number; timestamp?: string }[])

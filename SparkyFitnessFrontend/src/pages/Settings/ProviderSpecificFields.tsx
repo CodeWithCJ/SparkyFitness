@@ -31,6 +31,7 @@ import { CofidCredit } from './CofidCredit';
 import { FridaCredit } from './FridaCredit';
 import { AusnutCredit } from './AusnutCredit';
 import { CiqualCredit } from './CiqualCredit';
+import { OpenNutritionCredit } from './OpenNutritionCredit';
 
 // Developer dashboards where each OAuth provider's Client ID/Secret and callback
 // URL are configured. Kept in sync with the per-provider text in EditProviderForm.
@@ -1099,6 +1100,14 @@ export const ProviderSpecificFields = ({
         <div className="col-span-2 space-y-2">
           <p className="text-sm text-muted-foreground">
             <CiqualCredit />
+          </p>
+        </div>
+      )}
+
+      {provider.provider_type === 'opennutrition' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <OpenNutritionCredit />
           </p>
         </div>
       )}

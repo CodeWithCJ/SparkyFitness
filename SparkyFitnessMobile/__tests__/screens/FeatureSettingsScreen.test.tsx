@@ -17,6 +17,12 @@ import type { CycleSwitchState } from '../../src/hooks/useMobileFeatures';
 import type { FeatureChoiceState } from '../../src/hooks/useFeatureChoices';
 import { initializeI18n } from '../../src/localization/i18n';
 
+const mockNavigate = jest.fn();
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useNavigation: () => ({ navigate: mockNavigate }),
+}));
+
 const mockRefetchOnFocus = jest.fn();
 jest.mock('../../src/hooks/useRefetchOnFocus', () => ({
   useRefetchOnFocus: (refetch: () => void, enabled: boolean) =>
@@ -116,6 +122,23 @@ describe('FeatureSettingsScreen', () => {
       needsSetup: false,
       settings: null,
     };
+  });
+
+  it('opens the editor from the routines setup row', () => {
+    renderScreen();
+
+    fireEvent.press(screen.getByTestId('feature-setup-routines'));
+
+    expect(mockNavigate).toHaveBeenCalledWith('CustomCategoryEdit', {
+      asRoutine: true,
+    });
+  });
+
+  it('drops the routines setup row while the feature is off', () => {
+    mockFeaturesOff = new Set(['routines']);
+    renderScreen();
+
+    expect(screen.queryByTestId('feature-setup-routines')).toBeNull();
   });
 
   it('lists cycle under Health, with a switch for the app and the website', () => {

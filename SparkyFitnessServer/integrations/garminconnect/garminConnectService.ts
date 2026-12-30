@@ -22,10 +22,13 @@ import {
   sealGarminMfaState,
   type GarminMfaState,
 } from './garminMfaState.js';
-import { addDays, GARMIN_PERSONAL_PROVIDER_TYPE } from '@workspace/shared';
+import {
+  addDays,
+  GARMIN_PERSONAL_PROVIDER_TYPE,
+  GARMIN_PROVIDER_TYPES,
+} from '@workspace/shared';
 import { expandPersonalApiActivities } from './garminPersonalActivityFiles.js';
 import {
-  clearGarminPersonalApiCredentials,
   getGarminConnection,
   PersonalApiKeyRefusedError,
   refreshPersonalApiToken,
@@ -284,14 +287,6 @@ async function prepareGarminTokens(
   };
 }
 
-async function resetWaterPushForNewAccount(userId: string): Promise<void> {
-  // Loaded only here: this runs once, when the Garmin account changes.
-  const waterPushRepo =
-    await import('../../models/garminWaterPushRepository.js');
-  await waterPushRepo.setPushSetting(userId, false);
-  await waterPushRepo.clearPushes(userId);
-}
-
 async function handleGarminTokens(
   userId: string,
   tokensObj: GarminTokenPayload
@@ -300,49 +295,15 @@ async function handleGarminTokens(
     // Give each explicit login without a garmin_guid a distinct synthetic link
     // id so an in-place relink never collides with a previous link's pin.
     const tokens = await prepareGarminTokens(userId, tokensObj, randomUUID());
-    const provider =
-      await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-        userId,
-        'garmin'
-      );
-
-    const updateData = {
-      provider_name: 'garmin',
-      provider_type: 'garmin',
-      user_id: userId,
-      is_active: true,
-      base_url: 'https://connect.garmin.com',
-      ...tokens,
-    };
-
-    let savedProvider;
-    if (provider && provider.id) {
-      if (
-        provider.external_user_id &&
-        tokens.external_user_id &&
-        provider.external_user_id !== tokens.external_user_id
-      ) {
-        // A different Garmin account: what was sent, and the opt-in to send,
-        // belonged to the old one. Done before the link changes, so a failure
-        // leaves the old link and a retry of the login does the reset again.
-        await resetWaterPushForNewAccount(userId);
-      }
-      savedProvider =
-        await externalProviderRepository.updateExternalDataProvider(
-          provider.id,
-          userId,
-          updateData
-        );
-      if (provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE) {
-        // Signing in replaced a key connection: retire its key and token.
-        await clearGarminPersonalApiCredentials(userId);
-      }
-      log('info', `Updated Garmin provider entry for user ${userId}.`);
-    } else {
-      savedProvider =
-        await externalProviderRepository.createExternalDataProvider(updateData);
-      log('info', `Created new Garmin provider entry for user ${userId}.`);
-    }
+    const savedProvider =
+      await externalProviderRepository.upsertGarminConnectProvider({
+        provider_type: 'garmin',
+        user_id: userId,
+        is_active: true,
+        base_url: 'https://connect.garmin.com',
+        ...tokens,
+      });
+    log('info', `Saved Garmin provider entry for user ${userId}.`);
     return savedProvider;
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -540,9 +501,9 @@ function getGarminDateChunks(
  */
 async function getDecryptedGarminTokens(userId: string): Promise<string> {
   const provider =
-    await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+    await externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes(
       userId,
-      'garmin'
+      GARMIN_PROVIDER_TYPES
     );
   if (provider?.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE) {
     throw Object.assign(
@@ -750,21 +711,12 @@ function buildOwnGarminProviderSnapshot(
 async function getOwnGarminProviderSnapshot(
   userId: string
 ): Promise<OwnGarminProviderSnapshot | null> {
-  const providers =
-    await externalProviderRepository.getExternalDataProvidersByUserId(
+  const provider =
+    await externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes(
       userId,
-      userId
+      GARMIN_PROVIDER_TYPES
     );
-  const provider = providers.find(
-    (p: {
-      id?: string;
-      provider_name: string;
-      user_id: string;
-      external_user_id?: string | null;
-      garth_dump?: string | null;
-    }) => p.provider_name === 'garmin' && String(p.user_id) === String(userId)
-  );
-  if (!provider) {
+  if (!provider || String(provider.user_id) !== String(userId)) {
     return null;
   }
   return buildOwnGarminProviderSnapshot(userId, provider);

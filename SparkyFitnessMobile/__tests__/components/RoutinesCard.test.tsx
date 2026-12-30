@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  act,
 } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { RoutineItem, RoutinesResponse } from '@workspace/shared';
@@ -53,18 +54,19 @@ const response = (routines: RoutineItem[]): RoutinesResponse => ({
   routines,
 });
 
-function renderCard() {
+function renderCard(onSetUp?: () => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   client.setQueryData(serverConfigsQueryKey, {
     activeConfig: { id: 'server-1', url: 'https://example.test' },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
-      <RoutinesCard selectedDate="2026-12-20" />
+      <RoutinesCard selectedDate="2026-12-20" onSetUp={onSetUp} />
     </QueryClientProvider>
   );
+  return { ...view, client };
 }
 
 describe('RoutinesCard', () => {
@@ -153,5 +155,28 @@ describe('RoutinesCard', () => {
     expect(screen.queryByText('Use the soft brush')).toBeNull();
     fireEvent.press(screen.getByText('Show notes'));
     expect(await screen.findByText('Use the soft brush')).toBeTruthy();
+  });
+
+  it('explains how to add a routine when there are none', async () => {
+    mockFetch.mockResolvedValue(response([]));
+    const onSetUp = jest.fn();
+    renderCard(onSetUp);
+
+    fireEvent.press(await screen.findByTestId('routines-setup-action'));
+
+    expect(onSetUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws nothing with no routines and no setup action', async () => {
+    mockFetch.mockResolvedValue(response([]));
+    const { client } = renderCard();
+
+    // Wait for the empty answer itself, not just for the request to start.
+    await waitFor(() => {
+      expect(mockFetch).toHaveBeenCalled();
+      expect(client.isFetching()).toBe(0);
+    });
+    await act(async () => {});
+    expect(screen.queryByTestId('routines-setup-card')).toBeNull();
   });
 });

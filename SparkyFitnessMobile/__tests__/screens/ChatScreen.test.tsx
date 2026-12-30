@@ -316,9 +316,14 @@ jest.mock('@assistant-ui/react-native', () => {
       Root: Box,
       Content: ({
         renderText,
+        renderToolCall,
       }: {
         renderText?: (args: {
           part: { type: 'text'; text: string };
+          index: number;
+        }) => React.ReactNode;
+        renderToolCall?: (args: {
+          part: { type: string };
           index: number;
         }) => React.ReactNode;
       }) => {
@@ -327,6 +332,9 @@ jest.mock('@assistant-ui/react-native', () => {
         return React.createElement(
           React.Fragment,
           null,
+          ...parts
+            .filter((part: { type: string }) => part.type === 'tool-call')
+            .map((part, index) => renderToolCall?.({ part, index })),
           parts
             .filter((part) => part.type === 'text' && part.text)
             .map((part, index) =>
@@ -377,6 +385,16 @@ jest.mock('@assistant-ui/react-native', () => {
         );
       },
     },
+  };
+});
+
+jest.mock('../../src/components/chat/ApprovalCard', () => {
+  const { Text } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: ({ part }: { part: { approval: { resolution?: string } } }) => (
+      <Text>{`approval ${part.approval.resolution ?? 'pending'}`}</Text>
+    ),
   };
 });
 
@@ -2451,6 +2469,39 @@ describe('ChatScreen photo attachments', () => {
     expect(screen.getByTestId('user-message-bubble')).toBeTruthy();
     expect(screen.getByText('How many calories in this?')).toBeTruthy();
     expect(screen.getByText('Copy')).toBeTruthy();
+  });
+});
+
+describe('ChatScreen tool calls', () => {
+  it('keeps the approval card when a new message drops an unanswered approval', async () => {
+    photoTestState.__mockChatIsEmpty = false;
+    const show = (call: object) => {
+      const parts = [
+        {
+          type: 'tool-call',
+          toolCallId: 'call',
+          toolName: 'sparky_manage_food',
+          args: {},
+          argsText: '{}',
+          ...call,
+        },
+      ] as never;
+      photoTestState.__mockMessageState = {
+        id: 'skipped',
+        role: 'assistant',
+        status: { type: 'complete' },
+        content: parts,
+        parts,
+        attachments: [],
+      };
+    };
+    show({ approval: { id: 'approval' } });
+    const screen = renderScreen();
+    expect(await screen.findByText('approval pending')).toBeTruthy();
+
+    show({ isError: true });
+    screen.rerenderThread();
+    expect(screen.getByText('approval cancelled')).toBeTruthy();
   });
 });
 

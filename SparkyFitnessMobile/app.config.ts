@@ -66,6 +66,7 @@ const androidPermissions = [
   'android.permission.health.READ_POWER',
   'android.permission.health.READ_RESPIRATORY_RATE',
   'android.permission.health.READ_RESTING_HEART_RATE',
+  'android.permission.health.READ_SKIN_TEMPERATURE',
   'android.permission.health.READ_SLEEP',
   'android.permission.health.READ_SPEED',
   'android.permission.health.READ_STEPS',
