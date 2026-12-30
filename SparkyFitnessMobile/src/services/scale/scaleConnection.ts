@@ -174,10 +174,17 @@ export async function connectPairedScale(
     releaseMine();
     return outcome;
   }
-  startupCompleted = true;
   if (disconnectedDuringStartup) {
-    releaseMine();
+    try {
+      await outcome.close();
+    } catch {
+      // best-effort cleanup of the disconnected session/link
+    } finally {
+      releaseMine();
+    }
+    return { kind: 'failed', reason: 'not-found' };
   }
+  startupCompleted = true;
   return {
     kind: 'connected',
     setNutritionProfile: outcome.setNutritionProfile,
