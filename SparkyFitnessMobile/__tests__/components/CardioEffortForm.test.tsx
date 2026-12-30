@@ -38,7 +38,7 @@ describe('CardioEffortForm', () => {
         'Duration in minutes and seconds for Run'
       );
       expect(input.props.value).toBe('30:00');
-      expect(input.props.className).toContain('w-full');
+      expect(input.props.className.split(/\s+/)).toContain('w-full');
     } finally {
       size.mockRestore();
     }

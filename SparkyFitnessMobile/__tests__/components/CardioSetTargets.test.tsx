@@ -54,7 +54,7 @@ describe('CardioSetTargets', () => {
         'Target pace in minutes and seconds per km for Run'
       );
       expect(input.props.value).toBe('5:00');
-      expect(input.props.className).toContain('w-full');
+      expect(input.props.className.split(/\s+/)).toContain('w-full');
     } finally {
       size.mockRestore();
     }
