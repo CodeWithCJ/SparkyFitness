@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import GarminStepGoalSetting from '../../src/components/GarminStepGoalSetting';
 import { fetchGarminConnected } from '../../src/services/api/garminApi';
@@ -8,6 +8,9 @@ import { updatePreferences } from '../../src/services/api/preferencesApi';
 let mockSaved: boolean | undefined;
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { use_garmin_step_goal: mockSaved } }),
+}));
+jest.mock('../../src/hooks/useRefetchOnFocus', () => ({
+  useRefetchOnFocus: jest.fn(),
 }));
 jest.mock('../../src/services/api/garminApi');
 jest.mock('../../src/services/api/preferencesApi');
@@ -46,7 +49,16 @@ it('is hidden without a Garmin connection', async () => {
   mockConnected.mockResolvedValue(false);
   const { queryByLabelText } = renderSetting();
   await waitFor(() => expect(mockConnected).toHaveBeenCalled());
+  // Let the "not connected" answer land before checking the switch is absent.
+  await act(async () => {
+    await mockConnected.mock.results[0]?.value;
+  });
   expect(queryByLabelText(LABEL)).toBeNull();
+});
+
+it('shows the switch when the connection answer is yes', async () => {
+  const { findByLabelText } = renderSetting();
+  expect(await findByLabelText(LABEL)).toBeTruthy();
 });
 
 it('is hidden on a server without the setting', () => {

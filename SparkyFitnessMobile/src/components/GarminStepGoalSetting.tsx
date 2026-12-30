@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { usePreferences } from '../hooks/usePreferences';
+import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import {
   dailySummaryRootQueryKey,
   garminConnectedQueryKey,
@@ -21,12 +22,14 @@ const GarminStepGoalSetting: React.FC = () => {
   const { preferences } = usePreferences();
   // Undefined on a server that does not have the setting yet.
   const saved = preferences?.use_garmin_step_goal;
-  const { data: garminConnected } = useQuery({
+  const { data: garminConnected, refetch } = useQuery({
     queryKey: garminConnectedQueryKey,
     queryFn: fetchGarminConnected,
     enabled: saved !== undefined,
     retry: false,
   });
+  // Linking Garmin on the web should show here when the person comes back.
+  useRefetchOnFocus(refetch, saved !== undefined);
   const mutation = useMutation({
     mutationFn: (value: boolean) =>
       updatePreferences({ use_garmin_step_goal: value }),
