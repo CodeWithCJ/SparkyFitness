@@ -3,6 +3,11 @@ import { recipeStepSchema } from '../api/Recipe.api.zod.ts';
 
 const nullableNumber = z.number().finite().nullable();
 
+/** Servings one shared food may carry, so a copy stays bounded. */
+export const MEAL_SHARE_MAX_SERVINGS_PER_FOOD = 100;
+/** Ingredient rows one shared meal may hold. */
+export const MEAL_SHARE_MAX_ITEMS_PER_MEAL = 500;
+
 /** One serving of a copied food, as stored in a share snapshot. */
 export const mealShareSnapshotVariantSchema = z.object({
   ref: z.string(),
@@ -53,7 +58,10 @@ export const mealShareSnapshotFoodSchema = z.object({
   provider_type: z.string().nullable(),
   provider_external_id: z.string().nullable(),
   fruit_veg_legume_percent: nullableNumber,
-  variants: z.array(mealShareSnapshotVariantSchema).min(1),
+  variants: z
+    .array(mealShareSnapshotVariantSchema)
+    .min(1)
+    .max(MEAL_SHARE_MAX_SERVINGS_PER_FOOD),
 });
 
 /** One ingredient row (a food or a linked meal) with its saved nutrition. */
@@ -93,7 +101,9 @@ export const mealShareSnapshotMealSchema = z.object({
    * over, so opening a link never fetches a host the sender chose.
    */
   images: z.array(z.string()).max(10).default([]),
-  items: z.array(mealShareSnapshotItemSchema),
+  items: z
+    .array(mealShareSnapshotItemSchema)
+    .max(MEAL_SHARE_MAX_ITEMS_PER_MEAL),
 });
 
 /**
