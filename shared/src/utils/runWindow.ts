@@ -17,7 +17,7 @@ const MS_PER_HOUR = 60 * 60 * 1000;
 /** WMO codes for thunder, freezing drizzle or rain, and heavy snow. */
 const SEVERE_CODES = new Set([56, 57, 66, 67, 75, 86, 95, 96, 99]);
 /** WMO codes for rain. */
-const RAIN_CODES = new Set([61, 63, 65, 80, 81, 82]);
+const RAIN_CODES = new Set([51, 53, 55, 61, 63, 65, 80, 81, 82]);
 const GALE_MPS = 17;
 /** The penalty of an hour too hot for any pace target. */
 const NO_TARGETS_HEAT = 15;

@@ -175,7 +175,7 @@ const RunWindowSettingsScreen: React.FC<Props> = () => {
               onSubmitEditing={() => void saveArea()}
             />
             {notFound ? (
-              <Text className="text-text-danger-subtle text-sm mt-2">
+              <Text className="text-icon-danger text-sm mt-2">
                 {t('runWindowSettings.areaNotFound', {
                   defaultValue:
                     'That place was not found. Try a town or coordinates.',

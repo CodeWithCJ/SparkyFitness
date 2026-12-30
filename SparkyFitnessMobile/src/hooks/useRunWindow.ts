@@ -92,7 +92,8 @@ export function useRunWindow({
     const { response, place } = data;
     // A server from before this feature ignores `hours` and sends no weather
     // code, so it cannot rule out a thunderstorm: say nothing.
-    if (!response.configured || response.hours[0]?.weatherCode === undefined) {
+    const firstCode = response.hours[0]?.weatherCode;
+  if (!response.configured || firstCode === undefined || firstCode === null) {
       return null;
     }
     const window = chooseRunWindow({
