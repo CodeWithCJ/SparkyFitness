@@ -7,6 +7,8 @@ import {
   formatLabRange,
   formatLabValue,
   labHistoryPoints,
+  labResultsByDate,
+  matchesLabFastingFilter,
   labMarkerQueryFromId,
   labPresetDefaults,
   labPresetName,
@@ -252,9 +254,17 @@ describe('labHistoryPoints', () => {
       }),
     ]);
     expect(points).toEqual([
-      { day: '2026-03-01', value: 5.1 },
-      { day: '2026-09-12', value: 6.1 },
+      { day: '2026-03-01', value: 5.1, fasting: null },
+      { day: '2026-09-12', value: 6.1, fasting: null },
     ]);
+  });
+
+  it('carries each result’s fasting flag', () => {
+    const points = labHistoryPoints([
+      result({ id: 'a', entry_date: '2026-09-12', fasting: true }),
+      result({ id: 'b', entry_date: '2026-03-01', fasting: false }),
+    ]);
+    expect(points.map((p) => p.fasting)).toEqual([false, true]);
   });
 
   it('keeps same-day results in the order they were entered', () => {
@@ -606,6 +616,22 @@ describe('buildLabPickerOptions', () => {
     expect(keys[0]).toBe('hba1c');
     expect(keys[keys.length - 1]).toBe('ldl');
   });
+
+  it('puts an exact match first, ahead of the user markers that contain it', () => {
+    const many = buildLabMarkers(
+      Array.from({ length: 40 }, (_, i) =>
+        custom({ id: `m${i}`, name: `Ferritin lab ${i + 1}` })
+      ),
+      [],
+      {}
+    );
+    const [first, second] = buildLabPickerOptions(many, 'ferritin');
+    expect(first).toMatchObject({
+      kind: 'preset',
+      preset: { key: 'ferritin' },
+    });
+    expect(second).toMatchObject({ kind: 'custom' });
+  });
 });
 
 describe('labPresetName', () => {
@@ -645,5 +671,40 @@ describe('sex-aware presets', () => {
     expect(labSexFromGender('female')).toBe('female');
     expect(labSexFromGender('other')).toBeNull();
     expect(labSexFromGender(undefined)).toBeNull();
+  });
+});
+
+describe('labResultsByDate', () => {
+  it('groups results by test day, newest day first', () => {
+    const days = labResultsByDate([
+      result({ id: 'a', entry_date: '2026-03-01' }),
+      result({ id: 'b', entry_date: '2026-09-12' }),
+      result({ id: 'c', entry_date: '2026-03-01', marker_key: 'ldl' }),
+    ]);
+    expect(days.map((d) => d.date)).toEqual(['2026-09-12', '2026-03-01']);
+    expect(days[1].results.map((r) => r.id)).toEqual(['a', 'c']);
+  });
+});
+
+describe('matchesLabFastingFilter', () => {
+  it('shows not-recorded results only under all', () => {
+    const fasting = result({ fasting: true });
+    const notFasting = result({ fasting: false });
+    const unknown = result();
+    expect(
+      [fasting, notFasting, unknown].map((r) =>
+        matchesLabFastingFilter(r, 'all')
+      )
+    ).toEqual([true, true, true]);
+    expect(
+      [fasting, notFasting, unknown].map((r) =>
+        matchesLabFastingFilter(r, 'fasting')
+      )
+    ).toEqual([true, false, false]);
+    expect(
+      [fasting, notFasting, unknown].map((r) =>
+        matchesLabFastingFilter(r, 'not_fasting')
+      )
+    ).toEqual([false, true, false]);
   });
 });

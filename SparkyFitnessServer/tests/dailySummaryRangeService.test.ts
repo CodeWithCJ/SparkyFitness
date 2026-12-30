@@ -59,7 +59,9 @@ vi.mock('../models/preferenceRepository.js', () => ({
   default: { getUserPreferences: vi.fn() },
 }));
 vi.mock('../models/foodMisc.js', () => ({
-  default: { getDailySupplementTotals: vi.fn() },
+  default: {
+    getDailySupplementTotals: vi.fn(),
+  },
 }));
 vi.mock('../models/genericHealthRepository.js', () => ({
   getDeviceTotalCaloriesByDateRange: vi.fn(),

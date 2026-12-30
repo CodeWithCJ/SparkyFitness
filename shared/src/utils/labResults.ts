@@ -10,6 +10,9 @@ import type {
   LabSex,
 } from '../constants/labMarkers.ts';
 import type {
+  LabMarkerAliasResponse,
+  LabMarkerNameResponse,
+  LabMarkerRef,
   LabMarkerResponse,
   LabResultResponse,
 } from '../schemas/api/LabResults.api.zod.ts';
@@ -254,6 +257,8 @@ export const labResultStatus = (
 export type LabHistoryPoint = {
   day: string;
   value: number;
+  /** Whether the sample was taken fasting; null when not recorded. */
+  fasting: boolean | null;
 };
 
 /**
@@ -303,6 +308,7 @@ export const labHistoryPoints = (
   labPlottedResults(results, unit, markerRangeUnit).map((r) => ({
     day: r.entry_date,
     value: r.value_numeric as number,
+    fasting: r.fasting ?? null,
   }));
 
 /** Profile gender as a lab sex; anything else (unset, other) is unknown. */
@@ -364,6 +370,37 @@ export const buildLabMarkers = (
   });
 };
 
+/**
+ * The markers a merge can keep: the listed ones, plus every built-in marker
+ * that has no result yet, so a name can be merged into a built-in marker the
+ * user has not used.
+ */
+export const labMergeDestinations = (
+  markers: LabMarker[],
+  labels: LabMarkerLabels = {},
+  sex: LabSex | null = null
+): LabMarker[] => {
+  const listed = new Set(markers.map((m) => m.id));
+  const unused: LabMarker[] = [];
+  for (const preset of LAB_MARKER_PRESETS) {
+    const id = builtinMarkerId(preset.key);
+    if (listed.has(id)) continue;
+    const range = labPresetRange(preset, sex);
+    unused.push({
+      id,
+      markerKey: preset.key,
+      markerId: null,
+      name: labPresetName(preset, labels),
+      unit: preset.unit,
+      ref_range_low: range.low,
+      ref_range_high: range.high,
+      ref_range_unit: preset.unit,
+      latest: null,
+    });
+  }
+  return [...markers, ...unused.sort((a, b) => a.name.localeCompare(b.name))];
+};
+
 /** One row of the marker picker: a built-in preset or one of the user's own. */
 export type LabPickerOption =
   | { kind: 'preset'; preset: LabMarkerPreset }
@@ -372,7 +409,8 @@ export type LabPickerOption =
 /**
  * Picker contents for a search string: the user's own markers first, then the
  * built-in presets. Presets match on their localized name, English name and
- * aliases.
+ * aliases. A marker whose name or alias is exactly the search comes first, so
+ * a picker that shows only the first results still offers it.
  */
 export const buildLabPickerOptions = (
   markers: LabMarker[],
@@ -396,9 +434,21 @@ export const buildLabPickerOptions = (
     labPresetName(a, labels).localeCompare(labPresetName(b, labels))
   );
 
-  return [
+  const options: LabPickerOption[] = [
     ...custom.map((marker) => ({ kind: 'custom' as const, marker })),
     ...presets.map((preset) => ({ kind: 'preset' as const, preset })),
+  ];
+  if (needle === '') return options;
+  const exact = (text: string) => foldLabMarkerName(text) === needle;
+  const isExact = (option: LabPickerOption) =>
+    option.kind === 'custom'
+      ? exact(option.marker.name)
+      : exact(labPresetName(option.preset, labels)) ||
+        exact(option.preset.displayName) ||
+        option.preset.aliases.some(exact);
+  return [
+    ...options.filter(isExact),
+    ...options.filter((option) => !isExact(option)),
   ];
 };
 
@@ -414,3 +464,142 @@ export const labPresetDefaults = (
     ref_range_high: range.high,
   };
 };
+
+/** The fasting states a person can filter results by. */
+export type LabFastingFilter = 'all' | 'fasting' | 'not_fasting';
+
+/** Whether a result passes the fasting filter; "not recorded" shows only under all. */
+export const matchesLabFastingFilter = (
+  result: Pick<LabResultResponse, 'fasting'>,
+  filter: LabFastingFilter
+): boolean => {
+  if (filter === 'all') return true;
+  if (filter === 'fasting') return result.fasting === true;
+  return result.fasting === false;
+};
+
+/** One test day: every result taken that day. */
+export interface LabResultDay {
+  date: string;
+  results: LabResultResponse[];
+}
+
+/**
+ * Results grouped by test day, newest day first. Results of a day keep the
+ * order they were entered in.
+ */
+export const labResultsByDate = (
+  results: LabResultResponse[]
+): LabResultDay[] => {
+  const byDate = new Map<string, LabResultResponse[]>();
+  for (const result of results) {
+    const day = byDate.get(result.entry_date);
+    if (day) day.push(result);
+    else byDate.set(result.entry_date, [result]);
+  }
+  return [...byDate.entries()]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([date, dayResults]) => ({
+      date,
+      results: [...dayResults].sort((a, b) =>
+        (a.created_at ?? '').localeCompare(b.created_at ?? '')
+      ),
+    }));
+};
+
+/** The id the screens use for a marker ref (`builtin:<key>` or `custom:<uuid>`). */
+export const labMarkerIdFromRef = (ref: LabMarkerRef): string =>
+  ref.marker_key
+    ? builtinMarkerId(ref.marker_key)
+    : customMarkerId(ref.custom_marker_id as string);
+
+/** The marker ref for a screen marker. */
+export const labMarkerRef = (
+  marker: Pick<LabMarker, 'markerKey' | 'markerId'>
+): LabMarkerRef =>
+  marker.markerKey
+    ? { marker_key: marker.markerKey }
+    : { custom_marker_id: marker.markerId };
+
+/** The marker id of a result (`builtin:<key>` or `custom:<uuid>`). */
+export const labResultMarkerId = (
+  result: Pick<LabResultResponse, 'marker_key' | 'custom_marker_id'>
+): string =>
+  result.marker_key
+    ? builtinMarkerId(result.marker_key)
+    : customMarkerId(result.custom_marker_id as string);
+
+/** What alias resolution needs from an alias (or a built-in marker's own name). */
+export type LabMarkerAliasLookup = Pick<
+  LabMarkerAliasResponse,
+  'alias_name' | 'alias_marker_key' | 'marker_key' | 'custom_marker_id'
+>;
+type AliasLookup = LabMarkerAliasLookup;
+
+/**
+ * The marker a result goes to when the user merged its marker into another:
+ * first by the name the report printed (any case), then by the built-in
+ * marker that name matched. Null when no alias applies. An alias never points
+ * at itself, so one lookup is enough.
+ */
+export const resolveLabMarkerAlias = (
+  aliases: readonly AliasLookup[],
+  name: string | null | undefined,
+  markerKey: string | null | undefined
+): LabMarkerRef | null => {
+  const needle = name?.trim().toLowerCase();
+  const hit =
+    (needle
+      ? aliases.find((a) => a.alias_name?.toLowerCase() === needle)
+      : undefined) ??
+    (markerKey
+      ? aliases.find((a) => a.alias_marker_key === markerKey)
+      : undefined);
+  if (!hit) return null;
+  return hit.marker_key
+    ? { marker_key: hit.marker_key }
+    : { custom_marker_id: hit.custom_marker_id };
+};
+
+/**
+ * The marker labels with the user's own names for built-in markers in place
+ * of the catalog names.
+ */
+export const withLabMarkerNames = (
+  labels: LabMarkerLabels,
+  names: readonly Pick<LabMarkerNameResponse, 'marker_key' | 'display_name'>[]
+): LabMarkerLabels =>
+  names.length === 0
+    ? labels
+    : {
+        ...labels,
+        ...Object.fromEntries(names.map((n) => [n.marker_key, n.display_name])),
+      };
+
+/**
+ * The aliases to resolve imported names with: the merge aliases, and the
+ * user's own name for each renamed built-in marker, so a report printing that
+ * name lands on the built-in marker.
+ */
+export const labMarkerAliasLookups = (
+  aliases: readonly LabMarkerAliasLookup[],
+  names: readonly Pick<
+    LabMarkerNameResponse,
+    'marker_key' | 'display_name'
+  >[] = []
+): LabMarkerAliasLookup[] => [
+  ...aliases,
+  ...names
+    .filter(
+      (n) =>
+        !aliases.some(
+          (a) => a.alias_name?.toLowerCase() === n.display_name.toLowerCase()
+        )
+    )
+    .map((n) => ({
+      alias_name: n.display_name,
+      alias_marker_key: null,
+      marker_key: n.marker_key,
+      custom_marker_id: null,
+    })),
+];

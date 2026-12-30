@@ -8,11 +8,23 @@
       "displayNameKey": "settings.language.english",
       "defaultDisplayName": "English"
     },
+    "ar": {
+      "languageCode": "ar",
+      "intlLocale": "ar-SA",
+      "displayNameKey": "settings.language.arabic",
+      "defaultDisplayName": "العربية"
+    },
     "bg": {
       "languageCode": "bg",
       "intlLocale": "bg-BG",
       "displayNameKey": "settings.language.bulgarian",
       "defaultDisplayName": "Български"
+    },
+    "ca": {
+      "languageCode": "ca",
+      "intlLocale": "ca-ES",
+      "displayNameKey": "settings.language.catalan",
+      "defaultDisplayName": "Català"
     },
     "cs": {
       "languageCode": "cs",
@@ -20,11 +32,23 @@
       "displayNameKey": "settings.language.czech",
       "defaultDisplayName": "Čeština"
     },
+    "da": {
+      "languageCode": "da",
+      "intlLocale": "da-DK",
+      "displayNameKey": "settings.language.danish",
+      "defaultDisplayName": "Dansk"
+    },
     "de": {
       "languageCode": "de",
       "intlLocale": "de-DE",
       "displayNameKey": "settings.language.german",
       "defaultDisplayName": "Deutsch"
+    },
+    "el": {
+      "languageCode": "el",
+      "intlLocale": "el-GR",
+      "displayNameKey": "settings.language.greek",
+      "defaultDisplayName": "Ελληνικά"
     },
     "es": {
       "languageCode": "es",
@@ -32,11 +56,41 @@
       "displayNameKey": "settings.language.spanish",
       "defaultDisplayName": "Español"
     },
+    "fa": {
+      "languageCode": "fa",
+      "intlLocale": "fa-IR",
+      "displayNameKey": "settings.language.persian",
+      "defaultDisplayName": "فارسی"
+    },
+    "fi": {
+      "languageCode": "fi",
+      "intlLocale": "fi-FI",
+      "displayNameKey": "settings.language.finnish",
+      "defaultDisplayName": "Suomi"
+    },
     "fr": {
       "languageCode": "fr",
       "intlLocale": "fr-FR",
       "displayNameKey": "settings.language.french",
       "defaultDisplayName": "Français"
+    },
+    "guz": {
+      "languageCode": "guz",
+      "intlLocale": "guz-KE",
+      "displayNameKey": "settings.language.gusii",
+      "defaultDisplayName": "Ekegusii"
+    },
+    "he": {
+      "languageCode": "he",
+      "intlLocale": "he-IL",
+      "displayNameKey": "settings.language.hebrew",
+      "defaultDisplayName": "עברית"
+    },
+    "hr": {
+      "languageCode": "hr",
+      "intlLocale": "hr-HR",
+      "displayNameKey": "settings.language.croatian",
+      "defaultDisplayName": "Hrvatski"
     },
     "hu": {
       "languageCode": "hu",
@@ -44,11 +98,29 @@
       "displayNameKey": "settings.language.hungarian",
       "defaultDisplayName": "Magyar"
     },
+    "id": {
+      "languageCode": "id",
+      "intlLocale": "id-ID",
+      "displayNameKey": "settings.language.indonesian",
+      "defaultDisplayName": "Bahasa Indonesia"
+    },
     "it": {
       "languageCode": "it",
       "intlLocale": "it-IT",
       "displayNameKey": "settings.language.italian",
       "defaultDisplayName": "Italiano"
+    },
+    "ja": {
+      "languageCode": "ja",
+      "intlLocale": "ja-JP",
+      "displayNameKey": "settings.language.japanese",
+      "defaultDisplayName": "日本語"
+    },
+    "kk": {
+      "languageCode": "kk",
+      "intlLocale": "kk-KZ",
+      "displayNameKey": "settings.language.kazakh",
+      "defaultDisplayName": "Қазақ тілі"
     },
     "ko": {
       "languageCode": "ko",
@@ -80,11 +152,23 @@
       "displayNameKey": "settings.language.polish",
       "defaultDisplayName": "Polski"
     },
+    "pt": {
+      "languageCode": "pt",
+      "intlLocale": "pt-PT",
+      "displayNameKey": "settings.language.portuguese",
+      "defaultDisplayName": "Português"
+    },
     "pt-BR": {
       "languageCode": "pt-BR",
       "intlLocale": "pt-BR",
       "displayNameKey": "settings.language.brazilianPortuguese",
       "defaultDisplayName": "Português (Brasil)"
+    },
+    "ro": {
+      "languageCode": "ro",
+      "intlLocale": "ro-RO",
+      "displayNameKey": "settings.language.romanian",
+      "defaultDisplayName": "Română"
     },
     "ru": {
       "languageCode": "ru",
@@ -92,11 +176,59 @@
       "displayNameKey": "settings.language.russian",
       "defaultDisplayName": "Русский"
     },
+    "sk": {
+      "languageCode": "sk",
+      "intlLocale": "sk-SK",
+      "displayNameKey": "settings.language.slovak",
+      "defaultDisplayName": "Slovenčina"
+    },
+    "sl": {
+      "languageCode": "sl",
+      "intlLocale": "sl-SI",
+      "displayNameKey": "settings.language.slovenian",
+      "defaultDisplayName": "Slovenščina"
+    },
+    "sr": {
+      "languageCode": "sr",
+      "intlLocale": "sr-RS",
+      "displayNameKey": "settings.language.serbian",
+      "defaultDisplayName": "Српски"
+    },
+    "sv": {
+      "languageCode": "sv",
+      "intlLocale": "sv-SE",
+      "displayNameKey": "settings.language.swedish",
+      "defaultDisplayName": "Svenska"
+    },
+    "ta": {
+      "languageCode": "ta",
+      "intlLocale": "ta-IN",
+      "displayNameKey": "settings.language.tamil",
+      "defaultDisplayName": "தமிழ்"
+    },
+    "te": {
+      "languageCode": "te",
+      "intlLocale": "te-IN",
+      "displayNameKey": "settings.language.telugu",
+      "defaultDisplayName": "తెలుగు"
+    },
     "tr": {
       "languageCode": "tr",
       "intlLocale": "tr-TR",
       "displayNameKey": "settings.language.turkish",
       "defaultDisplayName": "Türkçe"
+    },
+    "uk": {
+      "languageCode": "uk",
+      "intlLocale": "uk-UA",
+      "displayNameKey": "settings.language.ukrainian",
+      "defaultDisplayName": "Українська"
+    },
+    "vi": {
+      "languageCode": "vi",
+      "intlLocale": "vi-VN",
+      "displayNameKey": "settings.language.vietnamese",
+      "defaultDisplayName": "Tiếng Việt"
     },
     "yue-Hant": {
       "languageCode": "yue-Hant",

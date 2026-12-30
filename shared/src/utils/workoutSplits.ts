@@ -20,6 +20,10 @@ interface WorkoutSplitExerciseBase {
   incrementKg: number;
   /** Exercises sharing a number are done back to back. */
   supersetGroup?: number;
+  /** The sets count for one side and are done on both. */
+  eachSide?: true;
+  /** Planned rest after each set, when the program says how long. */
+  restSeconds?: number;
 }
 
 /** Counted in reps; `reps` is the bottom of the range when `repGoal` is set. */
@@ -27,6 +31,8 @@ export interface WorkoutSplitRepsExercise extends WorkoutSplitExerciseBase {
   reps: number;
   /** Top of the rep range: reaching it on every set earns a heavier load. */
   repGoal?: number;
+  /** Jumps, done with body weight: never progressed with a load. */
+  jump?: true;
   durationSeconds?: never;
 }
 
@@ -35,6 +41,7 @@ export interface WorkoutSplitTimedExercise extends WorkoutSplitExerciseBase {
   durationSeconds: number;
   reps?: never;
   repGoal?: never;
+  jump?: never;
 }
 
 export type WorkoutSplitExercise =
@@ -54,7 +61,7 @@ export const WORKOUT_SPLIT_VENUES = ['home', 'garage', 'gym'] as const;
  */
 export type WorkoutSplitVenue = (typeof WORKOUT_SPLIT_VENUES)[number];
 
-export const WORKOUT_SPLIT_GOALS = ['muscle', 'strength'] as const;
+export const WORKOUT_SPLIT_GOALS = ['muscle', 'strength', 'running'] as const;
 export type WorkoutSplitGoal = (typeof WORKOUT_SPLIT_GOALS)[number];
 
 export interface WorkoutSplit {
@@ -90,6 +97,9 @@ interface LiftOptions {
   /** Heavier jumps for the big lower-body lifts. */
   lower?: boolean;
   superset?: number;
+  eachSide?: boolean;
+  /** Rest after each set, in seconds. */
+  rest?: number;
 }
 
 /** One exercise: `sets` x `reps`, progressing by rep goal unless `linear`. */
@@ -108,6 +118,24 @@ function lift(
     progressionMode: options.linear ? 'fixed' : 'rep_goal',
     incrementKg: lower ? LOWER_INCREMENT_KG : UPPER_INCREMENT_KG,
     ...(options.superset ? { supersetGroup: options.superset } : {}),
+    ...(options.eachSide ? { eachSide: true } : {}),
+    ...(options.rest ? { restSeconds: options.rest } : {}),
+  };
+}
+
+/** Jumps: `sets` x `contacts`, with no weight to add. */
+function jumps(
+  exerciseId: string,
+  sets: number,
+  contacts: number
+): WorkoutSplitRepsExercise {
+  return {
+    exerciseId,
+    sets,
+    reps: contacts,
+    progressionMode: 'manual',
+    incrementKg: 0,
+    jump: true,
   };
 }
 
@@ -115,7 +143,8 @@ function lift(
 function hold(
   exerciseId: string,
   sets: number,
-  seconds: number
+  seconds: number,
+  options: { eachSide?: boolean } = {}
 ): WorkoutSplitTimedExercise {
   return {
     exerciseId,
@@ -123,6 +152,7 @@ function hold(
     durationSeconds: seconds,
     progressionMode: 'manual',
     incrementKg: 0,
+    ...(options.eachSide ? { eachSide: true } : {}),
   };
 }
 
@@ -174,6 +204,19 @@ const SINGLE_LEG_BRIDGE = 'Single_Leg_Glute_Bridge';
 const CLOSE_GRIP_BENCH = 'Close-Grip_Barbell_Bench_Press';
 const FRONT_SQUAT = 'Front_Barbell_Squat';
 const BARBELL_CALF_RAISE = 'Standing_Barbell_Calf_Raise';
+const BARBELL_STEP_UP = 'Barbell_Step_Ups';
+const SEATED_CALF_RAISE = 'Seated_Calf_Raise';
+const BARBELL_SEATED_CALF_RAISE = 'Barbell_Seated_Calf_Raise';
+const DB_SEATED_CALF_RAISE = 'Dumbbell_Seated_One-Leg_Calf_Raise';
+const SIDE_PLANK = 'Side_Bridge';
+/** The quick, low skips closest to pogo jumps, which the database lacks. */
+const POGO_JUMPS = 'Fast_Skipping';
+
+/** Two to three minutes on the first two lifts of a runner's session. */
+const RUNNER_MAIN_REST = 150;
+/** Heavy for few reps, a little more once every set is done. */
+const RUNNER_MAIN = { linear: true, rest: RUNNER_MAIN_REST } as const;
+const RUNNER_MAIN_EACH_SIDE = { ...RUNNER_MAIN, eachSide: true } as const;
 
 const FULL_BODY_A: WorkoutSplitSession = {
   id: 'full_body_a',
@@ -661,6 +704,102 @@ export const WORKOUT_SPLITS: readonly WorkoutSplit[] = [
           lift(SPLIT_SQUAT, 3, 8, { to: 12, lower: true }),
           lift(SINGLE_LEG_BRIDGE, 3, 10, { to: 15 }),
           lift(DB_CALF_RAISE, 4, 12, { to: 20 }),
+        ],
+      },
+    ],
+  },
+  {
+    // Heavy and short, twice a week beside a running plan. These are the full
+    // sessions; `runnerStrength.ts` lays out the lighter first weeks, the days
+    // and the easing off before a race. At most five sets a session load the
+    // thighs and hips, jumps aside, to keep the soreness down.
+    id: 'runner_strength_2',
+    level: 'beginner',
+    goal: 'running',
+    venue: 'gym',
+    daysPerWeek: 2,
+    sessions: [
+      {
+        id: 'runner_a',
+        exercises: [
+          lift(SQUAT, 3, 5, RUNNER_MAIN),
+          lift(SPLIT_SQUAT, 2, 6, RUNNER_MAIN_EACH_SIDE),
+          lift(CALF_RAISE, 3, 8, { linear: true }),
+          lift(CABLE_ROW, 2, 8, { linear: true }),
+          jumps(POGO_JUMPS, 3, 10),
+        ],
+      },
+      {
+        id: 'runner_b',
+        exercises: [
+          lift(ROMANIAN_DEADLIFT, 3, 6, RUNNER_MAIN),
+          lift(STEP_UP, 2, 6, RUNNER_MAIN_EACH_SIDE),
+          lift(SEATED_CALF_RAISE, 3, 10, { linear: true }),
+          lift(DB_SHOULDER_PRESS, 2, 8, { linear: true }),
+          hold(SIDE_PLANK, 2, 30, { eachSide: true }),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'runner_strength_2_garage',
+    level: 'beginner',
+    goal: 'running',
+    venue: 'garage',
+    daysPerWeek: 2,
+    sessions: [
+      {
+        id: 'runner_a',
+        exercises: [
+          lift(SQUAT, 3, 5, RUNNER_MAIN),
+          lift(SPLIT_SQUAT, 2, 6, RUNNER_MAIN_EACH_SIDE),
+          lift(BARBELL_CALF_RAISE, 3, 8, { linear: true }),
+          lift(ROW, 2, 8, { linear: true }),
+          jumps(POGO_JUMPS, 3, 10),
+        ],
+      },
+      {
+        id: 'runner_b',
+        exercises: [
+          lift(ROMANIAN_DEADLIFT, 3, 6, RUNNER_MAIN),
+          lift(BARBELL_STEP_UP, 2, 6, RUNNER_MAIN_EACH_SIDE),
+          lift(BARBELL_SEATED_CALF_RAISE, 3, 10, { linear: true }),
+          lift(OVERHEAD_PRESS, 2, 8, { linear: true }),
+          hold(SIDE_PLANK, 2, 30, { eachSide: true }),
+        ],
+      },
+    ],
+  },
+  {
+    // One leg at a time, so dumbbells are heavy enough.
+    id: 'runner_strength_2_home',
+    level: 'beginner',
+    goal: 'running',
+    venue: 'home',
+    daysPerWeek: 2,
+    sessions: [
+      {
+        id: 'runner_a',
+        exercises: [
+          lift(SPLIT_SQUAT, 3, 6, RUNNER_MAIN_EACH_SIDE),
+          lift(STEP_UP, 2, 6, RUNNER_MAIN_EACH_SIDE),
+          lift(DB_CALF_RAISE, 3, 8, { linear: true }),
+          lift(ONE_ARM_ROW, 2, 8, { linear: true, eachSide: true }),
+          jumps(POGO_JUMPS, 3, 10),
+        ],
+      },
+      {
+        id: 'runner_b',
+        exercises: [
+          lift(DB_ROMANIAN_DEADLIFT, 3, 6, RUNNER_MAIN),
+          lift(SINGLE_LEG_BRIDGE, 2, 8, {
+            to: 12,
+            eachSide: true,
+            rest: RUNNER_MAIN_REST,
+          }),
+          lift(DB_SEATED_CALF_RAISE, 3, 10, { linear: true, eachSide: true }),
+          lift(PUSH_UPS, 2, 8, { to: 15 }),
+          hold(SIDE_PLANK, 2, 30, { eachSide: true }),
         ],
       },
     ],

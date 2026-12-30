@@ -372,8 +372,6 @@
       "stepCount": "{{totalInstructions}} lépés közül a {{currentInstructionIndex}} lépés"
     },
     "importFit": {
-      "title": "FIT-fájlok importálása",
-      "description": "Töltsd fel a készülékedről vagy az alkalmazásodból exportált FIT-tevékenységi fájlokat (egyszerre legfeljebb 10-et). Minden fájl egy naplóbejegyzéssé válik, amely tartalmazza a pulzusszámot, a köröket és egyéb jelentési adatokat. A fájl újbóli feltöltése frissíti a hozzá tartozó bejegyzést.",
       "importButton": "{{count}} fájl(ok) importálása",
       "importing": "Importálás...",
       "successTitle": "Importálás Befejezve",

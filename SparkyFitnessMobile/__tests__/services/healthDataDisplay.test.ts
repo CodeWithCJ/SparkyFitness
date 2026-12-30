@@ -466,6 +466,27 @@ describe('fetchHealthDisplayData', () => {
       expect(await displayFor('OvernightBodyTemperature')).toBe('36.5°C');
     });
 
+    it('formats Health Connect SkinTemperature baseline+delta and delta-only records', async () => {
+      mockReadHealthRecords.mockResolvedValue([
+        {
+          startTime: '2026-06-01T23:00:00Z',
+          endTime: '2026-06-02T07:00:00Z',
+          baseline: { inCelsius: 34.1 },
+          deltas: [{ time: '2026-06-02T02:00:00Z', delta: { inCelsius: 0.3 } }],
+        },
+      ]);
+      expect(await displayFor('SkinTemperature')).toBe('34.4°C');
+
+      mockReadHealthRecords.mockResolvedValue([
+        {
+          startTime: '2026-06-01T23:00:00Z',
+          endTime: '2026-06-02T07:00:00Z',
+          deltas: [{ time: '2026-06-02T02:00:00Z', delta: { inCelsius: 0.3 } }],
+        },
+      ]);
+      expect(await displayFor('SkinTemperature')).toBe('+0.3°C');
+    });
+
     it('formats zero-valued temperature, mass, height and glucose records', async () => {
       mockReadHealthRecords.mockResolvedValue([
         { time: '2026-06-01T00:00:00Z', temperature: { inCelsius: 0 } },

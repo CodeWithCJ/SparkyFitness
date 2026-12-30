@@ -117,7 +117,14 @@ export async function getStatus(userId: string): Promise<SocialStatus> {
     );
     base.is_child = child.rows[0]?.child === true;
     const profile = await readProfile(db, userId, { userId });
-    if (!profile) return base;
+    if (!profile) {
+      const reserved = await db.query<{ handle: string }>(
+        'SELECT handle FROM public.xp_leaderboard_members WHERE user_id = $1',
+        [userId]
+      );
+      base.reserved_handle = reserved.rows[0]?.handle ?? null;
+      return base;
+    }
     const counts = await db.query<{ unread: number; requests: number }>(
       `SELECT
          (SELECT COUNT(*)::int FROM public.social_notifications n

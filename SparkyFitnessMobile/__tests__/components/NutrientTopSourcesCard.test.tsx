@@ -87,4 +87,18 @@ describe('NutrientTopSourcesCard', () => {
     fireEvent.press(getByTestId('top-source-toggle-0'));
     expect(queryByTestId('top-source-entry-1')).toBeNull();
   });
+
+  it('gathers the smallest foods in one Other row that does not expand', () => {
+    const { getByTestId, queryByTestId } = renderCard({
+      entries: [60, 20, 12, 5, 3].map((calcium, i) =>
+        entry({ id: `${i}`, food_id: `${i}`, food_name: `F${i}`, calcium })
+      ),
+    });
+    expect(getByTestId('top-source-other')).toHaveTextContent(
+      /Other.*2 more foods.*8 mg.*8%/
+    );
+    fireEvent.press(getByTestId('top-source-other'));
+    expect(queryByTestId('top-source-entry-3')).toBeNull();
+    expect(queryByTestId('top-source-3')).toBeNull();
+  });
 });

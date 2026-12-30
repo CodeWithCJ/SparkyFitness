@@ -71,15 +71,15 @@ export function useMeasurementsRange({
 
   useRefetchOnFocus(query.refetch, enabled);
 
-  // Raw (unadjusted) goal for each day; a day without a steps goal is null so the
+  // Adjusted goals, because each day's step goal may be Garmin's; a day without a steps goal is null so the
   // chart draws no line for it.
   const {
     data: stepsGoals,
     isError: isGoalsError,
     refetch: refetchGoals,
   } = useQuery({
-    queryKey: goalsRangeQueryKey(startDate, today, false),
-    queryFn: () => fetchGoalsRange(startDate, today, false),
+    queryKey: goalsRangeQueryKey(startDate, today, true),
+    queryFn: () => fetchGoalsRange(startDate, today, true),
     enabled,
     select: (goalsByDay) => {
       const resolvedGoals: (number | null)[] = [];

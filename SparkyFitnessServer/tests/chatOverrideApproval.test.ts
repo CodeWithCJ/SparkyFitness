@@ -20,6 +20,7 @@ import measurementService from '../services/measurementService.js';
 import preferenceService from '../services/preferenceService.js';
 import goalService from '../services/goalService.js';
 import goalRepository from '../models/goalRepository.js';
+import fastingRepository from '../models/fastingRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
@@ -215,6 +216,104 @@ describe('override cards', () => {
     expect(await decide(gate, 'sparky_manage_checkin', input)).toBe(
       'not-applicable'
     );
+  });
+
+  it('asks for a fast edit or delete, and not for a call without an action', async () => {
+    const gate = createChatApprovalGate(user, new Map(), [], async () => false);
+    for (const input of [
+      { action: 'delete_fasting', fast_id: 'f' },
+      { action: 'update_fasting', fast_id: 'f' },
+      { delete_fasting: { fast_id: 'f' } },
+      { log_mood: { delete_fasting: { fast_id: 'f' } } },
+    ]) {
+      expect(await decide(gate, 'sparky_manage_checkin', input)).toBe(
+        'user-approval'
+      );
+    }
+    for (const input of [
+      { weight: 80 },
+      { action: 'list_fasting' },
+      { action: 'log_fasting', start_time: '2026-06-01T20:00:00Z' },
+    ]) {
+      expect(await decide(gate, 'sparky_manage_checkin', input)).toBe(
+        'not-applicable'
+      );
+    }
+  });
+
+  it('names the saved fast on the card', async () => {
+    const fast_id = '11111111-1111-4111-8111-111111111111';
+    const read = vi.spyOn(fastingRepository, 'getFastingById');
+    read.mockResolvedValue({
+      id: fast_id,
+      start_time: new Date('2026-06-01T20:00:00Z'),
+      end_time: new Date('2026-06-02T12:00:00Z'),
+    });
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        { action: 'delete_fasting', fast_id },
+        'u'
+      )
+    ).toEqual({
+      text: 'Fast 2026-06-01 20:00 → 2026-06-02 12:00',
+      kind: 'delete',
+    });
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        {
+          action: 'update_fasting',
+          fast_id,
+          end_time: '2026-06-02T10:00:00Z',
+        },
+        'u'
+      )
+    ).toEqual({
+      text: 'Change Fast 2026-06-01 20:00 → 2026-06-02 12:00: end → 2026-06-02 10:00',
+      kind: 'change',
+    });
+    read.mockResolvedValue({
+      id: fast_id,
+      status: 'ACTIVE',
+      start_time: new Date('2026-06-01T20:00:00Z'),
+      end_time: null,
+    });
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        {
+          action: 'update_fasting',
+          fast_id,
+          end_time: '2026-06-02T10:00:00Z',
+        },
+        'u'
+      )
+    ).toEqual({
+      text: 'Change Fast 2026-06-01 20:00 → now: end → 2026-06-02 10:00, status → COMPLETED',
+      kind: 'change',
+    });
+    read.mockResolvedValue({
+      id: fast_id,
+      status: 'CANCELLED',
+      start_time: new Date('2026-06-01T20:00:00Z'),
+      end_time: null,
+    });
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        { action: 'delete_fasting', fast_id },
+        'u'
+      )
+    ).toEqual({ text: 'Fast 2026-06-01 20:00 → no end', kind: 'delete' });
+    read.mockResolvedValue(undefined);
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        { action: 'delete_fasting', fast_id },
+        'u'
+      )
+    ).toBeUndefined();
   });
 
   function toolSet(name: string) {

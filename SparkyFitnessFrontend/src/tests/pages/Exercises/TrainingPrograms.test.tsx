@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import {
@@ -39,9 +45,17 @@ jest.mock('@/hooks/Integrations/useGarminWorkoutPush', () => ({
   }),
 }));
 
+jest.mock('@/pages/Exercises/TrainingPrograms/SeasonPlanCard', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 let mockActingOnBehalf = false;
 jest.mock('@/contexts/ActiveUserContext', () => ({
-  useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),
+  useActiveUser: () => ({
+    isActingOnBehalf: mockActingOnBehalf,
+    activeUserId: 'user-1',
+  }),
 }));
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({ timezone: 'UTC', firstDayOfWeek: 1 }),
@@ -81,6 +95,7 @@ const setup = (program: RunProgramResponse | null) => {
 describe('TrainingPrograms page', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    window.localStorage.clear();
     mockActingOnBehalf = false;
     (useSaveRunProgramMutation as jest.Mock).mockReturnValue({
       mutate: save,
@@ -93,6 +108,37 @@ describe('TrainingPrograms page', () => {
     (useCustomRunPrograms as jest.Mock).mockReturnValue({
       programs: [],
       isLoading: false,
+    });
+  });
+
+  describe('strength for runners', () => {
+    it('is suggested to a runner until it is hidden', () => {
+      setup(makeRunProgram());
+      const hint = within(screen.getByTestId('runner-strength-hint'));
+      expect(
+        hint.getByRole('link', { name: 'See the program' })
+      ).toHaveAttribute('href', '/exercises/workout-splits?goal=running');
+      fireEvent.click(
+        hint.getByRole('button', { name: 'Hide this suggestion' })
+      );
+      expect(screen.queryByTestId('runner-strength-hint')).toBeNull();
+      cleanup();
+      setup(makeRunProgram());
+      expect(screen.queryByTestId('runner-strength-hint')).toBeNull();
+    });
+
+    it('is gone once opened', () => {
+      setup(makeRunProgram());
+      fireEvent.click(screen.getByRole('link', { name: 'See the program' }));
+      expect(screen.queryByTestId('runner-strength-hint')).toBeNull();
+    });
+
+    it('is not suggested for a paused or a walking program', () => {
+      setup(makeRunProgram({ enabled: false }));
+      expect(screen.queryByTestId('runner-strength-hint')).toBeNull();
+      cleanup();
+      setup(makeRunProgram({ program_id: 'walkFit' }));
+      expect(screen.queryByTestId('runner-strength-hint')).toBeNull();
     });
   });
 

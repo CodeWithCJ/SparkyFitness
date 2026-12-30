@@ -1,5 +1,5 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import NutrientTrendsScreen from '../../src/screens/NutrientTrendsScreen';
 
 let mockToday = '2026-12-10';
@@ -12,10 +12,10 @@ jest.mock('../../src/hooks/useScreenHeader', () => ({
 }));
 jest.mock('../../src/hooks/useNutritionTrends', () => ({
   useNutritionTrends: () => ({
-    data: [],
+    data: [{ date: '2026-12-10', protein: 80, sodium: 1360 }],
     isLoading: false,
     isError: false,
-    includedDays: [],
+    includedDays: [true],
   }),
 }));
 jest.mock('../../src/hooks/useFoodEntriesRange', () => ({
@@ -53,12 +53,41 @@ jest.mock('../../src/components/NutrientBarChart', () => {
   const { Text } = require('react-native');
   return {
     __esModule: true,
-    default: ({ selectedDay }: { selectedDay: string | null }) =>
+    default: ({
+      selectedDay,
+      onSelectDay,
+      data,
+    }: {
+      selectedDay: string | null;
+      onSelectDay: (day: string) => void;
+      data: { value: number }[];
+    }) =>
       React.createElement(
-        Text,
-        { testID: 'chart-selected-day' },
-        selectedDay ?? 'none'
+        React.Fragment,
+        null,
+        React.createElement(
+          Text,
+          {
+            testID: 'chart-selected-day',
+            onPress: () => onSelectDay('2026-12-04'),
+          },
+          selectedDay ?? 'none'
+        ),
+        React.createElement(
+          Text,
+          { testID: 'chart-values' },
+          data.map((point) => point.value).join(',')
+        )
       ),
+  };
+});
+jest.mock('../../src/components/NutrientDayBreakdown', () => {
+  const React = require('react');
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ day }: { day: string }) =>
+      React.createElement(Text, { testID: 'day-breakdown' }, day),
   };
 });
 jest.mock('../../src/components/NutrientTopSourcesCard', () => {
@@ -81,57 +110,67 @@ jest.mock('../../src/components/NutrientTopSourcesCard', () => {
   };
 });
 
-const renderScreen = (initialDay: string) =>
-  render(
-    <NutrientTrendsScreen
-      {...({
-        navigation: { navigate: jest.fn() },
-        route: {
-          params: {
-            nutrientKey: 'protein',
-            nutrientLabel: 'Protein',
-            unit: 'g',
-            goal: null,
-            initialDay,
-          },
+const screenElement = (initialDay?: string, nutrientKey = 'protein') => (
+  <NutrientTrendsScreen
+    {...({
+      navigation: { navigate: jest.fn() },
+      route: {
+        params: {
+          nutrientKey,
+          nutrientLabel: 'Protein',
+          unit: 'g',
+          initialDay,
         },
-      } as never)}
-    />
-  );
+      },
+    } as never)}
+  />
+);
 
-describe('NutrientTrendsScreen selection', () => {
+describe('NutrientTrendsScreen', () => {
   beforeEach(() => {
     mockToday = '2026-12-10';
   });
 
-  it('keeps an opened day outside every preset window labelled for Top Sources', () => {
-    const { getByTestId } = renderScreen('2026-08-01');
-    expect(getByTestId('chart-selected-day')).toHaveTextContent('2026-08-01');
-    expect(getByTestId('top-sources-day')).toHaveTextContent(/^2026-08-01\|/);
+  it('opens on the day it was opened for, without the chart', () => {
+    const { getByTestId, queryByTestId, getByText } = render(
+      screenElement('2026-12-09')
+    );
+    expect(getByTestId('day-breakdown')).toHaveTextContent('2026-12-09');
+    expect(queryByTestId('chart-selected-day')).toBeNull();
+    expect(getByText('Yesterday')).toBeTruthy();
   });
 
-  it('clears the selected day in both the chart and Top Sources at midnight rollover', () => {
-    const { getByTestId, rerender } = renderScreen('2026-12-04');
+  it('keeps the opened day behind its segment while a range is shown', () => {
+    const { getByTestId, queryByTestId, getByText } = render(
+      screenElement('2026-08-01')
+    );
+    fireEvent.press(getByText('30d'));
+    expect(queryByTestId('day-breakdown')).toBeNull();
+    expect(getByTestId('chart-selected-day')).toHaveTextContent('none');
+    fireEvent.press(getByText('Aug 1'));
+    expect(getByTestId('day-breakdown')).toHaveTextContent('2026-08-01');
+  });
+
+  it('opens on the 7 day chart when no day was given', () => {
+    const { getByTestId, getByText } = render(screenElement());
+    expect(getByTestId('chart-selected-day')).toBeTruthy();
+    fireEvent.press(getByText('Today'));
+    expect(getByTestId('day-breakdown')).toHaveTextContent('2026-12-10');
+  });
+
+  it('charts salt in grams from the sodium trend', () => {
+    const { getByTestId } = render(screenElement(undefined, 'salt_g'));
+    expect(getByTestId('chart-values')).toHaveTextContent('3.4');
+  });
+
+  it('clears a day picked on the chart in both cards at midnight rollover', () => {
+    const { getByTestId, rerender } = render(screenElement());
+    fireEvent.press(getByTestId('chart-selected-day'));
     expect(getByTestId('chart-selected-day')).toHaveTextContent('2026-12-04');
     expect(getByTestId('top-sources-day')).toHaveTextContent(/^2026-12-04\|/);
 
     mockToday = '2026-12-11';
-    rerender(
-      <NutrientTrendsScreen
-        {...({
-          navigation: { navigate: jest.fn() },
-          route: {
-            params: {
-              nutrientKey: 'protein',
-              nutrientLabel: 'Protein',
-              unit: 'g',
-              goal: null,
-              initialDay: '2026-12-04',
-            },
-          },
-        } as never)}
-      />
-    );
+    rerender(screenElement());
 
     expect(getByTestId('chart-selected-day')).toHaveTextContent('none');
     expect(getByTestId('top-sources-day')).toHaveTextContent('none|');

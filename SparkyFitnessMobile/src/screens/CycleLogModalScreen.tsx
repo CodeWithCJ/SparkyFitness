@@ -14,7 +14,6 @@ import MedicalDisclaimer from '../components/MedicalDisclaimer';
 import CycleTodayView from '../components/wellness/CycleTodayView';
 import PregnancyLogView from '../components/wellness/pregnancy/PregnancyLogView';
 import FertilityCard from '../components/wellness/ttc/FertilityCard';
-import TestQuickLog from '../components/wellness/ttc/TestQuickLog';
 import DateSelectRow from '../components/DateSelectRow';
 import CalendarSheet, {
   type CalendarSheetRef,
@@ -106,7 +105,6 @@ const CycleLogModalScreen: React.FC<CycleLogModalScreenProps> = ({
           {mode === 'ttc' && (
             <>
               <FertilityCard date={selectedDate} />
-              <TestQuickLog date={selectedDate} />
               <CycleTodayView
                 date={selectedDate}
                 onSaveSuccess={() => navigation.goBack()}

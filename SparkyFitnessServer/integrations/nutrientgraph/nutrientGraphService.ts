@@ -3,7 +3,7 @@ import type {
   ProviderCallContext,
 } from '../foodProviders/types.js';
 import type { ProviderSearchResult } from '../../services/externalFoodSearchService.js';
-import { normalizeNutrientUnit } from '@workspace/shared';
+import { normalizeNutrientUnit, toStoredTotalCarbs } from '@workspace/shared';
 import { providerFetchJson } from '../foodProviders/httpClient.js';
 import {
   buildPer100gFood,
@@ -90,6 +90,8 @@ interface NutrientGraphProduct {
   brand?: string | null;
   brand_name?: string | null;
   category?: string | null;
+  /** Set per food, because the catalogue mixes US and European datasets. */
+  carb_definition?: string | null;
   nutrients?: NutrientGraphNutrients;
   units?: Record<string, string>;
   portions?: NutrientGraphPortion[];
@@ -170,7 +172,8 @@ const NUTRIENTGRAPH_STANDARD_MAP: Record<string, StandardNutrientField> = {
 
 function mapNutrientGraphNutrients(
   nutrients: NutrientGraphNutrients | undefined,
-  units?: Record<string, string>
+  units?: Record<string, string>,
+  carbDefinition?: string | null
 ): {
   per100g: Partial<Record<StandardNutrientField, number>>;
   providerNutrients: Record<string, number>;
@@ -206,7 +209,13 @@ function mapNutrientGraphNutrients(
   );
   setIfNumber('protein', nutrients.protein_g);
   setIfNumber('fat', nutrients.fat_g);
-  setIfNumber('carbs', nutrients.carbohydrate_g);
+  setIfNumber(
+    'carbs',
+    carbDefinition === 'available_excl_fibre' &&
+      typeof nutrients.carbohydrate_g === 'number'
+      ? toStoredTotalCarbs(nutrients.carbohydrate_g, nutrients.fiber_g, 'net')
+      : nutrients.carbohydrate_g
+  );
   setIfNumber('saturated_fat', nutrients.saturated_fat_g);
   setIfNumber('monounsaturated_fat', nutrients.mufa_g);
   setIfNumber('polyunsaturated_fat', nutrients.pufa_g);
@@ -404,7 +413,11 @@ export async function getNutrientGraphDetails(
     providerNutrients,
     providerNutrientUnits,
     providerNutrientStandard,
-  } = mapNutrientGraphNutrients(product.nutrients, product.units);
+  } = mapNutrientGraphNutrients(
+    product.nutrients,
+    product.units,
+    product.carb_definition
+  );
   const portions = mapPortions(product.portions, product.primary_portion);
 
   const mapped = buildPer100gFood({
@@ -453,7 +466,11 @@ export async function lookupNutrientGraphBarcode(
         providerNutrients,
         providerNutrientUnits,
         providerNutrientStandard,
-      } = mapNutrientGraphNutrients(product.nutrients, product.units);
+      } = mapNutrientGraphNutrients(
+        product.nutrients,
+        product.units,
+        product.carb_definition
+      );
       const portions = mapPortions(product.portions, product.primary_portion);
 
       return buildPer100gFood({

@@ -344,6 +344,27 @@ const ALL_HEALTH_METRICS: HealthMetric[] = [
     rollingLookbackDays: 2,
   },
   {
+    id: 'skinTemperature',
+    labelKey: 'healthMetrics.skinTemperature',
+    defaultLabel: 'Skin Temperature',
+    stateKey: 'isSkinTemperatureSyncEnabled',
+    preferenceKey: 'syncSkinTemperatureEnabled',
+    recordType: 'SkinTemperature',
+    unit: 'celsius',
+    icon: require('../assets/icons/health-metrics/body_temperature.png'),
+    // Clips multi-hour SkinTemperature deltas to overlapping sleep sessions so
+    // daytime readings never contaminate overnight temperature.
+    permissions: [
+      { accessType: 'read', recordType: 'SkinTemperature' },
+      { accessType: 'read', recordType: 'SleepSession' },
+    ],
+    type: 'skin_temperature',
+    platforms: ['android'],
+    category: 'Vitals',
+    // Overnight skin temperature is finalized after waking, so look back a couple of days.
+    rollingLookbackDays: 2,
+  },
+  {
     id: 'distance',
     labelKey: 'healthMetrics.distance',
     defaultLabel: 'Distance',
@@ -1281,6 +1302,10 @@ export function getHealthMetricLabel(
     case 'sleepingWristTemperature':
       return t('healthMetrics.sleepingWristTemperature', {
         defaultValue: 'Sleeping Wrist Temperature',
+      });
+    case 'skinTemperature':
+      return t('healthMetrics.skinTemperature', {
+        defaultValue: 'Skin Temperature',
       });
     case 'distance':
       return t('healthMetrics.distance', { defaultValue: 'Distance' });

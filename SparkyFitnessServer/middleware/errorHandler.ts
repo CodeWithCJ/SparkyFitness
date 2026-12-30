@@ -24,6 +24,20 @@ const checkConstraintMessages: Record<string, string> = {
 const uniqueViolationMessages: Record<string, string> = {
   uq_external_data_providers_global_bls:
     'The German Nutrient Database (BLS) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_fineli:
+    'The Finnish Food Composition Database (Fineli) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_matvaretabellen:
+    'The Norwegian Food Composition Table (Matvaretabellen) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_cofid:
+    'The UK Composition of Foods (CoFID) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_frida:
+    'The Danish Food Composition Database (Frida) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_ausnut:
+    'The Australian Food and Nutrient Database (AUSNUT) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_ciqual:
+    'The French Food Composition Table (Ciqual) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_opennutrition:
+    'The OpenNutrition provider already exists. Use its card to turn it on or off.',
 };
 
 interface ErrorFields {
@@ -74,7 +88,11 @@ const errorHandler = (
     'Internal Server Error';
   let code = typeof error.code === 'string' ? error.code : undefined;
 
-  if (
+  if (error.name === 'MulterError' && error.code === 'LIMIT_FILE_SIZE') {
+    statusCode = 413;
+    code = 'FILE_TOO_LARGE';
+    message = 'Uploaded file is too large.';
+  } else if (
     error.name === 'PayloadTooLargeError' ||
     error.type === 'entity.too.large' ||
     statusCode === 413

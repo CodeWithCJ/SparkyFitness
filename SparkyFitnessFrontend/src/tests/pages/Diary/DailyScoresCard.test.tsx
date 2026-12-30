@@ -42,6 +42,9 @@ jest.mock('@/hooks/Reports/useRecoveryV4', () => ({
     },
   })),
 }));
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ activeUserId: 'owner', isActingOnBehalf: false }),
+}));
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     formatDate: String,
@@ -381,7 +384,7 @@ it('uses one morning headline and reveals the seven-night number only on request
     screen.getByRole('button', { name: 'View Morning recovery breakdown' })
   );
   expect(
-    within(screen.getByRole('dialog')).getByText('81')
+    within(screen.getByRole('dialog')).getByText('81', { selector: 'svg text' })
   ).toBeInTheDocument();
   expect(screen.queryByText('72')).not.toBeInTheDocument();
   expect(screen.queryByText(/Recovery V4/i)).not.toBeInTheDocument();
@@ -590,6 +593,78 @@ it('shows a compact row of scores, reported vitals, and desktop contributions', 
   ).toBeInTheDocument();
 });
 
+it('shows a skin temperature difference when no temperature was measured', () => {
+  render(
+    <DailyScoresView
+      data={data()}
+      morningRecovery={{
+        score: 81,
+        state: 'fixed',
+        loading: false,
+        temperatureDeviation: 0.5,
+        inputs: {
+          wakeAt: '2026-11-02T08:30:00Z',
+          hrv: 46,
+          rhr: 62,
+          sleepMinutes: 404,
+          wrist: null,
+          resp: null,
+          spo2: null,
+        },
+      }}
+    />
+  );
+  const vitals = within(screen.getByRole('region', { name: 'Vitals' }));
+  expect(vitals.getAllByRole('term')).toHaveLength(3);
+  expect(vitals.getByText('+0.9 °F')).toBeInTheDocument();
+  expect(vitals.getByText('vs usual')).toBeInTheDocument();
+});
+
+it.each([0.02, -0.02])(
+  'shows a skin temperature difference that rounds to zero without a sign (%s)',
+  (temperatureDeviation) => {
+    render(
+      <DailyScoresView
+        data={data()}
+        morningRecovery={{
+          score: 81,
+          state: 'fixed',
+          loading: false,
+          temperatureDeviation,
+          inputs: {
+            wakeAt: '2026-11-02T08:30:00Z',
+            hrv: 46,
+            rhr: 62,
+            sleepMinutes: 404,
+            wrist: null,
+            resp: null,
+            spo2: null,
+          },
+        }}
+      />
+    );
+    const vitals = within(screen.getByRole('region', { name: 'Vitals' }));
+    expect(vitals.getByText('0 °F')).toBeInTheDocument();
+    expect(vitals.queryByText('+0 °F')).not.toBeInTheDocument();
+    expect(vitals.queryByText('-0 °F')).not.toBeInTheDocument();
+  }
+);
+
+it('keeps the recovery breakdown available after a daily scores refresh fails', () => {
+  jest.mocked(useDailyScores).mockReturnValueOnce({
+    data: data(),
+    isLoading: false,
+    isError: true,
+  } as ReturnType<typeof useDailyScores>);
+
+  render(<DailyScoresCard date="2026-11-02" userId="subject" />);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'View Morning recovery breakdown' })
+  );
+
+  expect(screen.getByRole('dialog')).toBeVisible();
+});
+
 it('shows available weekly recovery on a future date without requesting morning recovery', () => {
   const date = addDays(todayInZone('UTC'), 1);
   jest.mocked(useDailyScores).mockReturnValueOnce({
@@ -674,6 +749,13 @@ it.each([
     const detail = within(screen.getByRole('dialog'));
     expect(detail.getByText('72')).toBeVisible();
     expect(detail.getByText('Seven-night score · out of 100')).toBeVisible();
+    expect(
+      detail.queryByRole('button', { name: 'Compare with Strain' })
+    ).not.toBeInTheDocument();
+    expect(useRecoveryV4).toHaveBeenLastCalledWith(end, 7, 'subject', true, {
+      watchMorning: true,
+      hasWeeklyScore: true,
+    });
   }
 );
 

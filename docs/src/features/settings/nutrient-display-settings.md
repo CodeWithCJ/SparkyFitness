@@ -30,7 +30,7 @@ Five places keep their own list:
 
 | Group | Where it shows |
 | --- | --- |
-| Summary | The Nutrition Summary card of the Diary |
+| Summary | The Nutrition Summary card of the Diary, and the Nutrients card on the app's Dashboard (Mobile) |
 | Quick Info | The compact line on food rows and meal cards |
 | Food Database | The food list, food details and the custom food form |
 | Goal | Daily Goals, Edit Goals for Today and the goal editor |

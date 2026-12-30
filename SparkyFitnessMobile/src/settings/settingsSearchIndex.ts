@@ -122,9 +122,11 @@ export function buildSettingsSearchIndex(
       defaultValue: 'Blood pressure',
     }),
     social: t('featureSettings.social.title', { defaultValue: 'Social' }),
+    achievements: t('achievements.title', { defaultValue: 'Achievements' }),
     immunizations: t('featureSettings.immunizations.title', {
       defaultValue: 'Immunizations',
     }),
+    injuries: t('injuries.title', { defaultValue: 'Injuries' }),
     symptoms: t('featureSettings.symptoms.title', { defaultValue: 'Symptoms' }),
     seasonal: t('featureSettings.seasonal.title', {
       defaultValue: 'Seasonal effects',
@@ -775,6 +777,18 @@ export function buildSettingsSearchIndex(
       }),
       route: 'CalorieSettings',
       settingId: 'calorieMode',
+    },
+    {
+      id: 'workoutRefuel',
+      title: t('calorieSettings.workoutRefuel.title', {
+        defaultValue: 'Workout refuel',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      keywords: t('settings.search.keywords.workoutRefuel', {
+        defaultValue: 'exercise eat back run carbs adaptive',
+      }),
+      route: 'CalorieSettings',
+      settingId: 'workoutRefuel',
     },
     {
       id: 'exerciseMacros',
@@ -1855,6 +1869,18 @@ export function buildSettingsSearchIndex(
         route: 'CycleSettings',
         settingId: 'discreetMode',
       },
+    a.connected && {
+      id: 'chatTimestamps',
+      title: t('aiSettings.chatTimestamps.title', {
+        defaultValue: 'Show message timestamps',
+      }),
+      path: t('settings.rows.ai', { defaultValue: 'AI' }),
+      keywords: t('settings.search.keywords.chatTimestamps', {
+        defaultValue: 'date time clock history sparky coach',
+      }),
+      route: 'AiSettings',
+      settingId: 'chatTimestamps',
+    },
     a.connected &&
       a.onDeviceScan && {
         id: 'onDeviceScan',
@@ -2023,10 +2049,14 @@ export function buildSettingsSearchIndex(
     },
     a.connected && {
       id: 'dashboardNutrients',
-      title: t('dashboardSettings.customNutrientDisplay', {
-        defaultValue: 'Custom Nutrient Display',
+      title: t('dashboardSettings.nutrientsHeading', {
+        defaultValue: 'Dashboard Nutrients',
       }),
       path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardNutrients', {
+        defaultValue:
+          'nutrients card, macros, salt, sodium, sugar, saturated fat, custom nutrients',
+      }),
       route: 'DashboardSettings',
       settingId: 'dashboardNutrients',
     },
@@ -2085,7 +2115,22 @@ export function buildSettingsSearchIndex(
     ).map((key) => ({
       id: `feature.${key}`,
       title: featureTitles[key],
+      ...(key === 'injuries'
+        ? {
+            keywords: t('settings.search.keywords.injuries', {
+              defaultValue: 'pain recovery hurt strain',
+            }),
+          }
+        : {}),
       path: featuresName,
+      ...(key === 'achievements'
+        ? {
+            keywords: t('settings.search.keywords.featureAchievements', {
+              defaultValue:
+                'xp points levels badges quests streak leaderboard awards',
+            }),
+          }
+        : {}),
       route: 'FeatureSettings' as const,
       settingId: `feature.${key}`,
     })),

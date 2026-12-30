@@ -22,6 +22,8 @@ import RunProgramRealignCard, {
   realignOutcomeFor,
 } from '../components/recording/RunProgramRealignCard';
 import RunProgramGuide from '../components/recording/RunProgramGuide';
+import SeasonPlanEntryCard from '../components/recording/SeasonPlanEntryCard';
+import RunnerStrengthHint from '../components/recording/RunnerStrengthHint';
 import Button from '../components/ui/Button';
 import CalendarSheet, {
   type CalendarSheetRef,
@@ -45,7 +47,7 @@ import { addLog } from '../services/LogService';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { formatLocalizedNumber } from '../localization';
 import type { RootStackScreenProps } from '../types/navigation';
-import { isValidTimeZone, todayInZone } from '@workspace/shared';
+import { useAccountToday } from '../hooks/useAccountToday';
 import { usePreferences } from '../hooks/usePreferences';
 import { addDays, toLocalDateString } from '../utils/dateUtils';
 
@@ -72,11 +74,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
   const today = toLocalDateString(new Date(now));
   // The race day is compared in the account timezone, like the goals service.
   const { preferences } = usePreferences();
-  const accountToday = todayInZone(
-    preferences?.timezone && isValidTimeZone(preferences.timezone)
-      ? preferences.timezone
-      : 'UTC'
-  );
+  const accountToday = useAccountToday();
   const [chosenId, setChosenId] = useState('beginner5k');
   const storedId = status?.program.id;
   const startCalendarRef = useRef<CalendarSheetRef>(null);
@@ -354,6 +352,14 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
       />
     ) : null;
 
+  const seasonEntry = (
+    <SeasonPlanEntryCard
+      program={program ?? null}
+      today={accountToday}
+      onOpen={() => navigation.navigate('SeasonPlan')}
+    />
+  );
+
   let body: React.ReactNode = null;
   if (loaded && status) {
     const active = enabled;
@@ -400,6 +406,14 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
                 distance,
                 raceDay: schedule.endDay ?? undefined,
               })
+            }
+          />
+        ) : null}
+        {seasonEntry}
+        {active && status.program.activity === 'run' ? (
+          <RunnerStrengthHint
+            onOpen={() =>
+              navigation.navigate('WorkoutSplits', { goal: 'running' })
             }
           />
         ) : null}
@@ -469,6 +483,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
     body = (
       <>
         {fitnessPanel}
+        {seasonEntry}
         <Text className="text-text-secondary text-sm">
           {t('runPrograms.intro', {
             defaultValue:

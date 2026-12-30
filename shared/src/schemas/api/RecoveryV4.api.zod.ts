@@ -15,6 +15,12 @@ export const recoveryV4ResponseSchema = z.object({
   rows: z
     .array(
       recoveryPoint.extend({
+        /**
+         * How far the night's skin temperature was from the person's usual, in
+         * °C, from a source that reports only the difference (Garmin). Shown
+         * only: the score never uses it, and a saved morning does not keep it.
+         */
+        skinTempDeviationC: z.number().optional(),
         morning: z.object({
           state: z.enum(['provisional', 'fixed', 'historical']),
           score,

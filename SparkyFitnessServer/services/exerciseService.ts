@@ -44,6 +44,9 @@ import {
   parseCsv,
   DEFAULT_CSV_FORMAT,
   PROGRESSION_HISTORY_SESSIONS,
+  plannedTargetsFromTemplate,
+  resolveExerciseModality,
+  type TemplateSetTargets,
   type ActivitySport,
   type CreateExerciseEntryRequest,
   type CreatePresetSessionRequest,
@@ -2269,6 +2272,29 @@ function stampAutosaveMutationReceiptDetailData(
   return sanitized;
 }
 
+/** Preset exercises with each cardio set's targets kept as its plan (#4344). */
+function withPlannedTargets<
+  T extends {
+    modality?: string | null;
+    category?: string | null;
+    sets?: TemplateSetTargets[] | null;
+  },
+>(exercises: T[]) {
+  return exercises.map((exercise) => {
+    const modality = resolveExerciseModality(
+      exercise.modality,
+      exercise.category ?? null
+    );
+    return {
+      ...exercise,
+      sets: (exercise.sets ?? []).map((set) => ({
+        ...set,
+        planned: plannedTargetsFromTemplate(set, modality),
+      })),
+    };
+  });
+}
+
 async function createGroupedWorkoutSession(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -2338,7 +2364,9 @@ async function createGroupedWorkoutSession(
       // client-authored session, unlike a pure workout_preset_id start
       // (source 'Workout Preset', not in EDITABLE_SOURCES).
       exerciseDefinitions =
-        exercises !== undefined ? exercises : workoutPreset.exercises || [];
+        exercises !== undefined
+          ? exercises
+          : withPlannedTargets(workoutPreset.exercises || []);
       assertExerciseWriteBounds(
         { exercises: exerciseDefinitions },
         'Workout session'

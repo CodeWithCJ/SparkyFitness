@@ -32,6 +32,7 @@ import { fetch as expoFetch } from 'expo/fetch';
 import ChatScreen from '../../src/screens/ChatScreen';
 import { getActiveServerConfig } from '../../src/services/storage';
 import { useActiveAiServiceSetting, useChatHistory } from '../../src/hooks';
+import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 
 // The real @assistant-ui runtime pulls in web fetch globals + a chain of ESM
 // dependencies that don't load under jsdom without transforming the whole tree.
@@ -315,9 +316,14 @@ jest.mock('@assistant-ui/react-native', () => {
       Root: Box,
       Content: ({
         renderText,
+        renderToolCall,
       }: {
         renderText?: (args: {
           part: { type: 'text'; text: string };
+          index: number;
+        }) => React.ReactNode;
+        renderToolCall?: (args: {
+          part: { type: string };
           index: number;
         }) => React.ReactNode;
       }) => {
@@ -326,6 +332,9 @@ jest.mock('@assistant-ui/react-native', () => {
         return React.createElement(
           React.Fragment,
           null,
+          ...parts
+            .filter((part: { type: string }) => part.type === 'tool-call')
+            .map((part, index) => renderToolCall?.({ part, index })),
           parts
             .filter((part) => part.type === 'text' && part.text)
             .map((part, index) =>
@@ -376,6 +385,16 @@ jest.mock('@assistant-ui/react-native', () => {
         );
       },
     },
+  };
+});
+
+jest.mock('../../src/components/chat/ApprovalCard', () => {
+  const { Text } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: ({ part }: { part: { approval: { resolution?: string } } }) => (
+      <Text>{`approval ${part.approval.resolution ?? 'pending'}`}</Text>
+    ),
   };
 });
 
@@ -489,7 +508,7 @@ function renderScreen(coachId?: string) {
   // A real QueryClient backs the screen's useQueryClient() call; useChatHistory
   // is mocked so no actual queries run through it.
   const queryClient = createTestQueryClient();
-  const tree = () => (
+  const tree = (coachId?: string) => (
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider initialMetrics={initialMetrics}>
         <ChatScreen
@@ -499,8 +518,12 @@ function renderScreen(coachId?: string) {
       </SafeAreaProvider>
     </QueryClientProvider>
   );
-  const screen = render(tree());
-  return { ...screen, rerenderThread: () => screen.rerender(tree()) };
+  const screen = render(tree(coachId));
+  return {
+    ...screen,
+    rerenderThread: (nextCoachId = coachId) =>
+      screen.rerender(tree(nextCoachId)),
+  };
 }
 
 const SERVER_CONFIG = {
@@ -1353,7 +1376,7 @@ describe('ChatScreen history seeding', () => {
       expect(Toast.show).not.toHaveBeenCalled();
       expect(expoFetch).toHaveBeenCalledTimes(1);
       expect(mockReconnect).not.toHaveBeenCalled();
-      expect(load).toHaveBeenCalledWith(SERVER_CONFIG, expect.anything());
+      expect(load).toHaveBeenCalledWith(SERVER_CONFIG, expect.anything(), null);
     } finally {
       load.mockRestore();
     }
@@ -2449,6 +2472,39 @@ describe('ChatScreen photo attachments', () => {
   });
 });
 
+describe('ChatScreen tool calls', () => {
+  it('keeps the approval card when a new message drops an unanswered approval', async () => {
+    photoTestState.__mockChatIsEmpty = false;
+    const show = (call: object) => {
+      const parts = [
+        {
+          type: 'tool-call',
+          toolCallId: 'call',
+          toolName: 'sparky_manage_food',
+          args: {},
+          argsText: '{}',
+          ...call,
+        },
+      ] as never;
+      photoTestState.__mockMessageState = {
+        id: 'skipped',
+        role: 'assistant',
+        status: { type: 'complete' },
+        content: parts,
+        parts,
+        attachments: [],
+      };
+    };
+    show({ approval: { id: 'approval' } });
+    const screen = renderScreen();
+    expect(await screen.findByText('approval pending')).toBeTruthy();
+
+    show({ isError: true });
+    screen.rerenderThread();
+    expect(screen.getByText('approval cancelled')).toBeTruthy();
+  });
+});
+
 describe('ChatScreen coach messages', () => {
   beforeAll(() => {
     i18n.addResourceBundle(
@@ -2634,6 +2690,69 @@ describe('ChatScreen coach messages', () => {
     expect(screen.getByText('Regular Sparky answer.')).toBeTruthy();
     expect(screen.getByText('Retry')).toBeTruthy();
   });
+
+  it('shows timestamps on coach, assistant, and user messages and hides them when disabled', async () => {
+    useAppPreferencesStore.setState({ chatTimestampsVisible: true });
+    photoTestState.__mockChatIsEmpty = false;
+    photoTestState.__mockMessageState = {
+      id: 'coach-ts-1',
+      role: 'assistant',
+      status: { type: 'complete' },
+      content: [{ type: 'text', text: 'Great job logging 38 minutes!' }],
+      parts: [{ type: 'text', text: 'Great job logging 38 minutes!' }],
+      attachments: [],
+      metadata: {
+        custom: {
+          createdAt: '2026-12-24T14:05:00.000Z',
+          savedMessageId: 'coach-ts-1',
+          coach: {
+            nudgeId: 'n-ts',
+            coachId: 'c-ts',
+            builtinKey: 'training',
+            name: null,
+            source: 'ai',
+            because: [],
+          },
+        },
+      },
+    };
+
+    const screen = renderScreen();
+    expect(
+      await screen.findByText('Great job logging 38 minutes!')
+    ).toBeTruthy();
+    expect(screen.getByTestId('coach-message-header')).toBeTruthy();
+    const coachTs = screen.getByTestId('message-timestamp');
+    expect(coachTs.props.children).toMatch(/^· /);
+
+    // Non-coach user message also shows its timestamp.
+    photoTestState.__mockMessageState = {
+      id: 'user-ts-1',
+      role: 'user',
+      content: [{ type: 'text', text: 'Thanks!' }],
+      parts: [{ type: 'text', text: 'Thanks!' }],
+      attachments: [],
+      metadata: {
+        custom: {
+          createdAt: '2026-12-24T14:10:00.000Z',
+          savedMessageId: 'user-ts-1',
+        },
+      },
+    };
+    screen.rerenderThread();
+    expect(screen.getByTestId('message-timestamp')).toBeTruthy();
+
+    // Turning the preference off hides timestamps everywhere.
+    act(() => {
+      useAppPreferencesStore.getState().setChatTimestampsVisible(false);
+    });
+    expect(screen.queryByTestId('message-timestamp')).toBeNull();
+
+    // Restore default so later tests stay clean.
+    act(() => {
+      useAppPreferencesStore.getState().setChatTimestampsVisible(true);
+    });
+  });
 });
 
 describe('ChatScreen coach thread without an AI provider', () => {
@@ -2801,6 +2920,92 @@ describe('ChatScreen coach thread without an AI provider', () => {
     expect(mockCoaches.markRead).toHaveBeenCalledWith({
       coachId: 'c1',
       upToMessageId: 'coach-1',
+    });
+  });
+});
+
+describe('ChatScreen coach thread after recovering a turn', () => {
+  const turnId = 'c37bc122-75db-4e57-aac0-e58bfff12131';
+  const user: chatApi.ChatHistoryEntry = {
+    id: 'u',
+    message_type: 'user',
+    metadata: { turnId },
+    parts: [],
+    content: 'prompt',
+    created_at: '',
+  };
+  const answer: chatApi.ChatHistoryEntry = {
+    ...user,
+    id: 'a',
+    message_type: 'assistant',
+    content: 'answer',
+  };
+  const nudge: chatApi.ChatHistoryEntry = {
+    ...answer,
+    id: 'nudge',
+    metadata: {},
+    content: 'came in meanwhile',
+  };
+  let load: jest.SpyInstance;
+
+  const showHistory = (entries: chatApi.ChatHistoryEntry[]) => {
+    const data = chatApi.mapHistoryToInitialMessages(entries);
+    mockUseChatHistory.mockReturnValue({ data, isLoading: false } as any);
+    return data;
+  };
+  const shownMessages = () =>
+    Reflect.get(globalThis, '__mockCapturedMessages') as unknown;
+
+  beforeEach(() => {
+    mockCoaches.available = true;
+    showHistory([user]);
+    load = jest
+      .spyOn(chatApi, 'loadChatHistory')
+      .mockResolvedValue([user, answer, nudge]);
+  });
+
+  afterEach(() => {
+    load.mockRestore();
+  });
+
+  const renderRecovered = async () => {
+    const screen = renderScreen('c1');
+    await waitFor(() =>
+      expect(shownMessages()).toEqual(
+        chatApi.mapHistoryToInitialMessages([user, answer, nudge])
+      )
+    );
+    return screen;
+  };
+
+  it('marks the thread read up to the newest recovered message', async () => {
+    await renderRecovered();
+
+    expect(mockCoaches.markRead).toHaveBeenLastCalledWith({
+      coachId: 'c1',
+      upToMessageId: 'nudge',
+    });
+  });
+
+  it('shows the loaded history, not the recovered one, after switching away and back', async () => {
+    const screen = await renderRecovered();
+
+    showHistory([]);
+    screen.rerenderThread('c2');
+    await waitFor(() => expect(shownMessages()).toEqual([]));
+
+    const latest = showHistory([
+      user,
+      answer,
+      nudge,
+      { ...answer, id: 'newer', metadata: {}, content: 'later exchange' },
+    ]);
+    screen.rerenderThread('c1');
+
+    await waitFor(() => expect(shownMessages()).toBe(latest));
+    expect(mockCoaches.markRead).toHaveBeenLastCalledWith({
+      coachId: 'c1',
+      upToMessageId: 'newer',
     });
   });
 });

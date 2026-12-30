@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,8 @@ import { useCreateTestEntry, useTestEntriesQuery } from '@/hooks/useCycle';
 import { addDays, todayInZone } from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { toast } from '@/hooks/use-toast';
+import StartPregnancyDialog from '../StartPregnancyDialog';
+import TestDisclaimer from '../TestDisclaimer';
 
 interface TwoWeekWaitProps {
   dpo: number;
@@ -26,12 +28,14 @@ export default function TwoWeekWait({
   const { data: testEntries } = useTestEntriesQuery(startDate, endDate);
   const createMutation = useCreateTestEntry();
 
-  const isPositiveLogged = useMemo(() => {
-    if (!testEntries) return false;
-    return testEntries.some(
-      (t) => t.test_type === 'hpt' && t.result === 'positive'
-    );
-  }, [testEntries]);
+  const positiveTest = useMemo(
+    () =>
+      testEntries?.find(
+        (t) => t.test_type === 'hpt' && t.result === 'positive'
+      ),
+    [testEntries]
+  );
+  const [setupOpen, setSetupOpen] = useState(false);
 
   const handleQuickLogHpt = async (result: string) => {
     try {
@@ -53,21 +57,11 @@ export default function TwoWeekWait({
     }
   };
 
-  const handleStartPregnancyMode = () => {
-    toast({
-      title: t('cycle.ttc.pregnancyModeStubTitle', 'Pregnancy Mode'),
-      description: t(
-        'cycle.ttc.pregnancyModeStubDesc',
-        'Pregnancy Mode is coming soon in Phase 4! We will transition your stats then.'
-      ),
-    });
-  };
-
   const isImplantationWindow = dpo >= 6 && dpo <= 12;
   const daysUntilTesting = 10 - dpo;
 
   // Congratulations State
-  if (isPositiveLogged) {
+  if (positiveTest) {
     return (
       <Card className="overflow-hidden border-rose-500/30 shadow-md bg-gradient-to-br from-rose-50/50 via-card to-rose-100/10 dark:from-rose-950/20 dark:to-rose-900/5">
         <CardContent className="pt-6 pb-6 text-center space-y-4">
@@ -88,10 +82,17 @@ export default function TwoWeekWait({
           <Button
             type="button"
             className="bg-rose-500 hover:bg-rose-600 text-white font-semibold shadow-md px-6"
-            onClick={handleStartPregnancyMode}
+            onClick={() => setSetupOpen(true)}
           >
             {t('cycle.ttc.startPregnancyMode', 'Start Pregnancy Mode')}
           </Button>
+          <TestDisclaimer />
+          {setupOpen && (
+            <StartPregnancyDialog
+              testDay={positiveTest.entry_date}
+              onClose={() => setSetupOpen(false)}
+            />
+          )}
         </CardContent>
       </Card>
     );

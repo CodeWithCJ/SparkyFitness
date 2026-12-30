@@ -1090,8 +1090,6 @@
       "stepCount": "Krok {{currentInstructionIndex}} z {{totalInstructions}}"
     },
     "importFit": {
-      "title": "Importovať súbory FIT",
-      "description": "Nahrajte súbory aktivít FIT exportované z vášho zariadenia alebo aplikácie (naraz najviac 10). Každý súbor sa stane záznamom v denníku so srdcovou frekvenciou, kolami a ďalšími údajmi o hláseniach. Opätovným nahraním súboru sa aktualizuje jeho záznam.",
       "importButton": "Importovať {{count}} súbor(ov)",
       "importing": "Importuje sa...",
       "successTitle": "Import dokončený",
@@ -2094,10 +2092,6 @@
       "food": {
         "description": "Pridajte opakovane použiteľné jedlá (s porciami a výživou) do svojej knižnice jedál.",
         "title": "Databáza jedál (CSV)"
-      },
-      "garminFit": {
-        "description": "Importujte tréningy a údaje o aktivitách z binárnych súborov .fit.",
-        "title": "Tréningové aktivity (FIT)"
       },
       "importButton": "Importovať",
       "title": "Import údajov"

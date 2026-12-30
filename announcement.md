@@ -1,23 +1,17 @@
 ---
-id: 20261127-exercise-library-videos
+id: 20261228-2027-polish-and-priorities
 active: true
-title: 🏋️ Help Build Our Exercise Video Library! 🎥
+title: ✨ Starting 2027 — Focusing on Polish, Stability & Community Priorities
 ---
 
-We're expanding the **[SparkyFitness Exercise Library](https://github.com/CodeWithCJ/SparkyFitnessExerciseLibrary)** with exercise demonstration videos for all 1,900+ exercises, and we'd love your help!
+**Starting in 2027**, we're shifting our focus toward **improving existing features**—making the UI cleaner, user navigation smoother, and everyday workflows better—rather than adding lots of new features.
 
-### 🌟 2 Ways You Can Contribute:
+### 🛠️ How We're Prioritizing Work
 
-1. **📹 Share Your Own Workout Clips**:
-   - If you're comfortable sharing your lifts, record a clean 5–15 second video demonstrating accurate form and submit it to the library.
+- **🐛 Bug fixes remain #1:** Stability and fixing issues will always be our top priority.
+- **⏸️ Feature requests need community interest:** New feature requests will generally stay in the backlog as low priority until they reach at least **5 👍 reactions** on **[GitHub Issues](https://github.com/CodeWithCJ/SparkyFitness/issues)**. This helps us focus our limited maintainer time on improvements that help the most users.
+- **🙌 Pull Requests are always welcome:** This doesn't mean we're saying no to new features! If there's something you'd like to see implemented, you're always welcome to submit a PR post maintainer's approval—this shift simply means the core team will be focusing our own time on polish, stability, and high-interest requests.
 
-2. **🔄 Record Perfect Form + AI Styling (Hybrid)**:
-   - Record your own workout movement so the biomechanics and form are 100% accurate.
-   - Then use video-to-video / character transfer with the repository's prompts and character reference to transform it into the SparkyFitness character without showing your face or personal environment!
+### 💬 Have an Idea?
 
----
-
-👉 **Check out the guide, prompts, and sample videos:**
-**[github.com/CodeWithCJ/SparkyFitnessExerciseLibrary](https://github.com/CodeWithCJ/SparkyFitnessExerciseLibrary)**
-
-
+Join the **[SparkyFitness Discord](https://discord.gg/vcnMT5cPEA)** to discuss ideas, get feedback from other users, and rally support for your feature request!

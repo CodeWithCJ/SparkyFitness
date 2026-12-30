@@ -11,6 +11,10 @@ type ScreenProps = RootStackScreenProps<'MindfulnessLog'>;
 
 const mockSaveSession = jest.fn();
 const mockUpdateSession = jest.fn();
+jest.mock('../../src/hooks/useBreathingPatterns', () => ({
+  useBreathingPatterns: () => ({ patterns: [], canSave: false }),
+}));
+
 jest.mock('../../src/hooks/useMindfulness', () => ({
   useMindfulnessMutations: () => ({
     saveSession: mockSaveSession,

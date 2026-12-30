@@ -42,6 +42,9 @@ describe('reportRepository.getExerciseEntries — format selection and preset jo
     expect(sql).toContain(
       'LEFT JOIN exercise_preset_entries epe ON ee.exercise_preset_entry_id = epe.id'
     );
+    // The heart rate report names a grouped workout after its session.
+    expect(sql).toContain('ee.exercise_preset_entry_id,');
+    expect(sql).toContain('epe.name AS exercise_preset_entry_name');
     // Format comes from the session snapshot, not the live preset, so a
     // later preset edit or delete can't reclassify history.
     expect(sql).not.toContain('workout_presets');

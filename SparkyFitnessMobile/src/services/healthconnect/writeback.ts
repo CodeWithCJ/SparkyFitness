@@ -1,3 +1,10 @@
+import { loadActiveWritebackMetrics } from '../shared/healthPermissionSets';
+import {
+  prepareBodyRetries,
+  loadBodyRows,
+  type BodyWritebackScope,
+  type WritebackOutcome,
+} from '../shared/bodyWritebackRecovery';
 import { trackedInsert } from './trackedInsert';
 import {
   hasLegacyExports,
@@ -17,10 +24,7 @@ import {
 import { fetchMindfulnessDaySummary } from '../api/mindfulnessApi';
 import { addLog } from '../LogService';
 import { fetchDailySummary } from '../api/dailySummaryApi';
-import {
-  fetchMeasurementsRange,
-  fetchWaterIntakeLog,
-} from '../api/measurementsApi';
+import { fetchWaterIntakeLog } from '../api/measurementsApi';
 import { resolveCollapsedFoodEntries } from '../../utils/loggedMealCollapse';
 import {
   loadHealthPreference,
@@ -47,7 +51,6 @@ import {
   writeExerciseForDate,
 } from './exerciseWriteback';
 import { loadExerciseWritebackContext } from '../shared/exerciseWritebackContext';
-import { checkInRowsByDate } from '../shared/bodyWriteback';
 import {
   HEALTH_CONNECT_BODY_RECORD_TYPES,
   bodyIdsKeyPrefixFor,
@@ -429,34 +432,74 @@ const writeMindfulnessForDate = async (
 
 // Holding the cursor does not pin individual dates in the rolling window.
 const RETRY_NOTICE =
-  'Deferred exports will be retried while within the sync window.';
+  'Deferred exports are retried within the sync window. Interrupted body exports remain pending beyond it, as do edits awaiting duplicate checks.';
 
-// Keep trying independent metrics and days after a failure. Only a complete
-// phase can advance the account's cursor past dates outside the overlap.
+// A restricted read can recur for every metric and date, including older
+// retries. Summarize once for the whole sync, even on an early quota stop.
+type Deferrals = {
+  count: number;
+  dates: Set<string>;
+  reasons: Set<DuplicateCheckUnavailable['reason']>;
+};
+
 const runWritebackPhase = async (
   account: WritebackAccount,
-  dates: string[]
+  dates: string[],
+  scope: BodyWritebackScope = 'targeted'
 ): Promise<boolean> => {
-  const enabled = await Promise.all(
-    WRITEBACK_METRICS.map((m) =>
-      loadHealthPreference<boolean>(account.key(m.preferenceKey))
-    )
+  const summary: Deferrals = { count: 0, dates: new Set(), reasons: new Set() };
+  try {
+    return (
+      (await runWritebackWindow(account, dates, summary, scope)) === 'complete'
+    );
+  } finally {
+    if (summary.count) {
+      const { count, dates: deferredDates, reasons } = summary;
+      const days = deferredDates.size;
+      addLog(
+        `[Writeback] Deferred ${count} export${count === 1 ? '' : 's'} across ${days} day${days === 1 ? '' : 's'}. ` +
+          `Health Connect duplicate checks incomplete (${[...reasons].join(', ')}). ${RETRY_NOTICE}`,
+        'WARNING'
+      );
+    }
+  }
+};
+
+const stopForQuota = (): WritebackOutcome => {
+  addLog(
+    '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
+    'WARNING'
   );
-  const active = WRITEBACK_METRICS.filter((_, i) => enabled[i] === true);
-  if (active.length === 0) return true;
+  return 'stop';
+};
+
+const runWritebackWindow = async (
+  account: WritebackAccount,
+  dates: string[],
+  deferrals: Deferrals,
+  scope: BodyWritebackScope = 'targeted'
+): Promise<WritebackOutcome> => {
+  const retryMetrics = typeof scope === 'object' ? scope.metrics : undefined;
+  const { active, failed: settingsFailed } = await loadActiveWritebackMetrics(
+    account,
+    loadHealthPreference,
+    retryMetrics
+  );
+  if (active.length === 0) return settingsFailed ? 'failed' : 'complete';
 
   let granted: GrantedPermission[];
   try {
     granted = await getGrantedPermissions();
   } catch (error) {
+    if (isQuotaExceededError(error)) return stopForQuota();
     addLog(
       `[Writeback] Could not verify Health Connect permissions. ${RETRY_NOTICE} ${message(error)}`,
       'WARNING'
     );
-    return false;
+    return 'failed';
   }
   const writable = writableMetrics(active, granted);
-  if (writable.length === 0) return true;
+  if (writable.length === 0) return settingsFailed ? 'failed' : 'complete';
 
   // Also the clientRecordId suffix, so each run writes fresh ids (see writebackMappers).
   const version = Date.now();
@@ -480,46 +523,27 @@ const runWritebackPhase = async (
       m.id !== 'mindfulness'
   );
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
-  // A restricted read can recur for every metric and date in the retry window.
-  // Keep the details at DEBUG and summarize once, including on a quota stop.
-  let failed = false;
-  let deferred = 0;
-  const deferredDates = new Set<string>();
-  const reasons = new Set<DuplicateCheckUnavailable['reason']>();
-  const warnAboutDeferrals = () => {
-    if (!deferred) return;
-    const days = deferredDates.size;
-    addLog(
-      `[Writeback] Deferred ${deferred} export${deferred === 1 ? '' : 's'} across ${days} day${days === 1 ? '' : 's'}. ` +
-        `Health Connect duplicate checks incomplete (${[...reasons].join(', ')}). ${RETRY_NOTICE}`,
-      'WARNING'
-    );
-  };
-  const stopForQuota = () => {
-    warnAboutDeferrals();
-    addLog(
-      '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
-      'WARNING'
-    );
-    return false;
-  };
+  let failed = settingsFailed;
   const reportFailure = (
     metric: WritebackMetric,
     date: string,
     error: unknown
   ) => {
-    failed = true;
     if (error instanceof DuplicateCheckUnavailable) {
-      // Let unrelated writes finish, but hold the cursor for the next sync.
-      deferred++;
-      deferredDates.add(date);
-      reasons.add(error.reason);
+      // Historical retries have their own durable marker. A missing optional
+      // grant must not pin the ordinary sync cursor indefinitely.
+      if (!retryMetrics || error.reason !== 'history access unavailable')
+        failed = true;
+      deferrals.count++;
+      deferrals.dates.add(date);
+      deferrals.reasons.add(error.reason);
       addLog(
         `[Writeback] Deferred ${metric.defaultLabel} for ${date}: ${error.message}`,
         'DEBUG'
       );
       return;
     }
+    failed = true;
     addLog(
       `[Writeback] Failed ${metric.defaultLabel} for ${date}: ${message(error)}`,
       'ERROR'
@@ -527,9 +551,7 @@ const runWritebackPhase = async (
   };
   if (bodyMetrics.length > 0 && dates.length > 0) {
     try {
-      checkIns = checkInRowsByDate(
-        await fetchMeasurementsRange(dates[0], dates[dates.length - 1])
-      );
+      checkIns = await loadBodyRows(scope, dates);
     } catch (error) {
       failed = true;
       addLog(
@@ -537,6 +559,19 @@ const runWritebackPhase = async (
         'ERROR'
       );
     }
+  }
+  let recover: (() => Promise<WritebackOutcome>) | undefined;
+  if (typeof scope !== 'object' && bodyMetrics.length && account.current()) {
+    recover = await prepareBodyRetries(
+      account,
+      HEALTH_PREFERENCE_PREFIX,
+      dates,
+      bodyMetrics.map((m) => m.id).filter(isHealthConnectBodyMetric),
+      (day, retryScope) =>
+        runWritebackWindow(account, [day], deferrals, retryScope),
+      loadHealthPreference,
+      scope === 'sync' ? checkIns : null
+    );
   }
 
   // The estimate comes from one server read for the whole window. A failed read
@@ -584,7 +619,10 @@ const runWritebackPhase = async (
             granted.some(
               (p) =>
                 p.recordType === metric.recordType && p.accessType === 'read'
-            )
+            ),
+            new Date(),
+            metric.preferenceKey,
+            !!retryMetrics
           );
         } catch (error) {
           if (isQuotaExceededError(error)) return stopForQuota();
@@ -639,8 +677,11 @@ const runWritebackPhase = async (
       }
     }
   }
-  warnAboutDeferrals();
-  return !failed;
+  if (recover && account.current()) {
+    const recovered = await recover();
+    if (recovered !== 'complete') return recovered;
+  }
+  return failed ? 'failed' : 'complete';
 };
 
 /** The record types written under their own switch: body measurements and the VO2 max estimate. */
@@ -691,7 +732,7 @@ export const runWriteback = () =>
     );
     if (
       account.current() &&
-      (await runWritebackPhase(account, dates)) &&
+      (await runWritebackPhase(account, dates, 'sync')) &&
       account.current()
     )
       await saveLastWritebackTime(account.key(''));

@@ -26,12 +26,12 @@ The food is copied into your library at that point, with the provider's nutrient
 
 ## The providers
 
-Each one is a switch in **Settings → Developer & Integrations → Food & Exercise Data Providers**. A provider with no key does not answer, and its results do not appear.
+Each one is a switch in **Settings → Developer & Integrations → Food & Exercise Data Providers**. A provider that needs a key does not answer without one, and its results do not appear. Matvaretabellen is shared by everyone: an admin imports it and switches it on, as [its page](/features/settings/matvaretabellen) describes.
 
 | Kind | Providers |
 | --- | --- |
 | Large branded catalogs | USDA Food Database, Open Food Facts, Nutritionix, FatSecret, YAZIO |
-| National food tables | Canadian Nutrient File, Swedish Food Agency (Livsmedelsverket), Swiss Food Database |
+| National food tables | Canadian Nutrient File, Swedish Food Agency (Livsmedelsverket), Swiss Food Database, Norwegian Food Database (Matvaretabellen) |
 | Food reference APIs | Food Info, NutrientGraph, CookTool |
 | Recipes | Mealie, Tandoor Recipes, Norish Recipes |
 

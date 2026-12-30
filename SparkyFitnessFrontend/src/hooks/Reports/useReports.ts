@@ -212,26 +212,19 @@ const LONGEST_SCORES_RANGE_DAYS = 30;
 /**
  * The scores of the `days` days ending on `end`, for the history chart. Once a
  * shorter range has loaded, the longest one is fetched too, so switching to it
- * does not wait.
+ * does not wait. Both chart consumers show errors inline.
  */
 export const useDailyScoresRange = (
   end: string,
   days: number,
   userId?: string | null
 ) => {
-  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const start = addDays(end, -(days - 1));
   const query = useQuery({
     queryKey: reportKeys.dailyScoresRange(start, end, userId ?? undefined),
     queryFn: () => getDailyScoresRange(start, end, userId ?? undefined),
     enabled: !!userId && !!end,
-    meta: {
-      errorMessage: t(
-        'dailyScores.trend.loadFailed',
-        'Could not load your score history.'
-      ),
-    },
   });
 
   const loaded = query.data !== undefined;

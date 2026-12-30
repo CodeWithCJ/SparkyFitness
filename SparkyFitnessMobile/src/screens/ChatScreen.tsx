@@ -54,8 +54,10 @@ import { useChatRuntime } from '@assistant-ui/react-ai-sdk';
 import { chatFetch, NativeChatTransport } from '../services/api/chatTransport';
 import {
   chatApprovalResponsesReady,
+  chatCallApproval,
   ASK_USER_TOOL_NAME,
   readChatCoachMessage,
+  readChatMessageCreatedAt,
 } from '@workspace/shared';
 import ApprovalCard from '../components/chat/ApprovalCard';
 import OutsideSourceLine from '../components/chat/OutsideSourceLine';
@@ -118,6 +120,10 @@ import {
   useChatTurnRecovery,
 } from '../hooks/useChatTurnRecovery';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useDeviceTimezone, useToday } from '../hooks/useDeviceClock';
+import { useAppLocale } from '../localization/i18n';
+import { formatChatMessageTimestamp } from '../utils/chatTimestamp';
+import type { EntryTimeFormat } from '../utils/entryTimeDisplay';
 import type { RootStackScreenProps } from '../types/navigation';
 import type { TranslateFn } from '../localization/translateFn';
 
@@ -219,6 +225,7 @@ function useSparkyChatRuntime({
   );
   const { begin, finish, handleError, stop } = useChatTurnRecovery(
     serverConfig,
+    coachId,
     initialMessages ?? [],
     settledTurnId,
     onRecovered,
@@ -297,6 +304,7 @@ function useSparkyChatRuntime({
 /** A single chat bubble. Rendered inside the message context. */
 function MessageBubble({
   role,
+  timeFormat,
   onOpenLightbox,
   onClearChat,
   readOnly,
@@ -304,10 +312,18 @@ function MessageBubble({
   onClearChat: () => void;
   readOnly: boolean;
   role: MessageRole;
+  timeFormat?: EntryTimeFormat | null;
   onOpenLightbox: (images: string[], index?: number) => void;
 }) {
   const { t } = useTranslation();
+  const locale = useAppLocale();
+  const today = useToday();
+  const deviceTimezone = useDeviceTimezone();
+  const chatTimestampsVisible = useAppPreferencesStore(
+    (s) => s.chatTimestampsVisible
+  );
   const isUser = role === 'user';
+  const messageId = useAuiState((s) => s.message.id);
   const [dangerBg, dangerIcon, dangerText, muted] = useCSSVariable([
     '--color-bg-danger-subtle',
     '--color-icon-danger',
@@ -350,6 +366,10 @@ function MessageBubble({
       s.message.role === 'assistant' &&
       readChatCoachMessage(s.message.metadata) !== null
   );
+  const createdAtMs = useAuiState((s) => {
+    const createdAt = readChatMessageCreatedAt(s.message);
+    return createdAt ? createdAt.getTime() : null;
+  });
 
   const messageImageUris = useMemo(() => {
     if (!isUser || !messageAttachments) return [];
@@ -360,6 +380,16 @@ function MessageBubble({
 
   const showBubble = !isUser || messageImageUris.length === 0 || hasText;
   const showUserCopy = messageImageUris.length === 0 || hasText;
+  const timestampLabel =
+    chatTimestampsVisible && createdAtMs !== null && !isThinking
+      ? formatChatMessageTimestamp(new Date(createdAtMs), {
+          today,
+          locale,
+          timeZone: deviceTimezone,
+          timeFormat,
+          t,
+        })
+      : null;
 
   return (
     <MessagePrimitive.Root
@@ -369,6 +399,15 @@ function MessageBubble({
         marginBottom: 12,
       }}
     >
+      {isUser && timestampLabel && (
+        <Text
+          testID="message-timestamp"
+          className="text-text-muted text-xs mb-1 mr-1 text-right"
+        >
+          {timestampLabel}
+        </Text>
+      )}
+
       {isUser && messageImageUris.length > 0 && (
         <View
           className={`flex-row flex-wrap justify-end gap-1.5 ${showBubble ? 'mb-1.5' : ''}`}
@@ -398,7 +437,19 @@ function MessageBubble({
         </View>
       )}
 
-      {!isUser && <CoachMessageHeader />}
+      {!isUser &&
+        (isCoachMessage ? (
+          <CoachMessageHeader timestampLabel={timestampLabel} />
+        ) : (
+          timestampLabel && (
+            <Text
+              testID="message-timestamp"
+              className="text-text-muted text-xs mb-1 ml-1"
+            >
+              {timestampLabel}
+            </Text>
+          )
+        ))}
 
       {showBubble && (
         <View
@@ -421,8 +472,14 @@ function MessageBubble({
                 )
               }
               renderToolCall={({ part }) => {
-                if (part.approval) {
-                  return <ApprovalCard part={part} readOnly={readOnly} />;
+                const approval = chatCallApproval(messageId, part);
+                if (approval) {
+                  return (
+                    <ApprovalCard
+                      part={{ ...part, approval }}
+                      readOnly={readOnly}
+                    />
+                  );
                 }
                 if (part.toolName === ASK_USER_TOOL_NAME) {
                   return <AskUserToolCard part={part} readOnly={readOnly} />;
@@ -1367,6 +1424,7 @@ function ChatThread({
   conversationId,
   coachId,
   readOnly,
+  timeFormat,
   initialMessages,
   onRunningChange,
   autoFocusReady,
@@ -1375,6 +1433,7 @@ function ChatThread({
   coachId: string | null;
   /** No AI provider: coach messages can be read but not answered. */
   readOnly: boolean;
+  timeFormat?: EntryTimeFormat | null;
   connectComposer: ConnectComposer;
   onClearChat: () => void;
   serverConfig: ServerConfig;
@@ -1521,6 +1580,7 @@ function ChatThread({
             {({ message }) => (
               <MessageBubble
                 role={message.role}
+                timeFormat={timeFormat}
                 onClearChat={onClearChat}
                 onOpenLightbox={openLightbox}
                 readOnly={readOnly}
@@ -1595,6 +1655,11 @@ export default function ChatScreen({
     /** The thread it was recovered in; another thread starts afresh. */
     coachId: string | null;
   }>();
+  // Dropped when the thread changes: coming back loads the history again, and
+  // by then this one may lack what was said since.
+  if (restoredHistory && restoredHistory.coachId !== coachId) {
+    setRestoredHistory(undefined);
+  }
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [running, setRunning] = useState(false);
   // Remounting ChatThread by key resets the in-memory runtime (it ignores
@@ -1626,13 +1691,20 @@ export default function ChatScreen({
       activeComposer.current = undefined;
     };
   }, []);
+  const { mutate: markCoachRead } = useMarkCoachThreadRead();
   const onRecovered = useCallback(
     (messages: NonNullable<InitialMessages>, turnId: string) => {
       recoveryDraft.current = activeComposer.current?.getState();
       setRestoredHistory({ messages, turnId, coachId });
       setThreadKey((k) => k + 1);
+      // The recovered history is on screen now, with any message that came in
+      // since the thread was opened.
+      const newestId = messages.at(-1)?.id;
+      if (coachId && newestId) {
+        markCoachRead({ coachId, upToMessageId: newestId });
+      }
     },
-    [coachId]
+    [coachId, markCoachRead]
   );
   // Kept across reopening the chat so session-affine providers keep their
   // session; rotated when the history is cleared or the provider changes.
@@ -1687,7 +1759,6 @@ export default function ChatScreen({
   }, []);
 
   // Clearing needs only an authenticated server, not an active AI provider.
-  const { mutate: markCoachRead } = useMarkCoachThreadRead();
   const {
     data: historyData,
     isLoading: loadingHistory,
@@ -1697,10 +1768,7 @@ export default function ChatScreen({
     coachId,
   });
 
-  // A turn recovered in another thread is not this one's history.
-  const restoredHere =
-    restoredHistory?.coachId === coachId ? restoredHistory : undefined;
-  const initialMessages = restoredHere?.messages ?? historyData ?? [];
+  const initialMessages = restoredHistory?.messages ?? historyData ?? [];
 
   const serviceConfigId = setting?.id ?? null;
   // Without a provider a coach's messages can still be read, not answered.
@@ -1897,9 +1965,10 @@ export default function ChatScreen({
             key={`${threadKey}:${coachId ?? ''}`}
             coachId={coachId}
             readOnly={readOnly}
+            timeFormat={preferences?.time_format}
             serverConfig={serverConfig}
             onRecovered={onRecovered}
-            settledTurnId={restoredHere?.turnId}
+            settledTurnId={restoredHistory?.turnId}
             serviceConfigId={serviceConfigId}
             voiceServiceConfigId={preferences?.active_voice_ai_service_id}
             voiceInputEnabled={

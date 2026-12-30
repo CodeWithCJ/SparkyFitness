@@ -57,6 +57,10 @@ vi.mock('@workspace/shared', async (importOriginal) => ({
 }));
 
 import trainingPlannerRoutes from '../routes/v2/trainingPlannerRoutes.js';
+import {
+  planTrainingWeekInput,
+  planTrainingWeekSchema,
+} from '../ai/tools/schemas/trainingPlanner.js';
 import { buildTrainingPlannerTools } from '../ai/tools/trainingPlannerTools.js';
 
 const UPDATED = '2026-10-10T08:00:00.123Z';
@@ -422,6 +426,15 @@ describe('sparky_plan_training_week', () => {
       'Lifting days changed: Fri to Wed.'
     );
     expect(written).toBeDefined();
+  });
+  it('takes a dropped day from a client that cannot send null', () => {
+    for (const move of [{}, { to: '' }, { to: 'null' }, { to: 'drop' }]) {
+      const args = { ...apply, moves: [{ from: 'fri', ...move }] };
+      expect(planTrainingWeekInput.safeParse(args).success).toBe(true);
+      expect(planTrainingWeekSchema.parse(args)).toMatchObject({
+        moves: [{ from: 5, to: null }],
+      });
+    }
   });
   it('refuses changes it did not suggest', async () => {
     expect(

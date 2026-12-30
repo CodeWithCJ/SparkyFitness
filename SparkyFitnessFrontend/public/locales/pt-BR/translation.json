@@ -17,7 +17,8 @@
     "labs": "Exames",
     "challenges": "Desafios",
     "immunizations": "Vacinas",
-    "journal": "Diário pessoal"
+    "journal": "Diário pessoal",
+    "social": "Social"
   },
   "settings": {
     "profileInformation": {
@@ -256,7 +257,9 @@
       "statusAccepted": "Aguardando você",
       "acceptHint": "O acesso só começa depois que a pessoa aceitar. Ela vê a solicitação ao entrar na conta.",
       "coachPreset": "Configuração para coach: só relatórios, 3 meses",
-      "confirm": "Confirmar {{email}}"
+      "confirm": "Confirmar {{email}}",
+      "canViewSocial": "Pode ver minhas publicações do Social marcadas como Família",
+      "seesSocial": "Vê as publicações da família"
     },
     "customCategories": {
       "title": "Categorias Personalizadas",
@@ -862,10 +865,6 @@
       "food": {
         "description": "Adicione alimentos reutilizáveis (com porções e informação nutricional) à sua biblioteca de alimentos.",
         "title": "Banco de alimentos (CSV)"
-      },
-      "garminFit": {
-        "description": "Importe treinos e dados de atividade de arquivos binários .fit.",
-        "title": "Atividades de treino (FIT)"
       },
       "importButton": "Importar",
       "title": "Importação de dados",
@@ -1758,6 +1757,13 @@
         "discardChanges": "Descartar alterações da receita",
         "paused": "O Livro de receitas está desativado. Ative-o novamente para continuar seu rascunho.",
         "description": "Mostra detalhes das receitas, filtros, modo de preparo e importação por link, texto ou foto. As refeições salvas continuam disponíveis quando isto está desativado."
+      },
+      "social": {
+        "description": "Um feed para compartilhar publicações, refeições e treinos com seguidores, família ou todos neste servidor. Desativar oculta o feed; suas publicações são mantidas."
+      },
+      "repCounting": {
+        "description": "Ensine seu próprio movimento com um vídeo, para o app contar as repetições a partir dele. Beta.",
+        "title": "Contagem de repetições"
       }
     },
     "foodProviders": {
@@ -2375,8 +2381,6 @@
       "duration": "Duração"
     },
     "importFit": {
-      "title": "Importar arquivos FIT",
-      "description": "Envie arquivos de atividade FIT exportados do seu dispositivo ou app (até 10 por vez). Cada arquivo vira um registro no diário, com frequência cardíaca, voltas e outros dados do relatório. Enviar o mesmo arquivo de novo atualiza o registro.",
       "importButton": "Importar {{count}} arquivo(s)",
       "importing": "Importando...",
       "successTitle": "Importação concluída",
@@ -2679,7 +2683,8 @@
     "boneMass2": "Massa óssea ({{weightUnit}})",
     "bmr2": "TMB ({{energyUnitString}})",
     "value": "Valor ({{value}})",
-    "rawSeriesValue": "Valor"
+    "rawSeriesValue": "Valor",
+    "actualRestS": "Descanso real (s)"
   },
   "exerciseCard": {
     "repsLabel": "Repetições",
@@ -5674,7 +5679,8 @@
     "challenges": {
       "title": "Desafios",
       "label": "Permitir desafios e classificações em grupo neste servidor",
-      "help": "As pessoas podem criar desafios, convidar outras com um código e ver as pontuações umas das outras, nunca os diários. Desligado, os desafios ficam ocultos e a pontuação para; nada é apagado."
+      "help": "As pessoas podem criar desafios, convidar outras com um código e ver as pontuações umas das outras, nunca os diários. Desligado, os desafios ficam ocultos e a pontuação para; nada é apagado.",
+      "description": "Ative ou desative os desafios e as classificações em grupo."
     },
     "customFoodSource": {
       "title": "Fonte de alimentos personalizada",
@@ -5734,6 +5740,23 @@
       "title": "Contas de menor",
       "label": "Permitir novas contas de menor",
       "help": "Desativado por padrão. Desativar esta opção impede novas contas de menor e novos responsáveis. As contas de menor existentes e seus responsáveis continuam funcionando. Aceitar contas de menores pode trazer obrigações legais, como COPPA ou GDPR, para quem administra o servidor."
+    },
+    "social": {
+      "enable": "Permitir o Social neste servidor",
+      "contact": "Contato para denúncias",
+      "words": "Palavras bloqueadas, uma por linha",
+      "reports": "Denúncias em aberto",
+      "reportedPhoto": "Foto denunciada",
+      "noReports": "Nenhuma denúncia em aberto.",
+      "hide": "Ocultar conteúdo",
+      "resolve": "Marcar como resolvida",
+      "dismiss": "Descartar",
+      "title": "Social",
+      "contactHelp": "Um endereço de e-mail ou nome. As pessoas veem esse contato junto com as regras da comunidade ao entrar no Social, para saber a quem recorrer em caso de problema.",
+      "description": "Ative ou desative o Social, bloqueie palavras e responda a denúncias.",
+      "openReports_one": "{{count}} denúncia em aberto",
+      "openReports_other": "{{count}} denúncias em aberto",
+      "openReports_many": "{{count}} denúncias em aberto"
     }
   },
   "workoutPlansManager": {
@@ -7660,7 +7683,8 @@
       "title": "Configurar a verificação em duas etapas",
       "description": "Seu servidor exige verificação em duas etapas para todas as contas. Configure abaixo um app autenticador ou códigos por e-mail para continuar.",
       "signOut": "Sair",
-      "continue": "Continuar"
+      "continue": "Continuar",
+      "doneCreateCodes": "O login em duas etapas está ativado. Pressione Continuar e depois crie códigos de recuperação em Configurações, na seção Segurança da conta."
     }
   },
   "diaryCsvImport": {
@@ -7988,28 +8012,21 @@
       "congratsTitle": "Parabéns! 🎉",
       "dpo": "Dias após a ovulação (DPO)",
       "fertileWindowChart": "Chance de concepção no período fértil",
-      "hptTestTitle": "Teste de gravidez",
       "implantationDesc": "O óvulo fecundado costuma se implantar de 6 a 12 dias depois da ovulação. Nessa janela é comum não sentir nada, ou ter cólica leve e escape. Isso pode parecer exatamente uma TPM comum.",
       "implantationTitle": "Janela de implantação",
       "irregularCaveatDesc": "As previsões podem ser menos precisas por causa da variação do ciclo. Registrar a TCB diária e os testes de ovulação dá o período fértil mais preciso.",
       "irregularCaveatTitle": "Ciclo irregular detectado",
       "logNegativeHpt": "Registrar teste negativo",
       "logPositiveHpt": "Registrar teste positivo",
-      "logTestError": "Falha ao registrar o teste. Tente novamente.",
       "noOvulationEstimate": "Ainda não há estimativa de ovulação. Continue registrando para gerar previsões.",
-      "opkTestTitle": "Teste de ovulação (pico de LH)",
       "ovulationEstimateBasis": " com base em ",
       "ovulationEstimateDetail": "A ovulação está estimada para ",
       "pregnancyModeStubDesc": "O Modo Gravidez chega em breve, na Fase 4! Seus dados serão transferidos quando isso acontecer.",
       "pregnancyModeStubTitle": "Modo Gravidez",
       "startPregnancyMode": "Iniciar Modo Gravidez",
       "testCountdown": "O teste fica mais preciso a partir de 10 DPO (daqui a {{n}} dias). Tente esperar para evitar decepção ou dúvida com linhas fracas.",
-      "testDeleted": "Teste excluído",
-      "testDeletedDesc": "Registro do teste removido.",
       "testLogged": "Teste registrado",
       "testLoggedDesc": "Resultado do teste registrado com sucesso.",
-      "testLoggingTitle": "Testes de ovulação e gravidez",
-      "testLogsHistory": "Testes registrados neste ciclo",
       "testReady": "Você chegou a {{dpo}} DPO! Um teste de gravidez feito agora é bem preciso. Use a primeira urina da manhã, que é mais concentrada.",
       "twoWeekWaitTitle": "Espera de duas semanas",
       "ovulationIsEstimatedOnBased": "A ovulação está estimada para <strong>{{ovulationDate}}</strong>, com base em <span>{{basis}}</span>."
@@ -9201,7 +9218,8 @@
       "offInMobileApp": "Desligado no app para celular no momento",
       "offOnWebsite": "Desligado no site no momento",
       "skip": "Pular esta etapa",
-      "recipeBook": "Receitas e modo de preparo"
+      "recipeBook": "Receitas e modo de preparo",
+      "social": "Compartilhe refeições e treinos com pessoas neste servidor"
     }
   },
   "healthDataImport": {
@@ -10030,7 +10048,8 @@
       "rest_other": "Descanso. {{count}} segundos.",
       "intervalRest": "Descanso.",
       "nextUp": "Próximo: {{name}}.",
-      "workoutComplete": "Treino concluído."
+      "workoutComplete": "Treino concluído.",
+      "watchCounts": "Seu relógio vai sugerir suas repetições."
     },
     "card": {
       "badge": "GUIADO",
@@ -11260,18 +11279,6 @@
   "mainLayout": {
     "sparkyFitnessLogo": "Logo do SparkyFitness"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "Teste de ovulação (LH)",
-      "pregnancyHPT": "Gravidez (teste de farmácia)",
-      "negative": "Negativo",
-      "lowLH": "LH baixo",
-      "highLH": "LH alto",
-      "peakSurge": "Pico de LH",
-      "faintLine": "Linha fraca",
-      "positive": "Positivo ✓"
-    }
-  },
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "Falha ao carregar o componente",
@@ -11678,17 +11685,12 @@
     "invalidExpression": "Digite um cálculo válido dentro do intervalo permitido."
   },
   "fitnessFatigue": {
-    "title": "Prontidão e forma",
     "loadFailed": "Falha ao carregar a prontidão e a forma.",
-    "outOf": "prontidão de 0 a 100",
     "fitness": "Condicionamento",
     "fatigue": "Fadiga",
     "form": "Forma",
     "chartLabel": "Forma nas últimas quatro semanas",
     "level": {
-      "high": "Pronto para um treino forte.",
-      "moderate": "Bom para um treino normal, mas não o mais puxado.",
-      "low": "Sem recuperação. Um dia leve ou descanso é a melhor escolha.",
       "noVitals": "A recuperação precisa da VFC noturna ou da frequência cardíaca em repouso de um relógio ou anel. Sincronize um para ver sua pontuação.",
       "learningUsual": "Aprendendo a sua faixa habitual. Continue usando o relógio ou anel à noite: a pontuação aparece após 14 noites, com pelo menos 3 das últimas 7."
     },
@@ -11703,11 +11705,6 @@
       "sleep": "Sono",
       "restingHeartRate": "Frequência cardíaca em repouso",
       "hrv": "VFC"
-    },
-    "subtitleRecovery": "O quanto você parece recuperado hoje: VFC noturna e frequência cardíaca em repouso nas últimas 7 noites em relação ao seu normal, e o sono recente. A forma no treino aparece abaixo, mas não entra na pontuação.",
-    "warning": {
-      "respiration": "Sua frequência respiratória na noite passada ficou bem acima do seu normal. Isso limita a pontuação de hoje; não é um diagnóstico.",
-      "skinTemperature": "Sua temperatura da pele ficou bem acima do seu normal por duas noites seguidas. Isso limita a pontuação de hoje; não é um diagnóstico."
     },
     "overreaching": "A VFC está acima e a frequência cardíaca em repouso abaixo do seu normal enquanto o treino está pesado. Isso também pode ser sinal de excesso de treino (overreaching), então uma pontuação alta não significa que está tudo liberado.",
     "learningShort": "Aprendendo",
@@ -13627,7 +13624,6 @@
       "photoTooLarge": "Essa foto é grande demais para ser lida (limite de 6 MB). Tente uma foto menor ou uma captura de tela.",
       "readFailed": "Não foi possível abrir esse arquivo.",
       "reading": "Lendo seu documento...",
-      "reviewHint": "Confira as vacinas com o seu documento. As que você já tem nesse dia começam desmarcadas.",
       "save_one": "Salvar {{count}} vacina",
       "save_many": "Salvar {{count}} vacinas",
       "save_other": "Salvar {{count}} vacinas",
@@ -14343,8 +14339,7 @@
     "hideNotes": "Ocultar notas",
     "errors": {
       "save": "Não foi possível salvar a rotina."
-    },
-    "empty2": "Nenhuma rotina ainda. Marque uma categoria de sim/não como rotina em <site>Configurações → Categorias personalizadas</site>."
+    }
   },
   "fueling": {
     "title": "Plano de reposição",
@@ -14799,7 +14794,12 @@
       "other": "Sua conta foi alterada",
       "by": "por {{name}}",
       "description": "Quem fez o quê na sua conta",
-      "title": "Histórico da conta"
+      "title": "Histórico da conta",
+      "sampleDataAdded": "Substituiu seus dados por dados de exemplo",
+      "sampleDataRemoved": "Removeu seus dados",
+      "parentConfirmed": "Confirmou um responsável",
+      "contactConfirmed": "Confirmou um contato de confiança",
+      "contactWaitChanged": "Alterou um período de espera"
     },
     "invite": {
       "title": "Configure sua conta",
@@ -14810,5 +14810,292 @@
   },
   "foodUnit": {
     "loggedAs": "Isto será registrado como {{amount}} {{unit}}. Só o dono do alimento pode adicionar uma unidade a ele."
+  },
+  "social": {
+    "errors": {
+      "handleTaken": "Esse nome de usuário já está em uso.",
+      "blockedWord": "Este texto usa uma palavra que o servidor não permite.",
+      "rateLimited": "Foram muitas ações em pouco tempo. Tente novamente mais tarde.",
+      "childAudience": "Esta conta pode compartilhar com a família ou manter as publicações privadas.",
+      "childFollow": "Contas infantis não têm seguidores.",
+      "cannotRepost": "Esta publicação não pode ser republicada.",
+      "photoTimeout": "Uma imagem demorou demais para ser processada. Tente novamente.",
+      "invalidPhoto": "Use até 10 imagens JPEG, PNG, GIF ou WebP de no máximo 10 MB.",
+      "emptyPost": "A publicação está vazia.",
+      "notFound": "Isto não está mais disponível.",
+      "generic": "Algo deu errado. Tente novamente.",
+      "postChanged": "Esta publicação foi alterada depois que você a abriu. Feche esta janela e edite-a novamente.",
+      "tooMany": "Uma publicação pode ter até 10 imagens e 4 registros do diário.",
+      "threadFull": "Esta publicação atingiu o limite de comentários."
+    },
+    "card": {
+      "protein": "Proteína",
+      "carbs": "Carboidratos",
+      "fat": "Gordura",
+      "distance": "Distância",
+      "time": "Tempo",
+      "pace": "Ritmo",
+      "volume": "Volume",
+      "exercises": "Exercícios",
+      "record": "Recorde pessoal",
+      "heartRate": "Frequência cardíaca média: {{bpm}} bpm",
+      "exercise": "Exercício",
+      "bodyWeight": "Peso corporal",
+      "route": "Rota",
+      "records_one": "{{count}} recorde pessoal",
+      "records_other": "{{count}} recordes pessoais",
+      "records_many": "{{count}} recordes pessoais",
+      "hoursMinutes": "{{hours}} h {{minutes}} min",
+      "minutes": "{{minutes}} min"
+    },
+    "edited": "editado",
+    "hidden": "Ocultado pelo administrador",
+    "like": "Curtir",
+    "reply": "Responder",
+    "report": {
+      "title": "Denunciar",
+      "spam": "Spam",
+      "harassment": "Assédio ou bullying",
+      "hate": "Ódio",
+      "violence": "Violência ou ameaças",
+      "sexual": "Conteúdo sexual",
+      "selfHarm": "Automutilação ou transtornos alimentares",
+      "other": "Outro motivo",
+      "sent": "Denúncia enviada ao administrador.",
+      "description": "O administrador do seu servidor analisa as denúncias. A pessoa não fica sabendo quem denunciou.",
+      "details": "Detalhes (opcional)",
+      "send": "Enviar denúncia"
+    },
+    "cancelEdit": "Cancelar edição",
+    "cancelReply": "Cancelar resposta",
+    "writeComment": "Escreva um comentário",
+    "send": "Enviar",
+    "share": {
+      "nutrition": "Calorias e macros",
+      "photo": "Foto",
+      "items": "O que tinha na refeição",
+      "sets": "Exercícios e melhores séries",
+      "route": "Rota (sem o início e o fim)",
+      "calories": "Calorias",
+      "heartRate": "Frequência cardíaca",
+      "notes": "Notas do treino",
+      "macros": "Macros",
+      "exercise": "Tempo de exercício",
+      "bodyWeight": "Peso corporal",
+      "title": "O que as pessoas veem"
+    },
+    "composer": {
+      "editTitle": "Editar publicação",
+      "repostTitle": "Republicar",
+      "title": "Nova publicação",
+      "description": "Escreva uma publicação e escolha quem pode vê-la.",
+      "audience": "Quem pode ver",
+      "text": "Texto da publicação",
+      "placeholder": "Como foi? Digite @ para mencionar alguém.",
+      "place": "Local",
+      "placeHint": "Onde você estava?",
+      "removePlace": "Remover local",
+      "removePhoto": "Remover foto",
+      "altText": "Descrição da foto",
+      "removeCard": "Remover",
+      "emoji": "Emoji",
+      "photo": "Foto",
+      "diary": "Do diário",
+      "checkIn": "Fazer check-in",
+      "post": "Publicar",
+      "code": "Código",
+      "link": "Link",
+      "linkAddress": "Endereço da web",
+      "addLink": "Adicionar link",
+      "pictureMissing": "Publicado sem a foto do diário, que não pôde ser copiada.",
+      "pictureType": "As imagens precisam ser JPEG, PNG, GIF ou WebP.",
+      "pictureSize": "Cada imagem pode ter até 10 MB.",
+      "pictureCount": "Uma publicação pode ter até {{max}} imagens.",
+      "pictureHint": "Você também pode colar imagens ou soltá-las aqui."
+    },
+    "picker": {
+      "title": "Adicionar do seu diário",
+      "description": "A publicação guarda uma cópia. Edições posteriores no diário não a alteram.",
+      "date": "Dia",
+      "failed": "Não foi possível carregar seu diário.",
+      "empty": "Nada registrado neste dia.",
+      "day": "Meu dia",
+      "shareDay": "Compartilhar um resumo do dia"
+    },
+    "empty": {
+      "following": "Nada por aqui ainda. Escreva uma publicação ou encontre pessoas para seguir.",
+      "everyone": "Só aparecem aqui as publicações compartilhadas com Todos. Você escolhe quem vê uma publicação, logo abaixo do seu nome, ao escrevê-la.",
+      "saved": "As publicações que você salvar aparecem aqui.",
+      "author": "Nenhuma publicação para mostrar.",
+      "liked": "As publicações que você curtir aparecem aqui.",
+      "commented": "As publicações que você comentar aparecem aqui."
+    },
+    "feedFailed": "Não foi possível carregar as publicações.",
+    "loadMore": "Mostrar mais",
+    "noNotifications": "Nada de novo.",
+    "accept": "Aceitar",
+    "decline": "Recusar",
+    "remove": "Remover",
+    "follow": "Seguir",
+    "requested": "Solicitado",
+    "unfollow": "Deixar de seguir",
+    "unblock": "Desbloquear",
+    "unmute": "Deixar de silenciar",
+    "search": "Buscar pessoas por nome ou nome de usuário",
+    "noPeople": "Ninguém encontrado.",
+    "requests": "Solicitações para seguir",
+    "following": "Seguindo",
+    "followers": "Seguidores",
+    "muted": "Silenciados",
+    "blocked": "Bloqueados",
+    "openPhoto": "Abrir foto",
+    "photo": "Foto",
+    "seeLess": "Ver menos",
+    "seeMore": "Ver mais",
+    "postMenu": "Opções da publicação",
+    "mute": "Silenciar {{name}}",
+    "block": "Bloquear {{name}}",
+    "unavailable": "Esta publicação não está disponível.",
+    "comments": "Comentários",
+    "repost": "Republicar",
+    "save": "Salvar publicação",
+    "deleteTitle": "Excluir esta publicação?",
+    "blockDescription": "Vocês não verão mais um ao outro no Social.",
+    "deleteDescription": "Os comentários, as curtidas e as fotos dela também serão excluídos.",
+    "blockConfirm": "Bloquear",
+    "profile": {
+      "edit": "Editar perfil",
+      "name": "Nome de exibição",
+      "handle": "Nome de usuário",
+      "handleHint": "De 3 a 30 letras, números ou sublinhados.",
+      "bio": "Bio",
+      "openFollow": "Permitir que as pessoas me sigam sem pedir antes",
+      "hideNutrition": "Ocultar calorias e macros nas publicações de outras pessoas",
+      "posts": "Publicações",
+      "liked": "Curtidas",
+      "commented": "Comentadas",
+      "onlyYou": "Só você pode ver esta lista."
+    },
+    "leave": "Sair do Social",
+    "leaveTitle": "Sair do Social?",
+    "leaveDescription": "Seu perfil, suas publicações, fotos, comentários e curtidas serão excluídos. Isso não pode ser desfeito.",
+    "rules": {
+      "title": "Regras da comunidade",
+      "respect": "Seja gentil. Nada de assédio ou ódio.",
+      "content": "Nada de conteúdo sexual, violento ou ilegal, nem spam.",
+      "health": "Não promova dietas perigosas nem automutilação.",
+      "privacy": "Só publique imagens de pessoas que concordaram com isso.",
+      "contact": "Contato para denúncias: {{contact}}",
+      "accept": "Aceito estas regras"
+    },
+    "join": {
+      "button": "Entrar no Social",
+      "title": "Entrar no Social",
+      "description": "Compartilhe treinos e refeições com pessoas neste servidor. Ninguém pode encontrar você até que você entre, e seu diário continua privado."
+    },
+    "shareToSocial": "Compartilhar no Social",
+    "ownOnly": "O Social só está disponível para a sua própria conta.",
+    "disabled": "O Social está desativado neste servidor.",
+    "people": "Pessoas",
+    "notifications": "Notificações",
+    "yourProfile": "Seu perfil",
+    "prompt": "Compartilhe um treino, uma refeição ou uma ideia",
+    "audience": {
+      "public": "Todos",
+      "followers": "Seguidores",
+      "family": "Família",
+      "private": "Só eu",
+      "publicHint": "Qualquer pessoa neste servidor",
+      "followersHint": "Pessoas que você aceitou",
+      "familyHint": "Pessoas a quem você deu acesso familiar às suas publicações",
+      "privateHint": "Mais ninguém"
+    },
+    "saved": "Salvas",
+    "findPeople": "Encontrar pessoas",
+    "notification": {
+      "followRequest": "pediu para seguir você",
+      "follow": "começou a seguir você",
+      "followAccepted": "aceitou sua solicitação para seguir",
+      "postLike": "curtiu sua publicação",
+      "commentLike": "curtiu seu comentário",
+      "comment": "comentou na sua publicação",
+      "reply": "respondeu ao seu comentário",
+      "mention": "mencionou você",
+      "repost": "republicou sua publicação"
+    },
+    "postCount_one": "Publicação",
+    "postCount_other": "Publicações",
+    "postCount_many": "Publicações",
+    "followerCount_one": "Seguidor",
+    "followerCount_other": "Seguidores",
+    "followerCount_many": "Seguidores",
+    "loadFailed": "Não foi possível carregar isto.",
+    "emoji": {
+      "search": "Buscar emoji",
+      "none": "Nenhum emoji encontrado.",
+      "smileys": "Carinhas",
+      "gestures": "Mãos e corações",
+      "activity": "Esporte",
+      "food": "Comidas e bebidas",
+      "nature": "Natureza",
+      "objects": "Objetos"
+    },
+    "feedEnd": "Você já viu tudo por aqui.",
+    "suggestions": "Pessoas neste servidor",
+    "nobodyElse": "Ninguém mais entrou ainda. As pessoas aparecem aqui quando entram no Social."
+  },
+  "repCounting": {
+    "video": {
+      "tooBig": "Escolha um vídeo com menos de 500 MB.",
+      "noPerson": "Nenhuma pessoa foi encontrada nesse vídeo.",
+      "tooLong": "Corte o vídeo para 2 minutos.",
+      "cannotOpen": "Este navegador não consegue abrir este vídeo. Use o app ou um MP4.",
+      "failed": "Não foi possível ler esse vídeo neste navegador.",
+      "choose": "Vídeo com cerca de 10 repetições",
+      "reading": "Lendo o vídeo… {{percent}}%"
+    },
+    "review": {
+      "tooFew": "São necessárias pelo menos 5 repetições nítidas",
+      "tooSmall": "Essa articulação quase não se moveu",
+      "saveFailed": "Não foi possível salvar o guia",
+      "position": "Posição no vídeo",
+      "add": "Adicionar repetição",
+      "remove": "Remover repetição",
+      "joint": "Articulação",
+      "side": "Lado",
+      "angle": "Filmado de",
+      "trueCount": "Repetições que você fez",
+      "mismatch": "Você fez {{done}}, mas {{marked}} estão marcadas. Adicione ou remova marcações.",
+      "save": "Salvar como meu guia",
+      "counted": "Contamos {{count}} repetições. Está certo?",
+      "adjust": "Ajustar"
+    },
+    "guide": {
+      "titleFor": "Guia de movimento para {{name}}",
+      "privacyWeb": "Seu vídeo fica neste navegador. Ele não é enviado nem guardado. Use apenas vídeos que você tem permissão para usar.",
+      "saved": "Um guia salvo está em uso.",
+      "reset": "Restaurar o padrão",
+      "title": "Guia de movimento",
+      "summary": "Ensinado com {{count}} repetições. Articulação: {{joint}}. Filmado de: {{view}}."
+    },
+    "joint": {
+      "knee": "Joelho",
+      "hip": "Quadril",
+      "elbow": "Cotovelo",
+      "shoulder": "Ombro"
+    },
+    "side": {
+      "clearer": "Lado mais visível",
+      "left": "Esquerdo",
+      "right": "Direito"
+    },
+    "view": {
+      "front": "Frente",
+      "diagonal": "Diagonal",
+      "side": "Lado"
+    },
+    "export": {
+      "title": "Exportar gravação"
+    }
   }
 }

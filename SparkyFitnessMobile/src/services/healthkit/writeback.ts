@@ -1,3 +1,10 @@
+import { loadActiveWritebackMetrics } from '../shared/healthPermissionSets';
+import {
+  prepareBodyRetries,
+  loadBodyRows,
+  type BodyWritebackScope,
+  type WritebackOutcome,
+} from '../shared/bodyWritebackRecovery';
 import {
   ATTEMPT_KEY,
   deleteTrackedSamples,
@@ -26,10 +33,7 @@ import {
 } from '../shared/writebackAccount';
 import { addLog } from '../LogService';
 import { fetchDailySummary } from '../api/dailySummaryApi';
-import {
-  fetchMeasurementsRange,
-  fetchWaterIntakeLog,
-} from '../api/measurementsApi';
+import { fetchWaterIntakeLog } from '../api/measurementsApi';
 import { fetchOralCareSessions } from '../api/oralCareApi';
 import { isSparkyOralCareProvider } from '@workspace/shared';
 import { resolveCollapsedFoodEntries } from '../../utils/loggedMealCollapse';
@@ -64,10 +68,7 @@ import {
   writeExerciseForDate,
 } from './exerciseWriteback';
 import { loadExerciseWritebackContext } from '../shared/exerciseWritebackContext';
-import {
-  BODY_WRITEBACK_METADATA_KEY,
-  checkInRowsByDate,
-} from '../shared/bodyWriteback';
+import { BODY_WRITEBACK_METADATA_KEY } from '../shared/bodyWriteback';
 import {
   HEALTHKIT_BODY_IDENTIFIERS,
   bodyIdentifierFor,
@@ -626,18 +627,19 @@ const writableMetrics = (metrics: WritebackMetric[]): WritebackMetric[] =>
 // phase can advance the account's cursor past dates outside the overlap.
 const runWritebackPhase = async (
   account: WritebackAccount,
-  dates: string[]
-): Promise<boolean> => {
-  const enabled = await Promise.all(
-    WRITEBACK_METRICS.map((m) =>
-      loadHealthPreference<boolean>(account.key(m.preferenceKey))
-    )
+  dates: string[],
+  scope: BodyWritebackScope = 'targeted'
+): Promise<WritebackOutcome> => {
+  const retryMetrics = typeof scope === 'object' ? scope.metrics : undefined;
+  const { active, failed: settingsFailed } = await loadActiveWritebackMetrics(
+    account,
+    loadHealthPreference,
+    retryMetrics
   );
-  const active = WRITEBACK_METRICS.filter((_, i) => enabled[i] === true);
-  if (active.length === 0) return true;
+  if (active.length === 0) return settingsFailed ? 'failed' : 'complete';
 
   const writable = writableMetrics(active);
-  if (writable.length === 0) return true;
+  if (writable.length === 0) return settingsFailed ? 'failed' : 'complete';
 
   // Traceability marker stamped into written samples' metadata (no clientRecordId on iOS).
   const version = Date.now();
@@ -670,12 +672,10 @@ const runWritebackPhase = async (
     }
   }
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
-  let failed = false;
+  let failed = settingsFailed;
   if (bodyMetrics.length > 0 && dates.length > 0) {
     try {
-      checkIns = checkInRowsByDate(
-        await fetchMeasurementsRange(dates[0], dates[dates.length - 1])
-      );
+      checkIns = await loadBodyRows(scope, dates);
     } catch (error) {
       failed = true;
       addLog(
@@ -683,6 +683,18 @@ const runWritebackPhase = async (
         'ERROR'
       );
     }
+  }
+  let recover: (() => Promise<WritebackOutcome>) | undefined;
+  if (typeof scope !== 'object' && bodyMetrics.length && account.current()) {
+    recover = await prepareBodyRetries(
+      account,
+      HEALTH_PREFERENCE_PREFIX,
+      dates,
+      bodyMetrics.map((m) => m.id).filter(isHealthKitBodyMetric),
+      (day, retryScope) => runWritebackPhase(account, [day], retryScope),
+      loadHealthPreference,
+      scope === 'sync' ? checkIns : null
+    );
   }
 
   // One worker per date. The metrics within a date stay sequential (they write distinct
@@ -728,7 +740,9 @@ const runWritebackPhase = async (
             metric.id,
             date,
             checkIns.get(date),
-            version
+            version,
+            new Date(),
+            metric.preferenceKey
           );
         } catch (error) {
           failed = true;
@@ -788,14 +802,19 @@ const runWritebackPhase = async (
   };
 
   await runTasksInBatches(dates, WRITEBACK_DATE_CONCURRENCY, writeForDate);
-  return !failed;
+  if (recover && account.current()) {
+    const recovered = await recover();
+    if (recovered !== 'complete') return recovered;
+  }
+  return failed ? 'failed' : 'complete';
 };
 
 export const writebackPhase = (dates: string[]) =>
   enqueueWriteback(
     false,
     async (account) =>
-      (await runWritebackPhase(account, dates)) && account.current()
+      (await runWritebackPhase(account, dates)) === 'complete' &&
+      account.current()
   );
 
 export const runWriteback = () =>
@@ -805,7 +824,7 @@ export const runWriteback = () =>
     );
     if (
       account.current() &&
-      (await runWritebackPhase(account, dates)) &&
+      (await runWritebackPhase(account, dates, 'sync')) === 'complete' &&
       account.current()
     )
       await saveLastWritebackTime(account.key(''));

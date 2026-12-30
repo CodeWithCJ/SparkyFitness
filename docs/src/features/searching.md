@@ -40,7 +40,7 @@ Point the camera at the product. On a computer without a camera, press **Upload 
 
 The lookup uses the **Default Barcode Provider**. With none set, the first provider that reads barcodes is used.
 
-The **Nutrition label** tab builds a food from a photo of the Nutrition Facts panel. Check the values, add a name if none was read, then save. This needs an AI service that reads images, set under **Settings → AI Service**. See [AI Assistant](/features/ai-assistant) when a label scan fails.
+The **Nutrition label** tab builds a food from a photo of the Nutrition Facts panel. Check the values, add a name if none was read, then save. For an alcoholic drink, the strength on the label (such as 5% vol) and the serving size give the grams of alcohol, so have both in the photo. Caffeine printed per 100 ml is converted to the serving, and the water in a drink is worked out from its volume. This needs an AI service that reads images, set under **Settings → AI Service**. See [AI Assistant](/features/ai-assistant) when a label scan fails.
 
 ## Library or provider
 

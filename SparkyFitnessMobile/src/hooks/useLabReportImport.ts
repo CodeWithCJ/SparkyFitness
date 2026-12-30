@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ImportLabReportBody } from '@workspace/shared';
 import { importLabReport, scanLabReport } from '../services/api/labReportApi';
 import {
+  labAllResultsQueryKey,
   labHistoryRootQueryKey,
   labLatestQueryKey,
   labMarkersQueryKey,
@@ -43,6 +44,7 @@ export function useImportLabReport() {
       queryClient.invalidateQueries({ queryKey: labMarkersQueryKey });
       queryClient.invalidateQueries({ queryKey: labLatestQueryKey });
       queryClient.invalidateQueries({ queryKey: labHistoryRootQueryKey });
+      queryClient.invalidateQueries({ queryKey: labAllResultsQueryKey });
     },
     onError: (err: Error) => {
       addLog(failureLog('import lab report', err), 'ERROR');

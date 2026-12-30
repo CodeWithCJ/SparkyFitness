@@ -54,6 +54,14 @@ jest.mock('../../src/services/runProgramService', () => ({
   applyProgramRealign: jest.fn(() => Promise.resolve()),
 }));
 jest.mock('../../src/hooks/useRunGoals', () => ({ useRunGoals: jest.fn() }));
+let mockOpenSeason: () => void;
+jest.mock('../../src/components/recording/SeasonPlanEntryCard', () => ({
+  __esModule: true,
+  default: ({ onOpen }: { onOpen: () => void }) => {
+    mockOpenSeason = onOpen;
+    return null;
+  },
+}));
 jest.mock('../../src/hooks/useRefetchOnFocus', () => ({
   useRefetchOnFocus: jest.fn(),
 }));
@@ -133,7 +141,10 @@ describe('RunProgramsScreen', () => {
     jest.mocked(useFitnessTests).mockReturnValue(fitnessTestsHook([]));
     jest.clearAllMocks();
     // The saved race lives in a persisted global store; start each test clean.
-    useAppPreferencesStore.setState({ paceReferenceRace: null });
+    useAppPreferencesStore.setState({
+      paceReferenceRace: null,
+      runnerStrengthHintSeen: false,
+    });
     jest.mocked(useCustomRunPrograms).mockReturnValue({
       programs: [],
       loaded: true,
@@ -321,6 +332,31 @@ describe('RunProgramsScreen', () => {
     fireEvent.press(screen.getByTestId('run-program-catch-up-button'));
     await act(async () => {});
     expect(setProgramPosition).toHaveBeenCalledWith(4);
+  });
+
+  it('suggests strength to a runner once, not to a walker', () => {
+    const following = (programId: string) =>
+      mockedUse.mockReturnValue({
+        status: programStatus({ programId, next: 2 })!,
+        enabled: true,
+        lastAdjustment: null,
+        schedule: { days: [], startDay: null, endDay: null },
+        doneDay: null,
+        loaded: true,
+      });
+    following('walkFit');
+    const walker = renderScreen(RunProgramsProps());
+    expect(screen.queryByTestId('runner-strength-hint')).toBeNull();
+    walker.unmount();
+
+    following('beginner5k');
+    const props = RunProgramsProps();
+    renderScreen(props);
+    fireEvent.press(screen.getByText('Add strength for runners'));
+    expect(props.navigation.navigate).toHaveBeenCalledWith('WorkoutSplits', {
+      goal: 'running',
+    });
+    expect(screen.queryByTestId('runner-strength-hint')).toBeNull();
   });
 
   it("shows the program being followed and starts today's workout from Record", () => {
@@ -713,6 +749,13 @@ describe('RunProgramsScreen', () => {
       alert.mock.calls[0][2]?.[2].onPress?.();
       expect(startProgram).toHaveBeenCalledWith('faster10k', null);
       alert.mockRestore();
+    });
+
+    it('leads to the season plan', () => {
+      noProgram();
+      renderScreen(props());
+      mockOpenSeason();
+      expect(navigate).toHaveBeenCalledWith('SeasonPlan');
     });
 
     it('plans a race from the test', () => {
