@@ -5,6 +5,7 @@ import {
   cancelHealthImports,
 } from './writebackAccount';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { IMPORT_DESTINATION } from './importDestination';
 import { recordIds } from './writebackTracking';
 import { addLog } from '../LogService';
 import { SyncDuration, SyncInterval } from '../../utils/syncUtils';
@@ -58,7 +59,7 @@ export interface PreferenceFunctions {
   saveHealthPreference: <T>(key: string, value: T) => Promise<void>;
   loadHealthPreference: <T>(
     key: string,
-    mode?: 'permission'
+    mode?: 'permission' | 'selection'
   ) => Promise<T | null>;
   saveStringPreference: (key: string, value: string) => Promise<void>;
   loadStringPreference: (key: string) => Promise<string | null>;
@@ -86,8 +87,7 @@ export const createPreferenceFunctions = (
   ): Promise<void> => {
     try {
       if (trackingKey(key)) validateTracking(key, value);
-      const disablingImport =
-        value === false && /^wb:[^:]+:sync.+Enabled$/.test(key);
+      const disablingImport = value === false && metricKeys.has(key);
       if (disablingImport) cancelHealthImports();
       await AsyncStorage.setItem(
         `${storagePrefix}:${key}`,
@@ -97,7 +97,10 @@ export const createPreferenceFunctions = (
       if (disablingImport) cancelHealthImports();
     } catch (error) {
       // A purge must not proceed if the next sync could put the data back.
-      if (key.startsWith('wb:') && key.endsWith('Enabled'))
+      if (
+        metricKeys.has(key) ||
+        (key.startsWith('wb:') && key.endsWith('Enabled'))
+      )
         throw new Error('Could not save health preference');
       if (trackingKey(key)) throw new Error('Writeback tracking unavailable');
       const message = error instanceof Error ? error.message : String(error);
@@ -107,20 +110,36 @@ export const createPreferenceFunctions = (
 
   const loadHealthPreference = async <T>(
     key: string,
-    mode?: 'permission'
+    mode?: 'permission' | 'selection'
   ): Promise<T | null> => {
     try {
-      // Legacy, device-wide switches have no verifiable owner. Never infer
-      // upload consent from them, even when the OS still grants access.
-      const owner = metricKeys.has(key) ? await currentOwner() : undefined;
+      // Settings edits the phone's selection even while imports are paused.
+      // Everywhere else a scoped metric key means "may this destination
+      // receive this metric?" Only progress is stored under the scope.
+      const owner =
+        mode !== 'selection' && metricKeys.has(key)
+          ? await currentOwner()
+          : undefined;
       if (owner === null) return null;
       const scoped = owner ? owner.importKey(key) : key;
-      const value = await AsyncStorage.getItem(`${storagePrefix}:${scoped}`);
-      if (owner && !owner.current()) return null;
+      const match = /^(wb:[^:]+:)(sync.+Enabled)$/.exec(scoped);
+      let value: string | null;
+      if (match) {
+        const [, scope, metric] = match;
+        if (!metricKeys.has(metric)) return null;
+        const [decision, selection] = await AsyncStorage.multiGet([
+          IMPORT_DESTINATION,
+          storagePrefix + ':' + metric,
+        ]);
+        if (decision[1] !== scope || (owner && !owner.current())) return null;
+        value = selection[1];
+      } else {
+        value = await AsyncStorage.getItem(storagePrefix + ':' + scoped);
+      }
       if (value !== null) {
         const data: unknown = JSON.parse(value);
         if (trackingKey(key)) validateTracking(key, data);
-        if (mode === 'permission' && typeof data !== 'boolean')
+        if (mode && typeof data !== 'boolean')
           throw new Error('Invalid health permission preference');
         return data as T;
       }
@@ -128,7 +147,7 @@ export const createPreferenceFunctions = (
     } catch (error) {
       if (trackingKey(key)) throw new Error('Writeback tracking unavailable');
       // A partial inventory can omit an enabled direction from the native sheet.
-      if (mode === 'permission') throw error;
+      if (mode) throw error;
       const message = error instanceof Error ? error.message : String(error);
       addLog(`${logTag} Failed to load preference ${key}: ${message}`, 'ERROR');
       return null;

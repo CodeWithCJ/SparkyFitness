@@ -1,3 +1,7 @@
+import {
+  IMPORT_DESTINATION,
+  IMPORT_UPGRADE,
+} from '../../src/services/shared/importDestination';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import {
@@ -47,6 +51,22 @@ describe('storage', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('invalidates imports before an offline round trip and keeps device choices', async () => {
+    await AsyncStorage.setItem('activeServerConfigId', 'a');
+    await AsyncStorage.setItem(IMPORT_UPGRADE, 'claimed-by-a');
+    await AsyncStorage.setItem(IMPORT_DESTINATION, 'wb:a:');
+    await AsyncStorage.setItem('@HealthKit:syncWeightEnabled', 'true');
+    await setActiveServerConfig('a');
+    expect(await AsyncStorage.getItem(IMPORT_DESTINATION)).toBe('wb:a:');
+    await setActiveServerConfig('b');
+    await setActiveServerConfig('a');
+    expect(await AsyncStorage.getItem(IMPORT_DESTINATION)).toBeNull();
+    expect(await AsyncStorage.getItem(IMPORT_UPGRADE)).toBe('claimed-by-a');
+    expect(await AsyncStorage.getItem('@HealthKit:syncWeightEnabled')).toBe(
+      'true'
+    );
   });
 
   describe('saveServerConfig', () => {
@@ -1082,27 +1102,24 @@ describe('storage', () => {
     test('a save still notifies when making it the active server fails', async () => {
       const onChanged = jest.fn();
       setOnServerConfigsChanged(onChanged);
-      // Save writes the cleanup marker, the server list, then the active server
-      // id: let the first two through and fail only the active-server write.
-      const realSetItem = jest
-        .mocked(AsyncStorage.setItem)
-        .getMockImplementation()!;
-      jest
-        .spyOn(AsyncStorage, 'setItem')
-        .mockImplementationOnce((key: string, value: string) =>
-          realSetItem(key, value)
-        )
-        .mockImplementationOnce((key: string, value: string) =>
-          realSetItem(key, value)
-        )
-        .mockImplementationOnce(() => Promise.reject(new Error('disk full')));
-
-      await expect(saveServerConfig(config)).rejects.toThrow('disk full');
-
+      // Target the active-server write regardless of preceding migration markers.
+      const setItem = jest.mocked(AsyncStorage.setItem);
+      const original = setItem.getMockImplementation()!;
+      setItem.mockImplementation((key, value) =>
+        key === 'activeServerConfigId'
+          ? Promise.reject(new Error('disk full'))
+          : original(key, value)
+      );
+      try {
+        await expect(saveServerConfig(config)).rejects.toThrow('disk full');
+      } finally {
+        setItem.mockImplementation(original);
+      }
       expect(onChanged).toHaveBeenCalledTimes(1);
     });
 
     test('marks coach notification cleanup pending before persisting credentials or active server changes', async () => {
+      await AsyncStorage.setItem(IMPORT_UPGRADE, 'done');
       jest
         .spyOn(AsyncStorage, 'setItem')
         .mockRejectedValueOnce(new Error('disk full'));

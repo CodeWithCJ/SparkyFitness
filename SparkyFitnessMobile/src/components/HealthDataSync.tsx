@@ -75,11 +75,11 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
   const platformSummary = isIOS
     ? t('healthSync.appleSummary', {
         defaultValue:
-          'Choose which Apple Health data to send to this account. If you previously set this up for the whole device, select your metrics again for each account.',
+          'Choose which Apple Health data to import on this phone. When you switch accounts or server addresses, confirm where to send it.',
       })
     : t('healthSync.connectSummary', {
         defaultValue:
-          'Choose which Health Connect data to send to this account. If you previously set this up for the whole device, select your metrics again for each account.',
+          'Choose which Health Connect data to import on this phone. When you switch accounts or server addresses, confirm where to send it.',
       });
   const platformDetail = isIOS
     ? t('healthSync.appleDetail', {

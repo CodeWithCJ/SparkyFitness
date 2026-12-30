@@ -116,7 +116,7 @@ async function loadEnabledReads(
   return read;
 }
 
-// Native grants belong to the app. Upload and export choices belong to a profile.
+// Use the phone's selected reads only for the approved destination. Exports stay per profile.
 export const loadAllEnabledPermissions = async (
   loadHealthPreference: PreferenceFunctions['loadHealthPreference'],
   account: WritebackAccount | null

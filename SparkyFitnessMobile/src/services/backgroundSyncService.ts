@@ -1,4 +1,5 @@
-import { WRITEBACK_METRICS } from '../WritebackMetrics';
+import { importDecision } from './shared/importDestination';
+import { hasEnabledExports } from './shared/importMetricStates';
 import { healthImportAccount } from './shared/writebackAccount';
 import * as TaskManager from 'expo-task-manager';
 import {
@@ -248,9 +249,11 @@ const runBackgroundSync = async (
     if (!owner.current()) return;
     resetDatabaseInaccessibleCount();
 
-    // Filter to enabled metrics first (preferences are fast AsyncStorage reads)
+    // Approval can arrive between individual switch reads. A paused run must
+    // leave the whole selection (and its shared cursor) for the next sync.
+    const decision = await importDecision(owner.importKey(''));
     const enabledMetrics: (typeof HEALTH_METRICS)[number][] = [];
-    for (const metric of HEALTH_METRICS) {
+    for (const metric of decision === 'allowed' ? HEALTH_METRICS : []) {
       const isEnabled = await loadHealthPreference<boolean>(
         owner.importKey(metric.preferenceKey),
         'permission'
@@ -281,16 +284,8 @@ const runBackgroundSync = async (
     // Upload consent is destination-specific. An address change resets it
     // without revoking this profile's independent native export choices.
     if (enabledMetricCount === 0) {
-      const exports = await Promise.all(
-        WRITEBACK_METRICS.map((metric) =>
-          loadHealthPreference<boolean>(
-            owner.key(metric.preferenceKey),
-            'permission'
-          )
-        )
-      );
       if (
-        exports.includes(true) &&
+        (await hasEnabledExports(owner)) &&
         owner.current() &&
         (await initHealthConnect())
       )
