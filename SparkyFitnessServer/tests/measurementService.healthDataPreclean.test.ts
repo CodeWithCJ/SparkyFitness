@@ -55,6 +55,7 @@ const measurementService = (await import('../services/measurementService.js'))
   .default;
 const exerciseEntryDb = (await import('../models/exerciseEntry.js')).default;
 const exerciseDb = (await import('../models/exercise.js')).default;
+const telemetryRepo = await import('../models/workoutTelemetryRepository.js');
 const { upsertSamplesByDay } =
   await import('../services/healthMetricSampleWriter.js');
 
@@ -276,7 +277,27 @@ describe('processHealthData with packed workout series (#4789)', () => {
     laps: [{ lap_index: 1, start_time: at(0), end_time: at(10) }],
   });
 
+  // Runs the plan builder, as the real call does, so the route and laps it
+  // would store can be compared.
+  const captureTrackPlans = (plans: unknown[]) =>
+    (
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically as Mock
+    ).mockImplementation(
+      async (
+        _userId: string,
+        _actingUserId: string,
+        _entryId: string,
+        _options: unknown,
+        buildPlan: (existing: unknown[]) => unknown
+      ) => {
+        plans.push(await buildPlan([]));
+        return { gpsRows: [], laps: [] };
+      }
+    );
+
   it('stores a packed workout exactly like a plain one', async () => {
+    const plainPlans: unknown[] = [];
+    captureTrackPlans(plainPlans);
     await measurementService.processHealthData([plain], 'user-1', 'user-1');
     const expected = {
       entry: (exerciseEntryDb.createExerciseEntry as Mock).mock.calls,
@@ -286,6 +307,8 @@ describe('processHealthData with packed workout series (#4789)', () => {
     const entryCalls = structuredClone(expected.entry);
     const sampleCalls = structuredClone(expected.samples);
     vi.clearAllMocks();
+    const packedPlans: unknown[] = [];
+    captureTrackPlans(packedPlans);
 
     const packed = packWorkoutSeries(plain);
     expect(packed).not.toHaveProperty('gps_points');
@@ -295,6 +318,10 @@ describe('processHealthData with packed workout series (#4789)', () => {
       entryCalls
     );
     expect((upsertSamplesByDay as Mock).mock.calls).toEqual(sampleCalls);
+    expect(plainPlans).toHaveLength(1);
+    expect(packedPlans).toEqual(plainPlans);
+    expect(JSON.stringify(plainPlans)).toContain('51.505');
+    expect(JSON.stringify(plainPlans)).toContain('lap_index');
   });
 
   it('refuses an unreadable series before anything is deleted', async () => {

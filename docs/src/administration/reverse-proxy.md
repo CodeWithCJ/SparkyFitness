@@ -26,9 +26,9 @@ To accept only devices that hold a certificate you issued, see [Client Certifica
 
 Some firewalls refuse a request that holds too many values. CrowdSec AppSec does this from version 1.8.3, with a limit of 1,000, and a synced workout with a GPS route can hold tens of thousands. The sync then fails with a `403`, and the CrowdSec log shows `too_many_args`.
 
-Update both the server and the mobile app first. Current versions send long routes and heart rate in a compact form that stays under the limit, so no firewall change is needed.
+Update both the server and the mobile app first. Current versions send long routes and heart rate in a compact form, which keeps normal syncs under the limit.
 
-If you cannot update yet, allow large requests on the two upload addresses only. Add this to your CrowdSec AppSec configuration file and restart CrowdSec:
+A few unusually large items can still go over it, because they cannot be split: one day with very many workouts, or one night of sleep with hundreds of stage changes. If a sync still fails after updating, or you cannot update yet, allow large requests on the two upload addresses only. Add this to your CrowdSec AppSec configuration file and restart CrowdSec:
 
 ```yaml
 pre_eval:

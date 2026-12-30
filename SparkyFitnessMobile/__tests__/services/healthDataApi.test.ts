@@ -1133,6 +1133,35 @@ describe('healthDataApi', () => {
         }
       });
 
+      test('splits a day of many blood pressure readings between readings', async () => {
+        useServer(newServer);
+        const readings = Array.from({ length: 84 }, (_, i) =>
+          ['systolic', 'diastolic'].map((half) => ({
+            type: `blood_pressure_${half}`,
+            source: 'HealthKit',
+            value: 120,
+            unit: 'mmHg',
+            date: at(1, 0).slice(0, 10),
+            timestamp: at(1, i),
+          }))
+        ).flat() as unknown as HealthDataPayload;
+
+        await syncHealthData(readings);
+
+        const sent = uploads();
+        expect(sent.length).toBeGreaterThan(1);
+        for (const body of sent) {
+          expect(countJsonValues(body)).toBeLessThan(1000);
+          const halves = new Map<string, number>();
+          for (const record of body) {
+            const instant = String(record.timestamp);
+            halves.set(instant, (halves.get(instant) ?? 0) + 1);
+          }
+          expect([...halves.values()].every((n) => n === 2)).toBe(true);
+        }
+        expect(sent.flat()).toHaveLength(readings.length);
+      });
+
       test('does not split by values for a server that cannot be told', async () => {
         useServer({ ok: false, status: 404 });
         await syncHealthData(summaryRuns);

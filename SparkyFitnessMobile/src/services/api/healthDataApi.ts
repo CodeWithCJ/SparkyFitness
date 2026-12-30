@@ -388,10 +388,21 @@ const SAME_DAY_FAMILIES: Record<string, string> = {
   blood_pressure_diastolic: 'blood_pressure',
 };
 
+// A blood pressure reading only needs its two halves, which share a source and
+// an instant, so a day of many readings can still be split between them.
+const familyKey = (
+  family: string,
+  record: HealthDataPayloadItem,
+  accountTimezone: string
+): string =>
+  family === 'blood_pressure' && record.timestamp
+    ? `${family}|${record.source}|${record.timestamp}`
+    : `${family}|${recordDay(record, accountTimezone)}`;
+
 /**
  * Chunks of at most `maxRecords` records and HEALTH_UPLOAD_VALUE_BUDGET JSON
- * values, in order. Records of one SAME_DAY_FAMILIES day move up to the first
- * of them and stay together unless they alone exceed `maxRecords`.
+ * values, in order. Records sharing a SAME_DAY_FAMILIES key (familyKey) move up
+ * to the first of them and stay together unless they alone exceed `maxRecords`.
  */
 const chunkRecords = (
   records: HealthDataPayloadItem[],
@@ -404,7 +415,7 @@ const chunkRecords = (
     const family = Object.hasOwn(SAME_DAY_FAMILIES, record.type)
       ? SAME_DAY_FAMILIES[record.type]
       : undefined;
-    const key = family && `${family}|${recordDay(record, accountTimezone)}`;
+    const key = family && familyKey(family, record, accountTimezone);
     const open = key ? openUnits.get(key) : undefined;
     if (open && open.length < maxRecords) {
       open.push(record);
