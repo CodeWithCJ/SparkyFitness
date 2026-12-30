@@ -598,6 +598,7 @@ export {
 
 export * from './schemas/api/Chat.api.zod.ts';
 export * from './schemas/api/ChatWriteMode.api.zod.ts';
+export * from './schemas/api/SparkyChats.api.zod.ts';
 export * from './schemas/api/Coaches.api.zod.ts';
 export * from './schemas/database/CoachProfile.zod.ts';
 export * from './schemas/database/UserCoaches.zod.ts';

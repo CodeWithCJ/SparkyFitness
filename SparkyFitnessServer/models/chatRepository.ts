@@ -3,6 +3,7 @@ import {
   getSystemClient,
   signedInUserIdOr,
 } from '../db/poolManager.js';
+import { withClient, withTransaction } from '../db/clientScope.js';
 import {
   runReadOnlyWithDeadline,
   type QueryDeadlineOptions,
@@ -13,6 +14,8 @@ import {
   AiServiceSettings,
   SparkyChatHistory,
   SparkyChatHistoryMutator,
+  SPARKY_CHAT_TITLE_MAX_LENGTH,
+  type SparkyChatSummary,
 } from '@workspace/shared';
 
 async function upsertAiServiceSetting(
@@ -595,23 +598,158 @@ export async function isOwnChat(
     client.release();
   }
 }
+// Deletes the original chat's messages, and the name it was given so what is
+// written there next is titled afresh.
+async function deleteOriginalChat(
+  userId: string,
+  accountUserId: string,
+  messages: string
+) {
+  const args = [userId, accountUserId, null];
+  await withTransaction({ targetUserId: userId }, async (db) => {
+    // Waits for an answer being saved (completeChatTurn updates its prompt
+    // first), so the DELETE sees it. A later one finds its prompt gone.
+    await db.query(
+      `SELECT 1 FROM sparky_chat_history
+       WHERE user_id = $1 AND ${IN_ACCOUNT} AND ${IN_CHAT} AND message_type = 'user'
+         AND metadata->>'turnId' IS NOT NULL AND metadata->>'turnState' IS NULL
+       FOR UPDATE`,
+      args
+    );
+    await db.query(
+      `DELETE FROM sparky_chat_history
+       WHERE user_id = $1 AND ${IN_ACCOUNT} AND ${IN_CHAT} AND ${messages}`,
+      args
+    );
+    await db.query(
+      `DELETE FROM sparky_chats
+       WHERE user_id = $1 AND account_user_id = $2 AND is_original`,
+      [userId, accountUserId]
+    );
+  });
+}
+
 // Clears the original chat and the coach threads. Apps that know nothing about
 // chats call this, so it leaves the chats they cannot show.
 async function clearAllChatHistory(
   userId: string,
   accountUserId: string = userId
 ) {
-  const client = await getClient(userId); // User-specific operation
-  try {
-    await client.query(
-      `DELETE FROM sparky_chat_history
-       WHERE user_id = $1 AND ${IN_ACCOUNT} AND ${IN_CHAT}`,
-      [userId, accountUserId, null]
+  await deleteOriginalChat(userId, accountUserId, 'TRUE');
+  return true;
+}
+
+// Leaves out hidden turns and coach threads, which are not chats.
+const SHOWN_IN_CHAT = `metadata->>'turnHidden' IS DISTINCT FROM 'true'
+  AND metadata->>'coach_id' IS NULL`;
+
+// The person's chats in one account, last used first. Read from the messages,
+// so a chat without any is left out.
+export async function listSparkyChats(
+  userId: string,
+  accountUserId: string
+): Promise<SparkyChatSummary[]> {
+  return withClient({ targetUserId: userId }, async (db) => {
+    const { rows } = await db.query<{
+      id: string | null;
+      title: string | null;
+      last_message_at: Date;
+    }>(
+      `SELECT used.chat_id AS id, used.last_message_at,
+              COALESCE(chat.title, LEFT(BTRIM(REGEXP_REPLACE(
+                LEFT(opening.content, 500), '\\s+', ' ', 'g')), $3)) AS title
+       FROM (
+         SELECT chat_id, MAX(created_at) AS last_message_at
+         FROM sparky_chat_history
+         WHERE user_id = $1 AND ${IN_ACCOUNT} AND ${SHOWN_IN_CHAT}
+         GROUP BY chat_id
+       ) used
+       LEFT JOIN (
+         SELECT DISTINCT ON (chat_id) chat_id, content
+         FROM sparky_chat_history
+         WHERE user_id = $1 AND ${IN_ACCOUNT} AND ${SHOWN_IN_CHAT}
+           AND message_type = 'user' AND content ~ '\\S'
+           -- What a message without text is saved as.
+           AND content NOT IN ('[Image message]', 'Message sent')
+         ORDER BY chat_id, created_at
+       ) opening ON opening.chat_id IS NOT DISTINCT FROM used.chat_id
+       LEFT JOIN sparky_chats chat
+         ON chat.user_id = $1 AND chat.account_user_id = $2::text::uuid
+        AND (chat.id = used.chat_id OR (used.chat_id IS NULL AND chat.is_original))
+       ORDER BY used.last_message_at DESC`,
+      [userId, accountUserId, SPARKY_CHAT_TITLE_MAX_LENGTH]
+    );
+    return rows.map((row) => ({
+      ...row,
+      last_message_at: row.last_message_at.toISOString(),
+    }));
+  });
+}
+
+export async function createSparkyChat(
+  userId: string,
+  accountUserId: string
+): Promise<string> {
+  return withClient({ targetUserId: userId }, async (db) => {
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO sparky_chats (user_id, account_user_id)
+       VALUES ($1, $2) RETURNING id`,
+      [userId, accountUserId]
+    );
+    return rows[0].id;
+  });
+}
+
+// A null chatId is the original chat, which gets its row here. False when the
+// chat is not this person's in this account.
+export async function renameSparkyChat(
+  userId: string,
+  accountUserId: string,
+  chatId: string | null,
+  title: string
+): Promise<boolean> {
+  return withClient({ targetUserId: userId }, async (db) => {
+    const result = chatId
+      ? await db.query(
+          `UPDATE sparky_chats SET title = $3, updated_at = now()
+           WHERE user_id = $1 AND account_user_id = $2 AND id = $4 AND NOT is_original`,
+          [userId, accountUserId, title, chatId]
+        )
+      : await db.query(
+          `INSERT INTO sparky_chats (user_id, account_user_id, title, is_original)
+           VALUES ($1, $2, $3, TRUE)
+           ON CONFLICT (user_id, account_user_id) WHERE is_original
+           DO UPDATE SET title = EXCLUDED.title, updated_at = now()`,
+          [userId, accountUserId, title]
+        );
+    return result.rowCount === 1;
+  });
+}
+
+// Deletes the chat with its messages. A null chatId is the original chat; coach
+// threads stay. False when the chat is not this person's in this account.
+export async function deleteSparkyChat(
+  userId: string,
+  accountUserId: string,
+  chatId: string | null
+): Promise<boolean> {
+  if (!chatId) {
+    await deleteOriginalChat(
+      userId,
+      accountUserId,
+      "metadata->>'coach_id' IS NULL"
     );
     return true;
-  } finally {
-    client.release();
   }
+  return withClient({ targetUserId: userId }, async (db) => {
+    // The messages go with it (ON DELETE CASCADE).
+    const result = await db.query(
+      `DELETE FROM sparky_chats
+       WHERE user_id = $1 AND account_user_id = $2 AND id = $3 AND NOT is_original`,
+      [userId, accountUserId, chatId]
+    );
+    return result.rowCount === 1;
+  });
 }
 // Bound JSON-encoded, so PostgreSQL stores a string as a JSON string instead of
 // parsing it into an object that could carry its own account_user_id.

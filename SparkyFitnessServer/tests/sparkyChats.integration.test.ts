@@ -6,12 +6,24 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import chatRepository, {
   claimChatTurnPrompt,
   completeChatTurn,
+  createSparkyChat,
+  deleteSparkyChat,
   isOwnChat,
+  listSparkyChats,
+  renameSparkyChat,
 } from '../models/chatRepository.js';
 
 const NAME = process.env.SPARKY_FITNESS_DB_NAME ?? '';
@@ -52,6 +64,7 @@ const db = await connect();
 const ANNE = randomUUID();
 const BEN = randomUUID();
 const CARA = randomUUID();
+const DAN = randomUUID();
 
 async function addChat(userId: string): Promise<string> {
   const { rows } = await db!.query(
@@ -84,7 +97,7 @@ async function messagesOf(userId: string): Promise<string[]> {
 
 describe.skipIf(!db)('sparky_chats', () => {
   beforeAll(async () => {
-    for (const id of [ANNE, BEN, CARA]) {
+    for (const id of [ANNE, BEN, CARA, DAN]) {
       await db!.query(
         `INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at)
          VALUES ($1, 'Chat test', $2, true, now(), now())`,
@@ -95,7 +108,7 @@ describe.skipIf(!db)('sparky_chats', () => {
 
   afterAll(async () => {
     await db!.query('DELETE FROM "user" WHERE id = ANY($1)', [
-      [ANNE, BEN, CARA],
+      [ANNE, BEN, CARA, DAN],
     ]);
     await db!.end();
     await endPool();
@@ -282,6 +295,103 @@ describe.skipIf(!db)('sparky_chats', () => {
     );
     expect(asked.metadata).toBeNull();
     expect(await answerFrom(second)).toBe(true);
+  });
+
+  describe('the chat list', () => {
+    const list = async (account = DAN) =>
+      (await listSparkyChats(DAN, account)).map(({ id, title }) => [id, title]);
+    let trip: string;
+
+    beforeEach(async () => {
+      for (const table of ['sparky_chat_history', 'sparky_chats'])
+        await db!.query(`DELETE FROM ${table} WHERE user_id = $1`, [DAN]);
+      trip = await createSparkyChat(DAN, DAN);
+      await createSparkyChat(DAN, DAN); // never written in
+      const say = (chat: string | null, content: string, minute: number) =>
+        db!.query(
+          `INSERT INTO sparky_chat_history (user_id, chat_id, content, message_type, created_at)
+           VALUES ($1, $2, $3, 'user', TIMESTAMPTZ '2026-01-01' + $4 * INTERVAL '1 minute')`,
+          [DAN, chat, content, minute]
+        );
+      await say(null, '  What should\n I eat? ', 1);
+      await say(trip, '[Image message]', 2);
+      await say(trip, `Plan ${'a'.repeat(200)}`, 3);
+      await say(null, 'Thanks', 4);
+      // Neither a coach's thread nor a hidden turn is part of a chat.
+      await addMessage(DAN, null, 'nudge', { coach_id: randomUUID() });
+      await addMessage(DAN, trip, 'hidden', { turnHidden: true });
+      await addMessage(DAN, null, 'for Anne', { account_user_id: ANNE });
+    });
+
+    it('titles written chats from their first words, newest first', async () => {
+      expect(await list()).toEqual([
+        [null, 'What should I eat?'],
+        [trip, `Plan ${'a'.repeat(95)}`],
+      ]);
+      expect(await list(ANNE)).toEqual([[null, 'for Anne']]);
+    });
+
+    it('renames both kinds of chat, only in their own account', async () => {
+      expect(await renameSparkyChat(DAN, ANNE, trip, 'No')).toBe(false);
+      expect(await renameSparkyChat(ANNE, ANNE, trip, 'No')).toBe(false);
+      expect(await renameSparkyChat(DAN, DAN, trip, 'Trip')).toBe(true);
+      for (const name of ['Meal', 'Meals'])
+        expect(await renameSparkyChat(DAN, DAN, null, name)).toBe(true);
+      expect(await list()).toEqual([
+        [null, 'Meals'],
+        [trip, 'Trip'],
+      ]);
+      expect(await list(ANNE)).toEqual([[null, 'for Anne']]);
+    });
+
+    it('deletes one chat with its name and leaves the coaches alone', async () => {
+      await renameSparkyChat(DAN, DAN, trip, 'Trip');
+      await renameSparkyChat(DAN, DAN, null, 'Meals');
+      expect(await deleteSparkyChat(DAN, ANNE, trip)).toBe(false);
+      expect(await deleteSparkyChat(DAN, DAN, null)).toBe(true);
+      expect(await list()).toEqual([[trip, 'Trip']]);
+      expect(await messagesOf(DAN)).toContain('nudge');
+      expect(await messagesOf(DAN)).toContain('for Anne');
+
+      await addMessage(DAN, null, 'Fresh start');
+      expect(await list()).toContainEqual([null, 'Fresh start']);
+
+      expect(await deleteSparkyChat(DAN, DAN, trip)).toBe(true);
+      expect(await deleteSparkyChat(DAN, DAN, trip)).toBe(false);
+      expect(await list()).toEqual([[null, 'Fresh start']]);
+    });
+
+    it('forgets the original name when an older app clears it', async () => {
+      await renameSparkyChat(DAN, DAN, null, 'Meals');
+      await chatRepository.clearAllChatHistory(DAN);
+      await addMessage(DAN, null, 'After clearing');
+      expect((await list())[0]).toEqual([null, 'After clearing']);
+    });
+
+    it.each([
+      ['deleting', () => deleteSparkyChat(DAN, DAN, null)],
+      ['clearing', () => chatRepository.clearAllChatHistory(DAN)],
+    ])('%s also removes an answer being saved', async (_name, remove) => {
+      const prompt = randomUUID();
+      await addMessage(DAN, null, 'question', { turnId: prompt });
+      // What completeChatTurn does, held open on this connection.
+      await db!.query('BEGIN');
+      await db!.query(
+        `UPDATE sparky_chat_history SET metadata = metadata || '{"turnState":"complete"}'
+         WHERE user_id = $1 AND metadata->>'turnId' = $2`,
+        [DAN, prompt]
+      );
+      await addMessage(DAN, null, 'late answer', { turnId: prompt });
+      const removed = remove();
+      await vi.waitFor(async () =>
+        expect(
+          (await db!.query('SELECT 1 FROM pg_locks WHERE NOT granted')).rowCount
+        ).toBeGreaterThan(0)
+      );
+      await db!.query('COMMIT');
+      await removed;
+      expect(await messagesOf(DAN)).not.toContain('late answer');
+    });
   });
 
   it('can run twice without losing chats', async () => {
