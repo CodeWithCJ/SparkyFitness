@@ -185,7 +185,7 @@ function SleepSnapshotView({
       ? buildHypnogramSegments(entry?.stage_events ?? [], { width: 240 })
       : [];
   const duration = hasDuration ? (
-    <View className="shrink">
+    <View className="max-w-full shrink">
       <Headline>{formatSleepDuration(seconds, t)}</Headline>
       <Caption>
         {entry?.time_asleep_in_seconds != null
@@ -197,7 +197,7 @@ function SleepSnapshotView({
   const badge =
     score != null && entry ? (
       <View
-        className="rounded-lg px-2 py-1 shrink"
+        className="max-w-full shrink rounded-lg px-2 py-1"
         style={{
           backgroundColor: 'transparent',
           borderColor: scoreColor,
@@ -266,7 +266,7 @@ function SleepSnapshotView({
           {(wide || tall) && (
             <Panel>
               <View className="flex-row flex-wrap gap-3">
-                <View>
+                <View className="max-w-full">
                   <Caption>
                     {t('dashboardAdditions.bedtime', {
                       defaultValue: 'Bedtime',
@@ -276,7 +276,7 @@ function SleepSnapshotView({
                     {time(entry.bedtime)}
                   </Text>
                 </View>
-                <View>
+                <View className="max-w-full">
                   <Caption>
                     {t('dashboardAdditions.wakeTime', {
                       defaultValue: 'Wake time',

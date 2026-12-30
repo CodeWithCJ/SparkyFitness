@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
 import { addDays } from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import { measurementsRangeQueryKey } from '../../../../hooks/queryKeys';
 import { useLatestMeasurementsOnOrBefore } from '../../../../hooks/useMeasurements';
@@ -206,6 +207,10 @@ function CompositionView({
   const { t } = useTranslation();
   const locale = useAppLocale();
   const { wide, tall } = useCardLayout(size);
+  const { fontScale } = useWindowDimensions();
+  const [contentWidth, setContentWidth] = useState(0);
+  const showSideBySide =
+    wide && (contentWidth === 0 || contentWidth / fontScale >= 250);
   const chartWeightUnit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
   const [fat, weight, muscle, water] = useCSSVariable([
     '--color-cat-violet',
@@ -284,8 +289,13 @@ function CompositionView({
         </CardStatus>
       ) : (
         <>
-          <View className={wide ? 'flex-row items-center gap-3' : 'gap-1'}>
-            <View className={wide ? 'flex-1' : undefined}>
+          <View
+            className={showSideBySide ? 'flex-row items-center gap-3' : 'gap-1'}
+            onLayout={({ nativeEvent }) =>
+              setContentWidth(nativeEvent.layout.width)
+            }
+          >
+            <View className={showSideBySide ? 'flex-1' : undefined}>
               <Caption>
                 {additionLabels[pinned](t)} ·{' '}
                 {formatShortDate(entry.day, locale)}
@@ -305,7 +315,7 @@ function CompositionView({
                 </Caption>
               )}
             </View>
-            <View className={wide ? 'flex-1' : undefined}>
+            <View className={showSideBySide ? 'flex-1' : undefined}>
               <Trend
                 series={series}
                 height={tall ? 53 : 36}

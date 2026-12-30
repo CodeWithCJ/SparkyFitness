@@ -59,6 +59,7 @@ import {
 } from '@/utils/workoutPlayback';
 import { formatSecondsClock } from '@/utils/timeFormatters';
 import { useLoadPlateInventory } from '@/hooks/PlateInventory/usePlateInventory';
+import { useLoadExerciseEquipmentLinks } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 import {
   localDateTimeToUtc,
   shouldSuggestVariation,
@@ -219,6 +220,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const getDraft = useCallback(() => draftRef.current, []);
 
   const loadPlateInventory = useLoadPlateInventory();
+  const loadEquipmentLinks = useLoadExerciseEquipmentLinks();
   const { mutateAsync: createPresetSession, isPending: isSaving } =
     useCreatePresetSessionMutation();
   const { mutateAsync: updatePresetSession } = useUpdatePresetSessionMutation();
@@ -295,13 +297,18 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
 
       // Saved warm-ups follow the first working set (#3835); a barbell's
       // empty bar comes from the plate inventory (the standard set when none
-      // is saved or it cannot be read).
+      // is saved or it cannot be read), or is the bar remembered for the
+      // exercise. Both are read together, each fresh when marked stale.
+      const [savedInventory, links] = await Promise.all([
+        resumed ? null : loadPlateInventory(),
+        resumed ? [] : loadEquipmentLinks(),
+      ]);
       const plateInventory = resumed
         ? null
-        : inventoryConfigFrom(
-            await loadPlateInventory(),
-            workoutWeightUnit(weightUnit)
-          );
+        : inventoryConfigFrom(savedInventory, workoutWeightUnit(weightUnit));
+      const linkByExercise = new Map(
+        links.map((link) => [link.exercise_id, link])
+      );
 
       const adjustedExercises = draft.exercises.map((exercise) => {
         if (!notStarted(exercise)) return exercise;
@@ -324,7 +331,15 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
               : undefined),
             signal: signal ?? null,
           },
-          { weightUnit, workoutFormat, inventory: plateInventory }
+          {
+            weightUnit,
+            workoutFormat,
+            inventory: plateInventory,
+            link:
+              exercise.exercise_id != null
+                ? linkByExercise.get(exercise.exercise_id)
+                : null,
+          }
         );
         const adaptive = targets.adaptive;
         // Nothing to show when the engine is already stepping up.
@@ -379,7 +394,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
     };
 
     void evaluateDraftTargets();
-  }, [draft, weightUnit, loadPlateInventory]);
+  }, [draft, weightUnit, loadPlateInventory, loadEquipmentLinks]);
 
   useEffect(() => {
     if (scrubbedRouteStateRef.current || !routeState?.draft) {

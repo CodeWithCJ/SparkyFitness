@@ -4,6 +4,7 @@ import {
   BAR_KINDS,
   BAR_WEIGHT_MAX,
   isValidPlateWeight,
+  misusesPresetBarId,
   PLATE_DENOMINATIONS_MAX,
   PLATE_PAIRS_MAX,
   PLATE_WEIGHT_DECIMALS,
@@ -53,6 +54,15 @@ export const savePlateInventoryBodySchema = z
       .min(0)
       .max(PLATE_WEIGHT_MAX)
       .refine(isValidPlateWeight, { message: weightStep }),
+    /**
+     * The `updated_at` of the inventory this save was edited from, or null
+     * when none was saved yet. When the stored inventory no longer matches,
+     * the save is refused with 409 `PLATE_INVENTORY_CHANGED` and nothing
+     * changes, so an older form never overwrites or deletes what another
+     * session saved since. Left out (older clients), the save goes through
+     * unless it would delete a bar an exercise is linked to.
+     */
+    expected_updated_at: z.iso.datetime({ offset: true }).nullable().optional(),
   })
   .superRefine((value, ctx) => {
     const weights = new Set<number>();
@@ -76,11 +86,21 @@ export const savePlateInventoryBodySchema = z
         });
       }
       ids.add(bar.id);
+      if (misusesPresetBarId(bar)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['bars', index, 'id'],
+          message: 'preset- ids belong to the standard bars',
+        });
+      }
     });
   });
 export type SavePlateInventoryBody = z.infer<
   typeof savePlateInventoryBodySchema
 >;
+
+/** The 409 `code` of a save refused because the inventory changed. */
+export const PLATE_INVENTORY_CHANGED = 'PLATE_INVENTORY_CHANGED';
 
 export const plateInventoryResponseSchema = z.object({
   id: z.string(),

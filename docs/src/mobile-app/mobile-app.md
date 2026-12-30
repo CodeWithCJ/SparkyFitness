@@ -70,7 +70,7 @@ Overnight HRV and resting heart rate appear on sleep entries when HRV and Restin
 | Devices           | Watch, NFC tags                                       |
 | Help & about      | What's New, View Logs, Share Diagnostic Report, About |
 
-**App Settings** holds the look of the app, the **Dashboard**, **Diary**, **Reports** and **Quick Actions** layouts, display units, and sound and haptics.
+**App Settings** holds the look of the app, the **Dashboard**, **Diary**, **Reports**, **Quick Actions** and **App Icon Shortcuts** layouts, display units, and sound and haptics. On Android, **App Icon Shortcuts** also lets you pin any shortcut directly to your home screen.
 
 Type in **Search settings** at the top to find a single setting. Tapping a setting opens its screen, scrolls to the setting and highlights it; tapping a screen's name just opens it.
 
