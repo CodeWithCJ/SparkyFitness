@@ -59,6 +59,8 @@ import RunProgramRaceScreen from '../screens/RunProgramRaceScreen';
 import RunProgramBrowseScreen from '../screens/RunProgramBrowseScreen';
 import FitnessTestScreen from '../screens/FitnessTestScreen';
 import FitnessTestResultScreen from '../screens/FitnessTestResultScreen';
+import RacesScreen from '../screens/RacesScreen';
+import RaceDetailScreen from '../screens/RaceDetailScreen';
 import RunProgramEditScreen from '../screens/RunProgramEditScreen';
 import RoutesScreen from '../screens/RoutesScreen';
 import RouteDetailScreen from '../screens/RouteDetailScreen';
@@ -257,6 +259,8 @@ export const SafeRunProgramRace = withErrorBoundary(RunProgramRaceScreen, 'RunPr
 export const SafeSeasonPlan = withErrorBoundary(SeasonPlanScreen, 'SeasonPlan', { canGoBack: true });
 export const SafeFitnessTest = withErrorBoundary(FitnessTestScreen, 'FitnessTest', { canGoBack: true });
 export const SafeFitnessTestResult = withErrorBoundary(FitnessTestResultScreen, 'FitnessTestResult', { canGoBack: true });
+export const SafeRaces = withErrorBoundary(RacesScreen, 'Races', { canGoBack: true });
+export const SafeRaceDetail = withErrorBoundary(RaceDetailScreen, 'RaceDetail', { canGoBack: true });
 export const SafeRoutes = withErrorBoundary(RoutesScreen, 'Routes', { canGoBack: true });
 export const SafeRouteDetail = withErrorBoundary(RouteDetailScreen, 'RouteDetail', { canGoBack: true });
 export const SafeRouteDraw = withErrorBoundary(RouteDrawScreen, 'RouteDraw', { canGoBack: true });

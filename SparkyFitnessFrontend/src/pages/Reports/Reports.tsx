@@ -38,6 +38,7 @@ import ReportsTables, {
 } from '@/pages/Reports/ReportsTables';
 import ExerciseReportsDashboard from '@/pages/Reports/ExerciseReportsDashboard';
 import SleepReport from '@/pages/Reports/SleepReport';
+import { RacesCard } from '@/pages/Reports/Races/RacesCard';
 import BodyBatteryCard from '@/pages/Reports/BodyBatteryCard';
 import AppleHealthNightCard from '@/pages/Reports/AppleHealthNightCard';
 import { WeightPlateauCard } from '@/pages/Reports/WeightPlateauCard';
@@ -620,6 +621,11 @@ const Reports = () => {
       case 'exercise-charts':
         return (
           <div className="space-y-6">
+            {!isActingOnBehalf && (
+              <ChartErrorBoundary>
+                <RacesCard />
+              </ChartErrorBoundary>
+            )}
             <ChartErrorBoundary>
               <ExerciseReportsDashboard
                 exerciseDashboardData={exerciseDashboardData}

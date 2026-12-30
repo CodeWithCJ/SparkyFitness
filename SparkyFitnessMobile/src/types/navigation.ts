@@ -184,6 +184,9 @@ export type RootStackParamList = {
   SeasonPlan: undefined;
   FitnessTest: undefined;
   FitnessTestResult: { id: string };
+  Races: undefined;
+  /** No `raceId` adds a race. `edit` opens the form, with `runId` chosen. */
+  RaceDetail: { raceId?: string; edit?: boolean; runId?: string };
   RunProgramEdit: { id?: string; fromProgramId?: string } | undefined;
   PersonalRecords: undefined;
   LabResults: undefined;
