@@ -2868,11 +2868,11 @@ export function classifyByKeywords(text: string): ChatToolCategorySlug[] {
 }
 
 // A short message that leans on what came before it ("how long until I can
-// eat?" during a fast, "should I add weight?" after a workout). "this morning"
-// and the like point at a time, not at the chat.
+// eat?" during a fast, "should I add weight?" after a workout). "this morning",
+// "the last week" and the like point at a time, not at the chat.
 const FOLLOW_UP_MAX_WORDS = 10;
 const FOLLOW_UP =
-  /^\W*(?:and|but|so|also|then|instead|what\s+about|how\s+about|how\s+long|how\s+much\s+longer|since\s+when|when|why|should\s+i|can\s+i|do\s+i)\b|\b(?:it|its|that|those|them|these|the\s+(?:same|other|first|second|last)(?:\s+one)?)\b/i;
+  /^\W*(?:and|but|so|also|then|instead|what\s+about|how\s+about|how\s+long|how\s+much\s+longer|since\s+when|when|why|should\s+i|can\s+i|do\s+i)\b|\b(?:it|its|that|those|them|these|the\s+(?:same|other|first|second|last)(?!\s+(?:\w+\s+)?(?:minutes?|hours?|days?|nights?|weeks?|weekends?|months?|years?)\b)(?:\s+one)?)\b/i;
 
 // Exported for unit testing. "yes" and "ok" are left out: they can accept an
 // offer the assistant made about something else, which the classifier sees.

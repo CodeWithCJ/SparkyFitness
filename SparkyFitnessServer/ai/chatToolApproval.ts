@@ -380,8 +380,8 @@ const callKey = (name: string, input: unknown): string =>
       : value
   )}`;
 
-// Adds that set one value rather than make a new record: sending the same value
-// again is harmless, and may be meant after another value was sent in between.
+// Adds that record the current value of something. Sending the same value again
+// is a repeat, unless another value was saved in between: then it sets it back.
 const VALUE_SETTING_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   sparky_manage_habits: ['log_habit'],
   sparky_manage_checkin: ['log_biometrics', 'log_custom_metric', 'log_sleep'],
@@ -425,10 +425,7 @@ export function refuseRepeatedAdds(tools: ToolSet): void {
           isOverrideToolCall(name, input)
         )
           added.clear();
-        else if (
-          needsOutsideApproval(name, input) &&
-          !setsAValue(name, input)
-        ) {
+        else if (needsOutsideApproval(name, input)) {
           const key = callKey(name, input);
           // Every call of one step sees the same messages.
           const step = options.messages.length;
@@ -436,7 +433,12 @@ export function refuseRepeatedAdds(tools: ToolSet): void {
           if (savedAt !== undefined && savedAt < step)
             return 'Already saved earlier in this reply with exactly these values, so it was not saved again. Tell the user it is saved. If they want it twice, change the quantity of the saved entry.';
           const output: unknown = await execute(input, options);
-          if (!addedNothing(output)) added.set(key, step);
+          if (addedNothing(output)) return output;
+          if (setsAValue(name, input))
+            for (const earlier of added.keys())
+              if (earlier !== key && earlier.startsWith(`${name}:`))
+                added.delete(earlier);
+          added.set(key, step);
           return output;
         }
         return execute(input, options);

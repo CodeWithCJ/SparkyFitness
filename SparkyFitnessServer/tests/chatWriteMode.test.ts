@@ -278,6 +278,16 @@ describe('refuseRepeatedAdds', () => {
     expect(execute).toHaveBeenCalledTimes(3);
   });
 
+  it.each([
+    ['sparky_manage_checkin', { action: 'log_custom_metric', value: 5 }],
+    ['sparky_manage_symptoms', { action: 'update_severity', severity: 5 }],
+  ])('still saves an equal %s value once', async (name, call) => {
+    const { execute, run } = setup('Saved.', name);
+    await run(call, 1);
+    expect(await run(call, 3)).toContain('Already saved');
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it('does not call an empty copy saved', async () => {
     const empty = '✅ No entries found to copy from the source date.';
     const { run } = setup(empty);

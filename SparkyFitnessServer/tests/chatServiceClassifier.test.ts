@@ -701,6 +701,7 @@ describe('followUpCategories', () => {
     ['Start a 16 hour fast now', 'how long until I can eat?', 'checkin'],
     ['How was my squat workout?', 'should I add weight?', 'exercise'],
     ['I ran 5 km', 'move it to before breakfast', 'exercise'],
+    ['I ran 5 km', 'delete the last one', 'exercise'],
   ])('keeps the topic of "%s" for "%s"', (first, next, category) => {
     expect(followUpCategories(chat(first, next))).toContain(category);
   });
@@ -708,6 +709,8 @@ describe('followUpCategories', () => {
   it.each([
     ['I ate two bananas', 'I weigh 82.4 kg today'],
     ['I ate two bananas', 'I ran 5 km this morning'],
+    ['how is my workout?', 'what medications did i miss in the last week'],
+    ['how is my workout?', 'my weight over the last 30 days'],
     [
       'I ate two bananas',
       'I did it all today, a long run and then squats, lunges and planks',
