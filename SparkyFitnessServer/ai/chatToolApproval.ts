@@ -380,6 +380,31 @@ const callKey = (name: string, input: unknown): string =>
       : value
   )}`;
 
+// Adds that set one value rather than make a new record: sending the same value
+// again is harmless, and may be meant after another value was sent in between.
+const VALUE_SETTING_ACTIONS: Readonly<Record<string, readonly string[]>> = {
+  sparky_manage_habits: ['log_habit'],
+  sparky_manage_checkin: ['log_biometrics', 'log_custom_metric', 'log_sleep'],
+  sparky_manage_symptoms: [
+    'update_severity',
+    'end_episode',
+    'mark_symptom_free',
+  ],
+  sparky_manage_water_containers: ['set_primary_water_container'],
+};
+
+const setsAValue = (name: string, input: unknown): boolean => {
+  const actions = VALUE_SETTING_ACTIONS[name];
+  return !!actions && callRunsOnly(input, actions);
+};
+
+// A failed call, or a copy that found nothing to copy, added nothing.
+const addedNothing = (output: unknown): boolean =>
+  typeof output === 'string' &&
+  /^Error \[|No entries found to copy|The original copy found no entries/.test(
+    output
+  );
+
 /**
  * One request never adds the same thing twice: a model that doubts its own
  * save sends it again, and the diary would hold it twice. Calls sent together
@@ -400,7 +425,10 @@ export function refuseRepeatedAdds(tools: ToolSet): void {
           isOverrideToolCall(name, input)
         )
           added.clear();
-        else if (needsOutsideApproval(name, input)) {
+        else if (
+          needsOutsideApproval(name, input) &&
+          !setsAValue(name, input)
+        ) {
           const key = callKey(name, input);
           // Every call of one step sees the same messages.
           const step = options.messages.length;
@@ -408,8 +436,7 @@ export function refuseRepeatedAdds(tools: ToolSet): void {
           if (savedAt !== undefined && savedAt < step)
             return 'Already saved earlier in this reply with exactly these values, so it was not saved again. Tell the user it is saved. If they want it twice, change the quantity of the saved entry.';
           const output: unknown = await execute(input, options);
-          if (!(typeof output === 'string' && output.startsWith('Error [')))
-            added.set(key, step);
+          if (!addedNothing(output)) added.set(key, step);
           return output;
         }
         return execute(input, options);

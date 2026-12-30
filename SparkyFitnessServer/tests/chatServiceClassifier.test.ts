@@ -545,6 +545,12 @@ describe('mealListCategories (#1703)', () => {
   it('reads a list of three or more foods as a described meal', () => {
     expect(looksLikeMealList(issueExample)).toBe(true);
     expect(looksLikeMealList('rice, dal and curd')).toBe(true);
+    expect(
+      looksLikeMealList('I had rice, dal and curd. Tell me the calories.')
+    ).toBe(true);
+    expect(
+      looksLikeMealList('rice, dal and curd, what does that add up to?')
+    ).toBe(true);
     expect(looksLikeMealList('2 eggs and a banana')).toBe(false);
     expect(looksLikeMealList('log a banana')).toBe(false);
   });

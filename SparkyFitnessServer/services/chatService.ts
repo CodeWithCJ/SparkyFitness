@@ -2820,17 +2820,19 @@ export function toolOutputSize(output: unknown): number {
   }
 }
 
-const NOT_A_MEAL_LIST =
-  /\b(?:tell\s+me|show\s+me|explain|improv\w*|(?:what|how|why)\s+(?:am|do|did|does|is|are|was|were|should|can|could|would|i|my|to))\b/i;
+// A question, up to the end of its sentence.
+const QUESTION_PART =
+  /\b(?:tell\s+me|show\s+me|explain|improv\w*|(?:what|how|why)\s+(?:am|do|did|does|is|are|was|were|should|can|could|would|i|my|to))\b[^.!?\n]*/gi;
 
 // A meal described as a list of foods ("half a chicken breast, a handful of
 // greens, a slice of cheddar"), exported for unit testing. Three or more
 // comma, semicolon, plus, "and" or line separated items read as a described
 // meal, which should get the same review card as a photo (#1703).
 export function looksLikeMealList(text: string): boolean {
-  // "tell me what I do well, and what to improve" has the commas, not the food.
-  if (NOT_A_MEAL_LIST.test(text)) return false;
+  // "tell me what I do well, and what to improve" has the commas, not the food;
+  // a food list followed by a question still counts.
   const items = text
+    .replace(QUESTION_PART, '')
     .split(/,|;|\+|\n|\band\b|\bwith\b/i)
     .map((item) => item.trim())
     .filter((item) => /[a-z\u00C0-\uFFFF]/i.test(item));

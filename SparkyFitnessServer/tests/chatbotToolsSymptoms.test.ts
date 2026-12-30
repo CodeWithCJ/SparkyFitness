@@ -384,7 +384,7 @@ describe('sparky_manage_symptoms over MCP: published schema, then execute', () =
       {
         action: 'log_entry',
         symptom_name: 'Headache',
-        started_at: '2026-11-25T09:00:00',
+        started_at: '2026-11-25T09:00:45.123',
         treatments: [
           { name_snapshot: 'Ibuprofen', taken_at: '2026-11-25T09:30' },
         ],
@@ -395,7 +395,7 @@ describe('sparky_manage_symptoms over MCP: published schema, then execute', () =
     expect(symptomService.createEntry).toHaveBeenCalledWith(
       'user-123',
       expect.objectContaining({
-        started_at: '2026-11-25T14:00:00.000Z',
+        started_at: '2026-11-25T14:00:45.123Z',
         treatments: [
           expect.objectContaining({ taken_at: '2026-11-25T14:30:00.000Z' }),
         ],

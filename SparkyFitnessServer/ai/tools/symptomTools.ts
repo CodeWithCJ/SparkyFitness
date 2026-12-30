@@ -38,7 +38,8 @@ const VALID_ACTIONS = [
   'get_metrics',
 ];
 
-const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+const LOCAL_DATE_TIME =
+  /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::([0-5]\d(?:\.\d+)?))?$/;
 
 /** A time given without an offset is the user's own: make it an instant. */
 function settleLocalTimes(value: unknown, tz: string): void {
@@ -46,9 +47,13 @@ function settleLocalTimes(value: unknown, tz: string): void {
   const args = value as Record<string, unknown>;
   for (const key of ['started_at', 'ended_at', 'at', 'taken_at']) {
     const time = args[key];
-    if (typeof time !== 'string' || !LOCAL_DATE_TIME.test(time)) continue;
-    const instant = localDateTimeToUtc(time, tz);
-    if (!Number.isNaN(instant.getTime())) args[key] = instant.toISOString();
+    const local = typeof time === 'string' && LOCAL_DATE_TIME.exec(time);
+    if (!local) continue;
+    // The helper reads hours and minutes only, so the seconds are added here.
+    const instant =
+      localDateTimeToUtc(local[0], tz).getTime() +
+      Math.floor(Number(local[1] ?? 0) * 1000);
+    if (!Number.isNaN(instant)) args[key] = new Date(instant).toISOString();
   }
   if (Array.isArray(args.treatments))
     args.treatments.forEach((treatment) => settleLocalTimes(treatment, tz));

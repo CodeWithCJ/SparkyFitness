@@ -222,13 +222,13 @@ describe('read only', () => {
 });
 
 describe('refuseRepeatedAdds', () => {
-  const setup = (output = 'Logged.') => {
+  const setup = (output = 'Logged.', name = 'sparky_manage_food') => {
     const execute = vi.fn(async () => output);
-    const tools = { sparky_manage_food: { execute } } as unknown as ToolSet;
+    const tools = { [name]: { execute } } as unknown as ToolSet;
     refuseRepeatedAdds(tools);
     // Calls of one step share the messages; each later step has more of them.
     const run = (input: unknown, step: number) =>
-      tools.sparky_manage_food.execute!(input, {
+      tools[name].execute!(input, {
         toolCallId: 'call',
         messages: Array.from({ length: step }, () => ({
           role: 'user',
@@ -267,5 +267,22 @@ describe('refuseRepeatedAdds', () => {
     await run({ action: 'delete_entry', entry_id: 'x' }, 3);
     await run(log, 5);
     expect(execute).toHaveBeenCalledTimes(3);
+  });
+
+  it('lets a value be set back to what it was', async () => {
+    const { execute, run } = setup('Saved.', 'sparky_manage_habits');
+    const habit = { action: 'log_habit', habit_id: 'h' };
+    await run({ ...habit, completed: true }, 1);
+    await run({ ...habit, completed: false }, 3);
+    expect(await run({ ...habit, completed: true }, 5)).toBe('Saved.');
+    expect(execute).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not call an empty copy saved', async () => {
+    const empty = '✅ No entries found to copy from the source date.';
+    const { run } = setup(empty);
+    const copy = { action: 'copy_from_yesterday', meal_type: 'lunch' };
+    await run(copy, 1);
+    expect(await run(copy, 3)).toBe(empty);
   });
 });
