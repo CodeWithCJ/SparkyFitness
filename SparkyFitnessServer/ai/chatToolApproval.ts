@@ -383,20 +383,21 @@ const callKey = (name: string, input: unknown): string =>
 // Adds that record the current value of something, with the fields that name
 // what the value belongs to (none: there is only one). Sending the same value
 // again is a repeat, unless another value was saved for it in between: then it
-// sets it back.
+// sets it back. The day is not compared, because a model writes one day in
+// several ways ("today") and saving a value again does no harm.
 const VALUE_SETTING_ACTIONS: Readonly<
   Record<string, Readonly<Record<string, readonly string[]>>>
 > = {
-  sparky_manage_habits: { log_habit: ['habit_id', 'entry_date'] },
+  sparky_manage_habits: { log_habit: ['habit_id'] },
   sparky_manage_checkin: {
-    log_biometrics: ['action', 'entry_date'],
-    log_custom_metric: ['action', 'category_name', 'entry_date'],
-    log_sleep: ['action', 'entry_date'],
+    log_biometrics: ['action'],
+    log_custom_metric: ['action', 'category_name'],
+    log_sleep: ['action'],
   },
   sparky_manage_symptoms: {
     update_severity: ['id'],
     end_episode: ['id'],
-    mark_symptom_free: ['entry_date'],
+    mark_symptom_free: [],
   },
   sparky_manage_water_containers: { set_primary_water_container: [] },
 };
@@ -412,9 +413,7 @@ const valueFields = (
 
 const fieldText = (input: unknown, field: string): string => {
   const args = (input ?? {}) as Record<string, unknown>;
-  const value =
-    field === 'entry_date' ? (args[field] ?? args.date) : args[field];
-  return String(value ?? '').toLowerCase();
+  return String(args[field] ?? '').toLowerCase();
 };
 
 /** Whether two calls name the same thing, for the same person. */

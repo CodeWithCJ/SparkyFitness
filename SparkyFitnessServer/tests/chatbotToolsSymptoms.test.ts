@@ -540,7 +540,8 @@ describe('sparky_manage_symptoms over MCP: published schema, then execute', () =
       const json = JSON.stringify(
         z.toJSONSchema(manageSymptomsInput, { io: 'input' })
       );
-      expect(json).toContain('"format":"date-time"');
+      // The format would refuse a local time in clients that check it.
+      expect(json).not.toContain('"format":"date-time"');
       expect(json).not.toContain('"pattern"');
     });
   });

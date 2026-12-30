@@ -271,9 +271,10 @@ describe('refuseRepeatedAdds', () => {
 
   it('lets a value be set back to what it was', async () => {
     const { execute, run } = setup('Saved.', 'sparky_manage_habits');
-    const habit = { action: 'log_habit', habit_id: 'h' };
+    const habit = { action: 'log_habit', habit_id: 'h', entry_date: 'today' };
     await run({ ...habit, completed: true }, 1);
-    await run({ ...habit, completed: false }, 3);
+    // The same day, written another way.
+    await run({ ...habit, entry_date: '2026-12-30', completed: false }, 3);
     expect(await run({ ...habit, completed: true }, 5)).toBe('Saved.');
     expect(execute).toHaveBeenCalledTimes(3);
   });

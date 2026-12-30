@@ -306,15 +306,14 @@ export type ManageSymptomsInput = z.infer<typeof manageSymptomsSchema>;
 
 // Datetime for the published schema. A time without an offset is the user's own
 // time: the tool adds their offset before the per-action schemas, which require
-// one, see it (the model is never told the offset, so it could only guess). It
-// keeps `format: date-time` but
-// drops Zod's long regex, which every chat request would otherwise resend
-// (as uuidSchema does); the per-action schemas still validate with it.
+// one, see it (the model is never told the offset, so it could only guess).
+// `format: date-time` would refuse such a time in clients that check it, and
+// Zod's long regex would be resent on every chat request, so both are dropped.
 const flatDateTime = () =>
   z
     .string()
     .datetime({ offset: true, local: true })
-    .meta({ pattern: undefined, format: 'date-time' });
+    .meta({ pattern: undefined, format: undefined });
 
 export const manageSymptomsInput = z.object({
   action: z
@@ -350,7 +349,7 @@ export const manageSymptomsInput = z.object({
   at: flatDateTime()
     .optional()
     .describe(
-      "update_severity: when it was measured, in the user's local time without an offset (e.g. 2026-11-25T08:00:00), defaults to now"
+      "update_severity: ISO datetime of the measurement, in the user's local time without an offset (e.g. 2026-11-25T08:00:00), defaults to now"
     ),
   entry_date: z
     .string()
@@ -361,12 +360,12 @@ export const manageSymptomsInput = z.object({
   started_at: flatDateTime()
     .optional()
     .describe(
-      "When the symptom/episode started, in the user's local time without an offset"
+      "ISO datetime when the symptom/episode started, in the user's local time without an offset"
     ),
   ended_at: flatDateTime()
     .optional()
     .describe(
-      "When the symptom/episode ended, in the user's local time without an offset"
+      "ISO datetime when the symptom/episode ended, in the user's local time without an offset"
     ),
   body_locations: z
     .array(z.string())
@@ -398,7 +397,7 @@ export const manageSymptomsInput = z.object({
         taken_at: flatDateTime()
           .optional()
           .describe(
-            "When it was taken, in the user's local time without an offset, e.g. 2026-11-25T08:00:00"
+            "ISO datetime when it was taken, in the user's local time without an offset, e.g. 2026-11-25T08:00:00"
           ),
         notes: z.string().max(500).optional(),
       })
