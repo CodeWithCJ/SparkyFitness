@@ -8,6 +8,7 @@ import {
   suggestedExercisesQueryKey,
   bikesQueryKey,
   dailySummaryQueryKey,
+  dailySummaryRootQueryKey,
   dailySummaryRangeRootQueryKey,
   workoutSessionQueryKeyRoot,
   workoutLocationsQueryKey,
@@ -54,6 +55,9 @@ export function invalidateExerciseCache(
   void queryClient.invalidateQueries({
     queryKey: dailySummaryQueryKey(entryDate),
   });
+  // Credited exercise counts toward a finished day's allowance, so the weekly
+  // budget shown on later days' summaries changes too.
+  void queryClient.invalidateQueries({ queryKey: dailySummaryRootQueryKey });
   // Burned calories change the day's budget in reports over a range of days.
   void queryClient.invalidateQueries({
     queryKey: [...dailySummaryRangeRootQueryKey],
