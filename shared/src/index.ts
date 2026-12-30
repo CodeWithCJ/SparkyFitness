@@ -684,3 +684,4 @@ export {
 } from './utils/recoveryVitalTrend.ts';
 
 export { recoveryStrainTrend } from './utils/recoveryStrainTrend.ts';
+export * from './utils/packedSeries.ts';

@@ -21,6 +21,7 @@ import {
   addDays,
   compareDays,
   instantToDay,
+  unpackHealthMetricSamplesBody,
 } from '@workspace/shared';
 
 const router = express.Router();
@@ -159,6 +160,8 @@ const getHealthMetricSamplesHandler: RequestHandler = async (
  *       greater than zero and at most 100); source_bundle_id is optional.
  *       For metric steps, every sample requires t (interval start), steps
  *       (whole number) and seconds (interval length).
+ *       heart_rate, steps and blood_glucose also accept `samples_packed`, the
+ *       samples as one text value, in place of `samples`.
  *       See docs/src/developer/api-reference.md for the field of each metric.
  *     security:
  *       - cookieAuth: []
@@ -291,7 +294,9 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
   next
 ) => {
   try {
-    const parsed = healthMetricSamplesWriteBodySchema.safeParse(req.body);
+    const parsed = healthMetricSamplesWriteBodySchema.safeParse(
+      unpackHealthMetricSamplesBody(req.body)
+    );
     if (!parsed.success) {
       res.status(400).json({
         error: 'Request body failed schema validation.',
