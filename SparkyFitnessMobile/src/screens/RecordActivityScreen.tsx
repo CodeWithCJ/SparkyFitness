@@ -31,6 +31,14 @@ import PaceBandCard, {
 } from '../components/recording/PaceBandCard';
 import RecordingVoiceCard from '../components/recording/RecordingVoiceCard';
 import CheckInCard from '../components/recording/CheckInCard';
+import {
+  LiveShareRunningCard,
+  LiveShareSetupCard,
+  type LiveShareChoice,
+} from '../components/recording/LiveShareCard';
+import { useLiveShareAvailable } from '../hooks/useLiveShareAvailable';
+import { useLiveShare } from '../services/liveShareService';
+import { createLiveLink } from '../utils/liveShareActions';
 import SegmentedControl from '../components/SegmentedControl';
 import { SplitRow, Stat } from '../components/recording/SplitRow';
 import SplitsTable from '../components/recording/SplitsTable';
@@ -120,6 +128,7 @@ import {
   type FitnessTestMeasurement,
   type FitnessTestResponse,
   type HeartRateBand,
+  LIVE_SHARE_DEFAULT_HOURS,
   buildIntervalPlan,
   INTERVAL_PRESETS,
   intervalPosition,
@@ -364,6 +373,16 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   const [audioCues, setAudioCues] = useState(false);
   const [countdownSeconds, setCountdownSeconds] = useState(0);
   const [checkInMinutes, setCheckInMinutes] = useState(0);
+  // Off every time: never remembered from one recording to the next.
+  const [liveShareChoice, setLiveShareChoice] = useState<LiveShareChoice>({
+    enabled: false,
+    hours: LIVE_SHARE_DEFAULT_HOURS,
+    showTrail: false,
+  });
+  const liveShareAvailable = useLiveShareAvailable();
+  const liveShareExists = useLiveShare() !== null;
+  // Phone GPS recordings only: a watch or treadmill has no position to send.
+  const liveShareOffered = liveShareAvailable && !indoor && !onWatch;
   const [heartRateAlert, setHeartRateAlert] = useState(false);
   const [heartRateBand, setHeartRateBand] = useState<HeartRateBand | null>(
     null
@@ -916,6 +935,16 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 : undefined,
             notification: notificationText(t, activity),
           });
+          // Switched on, but Start came before the link was made. Not awaited:
+          // the recording is already running and does not depend on it.
+          if (liveShareOffered && liveShareChoice.enabled && !liveShareExists) {
+            void createLiveLink(t, {
+              activity,
+              hours: liveShareChoice.hours,
+              show_trail: liveShareChoice.showTrail,
+            });
+          }
+          setLiveShareChoice((choice) => ({ ...choice, enabled: false }));
         },
         t('recordActivity.errors.start', {
           defaultValue: 'Could not start recording',
@@ -944,6 +973,9 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       routeChoiceShown,
       routeId,
       programStatus,
+      liveShareOffered,
+      liveShareChoice,
+      liveShareExists,
       run,
       t,
     ]
@@ -1713,6 +1745,13 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
               void setRecordingPreference('audioCues', value);
             }}
           />
+          {liveShareOffered || liveShareExists ? (
+            <LiveShareSetupCard
+              activity={activity}
+              choice={liveShareChoice}
+              onChange={setLiveShareChoice}
+            />
+          ) : null}
           {/* The watch speaks with its own voice. */}
           {audioCues && !onWatch ? <RecordingVoiceCard /> : null}
           {audioCues ? (
@@ -2085,6 +2124,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
             </Text>
           </View>
         ) : null}
+        {finished ? null : <LiveShareRunningCard />}
         {indoorSession ? null : points.length > 1 ? (
           <View className="mb-4">
             <RouteMap

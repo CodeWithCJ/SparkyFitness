@@ -8,6 +8,7 @@ import { CustomFoodSourceSettings } from '@/components/Admin/CustomFoodSourceSet
 import { ChallengesSettings } from './ChallengesSettings';
 import { AchievementsSettings } from './AchievementsSettings';
 import { SocialSettings } from './SocialSettings';
+import { LiveSharingSettings } from './LiveSharingSettings';
 import { ChildAccountsSettings } from './ChildAccountsSettings';
 
 const AdminPage = () => {
@@ -21,6 +22,7 @@ const AdminPage = () => {
       <ChallengesSettings />
       <AchievementsSettings />
       <SocialSettings />
+      <LiveSharingSettings />
       <ChildAccountsSettings />
       <BackupSettings />
       <UserManagement />

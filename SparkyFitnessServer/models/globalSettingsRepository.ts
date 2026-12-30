@@ -30,6 +30,7 @@ interface GlobalSettingsUpdate {
   enable_challenges?: boolean;
   enable_achievements?: boolean;
   enable_child_accounts?: boolean;
+  enable_live_sharing?: boolean;
 }
 
 async function getGlobalSettings() {
@@ -140,6 +141,7 @@ async function getGlobalSettings() {
     settings.enable_challenges = !!settings.enable_challenges;
     settings.enable_achievements = !!settings.enable_achievements;
     settings.enable_child_accounts = !!settings.enable_child_accounts;
+    settings.enable_live_sharing = !!settings.enable_live_sharing;
 
     log(
       'info',
@@ -190,7 +192,8 @@ async function saveGlobalSettings(settings: GlobalSettingsUpdate) {
                  enable_magic_link_login = COALESCE($17, enable_magic_link_login, true),
                  enable_challenges = COALESCE($18, enable_challenges, true),
                  enable_child_accounts = COALESCE($19, enable_child_accounts, false),
-                 enable_achievements = COALESCE($20, enable_achievements, true)
+                 enable_achievements = COALESCE($20, enable_achievements, true),
+                 enable_live_sharing = COALESCE($21, enable_live_sharing, true)
              WHERE id = 1
              RETURNING *`,
       [
@@ -216,6 +219,7 @@ async function saveGlobalSettings(settings: GlobalSettingsUpdate) {
         settings.enable_challenges ?? null,
         settings.enable_child_accounts ?? null,
         settings.enable_achievements ?? null,
+        settings.enable_live_sharing ?? null,
       ]
     );
     clearMfaMandatoryCache();
@@ -252,7 +256,8 @@ type BooleanSettingColumn =
   | 'mcp_oauth_enabled'
   | 'enable_version_check'
   | 'enable_challenges'
-  | 'enable_achievements';
+  | 'enable_achievements'
+  | 'enable_live_sharing';
 
 /**
  * Reads one boolean policy column from `global_settings`, failing closed.
@@ -364,6 +369,10 @@ async function isChallengesEnabled(): Promise<boolean> {
 async function isAchievementsEnabled(): Promise<boolean> {
   return readBooleanSetting('enable_achievements');
 }
+/** Whether people may share their live location by link. On by default. */
+async function isLiveSharingEnabled(): Promise<boolean> {
+  return readBooleanSetting('enable_live_sharing');
+}
 async function isUserAiConfigAllowed() {
   const client = await getSystemClient();
   try {
@@ -445,6 +454,7 @@ export {
   isVersionCheckEnabled,
   isChallengesEnabled,
   isAchievementsEnabled,
+  isLiveSharingEnabled,
 };
 export default {
   getGlobalSettings,
@@ -465,4 +475,5 @@ export default {
   isVersionCheckEnabled,
   isChallengesEnabled,
   isAchievementsEnabled,
+  isLiveSharingEnabled,
 };

@@ -143,6 +143,7 @@ const DEMO_BLOCKED_PREFIXES = [
   '/api/admin', // privileged surface (defense in depth behind the role check)
   '/api/integrations', // Garmin/Fitbit/Oura/Strava/Polar/Hevy/Google OAuth binding
   '/api/withings',
+  '/api/v2/live-shares', // a public page with a position a visitor chose
 ];
 
 /**
