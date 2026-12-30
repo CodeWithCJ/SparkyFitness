@@ -848,9 +848,10 @@ async function getUserGoalsForRange(
             DAY_PRESETS[weekday]
           ];
           // A day on a weekly plan keeps the target of its own preset.
-          const presetKcal = planned
-            ? Math.round(Number((await getPreset(planned))?.calories))
-            : NaN;
+          const presetGoals = planned
+            ? ((await getPreset(planned)) as { calories?: unknown } | null)
+            : null;
+          const presetKcal = Math.round(Number(presetGoals?.calories));
           const cycled = planned ? null : cycledWeek?.[weekday]?.target;
           let laterKcal = cycled ?? Math.round(uncycledTarget);
           if (presetKcal > 0) laterKcal = presetKcal;
