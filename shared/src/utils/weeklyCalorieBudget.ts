@@ -44,6 +44,11 @@ export interface WeeklyBudgetLedgerDay {
   /** Calories logged that day, or null when nothing was logged. */
   eaten: number | null;
   /**
+   * Calories actually taken in that day, supplements included, when eaten
+   * leaves a supplement-only day out. Only used for what the week has used.
+   */
+  intake?: number | null;
+  /**
    * What the budget moved that day by. A day still open between today and the
    * day being worked out is taken as eaten to its moved target, so looking
    * ahead does not hand out the same calories twice.
@@ -214,8 +219,9 @@ export function weeklyBudgetDayTarget(
       openAllowance += Math.round(day.allowance) || 0;
       // Eaten on a day before the one shown that is still open (today, when a
       // later day is shown).
-      if (day.eaten !== null && Number.isFinite(day.eaten) && day.eaten > 0) {
-        openEaten += day.eaten;
+      const intake = day.intake ?? day.eaten;
+      if (intake !== null && Number.isFinite(intake) && intake > 0) {
+        openEaten += intake;
       }
       continue;
     }

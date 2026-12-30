@@ -274,9 +274,8 @@ export async function getDailySummary({
       Number(rawGoalData?.[nutrient] ?? 0)
   );
 
-  const weeklyBudget = adjustedGoalData?.weekly_calorie_budget as
-    | WeeklyCalorieBudgetDay
-    | undefined;
+  const weeklyBudget =
+    adjustedGoalData?.weekly_calorie_budget as WeeklyCalorieBudgetDay;
 
   const computedAdjustedGoals: {
     calories: number;
