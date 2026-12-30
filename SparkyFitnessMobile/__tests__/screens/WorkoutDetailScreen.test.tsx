@@ -283,7 +283,12 @@ describe('WorkoutDetailScreen', () => {
     );
   };
 
+  afterEach(() => jest.restoreAllMocks());
+
   beforeEach(async () => {
+    jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ ...frame, scale: 3, fontScale: 1 });
     jest.clearAllMocks();
     mockSheet.props = null;
     mockDeletePending = false;
@@ -346,7 +351,9 @@ describe('WorkoutDetailScreen', () => {
 
     fireEvent.press(screen.getByLabelText('Expand Bench Press'));
 
-    expect(screen.getByText('Reps')).toBeTruthy();
+    expect(
+      within(screen.getByTestId('workout-set-header')).getByText('Reps')
+    ).toBeOnTheScreen();
     expect(screen.getByLabelText('Change metric column')).toBeTruthy();
     expect(screen.getByTestId('set-row')).toBeTruthy();
     // View mode: no live-workout editing affordances.
@@ -426,8 +433,6 @@ describe('WorkoutDetailScreen', () => {
   });
 
   describe('summary layout', () => {
-    afterEach(() => jest.restoreAllMocks());
-
     it.each([
       [320, 256, 1, 'w-1/3'],
       [320, 256, 1.15, 'w-1/3'],

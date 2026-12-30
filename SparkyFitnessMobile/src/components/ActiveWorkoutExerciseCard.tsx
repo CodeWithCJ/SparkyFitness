@@ -418,8 +418,11 @@ function ActiveWorkoutExerciseCard({
 }: ActiveWorkoutExerciseCardProps) {
   const { t } = useTranslation();
   const readOnly = mode === 'view';
-  const { stackSets: stacked, onLayout: measureSets } =
-    useWorkoutTableWidth(!readOnly);
+  const {
+    stackSets: stacked,
+    stackSummary,
+    onLayout: measureSets,
+  } = useWorkoutTableWidth(!readOnly);
   const isEdit = mode === 'edit';
   const isLive = mode === 'live';
   const [
@@ -948,16 +951,15 @@ function ActiveWorkoutExerciseCard({
               defaultValue: 'Expand {{name}}',
               name,
             })}
-            onLayout={measureSets}
             className={
-              stacked
+              stackSummary
                 ? 'flex-1 self-stretch gap-1'
                 : 'flex-1 self-stretch flex-row items-center gap-3'
             }
           >
-            <View className={stacked ? undefined : 'flex-1'}>
+            <View className={stackSummary ? undefined : 'flex-1 shrink'}>
               <Text
-                numberOfLines={stacked ? undefined : 2}
+                numberOfLines={stackSummary ? undefined : 2}
                 className={`text-base ${isDone ? 'text-text-secondary' : 'text-text-primary'}`}
               >
                 {name}
@@ -970,7 +972,7 @@ function ActiveWorkoutExerciseCard({
             </View>
             <View
               className={
-                stacked
+                stackSummary
                   ? 'flex-row items-center gap-2'
                   : 'max-w-[60%] flex-row items-center gap-3'
               }

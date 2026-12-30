@@ -168,7 +168,16 @@ function renderSets(rawOptions: RenderOptions = {}) {
 }
 
 describe('ActiveWorkoutFocusSets', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   beforeEach(() => {
+    // The React Native Jest preset defaults to 2x text, which hides table headers.
+    jest.spyOn(Dimensions, 'get').mockReturnValue({
+      width: 390,
+      height: 844,
+      scale: 3,
+      fontScale: 1,
+    });
     __resetAppPreferencesStoreForTests();
   });
 
@@ -1217,10 +1226,13 @@ describe('ActiveWorkoutFocusSets', () => {
     });
   });
 
-  it('reflows timed focus sets without replacing a focused distance input', () => {
+  it.each([
+    [2, 600],
+    [1.15, 240],
+  ])('preserves distance input at %fx, %i dp', (fontScale, width) => {
     const size = jest
       .spyOn(Dimensions, 'get')
-      .mockReturnValue({ width: 768, height: 1024, scale: 2, fontScale: 2 });
+      .mockReturnValue({ width: 768, height: 1024, scale: 2, fontScale });
     try {
       const row = renderSets({
         modality: 'duration_distance',
@@ -1236,10 +1248,11 @@ describe('ActiveWorkoutFocusSets', () => {
           }),
         ],
       });
+      expect(row.getAllByText('Sec')).toHaveLength(fontScale === 2 ? 2 : 1);
       const input = row.getAllByLabelText('Distance')[0];
       fireEvent.changeText(input, '12.34');
       fireEvent(row.getByTestId('focus-set-table'), 'layout', {
-        nativeEvent: { layout: { width: 600 } },
+        nativeEvent: { layout: { width } },
       });
       expect(row.getAllByText('Sec')).toHaveLength(2);
       expect(row.getAllByText('km')).toHaveLength(2);
@@ -1247,7 +1260,7 @@ describe('ActiveWorkoutFocusSets', () => {
       expect(input.props.value).toBe('12.34');
       expect(
         StyleSheet.flatten(input.props.style).height
-      ).toBeGreaterThanOrEqual(38);
+      ).toBeGreaterThanOrEqual(19 * fontScale);
     } finally {
       size.mockRestore();
     }
