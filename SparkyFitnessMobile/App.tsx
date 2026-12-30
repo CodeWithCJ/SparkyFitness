@@ -187,6 +187,7 @@ import {
   SafeWatchComplications,
   SafeWatchComplicationEdit,
   SafeAddMenuSettings,
+  SafeAppIconShortcutsSettings,
   SafeDiarySettings,
   SafeOfflineSettings,
   SafeCustomCategories,
@@ -619,6 +620,7 @@ function AppContent() {
         MedicationsList: 'medications',
         ChatSettings: 'settings/voice',
         HeartRateZonesSettings: 'settings/heart-rate-zones',
+        AppIconShortcutsSettings: 'settings/app-icon-shortcuts',
         // Tapping the workout Live Activity opens its associated URL.
         ActiveWorkout: 'active-workout',
         // The run Live Activity opens the recording screen.
@@ -1732,6 +1734,11 @@ function AppContent() {
             name="AddMenuSettings"
             component={SafeAddMenuSettings}
             options={createStackScreenOptions(t('screens.addMenuSettings', { defaultValue: 'Quick Actions' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="AppIconShortcutsSettings"
+            component={SafeAppIconShortcutsSettings}
+            options={createStackScreenOptions(t('screens.appIconShortcutsSettings', { defaultValue: 'App Icon Shortcuts' }), { headerBackTitle: t('settings.app', { defaultValue: 'App Settings' }) })}
           />
           <Stack.Screen
             name="WorkoutSettings"

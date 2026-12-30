@@ -72,8 +72,10 @@ BEGIN
     'bikes',
     'bike_components',
     'plate_inventories',
+    'plate_bars',
     'exercise_movement_guides',
     'gym_machines',
+    'exercise_equipment_links',
     'custom_reports',
     'user_webhooks',
     'lab_report_scan_jobs',
@@ -1002,9 +1004,13 @@ SELECT create_diary_policy('bikes');
 SELECT create_diary_policy('bike_components');
 -- Plate inventories are the person's own gear: owner-only, no delegates.
 SELECT create_owner_policy('plate_inventories');
+SELECT create_owner_policy('plate_bars');
 -- Gym machines (#3990) are exercise gear like shoes: diary delegates manage
 -- them, report viewers read them.
 SELECT create_diary_policy('gym_machines');
+-- Which bar or plate-loaded machine a person uses for an exercise: their own
+-- plate calculator setting, owner-only like the plate inventory.
+SELECT create_owner_policy('exercise_equipment_links');
 -- Saved report definitions are the person's own: owner-only, no delegates.
 SELECT create_owner_policy('custom_reports');
 SELECT create_owner_policy('user_webhooks');

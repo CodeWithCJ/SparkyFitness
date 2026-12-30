@@ -58,7 +58,9 @@ import {
   FoodNutritionHeader,
   FoodNutrientBreakdown,
 } from '../components/FoodNutritionSummary';
-import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
+import LiveDailyTotalsStrip, {
+  useWrapLiveDailyTotals,
+} from '../components/LiveDailyTotalsStrip';
 import { fetchGoalsRange } from '../services/api/goalsApi';
 import {
   setPendingMealIngredientSelection,
@@ -545,6 +547,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
 }) => {
   const { item, date: initialDate } = route.params;
   const { t } = useTranslation();
+  const scrollDailyTotals = useWrapLiveDailyTotals();
   const pickerMode = route.params?.pickerMode ?? 'log-entry';
   const returnDepth = route.params?.returnDepth ?? 1;
   const ingredientIndex = route.params?.ingredientIndex;
@@ -3239,16 +3242,19 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     [displayValues, servings]
   );
 
+  const dailyTotals = !isSelectionMode && (
+    <LiveDailyTotalsStrip
+      date={selectedDate}
+      delta={liveDailyDelta}
+      showNetCarbs={showNetCarbs}
+      className={scrollDailyTotals ? '-mx-4 -mt-4' : undefined}
+    />
+  );
+
   return (
     <View className="flex-1 bg-background">
       {header}
-      {!isFoodSelectionMode(pickerMode) && !isRecipeImportSelection && (
-        <LiveDailyTotalsStrip
-          date={selectedDate}
-          delta={liveDailyDelta}
-          showNetCarbs={showNetCarbs}
-        />
-      )}
+      {!scrollDailyTotals && dailyTotals}
 
       <KeyboardAwareScrollView
         className="flex-1"
@@ -3260,6 +3266,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           quantityFieldFocused && !quantityLocked ? quantityBarHeight + 16 : 0
         }
       >
+        {scrollDailyTotals && dailyTotals}
         {recipeImportTarget && (
           <Text className="text-text-secondary">
             {t('recipeImport.amountRequired', {
