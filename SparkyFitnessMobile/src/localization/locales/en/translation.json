@@ -1385,7 +1385,8 @@
     "runnerRoutines": "For runners",
     "labImportRowEdit": "Edit result",
     "shareCard": "Share",
-    "bodyCompositionScan": "Scan result sheet"
+    "bodyCompositionScan": "Scan result sheet",
+    "trimActivity": "Trim activity"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -17185,5 +17186,24 @@
     "loadError": "Could not load tests.",
     "logNotSaved": "Could not save your log",
     "logNotSavedHint": "Save it, then start pregnancy tracking."
+  },
+  "trimActivity": {
+    "action": "Trim",
+    "trimmed": "Trimmed",
+    "undo": "Undo",
+    "failed": "Could not change the activity.",
+    "description": "The red parts will be removed. You can undo this at any time.",
+    "suggestedTooFast": "The end is faster than a person can run, so the end handle has been placed where that starts.",
+    "suggestedStopped": "The recording stays in one place at the end, so the end handle has been placed where you stopped.",
+    "routeA11y": "The part of the route that will be kept",
+    "speedChart": "Speed over time",
+    "start": "Start",
+    "end": "End",
+    "distance": "Distance",
+    "time": "Time",
+    "pace": "Pace",
+    "unavailable": "This activity has no route to trim.",
+    "earlier": "−10s",
+    "later": "+10s"
   }
 }

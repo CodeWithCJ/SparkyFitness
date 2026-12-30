@@ -19,6 +19,11 @@ import {
 } from '@/hooks/Exercises/useExercises';
 import { useResolvedHeartRateZones } from '@/hooks/Settings/useHeartRateZones';
 
+// Has its own query; these tests are about the report.
+jest.mock('@/pages/Reports/TrimActivityControls', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (

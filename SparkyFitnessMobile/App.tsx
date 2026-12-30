@@ -226,6 +226,7 @@ import {
   SafeReportsSettings,
   SafeCardioSession,
   SafeActivityShare,
+  SafeTrimActivity,
   SafeShareCard,
   SafeRecordActivity,
   SafeRunSummary,
@@ -1478,6 +1479,11 @@ function AppContent() {
             name="ActivityDetail"
             component={SafeActivityDetail}
             options={({ route }) => createStackScreenOptions(route.params.session.name ?? t('screens.activity', { defaultValue: 'Activity' }), { headerBackTitle: t('navigation.diary', { defaultValue: 'Diary' }) })}
+          />
+          <Stack.Screen
+            name="TrimActivity"
+            component={SafeTrimActivity}
+            options={createStackScreenOptions(t('screens.trimActivity', { defaultValue: 'Trim activity' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="FastingDetail"

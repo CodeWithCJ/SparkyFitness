@@ -19,6 +19,7 @@ import SafeImage from '../components/SafeImage';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
 import BikePickerCard from '../components/BikePickerCard';
+import TrimActivityRow from '../components/TrimActivityRow';
 import ShoePickerCard from '../components/ShoePickerCard';
 import WorkoutNotesCard from '../components/WorkoutNotesCard';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
@@ -893,6 +894,10 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               setSession((current) => ({ ...current, ...patch }))
             }
           />
+        )}
+
+        {!isEditing && (isCardioModality(modality) || isRide) && (
+          <TrimActivityRow entryId={session.id} />
         )}
 
         {!isEditing &&

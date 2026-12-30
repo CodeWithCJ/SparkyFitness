@@ -24,6 +24,11 @@ import {
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
 const mockGetQueryData = jest.fn();
+// Has its own query; these tests are about the screen around it.
+jest.mock('../../src/components/TrimActivityRow', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ getQueryData: mockGetQueryData }),
 }));

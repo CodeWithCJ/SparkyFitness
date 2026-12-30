@@ -1,3 +1,4 @@
+import { reapplyActivityEdits } from './activityEditService.js';
 import { WATCH_SERIES_SOURCE } from '../constants/heartRateFillSources.js';
 import crypto from 'crypto';
 import { log } from '../config/logging.js';
@@ -850,6 +851,9 @@ async function attachGpsTrackToExerciseEntry(
   } finally {
     client.release();
   }
+
+  // An upload of the whole track replaces a trimmed one.
+  await reapplyActivityEdits(userId);
 
   // After the response's own work is done and without waiting on it: a slow
   // weather service must not hold up saving a run. It never throws.
