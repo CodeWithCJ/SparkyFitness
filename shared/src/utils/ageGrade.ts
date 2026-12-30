@@ -31,6 +31,9 @@ export function ageGradePercentFrom(
   return Math.round((openSeconds / factor / seconds) * 100);
 }
 
+/** A distance this close to a listed one is that distance (42.20 stored for 42.195). */
+const DISTANCE_TOLERANCE_KM = 0.01;
+
 /**
  * The best time for an age over a distance between 5 km and the marathon,
  * reading between the listed distances on a logarithmic scale, as the tables'
@@ -45,11 +48,15 @@ function ageStandardSeconds(
   const factors = table.factors[age - AGE_GRADE_FIRST_AGE];
   if (!factors) return null;
   const distances: readonly number[] = AGE_GRADE_DISTANCES_KM;
-  const upper = distances.findIndex((km) => km >= distanceKm - 1e-3);
+  const upper = distances.findIndex(
+    (km) => km >= distanceKm - DISTANCE_TOLERANCE_KM
+  );
   if (upper < 0) return null;
   const standard = (index: number) =>
     table.openSeconds[index]! / factors[index]!;
-  if (Math.abs(distances[upper]! - distanceKm) < 1e-3) return standard(upper);
+  if (Math.abs(distances[upper]! - distanceKm) < DISTANCE_TOLERANCE_KM) {
+    return standard(upper);
+  }
   if (upper === 0) return null;
   const low = distances[upper - 1]!;
   const share = Math.log(distanceKm / low) / Math.log(distances[upper]! / low);

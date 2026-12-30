@@ -59,7 +59,8 @@ export type ListRacesResponse = z.infer<typeof listRacesResponseSchema>;
 
 const raceFields = {
   name: z.string().trim().min(1).max(100).nullable(),
-  distance_km: z.number().positive().max(1000).nullable(),
+  // Stored with three decimals, so anything smaller would round to zero.
+  distance_km: z.number().min(0.001).max(1000).nullable(),
   surface: raceSurfaceSchema,
   goal_seconds: z.number().int().positive().max(2_000_000).nullable(),
   official_seconds: z.number().int().positive().max(2_000_000).nullable(),

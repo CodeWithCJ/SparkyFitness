@@ -62,13 +62,16 @@ interface CountdownRace {
   distance: string | null;
   /** Holds something the race log added, so it is never removed for the person. */
   kept: boolean;
+  /** Has an official result, so it is a race that was run. */
+  finished: boolean;
 }
 
 const COUNTDOWN_COLUMNS = `id, to_char(race_date, 'YYYY-MM-DD') AS day, name,
   distance_km AS distance,
   (official_seconds IS NOT NULL OR goal_seconds IS NOT NULL OR notes IS NOT NULL
    OR place IS NOT NULL OR category IS NOT NULL
-   OR exercise_entry_id IS NOT NULL) AS kept`;
+   OR exercise_entry_id IS NOT NULL) AS kept,
+  official_seconds IS NOT NULL AS finished`;
 
 export interface RaceChangeOptions {
   /** Today in the person's timezone. */
@@ -122,7 +125,8 @@ async function applyRaceChange(
   const movesOn =
     current !== null &&
     current.day !== day &&
-    (newDayIsNewRace || (current.day < today && day >= today));
+    (newDayIsNewRace ||
+      ((current.day < today || current.finished) && day >= today));
   let target = movesOn ? null : current;
   if (!target) {
     // A race already logged on that day is the one meant.
