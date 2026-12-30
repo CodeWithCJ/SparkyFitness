@@ -17,6 +17,8 @@ describe('DateNavigator action', () => {
 
   test.each([
     ['standard text', 402, 402, 1, 'flex-row'],
+    ['default text on a 360dp phone', 360, 360, 1, 'flex-row'],
+    ['one step larger on a 360dp phone', 360, 360, 1.12, 'flex-col'],
     ['standard text on a narrow phone', 320, 320, 1, 'flex-row'],
     ['larger text on a narrow phone', 320, 320, 1.15, 'flex-col'],
     ['maximum phone text', 402, 402, 3.571, 'flex-col'],
@@ -59,6 +61,10 @@ describe('DateNavigator action', () => {
           nativeEvent: { layout: { width: layoutWidth } },
         });
         expect(navigator.props.className).toContain(direction);
+        expect(title.props.className).toContain('text-2xl');
+        expect(title.props.maxFontSizeMultiplier).toBe(
+          direction === 'flex-col' ? 2.4 : undefined
+        );
         expect(getByRole('button', { name: 'Previous day' })).toBeOnTheScreen();
         expect(getByRole('button', { name: 'Choose date' })).toBeOnTheScreen();
         expect(getByRole('button', { name: 'Next day' })).toBeOnTheScreen();

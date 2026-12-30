@@ -161,7 +161,8 @@ const DateNavigator: React.FC<DateNavigatorProps> = ({
         >
           {title ? (
             <Text
-              className={`font-bold text-text-primary ${stackHeader ? 'max-w-full text-lg' : 'text-2xl'}`}
+              maxFontSizeMultiplier={stackHeader ? 2.4 : undefined}
+              className={`text-2xl font-bold text-text-primary ${stackHeader ? 'max-w-full' : ''}`}
             >
               {title}
             </Text>
