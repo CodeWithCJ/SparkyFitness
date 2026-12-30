@@ -1757,19 +1757,19 @@ export function buildPresetSessionUpdateRequestFromDraft(
   return update;
 }
 
+type SavedSplit = { target_seconds?: number | null };
+type SavedSplitData = SavedSplit & { kind?: string };
+
 /** The split-clock score saved with a session, when it has one. */
-function savedSplitClock(
-  session: PresetSessionResponse
-): { target_seconds?: number | null } | null {
+function savedSplitClock(session: PresetSessionResponse): SavedSplit | null {
   const detail = (session.activity_details ?? []).find(
     (d) => d.detail_type === 'wod_score'
   );
-  const data = detail?.detail_data as
-    | { kind?: string; target_seconds?: number | null }
-    | undefined;
-  return data?.kind === 'split_clock' || data?.kind === 'hybrid_race'
-    ? { target_seconds: data.target_seconds }
-    : null;
+  const data = detail?.detail_data as SavedSplitData | undefined;
+  if (data?.kind !== 'split_clock' && data?.kind !== 'hybrid_race') {
+    return null;
+  }
+  return { target_seconds: data.target_seconds };
 }
 
 /**
