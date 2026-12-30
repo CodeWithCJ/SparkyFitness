@@ -734,8 +734,9 @@ describe('when the server is already known unreachable', () => {
     setServerKnownUnreachable(true);
     const storage = jest.requireMock('../../src/services/storage');
     mock(storage.getActiveServerConfigId)
-      // First call is waitingRow inside sendOrQueue; second call is inside
-      // queueWellness so this exercises the post-queue account check.
+      // First two calls are waitingRow and parentRow inside sendOrQueue; third
+      // call is inside queueWellness so this exercises the post-queue check.
+      .mockResolvedValueOnce('s1')
       .mockResolvedValueOnce('s1')
       .mockImplementationOnce(async () => {
         bumpAccountGeneration();
@@ -745,7 +746,7 @@ describe('when the server is already known unreachable', () => {
     await expect(saveCheckIn({ entryDate: DAY, weight: 70 })).rejects.toThrow(
       'The account changed. Nothing was saved.'
     );
-    expect(storage.getActiveServerConfigId).toHaveBeenCalledTimes(2);
+    expect(storage.getActiveServerConfigId).toHaveBeenCalledTimes(3);
     expect(upsertCheckIn).not.toHaveBeenCalled();
     expect(await rows()).toHaveLength(0);
   });
