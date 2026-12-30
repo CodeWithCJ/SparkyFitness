@@ -25,11 +25,23 @@ const FILL_BATCH_SIZE = 25;
 /** Batches worked out while someone waits for their map. */
 const FILL_BATCHES_ON_READ = 4;
 
+/** How long a track that could not be worked out is left alone. */
+const RETRY_AFTER_MS = 10 * 60 * 1000;
 /**
- * Tracks that could not be worked out, left alone until the server restarts
- * so one bad track cannot hold up the rest.
+ * Tracks that could not be worked out, and when, so one bad track cannot hold
+ * up the rest. They are tried again after a pause.
  */
-const failedIds = new Set<string>();
+const failedAt = new Map<string, number>();
+
+function recentlyFailedIds(): string[] {
+  const now = Date.now();
+  const ids: string[] = [];
+  for (const [id, at] of failedAt) {
+    if (now - at >= RETRY_AFTER_MS) failedAt.delete(id);
+    else ids.push(id);
+  }
+  return ids;
+}
 
 async function saveLineOf(db: ActivityMapDb, track: StaleTrack) {
   const lines = activityMapLines(track.points);
@@ -57,14 +69,14 @@ async function fillBatch(
   const tracks = await getStaleTracks(
     db,
     userId,
-    [...failedIds],
+    recentlyFailedIds(),
     FILL_BATCH_SIZE
   );
   for (const track of tracks) {
     try {
       await saveLineOf(db, track);
     } catch (error) {
-      failedIds.add(track.id);
+      failedAt.set(track.id, Date.now());
       log('error', `Activity map line failed for entry ${track.id}:`, error);
     }
   }
@@ -98,7 +110,7 @@ export async function getActivityMap(
         for (let i = 0; i < FILL_BATCHES_ON_READ; i++) {
           if ((await fillBatch(db, userId)) < FILL_BATCH_SIZE) break;
         }
-        pending = await countStaleTracks(db, userId, [...failedIds]);
+        pending = await countStaleTracks(db, userId, recentlyFailedIds());
       }
       const rows = await getMapLinesPage(db, userId, query);
       const page = rows.slice(0, ACTIVITY_MAP_PAGE_SIZE);

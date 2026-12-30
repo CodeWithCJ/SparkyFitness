@@ -178,8 +178,8 @@ export const ActivityHeatMap = ({
 }: ActivityHeatMapProps) => {
   const { t, i18n } = useTranslation();
   const { data, isLoading, isError } = useActivityMap();
-  const [sport, setSport] = useState<string>(ALL);
-  const [year, setYear] = useState<string>(ALL);
+  const [sportPick, setSport] = useState<string>(ALL);
+  const [yearPick, setYear] = useState<string>(ALL);
   const [showRecent, setShowRecent] = useState(false);
   const [hideHome, setHideHome] = useState(false);
   const [place, setPlace] = useState<{ at: MapPoint; meters: number } | null>(
@@ -203,6 +203,9 @@ export const ActivityHeatMap = ({
     () => [...new Set(all.map((activity) => activity.entry_date.slice(0, 4)))],
     [all]
   );
+  // A pick whose activities have gone after a refresh falls back to all.
+  const sport = (sports as string[]).includes(sportPick) ? sportPick : ALL;
+  const year = years.includes(yearPick) ? yearPick : ALL;
   const matching = useMemo(
     () =>
       all.filter(
