@@ -1293,6 +1293,41 @@ describe('getAggregatedActiveCaloriesByDate', () => {
     }
   );
 
+  test('derives active calories without probing or aggregating the denied type', async () => {
+    mockAggregateGroupByPeriod.mockImplementation(
+      ({ recordType }: { recordType: string }) =>
+        Promise.resolve([
+          periodBucket(
+            2024,
+            1,
+            15,
+            recordType === 'TotalCaloriesBurned'
+              ? { ENERGY_TOTAL: { inKilocalories: 2400 } }
+              : { BASAL_CALORIES_TOTAL: { inKilocalories: 1750 } }
+          ),
+        ])
+    );
+
+    const records = await getAggregatedActiveCaloriesByDate(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15),
+      new Set(['TotalCaloriesBurned', 'BasalMetabolicRate'])
+    );
+
+    expect(records).toEqual([
+      { date: '2024-01-15', value: 650, type: 'active_calories' },
+    ]);
+    expect(mockReadRecords.mock.calls.map(([type]) => type)).toEqual([
+      'TotalCaloriesBurned',
+      'BasalMetabolicRate',
+    ]);
+    expect(
+      mockAggregateGroupByPeriod.mock.calls.map(
+        ([request]) => request.recordType
+      )
+    ).toEqual(['TotalCaloriesBurned', 'BasalMetabolicRate']);
+  });
+
   test('returns rounded kcal totals from the native aggregate', async () => {
     mockAggregateGroupByPeriod.mockResolvedValue([
       periodBucket(2024, 1, 15, {
@@ -4458,6 +4493,55 @@ describe('daily totals leave out exercise write-back records (#1750)', () => {
     expect(activeCalls()[1]).toMatchObject({
       dataOriginFilter: ['com.watch.app'],
     });
+  });
+
+  test('excludes own workouts from a derived preview without reading active records', async () => {
+    await saveHealthPreference('writebackExerciseFilterOwn', true);
+    // The watch is hidden by Sparky's higher priority until we look at the
+    // underlying total records. The active-energy windows are not readable.
+    mockReadRecords.mockImplementation(
+      async (_type: string, options: { pageSize?: number }) =>
+        options.pageSize === 1
+          ? offsetlessProbeResult()
+          : { records: [{ metadata: { dataOrigin: 'com.watch.app' } }] }
+    );
+    mockAggregateGroupByPeriod.mockImplementation(
+      async ({
+        recordType,
+        dataOriginFilter,
+      }: {
+        recordType: string;
+        dataOriginFilter?: string[];
+      }) => {
+        if (recordType === 'BasalMetabolicRate')
+          return [
+            periodBucket(2024, 1, 15, {
+              BASAL_CALORIES_TOTAL: { inKilocalories: 1750 },
+            }),
+          ];
+        return [
+          periodBucket(2024, 1, 15, {
+            ENERGY_TOTAL: { inKilocalories: dataOriginFilter ? 2400 : 2700 },
+            dataOrigins: dataOriginFilter ?? ['com.sparky.app'],
+          }),
+        ];
+      }
+    );
+    const records = await getAggregatedActiveCaloriesByDate(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15),
+      new Set(['TotalCaloriesBurned', 'BasalMetabolicRate'])
+    );
+    expect(records[0]?.value).toBe(650);
+    expect(mockAggregateGroupByPeriod).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recordType: 'TotalCaloriesBurned',
+        dataOriginFilter: ['com.watch.app'],
+      })
+    );
+    expect(mockReadRecords.mock.calls.map(([type]) => type)).not.toContain(
+      'ActiveCaloriesBurned'
+    );
   });
 
   test('fails the day when origin discovery cannot be read', async () => {

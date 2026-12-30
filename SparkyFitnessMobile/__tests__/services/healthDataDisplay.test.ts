@@ -156,6 +156,30 @@ describe('fetchHealthDisplayData', () => {
       );
     });
 
+    it('previews derived active calories without a direct active grant', async () => {
+      const grants = new Set(['TotalCaloriesBurned', 'BasalMetabolicRate']);
+      jest.mocked(getReadableRecordTypes).mockResolvedValueOnce(grants);
+      mockActiveCals.mockResolvedValue([{ value: 650 }]);
+
+      expect(await displayFor('ActiveCaloriesBurned')).toBe('650 kcal');
+      expect(mockActiveCals).toHaveBeenCalledWith(
+        expect.any(Date),
+        expect.any(Date),
+        grants
+      );
+    });
+
+    it.each(['TotalCaloriesBurned', 'BasalMetabolicRate'])(
+      'skips the active preview with only %s',
+      async (type) => {
+        jest
+          .mocked(getReadableRecordTypes)
+          .mockResolvedValueOnce(new Set([type]));
+        expect(await displayFor('ActiveCaloriesBurned')).toBe(NO_DATA_DISPLAY);
+        expect(mockActiveCals).not.toHaveBeenCalled();
+      }
+    );
+
     it('skips all reads without grants', async () => {
       jest.mocked(getReadableRecordTypes).mockResolvedValueOnce(new Set());
       expect(await fetchHealthDisplayData(TIME_RANGE)).toEqual({

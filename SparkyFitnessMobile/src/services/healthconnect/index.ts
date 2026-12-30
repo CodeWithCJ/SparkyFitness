@@ -17,6 +17,7 @@ import {
   type HCZoneOffset,
   type ReadResult,
 } from '../../types/healthRecords';
+import { canDeriveActiveCalories } from '../../utils/healthPermissionGrants';
 import { toLocalDateString } from '../../utils/dateUtils';
 import {
   getOwnPackageName,
@@ -843,6 +844,7 @@ export type CumulativeMetricRecordType =
 
 export interface CumulativeMetricSpec {
   recordType: CumulativeMetricRecordType;
+  previewGrants?: ReadonlySet<string>;
   /** Pulls the scalar total out of HC's aggregateRecord result envelope. */
   extractValue: (result: unknown) => number;
   /** Value emitted as AggregatedHealthRecord.type. */
@@ -1197,10 +1199,11 @@ const EXERCISE_WRITTEN_DAILY_TYPES: ReadonlySet<string> = new Set([
  * records, so the records there are read to find them.
  */
 const aggregateWithoutOwnWrites = async <B extends { result: unknown }>(
-  recordType: string,
+  spec: CumulativeMetricSpec,
   range: { startTime: string; endTime: string },
   run: (dataOriginFilter?: string[]) => Promise<B[]>
 ): Promise<B[]> => {
+  const { recordType } = spec;
   const buckets = await run();
   if (!EXERCISE_WRITTEN_DAILY_TYPES.has(recordType)) return buckets;
   const own = getOwnPackageName();
@@ -1221,7 +1224,7 @@ const aggregateWithoutOwnWrites = async <B extends { result: unknown }>(
     }
   }
   if (!origins.has(own)) return buckets;
-  for (const origin of await originsUnderOwnWrites(recordType, range, own)) {
+  for (const origin of await originsUnderOwnWrites(spec, range, own)) {
     origins.add(origin);
   }
   origins.delete(own);
@@ -1281,19 +1284,23 @@ const readAllPages = async (
  * fails and the sync retries, instead of reporting a day without them.
  */
 const originsUnderOwnWrites = async (
-  recordType: string,
+  { recordType, previewGrants }: CumulativeMetricSpec,
   range: { startTime: string; endTime: string },
   own: string
 ): Promise<Set<string>> => {
   const found = new Set<string>();
-  const ownRecords = await readAllPages(
-    OWN_WRITTEN_TYPE[recordType] ?? recordType,
-    {
-      timeRangeFilter: { operator: 'between', ...range },
-      dataOriginFilter: [own],
-    }
-  );
-  for (const record of ownRecords) {
+  const writtenType = OWN_WRITTEN_TYPE[recordType] ?? recordType;
+  // Sparky writes active calories, but the preview may only be allowed to
+  // read totals. Look for hidden sources over the whole permitted range
+  // when we cannot narrow it to our own workout windows.
+  const windows =
+    previewGrants && !previewGrants.has(writtenType)
+      ? [range]
+      : await readAllPages(writtenType, {
+          timeRangeFilter: { operator: 'between', ...range },
+          dataOriginFilter: [own],
+        });
+  for (const record of windows) {
     if (!record.startTime || !record.endTime) continue;
     const others = await readAllPages(recordType, {
       timeRangeFilter: {
@@ -1324,7 +1331,7 @@ const aggregateByDeviceZone = async (
   let buckets: PeriodBucket[];
   try {
     buckets = await aggregateWithoutOwnWrites(
-      spec.recordType,
+      spec,
       { startTime: startDate.toISOString(), endTime: endDate.toISOString() },
       async (dataOriginFilter) =>
         (await withClientRecovery(() =>
@@ -1397,7 +1404,7 @@ const aggregateByRecordOffsets = async (
     let buckets: DurationBucket[];
     try {
       buckets = await aggregateWithoutOwnWrites(
-        spec.recordType,
+        spec,
         {
           startTime: new Date(segment.startMs).toISOString(),
           endTime: new Date(segment.endMs).toISOString(),
@@ -1662,11 +1669,19 @@ const getAggregatedBasalCaloriesByDateDetailed = (
 /** Prefer reported active energy per day; derive total minus basal only for missing days. */
 export const getAggregatedActiveCaloriesByDateDetailed = async (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  previewGrants?: ReadonlySet<string>
 ): Promise<HealthConnectAggregateResult> => {
+  // Sync omits grants and still needs native failures to hold its cursor.
+  const active: Promise<HealthConnectAggregateResult> =
+    previewGrants && !previewGrants.has('ActiveCaloriesBurned')
+      ? Promise.resolve({ records: [] })
+      : getNativeActiveCaloriesByDateDetailed(startDate, endDate);
+  if (previewGrants && !canDeriveActiveCalories(previewGrants)) return active;
+
   const [activeResult, totalResult] = await Promise.all([
-    getNativeActiveCaloriesByDateDetailed(startDate, endDate),
-    getAggregatedTotalCaloriesByDateDetailed(startDate, endDate),
+    active,
+    getAggregatedTotalCaloriesByDateDetailed(startDate, endDate, previewGrants),
   ]);
 
   const activeDates = new Set(
@@ -1730,24 +1745,24 @@ export const getAggregatedActiveCaloriesByDate = async (
   endDate: Date,
   readable?: ReadonlySet<string>
 ): Promise<AggregatedHealthRecord[]> => {
-  // The preview can still show reported active energy when it lacks either
-  // input needed to derive missing days from total minus basal energy.
-  const canDerive =
-    !readable ||
-    (readable.has('TotalCaloriesBurned') && readable.has('BasalMetabolicRate'));
-  const read = canDerive
-    ? getAggregatedActiveCaloriesByDateDetailed
-    : getNativeActiveCaloriesByDateDetailed;
-  return (await read(startDate, endDate)).records;
+  return (
+    await getAggregatedActiveCaloriesByDateDetailed(
+      startDate,
+      endDate,
+      readable
+    )
+  ).records;
 };
 
 export const getAggregatedTotalCaloriesByDateDetailed = (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  previewGrants?: ReadonlySet<string>
 ): Promise<HealthConnectAggregateResult> =>
   aggregateCumulativeMetricByDayDetailed(
     {
       recordType: 'TotalCaloriesBurned',
+      previewGrants,
       outputType: 'total_calories',
       extractValue: (r) =>
         (r as { ENERGY_TOTAL?: { inKilocalories?: number } }).ENERGY_TOTAL
@@ -1760,9 +1775,10 @@ export const getAggregatedTotalCaloriesByDateDetailed = (
 
 export const getAggregatedTotalCaloriesByDate = (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  readable?: ReadonlySet<string>
 ): Promise<AggregatedHealthRecord[]> =>
-  getAggregatedTotalCaloriesByDateDetailed(startDate, endDate).then(
+  getAggregatedTotalCaloriesByDateDetailed(startDate, endDate, readable).then(
     (result) => result.records
   );
 

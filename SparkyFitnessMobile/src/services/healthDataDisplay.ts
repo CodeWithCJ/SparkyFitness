@@ -9,6 +9,7 @@ import {
   getAggregatedFloorsClimbedByDate,
   getAggregatedBasalEnergyByDate,
 } from './healthConnectService';
+import { canDeriveActiveCalories } from '../utils/healthPermissionGrants';
 import { HEALTH_METRICS } from '../HealthMetrics';
 import { addLog } from './LogService';
 import { isAuthorizationNotDeterminedError } from '../utils/healthErrors';
@@ -803,7 +804,14 @@ export async function fetchHealthDisplayData(
   }
 
   for (const metric of HEALTH_METRICS) {
-    if (readable !== null && !readable.has(metric.recordType)) {
+    if (
+      readable !== null &&
+      !readable.has(metric.recordType) &&
+      !(
+        metric.recordType === 'ActiveCaloriesBurned' &&
+        canDeriveActiveCalories(readable)
+      )
+    ) {
       result[metric.id] = NO_DATA_DISPLAY;
       continue;
     }
