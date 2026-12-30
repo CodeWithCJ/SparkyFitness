@@ -1,6 +1,8 @@
 const mockSetConfig = jest.fn();
 const mockRefreshShortcut = jest.fn();
 const mockSetLauncherShortcuts = jest.fn();
+const mockGetPinnedShortcutIds = jest.fn();
+const mockUpdatePinnedShortcuts = jest.fn();
 const mockIsPinShortcutSupported = jest.fn();
 const mockPinLauncherShortcut = jest.fn();
 jest.mock('../../modules/background-water', () => ({
@@ -11,6 +13,9 @@ jest.mock('../../modules/background-water', () => ({
       mockRefreshShortcut(shortLabel, longLabel),
     setLauncherShortcuts: (itemsJson: string) =>
       mockSetLauncherShortcuts(itemsJson),
+    getPinnedShortcutIds: () => mockGetPinnedShortcutIds(),
+    updatePinnedShortcuts: (itemsJson: string) =>
+      mockUpdatePinnedShortcuts(itemsJson),
     isPinShortcutSupported: () => mockIsPinShortcutSupported(),
     pinLauncherShortcut: (itemJson: string) =>
       mockPinLauncherShortcut(itemJson),
@@ -29,11 +34,13 @@ import {
   buildBackgroundWaterConfig,
   drinkVolumeLabel,
   clearBackgroundWater,
+  getAndroidPinnedShortcutIds,
   isAndroidPinShortcutSupported,
   pinAndroidLauncherShortcut,
   refreshBackgroundWaterShortcut,
   setAndroidLauncherShortcuts,
   syncBackgroundWater,
+  updateAndroidPinnedShortcuts,
 } from '../../src/services/backgroundWater';
 
 const container = { id: 3, name: 'Bottle', volume: 500, unit: 'ml' };
@@ -62,6 +69,8 @@ describe('background water', () => {
     mockSetConfig.mockReset();
     mockRefreshShortcut.mockReset();
     mockSetLauncherShortcuts.mockReset();
+    mockGetPinnedShortcutIds.mockReset();
+    mockUpdatePinnedShortcuts.mockReset();
     mockIsPinShortcutSupported.mockReset();
     mockPinLauncherShortcut.mockReset();
     mockGetActiveServerConfig.mockReset();
@@ -202,6 +211,46 @@ describe('background water', () => {
     expect(pinAndroidLauncherShortcut(payload)).toBe(true);
     expect(mockPinLauncherShortcut).toHaveBeenCalledWith(
       JSON.stringify(payload)
+    );
+  });
+
+  it('reads pinned Android shortcut IDs and tolerates invalid payloads', () => {
+    mockGetPinnedShortcutIds.mockReturnValueOnce('["wellness","journal"]');
+    expect(getAndroidPinnedShortcutIds()).toEqual(['wellness', 'journal']);
+
+    mockGetPinnedShortcutIds.mockReturnValueOnce('not-json');
+    expect(getAndroidPinnedShortcutIds()).toEqual([]);
+
+    mockGetPinnedShortcutIds.mockReturnValueOnce('{"id":"wellness"}');
+    expect(getAndroidPinnedShortcutIds()).toEqual([]);
+  });
+
+  it('updates Android pinned shortcuts separately and reports failures', async () => {
+    const items = [
+      { id: 'wellness', title: 'Wellness', icon: 'ic_shortcut_wellness' },
+    ];
+    mockUpdatePinnedShortcuts.mockReturnValueOnce(true);
+    await expect(updateAndroidPinnedShortcuts(items)).resolves.toBe(
+      'published'
+    );
+    expect(mockUpdatePinnedShortcuts).toHaveBeenCalledWith(
+      JSON.stringify(items)
+    );
+
+    mockUpdatePinnedShortcuts.mockReturnValueOnce(false);
+    await expect(updateAndroidPinnedShortcuts(items)).resolves.toBe('failed');
+    expect(addLog).toHaveBeenCalledWith(
+      expect.stringContaining('refused to update pinned shortcuts'),
+      'WARNING'
+    );
+
+    mockUpdatePinnedShortcuts.mockImplementationOnce(() => {
+      throw new Error('binder error');
+    });
+    await expect(updateAndroidPinnedShortcuts(items)).resolves.toBe('failed');
+    expect(addLog).toHaveBeenCalledWith(
+      expect.stringContaining('binder error'),
+      'WARNING'
     );
   });
 });

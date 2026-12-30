@@ -205,28 +205,30 @@ const AppIconShortcutsSettingsScreen: React.FC<
                   <Text className="text-xs text-text-muted mx-1.5">·</Text>
                 ) : null}
                 {canPin && featureEnabled ? (
-                  <Pressable
-                    testID={`app-icon-shortcut-pin-${id}`}
-                    onPress={() => handlePinShortcut(id)}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('appIconShortcuts.pinA11y', {
-                      defaultValue: 'Pin {{name}} to home screen',
-                      name: labelFor(id),
-                    })}
-                    className="flex-row items-center"
-                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-                  >
-                    <Icon name="pin" size={12} color={accentColor} />
-                    <Text
-                      className="text-xs font-medium ml-1"
-                      style={{ color: accentColor }}
-                    >
-                      {t('appIconShortcuts.pinToHome', {
-                        defaultValue: 'Pin to home',
+                  <NotSearchable reason="per shortcut pin, part of App Icon Shortcuts">
+                    <Pressable
+                      testID={`app-icon-shortcut-pin-${id}`}
+                      onPress={() => handlePinShortcut(id)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('appIconShortcuts.pinA11y', {
+                        defaultValue: 'Pin {{name}} to home screen',
+                        name: labelFor(id),
                       })}
-                    </Text>
-                  </Pressable>
+                      className="flex-row items-center"
+                      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                    >
+                      <Icon name="pin" size={12} color={accentColor} />
+                      <Text
+                        className="text-xs font-medium ml-1"
+                        style={{ color: accentColor }}
+                      >
+                        {t('appIconShortcuts.pinToHome', {
+                          defaultValue: 'Pin to home',
+                        })}
+                      </Text>
+                    </Pressable>
+                  </NotSearchable>
                 ) : null}
               </View>
             ) : undefined,
@@ -478,29 +480,31 @@ const AppIconShortcutsSettingsScreen: React.FC<
                       ) : null}
                     </View>
                     {canPin ? (
-                      <Pressable
-                        testID={`app-icon-shortcut-pin-${id}`}
-                        onPress={() => handlePinShortcut(id)}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={t('appIconShortcuts.pinA11y', {
-                          defaultValue: 'Pin {{name}} to home screen',
-                          name,
-                        })}
-                        className="flex-row items-center px-2.5 py-1.5 rounded-lg mr-2"
-                        style={({ pressed }) => ({
-                          backgroundColor: raisedBg,
-                          opacity: pressed ? 0.6 : 1,
-                        })}
-                      >
-                        <Icon name="pin" size={14} color={accentColor} />
-                        <Text
-                          className="text-xs font-medium ml-1"
-                          style={{ color: accentColor }}
+                      <NotSearchable reason="per shortcut pin, part of App Icon Shortcuts">
+                        <Pressable
+                          testID={`app-icon-shortcut-pin-${id}`}
+                          onPress={() => handlePinShortcut(id)}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('appIconShortcuts.pinA11y', {
+                            defaultValue: 'Pin {{name}} to home screen',
+                            name,
+                          })}
+                          className="flex-row items-center px-2.5 py-1.5 rounded-lg mr-2"
+                          style={({ pressed }) => ({
+                            backgroundColor: raisedBg,
+                            opacity: pressed ? 0.6 : 1,
+                          })}
                         >
-                          {t('appIconShortcuts.pin', { defaultValue: 'Pin' })}
-                        </Text>
-                      </Pressable>
+                          <Icon name="pin" size={14} color={accentColor} />
+                          <Text
+                            className="text-xs font-medium ml-1"
+                            style={{ color: accentColor }}
+                          >
+                            {t('appIconShortcuts.pin', { defaultValue: 'Pin' })}
+                          </Text>
+                        </Pressable>
+                      </NotSearchable>
                     ) : null}
                     <NotSearchable reason="per shortcut toggle, part of App Icon Shortcuts">
                       <Switch

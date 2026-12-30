@@ -8864,7 +8864,8 @@
     "logPregnancy": "Log pregnancy",
     "mindfulness": "Mindfulness",
     "waterLogged": "Water logged",
-    "waterFailed": "Could not log water"
+    "waterFailed": "Could not log water",
+    "wellnessFailed": "Could not load wellness settings"
   },
   "appIconShortcuts": {
     "categories": {

@@ -229,6 +229,62 @@ export function setAndroidLauncherShortcuts(
 }
 
 /**
+ * Android: returns the shortcut IDs currently pinned on the user's home
+ * screen, or an empty array when unsupported or unreadable.
+ */
+export function getAndroidPinnedShortcutIds(): string[] {
+  if (!BackgroundWaterModule?.getPinnedShortcutIds) return [];
+  try {
+    const raw = BackgroundWaterModule.getPinnedShortcutIds();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (id): id is string => typeof id === 'string' && id.length > 0
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Android: refreshes labels and icons for existing pinned home-screen
+ * shortcuts across the full shortcut catalog without altering dynamic launcher
+ * menu slots.
+ */
+export function updateAndroidPinnedShortcuts(
+  items: readonly AndroidLauncherShortcutPayload[]
+): Promise<AndroidLauncherShortcutsResult> {
+  return new Promise<AndroidLauncherShortcutsResult>((resolve) => {
+    void enqueue(async () => {
+      if (!BackgroundWaterModule?.updatePinnedShortcuts) {
+        resolve('unsupported');
+        return;
+      }
+      try {
+        const ok = BackgroundWaterModule.updatePinnedShortcuts(
+          JSON.stringify(items)
+        );
+        if (!ok) {
+          addLog(
+            '[Background water] Android refused to update pinned shortcuts',
+            'WARNING'
+          );
+          resolve('failed');
+          return;
+        }
+        resolve('published');
+      } catch (error) {
+        addLog(
+          `[Background water] Could not update pinned shortcuts: ${String(error)}`,
+          'WARNING'
+        );
+        resolve('failed');
+      }
+    });
+  });
+}
+
+/**
  * Android: true when the active launcher supports pinning shortcuts directly
  * to the home screen.
  */

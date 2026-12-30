@@ -12,6 +12,7 @@ import Constants from 'expo-constants';
 import * as QuickActions from 'expo-quick-actions';
 import Toast from 'react-native-toast-message';
 import {
+  APP_ICON_SHORTCUT_IDS,
   APP_ICON_SHORTCUTS,
   resolveAppIconShortcutLabel,
   type AppIconShortcutId,
@@ -42,8 +43,10 @@ import { queryClient } from './queryClient';
 import { getTodayDate } from '../utils/dateUtils';
 import { addLog } from '../services/LogService';
 import {
+  getAndroidPinnedShortcutIds,
   refreshBackgroundWaterShortcut,
   setAndroidLauncherShortcuts,
+  updateAndroidPinnedShortcuts,
 } from '../services/backgroundWater';
 import { accountGeneration } from '../offline/accountGeneration';
 import { subscribeAccountChanged } from '../offline/events';
@@ -181,9 +184,20 @@ async function openWellnessShortcut(): Promise<void> {
         queryKey: cycleSettingsQueryKey,
         queryFn: getCycleSettings,
         staleTime: 1000 * 60 * 5,
+        retry: false,
       });
-    } catch {
-      settings = null;
+    } catch (error) {
+      void addLog(
+        `Quick action wellness settings load failed: ${String(error)}`,
+        'WARNING'
+      );
+      Toast.show({
+        type: 'error',
+        text1: i18n.t('quickActions.wellnessFailed', {
+          defaultValue: 'Could not load wellness settings',
+        }),
+      });
+      return;
     }
   }
   whenNavigationReady(() => {
@@ -288,6 +302,23 @@ export function runQuickAction(id: string): void {
   }
 }
 
+function subscribeAndroidForeground(onStoreChange: () => void): () => void {
+  if (Platform.OS !== 'android') return () => undefined;
+  const subscription = AppState.addEventListener('change', (state) => {
+    if (state === 'active') onStoreChange();
+  });
+  return () => subscription.remove();
+}
+
+function getHasPinnedWellnessSnapshot(): boolean {
+  if (Platform.OS !== 'android') return false;
+  return getAndroidPinnedShortcutIds().includes('wellness');
+}
+
+function getFalseSnapshot(): boolean {
+  return false;
+}
+
 /**
  * App icon long-press menu (iOS Home Screen, Android launcher). Registers the
  * user's chosen shortcuts once signed in and runs the one the app was launched
@@ -301,7 +332,6 @@ export function useQuickActions(enabled: boolean): void {
     () => resolveAppIconShortcuts(savedShortcuts),
     [savedShortcuts]
   );
-  const needsCycleSettings = selectedShortcuts.includes('wellness');
 
   // An account change clears the query cache; subscribing here forces a fresh
   // read of the new account's feature switches.
@@ -309,6 +339,17 @@ export function useQuickActions(enabled: boolean): void {
     subscribeAccountChanged,
     accountGeneration
   );
+
+  // Track whether Android has a pinned Wellness shortcut on the home screen so
+  // cycle settings still load for accurate mode/discreet labels even when
+  // Wellness is not in the 4-slot long-press menu.
+  const hasPinnedWellness = useSyncExternalStore(
+    subscribeAndroidForeground,
+    enabled ? getHasPinnedWellnessSnapshot : getFalseSnapshot
+  );
+
+  const needsCycleSettings =
+    selectedShortcuts.includes('wellness') || hasPinnedWellness;
 
   const { data: choicesResponse } = useFeatureChoicesQuery();
   const { data: cycleSettings, isLoading: cycleLoading } = useQuery({
@@ -353,6 +394,9 @@ export function useQuickActions(enabled: boolean): void {
       const payloads = activeShortcuts.map((id) =>
         buildAndroidLauncherShortcutPayload(id, i18n.t, labelContext)
       );
+      const pinnedPayloads = APP_ICON_SHORTCUT_IDS.map((id) =>
+        buildAndroidLauncherShortcutPayload(id, i18n.t, labelContext)
+      );
       void setAndroidLauncherShortcuts(payloads).then((result) => {
         if (cancelled || result !== 'unsupported') return;
         const fallbackItems = quickActionItems({
@@ -369,6 +413,9 @@ export function useQuickActions(enabled: boolean): void {
           });
         }
       });
+      // Update any pinned home-screen shortcuts (including actions outside the
+      // 4-slot menu, such as Wellness when discreet mode or language changes).
+      void updateAndroidPinnedShortcuts(pinnedPayloads);
     } else {
       const iosItems = quickActionItems({
         shortcuts: activeShortcuts,

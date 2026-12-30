@@ -66,8 +66,8 @@ class BackgroundWaterModule(reactContext: ReactApplicationContext) :
 
     /**
      * Atomically replaces the Android dynamic launcher shortcuts with the
-     * user's configured list (preserving exact slot rank) and updates matching
-     * pinned shortcuts' labels/icons.
+     * user's configured list (preserving exact slot rank). Pinned home-screen
+     * shortcuts are updated separately via `updatePinnedShortcuts`.
      */
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun setLauncherShortcuts(itemsJson: String): Boolean {
@@ -85,6 +85,55 @@ class BackgroundWaterModule(reactContext: ReactApplicationContext) :
             }
             .apply()
         return publishShortcutItems(context, items)
+    }
+
+    /** Returns a JSON array of shortcut IDs currently pinned on the Android home screen. */
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun getPinnedShortcutIds(): String {
+        return try {
+            val ids = ShortcutManagerCompat.getShortcuts(
+                reactApplicationContext,
+                ShortcutManagerCompat.FLAG_MATCH_PINNED
+            ).map { it.id }
+            JSONArray(ids).toString()
+        } catch (e: Exception) {
+            "[]"
+        }
+    }
+
+    /**
+     * Updates existing pinned home-screen shortcuts across the full catalog
+     * without adding dynamic menu slots or changing dynamic shortcut ranks.
+     */
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun updatePinnedShortcuts(itemsJson: String): Boolean {
+        val context = reactApplicationContext
+        val items = parseShortcutList(itemsJson) ?: return false
+        return try {
+            val pinnedShortcuts = ShortcutManagerCompat.getShortcuts(
+                context,
+                ShortcutManagerCompat.FLAG_MATCH_PINNED
+            )
+            if (pinnedShortcuts.isEmpty()) return true
+            val pinnedRanks = pinnedShortcuts.associate { it.id to it.rank }
+            val dynamicRanks = ShortcutManagerCompat.getShortcuts(
+                context,
+                ShortcutManagerCompat.FLAG_MATCH_DYNAMIC
+            ).associate { it.id to it.rank }
+            val updates = items.mapNotNull { item ->
+                val shortcutId = if (item.nativeBackgroundWater) SHORTCUT_ID else item.id
+                val pinnedRank = pinnedRanks[shortcutId] ?: return@mapNotNull null
+                buildShortcutInfo(
+                    context,
+                    item,
+                    rank = (dynamicRanks[shortcutId] ?: pinnedRank).coerceAtLeast(0)
+                )
+            }
+            if (updates.isEmpty()) return true
+            ShortcutManagerCompat.updateShortcuts(context, updates)
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /** True when the current Android launcher supports pinning shortcuts to the home screen. */
@@ -106,7 +155,12 @@ class BackgroundWaterModule(reactContext: ReactApplicationContext) :
                 return false
             }
             val item = parseShortcutItem(JSONObject(itemJson)) ?: return false
-            val shortcut = buildShortcutInfo(context, item, rank = 0) ?: return false
+            val shortcutId = if (item.nativeBackgroundWater) SHORTCUT_ID else item.id
+            val existingRank = (ShortcutManagerCompat.getShortcuts(
+                context,
+                ShortcutManagerCompat.FLAG_MATCH_DYNAMIC
+            ).firstOrNull { it.id == shortcutId }?.rank ?: 0).coerceAtLeast(0)
+            val shortcut = buildShortcutInfo(context, item, rank = existingRank) ?: return false
             ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
         } catch (e: Exception) {
             false
@@ -164,16 +218,7 @@ class BackgroundWaterModule(reactContext: ReactApplicationContext) :
             val shortcuts = items.mapIndexedNotNull { index, item ->
                 buildShortcutInfo(context, item, rank = index)
             }
-            val published = ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
-            // Also refresh labels/icons for any matching pinned home-screen shortcuts.
-            if (shortcuts.isNotEmpty()) {
-                try {
-                    ShortcutManagerCompat.updateShortcuts(context, shortcuts)
-                } catch (e: Exception) {
-                    // Best-effort refresh for pinned shortcuts.
-                }
-            }
-            published
+            ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
         } catch (e: Exception) {
             false
         }

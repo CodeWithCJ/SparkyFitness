@@ -19,9 +19,12 @@ import { getSettings as getCycleSettings } from '../../src/services/api/cycleApi
 import { navigationRef } from '../../src/components/ActiveWorkoutBar';
 import { DEFAULT_WATER_CONTAINER_ID } from '../../src/hooks/useWaterIntakeMutation';
 import {
+  getAndroidPinnedShortcutIds,
   refreshBackgroundWaterShortcut,
   setAndroidLauncherShortcuts,
+  updateAndroidPinnedShortcuts,
 } from '../../src/services/backgroundWater';
+import { APP_ICON_SHORTCUT_IDS } from '../../src/constants/appIconShortcuts';
 import { notifyAccountChanged } from '../../src/offline/events';
 import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import {
@@ -52,8 +55,10 @@ jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   navigationRef: { isReady: jest.fn(() => true), navigate: jest.fn() },
 }));
 jest.mock('../../src/services/backgroundWater', () => ({
+  getAndroidPinnedShortcutIds: jest.fn(() => []),
   refreshBackgroundWaterShortcut: jest.fn(() => Promise.resolve()),
   setAndroidLauncherShortcuts: jest.fn(() => Promise.resolve('unsupported')),
+  updateAndroidPinnedShortcuts: jest.fn(() => Promise.resolve('published')),
 }));
 jest.mock('../../src/hooks/useGuidedCheckIn', () => ({
   startGuidedCheckIn: jest.fn(
@@ -262,6 +267,18 @@ describe('runQuickAction', () => {
     );
   });
 
+  it('shows a retryable error toast and does not open onboarding when cycle settings fail to load', async () => {
+    (getCycleSettings as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    runQuickAction('wellness');
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith({
+        type: 'error',
+        text1: 'Could not load wellness settings',
+      })
+    );
+    expect(navigationRef.navigate).not.toHaveBeenCalled();
+  });
+
   it('logs one drink of the primary container', async () => {
     (fetchWaterContainers as jest.Mock).mockResolvedValue([
       { id: 1, is_primary: false },
@@ -321,7 +338,9 @@ describe('useQuickActions', () => {
     jest.clearAllMocks();
     __resetAppPreferencesStoreForTests();
     mockChoices = {};
+    (getAndroidPinnedShortcutIds as jest.Mock).mockReturnValue([]);
     (setAndroidLauncherShortcuts as jest.Mock).mockResolvedValue('unsupported');
+    (updateAndroidPinnedShortcuts as jest.Mock).mockResolvedValue('published');
     (getCycleSettings as jest.Mock).mockResolvedValue(null);
   });
 
@@ -364,6 +383,70 @@ describe('useQuickActions', () => {
     );
     expect(QuickActions.setItems).not.toHaveBeenCalled();
     expect(refreshBackgroundWaterShortcut).not.toHaveBeenCalled();
+    expect(updateAndroidPinnedShortcuts).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'wellness', title: 'Wellness' }),
+      ])
+    );
+    expect(
+      (updateAndroidPinnedShortcuts as jest.Mock).mock.calls[0][0]
+    ).toHaveLength(APP_ICON_SHORTCUT_IDS.length);
+  });
+
+  it('loads cycle settings and updates pinned wellness shortcut outside the 4-slot menu when discreet mode changes', async () => {
+    setPlatform('android');
+    (getAndroidPinnedShortcutIds as jest.Mock).mockReturnValue(['wellness']);
+    (setAndroidLauncherShortcuts as jest.Mock).mockResolvedValue('published');
+    (getCycleSettings as jest.Mock).mockResolvedValueOnce({
+      enabled: true,
+      discreet_mode: false,
+      mode: 'pregnant',
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(QueryClientProvider, { client }, children);
+
+    renderHook(() => useQuickActions(true), { wrapper });
+
+    // Default 4-slot menu does not contain wellness, yet cycle settings load
+    // because wellness is pinned on the Android home screen.
+    await waitFor(() =>
+      expect(
+        (updateAndroidPinnedShortcuts as jest.Mock).mock.calls.some((call) =>
+          call[0].some(
+            (item: { id: string; title: string }) =>
+              item.id === 'wellness' && item.title === 'Log pregnancy'
+          )
+        )
+      ).toBe(true)
+    );
+    expect(
+      (setAndroidLauncherShortcuts as jest.Mock).mock.calls.every(
+        (call) =>
+          !call[0].some((item: { id: string }) => item.id === 'wellness')
+      )
+    ).toBe(true);
+
+    // Turning discreet mode on scrubs the sensitive label off the pinned icon.
+    act(() => {
+      client.setQueryData(cycleSettingsQueryKey, {
+        enabled: true,
+        discreet_mode: true,
+        mode: 'pregnant',
+      });
+    });
+
+    await waitFor(() => {
+      const lastCall = (
+        updateAndroidPinnedShortcuts as jest.Mock
+      ).mock.calls.at(-1)?.[0] as { id: string; title: string }[] | undefined;
+      expect(lastCall?.find((item) => item.id === 'wellness')?.title).toBe(
+        'Wellness'
+      );
+    });
   });
 
   it('does not trigger legacy fallback when native Android publish fails', async () => {

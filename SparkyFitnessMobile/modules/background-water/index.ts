@@ -20,6 +20,16 @@ export interface BackgroundWaterNativeModule {
    */
   setLauncherShortcuts?(itemsJson: string): boolean;
   /**
+   * Android only: returns a JSON array of shortcut IDs currently pinned to the
+   * home screen.
+   */
+  getPinnedShortcutIds?(): string;
+  /**
+   * Android only: updates existing pinned home-screen shortcuts across the
+   * full shortcut catalog without adding dynamic menu slots.
+   */
+  updatePinnedShortcuts?(itemsJson: string): boolean;
+  /**
    * Android only: true when the current launcher supports pinning shortcuts
    * directly to the home screen.
    */
