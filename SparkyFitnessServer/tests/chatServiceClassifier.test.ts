@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildEscalationPrepareStep,
+  categoriesWithoutClassifier,
   classifyByKeywords,
   getSystemPrompt,
   hasImageParts,
+  fullToolCategories,
   heldBackChatTools,
   looksLikeMealList,
   mealListCategories,
   toolOutputSize,
 } from '../services/chatService.js';
+import { buildChatToolSurface } from '../ai/tools/index.js';
 
 describe('classifyByKeywords', () => {
   it('matches multiple categories on one message (food + reports)', () => {
@@ -213,7 +216,7 @@ describe('getSystemPrompt diary-editing guidance', () => {
       const prompt = getSystemPrompt('UTC', 'None', profile, ['food']);
       expect(prompt).toContain('delete_entry');
       expect(prompt).toContain('update_entry');
-      expect(prompt).toMatch(/name is enough — pass food_name/i);
+      expect(prompt).toMatch(/name is enough/i);
     }
   );
 });
@@ -250,8 +253,8 @@ describe('getSystemPrompt dormant-domain listing', () => {
   it('lists dormant domains and mentions the escalation tool in auto mode (allowEscalation=true)', () => {
     const prompt = getSystemPrompt('UTC', 'None', 'full', ['food'], true);
     expect(prompt).toContain('sparky_enable_tools');
-    expect(prompt).toContain('exercise:');
-    expect(prompt).not.toContain('- food:');
+    expect(prompt).toMatch(/Not loaded now: exercise, /);
+    expect(prompt).not.toMatch(/Not loaded now:.*\bfood\b/);
   });
 
   it('directs the user to the tool selector in strict mode (allowEscalation=false)', () => {
@@ -394,16 +397,54 @@ describe('buildEscalationPrepareStep', () => {
 describe('heldBackChatTools', () => {
   const user = (content: string) => ({ role: 'user', content });
 
-  it('holds back the on-demand tools for plain food logging', () => {
+  const ALL_HELD = [
+    'sparky_food_assistant_state',
+    'sparky_get_caffeine_kinetics',
+    'sparky_get_blood_alcohol',
+    'sparky_manage_favorites',
+    'sparky_manage_water_containers',
+    'sparky_manage_custom_nutrients',
+    'sparky_manage_meal_plans',
+    'sparky_get_food_usage',
+    'sparky_manage_workout_plans',
+    'sparky_manage_workout_splits',
+    'sparky_manage_run_program',
+    'sparky_plan_season',
+    'sparky_plan_training_week',
+  ];
+
+  it.each([
+    'I eat 2 eggs, 1 spoon olive oil and 50gr bread.',
+    'Log 3 sets of 10 squats at 60 kg',
+    'I ran 30 minutes this morning',
+  ])('holds back the on-demand tools for plain logging: %s', (text) => {
+    expect(heldBackChatTools([user(text)])).toEqual(ALL_HELD);
+  });
+
+  it.each([
+    ['add banana to my favourites', 'sparky_manage_favorites'],
+    ['add a 750 ml water bottle', 'sparky_manage_water_containers'],
+    ['track magnesium as a custom nutrient', 'sparky_manage_custom_nutrients'],
+    ['show my meal plans', 'sparky_manage_meal_plans'],
+    ['what do I eat most often?', 'sparky_get_food_usage'],
+    ['what is my next workout?', 'sparky_manage_workout_plans'],
+    ['suggest a push/pull/legs split', 'sparky_manage_workout_splits'],
+    ['start the beginner 5K', 'sparky_manage_run_program'],
+    ['I have a half marathon in May', 'sparky_plan_season'],
+    ['better days for my training plan', 'sparky_plan_training_week'],
+  ])('sends the tool when asked: %s', (text, name) => {
+    expect(heldBackChatTools([user(text)])).not.toContain(name);
+  });
+
+  it('never holds back allergens, which can be described without a keyword', () => {
     expect(
-      heldBackChatTools([
-        user('I eat 2 eggs, 1 spoon olive oil and 50gr bread.'),
-      ])
-    ).toEqual([
-      'sparky_food_assistant_state',
-      'sparky_get_caffeine_kinetics',
-      'sparky_get_blood_alcohol',
-    ]);
+      heldBackChatTools([user('Peanuts make my throat swell')])
+    ).not.toContain('sparky_manage_allergens');
+  });
+
+  it('names only tools that exist', () => {
+    const { tools } = buildChatToolSurface('held-back', 'UTC');
+    expect(ALL_HELD.filter((name) => !(name in tools))).toEqual([]);
   });
 
   it('keeps a tool once any user message in the chat asks for it', () => {
@@ -439,7 +480,9 @@ describe('heldBackChatTools', () => {
         },
         user('and tomorrow?'),
       ])
-    ).toEqual(['sparky_food_assistant_state', 'sparky_get_blood_alcohol']);
+    ).toEqual(
+      ALL_HELD.filter((name) => name !== 'sparky_get_caffeine_kinetics')
+    );
   });
 });
 
@@ -495,5 +538,99 @@ describe('toolOutputSize', () => {
   it('treats a missing result as empty', () => {
     expect(toolOutputSize(undefined)).toBe(0);
     expect(toolOutputSize(null)).toBe(0);
+  });
+});
+
+describe('fullToolCategories', () => {
+  const user = (content: string) => ({ role: 'user', content });
+
+  it.each([
+    'I eat 2 eggs, 1 spoon olive oil and 50gr bread.',
+    'I am allergic to peanuts, save that',
+    'Log 3 sets of 10 squats at 60 kg',
+    'Remove the banana I ate at breakfast',
+  ])('starts with the short tools for: %s', (text) => {
+    expect(fullToolCategories([user(text)])).toEqual([]);
+  });
+
+  it.each([
+    ['Rename my food Oatmel to Oatmeal', 'food'],
+    ['Merge the duplicate bananas', 'food'],
+    ['Save my breakfast from today as a meal called Morning Bowl', 'food'],
+    ['Create a new meal from oats and milk', 'food'],
+    ['Create a workout preset called Push', 'exercise'],
+    ['My knee hurts, what can I do instead of squats?', 'exercise'],
+  ])('sends the full tool for: %s', (text, category) => {
+    expect(fullToolCategories([user(text)])).toContain(category);
+  });
+
+  it('keeps the full tool on later turns', () => {
+    expect(
+      fullToolCategories([user('rename my oatmeal'), user('and the milk')])
+    ).toContain('food');
+    expect(
+      fullToolCategories([
+        user('Benenne mein Essen um'),
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-sparky_enable_tools',
+              input: { categories: ['food'] },
+            },
+          ],
+        },
+        user('ja'),
+      ])
+    ).toEqual(['food']);
+  });
+});
+
+describe('getSystemPrompt rules for held-back tools', () => {
+  it('leaves them out until the tool is in the request', () => {
+    const prompt = (tools: string[]) =>
+      getSystemPrompt(
+        'UTC',
+        'None',
+        'full',
+        ['food', 'exercise'],
+        true,
+        true,
+        tools
+      );
+    expect(prompt([])).not.toContain('sparky_food_assistant_state');
+    expect(prompt([])).not.toContain('propose_plan_changes');
+    expect(prompt(['sparky_food_assistant_state'])).toContain(
+      'sparky_food_assistant_state'
+    );
+    expect(prompt(['sparky_manage_workout_plans'])).toContain(
+      'propose_plan_changes'
+    );
+  });
+});
+
+describe('health words', () => {
+  it.each([
+    ['I took my metformin this morning', ['medications']],
+    ['When is my next Ozempic injection?', ['medications']],
+    ['I have a headache, 6 out of 10', ['checkin']],
+    ['Start a 16 hour fast now', ['checkin']],
+    ['That was a fast reply', []],
+  ])('classifies "%s" without an AI call', (text, categories) => {
+    expect(classifyByKeywords(text)).toEqual(categories);
+  });
+});
+
+describe('categoriesWithoutClassifier', () => {
+  const chat = [
+    { role: 'user', content: 'I ate chicken' },
+    { role: 'assistant', content: 'Which one?' },
+    { role: 'user', content: 'the grilled one' },
+  ];
+
+  it('stays with what the chat was about, and never sends every tool', () => {
+    expect(categoriesWithoutClassifier(chat, ['goals'])).toEqual(['goals']);
+    expect(categoriesWithoutClassifier(chat)).toEqual(['food']);
+    expect(categoriesWithoutClassifier([chat[2]])).toEqual(['coaching']);
   });
 });

@@ -43,6 +43,12 @@ import {
 } from '../ai/modelCapabilities.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { TtlCache } from '../utils/ttlCache.js';
+import {
+  chatCategoryKey,
+  recentCategorySets,
+  rememberCategorySet,
+  reuseCategorySet,
+} from './chatCategoryMemory.js';
 import { getCoachChatContext } from './coachChatContextService.js';
 import {
   assertOutboundUrlShapeAndLiteralAllowed,
@@ -129,6 +135,7 @@ import type {
   Tool,
   ToolCallPart,
   ToolResultPart,
+  ToolSet,
 } from 'ai';
 import {
   createChatApprovalGate,
@@ -150,12 +157,14 @@ import {
   buildChatbotTools,
   buildChatToolSurface,
   resolveCategories,
+  SHORT_VERSION_TOOLS,
   ENABLE_TOOLS_TOOL_NAME,
   ASK_USER_TOOL_NAME,
   type ChatToolProfile,
   type ToolBuildContext,
 } from '../ai/tools/index.js';
 import { CATEGORY_SUMMARIES } from '../ai/tools/metaTools.js';
+import { slimToolSchemas } from '../ai/tools/slimToolSchemas.js';
 import { repairRemovedToolCall } from '../ai/tools/toolAliases.js';
 import {
   getChatToolServerNames,
@@ -695,7 +704,9 @@ export function buildChatStopConditions(toolProfile: ChatToolProfile) {
 // (manual category selections are a strict ceiling — see prepareChatContext).
 export function buildEscalationPrepareStep(
   toolNamesByCategory: Record<ChatToolCategorySlug, string[]>,
-  baseActiveTools: string[]
+  baseActiveTools: string[],
+  // Called with the categories asked for, before the next step is sent.
+  onEnabled?: (categories: ReadonlySet<ChatToolCategorySlug>) => void
 ) {
   return ({
     steps,
@@ -716,6 +727,7 @@ export function buildEscalationPrepareStep(
       }
     }
     if (requested.size === 0) return {};
+    onEnabled?.(requested);
     const extra = [...requested].flatMap((slug) => toolNamesByCategory[slug]);
     return { activeTools: [...new Set([...baseActiveTools, ...extra])] };
   };
@@ -754,7 +766,10 @@ async function prepareChatContext(
   // private network (a LAN Ollama), as in the chat call itself.
   actorIsAdmin = false,
   // Streaming chat: a described meal goes to the Meal Card (see getSystemPrompt).
-  mealCard = false
+  mealCard = false,
+  // Auto mode only: categories whose shortened tool starts out in full (see
+  // fullToolCategories).
+  fullTools: readonly ShortenedCategory[] = []
 ) {
   const switched = userId !== authenticatedUserId;
   const loadContextInputs = async () => {
@@ -863,8 +878,24 @@ async function prepareChatContext(
     activeToolNames = undefined; // every composed tool is sent
     prepareStep = undefined; // no mid-request widening
   } else {
-    const surface = buildChatToolSurface(userId, chatTz, toolBuildContext);
+    const surface = buildChatToolSurface(
+      userId,
+      chatTz,
+      toolBuildContext,
+      toolProfile
+    );
     tools = surface.tools;
+    // Same tool, handler and approval rules: only what the model reads about
+    // it changes. The other fields are kept as they are now, because the chat
+    // paths have wrapped `execute` by the time a step asks for this.
+    const publishFull = (category: ShortenedCategory) => {
+      const name = SHORT_VERSION_TOOLS[category];
+      const full = fullVersions[name];
+      if (full) tools[name] = { ...tools[name], ...full } as Tool;
+    };
+    const { fullVersions } = surface;
+    slimToolSchemas(fullVersions as ToolSet);
+    fullTools.forEach(publishFull);
     activeToolNames = [
       ...[
         ...new Set(
@@ -881,9 +912,14 @@ async function prepareChatContext(
     ];
     prepareStep = buildEscalationPrepareStep(
       surface.toolNamesByCategory,
-      activeToolNames
+      activeToolNames,
+      (categories) =>
+        SHORTENED_CATEGORIES.filter((c) => categories.has(c)).forEach(
+          publishFull
+        )
     );
   }
+  slimToolSchemas(tools);
 
   const sentToolCount = activeToolNames?.length ?? Object.keys(tools).length;
   log(
@@ -920,7 +956,8 @@ async function prepareChatContext(
           // Auto mode advertises the escalation tool; manual mode advertises the
           // tool selector as the way to widen.
           !categoriesAreManual,
-          mealCard
+          mealCard,
+          activeToolNames ?? Object.keys(tools)
         ),
         // Stable for the whole conversation: the web starts a new one per
         // account, so this keeps the cached prompt prefix intact.
@@ -975,6 +1012,9 @@ function buildFinalSystemPrompt(
 // and the user's custom-category list (changes only when they edit categories);
 // both are acceptable. If a future feature needs per-turn context, inject it as
 // a message, never into this system prompt.
+const readPrompt = (file: string) =>
+  readFileSync(path.join(__dirname, '../prompts', file), 'utf-8').trim();
+
 export function getSystemPrompt(
   chatTz: string,
   customCategoriesList: string,
@@ -987,8 +1027,12 @@ export function getSystemPrompt(
   allowEscalation = true,
   // Streaming chat only: it can show the Meal Card a described meal goes to.
   // Non-streaming POST /api/chat has no card, so it keeps the lookup flow.
-  mealCard = false
+  mealCard = false,
+  // The tools this request starts with. Rules about a held-back tool stay out
+  // until the tool is in. Left out, every rule is included.
+  activeTools?: readonly string[]
 ): string {
+  const has = (tool: string) => !activeTools || activeTools.includes(tool);
   const suffix = profile === 'core' ? 'core' : 'full';
   const filePath = path.join(__dirname, '../prompts', `chatbot-${suffix}.md`);
   let content = readFileSync(filePath, 'utf-8').trim();
@@ -1029,6 +1073,9 @@ export function getSystemPrompt(
     if (existsSync(foodPath)) {
       content += '\n\n' + readFileSync(foodPath, 'utf-8').trim();
     }
+    if (suffix === 'full' && has('sparky_food_assistant_state')) {
+      content += '\n\n' + readPrompt('chatbot-full-food-tasks.md');
+    }
     if (mealCard && suffix === 'full') {
       const mealCardPath = path.join(
         __dirname,
@@ -1060,6 +1107,9 @@ export function getSystemPrompt(
     );
     if (existsSync(exercisePath)) {
       content += '\n\n' + readFileSync(exercisePath, 'utf-8').trim();
+    }
+    if (has('sparky_manage_workout_plans')) {
+      content += '\n\n' + readPrompt('chatbot-full-exercise-plans.md');
     }
   }
 
@@ -1098,10 +1148,9 @@ export function getSystemPrompt(
     const dormantList = dormant
       .map((slug) => `- ${slug}: ${CATEGORY_SUMMARIES[slug]}`)
       .join('\n');
+    // The tool's own description lists what each category can do.
     content += allowEscalation
-      ? '\n\n## Additional capabilities available on request\n' +
-        "The following tool categories are not currently loaded, but you can enable them mid-conversation by calling sparky_enable_tools if the user's request needs them:\n" +
-        dormantList
+      ? `\n\nNot loaded now: ${dormant.join(', ')}. If the request needs one of these, or an action you do not see, call sparky_enable_tools first.`
       : '\n\n## Restricted tool set\n' +
         'The user has limited you to the categories above using the in-chat tool selector. You do NOT have tools for the following, and you cannot enable them yourself:\n' +
         dormantList +
@@ -2495,7 +2544,7 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
   {
     category: 'checkin',
     keywords:
-      /\b(weigh(?:t|ts|ed|ing|s)?|height|waist|hips|neck|body fat|fat%|percentage|checkin|check-in|scale|bmi|mood|sleep|slept|nap|fasting|fasted|measurements?|measured|progress\s+photo\w*|body\s+photo\w*|transformation\s+photo\w*|sleep\s+debt|sleep\s+need|chronotype|energy\s+curve|circadian|MCTQ|social\s+jetlag)\b/i,
+      /\b(weigh(?:t|ts|ed|ing|s)?|height|waist|hips|neck|body fat|fat%|percentage|checkin|check-in|scale|bmi|mood|sleep|slept|nap|fasting|fasted|measurements?|measured|progress\s+photo\w*|body\s+photo\w*|transformation\s+photo\w*|sleep\s+debt|sleep\s+need|chronotype|energy\s+curve|circadian|MCTQ|social\s+jetlag|symptoms?|headaches?|migraines?|nausea|nauseous|cramps?|\d+[- ]?h(?:ou)?rs?\s+fast|(?:start|end|stop|break)\s+(?:a|my|the)\s+fast)\b/i,
   },
   {
     category: 'goals',
@@ -2522,15 +2571,27 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
     keywords:
       /\b(profile|habit|habits|preference|preferences|settings|timezone|unit|units|integration\w*|connected\s+(app|service|device|provider)\w*|external\s+provider\w*|wearable\w*|garmin|withings|fitbit|oura|polar|coros|strava|hevy|synced\s+data|delete\s+synced|imported\s+data)\b/i,
   },
+  {
+    category: 'medications',
+    keywords:
+      /\b(medications?|medicines?|meds|pills?|tablets?|capsules?|prescriptions?|supplements?|doses?|dosage|injections?|injected|glp-?1|ozempic|wegovy|mounjaro|zepbound|semaglutide|tirzepatide|metformin|insulin|ibuprofen|paracetamol|antibiotics?)\b/i,
+  },
 ];
 
-// Large tools that only some requests in their category need. In auto mode
+// Any sign the chat is about planned training rather than logging or reading a
+// workout: plans, programs, splits, races and "what is next".
+const TRAINING_PLAN_KEYWORDS =
+  /\b(plan\w*|program\w*|routines?|templates?|schedul\w*|next|upcoming|sessions?|splits?|ppl|5x5|full[- ]body|upper\/lower|push\/pull\w*|(?:days?|times|x)\s+(?:a|per)\s+week|races?|(?:half\s+)?marathon|season\w*|couch|beginner|5\s?k|10\s?k)\b/i;
+
+// Tools that only some requests in their category need. In auto mode
 // each stays out of the request until a user message in the conversation
-// matches its keywords or an earlier step already called it, so plain food
+// matches its keywords or an earlier step already called it, so plain
 // logging doesn't resend their schemas on every step. Both signals only grow
 // as the chat goes on, so a tool never drops out again mid-conversation (which
 // would invalidate the cached tool block). sparky_enable_tools with the tool's
-// category brings it in for anything the keywords miss.
+// category brings it in for anything the keywords miss, at the cost of one
+// extra step, so keep the keywords generous. Allergens are never held back: a
+// reaction can be described without any keyword, and missing it is a safety risk.
 const ON_DEMAND_TOOLS: { tool: string; keywords: RegExp }[] = [
   {
     tool: 'sparky_food_assistant_state',
@@ -2547,7 +2608,84 @@ const ON_DEMAND_TOOLS: { tool: string; keywords: RegExp }[] = [
     keywords:
       /\b(alcohol\w*|drunk|tipsy|intoxicat\w*|hangover|beers?|wines?|vodka|whisk(?:e)?y|cocktails?|bac|blood\s+alcohol|promille|per\s?mille)\b/i,
   },
+  {
+    tool: 'sparky_manage_favorites',
+    keywords: /\b(favou?rit\w*|starred|star|pin(?:ned)?|bookmark\w*)\b/i,
+  },
+  {
+    tool: 'sparky_manage_water_containers',
+    keywords:
+      /\b(containers?|bottles?|tumblers?|flasks?|mugs?|jugs?|cups?|glass(?:es)?|vessels?)\b/i,
+  },
+  {
+    tool: 'sparky_manage_custom_nutrients',
+    keywords:
+      /\b(custom|nutrients?|micronutrients?|vitamins?|minerals?|track\w*)\b/i,
+  },
+  {
+    tool: 'sparky_manage_meal_plans',
+    keywords: /\b(plan\w*|templates?|schedul\w*)\b/i,
+  },
+  {
+    tool: 'sparky_get_food_usage',
+    keywords:
+      /\b(often|frequen\w*|usual\w*|regular\w*|most|again|last\s+time|when\s+did|how\s+many\s+times|history|recent\w*)\b/i,
+  },
+  ...[
+    'sparky_manage_workout_plans',
+    'sparky_manage_workout_splits',
+    'sparky_manage_run_program',
+    'sparky_plan_season',
+    'sparky_plan_training_week',
+  ].map((tool) => ({ tool, keywords: TRAINING_PLAN_KEYWORDS })),
 ];
+
+type ShortenedCategory = keyof typeof SHORT_VERSION_TOOLS;
+const SHORTENED_CATEGORIES = Object.keys(
+  SHORT_VERSION_TOOLS
+) as ShortenedCategory[];
+
+// Words that ask for more than the short food or exercise tool offers. Works
+// like ON_DEMAND_TOOLS: only grows during a chat, and sparky_enable_tools
+// covers what the words miss.
+const FULL_TOOL_KEYWORDS: Record<ShortenedCategory, RegExp> = {
+  food: /\b(renam\w*|merg\w*|duplicat\w*|templates?|recipes?|ingredients?|variants?|serving\s+sizes?|notes?|librar\w*|saved|custom|save\s+(?:[^\s.]+\s+){0,8}as|(?:create|make|build|new)\s+(?:an?\s+|my\s+)?(?:new\s+)?meal|correct|wrong|fix|frequent\w*|often|most\s+(?:logged|eaten))\b/i,
+  exercise:
+    /\b(presets?|routines?|templates?|supersets?|emom|amrap|tabata|wod|interval\w*|time\s+cap|renam\w*|merg\w*|duplicat\w*|copy|import\w*|alternativ\w*|instead|substitut\w*|replac\w*|swap\w*|injur\w*|pain\w*|hurt\w*|sore\w*|rate|rating|too\s+(?:hard|easy)|felt|suggest\w*|correct|wrong|fix|librar\w*|progression|deload\w*)\b/i,
+};
+
+const allMessageParts = (messages: ChatMessage[]): ChatMessagePart[] =>
+  messages.flatMap((m) =>
+    Array.isArray(m.parts) ? m.parts : Array.isArray(m.content) ? m.content : []
+  );
+
+/** The categories whose tool this chat needs in full. Exported for testing. */
+export function fullToolCategories(
+  messages: ChatMessage[]
+): ShortenedCategory[] {
+  const userText = messages
+    .filter((m) => m.role === 'user')
+    .map(extractMessageText)
+    .join('\n');
+  // Asked for earlier in the chat: keep it, so a follow-up can use it too.
+  const enabled = new Set(
+    allMessageParts(messages)
+      .filter(
+        (p) =>
+          p.type === `tool-${ENABLE_TOOLS_TOOL_NAME}` ||
+          p.toolName === ENABLE_TOOLS_TOOL_NAME
+      )
+      .flatMap((p) => {
+        const slugs = (p.input as { categories?: unknown } | undefined)
+          ?.categories;
+        return Array.isArray(slugs) ? slugs : [];
+      })
+  );
+  return SHORTENED_CATEGORIES.filter(
+    (category) =>
+      FULL_TOOL_KEYWORDS[category].test(userText) || enabled.has(category)
+  );
+}
 
 // Exported for unit testing.
 export function heldBackChatTools(messages: ChatMessage[]): string[] {
@@ -2555,9 +2693,7 @@ export function heldBackChatTools(messages: ChatMessage[]): string[] {
     .filter((m) => m.role === 'user')
     .map(extractMessageText)
     .join('\n');
-  const parts = messages.flatMap((m) =>
-    Array.isArray(m.parts) ? m.parts : Array.isArray(m.content) ? m.content : []
-  );
+  const parts = allMessageParts(messages);
   return ON_DEMAND_TOOLS.filter(
     ({ tool, keywords }) =>
       !keywords.test(userText) &&
@@ -2661,6 +2797,26 @@ export function classifyByKeywords(text: string): ChatToolCategorySlug[] {
   return Array.from(matched);
 }
 
+/**
+ * The categories to start with when the classification call failed or timed
+ * out, which happens often on a slow local model or at a rate limit. Sending
+ * every tool then would be the largest request to the provider that can least
+ * take it. Stay with what the chat was about, else start small;
+ * sparky_enable_tools covers any gap. Exported for unit testing.
+ */
+export function categoriesWithoutClassifier(
+  messages: ChatMessage[],
+  remembered: readonly ChatToolCategorySlug[] = []
+): ChatToolCategorySlug[] {
+  if (remembered.length > 0) return [...remembered];
+  for (const message of [...messages].reverse()) {
+    if (message.role !== 'user') continue;
+    const earlier = classifyByKeywords(extractMessageText(message));
+    if (earlier.length > 0) return earlier;
+  }
+  return ['coaching'];
+}
+
 async function classifyUserIntent(
   messages: ChatMessage[],
   modelInstance: Parameters<typeof generateText>[0]['model'],
@@ -2669,7 +2825,9 @@ async function classifyUserIntent(
   providerOptions?: Record<string, Record<string, JSONValue>>,
   signal?: AbortSignal,
   // Streaming chat only: a list of foods is routed to the Meal Card tools.
-  allowMealList = false
+  allowMealList = false,
+  // What this chat sent last; a message about nothing in particular keeps it.
+  remembered: readonly ChatToolCategorySlug[] = []
 ): Promise<ChatToolCategorySlug[]> {
   const lastUserMessage = [...messages]
     .reverse()
@@ -2719,7 +2877,7 @@ async function classifyUserIntent(
 Available domains:
 - exercise: tracking workouts, logging sets/reps, running, cardio, strength, steps, exercise stats, creating and managing workout plans, and checking next scheduled/sequential workouts.
 - food: logging meals, lookup foods/nutrition, tracking water intake, favorites, meal plans, custom nutrients, water containers, allergens, and barcode lookup.
-- checkin: logging daily check-ins, weight, height, body fat, other body measurements, progress photos, and sleep-science analytics.
+- checkin: logging daily check-ins, weight, height, body fat, other body measurements, mood, sleep, fasting, symptoms and pain, progress photos, and sleep-science analytics.
 - goals: viewing or changing goals/targets.
 - reports: viewing progress charts, summaries, TDEE, reports, the daily dashboard, whether two tracked things go together (e.g. does sleep go with mood), or whether something changed since a habit started.
 - coaching: general coaching advice, guidance, tips, or motivation.
@@ -2773,15 +2931,12 @@ Your response must contain ONLY the matched domain names as a comma-separated li
     // LLM classified confidently as "none of the above" (general chit-chat).
     // Load the cheap coaching surface; sparky_enable_tools rescues the model
     // mid-turn if it turns out to need something else.
-    return ['coaching'];
+    return remembered.length > 0 ? [...remembered] : ['coaching'];
   } catch (error) {
     log('error', '[chatService] Error in LLM intent classification:', error);
   }
 
-  // Classification itself failed (not just "no match") — we know nothing, so
-  // defer to the profile's default set (resolveCategories in ai/tools/index.ts)
-  // rather than guessing a fixed subset. sparky_enable_tools covers any gap.
-  return [];
+  return categoriesWithoutClassifier(messages, remembered);
 }
 
 /**
@@ -2861,8 +3016,18 @@ async function processChatMessage(
     );
     let activeCategories: readonly string[] | undefined =
       effectiveToolCategories;
+    const categoryKey = categoriesAreManual
+      ? null
+      : chatCategoryKey(
+          authenticatedUserId,
+          userId,
+          serviceConfigId,
+          conversationId
+        );
+    let pickedCategories: readonly ChatToolCategorySlug[] = [];
     if (!process.env.VITEST && !categoriesAreManual) {
-      activeCategories = await classifyUserIntent(
+      const recentSets = recentCategorySets(categoryKey);
+      pickedCategories = await classifyUserIntent(
         messages,
         modelInstance,
         aiService.service_type,
@@ -2871,8 +3036,13 @@ async function processChatMessage(
           aiService.service_type,
           authenticatedUserId,
           modelName
-        )
+        ),
+        undefined,
+        false,
+        recentSets[0]
       );
+      pickedCategories = reuseCategorySet(pickedCategories, recentSets);
+      activeCategories = pickedCategories;
     }
 
     const latestImageDataUrl = extractLatestImageDataUrl(messages);
@@ -2913,7 +3083,9 @@ async function processChatMessage(
       ),
       heldBackChatTools(messages),
       false,
-      actorIsAdmin
+      actorIsAdmin,
+      false,
+      fullToolCategories(messages)
     );
 
     if (messages.at(-1)?.role === 'user') {
@@ -3030,6 +3202,7 @@ async function processChatMessage(
     );
 
     const usage = result.totalUsage ?? result.usage;
+    rememberCategorySet(categoryKey, pickedCategories, usage);
     log(
       'info',
       `[chat] provider=${aiService.service_type} model=${modelName} cacheReadTokens=${usage?.inputTokenDetails?.cacheReadTokens ?? 0} inputTokens=${usage?.inputTokens ?? 0} noCacheTokens=${usage?.inputTokenDetails?.noCacheTokens ?? 0} cacheWriteTokens=${usage?.inputTokenDetails?.cacheWriteTokens ?? 0} outputTokens=${usage?.outputTokens ?? 0} totalTokens=${usage?.totalTokens ?? 0}`
@@ -3685,8 +3858,18 @@ async function processChatMessageStream(
     );
     let activeCategories: readonly string[] | undefined =
       effectiveToolCategories;
+    const categoryKey = categoriesAreManual
+      ? null
+      : chatCategoryKey(
+          authenticatedUserId,
+          userId,
+          serviceConfigId,
+          conversationId
+        );
+    let pickedCategories: readonly ChatToolCategorySlug[] = [];
     if (!process.env.VITEST && !categoriesAreManual) {
-      activeCategories = await classifyUserIntent(
+      const recentSets = recentCategorySets(categoryKey);
+      pickedCategories = await classifyUserIntent(
         messages,
         modelInstance,
         aiService.service_type,
@@ -3697,8 +3880,11 @@ async function processChatMessageStream(
           modelName
         ),
         signal,
-        true
+        true,
+        recentSets[0]
       );
+      pickedCategories = reuseCategorySet(pickedCategories, recentSets);
+      activeCategories = pickedCategories;
     }
 
     const latestImageDataUrl = extractLatestImageDataUrl(messages);
@@ -3742,7 +3928,8 @@ async function processChatMessageStream(
       heldBackChatTools(messages),
       approvals,
       actorIsAdmin,
-      true
+      true,
+      fullToolCategories(messages)
     );
 
     const lastMessage = messages.at(-1);
@@ -4038,6 +4225,7 @@ async function processChatMessageStream(
       },
       onFinish: async ({ usage, totalUsage }) => {
         const observedUsage = totalUsage ?? usage;
+        rememberCategorySet(categoryKey, pickedCategories, observedUsage);
         log(
           'info',
           `[chat] provider=${aiService.service_type} model=${modelName} cacheReadTokens=${observedUsage?.inputTokenDetails?.cacheReadTokens ?? 0} inputTokens=${observedUsage?.inputTokens ?? 0} noCacheTokens=${observedUsage?.inputTokenDetails?.noCacheTokens ?? 0} cacheWriteTokens=${observedUsage?.inputTokenDetails?.cacheWriteTokens ?? 0} outputTokens=${observedUsage?.outputTokens ?? 0} totalTokens=${observedUsage?.totalTokens ?? 0}`

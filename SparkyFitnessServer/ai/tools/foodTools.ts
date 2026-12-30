@@ -2491,6 +2491,12 @@ Actions:
                   if (altV) {
                     text += ` (${formatServing(altV.serving_size, altV.serving_unit)}: ${roundEnergy(altV.calories ?? altV.energy ?? 0)} kcal${altV.source === 'ai_estimate' ? ', AI estimate' : ''})`;
                   }
+                  // So one of these can be logged without looking it up again.
+                  if (result.source === 'internal') {
+                    if (alt.id) text += ` ID: ${alt.id}`;
+                  } else if (alt.provider_external_id) {
+                    text += ` External ID: ${alt.provider_external_id}`;
+                  }
                 });
               }
 

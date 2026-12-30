@@ -14,6 +14,7 @@ import chatService, {
   inlineImageData,
 } from '../services/chatService.js';
 import { ASK_USER_TOOL_NAME } from '@workspace/shared';
+import { getChatWriteMode } from '../models/chatWriteModeRepository.js';
 import chatRepository, {
   completeChatTurn,
   getChatTurnStatus,
@@ -1025,7 +1026,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 34\/62 active tools for chatbot \(profile=core/
+          /Loaded 24\/62 active tools for chatbot \(profile=core/
         )
       );
       // The core profile is the mitigation, so no context-window warning.
@@ -1107,7 +1108,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 59\/62 active tools for chatbot \(profile=full/
+          /Loaded 49\/62 active tools for chatbot \(profile=full/
         )
       );
       // Ollama + full profile is the risky combo, so warn about the 4096 default.
@@ -1140,7 +1141,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 59\/62 active tools for chatbot \(profile=full/
+          /Loaded 49\/62 active tools for chatbot \(profile=full/
         )
       );
     });
@@ -1168,7 +1169,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 59\/62 active tools for chatbot \(profile=full/
+          /Loaded 49\/62 active tools for chatbot \(profile=full/
         )
       );
       // The context-window warning is Ollama-only; cloud providers never see it.
@@ -1286,6 +1287,47 @@ describe('chatService', () => {
       // selection must not strip the model's ability to offer chips.
       expect(sentTools).toContain(ASK_USER_TOOL_NAME);
     });
+
+    it.each([
+      ['ask_for_edit_delete', false],
+      ['read_only', true],
+    ] as const)(
+      'swaps in the full food tool after sparky_enable_tools and keeps its rules (%s)',
+      async (mode, refused) => {
+        vi.mocked(getChatWriteMode).mockResolvedValueOnce(mode);
+        const enable = toolCallStep({ categories: ['food'] });
+        enable.content[0].toolName = 'sparky_enable_tools';
+        const rename = toolCallStep({
+          action: 'update_food',
+          food_name: 'Oatmel',
+          new_name: 'Oatmeal',
+        });
+        rename.content[0].toolCallId = 'call-2';
+        const model = scriptModel([enable, rename, textStep('Done.')]);
+
+        await chatService.processChatMessage(
+          [{ role: 'user', content: 'I ate an apple' }],
+          'svc-1',
+          activeUserId,
+          actorUserId
+        );
+
+        const foodTool = (step: number) =>
+          JSON.stringify(
+            (model.doGenerateCalls[step].tools as Array<{ name: string }>).find(
+              (t) => t.name === 'sparky_manage_food'
+            )
+          );
+        expect(foodTool(0)).not.toContain('merge_foods');
+        expect(foodTool(1)).toContain('merge_foods');
+        expect(foodTool(0).length).toBeLessThan(foodTool(1).length);
+        // The renamed call got past the published schema and into the tool,
+        // where the write rules still apply.
+        const last = JSON.stringify(model.doGenerateCalls[2].prompt);
+        expect(last).not.toContain('Invalid input for tool');
+        expect(last.includes('Chat is set to read only')).toBe(refused);
+      }
+    );
 
     // Quick replies are full-profile only: the small local models the 'core'
     // profile exists for pick tools unreliably from a wider surface.
