@@ -93,3 +93,52 @@ export async function copySharedMealImages(
   }
   return result;
 }
+
+/** The local path of a meal upload, or null for any other value. */
+function uploadFilePath(image: string): string | null {
+  if (!isSharedMealUpload(image)) return null;
+  const mealId = uploadMealIdOf(image)!;
+  return path.join(
+    UPLOADS_BASE_DIR,
+    'meals',
+    mealId,
+    ownUploadFile(image, mealId)!
+  );
+}
+
+/**
+ * The first photo in the list that is a meal upload whose file is still on
+ * disk, for a preview: a photo the sender has since removed is skipped.
+ */
+export async function firstReadableSharedUpload(
+  images: readonly string[]
+): Promise<string | null> {
+  for (const image of images) {
+    const file = uploadFilePath(image);
+    if (!file) continue;
+    try {
+      await fsp.access(file);
+      return image;
+    } catch {
+      // Removed since the link was made: try the next one.
+    }
+  }
+  return null;
+}
+
+/**
+ * Removes photo files a copy wrote but could not attach (the recipient had
+ * already changed or removed the meal), so none stays served unreferenced.
+ * Never throws.
+ */
+export async function removeCopiedMealImages(
+  images: readonly string[]
+): Promise<void> {
+  for (const image of images) {
+    const file = uploadFilePath(image);
+    if (!file) continue;
+    await fsp.rm(file, { force: true }).catch((error: unknown) => {
+      log('warn', '[meal-share] Could not remove an unused photo copy', error);
+    });
+  }
+}

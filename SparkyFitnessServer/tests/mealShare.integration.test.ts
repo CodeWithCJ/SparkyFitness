@@ -8,8 +8,9 @@
  * database or table fails the run instead.
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
@@ -326,6 +327,7 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
       active: false,
       expires_at: null,
       code: null,
+      link_id: null,
     });
 
     await expect(
@@ -451,7 +453,7 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
     expect(copy.images ?? []).toEqual([]);
   });
 
-  it('copies the recipe details and counts a public food that went private', async () => {
+  it('copies the recipe details', async () => {
     const meal = await insertMeal(owner, 'Recipe', [
       { food: ids.milk, variant: ids.milkVariant, quantity: 100, unit: 'ml' },
     ]);
@@ -469,46 +471,177 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
     );
     const { code } = await service.createLink(owner, meal, 14);
     expect((await service.preview(recipient, code)).foods_to_copy).toBe(0);
+    const result = await service.redeem(recipient, code);
+    const copy = (
+      await db.query(
+        `SELECT prep_minutes, cook_minutes, source_url, tags, recipe_steps
+           FROM meals WHERE id = $1`,
+        [result.meal_id]
+      )
+    ).rows[0];
+    expect(copy).toMatchObject({
+      prep_minutes: 10,
+      cook_minutes: 25,
+      source_url: 'https://example.com/recipe',
+      tags: ['quick', 'dinner'],
+    });
+    expect(copy.recipe_steps).toEqual([
+      { text: 'Warm the milk', section: null, timer_seconds: 120 },
+      { text: 'Serve', section: 'End', timer_seconds: null },
+    ]);
+  });
 
-    // Made private after the link: the copy can no longer link it, so redeem
-    // copies it, and the preview says so.
+  it('never copies a public food its owner has since made private', async () => {
+    const meal = await insertMeal(owner, 'Milky', [
+      { food: ids.milk, variant: ids.milkVariant, quantity: 100, unit: 'ml' },
+    ]);
+    const { code } = await service.createLink(owner, meal, 14);
     await db.query(
       'UPDATE foods SET shared_with_public = FALSE WHERE id = $1',
       [ids.milk]
     );
     try {
-      expect((await service.preview(recipient, code)).foods_to_copy).toBe(1);
-      const result = await service.redeem(recipient, code);
-      const copy = (
-        await db.query(
-          `SELECT prep_minutes, cook_minutes, source_url, tags, recipe_steps
-             FROM meals WHERE id = $1`,
-          [result.meal_id]
-        )
-      ).rows[0];
-      expect(copy).toMatchObject({
-        prep_minutes: 10,
-        cook_minutes: 25,
-        source_url: 'https://example.com/recipe',
-        tags: ['quick', 'dinner'],
-      });
-      expect(copy.recipe_steps).toEqual([
-        { text: 'Warm the milk', section: null, timer_seconds: 120 },
-        { text: 'Serve', section: 'End', timer_seconds: null },
-      ]);
-      const used = (
-        await db.query(
-          'SELECT f.user_id FROM meal_foods mf JOIN foods f ON f.id = mf.food_id WHERE mf.meal_id = $1',
-          [result.meal_id]
-        )
-      ).rows;
-      expect(used).toEqual([{ user_id: recipient }]);
+      const unavailable = {
+        status: 409,
+        code: 'MEAL_SHARE_FOOD_UNAVAILABLE',
+      };
+      await expect(service.preview(recipient, code)).rejects.toMatchObject(
+        unavailable
+      );
+      await expect(service.redeem(recipient, code)).rejects.toMatchObject(
+        unavailable
+      );
+      const recipientFoods = await db.query(
+        "SELECT COUNT(*)::int AS n FROM foods WHERE user_id = $1 AND name = 'Public milk'",
+        [recipient]
+      );
+      expect(recipientFoods.rows[0].n).toBe(0);
     } finally {
       await db.query(
         'UPDATE foods SET shared_with_public = TRUE WHERE id = $1',
         [ids.milk]
       );
     }
+  });
+
+  it('refuses to hand on a food or meal the owner only reads through family access', async () => {
+    await db.query(
+      `INSERT INTO family_access (owner_user_id, family_user_id, family_email, access_permissions, is_active, status)
+       VALUES ($1, $2, $3, $4::jsonb, true, 'active')`,
+      [
+        publisher,
+        owner,
+        `meal-share-family-${owner}@example.com`,
+        JSON.stringify({ can_view_food_library: true }),
+      ]
+    );
+    try {
+      const secret = await insertFood(publisher, 'Family sauce', false, [
+        [100, 'g', 200, true],
+      ]);
+      const withFood = await insertMeal(owner, 'Uses a family food', [
+        {
+          food: secret.food,
+          variant: secret.variants[0],
+          quantity: 10,
+          unit: 'g',
+        },
+      ]);
+      await expect(
+        service.createLink(owner, withFood, 14)
+      ).rejects.toMatchObject({ status: 422, code: 'MEAL_SHARE_NOT_YOURS' });
+
+      const familyMeal = await insertMeal(publisher, 'Family meal', [
+        { food: ids.milk, variant: ids.milkVariant, quantity: 50, unit: 'ml' },
+      ]);
+      const withMeal = await insertMeal(owner, 'Uses a family meal', [
+        { child: familyMeal, quantity: 1, unit: 'serving' },
+      ]);
+      await expect(
+        service.createLink(owner, withMeal, 14)
+      ).rejects.toMatchObject({ status: 422, code: 'MEAL_SHARE_NOT_YOURS' });
+    } finally {
+      await db.query('DELETE FROM family_access WHERE owner_user_id = $1', [
+        publisher,
+      ]);
+    }
+  });
+
+  it('stops only the link generation the owner saw', async () => {
+    const first = await service.createLink(owner, ids.topping, 14);
+    const second = await service.createLink(owner, ids.topping, 14);
+    await expect(
+      service.revokeLink(owner, ids.topping, first.link_id)
+    ).rejects.toMatchObject({ status: 409, code: 'MEAL_SHARE_CHANGED' });
+    expect((await service.preview(recipient, second.code)).name).toBe(
+      'Topping'
+    );
+    await service.revokeLink(owner, ids.topping, second.link_id);
+    expect((await service.getStatus(owner, ids.topping)).active).toBe(false);
+    // Stopping a link that is already gone is not an error.
+    await service.revokeLink(owner, ids.topping, second.link_id);
+  });
+
+  it('makes a stop wait for a copy that has already read the link', async () => {
+    const { code } = await service.createLink(owner, ids.topping, 14);
+    const codeHash = createHash('sha256').update(code).digest('hex');
+    const reader = ownerClient();
+    await reader.connect();
+    try {
+      await reader.query('BEGIN');
+      const held = await reader.query(
+        'SELECT meal_id FROM public.meal_share_link_by_hash($1)',
+        [codeHash]
+      );
+      expect(held.rows).toHaveLength(1);
+      let stopped = false;
+      const stop = service
+        .revokeLink(owner, ids.topping)
+        .then(() => (stopped = true));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(stopped).toBe(false);
+      await reader.query('COMMIT');
+      await stop;
+      expect(stopped).toBe(true);
+    } finally {
+      await reader.end();
+    }
+    await expect(service.preview(recipient, code)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('leaves a recipient’s own photo choice alone and skips a removed file', async () => {
+    const repository = (await import('../models/mealShareRepository.js'))
+      .default;
+    const images = await import('../services/mealShareImages.js');
+    const mine = await insertMeal(recipient, 'Already pictured', [
+      { food: ids.milk, variant: ids.milkVariant, quantity: 10, unit: 'ml' },
+    ]);
+    await db.query('UPDATE meals SET images = $1::jsonb WHERE id = $2', [
+      JSON.stringify(['/uploads/meals/x/mine.jpg']),
+      mine,
+    ]);
+    expect(
+      await repository.setMealImages(recipient, mine, [
+        `/uploads/meals/${mine}/copied.jpg`,
+      ])
+    ).toBe(false);
+    const after = await db.query('SELECT images FROM meals WHERE id = $1', [
+      mine,
+    ]);
+    expect(after.rows[0].images).toEqual(['/uploads/meals/x/mine.jpg']);
+
+    const dir = path.join(uploadsDir, 'meals', mine);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'copied.jpg'), 'jpeg');
+    await images.removeCopiedMealImages([`/uploads/meals/${mine}/copied.jpg`]);
+    expect(existsSync(path.join(dir, 'copied.jpg'))).toBe(false);
+    expect(
+      await images.firstReadableSharedUpload([
+        `/uploads/meals/${mine}/copied.jpg`,
+      ])
+    ).toBeNull();
   });
 
   it('removes the link with its meal', async () => {

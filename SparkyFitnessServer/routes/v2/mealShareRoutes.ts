@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import {
   createMealShareBodySchema,
   mealShareCodeBodySchema,
+  mealShareLinkIdSchema,
 } from '@workspace/shared';
 import type { z } from 'zod';
 import { authenticate } from '../../middleware/authMiddleware.js';
@@ -138,8 +139,15 @@ router.post('/redeem', async (req, res, next) => {
  *   delete:
  *     summary: Stop the meal's share link
  *     tags: [Meal Sharing]
+ *     parameters:
+ *       - in: query
+ *         name: link
+ *         required: false
+ *         description: Stop only this link generation (link_id from the status)
+ *         schema: { type: string, pattern: '^[0-9a-f]{16}$' }
  *     responses:
  *       204: { description: Stopped }
+ *       409: { description: A newer link has been made since }
  */
 router.get('/:mealId', async (req, res, next) => {
   try {
@@ -169,7 +177,20 @@ router.post('/:mealId', async (req, res, next) => {
 
 router.delete('/:mealId', async (req, res, next) => {
   try {
-    await mealShareService.revokeLink(me(req), req.params.mealId);
+    // Optional: stop only this link generation (409 when a newer one exists).
+    const link = req.query.link;
+    let linkId: string | undefined;
+    if (link !== undefined) {
+      const parsed = mealShareLinkIdSchema.safeParse(link);
+      if (!parsed.success) {
+        res
+          .status(400)
+          .json({ error: 'Invalid link id', code: 'VALIDATION_ERROR' });
+        return;
+      }
+      linkId = parsed.data;
+    }
+    await mealShareService.revokeLink(me(req), req.params.mealId, linkId);
     res.status(204).end();
   } catch (error) {
     next(error);

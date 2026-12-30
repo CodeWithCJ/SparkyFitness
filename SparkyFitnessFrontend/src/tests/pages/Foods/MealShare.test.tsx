@@ -160,6 +160,7 @@ describe('ShareMealCopyDialog', () => {
         active: true,
         expires_at: '2027-01-01T00:00:00.000Z',
         code: CODE,
+        link_id: '0123456789abcdef',
       });
     const Wrapper = wrapper();
     render(
@@ -183,10 +184,12 @@ describe('ShareMealCopyDialog', () => {
       active: false,
       expires_at: null,
       code: null,
+      link_id: null,
     });
     api.createMealShare.mockResolvedValue({
       code: CODE,
       expires_at: '2027-01-01T00:00:00.000Z',
+      link_id: '0123456789abcdef',
     });
     const Wrapper = wrapper();
     render(
@@ -209,6 +212,7 @@ describe('ShareMealCopyDialog', () => {
       active: true,
       expires_at: '2027-01-01T00:00:00.000Z',
       code: CODE,
+      link_id: '0123456789abcdef',
     });
     const Wrapper = wrapper();
     render(
@@ -232,6 +236,7 @@ describe('ShareMealCopyDialog', () => {
       active: true,
       expires_at: '2027-01-01T00:00:00.000Z',
       code: null,
+      link_id: '0123456789abcdef',
     });
     const Wrapper = wrapper();
     render(
@@ -248,6 +253,7 @@ describe('ShareMealCopyDialog', () => {
       active: true,
       expires_at: '2027-01-01T00:00:00.000Z',
       code: CODE,
+      link_id: '0123456789abcdef',
     });
     api.revokeMealShare.mockResolvedValue(undefined);
     const Wrapper = wrapper();
@@ -258,7 +264,10 @@ describe('ShareMealCopyDialog', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: /Stop/ }));
     await waitFor(() =>
-      expect(api.revokeMealShare).toHaveBeenCalledWith(MEAL.id)
+      expect(api.revokeMealShare).toHaveBeenCalledWith(
+        MEAL.id,
+        '0123456789abcdef'
+      )
     );
   });
 });

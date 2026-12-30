@@ -1,9 +1,10 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
-import type {
-  MealShareSnapshot,
-  MealShareSnapshotFood,
-  MealShareSnapshotVariant,
+import {
+  mealShareSnapshotSchema,
+  type MealShareSnapshot,
+  type MealShareSnapshotFood,
+  type MealShareSnapshotVariant,
 } from '@workspace/shared';
 import { createFoodWithClient } from './food.js';
 import mealRepository from './mealRepository.js';
@@ -124,10 +125,14 @@ async function saveLink(
 async function getLiveLink(
   userId: string,
   mealId: string
-): Promise<{ expires_at: Date; code: EncryptedShareCode } | null> {
+): Promise<{
+  expires_at: Date;
+  code_hash: string;
+  code: EncryptedShareCode;
+} | null> {
   return asUser(userId, async (client) => {
     const { rows } = await client.query(
-      `SELECT expires_at, encrypted_code, code_iv, code_tag
+      `SELECT expires_at, code_hash, encrypted_code, code_iv, code_tag
          FROM meal_share_links
         WHERE meal_id = $1 AND expires_at > NOW()`,
       [mealId]
@@ -136,6 +141,7 @@ async function getLiveLink(
     if (!row) return null;
     return {
       expires_at: row.expires_at as Date,
+      code_hash: row.code_hash as string,
       code: {
         encryptedText: row.encrypted_code,
         iv: row.code_iv,
@@ -145,11 +151,20 @@ async function getLiveLink(
   });
 }
 
-async function deleteLink(userId: string, mealId: string): Promise<boolean> {
+/**
+ * Removes the meal's link; with `linkId`, only while that generation is the
+ * live one (its code hash starts with it). Returns whether a row went.
+ */
+async function deleteLink(
+  userId: string,
+  mealId: string,
+  linkId: string | null
+): Promise<boolean> {
   return asUser(userId, async (client) => {
     const result = await client.query(
-      'DELETE FROM meal_share_links WHERE meal_id = $1',
-      [mealId]
+      `DELETE FROM meal_share_links
+        WHERE meal_id = $1 AND ($2::text IS NULL OR left(code_hash, 16) = $2)`,
+      [mealId, linkId]
     );
     return (result.rowCount ?? 0) > 0;
   });
@@ -247,46 +262,74 @@ async function reusablePublicFood(
   return new Map(food.variants.map((v) => [v.ref, v.public_variant_id!]));
 }
 
+/** A public food the link links to can no longer be linked as it stands. */
+export class LinkedFoodUnavailableError extends Error {
+  constructor() {
+    super('A linked public food is no longer available');
+    this.name = 'LinkedFoodUnavailableError';
+  }
+}
+
 /**
- * How many foods redeeming the snapshot would copy for this person: every food
- * whose public original can no longer be linked as it stands.
+ * Whether a public food the snapshot links to (someone else's) has since been
+ * made private or lost a serving it uses. Such a food is never copied instead:
+ * withdrawing it from public use must stop new copies through old links.
  */
-async function countFoodsToCopy(
+async function hasUnavailableLinkedFood(
   userId: string,
   snapshot: MealShareSnapshot
-): Promise<number> {
+): Promise<boolean> {
   return asUser(userId, async (client) => {
-    let count = 0;
     for (const food of snapshot.foods) {
-      if (!(await reusablePublicFood(client, food))) count += 1;
+      if (food.public_food_id && !(await reusablePublicFood(client, food))) {
+        return true;
+      }
     }
-    return count;
+    return false;
   });
 }
 
 /**
- * Writes the person's own copy of a snapshot, in one transaction under their
- * own context: copies of the foods, then the linked meals (each before the
- * meals that use it), then the shared meal. Returns the new meal.
+ * Writes the person's own copy of the link whose code hashes to `codeHash`, in
+ * one transaction under their own context: copies of the owner's foods (public
+ * foods of others stay linked), then the linked meals (each before the meals
+ * that use it), then the shared meal. The link is read inside the transaction
+ * and held (FOR SHARE) until it commits, so the owner's stop or a new link
+ * waits for this copy, and once that answers no further copy can start.
+ * Returns null when the link is no longer live.
  */
 async function importSnapshot(
   userId: string,
-  snapshot: MealShareSnapshot
+  codeHash: string
 ): Promise<{
   id: string;
   name: string;
+  snapshot: MealShareSnapshot;
   /** Every meal written, with the photos its snapshot carried. */
   meals: Array<{ id: string; images: string[] }>;
-}> {
+} | null> {
   const client = await getClient(userId, userId);
   try {
     await client.query('BEGIN');
+    const { rows: links } = await client.query(
+      'SELECT snapshot FROM public.meal_share_link_by_hash($1)',
+      [codeHash]
+    );
+    const parsed = links[0]
+      ? mealShareSnapshotSchema.safeParse(links[0].snapshot)
+      : null;
+    if (!parsed?.success) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    const snapshot = parsed.data;
     const foodIds = new Map<string, string>();
     const variantIds = new Map<string, string>();
     for (const food of snapshot.foods) {
-      const linked = await reusablePublicFood(client, food);
-      if (linked) {
-        foodIds.set(food.ref, food.public_food_id!);
+      if (food.public_food_id) {
+        const linked = await reusablePublicFood(client, food);
+        if (!linked) throw new LinkedFoodUnavailableError();
+        foodIds.set(food.ref, food.public_food_id);
         for (const [ref, id] of linked) variantIds.set(ref, id);
         continue;
       }
@@ -383,7 +426,7 @@ async function importSnapshot(
     }
     if (!root) throw new Error('Share snapshot has no root meal');
     await client.query('COMMIT');
-    return { ...root, meals };
+    return { ...root, snapshot, meals };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -392,22 +435,29 @@ async function importSnapshot(
   }
 }
 
-/** Sets a copied meal's photos once they are in its own folder. */
+/**
+ * Sets a copied meal's photos once they are in its own folder, but only while
+ * the meal still has none: a change the recipient made in the meantime wins.
+ * Returns whether the photos were set.
+ */
 async function setMealImages(
   userId: string,
   mealId: string,
   images: string[]
-): Promise<void> {
-  await asUser(userId, async (client) => {
-    await client.query(
-      'UPDATE meals SET images = $1::jsonb, updated_at = now() WHERE id = $2 AND user_id = $3',
+): Promise<boolean> {
+  return asUser(userId, async (client) => {
+    const result = await client.query(
+      `UPDATE meals SET images = $1::jsonb, updated_at = now()
+        WHERE id = $2 AND user_id = $3
+          AND (images IS NULL OR images = '[]'::jsonb)`,
       [JSON.stringify(images), mealId, userId]
     );
+    return (result.rowCount ?? 0) > 0;
   });
 }
 
 export default {
-  countFoodsToCopy,
+  hasUnavailableLinkedFood,
   getFoodsWithVariants,
   setMealImages,
   saveLink,

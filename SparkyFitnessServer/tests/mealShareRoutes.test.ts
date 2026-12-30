@@ -52,10 +52,35 @@ beforeEach(() => {
 });
 
 describe('meal share routes', () => {
+  it('stops one link generation only when asked, and checks its id', async () => {
+    svc.revokeLink.mockResolvedValue(undefined);
+    expect(
+      (await request(app).delete(`/api/v2/meal-shares/${MEAL}`)).status
+    ).toBe(204);
+    expect(svc.revokeLink).toHaveBeenLastCalledWith('owner', MEAL, undefined);
+    expect(
+      (
+        await request(app).delete(
+          `/api/v2/meal-shares/${MEAL}?link=0123456789abcdef`
+        )
+      ).status
+    ).toBe(204);
+    expect(svc.revokeLink).toHaveBeenLastCalledWith(
+      'owner',
+      MEAL,
+      '0123456789abcdef'
+    );
+    expect(
+      (await request(app).delete(`/api/v2/meal-shares/${MEAL}?link=nope`))
+        .status
+    ).toBe(400);
+  });
+
   it('makes a link with the default lifetime', async () => {
     svc.createLink.mockResolvedValue({
       code: CODE,
       expires_at: '2027-01-01T00:00:00.000Z',
+      link_id: '0123456789abcdef',
     });
     const res = await request(app).post(`/api/v2/meal-shares/${MEAL}`);
     expect(res.status).toBe(201);

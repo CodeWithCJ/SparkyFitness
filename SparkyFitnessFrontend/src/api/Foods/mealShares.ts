@@ -28,11 +28,20 @@ export const createMealShare = (
     suppressErrorToast: true,
   });
 
-export const revokeMealShare = (mealId: string): Promise<void> =>
-  apiCall(`/v2/meal-shares/${encodeURIComponent(mealId)}`, {
-    method: 'DELETE',
-    suppressErrorToast: true,
-  });
+/** Stops the meal's link; given `linkId`, only that link (409 if newer). */
+export const revokeMealShare = (
+  mealId: string,
+  linkId?: string | null
+): Promise<void> =>
+  apiCall(
+    `/v2/meal-shares/${encodeURIComponent(mealId)}${
+      linkId ? `?link=${encodeURIComponent(linkId)}` : ''
+    }`,
+    {
+      method: 'DELETE',
+      suppressErrorToast: true,
+    }
+  );
 
 export const previewMealShare = (
   code: string
