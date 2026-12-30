@@ -24,9 +24,14 @@ import Button from '../components/ui/Button';
 import Icon from '../components/Icon';
 import LabMarkerSourceTag from '../components/labs/LabMarkerSourceTag';
 import LabStatusBadge from '../components/labs/LabStatusBadge';
+import LabFastingPicker from '../components/labs/LabFastingPicker';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useLabMarkers } from '../hooks/useLabResults';
+import {
+  useLabMarkerAliases,
+  useLabMarkerNames,
+  useLabMarkers,
+} from '../hooks/useLabResults';
 import { useProfile } from '../hooks/useProfile';
 import {
   useImportLabReport,
@@ -46,6 +51,7 @@ import {
 import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
   labImportBody,
+  labMarkerAliasLookups,
   planLabImport,
   type LabImportBlock,
   type LabImportEdit,
@@ -67,11 +73,15 @@ interface ScannedReport {
   labName: string | null;
   results: LabReportScanResult[];
   date: string;
+  /** The report's date was not read (or is in the future), so `date` is today. */
+  dateNotRead: boolean;
   /**
    * Made once per scanned report and sent with every try to save it, so a
    * retry after a lost answer gets the saved report back, not a second copy.
    */
   requestId: string;
+  /** Whether the report's samples were taken fasting; null when not recorded. */
+  fasting: boolean | null;
   /**
    * Set after a save that may have been stored (no answer, or a server
    * error): the review is locked so a retry sends exactly the same report
@@ -103,8 +113,11 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
     string,
   ];
 
-  const { markers } = useLabMarkers();
-  const labels = useLabMarkerLabels();
+  const { markers, labels: namedLabels } = useLabMarkers();
+  const aliases = useLabMarkerAliases();
+  const names = useLabMarkerNames();
+  const catalogLabels = useLabMarkerLabels();
+  const labels = namedLabels ?? catalogLabels;
   const { profile } = useProfile();
   const sex = labSexFromGender(profile?.gender);
   const scan = useScanLabReport();
@@ -120,10 +133,23 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   // Marker, unit and range corrections from the row form, by row key.
   const [edits, setEdits] = useState<Record<string, LabImportEdit>>({});
 
+  const aliasLookups = useMemo(
+    () => labMarkerAliasLookups(aliases.data ?? [], names.data ?? []),
+    [aliases.data, names.data]
+  );
   const plannedRows = useMemo(
     () =>
-      report ? planLabImport(report.results, markers, labels, sex, edits) : [],
-    [report, markers, labels, sex, edits]
+      report
+        ? planLabImport(
+            report.results,
+            markers,
+            labels,
+            sex,
+            edits,
+            aliasLookups
+          )
+        : [],
+    [report, markers, labels, sex, edits, aliasLookups]
   );
   const rows = (report?.locked && report.sentRows) || plannedRows;
 
@@ -215,13 +241,16 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         mimeType: picked.mimeType,
       });
       setExcluded(new Set());
+      const date = todayOrEarlier(response.report.collected_on);
       setValueEdits({});
       setEdits({});
       setReport({
         labName: response.report.lab_name,
         results: response.report.results,
-        date: todayOrEarlier(response.report.collected_on),
+        date,
+        dateNotRead: date !== response.report.collected_on,
         requestId: newUuid(),
+        fasting: response.report.fasting ?? null,
         locked: false,
       });
     } catch {
@@ -262,6 +291,8 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         labName: report.labName,
         date: report.date,
         values,
+        // Left out when not recorded, so an older server sees the same body.
+        ...(report.fasting !== null ? { fasting: report.fasting } : {}),
         clientRequestId: report.requestId,
       });
     try {
@@ -405,6 +436,26 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
               <Text className="text-text-muted text-xs">{report.labName}</Text>
             )}
 
+            <LabFastingPicker
+              label={t('labs.fasting.reportLabel', {
+                defaultValue: 'Were these samples taken fasting?',
+              })}
+              value={report.fasting}
+              disabled={frozen}
+              onChange={(fasting) =>
+                setReport((prev) => (prev ? { ...prev, fasting } : prev))
+              }
+            />
+            {report.fasting === null &&
+              rows.some((row) => row.fasting !== null) && (
+                <Text className="text-text-muted text-xs">
+                  {t('labs.fasting.rowHint', {
+                    defaultValue:
+                      'The report marks some results as fasting or not; they are saved that way. A choice above applies to every result.',
+                  })}
+                </Text>
+              )}
+
             <View className="gap-1.5">
               <Text className="text-text-secondary text-sm font-medium">
                 {t('labs.date', { defaultValue: 'Date of test' })}
@@ -422,6 +473,14 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
                   {formatDateLabel(report.date, t, dateLocale)}
                 </Text>
               </TouchableOpacity>
+              {report.dateNotRead && (
+                <Text className="text-text-secondary text-xs">
+                  {t('labs.import.dateNotRead', {
+                    defaultValue:
+                      'The test date could not be read, so this is today. Check it against your report.',
+                  })}
+                </Text>
+              )}
             </View>
 
             {report.locked && (
@@ -491,6 +550,15 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
                           />
                         )}
                       </View>
+                      {report.fasting === null && row.fasting !== null && (
+                        <Text className="text-xs text-text-secondary mt-0.5">
+                          {row.fasting
+                            ? t('labs.fasting.yes', { defaultValue: 'Fasting' })
+                            : t('labs.fasting.no', {
+                                defaultValue: 'Not fasting',
+                              })}
+                        </Text>
+                      )}
                       <View className="flex-row items-center flex-wrap gap-1.5 mt-1">
                         <LabMarkerSourceTag target={row.target} />
                         {rangeText && (
@@ -601,7 +669,9 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
             calendarRef.current?.dismiss();
             return;
           }
-          setReport((prev) => (prev ? { ...prev, date: d } : prev));
+          setReport((prev) =>
+            prev ? { ...prev, date: d, dateNotRead: false } : prev
+          );
           calendarRef.current?.dismiss();
         }}
       />

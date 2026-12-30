@@ -4,6 +4,7 @@ import {
   hiddenFeatureCustomCategories,
   isFeatureEnabled,
   isFeatureExplicitlyOff,
+  isFeatureExplicitlyOn,
   type FeatureKey,
 } from '@workspace/shared';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
@@ -67,6 +68,12 @@ export function useWebFeatures() {
       !isActingOnBehalf && isFeatureExplicitlyOff(key, 'web', sources),
     [isActingOnBehalf, sources]
   );
+  // Never while acting on behalf: an empty state is for the owner to set up.
+  const isExplicitlyOn = useCallback(
+    (key: FeatureKey) =>
+      !isActingOnBehalf && isFeatureExplicitlyOn(key, 'web', sources),
+    [isActingOnBehalf, sources]
+  );
   // Custom categories that belong to a feature turned off on purpose. Lists
   // of measurements leave them out (`withoutHiddenCategories` from shared);
   // Settings > Custom Categories keeps them.
@@ -77,7 +84,13 @@ export function useWebFeatures() {
         : hiddenFeatureCustomCategories('web', sources),
     [isActingOnBehalf, sources]
   );
-  return { isEnabled, isShown, isExplicitlyOff, hiddenCustomCategories };
+  return {
+    isEnabled,
+    isShown,
+    isExplicitlyOff,
+    isExplicitlyOn,
+    hiddenCustomCategories,
+  };
 }
 
 /**

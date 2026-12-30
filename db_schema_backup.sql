@@ -404,6 +404,14 @@ BEGIN
     p_admin_user_id, 'French Food Composition Table (Ciqual)', 'ciqual', FALSE, TRUE, now(), now()
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
     WHERE external_data_providers.provider_type = 'ciqual';
+
+  -- OpenNutrition
+  INSERT INTO public.external_data_providers (
+    user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+  ) VALUES (
+    p_admin_user_id, 'OpenNutrition', 'opennutrition', FALSE, TRUE, now(), now()
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'opennutrition';
 END;
 $$;
 
@@ -4863,6 +4871,79 @@ CREATE TABLE public.jwks (
 
 
 --
+-- Name: lab_marker_aliases; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.lab_marker_aliases (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    alias_name text,
+    alias_marker_key text,
+    marker_key text,
+    custom_marker_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid,
+    CONSTRAINT lab_marker_aliases_not_self_check CHECK (((alias_marker_key IS NULL) OR (marker_key IS NULL) OR (alias_marker_key <> marker_key))),
+    CONSTRAINT lab_marker_aliases_one_alias_check CHECK (((alias_name IS NOT NULL) <> (alias_marker_key IS NOT NULL))),
+    CONSTRAINT lab_marker_aliases_one_target_check CHECK (((marker_key IS NOT NULL) <> (custom_marker_id IS NOT NULL)))
+);
+
+
+--
+-- Name: TABLE lab_marker_aliases; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.lab_marker_aliases IS 'Other names of a lab marker, saved when markers are merged. Imports use them before the built-in names.';
+
+
+--
+-- Name: COLUMN lab_marker_aliases.alias_name; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.lab_marker_aliases.alias_name IS 'A name a report may print (matched in any case). NULL when the alias is a built-in marker.';
+
+
+--
+-- Name: COLUMN lab_marker_aliases.alias_marker_key; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.lab_marker_aliases.alias_marker_key IS 'A built-in marker merged into another marker. NULL when the alias is a name.';
+
+
+--
+-- Name: lab_marker_names; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.lab_marker_names (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    marker_key text NOT NULL,
+    display_name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid,
+    CONSTRAINT lab_marker_names_display_name_check CHECK (((length(btrim(display_name)) >= 1) AND (length(btrim(display_name)) <= 120)))
+);
+
+
+--
+-- Name: TABLE lab_marker_names; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.lab_marker_names IS 'A user''s own name for a built-in lab marker, shown in place of the catalog name.';
+
+
+--
+-- Name: COLUMN lab_marker_names.marker_key; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.lab_marker_names.marker_key IS 'The built-in marker key (LAB_MARKER_PRESETS in @workspace/shared).';
+
+
+--
 -- Name: lab_markers; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4973,6 +5054,7 @@ CREATE TABLE public.lab_results (
     created_by_user_id uuid,
     updated_by_user_id uuid,
     report_id uuid,
+    fasting boolean,
     CONSTRAINT lab_results_one_marker_check CHECK (((marker_key IS NOT NULL) <> (custom_marker_id IS NOT NULL))),
     CONSTRAINT lab_results_ref_range_check CHECK (((ref_range_low IS NULL) OR (ref_range_high IS NULL) OR (ref_range_low <= ref_range_high))),
     CONSTRAINT lab_results_source_check CHECK ((source = ANY (ARRAY['manual'::text, 'report'::text, 'fhir'::text]))),
@@ -5006,6 +5088,13 @@ COMMENT ON COLUMN public.lab_results.source IS 'How the result got here: manual,
 --
 
 COMMENT ON COLUMN public.lab_results.report_id IS 'The imported report this result came from. NULL for results entered by hand. Deleting the report deletes the result.';
+
+
+--
+-- Name: COLUMN lab_results.fasting; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.lab_results.fasting IS 'Whether the sample was taken fasting. NULL when not recorded.';
 
 
 --
@@ -9700,6 +9789,22 @@ ALTER TABLE ONLY public.jwks
 
 
 --
+-- Name: lab_marker_aliases lab_marker_aliases_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_marker_aliases
+    ADD CONSTRAINT lab_marker_aliases_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: lab_marker_names lab_marker_names_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_marker_names
+    ADD CONSTRAINT lab_marker_names_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: lab_markers lab_markers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11880,6 +11985,41 @@ CREATE INDEX idx_journal_entry_photos_user ON public.journal_entry_photos USING 
 
 
 --
+-- Name: idx_lab_marker_aliases_custom_marker; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_lab_marker_aliases_custom_marker ON public.lab_marker_aliases USING btree (custom_marker_id) WHERE (custom_marker_id IS NOT NULL);
+
+
+--
+-- Name: idx_lab_marker_aliases_user_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_lab_marker_aliases_user_key ON public.lab_marker_aliases USING btree (user_id, alias_marker_key) WHERE (alias_marker_key IS NOT NULL);
+
+
+--
+-- Name: idx_lab_marker_aliases_user_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_lab_marker_aliases_user_name ON public.lab_marker_aliases USING btree (user_id, lower(alias_name)) WHERE (alias_name IS NOT NULL);
+
+
+--
+-- Name: idx_lab_marker_names_user_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_lab_marker_names_user_key ON public.lab_marker_names USING btree (user_id, marker_key);
+
+
+--
+-- Name: idx_lab_marker_names_user_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_lab_marker_names_user_name ON public.lab_marker_names USING btree (user_id, lower(display_name));
+
+
+--
 -- Name: idx_lab_markers_user_name; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12913,6 +13053,13 @@ CREATE UNIQUE INDEX uq_external_data_providers_global_frida ON public.external_d
 --
 
 CREATE UNIQUE INDEX uq_external_data_providers_global_matvaretabellen ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'matvaretabellen'::text));
+
+
+--
+-- Name: uq_external_data_providers_global_opennutrition; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_global_opennutrition ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'opennutrition'::text));
 
 
 --
@@ -14838,6 +14985,62 @@ ALTER TABLE ONLY public.journal_entry_photos
 
 ALTER TABLE ONLY public.journal_user_settings
     ADD CONSTRAINT journal_user_settings_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: lab_marker_aliases lab_marker_aliases_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_marker_aliases
+    ADD CONSTRAINT lab_marker_aliases_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: lab_marker_aliases lab_marker_aliases_custom_marker_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_marker_aliases
+    ADD CONSTRAINT lab_marker_aliases_custom_marker_id_fkey FOREIGN KEY (custom_marker_id) REFERENCES public.lab_markers(id) ON DELETE CASCADE;
+
+
+--
+-- Name: lab_marker_aliases lab_marker_aliases_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_marker_aliases
+    ADD CONSTRAINT lab_marker_aliases_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: lab_marker_aliases lab_marker_aliases_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_marker_aliases
+    ADD CONSTRAINT lab_marker_aliases_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: lab_marker_names lab_marker_names_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_marker_names
+    ADD CONSTRAINT lab_marker_names_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: lab_marker_names lab_marker_names_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_marker_names
+    ADD CONSTRAINT lab_marker_names_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: lab_marker_names lab_marker_names_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lab_marker_names
+    ADD CONSTRAINT lab_marker_names_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -17399,6 +17602,18 @@ ALTER TABLE public.journal_user_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jwks ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: lab_marker_aliases; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.lab_marker_aliases ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: lab_marker_names; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.lab_marker_names ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: lab_markers; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -17737,6 +17952,20 @@ CREATE POLICY modify_policy ON public.immunizations USING (((public.authenticate
 --
 
 CREATE POLICY modify_policy ON public.injection_entries USING (public.has_medication_access(user_id)) WITH CHECK (public.has_medication_access(user_id));
+
+
+--
+-- Name: lab_marker_aliases modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.lab_marker_aliases USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+
+
+--
+-- Name: lab_marker_names modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.lab_marker_names USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
 
 
 --
@@ -19080,6 +19309,20 @@ CREATE POLICY select_policy ON public.immunizations FOR SELECT USING (public.has
 --
 
 CREATE POLICY select_policy ON public.injection_entries FOR SELECT USING (public.has_medication_read_access(user_id));
+
+
+--
+-- Name: lab_marker_aliases select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.lab_marker_aliases FOR SELECT USING (public.has_checkin_read_access(user_id));
+
+
+--
+-- Name: lab_marker_names select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.lab_marker_names FOR SELECT USING (public.has_checkin_read_access(user_id));
 
 
 --
@@ -21183,6 +21426,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.journal_user_settings TO spark
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.jwks TO sparky_app;
+
+
+--
+-- Name: TABLE lab_marker_aliases; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.lab_marker_aliases TO sparky_app;
+
+
+--
+-- Name: TABLE lab_marker_names; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.lab_marker_names TO sparky_app;
 
 
 --

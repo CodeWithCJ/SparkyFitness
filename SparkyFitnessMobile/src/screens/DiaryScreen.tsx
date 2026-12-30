@@ -1087,7 +1087,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
               day={selectedDate}
               navigation={navigation}
             />
-            <RoutinesCard variant="section" selectedDate={selectedDate} />
+            <RoutinesCard
+              variant="section"
+              selectedDate={selectedDate}
+              onEdit={() => navigation.navigate('CustomCategories')}
+            />
             <MeasurementsSummary
               measurements={measurements}
               customMeasurements={manualCustomMeasurements}

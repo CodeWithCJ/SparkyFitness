@@ -21,7 +21,7 @@ const { mockGetProvider, mockPushCourse } = vi.hoisted(() => ({
 }));
 vi.mock('../models/externalProviderRepository.js', () => ({
   default: {
-    getExternalDataProviderByUserIdAndProviderName: mockGetProvider,
+    getExternalDataProviderByUserIdAndProviderTypes: mockGetProvider,
   },
 }));
 vi.mock('../integrations/garminconnect/garminConnectService.js', () => ({

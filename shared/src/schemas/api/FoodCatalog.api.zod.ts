@@ -60,6 +60,13 @@ export type CiqualBulkImportRequest = z.infer<
   typeof ciqualBulkImportRequestSchema
 >;
 
+/** OpenNutrition is either the official dataset download or an uploaded ZIP/TSV: no body fields. */
+export const openNutritionBulkImportRequestSchema = z.object({}).strict();
+
+export type OpenNutritionBulkImportRequest = z.infer<
+  typeof openNutritionBulkImportRequestSchema
+>;
+
 /**
  * The progress of the running or latest catalog import, kept in system.bulk_imports
  * (services/bulkImports.ts) so any instance answers it. Same shape as

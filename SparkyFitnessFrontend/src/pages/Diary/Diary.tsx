@@ -507,14 +507,18 @@ const Diary = () => {
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
   const { data: challengeList } = useChallenges(challengesAvailable);
-  const { isShown } = useWebFeatures();
+  const { isShown, isExplicitlyOn } = useWebFeatures();
   const routinesEnabled = isShown('routines');
   const { data: routinesData } = useRoutinesForDay(
     selectedDate,
     routinesEnabled
   );
-  const hasRoutines =
-    routinesEnabled && (routinesData?.routines.length ?? 0) > 0;
+  // With none yet, the widget's setup message shows only to someone who
+  // turned Routines on themselves.
+  const showRoutines =
+    routinesEnabled &&
+    routinesData !== undefined &&
+    (routinesData.routines.length > 0 || isExplicitlyOn('routines'));
   // The person's own; the hook asks for nothing while acting for someone else.
   const { data: customReports, isLoading: customReportsLoading } =
     useCustomReportList();
@@ -728,8 +732,8 @@ const Diary = () => {
       });
     }
 
-    // Only while the Routines feature is on and the person has routines.
-    if (hasRoutines) {
+    // Only while the Routines feature is on, and there is something to show.
+    if (showRoutines) {
       list.push({
         key: 'routines',
         title: t('routines.title', 'Routines'),
@@ -803,7 +807,7 @@ const Diary = () => {
     myChallenges,
     showDailyScores,
     bodyBatteryStress,
-    hasRoutines,
+    showRoutines,
     openInjuries,
     t,
   ]);

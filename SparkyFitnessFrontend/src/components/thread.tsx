@@ -5,7 +5,11 @@ import {
 } from '@/components/attachment';
 import { MarkdownText } from '@/components/markdown-text';
 import { Reasoning } from '@/components/reasoning';
-import { ASK_USER_TOOL_NAME, readChatCoachMessage } from '@workspace/shared';
+import {
+  ASK_USER_TOOL_NAME,
+  chatCallApproval,
+  readChatCoachMessage,
+} from '@workspace/shared';
 import { AskUserToolUI } from '@/components/ai/AskUserToolUI';
 import { FoodPhotoEstimateToolUI } from '@/components/ai/FoodPhotoEstimateToolUI';
 import { ToolFallback } from '@/components/tool-fallback';
@@ -516,18 +520,28 @@ const FoodResearchSource: FC<SourceMessagePartProps> = ({ url, title }) => {
   );
 };
 
-const ApprovalToolFallback: ToolCallMessagePartComponent = (props) =>
-  props.approval ? <ApprovalCard {...props} /> : <ToolFallback {...props} />;
+export const ApprovalToolFallback: ToolCallMessagePartComponent = (props) => {
+  const messageId = useAuiState((s) => s.message.id);
+  const approval = chatCallApproval(messageId, props);
+  return approval ? (
+    <ApprovalCard {...props} approval={approval} />
+  ) : (
+    <ToolFallback {...props} />
+  );
+};
 
 // Declared here, not inline in the parts map: an inline one is a new component
 // on every render of the message, which remounts the card and drops what the
 // person chose on it.
-const FoodPhotoToolPart: ToolCallMessagePartComponent = (props) =>
-  props.approval ? (
-    <ApprovalCard {...props} />
+const FoodPhotoToolPart: ToolCallMessagePartComponent = (props) => {
+  const messageId = useAuiState((s) => s.message.id);
+  const approval = chatCallApproval(messageId, props);
+  return approval ? (
+    <ApprovalCard {...props} approval={approval} />
   ) : (
     <FoodPhotoEstimateToolUI {...props} />
   );
+};
 
 // The tools that render their own card in the thread. A meal described in
 // words uses the same review card as a photo estimate (#1703).

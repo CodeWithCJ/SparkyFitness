@@ -36,13 +36,19 @@ function reconcile(draft: Draft, stored: string): Draft | null {
 /**
  * Stored field values with the person's unsaved edits over them, kept per day.
  * Only edited fields are held, so Save never writes an old value back. Call
- * `markSent` as a save starts.
+ * `markSent` as a save starts, and `dropSent` for a field whose save will not
+ * show as a new stored value.
  */
 export function useFieldDrafts(
   stored: Values,
   day: string,
   isLoaded: boolean
-): [Values, (next: React.SetStateAction<Values>) => void, () => void] {
+): [
+  Values,
+  (next: React.SetStateAction<Values>) => void,
+  () => void,
+  (key: string) => void,
+] {
   const [byDay, setByDay] = useState<Record<string, Drafts>>({});
   const drafts = byDay[day] ?? NO_DRAFTS;
 
@@ -104,5 +110,19 @@ export function useFieldDrafts(
     }));
   }, [day]);
 
-  return [merge(drafts), setValues, markSent];
+  // An edit made since the save started is kept.
+  const dropSent = useCallback(
+    (key: string) => {
+      setByDay((prev) => {
+        const draft = prev[day]?.[key];
+        if (!draft || draft.value !== draft.sent) return prev;
+        const kept = { ...prev[day] };
+        delete kept[key];
+        return { ...prev, [day]: kept };
+      });
+    },
+    [day]
+  );
+
+  return [merge(drafts), setValues, markSent, dropSent];
 }

@@ -506,7 +506,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     () => selectPinnedCustomReports(savedCustomReports, pinnedCustomReportIds),
     [savedCustomReports, pinnedCustomReportIds]
   );
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const { isEnabled: isFeatureOn, isExplicitlyOn: isFeatureExplicitlyOn } =
+    useMobileFeatures();
   // A graph of a feature turned off in Settings → Features leaves the pager (and is not
   // fetched); its place and switch are kept for when the feature comes back.
   const visibleTrends = useMemo(
@@ -631,14 +632,19 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const routinesCardVisible = useAppPreferencesStore(
     (s) => s.routinesCardVisible
   );
-  // The same day query the card reads: with no routines the card draws
-  // nothing, so it is left out of the grid rather than leaving an empty cell.
+  // The same day query the card reads: with no routines the card is left out
+  // of the grid, unless the person turned Routines on themselves and so gets
+  // the setup note.
   const routinesCardShown = routinesCardVisible && isFeatureOn('routines');
   const { data: dashboardRoutines } = useRoutinesForDay(
     selectedDate,
     routinesCardShown
   );
   const hasDashboardRoutines = (dashboardRoutines?.routines.length ?? 0) > 0;
+  const showRoutinesSetup =
+    !!dashboardRoutines &&
+    !hasDashboardRoutines &&
+    isFeatureExplicitlyOn('routines');
   const challengesCardVisible = useAppPreferencesStore(
     (s) => s.challengesCardVisible
   );
@@ -1313,11 +1319,21 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                   />
                 ) : null;
               case 'routines':
-                return routinesCardShown && hasDashboardRoutines ? (
+                return routinesCardShown &&
+                  (hasDashboardRoutines || showRoutinesSetup) ? (
                   <RoutinesCard
                     key="routines"
                     variant="card"
                     selectedDate={selectedDate}
+                    onEdit={() => navigation.navigate('CustomCategories')}
+                    onSetUp={
+                      showRoutinesSetup
+                        ? () =>
+                            navigation.navigate('CustomCategoryEdit', {
+                              asRoutine: true,
+                            })
+                        : undefined
+                    }
                   />
                 ) : null;
               case 'challenges':
