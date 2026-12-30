@@ -26,6 +26,7 @@ import { hasRecoveryReadings, hasVisibleScores } from './dailyScoresVisibility';
 import { useDailyScores } from '@/hooks/Reports/useReports';
 import { useRecoveryV4 } from '@/hooks/Reports/useRecoveryV4';
 import { useBodyBatteryStress } from '@/hooks/Diary/useBodyBatteryStress';
+import AchievementsCard from './AchievementsCard';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
 import DiarySelectionActions from './DiarySelectionActions';
@@ -43,6 +44,7 @@ import DiaryWidgetGrid, { type DiaryWidget } from './DiaryWidgetGrid';
 import { YearInReviewCard } from '@/pages/Reports/YearInReview/YearInReviewCard';
 import { customReportWidgetKey, mealWidgetKey } from '@/utils/dashboardLayout';
 import {
+  Award,
   Activity,
   BatteryCharging,
   Flame,
@@ -108,6 +110,10 @@ import {
   useChallenges,
   useChallengesAvailable,
 } from '@/hooks/Challenges/useChallenges';
+import {
+  useAchievementsAvailable,
+  useAchievementsOverview,
+} from '@/hooks/Achievements/useAchievements';
 import { useNutrientGoalPreferences } from '@/hooks/Settings/useNutrientGoalPreferences';
 import { getCalorieBudget } from '@/utils/calorieBudget';
 
@@ -507,6 +513,10 @@ const Diary = () => {
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
   const { data: challengeList } = useChallenges(challengesAvailable);
+  // Achievements: owner-only, while the admin and feature switches are on.
+  const achievementsAvailable = useAchievementsAvailable();
+  const { data: achievements } = useAchievementsOverview(achievementsAvailable);
+  const shownAchievements = achievementsAvailable ? achievements : undefined;
   const { isShown, isExplicitlyOn } = useWebFeatures();
   const routinesEnabled = isShown('routines');
   const { data: routinesData } = useRoutinesForDay(
@@ -721,6 +731,15 @@ const Diary = () => {
       });
     }
 
+    if (shownAchievements) {
+      list.push({
+        key: 'achievements',
+        title: t('achievements.title', 'Achievements'),
+        icon: Award,
+        render: () => <AchievementsCard overview={shownAchievements} />,
+      });
+    }
+
     if (openInjuries.length > 0) {
       list.push({
         key: 'injuries',
@@ -805,6 +824,7 @@ const Diary = () => {
     isActingOnBehalf,
     customReports,
     myChallenges,
+    shownAchievements,
     showDailyScores,
     bodyBatteryStress,
     showRoutines,

@@ -22,6 +22,8 @@ import {
   nightlyCatchUp,
   processScoreQueue,
 } from './challengeService.js';
+import { processXpQueue, queueRecentDays } from './achievementService.js';
+import { refreshAwardEvents } from './awardEventService.js';
 import { sweepOrphanPhotos } from './social/photoService.js';
 
 // Backup scheduling is handled by services/backupScheduler.ts
@@ -106,6 +108,31 @@ const scheduleChallengeJobs = () => {
   });
 };
 
+// Achievements: score changed days every minute, and the last days again each
+// night for late syncs, days that rolled over and weeks that ended.
+const scheduleAchievementJobs = () => {
+  scheduleJob(
+    'achievement-score-queue',
+    '* * * * *',
+    async () => {
+      try {
+        await refreshAwardEvents();
+        await processXpQueue();
+      } catch (error) {
+        log('error', '[CRON] Achievement scoring failed:', error);
+      }
+    },
+    { noOverlap: true }
+  );
+  scheduleJob('achievement-catch-up', '50 2 * * *', async () => {
+    try {
+      await queueRecentDays();
+    } catch (error) {
+      log('error', '[CRON] Achievement catch-up failed:', error);
+    }
+  });
+};
+
 // Sparky's sleep score (#3776): scores stored nights that have none yet, in
 // batches, until every person's history is done. Each batch only picks nights
 // with no score, so it is safe to run twice and resumes where it stopped.
@@ -160,6 +187,7 @@ export async function scheduleBackgroundJobs(): Promise<void> {
   });
   scheduleDemoMidnightReset();
   scheduleChallengeJobs();
+  scheduleAchievementJobs();
   scheduleSleepScoreBackfill();
   scheduleJob('recovery-v4-morning', '*/5 * * * *', runRecoveryV4MorningJob, {
     noOverlap: true,

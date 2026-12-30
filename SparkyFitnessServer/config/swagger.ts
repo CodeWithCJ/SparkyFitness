@@ -2006,6 +2006,11 @@ const options = {
               description:
                 "Percentage of a day's logged workouts added to an adaptive calorie goal, as carbs. 0 (default) is off. Does nothing while calorie cycling is on or when the goal mode already adds exercise back.",
             },
+            use_garmin_step_goal: {
+              type: 'boolean',
+              description:
+                'Use the step goal Garmin set for each day instead of the fixed one, on days Garmin has synced one. Off by default.',
+            },
             front_of_pack_region: {
               type: 'string',
               enum: [...FRONT_OF_PACK_REGIONS],

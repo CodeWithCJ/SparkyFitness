@@ -207,6 +207,16 @@ const ICON_MAP = {
   // AI features
   sparkles: { sf: 'sparkles', ion: 'sparkles' },
 
+  // Achievement badges
+  medal: { mci: 'medal' },
+  mountain: { mci: 'image-filter-hdr' },
+  snowflake: { mci: 'snowflake' },
+  flower: { mci: 'flower' },
+  shapes: { mci: 'shape' },
+  handshake: { mci: 'handshake' },
+  footprints: { mci: 'shoe-print' },
+  protein: { mci: 'food-steak' },
+
   // Biometrics/Security
   fingerprint: { sf: 'touchid', ion: 'finger-print-outline' },
   'lock-closed': { sf: 'lock.fill', ion: 'lock-closed-outline' },

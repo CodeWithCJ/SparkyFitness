@@ -73,6 +73,21 @@ jest.mock('../../src/hooks/useMobileFeatures', () => ({
   }),
 }));
 
+let mockAchievementsJoined = false;
+const mockLeaveLeaderboard = jest.fn();
+jest.mock('../../src/hooks/useAchievements', () => ({
+  useAchievementsServerStatus: () => ({ data: { enabled: true } }),
+  useAchievements: ({ enabled }: { enabled: boolean }) => ({
+    data: enabled
+      ? { leaderboard: { joined: mockAchievementsJoined } }
+      : undefined,
+  }),
+  useLeaveAchievementLeaderboard: () => ({
+    mutate: mockLeaveLeaderboard,
+    isPending: false,
+  }),
+}));
+
 let mockChoice: { state: FeatureChoiceState; isPending: boolean };
 const mockSetFeatureOn = jest.fn();
 const mockReloadChoices = jest.fn();
@@ -114,6 +129,7 @@ describe('FeatureSettingsScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockFeaturesOff = new Set();
+    mockAchievementsJoined = false;
     mockChoice = { state: 'ready', isPending: false };
     mockCycle = {
       on: false,
@@ -122,6 +138,17 @@ describe('FeatureSettingsScreen', () => {
       needsSetup: false,
       settings: null,
     };
+  });
+
+  it('offers to leave the leaderboard once Achievements is off', () => {
+    mockAchievementsJoined = true;
+    const { unmount } = renderScreen();
+    expect(screen.queryByText('Leave leaderboard')).toBeNull();
+    unmount();
+    mockFeaturesOff = new Set<FeatureKey>(['achievements']);
+    renderScreen();
+    fireEvent.press(screen.getByText('Leave leaderboard'));
+    expect(mockLeaveLeaderboard).toHaveBeenCalledTimes(1);
   });
 
   it('opens the editor from the routines setup row', () => {
@@ -255,6 +282,7 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-aiCoaches',
       'feature-row-seasonal',
       'feature-row-social',
+      'feature-row-achievements',
     ]);
   });
 

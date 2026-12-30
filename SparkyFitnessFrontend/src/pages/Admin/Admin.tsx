@@ -6,6 +6,7 @@ import GlobalAISettings from './GlobalAISettings';
 import GlobalProviderSettings from './GlobalProviderSettings';
 import { CustomFoodSourceSettings } from '@/components/Admin/CustomFoodSourceSettings';
 import { ChallengesSettings } from './ChallengesSettings';
+import { AchievementsSettings } from './AchievementsSettings';
 import { SocialSettings } from './SocialSettings';
 import { ChildAccountsSettings } from './ChildAccountsSettings';
 
@@ -18,6 +19,7 @@ const AdminPage = () => {
       <GlobalProviderSettings />
       <CustomFoodSourceSettings />
       <ChallengesSettings />
+      <AchievementsSettings />
       <SocialSettings />
       <ChildAccountsSettings />
       <BackupSettings />

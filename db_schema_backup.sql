@@ -186,6 +186,42 @@ $$;
 
 
 --
+-- Name: claim_person_handle(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.claim_person_handle() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  social TEXT;
+BEGIN
+  -- Person before handle, everywhere, so a join and a Social save of one
+  -- account wait for each other and nothing deadlocks.
+  PERFORM pg_advisory_xact_lock(hashtextextended('person_handle_owner:' || NEW.user_id, 0));
+  IF TG_TABLE_NAME = 'xp_leaderboard_members' THEN
+    -- A Social profile saved since the server read it wins.
+    SELECT handle INTO social FROM public.social_profiles WHERE user_id = NEW.user_id;
+    IF FOUND THEN
+      NEW.handle := social;
+    END IF;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('person_handle:' || NEW.handle, 0));
+  IF TG_TABLE_NAME = 'social_profiles' THEN
+    IF EXISTS (SELECT 1 FROM public.xp_leaderboard_members
+                WHERE handle = NEW.handle AND user_id <> NEW.user_id) THEN
+      RAISE unique_violation USING CONSTRAINT = 'uq_social_profiles_handle';
+    END IF;
+  ELSIF EXISTS (SELECT 1 FROM public.social_profiles
+                 WHERE handle = NEW.handle AND user_id <> NEW.user_id) THEN
+    RAISE unique_violation USING CONSTRAINT = 'uq_xp_leaderboard_handle';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: cleanup_openfoodfacts_queue_on_opt_out(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -768,6 +804,23 @@ BEGIN
         NEW.mfa_email_enabled := FALSE;
     END IF;
     RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: follow_social_handle(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.follow_social_handle() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  UPDATE public.xp_leaderboard_members
+     SET handle = NEW.handle
+   WHERE user_id = NEW.user_id AND handle <> NEW.handle;
+  RETURN NULL;
 END;
 $$;
 
@@ -1357,6 +1410,27 @@ $$;
 
 
 --
+-- Name: mark_xp_rescore_on_disable(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.mark_xp_rescore_on_disable() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  -- Anything scored may change while it is off, so it all resumes from the
+  -- start day. The time in the reason tells a scoring run that is under way
+  -- that the switch moved after the run read it.
+  UPDATE public.xp_profile
+     SET rescore_from = COALESCE(start_day, CURRENT_DATE - 1),
+         rescore_reason = CASE WHEN NEW.enable_achievements THEN 'on ' ELSE 'off ' END
+                          || extract(epoch FROM clock_timestamp())::text;
+  RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: normalize_openfoodfacts_gtin(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1627,6 +1701,110 @@ BEGIN
     ) changed;
 
   PERFORM public.refresh_openfoodfacts_sync_queue(changed_food_ids);
+  RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: queue_xp_days(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.queue_xp_days() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  cols TEXT := TG_ARGV[0];
+  keep TEXT := COALESCE(TG_ARGV[1], 'TRUE');
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.global_settings WHERE enable_achievements) THEN
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'UPDATE' THEN
+    EXECUTE format(
+      'INSERT INTO public.xp_score_queue (user_id, day)
+       SELECT DISTINCT d.user_id, d.day
+         FROM old_rows o
+         JOIN new_rows n ON n.id = o.id
+        CROSS JOIN LATERAL (VALUES (o.user_id, o.entry_date), (n.user_id, n.entry_date)) AS d(user_id, day)
+        WHERE ((%s) OR (%s))
+          AND ROW(o.user_id, o.entry_date, %s) IS DISTINCT FROM ROW(n.user_id, n.entry_date, %s)
+          AND d.user_id IS NOT NULL AND d.day IS NOT NULL',
+      replace(keep, '@', 'o'), replace(keep, '@', 'n'),
+      replace(cols, '@', 'o'), replace(cols, '@', 'n'));
+  ELSE
+    EXECUTE format(
+      'INSERT INTO public.xp_score_queue (user_id, day)
+       SELECT DISTINCT r.user_id, r.entry_date
+         FROM %I r
+        WHERE (%s) AND r.user_id IS NOT NULL AND r.entry_date IS NOT NULL',
+      CASE TG_OP WHEN 'INSERT' THEN 'new_rows' ELSE 'old_rows' END,
+      replace(keep, '@', 'r'));
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: queue_xp_days_for_routine(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.queue_xp_days_for_routine() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.global_settings WHERE enable_achievements) THEN
+    INSERT INTO public.xp_score_queue (user_id, day)
+    SELECT DISTINCT m.user_id, m.entry_date
+      FROM public.custom_measurements m
+     WHERE m.category_id = OLD.id AND m.value = 'true'
+       AND m.user_id IS NOT NULL AND m.entry_date IS NOT NULL;
+  END IF;
+  -- A delete has to hand the row back to go ahead.
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: queue_xp_days_for_sets(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.queue_xp_days_for_sets() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.global_settings WHERE enable_achievements) THEN
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO public.xp_score_queue (user_id, day)
+    SELECT DISTINCT e.user_id, e.entry_date
+      FROM new_rows n JOIN public.exercise_entries e ON e.id = n.exercise_entry_id
+     WHERE e.entry_date IS NOT NULL;
+  ELSIF TG_OP = 'DELETE' THEN
+    INSERT INTO public.xp_score_queue (user_id, day)
+    SELECT DISTINCT e.user_id, e.entry_date
+      FROM old_rows o JOIN public.exercise_entries e ON e.id = o.exercise_entry_id
+     WHERE e.entry_date IS NOT NULL;
+  ELSE
+    INSERT INTO public.xp_score_queue (user_id, day)
+    SELECT DISTINCT e.user_id, e.entry_date
+      FROM new_rows n
+      JOIN old_rows o ON o.id = n.id
+      JOIN public.exercise_entries e ON e.id IN (n.exercise_entry_id, o.exercise_entry_id)
+     WHERE ROW(n.exercise_entry_id, n.set_type, n.reps, n.weight, n.completed_at, n.started_at, n.duration, n.distance)
+           IS DISTINCT FROM
+           ROW(o.exercise_entry_id, o.set_type, o.reps, o.weight, o.completed_at, o.started_at, o.duration, o.distance)
+       AND e.entry_date IS NOT NULL;
+  END IF;
   RETURN NULL;
 END;
 $$;
@@ -2226,6 +2404,48 @@ END;
 $$;
 
 
+--
+-- Name: xp_leaderboard(date, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.xp_leaderboard(p_from date, p_to date) RETURNS TABLE(handle text, total_xp integer, period_xp integer, is_me boolean)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT m.handle::text,
+         COALESCE(p.total_xp, 0),
+         COALESCE((SELECT SUM(d.xp + d.quest_xp) FROM public.xp_daily d
+                    WHERE d.user_id = m.user_id AND d.day BETWEEN p_from AND p_to), 0)::integer,
+         m.user_id = authenticated_user_id()
+    FROM public.xp_leaderboard_members m
+    JOIN public."user" u ON u.id = m.user_id AND u.banned IS NOT TRUE
+    LEFT JOIN public.xp_profile p ON p.user_id = m.user_id
+   WHERE current_user_id() = authenticated_user_id()
+     AND EXISTS (SELECT 1 FROM public.xp_leaderboard_members me
+                  WHERE me.user_id = authenticated_user_id() AND NOT me.hidden)
+     AND NOT public.social_is_child(authenticated_user_id())
+     AND NOT m.hidden
+     AND NOT public.social_is_child(m.user_id)
+     AND NOT public.social_is_blocked(m.user_id);
+$$;
+
+
+--
+-- Name: xp_set_leaderboard_hidden(boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.xp_set_leaderboard_hidden(p_hidden boolean) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  UPDATE public.xp_leaderboard_members
+     SET hidden = p_hidden
+   WHERE user_id = authenticated_user_id()
+     AND current_user_id() = authenticated_user_id()
+     AND hidden <> p_hidden;
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -2491,6 +2711,28 @@ COMMENT ON COLUMN public.api_key.reference_id IS 'Renamed from user_id to match 
 --
 
 COMMENT ON COLUMN public.api_key.config_id IS 'Added for Better Auth 1.5 multi-config support';
+
+
+--
+-- Name: award_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.award_events (
+    id character varying(60) NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    title character varying(60) NOT NULL,
+    description character varying(280) NOT NULL,
+    starts date NOT NULL,
+    ends date NOT NULL,
+    goal character varying(20) NOT NULL,
+    target integer NOT NULL,
+    icon character varying(20) NOT NULL,
+    color character varying(20) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_award_events_dates CHECK ((ends >= starts)),
+    CONSTRAINT chk_award_events_target CHECK ((target > 0))
+);
 
 
 --
@@ -4538,6 +4780,7 @@ CREATE TABLE public.global_settings (
     enable_social boolean DEFAULT true NOT NULL,
     social_blocked_words text,
     social_report_contact text,
+    enable_achievements boolean DEFAULT true NOT NULL,
     CONSTRAINT single_row_check CHECK ((id = 1))
 );
 
@@ -6697,7 +6940,7 @@ CREATE TABLE public.social_post_attachments (
     kind text NOT NULL,
     snapshot jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT social_post_attachments_kind_check CHECK ((kind = ANY (ARRAY['food'::text, 'meal'::text, 'workout'::text, 'day'::text])))
+    CONSTRAINT social_post_attachments_kind_check CHECK ((kind = ANY (ARRAY['food'::text, 'meal'::text, 'workout'::text, 'day'::text, 'award'::text])))
 );
 
 
@@ -7049,6 +7292,23 @@ CREATE TABLE public.user_allergen_preferences (
     user_id uuid NOT NULL,
     allergen_name text NOT NULL,
     created_at timestamp with time zone DEFAULT now()
+);
+
+
+--
+-- Name: user_badges; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.user_badges (
+    user_id uuid NOT NULL,
+    badge character varying(80) NOT NULL,
+    tier smallint DEFAULT 1 NOT NULL,
+    source character varying(20) DEFAULT 'live'::character varying NOT NULL,
+    year smallint,
+    earned_on date NOT NULL,
+    awarded_at timestamp with time zone DEFAULT now() NOT NULL,
+    seen_at timestamp with time zone,
+    CONSTRAINT chk_user_badges_source CHECK (((source)::text = ANY ((ARRAY['live'::character varying, 'event'::character varying, 'early_supporter'::character varying])::text[])))
 );
 
 
@@ -7609,6 +7869,7 @@ CREATE TABLE public.user_preferences (
     measurement_source_priority text[] DEFAULT '{}'::text[] NOT NULL,
     cycling_ftp_watts integer,
     workout_refuel_percentage smallint DEFAULT 0 NOT NULL,
+    use_garmin_step_goal boolean DEFAULT false NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -8717,6 +8978,113 @@ ALTER SEQUENCE public.workout_presets_id_seq OWNED BY public.workout_presets.id;
 
 
 --
+-- Name: xp_bests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.xp_bests (
+    user_id uuid NOT NULL,
+    kind character varying(10) NOT NULL,
+    item_key text NOT NULL,
+    day date NOT NULL,
+    value double precision NOT NULL,
+    attempts smallint NOT NULL,
+    name text,
+    CONSTRAINT chk_xp_bests_kind CHECK (((kind)::text = ANY ((ARRAY['lift'::character varying, 'distance'::character varying, 'pace'::character varying])::text[])))
+);
+
+
+--
+-- Name: xp_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.xp_daily (
+    user_id uuid NOT NULL,
+    day date NOT NULL,
+    xp smallint DEFAULT 0 NOT NULL,
+    quest_xp smallint DEFAULT 0 NOT NULL,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    facts jsonb DEFAULT '{}'::jsonb NOT NULL,
+    rules_version smallint NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: xp_leaderboard_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.xp_leaderboard_members (
+    user_id uuid NOT NULL,
+    handle text NOT NULL,
+    hidden boolean DEFAULT false NOT NULL,
+    joined_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_xp_leaderboard_handle CHECK ((handle ~ '^[a-z0-9_]{3,30}$'::text))
+);
+
+
+--
+-- Name: xp_profile; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.xp_profile (
+    user_id uuid NOT NULL,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    start_day date,
+    total_xp integer DEFAULT 0 NOT NULL,
+    last_seen_level smallint DEFAULT 1 NOT NULL,
+    badge_progress jsonb DEFAULT '{}'::jsonb NOT NULL,
+    rescore_from date,
+    rescore_reason character varying(40),
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: xp_score_queue; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.xp_score_queue (
+    id bigint NOT NULL,
+    user_id uuid NOT NULL,
+    day date NOT NULL,
+    queued_at timestamp with time zone DEFAULT now() NOT NULL,
+    claimed_until timestamp with time zone
+);
+
+
+--
+-- Name: xp_score_queue_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.xp_score_queue ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.xp_score_queue_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: xp_weekly; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.xp_weekly (
+    user_id uuid NOT NULL,
+    week_start date NOT NULL,
+    quests jsonb DEFAULT '[]'::jsonb NOT NULL,
+    active_days smallint DEFAULT 0 NOT NULL,
+    streak_weeks smallint DEFAULT 0 NOT NULL,
+    streak_passes smallint DEFAULT 0 NOT NULL,
+    streak_towards_pass smallint DEFAULT 0 NOT NULL,
+    used_pass boolean DEFAULT false NOT NULL,
+    rules_version smallint NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: bulk_imports; Type: TABLE; Schema: system; Owner: -
 --
 
@@ -9042,6 +9410,14 @@ ALTER TABLE ONLY public.ai_service_settings
 
 ALTER TABLE ONLY public.api_key
     ADD CONSTRAINT api_key_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: award_events award_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.award_events
+    ADD CONSTRAINT award_events_pkey PRIMARY KEY (id);
 
 
 --
@@ -10741,6 +11117,14 @@ ALTER TABLE ONLY public.user_allergen_preferences
 
 
 --
+-- Name: user_badges user_badges_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_badges
+    ADD CONSTRAINT user_badges_pkey PRIMARY KEY (user_id, badge, tier);
+
+
+--
 -- Name: user_calorie_rule_history user_calorie_rule_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11098,6 +11482,54 @@ ALTER TABLE ONLY public.workout_preset_exercises
 
 ALTER TABLE ONLY public.workout_presets
     ADD CONSTRAINT workout_presets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: xp_bests xp_bests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.xp_bests
+    ADD CONSTRAINT xp_bests_pkey PRIMARY KEY (user_id, day, kind, item_key);
+
+
+--
+-- Name: xp_daily xp_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.xp_daily
+    ADD CONSTRAINT xp_daily_pkey PRIMARY KEY (user_id, day);
+
+
+--
+-- Name: xp_leaderboard_members xp_leaderboard_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.xp_leaderboard_members
+    ADD CONSTRAINT xp_leaderboard_members_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: xp_profile xp_profile_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.xp_profile
+    ADD CONSTRAINT xp_profile_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: xp_score_queue xp_score_queue_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.xp_score_queue
+    ADD CONSTRAINT xp_score_queue_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: xp_weekly xp_weekly_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.xp_weekly
+    ADD CONSTRAINT xp_weekly_pkey PRIMARY KEY (user_id, week_start);
 
 
 --
@@ -11604,6 +12036,13 @@ CREATE INDEX idx_exercise_entries_exercise_preset_entry_id ON public.exercise_en
 --
 
 CREATE INDEX idx_exercise_entries_shoe_id ON public.exercise_entries USING btree (shoe_id) WHERE (shoe_id IS NOT NULL);
+
+
+--
+-- Name: idx_exercise_entries_user_id_entry_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_exercise_entries_user_id_entry_date ON public.exercise_entries USING btree (user_id, entry_date);
 
 
 --
@@ -12951,6 +13390,20 @@ CREATE INDEX idx_workout_preset_exercises_machine_id ON public.workout_preset_ex
 
 
 --
+-- Name: idx_xp_score_queue_queued_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_xp_score_queue_queued_at ON public.xp_score_queue USING btree (queued_at);
+
+
+--
+-- Name: idx_xp_score_queue_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_xp_score_queue_user ON public.xp_score_queue USING btree (user_id);
+
+
+--
 -- Name: mood_entries_derived_source_day; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -13119,6 +13572,13 @@ CREATE UNIQUE INDEX uq_user_coaches_builtin ON public.user_coaches USING btree (
 
 
 --
+-- Name: uq_xp_leaderboard_handle; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_xp_leaderboard_handle ON public.xp_leaderboard_members USING btree (handle);
+
+
+--
 -- Name: workout_feedback_exercise_entry_unique; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -13161,6 +13621,20 @@ CREATE INDEX idx_rate_limit_windows_expires_at ON system.rate_limit_windows USIN
 
 
 --
+-- Name: xp_leaderboard_members claim_handle_leaderboard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER claim_handle_leaderboard BEFORE INSERT OR UPDATE OF handle ON public.xp_leaderboard_members FOR EACH ROW EXECUTE FUNCTION public.claim_person_handle();
+
+
+--
+-- Name: social_profiles claim_handle_social; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER claim_handle_social BEFORE INSERT OR UPDATE OF handle ON public.social_profiles FOR EACH ROW EXECUTE FUNCTION public.claim_person_handle();
+
+
+--
 -- Name: user_preferences cleanup_openfoodfacts_queue_on_opt_out; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -13189,6 +13663,13 @@ CREATE TRIGGER ensure_first_user_is_admin BEFORE INSERT ON public."user" FOR EAC
 
 
 --
+-- Name: social_profiles follow_social_handle; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER follow_social_handle AFTER INSERT OR UPDATE OF handle ON public.social_profiles FOR EACH ROW EXECUTE FUNCTION public.follow_social_handle();
+
+
+--
 -- Name: user_preferences keep_child_calorie_floor; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -13207,6 +13688,13 @@ CREATE TRIGGER keep_child_date_of_birth BEFORE UPDATE OF date_of_birth ON public
 --
 
 CREATE TRIGGER keep_child_non_admin BEFORE UPDATE OF role ON public."user" FOR EACH ROW EXECUTE FUNCTION public.keep_child_non_admin();
+
+
+--
+-- Name: global_settings mark_xp_rescore_on_disable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER mark_xp_rescore_on_disable AFTER UPDATE ON public.global_settings FOR EACH ROW WHEN ((old.enable_achievements IS DISTINCT FROM new.enable_achievements)) EXECUTE FUNCTION public.mark_xp_rescore_on_disable();
 
 
 --
@@ -13312,6 +13800,278 @@ CREATE TRIGGER queue_challenge_scores_update AFTER UPDATE ON public.daily_health
 --
 
 CREATE TRIGGER queue_challenge_scores_update AFTER UPDATE ON public.exercise_entry_sets REFERENCING OLD TABLE AS old_sets NEW TABLE AS new_sets FOR EACH STATEMENT EXECUTE FUNCTION public.queue_challenge_scores_for_sets();
+
+
+--
+-- Name: check_in_measurements queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.check_in_measurements REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.steps', '@.steps IS NOT NULL');
+
+
+--
+-- Name: custom_measurements queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.custom_measurements REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.value, @.category_id', '@.value = ''true'' AND EXISTS (SELECT 1 FROM public.custom_categories c WHERE c.id = @.category_id AND c.is_routine)');
+
+
+--
+-- Name: daily_health_metrics queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.daily_health_metrics REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.total_steps', '@.total_steps IS NOT NULL');
+
+
+--
+-- Name: exercise_entries queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.exercise_entries REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.duration_minutes, @.distance, @.exercise_id, @.source, @.category, @.exercise_name, @.exercise_preset_entry_id, @.workout_plan_assignment_id, @.entry_time, @.calorie_link_id, (@.updated_at > @.created_at)', '@.exercise_name IS DISTINCT FROM ''Active Calories''');
+
+
+--
+-- Name: exercise_entry_sets queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.exercise_entry_sets REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days_for_sets();
+
+
+--
+-- Name: exercise_preset_entries queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.exercise_preset_entries REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.finished_at, @.source, (@.updated_at > @.created_at)', 'TRUE');
+
+
+--
+-- Name: food_entries queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.food_entries REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.quantity, @.serving_size, @.protein, @.water_ml', 'TRUE');
+
+
+--
+-- Name: medication_entries queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.medication_entries REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.status, @.dose_amount_snapshot, @.nutrients_snapshot', '@.nutrients_snapshot IS NOT NULL');
+
+
+--
+-- Name: mindfulness_sessions queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.mindfulness_sessions REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.duration_seconds', 'TRUE');
+
+
+--
+-- Name: mood_entries queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.mood_entries REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.mood_value', 'TRUE');
+
+
+--
+-- Name: sleep_entries queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.sleep_entries REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.duration_in_seconds, @.time_asleep_in_seconds, @.bedtime, @.wake_time,
+        @.deep_sleep_seconds, @.light_sleep_seconds, @.rem_sleep_seconds, @.awake_sleep_seconds,
+        @.sleep_score, @.avg_overnight_hrv, @.resting_heart_rate, @.average_spo2_value, @.average_respiration_value, @.avg_sleep_stress, @.body_battery_change', 'TRUE');
+
+
+--
+-- Name: water_intake_entries queue_xp_days_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_delete AFTER DELETE ON public.water_intake_entries REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.water_ml', 'TRUE');
+
+
+--
+-- Name: check_in_measurements queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.check_in_measurements REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.steps', '@.steps IS NOT NULL');
+
+
+--
+-- Name: custom_measurements queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.custom_measurements REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.value, @.category_id', '@.value = ''true'' AND EXISTS (SELECT 1 FROM public.custom_categories c WHERE c.id = @.category_id AND c.is_routine)');
+
+
+--
+-- Name: daily_health_metrics queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.daily_health_metrics REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.total_steps', '@.total_steps IS NOT NULL');
+
+
+--
+-- Name: exercise_entries queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.exercise_entries REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.duration_minutes, @.distance, @.exercise_id, @.source, @.category, @.exercise_name, @.exercise_preset_entry_id, @.workout_plan_assignment_id, @.entry_time, @.calorie_link_id, (@.updated_at > @.created_at)', '@.exercise_name IS DISTINCT FROM ''Active Calories''');
+
+
+--
+-- Name: exercise_entry_sets queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.exercise_entry_sets REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days_for_sets();
+
+
+--
+-- Name: exercise_preset_entries queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.exercise_preset_entries REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.finished_at, @.source, (@.updated_at > @.created_at)', 'TRUE');
+
+
+--
+-- Name: food_entries queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.food_entries REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.quantity, @.serving_size, @.protein, @.water_ml', 'TRUE');
+
+
+--
+-- Name: medication_entries queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.medication_entries REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.status, @.dose_amount_snapshot, @.nutrients_snapshot', '@.nutrients_snapshot IS NOT NULL');
+
+
+--
+-- Name: mindfulness_sessions queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.mindfulness_sessions REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.duration_seconds', 'TRUE');
+
+
+--
+-- Name: mood_entries queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.mood_entries REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.mood_value', 'TRUE');
+
+
+--
+-- Name: sleep_entries queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.sleep_entries REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.duration_in_seconds, @.time_asleep_in_seconds, @.bedtime, @.wake_time,
+        @.deep_sleep_seconds, @.light_sleep_seconds, @.rem_sleep_seconds, @.awake_sleep_seconds,
+        @.sleep_score, @.avg_overnight_hrv, @.resting_heart_rate, @.average_spo2_value, @.average_respiration_value, @.avg_sleep_stress, @.body_battery_change', 'TRUE');
+
+
+--
+-- Name: water_intake_entries queue_xp_days_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.water_intake_entries REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.water_ml', 'TRUE');
+
+
+--
+-- Name: custom_categories queue_xp_days_routine; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_routine AFTER UPDATE ON public.custom_categories FOR EACH ROW WHEN ((old.is_routine IS DISTINCT FROM new.is_routine)) EXECUTE FUNCTION public.queue_xp_days_for_routine();
+
+
+--
+-- Name: custom_categories queue_xp_days_routine_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_routine_delete BEFORE DELETE ON public.custom_categories FOR EACH ROW WHEN (old.is_routine) EXECUTE FUNCTION public.queue_xp_days_for_routine();
+
+
+--
+-- Name: check_in_measurements queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.check_in_measurements REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.steps', '@.steps IS NOT NULL');
+
+
+--
+-- Name: custom_measurements queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.custom_measurements REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.value, @.category_id', '@.value = ''true'' AND EXISTS (SELECT 1 FROM public.custom_categories c WHERE c.id = @.category_id AND c.is_routine)');
+
+
+--
+-- Name: daily_health_metrics queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.daily_health_metrics REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.total_steps', '@.total_steps IS NOT NULL');
+
+
+--
+-- Name: exercise_entries queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.exercise_entries REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.duration_minutes, @.distance, @.exercise_id, @.source, @.category, @.exercise_name, @.exercise_preset_entry_id, @.workout_plan_assignment_id, @.entry_time, @.calorie_link_id, (@.updated_at > @.created_at)', '@.exercise_name IS DISTINCT FROM ''Active Calories''');
+
+
+--
+-- Name: exercise_entry_sets queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.exercise_entry_sets REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days_for_sets();
+
+
+--
+-- Name: exercise_preset_entries queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.exercise_preset_entries REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.finished_at, @.source, (@.updated_at > @.created_at)', 'TRUE');
+
+
+--
+-- Name: food_entries queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.food_entries REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.quantity, @.serving_size, @.protein, @.water_ml', 'TRUE');
+
+
+--
+-- Name: medication_entries queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.medication_entries REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.status, @.dose_amount_snapshot, @.nutrients_snapshot', '@.nutrients_snapshot IS NOT NULL');
+
+
+--
+-- Name: mindfulness_sessions queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.mindfulness_sessions REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.duration_seconds', 'TRUE');
+
+
+--
+-- Name: mood_entries queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.mood_entries REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.mood_value', 'TRUE');
+
+
+--
+-- Name: sleep_entries queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.sleep_entries REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.duration_in_seconds, @.time_asleep_in_seconds, @.bedtime, @.wake_time,
+        @.deep_sleep_seconds, @.light_sleep_seconds, @.rem_sleep_seconds, @.awake_sleep_seconds,
+        @.sleep_score, @.avg_overnight_hrv, @.resting_heart_rate, @.average_spo2_value, @.average_respiration_value, @.avg_sleep_stress, @.body_battery_change', 'TRUE');
+
+
+--
+-- Name: water_intake_entries queue_xp_days_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_update AFTER UPDATE ON public.water_intake_entries REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.water_ml', 'TRUE');
 
 
 --
@@ -16316,6 +17076,14 @@ ALTER TABLE ONLY public.user_allergen_preferences
 
 
 --
+-- Name: user_badges user_badges_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.user_badges
+    ADD CONSTRAINT user_badges_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: user_calorie_rule_history user_calorie_rule_history_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -16820,6 +17588,46 @@ ALTER TABLE ONLY public.workout_presets
 
 
 --
+-- Name: xp_bests xp_bests_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.xp_bests
+    ADD CONSTRAINT xp_bests_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: xp_daily xp_daily_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.xp_daily
+    ADD CONSTRAINT xp_daily_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: xp_leaderboard_members xp_leaderboard_members_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.xp_leaderboard_members
+    ADD CONSTRAINT xp_leaderboard_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: xp_profile xp_profile_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.xp_profile
+    ADD CONSTRAINT xp_profile_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: xp_weekly xp_weekly_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.xp_weekly
+    ADD CONSTRAINT xp_weekly_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: bulk_imports bulk_imports_user_id_fkey; Type: FK CONSTRAINT; Schema: system; Owner: -
 --
 
@@ -16951,6 +17759,12 @@ CREATE POLICY ai_service_settings_update_policy ON public.ai_service_settings FO
 --
 
 ALTER TABLE public.api_key ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: award_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.award_events ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: bike_components; Type: ROW SECURITY; Schema: public; Owner: -
@@ -17284,6 +18098,13 @@ CREATE POLICY deny_all_policy ON public.passkey_registration_tickets USING (fals
 --
 
 CREATE POLICY deny_all_policy ON public.rate_limit USING (false) WITH CHECK (false);
+
+
+--
+-- Name: xp_score_queue deny_all_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY deny_all_policy ON public.xp_score_queue USING (false) WITH CHECK (false);
 
 
 --
@@ -19008,6 +19829,13 @@ CREATE POLICY select_policy ON public.account_security_events FOR SELECT USING (
 
 
 --
+-- Name: award_events select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.award_events FOR SELECT USING ((public.authenticated_user_id() IS NOT NULL));
+
+
+--
 -- Name: bike_components select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -19603,6 +20431,13 @@ CREATE POLICY select_policy ON public.user_allergen_preferences FOR SELECT USING
 
 
 --
+-- Name: user_badges select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.user_badges FOR SELECT USING ((user_id = public.authenticated_user_id()));
+
+
+--
 -- Name: user_calorie_rule_history select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -19765,6 +20600,41 @@ CREATE POLICY select_policy ON public.workout_preset_exercises FOR SELECT USING 
 --
 
 CREATE POLICY select_policy ON public.workout_presets FOR SELECT USING (public.has_library_access_with_public(user_id, is_public, ARRAY['can_view_exercise_library'::text, 'can_manage_diary'::text]));
+
+
+--
+-- Name: xp_bests select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.xp_bests FOR SELECT USING ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: xp_daily select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.xp_daily FOR SELECT USING ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: xp_leaderboard_members select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.xp_leaderboard_members FOR SELECT USING ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: xp_profile select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.xp_profile FOR SELECT USING ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: xp_weekly select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.xp_weekly FOR SELECT USING ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -19962,6 +20832,12 @@ CREATE POLICY update_policy ON public.social_profiles FOR UPDATE USING ((user_id
 ALTER TABLE public.user_allergen_preferences ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: user_badges; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.user_badges ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: user_calorie_rule_history; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -20154,6 +21030,42 @@ ALTER TABLE public.workout_preset_exercises ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.workout_presets ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: xp_bests; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.xp_bests ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: xp_daily; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.xp_daily ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: xp_leaderboard_members; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.xp_leaderboard_members ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: xp_profile; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.xp_profile ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: xp_score_queue; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.xp_score_queue ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: xp_weekly; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.xp_weekly ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: SCHEMA auth; Type: ACL; Schema: -; Owner: -
 --
 
@@ -20214,6 +21126,13 @@ GRANT ALL ON FUNCTION public.can_view_social_post(p_post_id uuid) TO sparky_app;
 --
 
 GRANT ALL ON FUNCTION public.check_family_access(p_family_user_id uuid, p_owner_user_id uuid, p_permission text) TO sparky_app;
+
+
+--
+-- Name: FUNCTION claim_person_handle(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.claim_person_handle() TO sparky_app;
 
 
 --
@@ -20376,6 +21295,13 @@ GRANT ALL ON FUNCTION public.fn_sync_mfa_totp_flag() TO sparky_app;
 --
 
 GRANT ALL ON FUNCTION public.fn_sync_user_mfa_global() TO sparky_app;
+
+
+--
+-- Name: FUNCTION follow_social_handle(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.follow_social_handle() TO sparky_app;
 
 
 --
@@ -20547,6 +21473,13 @@ GRANT ALL ON FUNCTION public.manage_goal_timeline(p_user_id uuid, p_start_date d
 
 
 --
+-- Name: FUNCTION mark_xp_rescore_on_disable(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.mark_xp_rescore_on_disable() TO sparky_app;
+
+
+--
 -- Name: FUNCTION normalize_openfoodfacts_gtin(raw_code text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -20600,6 +21533,27 @@ GRANT ALL ON FUNCTION public.queue_openfoodfacts_variant_inserts() TO sparky_app
 --
 
 GRANT ALL ON FUNCTION public.queue_openfoodfacts_variant_updates() TO sparky_app;
+
+
+--
+-- Name: FUNCTION queue_xp_days(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.queue_xp_days() TO sparky_app;
+
+
+--
+-- Name: FUNCTION queue_xp_days_for_routine(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.queue_xp_days_for_routine() TO sparky_app;
+
+
+--
+-- Name: FUNCTION queue_xp_days_for_sets(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.queue_xp_days_for_sets() TO sparky_app;
 
 
 --
@@ -20827,6 +21781,20 @@ GRANT ALL ON FUNCTION public.update_updated_at_column() TO sparky_app;
 
 
 --
+-- Name: FUNCTION xp_leaderboard(p_from date, p_to date); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.xp_leaderboard(p_from date, p_to date) TO sparky_app;
+
+
+--
+-- Name: FUNCTION xp_set_leaderboard_hidden(p_hidden boolean); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.xp_set_leaderboard_hidden(p_hidden boolean) TO sparky_app;
+
+
+--
 -- Name: TABLE users; Type: ACL; Schema: auth; Owner: -
 --
 
@@ -20901,6 +21869,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.ai_service_settings TO sparky_
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.api_key TO sparky_app;
+
+
+--
+-- Name: TABLE award_events; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.award_events TO sparky_app;
 
 
 --
@@ -22010,6 +22985,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.user_allergen_preferences TO s
 
 
 --
+-- Name: TABLE user_badges; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.user_badges TO sparky_app;
+
+
+--
 -- Name: TABLE user_calorie_rule_history; Type: ACL; Schema: public; Owner: -
 --
 
@@ -22315,6 +23297,55 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workout_presets TO sparky_app;
 --
 
 GRANT SELECT,USAGE ON SEQUENCE public.workout_presets_id_seq TO sparky_app;
+
+
+--
+-- Name: TABLE xp_bests; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.xp_bests TO sparky_app;
+
+
+--
+-- Name: TABLE xp_daily; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.xp_daily TO sparky_app;
+
+
+--
+-- Name: TABLE xp_leaderboard_members; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.xp_leaderboard_members TO sparky_app;
+
+
+--
+-- Name: TABLE xp_profile; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.xp_profile TO sparky_app;
+
+
+--
+-- Name: TABLE xp_score_queue; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.xp_score_queue TO sparky_app;
+
+
+--
+-- Name: SEQUENCE xp_score_queue_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,USAGE ON SEQUENCE public.xp_score_queue_id_seq TO sparky_app;
+
+
+--
+-- Name: TABLE xp_weekly; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.xp_weekly TO sparky_app;
 
 
 --

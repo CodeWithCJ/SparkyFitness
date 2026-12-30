@@ -24,6 +24,7 @@ export const defaultShowChoices = (
   if (kind === 'meal') {
     return { show_nutrition: true, show_items: true, show_photo: true };
   }
+  if (kind === 'award') return {};
   if (kind === 'day') {
     return {
       show_calories: false,
@@ -57,5 +58,12 @@ export const toAttachmentRequest = (
     case 'day':
       // A day has no id of its own: the source id is the date.
       return { kind: 'day', date: source.id, ...show };
+    case 'award': {
+      // An event badge's own id has a colon too, so the tier is the last part.
+      const [, badge, tier] = /^(.+):(\d)$/.exec(source.id) ?? [];
+      return badge
+        ? { kind: 'award', badge, tier: Number(tier) }
+        : { kind: 'award' };
+    }
   }
 };

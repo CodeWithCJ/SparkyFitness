@@ -373,6 +373,7 @@ describe('appPreferencesStore', () => {
         'routines',
         'labResults',
         'challenges',
+        'achievements',
       ];
       await AsyncStorage.setItem(
         '@SparkyFitness/app-preferences',

@@ -50,6 +50,7 @@ import SocialComposerScreen from '../screens/SocialComposerScreen';
 import SocialProfileScreen from '../screens/SocialProfileScreen';
 import SocialPeopleScreen from '../screens/SocialPeopleScreen';
 import SocialNotificationsScreen from '../screens/SocialNotificationsScreen';
+import AchievementsScreen from '../screens/AchievementsScreen';
 import ChallengesScreen from '../screens/ChallengesScreen';
 import ChallengeDetailScreen from '../screens/ChallengeDetailScreen';
 import ChallengeJoinScreen from '../screens/ChallengeJoinScreen';
@@ -237,6 +238,7 @@ export const SafeSocialComposer = withErrorBoundary(SocialComposerScreen, 'Socia
 export const SafeSocialProfile = withErrorBoundary(SocialProfileScreen, 'SocialProfile', { canGoBack: true });
 export const SafeSocialPeople = withErrorBoundary(SocialPeopleScreen, 'SocialPeople', { canGoBack: true });
 export const SafeSocialNotifications = withErrorBoundary(SocialNotificationsScreen, 'SocialNotifications', { canGoBack: true });
+export const SafeAchievements = withErrorBoundary(AchievementsScreen, 'Achievements', { canGoBack: true });
 export const SafeChallenges = withErrorBoundary(ChallengesScreen, 'Challenges', { canGoBack: true });
 export const SafeChallengeDetail = withErrorBoundary(ChallengeDetailScreen, 'ChallengeDetail', { canGoBack: true });
 export const SafeChallengeJoin = withErrorBoundary(ChallengeJoinScreen, 'ChallengeJoin', { canGoBack: true });

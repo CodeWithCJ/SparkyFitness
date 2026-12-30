@@ -1,3 +1,4 @@
+import achievements from '../components/dashboard/cards/achievements';
 import activityHeart from '../components/dashboard/cards/activityHeart';
 import bodyComposition from '../components/dashboard/cards/bodyComposition';
 import goalProgress from '../components/dashboard/cards/goalProgress';
@@ -295,6 +296,7 @@ const catalog = [
     preview: 'trophy',
     defaultVisible: true,
   },
+  achievements,
   {
     key: 'shareLoggingStreak',
     title: (t) =>

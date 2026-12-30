@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useCycleSettings } from '@/hooks/useCycle';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
+import { useAchievementsStatus } from '@/hooks/Achievements/useAchievements';
 import { useChallengesAvailable } from '@/hooks/Challenges/useChallenges';
 import { useSocialStatus } from '@/hooks/Social/useSocial';
 import {
@@ -47,10 +48,12 @@ export const WebTabsSettings = ({ onManageFeatures }: WebTabsSettingsProps) => {
   const { available: challengesAvailable } = useChallengesAvailable();
   // Social likewise, and never while acting for someone else.
   const socialAvailable = useSocialStatus().data?.enabled === true;
+  const achievementsAvailable = useAchievementsStatus().data?.enabled === true;
   const tabIds = WEB_HIDEABLE_TAB_IDS.filter(
     (id) =>
       (id !== 'challenges' || challengesAvailable) &&
-      (id !== 'social' || socialAvailable)
+      (id !== 'social' || socialAvailable) &&
+      (id !== 'achievements' || achievementsAvailable)
   );
   const shownTabIds = tabIds.filter((id) =>
     isShownByFeature(webTabFeature(id), isShown)

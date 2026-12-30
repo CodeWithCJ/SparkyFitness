@@ -339,6 +339,7 @@ const legacyOrder = [
   'routines',
   'labResults',
   'challenges',
+  'achievements',
   'shareLoggingStreak',
 ] as const;
 const legacyVisible = (key: (typeof legacyOrder)[number]) =>

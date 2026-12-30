@@ -6832,11 +6832,8 @@
         "lastNight": "i natt {{value}} {{unit}}"
       },
       "loadFailed": "Det gick inte att läsa in din beredskap.",
-      "outOf": "beredskap av 100",
       "fitness": "Kondition",
       "formLabel": "Form",
-      "title": "Beredskap och form",
-      "subtitleRecovery": "Hur återhämtad du verkar i dag: HRV och vilopuls under de senaste 7 nätterna jämfört med ditt normala, och den senaste tidens sömn. Träningsformen visas nedan men ingår inte i poängen.",
       "disclaimer": "En vägledning från dina egna data, inte en medicinsk mätning. Om du känner något annat, gå efter hur du mår."
     },
     "runPower": {
@@ -9288,11 +9285,7 @@
     "spike": "Klart mer än vanligt",
     "takeRest": "Ta en vilodag eller ett lugnt pass.",
     "ready": "Du är utvilad och redo.",
-    "explain": "Lägger ihop hur länge och hur hårt du har tränat. Det vanliga är ditt genomsnitt för 4 veckor. Staplarna visar de senaste 4 veckorna, och grönt är den här veckan.",
-    "readiness": "Beredskap {{score}}",
-    "readinessHigh": "redo för ett hårt pass",
-    "readinessModerate": "okej för ett vanligt pass",
-    "readinessLow": "ta det lugnt i dag"
+    "explain": "Lägger ihop hur länge och hur hårt du har tränat. Det vanliga är ditt genomsnitt för 4 veckor. Staplarna visar de senaste 4 veckorna, och grönt är den här veckan."
   },
   "paceReference": {
     "minutes": "min",
@@ -13000,7 +12993,6 @@
       "include": "Ta med {{name}}",
       "nothingNew": "Inget nytt sparades. Vaccinationerna var redan registrerade.",
       "pickFailed": "Det gick inte att öppna filen.",
-      "reviewHint": "Kontrollera vaccinerna mot ditt intyg. De du redan har den dagen är avmarkerade från början.",
       "saveCount_one": "Spara {{count}} vaccination",
       "saveCount_other": "Spara {{count}} vaccinationer",
       "saveFailed": "Det gick inte att bekräfta att posterna sparades. Kontrollera din vaccinationslista innan du försöker igen.",
@@ -14281,26 +14273,6 @@
       "thyroid": "Sköldkörtelsjukdom",
       "other": "Annat"
     }
-  },
-  "testQuickLog": {
-    "title": "Logga ett test",
-    "ovulation": "Ägglossning (OPK)",
-    "pregnancy": "Graviditetstest",
-    "recent": "Senaste loggade tester",
-    "testLogged": "Testet har loggats",
-    "logFailed": "Det gick inte att logga testet",
-    "removeFailed": "Det gick inte att ta bort testet",
-    "results": {
-      "negative": "Negativt",
-      "low": "Lågt",
-      "high": "Högt",
-      "peak": "Topp",
-      "faint": "Svagt",
-      "positive": "Positivt"
-    },
-    "ovulationShort": "Ägglossning",
-    "pregnancyShort": "Graviditet",
-    "entryTitle": "{{type}} · {{result}}"
   },
   "babyGrowth": {
     "weeklyMilestone": "Veckans milstolpe",

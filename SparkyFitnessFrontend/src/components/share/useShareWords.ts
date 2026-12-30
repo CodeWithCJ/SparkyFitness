@@ -35,6 +35,10 @@ export function useShareWords(): ShareCardWords {
       daysInARow: t('share.card.daysInARow', 'days logged in a row'),
       bestStreak: t('share.card.bestStreak', 'Best streak'),
       streakTitle: t('share.card.streakTitle', 'On a roll'),
+      awardTitle: t('share.card.awardTitle', 'Achievement'),
+      level: t('share.card.level', 'Level'),
+      activeWeeks: t('share.card.activeWeeks', 'Active weeks in a row'),
+      xp: t('share.card.xp', 'Total XP'),
       progressTitle: t('share.card.progressTitle', 'My progress'),
       weekNumber: (week) =>
         t('share.card.weekNumber', {

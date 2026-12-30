@@ -31,7 +31,8 @@ export type ShareCardKind =
   | 'streak'
   | 'cycle'
   | 'photos'
-  | 'year';
+  | 'year'
+  | 'award';
 
 export interface ShareStat {
   value: string;
@@ -151,6 +152,12 @@ export const SHARE_CARD_FIELDS = {
     { id: 'distance', defaultOn: true },
     { id: 'topExercise', defaultOn: true },
     { id: 'steps', defaultOn: true },
+  ],
+  award: [
+    { id: 'date', defaultOn: true },
+    { id: 'level', defaultOn: true },
+    { id: 'activeWeeks', defaultOn: true },
+    { id: 'xp', defaultOn: false },
   ],
 } as const satisfies Record<ShareCardKind, readonly ShareField[]>;
 
