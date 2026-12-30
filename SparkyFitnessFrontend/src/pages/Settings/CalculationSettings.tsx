@@ -123,6 +123,7 @@ import { WorkoutRefuelSettings } from './WorkoutRefuelSettings';
 import { parseExerciseMacroSplit } from '@/utils/exerciseMacroSplit';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { CalorieCyclingSettings } from '@/components/CalorieCyclingSettings';
+import { WeeklyCalorieBudgetSettings } from '@/components/WeeklyCalorieBudgetSettings';
 import { isCalorieCyclingPatternUseful } from '@/utils/calorieCycling';
 import { useWeeklyGoalPlans } from '@/hooks/Goals/useGoals';
 
@@ -231,6 +232,9 @@ const CalculationSettings = () => {
     calorieSafetyFloorValue: contextCalorieSafetyFloorValue,
     calorieCyclingMode: contextCalorieCyclingMode,
     calorieCyclingOffsets: contextCalorieCyclingOffsets,
+    weeklyCalorieBudgetEnabled: contextWeeklyCalorieBudgetEnabled,
+    weeklyCalorieBudgetMaxShiftPercent:
+      contextWeeklyCalorieBudgetMaxShiftPercent,
     exerciseMacroSplitMode: contextExerciseMacroSplitMode,
     exerciseMacroSplit: contextExerciseMacroSplit,
     calorieBurnDedupMode: contextCalorieBurnDedupMode,
@@ -372,6 +376,22 @@ const CalculationSettings = () => {
       offsets: [...savedCalorieCyclingOffsets],
     });
   });
+  const [weeklyBudget, setWeeklyBudget] = useState({
+    enabled: contextWeeklyCalorieBudgetEnabled,
+    maxShiftPercent: contextWeeklyCalorieBudgetMaxShiftPercent,
+  });
+  useOnChange(
+    [
+      contextWeeklyCalorieBudgetEnabled,
+      contextWeeklyCalorieBudgetMaxShiftPercent,
+    ],
+    () => {
+      setWeeklyBudget({
+        enabled: contextWeeklyCalorieBudgetEnabled,
+        maxShiftPercent: contextWeeklyCalorieBudgetMaxShiftPercent,
+      });
+    }
+  );
   // The weekday the cycling chart and the Live Preview show; today until a
   // day is picked on the chart.
   const [pickedCyclingDay, setPickedCyclingDay] = useState<number | null>(null);
@@ -600,6 +620,8 @@ const CalculationSettings = () => {
         calorieSafetyFloorValue,
         calorieCyclingMode: calorieCycling.mode,
         calorieCyclingOffsets: calorieCycling.offsets,
+        weeklyCalorieBudgetEnabled: weeklyBudget.enabled,
+        weeklyCalorieBudgetMaxShiftPercent: weeklyBudget.maxShiftPercent,
         exerciseMacroSplitMode,
         calorieBurnDedupMode,
         workoutRefuelPercentage,
@@ -2238,6 +2260,11 @@ const CalculationSettings = () => {
           energyUnitString={getEnergyUnitString(energyUnit)}
         />
 
+        <WeeklyCalorieBudgetSettings
+          enabled={weeklyBudget.enabled}
+          maxShiftPercent={weeklyBudget.maxShiftPercent}
+          onChange={setWeeklyBudget}
+        />
         {!isActingOnBehalf && (
           <BreastfeedingSettings
             mode={breastfeedingMode}

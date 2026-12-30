@@ -4441,6 +4441,17 @@
       "tokenStats": "Show token usage",
       "messageTimestamps": "Show message timestamps"
     },
+    "weeklyCalorieBudget": {
+      "title": "Weekly calorie budget",
+      "description": "Carry what you ate above or below your targets earlier in the week over the days left. Your week's budget is the sum of its daily targets.",
+      "maxShift": "Largest daily change",
+      "ruleCap": "A day's target never moves by more than this share of its own target, and never goes below your safety floor.",
+      "ruleCycling": "With calorie cycling on, planned high days do not count as going over, and high days take a bigger share of the change than low days.",
+      "ruleWeekStart": "The week starts on your first day of the week (Preferences). Nothing carries into the next week.",
+      "ruleCompleted": "Only finished days count. A day with nothing logged counts as on target, and today's eating moves tomorrow, not today.",
+      "ruleStartsToday": "Turning it on starts from today: earlier days of this week are not counted.",
+      "ruleExercise": "Exercise calories your adjustment mode adds back count on the day you logged them, so a workout is never counted twice."
+    },
     "fineli": {
       "dialogTitle": "Finnish Food Database (Fineli) Import",
       "dialogDescription": "Import or update the Fineli food catalog on this instance so it can be searched like any other food provider.",
@@ -5699,7 +5710,27 @@
       "added": "+{{amount}} {{unit}} from your workouts",
       "stepLabel": "Workout refuel ({{percentage}}% of {{workout}} {{unit}}):"
     },
-    "fromExercise": "+{{grams}} g from exercise"
+    "fromExercise": "+{{grams}} g from exercise",
+    "weeklyBudget": {
+      "title": "Weekly budget",
+      "used": "Used of {{total}}",
+      "remaining": "Remaining",
+      "todayTarget": "Target for this day",
+      "reasonNoDays": "No finished days counted yet this week, so this day keeps its own target.",
+      "reasonOnTrack": "You are on track for the week, so this day keeps its own target.",
+      "daysLeftOne": "1 day left",
+      "daysLeftMany": "{{count}} days left",
+      "reasonUnder": "{{amount}} {{unit}} under so far, spread over {{daysLeft}}: {{shift}} {{unit}} on this day.",
+      "reasonOver": "{{amount}} {{unit}} over so far, spread over {{daysLeft}}: {{shift}} {{unit}} on this day.",
+      "cyclingShare": "High days take a bigger share and low days a smaller one.",
+      "stepLabel": "Weekly budget:",
+      "estimateNoteCycling": "The week total is an estimate: the days left use your calorie cycling plan.",
+      "limitedByCap": "Limited to ±{{percent}}% of your daily target.",
+      "limitedByCapLater": "Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.",
+      "limitedByFloor": "A safety floor limited how the change was shared.",
+      "unloggedDays": "{{count}} day(s) with nothing logged count as on target.",
+      "estimateNote": "The week total is an estimate: the days left use this day’s base target ({{base}} {{unit}})."
+    }
   },
   "nutrientGoalDirection": {
     "min": "Min",

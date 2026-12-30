@@ -5,6 +5,7 @@ import {
   todayInZone,
   type CalorieCyclingDay,
   type LactationEnergy,
+  type WeeklyCalorieBudgetDay,
   type WorkoutRefuelDay,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
@@ -523,7 +524,7 @@ Actions:
 
     sparky_get_goal_snapshot: tool({
       description:
-        "Returns the nutrition, water and step goals active on a date (default today), as the app shows it: calories (kcal), macros (carbs are total carbs; sparky_get_day_status has net carbs for a user who counts those), fiber, sugars, added_sugars, alcohol_g and fats (g), water_goal_ml, minerals, vitamin_c, cholesterol and caffeine_mg (mg), vitamin_a (µg), target_steps and custom_nutrients. null means not set; so does 0 for protein, carbs, fat, steps, vitamins, minerals, cholesterol, fiber, sugars and the single fats. goal_directions says whether each goal is a minimum, a maximum or a target range; isDefault means the user never chose that direction; directions have no date, so these are the current ones for any date. calorie_cycling, breastfeeding and workout_refuel (part of the day's workouts, already in calories) say how they changed that day's calories. The target weight is not in it.",
+        "Returns the nutrition, water and step goals active on a date (default today), as the app shows it: calories (kcal), macros (carbs are total carbs; sparky_get_day_status has net carbs for a user who counts those), fiber, sugars, added_sugars, alcohol_g and fats (g), water_goal_ml, minerals, vitamin_c, cholesterol and caffeine_mg (mg), vitamin_a (µg), target_steps and custom_nutrients. null means not set; so does 0 for protein, carbs, fat, steps, vitamins, minerals, cholesterol, fiber, sugars and the single fats. goal_directions says whether each goal is a minimum, a maximum or a target range; isDefault means the user never chose that direction; directions have no date, so these are the current ones for any date. calorie_cycling, weekly_calorie_budget (the week's earlier over- or under-eating shared over the days left), breastfeeding and workout_refuel (part of the day's workouts, already in calories) say how they changed that day's calories. The target weight is not in it.",
       inputSchema: goalSnapshotSchema,
       execute: async (rawArgs) => {
         const parsed = goalSnapshotSchema.safeParse(
@@ -578,6 +579,18 @@ Actions:
               base_calories: cycling.baseTarget,
               change_kcal: cycling.delta,
               held_at_safety_floor: cycling.clampedToFloor,
+            };
+          }
+          const budget = goals.weekly_calorie_budget as
+            WeeklyCalorieBudgetDay | undefined;
+          if (budget) {
+            data['weekly_calorie_budget'] = {
+              change_kcal: budget.shift,
+              limited_by: budget.limitedBy,
+              week_start: budget.weekStart,
+              week_end: budget.weekEnd,
+              under_so_far_kcal: budget.carryover,
+              days_left: budget.daysLeft,
             };
           }
           const breastfeeding = goals.breastfeeding as

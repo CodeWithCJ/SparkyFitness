@@ -279,6 +279,7 @@ export * from './utils/exerciseMacroSplit.ts';
 export * from './utils/workoutRefuel.ts';
 export * from './utils/lactationEnergy.ts';
 export * from './utils/calorieCycling.ts';
+export * from './utils/weeklyCalorieBudget.ts';
 export * from './utils/exerciseCalorieLink.ts';
 export * from './utils/linkedWorkout.ts';
 export * from './utils/calorieBurnDeduplication.ts';

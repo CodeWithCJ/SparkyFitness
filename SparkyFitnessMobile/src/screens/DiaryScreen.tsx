@@ -61,6 +61,7 @@ import DiaryEntrySelectionBar, {
   createDiaryEntrySelectionHeader,
 } from '../components/DiaryEntrySelectionBar';
 import DiaryCalorieMacroSummary from '../components/DiaryCalorieMacroSummary';
+import WeeklyCalorieBudgetCard from '../components/WeeklyCalorieBudgetCard';
 import EmptyDayIllustration from '../components/EmptyDayIllustration';
 import ExerciseSummary from '../components/ExerciseSummary';
 import FoodSummary from '../components/FoodSummary';
@@ -1013,6 +1014,12 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             }
             customNutrientKeys={customNutrientKeys}
             customNutrients={customNutrients}
+          />
+        )}
+        {summary.weeklyCalorieBudget && (
+          <WeeklyCalorieBudgetCard
+            budget={summary.weeklyCalorieBudget}
+            eatenToday={summary.calorieBalance.eaten}
           />
         )}
         {!isDayEmpty && (
