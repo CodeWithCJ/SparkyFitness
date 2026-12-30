@@ -168,4 +168,21 @@ describe('meal share routes', () => {
     }
     expect(svc.redeem).not.toHaveBeenCalled();
   });
+
+  // Last: it uses up this file's allowance for the window.
+  it('limits requests per client address before the session lookup', async () => {
+    svc.getStatus.mockResolvedValue({
+      active: false,
+      expires_at: null,
+      code: null,
+      link_id: null,
+    });
+    const statuses: number[] = [];
+    for (let i = 0; i < 125; i++) {
+      statuses.push(
+        (await request(app).get(`/api/v2/meal-shares/${MEAL}`)).status
+      );
+    }
+    expect(statuses.at(-1)).toBe(429);
+  });
 });

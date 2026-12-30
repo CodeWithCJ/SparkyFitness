@@ -1,4 +1,6 @@
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../../utils/clientIp.js';
 import type { Request, Response } from 'express';
 import {
   createMealShareBodySchema,
@@ -20,6 +22,18 @@ const requireSelf = createRequireSelfActor({
   message: 'Forbidden: meal sharing is only available for your own account.',
 });
 
+// A ceiling per client address in front of the session lookup. The tighter
+// per-account limits on making and opening links are kept in the service,
+// where they are shared between server instances.
+router.use(
+  rateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+  })
+);
 router.use(authenticate);
 router.use(requireSelf);
 
