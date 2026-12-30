@@ -252,17 +252,21 @@ export async function buildSnapshot(
             'This meal nests other meals too deeply to share'
           );
         }
-        const child = (await mealRepository.getMealById(
-          childId,
-          userId,
-          undefined,
-          { snapshotOnly: true }
-        )) as MealRow | undefined;
-        if (!child) throw incomplete();
-        // Only the owner's meals and public ones are handed on: a meal the
-        // owner can read through family access is not theirs to give.
-        if (child.user_id !== userId && !child.is_public) throw notYours();
-        const mealRefValue = await visit(child, depth + 1);
+        // A linked meal used on several rows is read and checked once.
+        let mealRefValue = mealRefs.get(childId);
+        if (!mealRefValue) {
+          const child = (await mealRepository.getMealById(
+            childId,
+            userId,
+            undefined,
+            { snapshotOnly: true }
+          )) as MealRow | undefined;
+          if (!child) throw incomplete();
+          // Only the owner's meals and public ones are handed on: a meal the
+          // owner can read through family access is not theirs to give.
+          if (child.user_id !== userId && !child.is_public) throw notYours();
+          mealRefValue = await visit(child, depth + 1);
+        }
         items.push({
           kind: 'meal',
           food_ref: null,

@@ -986,6 +986,38 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
     expect(copies.rows[0].n).toBe(0);
   });
 
+  it('reads a linked meal once however many rows use it', async () => {
+    const side = await insertMeal(owner, 'Salsa', [
+      { food: ids.oats, variant: ids.oatsGram, quantity: 20, unit: 'g' },
+    ]);
+    const meal = await insertMeal(
+      owner,
+      'Salsa five ways',
+      Array.from({ length: 5 }, () => ({
+        child: side,
+        quantity: 1,
+        unit: 'serving',
+      }))
+    );
+    const { default: mealRepository } =
+      await import('../models/mealRepository.js');
+    const read = vi.spyOn(mealRepository, 'getMealById');
+    try {
+      await service.createLink(owner, meal, 14);
+      const sideReads = read.mock.calls.filter(([id]) => id === side);
+      expect(sideReads).toHaveLength(1);
+    } finally {
+      read.mockRestore();
+    }
+    const row = (
+      await db.query(
+        'SELECT snapshot FROM meal_share_links WHERE meal_id = $1',
+        [meal]
+      )
+    ).rows[0];
+    expect(row.snapshot.meals).toHaveLength(2);
+  });
+
   it('returns the copy a person already has when the link is used again', async () => {
     const meal = await insertMeal(owner, 'Once only', [
       { food: ids.oats, variant: ids.oatsGram, quantity: 50, unit: 'g' },
