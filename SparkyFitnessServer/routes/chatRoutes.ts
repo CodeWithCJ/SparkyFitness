@@ -714,6 +714,73 @@ router.post('/turns/:turnId/stop', authenticate, async (req, res) => {
   return res.sendStatus(204);
 });
 
+/**
+ * @swagger
+ * /chat/stream:
+ *   post:
+ *     summary: Send a chat message and stream the answer
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [messages, service_config_id]
+ *             properties:
+ *               messages:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *               service_config_id:
+ *                 type: string
+ *                 format: uuid
+ *               chatId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: The chat to save to; leave out for the original chat. Not with coachId.
+ *               coachId:
+ *                 type: string
+ *                 format: uuid
+ *               conversationId:
+ *                 type: string
+ *               turnId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Lets the answer be picked up again after a dropped connection. The last message must then be the prompt or an answered approval.
+ *               approvals:
+ *                 type: boolean
+ *                 description: Whether the app can show approval cards.
+ *               toolCategories:
+ *                 type: array
+ *                 description: Limits the tools to these categories; leave out to let the server choose.
+ *                 items:
+ *                   type: string
+ *                   enum: [food, exercise, checkin, goals, reports, coaching, vision, profile, medications]
+ *     responses:
+ *       200:
+ *         description: The answer, as an event stream.
+ *         content:
+ *           text/event-stream:
+ *             schema:
+ *               type: string
+ *       400:
+ *         description: Invalid chat, coach, approval setting or turn.
+ *       404:
+ *         description: Chat or turn not found.
+ *       410:
+ *         description: The turn was stopped, or its answer is already saved.
+ *       422:
+ *         description: The turn failed.
+ *       429:
+ *         description: Too many active turns; try again after Retry-After.
+ *       500:
+ *         description: Server error.
+ *       503:
+ *         description: The turn is still running; try again after Retry-After.
+ */
 router.post('/stream', authenticate, async (req, res, next) => {
   const { messages, service_config_id, turnId } = req.body;
   const toolCategories = normalizeChatToolCategories(req.body?.toolCategories);
