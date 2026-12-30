@@ -17,6 +17,7 @@ import {
   canonicalEditTargetUnit,
   convertCustomMeasurement,
   isAmbiguousLegacyWebUnit,
+  isConvertibleCustomUnit,
   isValidNumericMeasurementValue,
 } from '../utils/customMeasurementUnits.js';
 import foodRepository from './foodMisc.js';
@@ -1899,18 +1900,31 @@ async function upsertCustomMeasurement(
           // Legacy mixed-unit categories store 'health' as a placeholder marker;
           // preserve existing imports into them unchanged instead of rejecting.
           if (storedUnit.trim().toLowerCase() !== 'health') {
-            if (isAmbiguousLegacyWebUnit(storedUnit)) {
-              await client.query('COMMIT');
-              return null;
+            const normalizedStored = storedUnit.trim().toLowerCase();
+            const normalizedIncoming = incomingUnit.trim().toLowerCase();
+            if (
+              normalizedStored !== '' &&
+              normalizedStored === normalizedIncoming
+            ) {
+              value = numericValue;
+            } else {
+              if (isAmbiguousLegacyWebUnit(storedUnit)) {
+                await client.query('COMMIT');
+                return null;
+              }
+              const converted = category.rows.length
+                ? convertCustomMeasurement(
+                    numericValue,
+                    incomingUnit,
+                    storedUnit
+                  )
+                : null;
+              if (converted === null || !Number.isFinite(converted)) {
+                await client.query('COMMIT');
+                return null;
+              }
+              value = converted;
             }
-            const converted = category.rows.length
-              ? convertCustomMeasurement(numericValue, incomingUnit, storedUnit)
-              : null;
-            if (converted === null || !Number.isFinite(converted)) {
-              await client.query('COMMIT');
-              return null;
-            }
-            value = converted;
           } else {
             value = numericValue;
           }
@@ -1958,9 +1972,12 @@ export interface BulkCustomMeasurementInputRow {
 /**
  * Batch counterpart of upsertCustomMeasurement for health-data ingestion: one
  * client + one transaction for the whole batch instead of one client per
- * record. Rows are normalized exactly like the per-record upsert, deduped by
- * the same existence keys it checks (last row in payload order wins, matching
- * the sequential net effect); 'Unlimited'/'All' frequencies always insert.
+ * record. Rows are deduped by the same existence keys it checks (last row in
+ * payload order wins, matching the sequential net effect); 'Unlimited'/'All'
+ * frequencies always insert. For generic health-sync `incomingUnit`, values are
+ * converted (or skipped on mismatch/ambiguous legacy web units) only when the
+ * units differ and conversion applies; matching units or non-convertible labels
+ * (e.g. 'N/A', '%' vs 'percent', custom labels) are stored unchanged.
  * Identity handling mirrors upsertCustomMeasurement: getClient(actingUserId)
  * for RLS context, rows target userId, and actingUserId stamps the audit
  * columns on both INSERT and UPDATE.
@@ -2069,26 +2086,39 @@ async function bulkUpsertCustomMeasurements(
             numericValue = Number(resolvedValue);
           }
           if (numericValue !== null) {
-            if (storedUnit.trim().toLowerCase() !== 'health') {
-              if (isAmbiguousLegacyWebUnit(storedUnit)) {
-                skippedIndexes.add(idx);
-              } else {
-                const converted =
-                  meta !== undefined
-                    ? convertCustomMeasurement(
-                        numericValue,
-                        row.incomingUnit,
-                        storedUnit
-                      )
-                    : null;
-                if (converted === null || !Number.isFinite(converted)) {
+            if (meta === undefined) {
+              skippedIndexes.add(idx);
+            } else {
+              const normalizedStored = storedUnit.trim().toLowerCase();
+              const normalizedIncoming = row.incomingUnit.trim().toLowerCase();
+              if (
+                normalizedStored === 'health' ||
+                (normalizedStored !== '' &&
+                  normalizedStored === normalizedIncoming)
+              ) {
+                resolvedValue = numericValue;
+              } else if (
+                isConvertibleCustomUnit(row.incomingUnit) &&
+                (isConvertibleCustomUnit(storedUnit) ||
+                  isAmbiguousLegacyWebUnit(storedUnit))
+              ) {
+                if (isAmbiguousLegacyWebUnit(storedUnit)) {
                   skippedIndexes.add(idx);
                 } else {
-                  resolvedValue = converted;
+                  const converted = convertCustomMeasurement(
+                    numericValue,
+                    row.incomingUnit,
+                    storedUnit
+                  );
+                  if (converted === null || !Number.isFinite(converted)) {
+                    skippedIndexes.add(idx);
+                  } else {
+                    resolvedValue = converted;
+                  }
                 }
+              } else {
+                resolvedValue = numericValue;
               }
-            } else {
-              resolvedValue = numericValue;
             }
           }
         }

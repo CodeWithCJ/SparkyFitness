@@ -58,6 +58,8 @@ interface CatalogBulkImportDialogProps {
   idPrefix: string;
   /** True when the server can also download the official release itself. */
   hasOfficialDownload?: boolean;
+  uploadAccept?: string;
+  uploadOptionLabel?: string;
   /** Starts an import; without a file, the official download. */
   onStartImport: (file?: File) => void;
   isStartingImport: boolean;
@@ -76,6 +78,8 @@ export function CatalogBulkImportDialog({
   texts,
   idPrefix,
   hasOfficialDownload = false,
+  uploadAccept = '.zip',
+  uploadOptionLabel,
   onStartImport,
   isStartingImport,
   onDeleteCatalog,
@@ -315,10 +319,11 @@ export function CatalogBulkImportDialog({
                           )}
                         </SelectItem>
                         <SelectItem value="upload">
-                          {t(
-                            'settings.bls.uploadZip',
-                            'Upload local ZIP archive'
-                          )}
+                          {uploadOptionLabel ??
+                            t(
+                              'settings.bls.uploadZip',
+                              'Upload local ZIP archive'
+                            )}
                         </SelectItem>
                       </SelectContent>
                     </Select>
@@ -334,7 +339,7 @@ export function CatalogBulkImportDialog({
                     <Input
                       id={`${idPrefix}-zip-file`}
                       type="file"
-                      accept=".zip"
+                      accept={uploadAccept}
                       onChange={(e) => {
                         const file = e.target.files?.[0] || null;
                         setSelectedFile(file);

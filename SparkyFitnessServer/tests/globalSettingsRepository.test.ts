@@ -291,6 +291,22 @@ describe('globalSettingsRepository', () => {
       );
       expect(params[17]).toBe(false);
     });
+    it('saves the Achievements switch, and leaves it alone when not sent', async () => {
+      mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
+      await globalSettingsRepository.saveGlobalSettings({
+        enable_achievements: false,
+      });
+      const [sql, params] = mockClient.query.mock.calls[0];
+      expect(sql).toContain(
+        'enable_achievements = COALESCE($20, enable_achievements, true)'
+      );
+      expect(params[19]).toBe(false);
+      mockClient.query.mockClear();
+      await globalSettingsRepository.saveGlobalSettings({
+        enable_challenges: true,
+      });
+      expect(mockClient.query.mock.calls[0][1][19]).toBeNull();
+    });
     it('leaves the Challenges switch alone when a save does not send it', async () => {
       mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
       await globalSettingsRepository.saveGlobalSettings({
@@ -326,6 +342,7 @@ describe('globalSettingsRepository', () => {
           false,
           null,
           false,
+          null,
           null,
           null,
           null,

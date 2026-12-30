@@ -1401,8 +1401,6 @@
       "stepCount": "Krok {{currentInstructionIndex}} z {{totalInstructions}}"
     },
     "importFit": {
-      "title": "Importujte soubory FIT",
-      "description": "Nahrajte soubory aktivit FIT exportované z vašeho zařízení nebo aplikace (až 10 najednou). Každý soubor se stane záznamem v deníku s údaji o tepové frekvenci, kolech a dalších údajích. Opětovné nahrání souboru aktualizuje jeho záznam.",
       "importButton": "Importovat soubory {{count}}",
       "importing": "Probíhá import…",
       "successTitle": "Import dokončen",
@@ -2643,10 +2641,6 @@
       "food": {
         "description": "Přidejte do knihovny opakovaně použitelné potraviny včetně porcí a nutričních hodnot.",
         "title": "Databáze potravin (CSV)"
-      },
-      "garminFit": {
-        "description": "Importujte tréninky a data aktivit z binárních souborů .fit.",
-        "title": "Tréninkové aktivity (FIT)"
       },
       "importButton": "Importovat",
       "title": "Import dat"
@@ -6974,28 +6968,21 @@
       "congratsTitle": "Gratulujeme! 🎉",
       "dpo": "Dny po ovulaci (DPO)",
       "fertileWindowChart": "Šance na početí v plodném období",
-      "hptTestTitle": "Těhotenský test (HPT)",
       "implantationDesc": "Oplodněné vajíčko se obvykle uhnízdí 6–12 dní po ovulaci. V tomto období se často neobjevují žádné příznaky, případně jen mírné křeče a špinění. Ty mohou být k nerozeznání od běžného PMS.",
       "implantationTitle": "Období uhnízdění",
       "irregularCaveatDesc": "Kvůli proměnlivosti cyklu mohou být predikce méně přesné. Denní záznamy BBT a testů OPK umožní určit plodné období nejpřesněji.",
       "irregularCaveatTitle": "Zjištěn nepravidelný cyklus",
       "logNegativeHpt": "Zaznamenat negativní HPT",
       "logPositiveHpt": "Zaznamenat pozitivní HPT",
-      "logTestError": "Test se nepodařilo zaznamenat. Zkuste to znovu.",
       "noOvulationEstimate": "Odhad ovulace zatím není k dispozici. Pokračujte v zaznamenávání údajů, aby jej bylo možné vypočítat.",
-      "opkTestTitle": "Ovulační test (OPK / vzestup LH)",
       "ovulationEstimateBasis": " na základě ",
       "ovulationEstimateDetail": "Odhadované datum ovulace je ",
       "pregnancyModeStubDesc": "Režim těhotenství bude k dispozici již brzy ve 4. fázi. Poté do něj převedeme vaše statistiky.",
       "pregnancyModeStubTitle": "Režim těhotenství",
       "startPregnancyMode": "Spustit režim těhotenství",
       "testCountdown": "Testování je nejpřesnější od 10 DPO (za {{n}} dní). Zkuste počkat, abyste předešli zklamání nebo nejasnostem kvůli slabé čárce.",
-      "testDeleted": "Test byl smazán",
-      "testDeletedDesc": "Záznam testu byl odstraněn.",
       "testLogged": "Test byl zaznamenán",
       "testLoggedDesc": "Výsledek testu byl úspěšně zaznamenán.",
-      "testLoggingTitle": "Ovulační a těhotenské testy",
-      "testLogsHistory": "Testy zaznamenané v tomto cyklu",
       "testReady": "Je {{dpo}}. den po ovulaci! Těhotenský test zaznamenaný nyní je velmi přesný. Pro co nejspolehlivější výsledek použijte první ranní moč.",
       "twoWeekWaitTitle": "Dvoutýdenní čekání (TWW)",
       "ovulationIsEstimatedOnBased": "Ovulace je odhadována na <strong>{{ovulationDate}}</strong> na základě: <span>{{basis}}</span>."
@@ -10033,18 +10020,6 @@
   "mainLayout": {
     "sparkyFitnessLogo": "Logo SparkyFitness"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "OPK (LH)",
-      "pregnancyHPT": "Těhotenský test (HPT)",
-      "negative": "Negativní",
-      "lowLH": "Nízký LH",
-      "highLH": "Vysoký LH",
-      "peakSurge": "Vrchol nárůstu",
-      "faintLine": "Slabá linka",
-      "positive": "Pozitivní ✓"
-    }
-  },
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "Komponentu se nepodařilo načíst",
@@ -10088,18 +10063,11 @@
     }
   },
   "fitnessFatigue": {
-    "title": "Připravenost a forma",
     "loadFailed": "Připravenost a formu se nepodařilo načíst.",
-    "outOf": "připravenost ze 100",
     "fitness": "Kondice",
     "fatigue": "Únava",
     "form": "Forma",
     "chartLabel": "Forma za poslední čtyři týdny",
-    "level": {
-      "high": "Připraveni na náročný trénink.",
-      "moderate": "Vhodné pro běžný trénink, ale ne pro ten nejtěžší.",
-      "low": "Nejste zregenerovaní. Lepší je lehký den nebo odpočinek."
-    },
     "status": {
       "fresh": "Svěží: nedávný trénink je lehký ve srovnání s tím, co jste si vybudovali.",
       "tired": "Unavení: nedávný trénink je těžký ve srovnání s tím, co jste si vybudovali.",

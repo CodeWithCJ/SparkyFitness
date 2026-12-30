@@ -11,6 +11,7 @@ import Toast from 'react-native-toast-message';
 import { formatLocalizedNumber } from '../localization';
 import FormInput from '../components/FormInput';
 import FormScreenChrome from '../components/FormScreenChrome';
+import GarminStepGoalSetting from '../components/GarminStepGoalSetting';
 import GoalPresetsSection from '../components/GoalPresetsSection';
 import BodyFatGoalCard from '../components/BodyFatGoalCard';
 import GoalWeightSection from '../components/GoalWeightSection';
@@ -1611,6 +1612,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
         t('goals.sections.activity', { defaultValue: 'Water & exercise' })
       )}
       {renderFields(OTHER_FIELDS)}
+      {!isPresetMode && <GarminStepGoalSetting />}
       {sectionTitle(
         t('goals.sections.meals', { defaultValue: 'Meal calorie distribution' })
       )}

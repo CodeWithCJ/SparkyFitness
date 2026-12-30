@@ -54,6 +54,7 @@ import { useChatRuntime } from '@assistant-ui/react-ai-sdk';
 import { chatFetch, NativeChatTransport } from '../services/api/chatTransport';
 import {
   chatApprovalResponsesReady,
+  chatCallApproval,
   ASK_USER_TOOL_NAME,
   readChatCoachMessage,
   readChatMessageCreatedAt,
@@ -322,6 +323,7 @@ function MessageBubble({
     (s) => s.chatTimestampsVisible
   );
   const isUser = role === 'user';
+  const messageId = useAuiState((s) => s.message.id);
   const [dangerBg, dangerIcon, dangerText, muted] = useCSSVariable([
     '--color-bg-danger-subtle',
     '--color-icon-danger',
@@ -470,8 +472,14 @@ function MessageBubble({
                 )
               }
               renderToolCall={({ part }) => {
-                if (part.approval) {
-                  return <ApprovalCard part={part} readOnly={readOnly} />;
+                const approval = chatCallApproval(messageId, part);
+                if (approval) {
+                  return (
+                    <ApprovalCard
+                      part={{ ...part, approval }}
+                      readOnly={readOnly}
+                    />
+                  );
                 }
                 if (part.toolName === ASK_USER_TOOL_NAME) {
                   return <AskUserToolCard part={part} readOnly={readOnly} />;

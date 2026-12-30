@@ -1,4 +1,5 @@
 import type { DatabaseClient } from '../db/clientScope.js';
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
   MAX_FEATURE_CHOICES,
@@ -175,6 +176,8 @@ async function updateUserPreferences(
         calorie_burn_dedup_mode = COALESCE($86, calorie_burn_dedup_mode),
         running_critical_power_watts = CASE WHEN $88 THEN $87::integer ELSE running_critical_power_watts END,
         cycling_ftp_watts = CASE WHEN $90 THEN $89::integer ELSE cycling_ftp_watts END,
+        workout_refuel_percentage = COALESCE($91, workout_refuel_percentage),
+        use_garmin_step_goal = COALESCE($92, use_garmin_step_goal),
         updated_at = now()
       WHERE user_id = $28
       RETURNING *`,
@@ -269,6 +272,8 @@ async function updateUserPreferences(
         'running_critical_power_watts' in preferenceData,
         preferenceData.cycling_ftp_watts ?? null,
         'cycling_ftp_watts' in preferenceData,
+        preferenceData.workout_refuel_percentage,
+        preferenceData.use_garmin_step_goal,
       ]
     );
     return result.rows[0];
@@ -409,6 +414,8 @@ async function upsertUserPreferences(
        calorie_burn_dedup_mode,
         running_critical_power_watts,
        cycling_ftp_watts,
+       workout_refuel_percentage,
+       use_garmin_step_goal,
        created_at, updated_at
      ) VALUES (
        $1, COALESCE($2, 'yyyy-MM-dd'), COALESCE($44, 'HH:mm'), COALESCE($3, 'lbs'), COALESCE($4, 'in'), COALESCE($5, 'km'),
@@ -479,6 +486,8 @@ async function upsertUserPreferences(
        COALESCE($86, 'off'),
         $87::integer,
         $89::integer,
+       COALESCE($91, 0),
+       COALESCE($92, false),
        now(), now()
      )
      ON CONFLICT (user_id) DO UPDATE SET
@@ -571,6 +580,8 @@ async function upsertUserPreferences(
        calorie_burn_dedup_mode = COALESCE($86, user_preferences.calorie_burn_dedup_mode),
         running_critical_power_watts = CASE WHEN $88 THEN $87::integer ELSE user_preferences.running_critical_power_watts END,
         cycling_ftp_watts = CASE WHEN $90 THEN $89::integer ELSE user_preferences.cycling_ftp_watts END,
+       workout_refuel_percentage = COALESCE($91, user_preferences.workout_refuel_percentage),
+       use_garmin_step_goal = COALESCE($92, user_preferences.use_garmin_step_goal),
        updated_at = now()
      RETURNING *`,
       [
@@ -664,6 +675,8 @@ async function upsertUserPreferences(
         'running_critical_power_watts' in preferenceData,
         preferenceData.cycling_ftp_watts ?? null,
         'cycling_ftp_watts' in preferenceData,
+        preferenceData.workout_refuel_percentage,
+        preferenceData.use_garmin_step_goal,
       ]
     );
     return result.rows[0];
@@ -687,9 +700,11 @@ export type FeatureChoicesMergeResult =
  */
 async function mergeFeatureChoices(
   userId: string,
-  patch: FeatureChoicesPatch
+  patch: FeatureChoicesPatch,
+  /** A caller's own transaction; it keeps and releases this connection. */
+  held?: DatabaseClient
 ): Promise<FeatureChoicesMergeResult> {
-  const client = await getClient(userId);
+  const client = held ?? (await getClient(userId));
   try {
     const result = await client.query(
       // Both sides are worked out from the row being updated, not a separate
@@ -735,7 +750,7 @@ async function mergeFeatureChoices(
     );
     return existing.rowCount ? { status: 'tooMany' } : { status: 'noRow' };
   } finally {
-    client.release();
+    if (!held) (client as PoolClient).release();
   }
 }
 

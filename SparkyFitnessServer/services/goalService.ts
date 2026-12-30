@@ -42,6 +42,8 @@ import {
   isMeasuredExpenditureGoal,
   normalizeCalorieGoalAdjustmentMode,
   resolveMacroGrams,
+  isWorkoutRefuelOn,
+  workoutRefuelForDay,
   type CalorieCyclingDay,
   type CalorieTargetResult,
 } from '@workspace/shared';
@@ -188,10 +190,12 @@ async function getUserGoalsForRange(
     : { preferencesOn: () => null, candidateDays: [startDate] };
 
   let waterEstimatedMap: Record<string, number> = {};
+  let garminStepGoals: Record<string, number> = {};
   let adaptiveTdeeMap: Record<string, AdaptiveTdeeResult> = {};
   let activityByDate = new Map<string, DailyActivity>();
   let deviceTotalsByDate = new Map<string, DeviceProjectionTotal | null>();
   let usualActivityCalories: number | null = null;
+  let startedCaloriesByDate: Record<string, number> | null = null;
   const actorUserId =
     activityAccess.actorUserId ??
     dbContextStorage.getStore()?.authenticatedUserId ??
@@ -205,6 +209,7 @@ async function getUserGoalsForRange(
     let anyAdaptiveDay = false;
     let anyDeviceProjectionDay = false;
     let anyExerciseMacroDay = false;
+    let anyRefuelDay = false;
     for (
       let day = parseISO(startDate);
       !isAfter(day, end);
@@ -213,13 +218,14 @@ async function getUserGoalsForRange(
       const dayPreferences = preferencesOn(format(day, 'yyyy-MM-dd'));
       const adjustmentMode = dayPreferences?.calorie_goal_adjustment_mode;
       anyExerciseMacroDay ||= !!dayPreferences?.adjust_macros_with_exercise;
+      anyRefuelDay ||= !!dayPreferences && isWorkoutRefuelOn(dayPreferences);
       anyAdaptiveDay ||=
         adjustmentMode === 'adaptive' ||
         dayPreferences?.goal_mode_calculation_method === 'adaptive';
       anyDeviceProjectionDay ||=
         adjustmentMode === 'tdee' || adjustmentMode === 'smart';
     }
-    if (anyExerciseMacroDay) {
+    if (anyExerciseMacroDay || anyRefuelDay) {
       [activityByDate, usualActivityCalories] = await Promise.all([
         getDailyActivity(
           userId,
@@ -258,6 +264,16 @@ async function getUserGoalsForRange(
         );
       }
     }
+    if (anyRefuelDay) {
+      // Plan rows nobody started carry estimated calories and are not workouts
+      // done, so they earn no refuel.
+      startedCaloriesByDate =
+        (await exerciseEntryRepository.getStartedExerciseCaloriesByDay(
+          userId,
+          startDate,
+          endDate
+        )) ?? null;
+    }
     if (anyAdaptiveDay) {
       try {
         adaptiveTdeeMap = await adaptiveTdeeService.calculateAdaptiveTdeeRange(
@@ -269,6 +285,22 @@ async function getUserGoalsForRange(
         log(
           'warn',
           `goalService: Failed to bulk fetch adaptive TDEE range for ${userId} [${startDate}, ${endDate}]: ${(err as Error).message}`
+        );
+      }
+    }
+    if (userPreferences.use_garmin_step_goal && includeMacroCheckin) {
+      try {
+        garminStepGoals =
+          await genericHealthRepository.getGarminStepGoalsByDateRange(
+            userId,
+            actorUserId,
+            startDate,
+            endDate
+          );
+      } catch (err) {
+        log(
+          'warn',
+          `goalService: Garmin step goals failed for ${userId}, using the fixed goal: ${(err as Error).message}`
         );
       }
     }
@@ -329,6 +361,8 @@ async function getUserGoalsForRange(
     let usedWeeklyPlanPreset = false;
     // Calorie change from cycling; carbs take it (protein and fat stay fixed).
     let cyclingDeltaKcal = 0;
+    // Calories the day's workouts added (Workout refuel); carbs take them too.
+    let refuelKcal = 0;
 
     if (goals) {
       currentFallback = goals;
@@ -620,6 +654,25 @@ async function getUserGoalsForRange(
         processedGoals.calorie_cycling = cycling;
       }
 
+      // Workout refuel: part of the day's logged workouts on top of an adaptive
+      // target, which is the same on a workout day and a rest day. After the
+      // safety floor, so a target held at the floor still gets all of it.
+      // The day's counted workout calories, but never more than the workouts
+      // actually started.
+      const countedKcal =
+        activityByDate.get(dateStr)?.exercise.otherCalories ?? 0;
+      const refuelInput = startedCaloriesByDate
+        ? Math.min(countedKcal, startedCaloriesByDate[dateStr] ?? 0)
+        : countedKcal;
+      const refuel = dayPreferences
+        ? workoutRefuelForDay(dayPreferences, refuelInput)
+        : null;
+      if (refuel) {
+        refuelKcal = refuel.addedKcal;
+        goalCalories += refuelKcal;
+        processedGoals.workout_refuel = refuel;
+      }
+
       processedGoals.calories = goalCalories;
     }
 
@@ -635,7 +688,8 @@ async function getUserGoalsForRange(
     );
     if (hasPercentageMacro || hasGPerKgMacro || creditApplies) {
       // Grams follow the day's target before cycling; cycling then moves only carbs.
-      const macroCalories = Number(processedGoals.calories) - cyclingDeltaKcal;
+      const macroCalories =
+        Number(processedGoals.calories) - cyclingDeltaKcal - refuelKcal;
       let exerciseCredit = 0;
       if (creditApplies && dayPreferences) {
         // Use the same budget policy as the diary, including adaptive suppression
@@ -726,6 +780,17 @@ async function getUserGoalsForRange(
       processedGoals.fat = cycledMacros.fat;
     }
 
+    // No carb target stays no carb target.
+    if (refuelKcal > 0 && Number(processedGoals.carbs) > 0) {
+      const addedCarbs = Math.round((refuelKcal / 4) * 10) / 10;
+      processedGoals.carbs = Number(processedGoals.carbs) + addedCarbs;
+      processedGoals.exercise_macro_added = {
+        protein: 0,
+        carbs: addedCarbs,
+        fat: 0,
+      };
+    }
+
     // Adjust water goal by exercise water loss if preference is enabled
     if (adjust && userPreferences?.add_exercise_water_to_goal) {
       const waterLoss = waterEstimatedMap[dateStr] || 0;
@@ -737,6 +802,13 @@ async function getUserGoalsForRange(
           water_goal_ml: Number(baseWaterGoal) + waterLoss,
         };
       }
+    }
+
+    // Only in adjusted goals: the goal editors read the unadjusted ones, so
+    // saving them never replaces the person's own step goal with Garmin's.
+    const garminStepGoal = garminStepGoals[dateStr];
+    if (garminStepGoal) {
+      processedGoals = { ...processedGoals, target_steps: garminStepGoal };
     }
 
     if (!includeMacroCheckin) {

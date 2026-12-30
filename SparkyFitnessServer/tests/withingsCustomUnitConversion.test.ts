@@ -622,6 +622,97 @@ describe('Withings custom category unit changes (#4703)', () => {
     expect(outcomes[2]).toMatchObject({ status: 'skipped' });
   });
 
+  it.each([
+    ['N/A', 'bpm', 72],
+    ['N/A', 'kg', 61],
+    ['%', 'percent', 98],
+    ['my_custom_label', 'kg', 61],
+    ['lb', 'percent', 98],
+    ['lbs', 'lbs', 150],
+    ['inches', 'inches', 32],
+    ['lbs', 'percent', 98],
+  ])(
+    'stores generic health sync readings unchanged when stored unit "%s" and incoming unit "%s" match or are non-convertible',
+    async (storedUnit, incomingUnit, value) => {
+      category.measurement_type = storedUnit;
+      const outcomes = await customMeasurementHandler.handleBatch!(
+        [
+          {
+            entry: {
+              type: 'OxygenSaturation',
+              value,
+              unit: incomingUnit,
+              source: 'health_connect',
+            },
+            parsedDate: '2025-06-16',
+            entryTimestamp: '2025-06-16T08:00:00Z',
+            entryHour: 8,
+          },
+        ],
+        {
+          userId: 'user',
+          actingUserId: 'user',
+          resolveCategory: async () => category,
+        } as never
+      );
+
+      expect(outcomes[0]).toMatchObject({ status: 'success' });
+      expect(
+        Number((outcomes[0] as { data: { value: string } }).data.value)
+      ).toBe(value);
+    }
+  );
+
+  it.each(['lbs', 'st_lbs'])(
+    'rejects generic health sync conversion from convertible kg into ambiguous legacy unit "%s"',
+    async (storedUnit) => {
+      category.measurement_type = storedUnit;
+      const outcomes = await customMeasurementHandler.handleBatch!(
+        [
+          {
+            entry: {
+              type: 'LeanBodyMass',
+              value: 61,
+              unit: 'kg',
+              source: 'health_connect',
+            },
+            parsedDate: '2025-06-16',
+            entryTimestamp: '2025-06-16T08:00:00Z',
+            entryHour: 8,
+          },
+        ],
+        {
+          userId: 'user',
+          actingUserId: 'user',
+          resolveCategory: async () => category,
+        } as never
+      );
+
+      expect(outcomes[0]).toMatchObject({ status: 'error' });
+      expect(rows).toHaveLength(0);
+    }
+  );
+
+  it('skips missing categories on bulk upsert with incomingUnit instead of inserting an orphan row', async () => {
+    const bulkResult = await measurementRepository.bulkUpsertCustomMeasurements(
+      'user',
+      'user',
+      [
+        {
+          categoryId: 'deleted-category',
+          value: 61,
+          entryDate: '2025-06-16',
+          frequency: 'Daily',
+          source: 'health_connect',
+          incomingUnit: 'kg',
+        },
+      ]
+    );
+
+    expect(bulkResult).toEqual([null]);
+    expect(rows).toHaveLength(0);
+  });
+
   it('validates and converts string values when incomingUnit is provided', async () => {
     category.measurement_type = 'lb';
     const converted = await measurementRepository.upsertCustomMeasurement(

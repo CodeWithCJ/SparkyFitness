@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { ListChecks } from 'lucide-react';
+import { ListChecks, Pencil } from 'lucide-react';
 import type { RoutineItem } from '@workspace/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import {
   useRoutinesForDay,
@@ -47,6 +48,7 @@ function groupDueRoutines(routines: RoutineItem[]): RoutineGroup[] {
 const RoutinesCard = ({ date }: RoutinesCardProps) => {
   const { t } = useTranslation();
   const { isShown } = useWebFeatures();
+  const { isActingOnBehalf } = useActiveUser();
   const routinesEnabled = isShown('routines');
   const { data, isLoading } = useRoutinesForDay(date, routinesEnabled);
   const { mutate: setDone } = useSetRoutineDone();
@@ -134,6 +136,16 @@ const RoutinesCard = ({ date }: RoutinesCardProps) => {
         <CardTitle className="flex items-center gap-2 text-base">
           <ListChecks className="h-4 w-4" />
           {t('routines.title', 'Routines')}
+          {!isActingOnBehalf && !!data?.routines.length && (
+            <Link
+              to="/settings?section=custom-categories"
+              className="text-muted-foreground hover:text-foreground"
+              title={t('routines.editLink', 'Edit in Custom categories')}
+              aria-label={t('routines.editLink', 'Edit in Custom categories')}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Link>
+          )}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -141,18 +153,16 @@ const RoutinesCard = ({ date }: RoutinesCardProps) => {
           <Skeleton className="h-20 w-full" />
         ) : !data || data.routines.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            <Trans
-              i18nKey="routines.empty2"
-              defaults="No routines yet. Mark a yes/no category as a routine in <site>Settings → Custom categories</site>."
-              components={{
-                site: (
-                  <Link
-                    to="/settings?section=custom-categories"
-                    className="underline underline-offset-2"
-                  />
-                ),
-              }}
-            />
+            {t(
+              'routines.none',
+              'No routines yet. Routines are Yes / No custom categories.'
+            )}{' '}
+            <Link
+              to="/settings?section=custom-categories&add=routine"
+              className="underline underline-offset-2"
+            >
+              {t('routines.add', 'Add a routine')}
+            </Link>
           </p>
         ) : (
           (() => {

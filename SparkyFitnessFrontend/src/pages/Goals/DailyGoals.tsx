@@ -18,6 +18,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useCallback, useMemo, useState } from 'react';
 import { ExpandedGoals } from '@/types/goals';
 import { WaterAndExerciseFields } from './WaterAndExerciseFields';
+import { GarminStepGoalSetting } from './GarminStepGoalSetting';
 import { useCustomNutrients } from '@/hooks/Foods/useCustomNutrients';
 import { useMealTypes } from '@/hooks/Diary/useMealTypes';
 import {
@@ -323,6 +324,7 @@ export const DailyGoals = ({
             state={goals}
             setState={(val) => setGoals(val)}
           />
+          <GarminStepGoalSetting />
 
           <Separator className="my-6" />
 

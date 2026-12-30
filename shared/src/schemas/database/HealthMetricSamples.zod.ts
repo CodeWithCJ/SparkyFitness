@@ -73,7 +73,12 @@ export const bodyBatterySampleSchema = baseSampleSchema.extend({
  * overnight Body Temperature mean both arrive from `healthkit`, so a baseline
  * built per source has to keep them apart. Older samples have none.
  */
-export const SKIN_TEMPERATURE_SITES = ['wrist', 'body'] as const;
+export const SKIN_TEMPERATURE_SITES = [
+  'wrist',
+  'body',
+  'finger',
+  'toe',
+] as const;
 export type SkinTemperatureSite = (typeof SKIN_TEMPERATURE_SITES)[number];
 export const isSkinTemperatureSite = (
   value: unknown
@@ -86,6 +91,7 @@ export const skinTemperatureSampleSchema = baseSampleSchema.extend({
   celsius: z.number().optional(),
   temperature_celsius: z.number().optional(),
   deviation_celsius: z.number().optional(),
+  source_id: z.string().max(256).optional(),
 });
 
 /**

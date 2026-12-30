@@ -10,6 +10,7 @@ import {
   type LabImportMarkerChoice,
   type LabImportRow,
   type LabMarker,
+  type LabMarkerAliasLookup,
   type LabMarkerLabels,
   type LabSex,
 } from '@workspace/shared';
@@ -52,6 +53,8 @@ interface LabImportRowEditorProps {
   markers: LabMarker[];
   labels: LabMarkerLabels;
   sex: LabSex | null;
+  /** The merged and renamed names the review itself was planned with. */
+  aliases: readonly LabMarkerAliasLookup[];
   onApply: (edit: LabImportEdit, value: string) => void;
   onCancel: () => void;
 }
@@ -68,6 +71,7 @@ const LabImportRowEditor = ({
   markers,
   labels,
   sex,
+  aliases,
   onApply,
   onCancel,
 }: LabImportRowEditorProps) => {
@@ -90,7 +94,8 @@ const LabImportRowEditor = ({
     markers,
     labels,
     sex,
-    next ?? labImportEditFromForm(edit, { marker, unit }) ?? edit
+    next ?? labImportEditFromForm(edit, { marker, unit }) ?? edit,
+    aliases
   );
   const shownRange = range ?? {
     low: boundText(preview.range.low),

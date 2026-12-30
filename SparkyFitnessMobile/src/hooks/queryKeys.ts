@@ -272,6 +272,12 @@ export const labMarkersQueryKey = ['labMarkers'] as const;
 export const labLatestQueryKey = ['labLatest'] as const;
 /** Every lab result for one marker, newest first (`builtin:<key>` or `custom:<id>`). */
 export const labHistoryRootQueryKey = ['labHistory'] as const;
+/** Every lab result, newest first, for the by-date view. */
+export const labAllResultsQueryKey = ['labAllResults'] as const;
+/** The other names of the user's lab markers, saved by merges. */
+export const labAliasesQueryKey = ['labAliases'] as const;
+/** The user's own names for built-in lab markers. */
+export const labNamesQueryKey = ['labNames'] as const;
 export const labHistoryQueryKey = (markerId: string) =>
   [...labHistoryRootQueryKey, markerId] as const;
 export const customMeasurementsByDateQueryKey = (date: string) =>
@@ -739,6 +745,10 @@ export const chatWriteModeQueryKey = ['chatWriteMode'] as const;
 /** The user's immunization records, newest first. */
 export const immunizationsQueryKey = ['immunizations'] as const;
 
+/** Injuries and their pain ratings; a write refreshes the whole family. */
+export const injuriesQueryKey = ['injuries'] as const;
+export const injuryQueryKey = (id: string) => ['injuries', id] as const;
+
 /** Every blood pressure range read; a write refreshes the whole family. */
 export const bloodPressureRootQueryKey = ['bloodPressure'] as const;
 export const bloodPressureRangeQueryKey = (
@@ -747,6 +757,7 @@ export const bloodPressureRangeQueryKey = (
 ) => [...bloodPressureRootQueryKey, 'range', startDate, endDate] as const;
 
 export const garminLinkedQueryKey = ['garminLinked'] as const;
+export const garminConnectedQueryKey = ['garminConnected'] as const;
 
 export const powerCurveRootQueryKey = ['powerCurve'] as const;
 export const powerCurveQueryKey = (today: string, days: number) =>

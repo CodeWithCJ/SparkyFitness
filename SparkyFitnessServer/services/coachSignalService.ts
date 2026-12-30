@@ -467,7 +467,7 @@ async function stepsSignal(
 ): Promise<CoachSignalSnapshot> {
   const [steps, goalsByDay] = await Promise.all([
     coachSignalRepository.getStepsForDay(userId, today),
-    goalService.getUserGoalsForRange(userId, today, today),
+    goalService.getUserGoalsForRange(userId, today, today, true),
   ]);
   const goals =
     (goalsByDay as Record<string, Record<string, unknown>>)[today] ?? {};

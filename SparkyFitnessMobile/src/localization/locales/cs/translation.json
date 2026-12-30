@@ -4913,26 +4913,6 @@
       "timestamp": "Časové razítko"
     }
   },
-  "testQuickLog": {
-    "title": "Zaznamenat test",
-    "ovulation": "Ovulační test (OPK)",
-    "pregnancy": "Těhotenský test (HPT)",
-    "recent": "Nedávno zaznamenané testy",
-    "testLogged": "Test zaznamenán",
-    "logFailed": "Test se nepodařilo zaznamenat",
-    "removeFailed": "Test se nepodařilo odebrat",
-    "results": {
-      "negative": "Negativní",
-      "low": "Nízký",
-      "high": "Vysoký",
-      "peak": "Vrchol",
-      "faint": "Slabý",
-      "positive": "Pozitivní"
-    },
-    "ovulationShort": "Ovulace",
-    "pregnancyShort": "Těhotenství",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "bumpPhotos": {
     "title": "Fotografie bříška",
     "add": "Přidat fotografii",
@@ -7385,11 +7365,9 @@
         "hrv": "HRV"
       },
       "loadFailed": "Vaši připravenost se nepodařilo načíst.",
-      "outOf": "připravenost ze 100",
       "fitness": "Kondice",
       "fatigue": "Únava",
-      "formLabel": "Forma",
-      "title": "Připravenost a forma"
+      "formLabel": "Forma"
     },
     "paceZones": {
       "title": "Tempové zóny",
@@ -10768,11 +10746,7 @@
     "spike": "Velký skok: zvolněte",
     "takeRest": "Dopřejte si den odpočinku nebo lehký trénink.",
     "ready": "Jste odpočatí a připraveni.",
-    "explain": "Sčítá, jak dlouhé a náročné vaše tréninky byly. Obvyklá zátěž je váš čtyřtýdenní průměr. Sloupce ukazují poslední 4 týdny; zeleně je tento týden.",
-    "readiness": "Připravenost {{score}}",
-    "readinessHigh": "připraveni na náročný trénink",
-    "readinessModerate": "v pohodě na běžný trénink",
-    "readinessLow": "dnes zvolněte"
+    "explain": "Sčítá, jak dlouhé a náročné vaše tréninky byly. Obvyklá zátěž je váš čtyřtýdenní průměr. Sloupce ukazují poslední 4 týdny; zeleně je tento týden."
   },
   "paceReference": {
     "title": "Vaše závodní tempo",

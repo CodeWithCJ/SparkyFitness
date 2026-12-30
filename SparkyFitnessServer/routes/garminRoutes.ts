@@ -19,7 +19,11 @@ import {
   pushWorkoutPlanToGarmin,
   MAX_PLAN_WEEKS,
 } from '../services/garminWorkoutPushService.js';
-import { GARMIN_PERSONAL_PROVIDER_TYPE, isDayString } from '@workspace/shared';
+import {
+  GARMIN_PERSONAL_PROVIDER_TYPE,
+  GARMIN_PROVIDER_TYPES,
+  isDayString,
+} from '@workspace/shared';
 import {
   getGarminSyncPhaseErrors,
   isGarminServiceUnreachable,
@@ -44,6 +48,12 @@ const garminIpRateLimiter = rateLimit({
 });
 router.use(garminIpRateLimiter);
 router.use(express.json());
+
+const getOwnGarminProvider = (userId: string) =>
+  externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes(
+    userId,
+    GARMIN_PROVIDER_TYPES
+  );
 
 interface GarminManualSyncResponse extends GarminSyncResult {
   failedPhases: string[];
@@ -328,11 +338,7 @@ router.post(
       }
       // Claim the Garmin row itself, as the full sync does: it is either
       // provider type, and a claim by type would miss a Personal API connection.
-      const connection =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          userId,
-          'garmin'
-        );
+      const connection = await getOwnGarminProvider(userId);
       const started = await startProviderSync(
         syncClaimTarget(
           userId,
@@ -605,11 +611,7 @@ router.post(
       );
       // Claim the Garmin row itself: it is either provider type, and a claim
       // by type would miss a Personal API connection.
-      const connection =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          userId,
-          'garmin'
-        );
+      const connection = await getOwnGarminProvider(userId);
       const started = await startProviderSync(
         syncClaimTarget(
           userId,
@@ -633,11 +635,7 @@ router.post(
       const result = await started.running;
       const failedPhases = getGarminSyncPhaseErrors(result);
       // Update the last sync timestamp
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          userId,
-          'garmin'
-        );
+      const provider = await getOwnGarminProvider(userId);
       if (provider && failedPhases.length === 0) {
         await externalProviderRepository.updateProviderLastSync(
           provider.id,
@@ -684,11 +682,7 @@ router.get(
     try {
       const userId = req.userId;
       log('debug', `Garmin /status endpoint called for user: ${userId}`);
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          userId,
-          'garmin'
-        );
+      const provider = await getOwnGarminProvider(userId);
       // log('debug', `Provider data from externalProviderRepository for user ${userId}:`, provider);
       if (provider) {
         // For security, do not send raw tokens to the frontend.
@@ -743,18 +737,16 @@ router.post(
   async (req, res, next) => {
     try {
       const userId = req.userId;
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          userId,
-          'garmin'
-        );
+      const provider = await getOwnGarminProvider(userId);
       if (provider) {
         // Reset first: a failure leaves the link in place, so retrying the
         // unlink finds it and finishes the cleanup.
         await garminWaterPush.resetForNewAccount(userId);
-        await externalProviderRepository.deleteExternalDataProvider(
-          provider.id,
-          userId
+        // Remove all user-owned Garmin provider rows (active and dormant) so a
+        // legacy duplicate cannot immediately resurface as linked.
+        await externalProviderRepository.deleteExternalDataProvidersByUserIdAndProviderTypes(
+          userId,
+          GARMIN_PROVIDER_TYPES
         );
         res.status(200).json({
           success: true,
@@ -868,11 +860,7 @@ router.post(
       if (indoor !== undefined && typeof indoor !== 'boolean') {
         return res.status(400).json({ error: 'indoor must be a boolean.' });
       }
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          req.userId,
-          'garmin'
-        );
+      const provider = await getOwnGarminProvider(req.userId);
       if (!provider || provider.user_id !== req.userId) {
         return res
           .status(400)
@@ -1001,11 +989,7 @@ router.post(
       ) {
         return res.status(400).json({ error: 'date must be YYYY-MM-DD.' });
       }
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          req.userId,
-          'garmin'
-        );
+      const provider = await getOwnGarminProvider(req.userId);
       if (!provider || provider.user_id !== req.userId) {
         return res
           .status(400)

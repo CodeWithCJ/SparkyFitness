@@ -79,6 +79,23 @@ export interface SampleWriteOptions {
    */
   days?: string[];
   /**
+   * Specific prior instants (epoch ms) to remove from named days during a
+   * `merge` write (for example, when re-syncing a clipped skin-temperature
+   * record whose timestamp shifted). Only removes unkeyed legacy samples
+   * (samples without a `source_id`) matching `site`; keyed samples are
+   * reconciled exclusively by `replaceSourceIdsByDay`. On days with no
+   * incoming samples that are not also in `days`, only explicit removals run
+   * without applying `window` to other samples on those days.
+   */
+  replaceByDay?: ReadonlyMap<string, ReadonlySet<number>>;
+  /**
+   * Specific prior `source_id` values to remove from named days during a
+   * `merge` write so moving or dropping a keyed record (such as a Health
+   * Connect skin-temperature record whose sleep cluster expanded) reconciles
+   * its earlier sample without affecting unrelated readings.
+   */
+  replaceSourceIdsByDay?: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
    * Keeps stored samples linked to a workout or sleep session (`ex`/`sl`) in
    * both modes. For writers whose samples belong to no session, so a write
    * under a source a workout also used cannot erase that workout's samples.
@@ -196,7 +213,17 @@ export async function upsertSamplesByDayWithClient(
 ): Promise<number> {
   const mode: SampleWriteMode = options.mode ?? 'replace';
   const extraDays = mode === 'merge' ? (options.days ?? []) : [];
-  if (flatSamples.length === 0 && extraDays.length === 0) return 0;
+  const replaceByDay = mode === 'merge' ? options.replaceByDay : undefined;
+  const replaceSourceIdsByDay =
+    mode === 'merge' ? options.replaceSourceIdsByDay : undefined;
+  if (
+    flatSamples.length === 0 &&
+    extraDays.length === 0 &&
+    (!replaceByDay || replaceByDay.size === 0) &&
+    (!replaceSourceIdsByDay || replaceSourceIdsByDay.size === 0)
+  ) {
+    return 0;
+  }
 
   const byDate = new Map<string, SampleBucket>();
   for (const s of flatSamples) {
@@ -219,10 +246,27 @@ export async function upsertSamplesByDayWithClient(
   // Days with nothing incoming: merged like the others, but only written when
   // a stored row exists (see the skip below).
   const daysWithoutIncoming = new Set<string>();
+  const replaceOnlyDays = new Set<string>();
   for (const day of extraDays) {
     if (byDate.has(day)) continue;
     byDate.set(day, { entry_date: day, device_name: null, samples: [] });
     daysWithoutIncoming.add(day);
+  }
+  if (replaceByDay) {
+    for (const day of replaceByDay.keys()) {
+      if (byDate.has(day)) continue;
+      byDate.set(day, { entry_date: day, device_name: null, samples: [] });
+      daysWithoutIncoming.add(day);
+      replaceOnlyDays.add(day);
+    }
+  }
+  if (replaceSourceIdsByDay) {
+    for (const day of replaceSourceIdsByDay.keys()) {
+      if (byDate.has(day)) continue;
+      byDate.set(day, { entry_date: day, device_name: null, samples: [] });
+      daysWithoutIncoming.add(day);
+      replaceOnlyDays.add(day);
+    }
   }
   let written = 0;
 
@@ -294,18 +338,39 @@ export async function upsertSamplesByDayWithClient(
       const incomingTimes = new Set(
         bucket.samples.map((sample) => Date.parse(String(sample.t)))
       );
+      const bucketReplaceTimes = replaceByDay?.get(bucket.entry_date);
+      const bucketReplaceSourceIds = replaceSourceIdsByDay?.get(
+        bucket.entry_date
+      );
+      const isReplaceOnlyDay = replaceOnlyDays.has(bucket.entry_date);
       const retained = existing.filter((sample) => {
         if (keepsTag(sample)) return true;
         if (options.keepLinked && isLinked(sample)) return true;
         if (mode === 'replace') return false;
-        if (!window) return true;
-        const ms = Date.parse(String(sample.t));
-        if (!Number.isFinite(ms)) return true;
-        if (ms < window.startMs || ms > window.endMs) return true;
-        // Inside the window. A sample tagged with another site stays.
+        // A merge never replaces a stored sample tagged with another site.
         if (typeof sample.site === 'string' && sample.site !== options.site) {
           return true;
         }
+        const isUnkeyed =
+          typeof sample.source_id !== 'string' || sample.source_id.length === 0;
+        if (!isUnkeyed && bucketReplaceSourceIds !== undefined) {
+          // Keyed samples are reconciled exclusively by source_id when the
+          // write carries identity-scoped cleanup, so differently keyed
+          // samples at the same timestamp survive across upload chunks.
+          return !bucketReplaceSourceIds.has(sample.source_id as string);
+        }
+        const ms = Date.parse(String(sample.t));
+        if (!Number.isFinite(ms)) return true;
+        const insideWindow =
+          !isReplaceOnlyDay &&
+          window !== undefined &&
+          ms >= window.startMs &&
+          ms <= window.endMs;
+        const matchesReplaced =
+          isUnkeyed &&
+          bucketReplaceTimes !== undefined &&
+          bucketReplaceTimes.has(ms);
+        if (!insideWindow && !matchesReplaced) return true;
         // Without an entry id, the whole span is replaced. With one, another
         // entry's samples in that span stay, unless that entry is gone.
         const ex = options.ex;
@@ -320,6 +385,9 @@ export async function upsertSamplesByDayWithClient(
           !orphaned.has(sample.ex)
         );
       });
+      if (isReplaceOnlyDay && retained.length === existing.length) {
+        continue;
+      }
 
       let incoming = bucket.samples;
       if (options.keepLinked && options.skipLinkedDuplicates) {
@@ -384,7 +452,11 @@ export async function upsertSamplesByDay(
   flatSamples: FlatHealthSample[],
   options: SampleWriteOptions = {}
 ): Promise<number> {
-  const clearsDays = options.mode === 'merge' && !!options.days?.length;
+  const clearsDays =
+    options.mode === 'merge' &&
+    (!!options.days?.length ||
+      !!options.replaceByDay?.size ||
+      !!options.replaceSourceIdsByDay?.size);
   if (flatSamples.length === 0 && !clearsDays) return 0;
 
   const client = await getClient(userId, actingUserId);

@@ -146,6 +146,7 @@ const Social = () => {
         <CardContent>
           <ProfileForm
             defaultName={user?.fullName ?? ''}
+            defaultHandle={status.data.reserved_handle ?? undefined}
             reportContact={status.data.report_contact}
           />
         </CardContent>
