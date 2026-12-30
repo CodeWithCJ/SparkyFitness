@@ -115,6 +115,7 @@ interface StepperInputProps {
   /** Compact size for inline use in set rows */
   compact?: boolean;
   inputWidth?: number;
+  controlHeight?: number;
   /**
    * Stretch to the parent's width with a flexible input, keeping the compact
    * buttons but padding their hit area to 44pt tall. For dense set rows.
@@ -142,6 +143,7 @@ function StepperInput({
   accessibilityLabels,
   compact = false,
   inputWidth = compact ? 48 : 56,
+  controlHeight,
   fill = false,
   hideSteppers = false,
 }: StepperInputProps) {
@@ -152,6 +154,7 @@ function StepperInput({
   const [isFocused, setIsFocused] = useState(false);
 
   const size = compact || fill ? 32 : 40;
+  const height = controlHeight ?? size;
   const iconSize = compact || fill ? 18 : 20;
   const fontSize = compact || fill ? 16 : 20;
   const buttonHitSlop = fill ? { top: 6, bottom: 6 } : undefined;
@@ -181,7 +184,7 @@ function StepperInput({
           onPress={onDecrement}
           style={{
             width: size,
-            height: size,
+            height,
             borderRightWidth: 1,
             borderRightColor: borderColor,
           }}
@@ -213,7 +216,7 @@ function StepperInput({
         className="text-text-primary text-base text-center"
         style={{
           ...(inputFlex ? { flex: 1, minWidth: 0 } : { width: inputWidth }),
-          height: size,
+          height,
           fontSize,
           lineHeight: fontSize + 2,
           padding: 0,
@@ -227,7 +230,7 @@ function StepperInput({
           onPress={onIncrement}
           style={{
             width: size,
-            height: size,
+            height,
             borderLeftWidth: 1,
             borderLeftColor: borderColor,
           }}

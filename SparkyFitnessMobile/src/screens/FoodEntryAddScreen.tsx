@@ -22,7 +22,6 @@ import {
   Keyboard,
   Platform,
   StyleSheet,
-  useWindowDimensions,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import {
@@ -60,7 +59,7 @@ import {
   FoodNutrientBreakdown,
 } from '../components/FoodNutritionSummary';
 import LiveDailyTotalsStrip, {
-  shouldWrapLiveDailyTotals,
+  useWrapLiveDailyTotals,
 } from '../components/LiveDailyTotalsStrip';
 import { fetchGoalsRange } from '../services/api/goalsApi';
 import {
@@ -548,8 +547,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
 }) => {
   const { item, date: initialDate } = route.params;
   const { t } = useTranslation();
-  const { width, fontScale } = useWindowDimensions();
-  const scrollDailyTotals = shouldWrapLiveDailyTotals(width, fontScale);
+  const scrollDailyTotals = useWrapLiveDailyTotals();
   const pickerMode = route.params?.pickerMode ?? 'log-entry';
   const returnDepth = route.params?.returnDepth ?? 1;
   const ingredientIndex = route.params?.ingredientIndex;
@@ -3249,6 +3247,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       date={selectedDate}
       delta={liveDailyDelta}
       showNetCarbs={showNetCarbs}
+      className={scrollDailyTotals ? '-mx-4 -mt-4' : undefined}
     />
   );
 
@@ -3267,9 +3266,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           quantityFieldFocused && !quantityLocked ? quantityBarHeight + 16 : 0
         }
       >
-        {scrollDailyTotals && dailyTotals && (
-          <View className="-mx-4 -mt-4">{dailyTotals}</View>
-        )}
+        {scrollDailyTotals && dailyTotals}
         {recipeImportTarget && (
           <Text className="text-text-secondary">
             {t('recipeImport.amountRequired', {

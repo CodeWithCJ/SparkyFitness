@@ -1,5 +1,6 @@
 import React from 'react';
-import { Platform } from 'react-native';
+import { testLiveDailyTotalsLayout } from './helpers/liveDailyTotalsLayoutTestUtils';
+import { Platform, ScrollView } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { pressAction } from './helpers/nativeHeaderTestUtils';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -27,6 +28,10 @@ const mockNavigation = {
   push: jest.fn(),
   setParams: jest.fn(),
 } as unknown as RootStackScreenProps<'EditLoggedMeal'>['navigation'];
+
+jest.mock('../../src/components/LiveDailyTotalsStrip', () =>
+  require('./helpers/liveDailyTotalsLayoutTestUtils').mockLiveDailyTotalsStrip()
+);
 
 jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual('@react-navigation/native');
@@ -386,6 +391,8 @@ describe('EditLoggedMealScreen', () => {
         />
       </SafeAreaProvider>
     );
+
+  testLiveDailyTotalsLayout(renderScreen, ScrollView, '-mx-4 -mt-4');
 
   it('saves merged payload (name, meal_type, meal_type_id, foods) on Save', () => {
     const screen = renderScreen();

@@ -24,12 +24,16 @@ interface LiveDailyTotalsStripProps {
   delta: Partial<LiveNutritionDelta>;
   showNetCarbs?: boolean;
   enabled?: boolean;
+  className?: string;
 }
 
 const MIN_FOUR_COLUMN_WIDTH = 280;
 
-export const shouldWrapLiveDailyTotals = (width: number, fontScale: number) =>
-  (width - 32) / fontScale < MIN_FOUR_COLUMN_WIDTH;
+export function useWrapLiveDailyTotals() {
+  const { width, fontScale } = useWindowDimensions();
+  // Allow for the strip's horizontal padding before comparing text-scaled space.
+  return (width - 32) / fontScale < MIN_FOUR_COLUMN_WIDTH;
+}
 
 const FocusRefetcher: React.FC<{ refetch: () => void; enabled: boolean }> = ({
   refetch,
@@ -52,11 +56,10 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
   delta,
   showNetCarbs = false,
   enabled = true,
+  className = '',
 }) => {
   const { t } = useTranslation();
-  const { width, fontScale } = useWindowDimensions();
-  // Allow for the strip's horizontal padding before comparing text-scaled space.
-  const useTwoColumns = shouldWrapLiveDailyTotals(width, fontScale);
+  const useTwoColumns = useWrapLiveDailyTotals();
   const energyUnit = useEnergyUnit();
   const displayMode = useAppPreferencesStore(
     (s) => s.liveDailyTotalsDisplayMode
@@ -97,7 +100,7 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
         )}
         <View
           testID="live-daily-totals-loading"
-          className="bg-surface border-b border-border px-4 py-2.5 flex-row items-center justify-center gap-2"
+          className={`bg-surface border-b border-border px-4 py-2.5 flex-row items-center justify-center gap-2 ${className}`}
         >
           <ActivityIndicator size="small" />
           <Text className="text-xs text-text-muted">
@@ -187,7 +190,7 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
         accessibilityHint={t('liveDailyTotals.toggleHint', {
           defaultValue: 'Tap to switch between consumed and remaining totals',
         })}
-        className="bg-surface border-b border-border px-4 py-2"
+        className={`bg-surface border-b border-border px-4 py-2 ${className}`}
       >
         <View className="flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <View className="max-w-full flex-row flex-wrap items-baseline gap-x-1.5">
