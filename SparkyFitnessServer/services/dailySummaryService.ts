@@ -342,7 +342,10 @@ export async function getDailySummary({
     // have moved, so the card and the Diary show the same number.
     ...(weeklyBudget
       ? {
-          weeklyCalorieBudget: { ...weeklyBudget, target: calorieBalance.goal },
+          weeklyCalorieBudget: {
+            ...weeklyBudget,
+            target: calorieBalance.goal,
+          },
         }
       : {}),
     // Extra calories while breastfeeding (#1929); no birth date in it.
