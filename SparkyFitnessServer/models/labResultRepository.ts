@@ -1,3 +1,4 @@
+import { withTransaction, type TransactionClient } from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 import {
   LAB_MARKER_PRESETS,
@@ -123,19 +124,24 @@ const nameTakenError = (name: string) =>
  * merge is moving away, before either commits. It is released at commit.
  */
 async function lockLabMarkers(
-  client: QueryClient,
+  client: TransactionClient,
   userId: string
 ): Promise<void> {
+  if (client.getTransactionStatus() !== 'T') {
+    throw new Error('Lab marker locks require an active transaction');
+  }
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
     `lab-markers:${userId}`,
   ]);
 }
-/** Refuses a custom marker name the user already gave a built-in marker. */
-async function assertNotBuiltInName(
-  client: QueryClient,
+
+/** Serialize the name check with built-in renames through the caller's commit. */
+async function lockAndCheckCustomMarkerName(
+  client: TransactionClient,
   userId: string,
   name: string
 ): Promise<void> {
+  await lockLabMarkers(client, userId);
   const taken = await client.query(
     'SELECT 1 FROM lab_marker_names WHERE user_id = $1 AND lower(display_name) = lower($2)',
     [userId, name]
@@ -151,8 +157,7 @@ export async function createLabMarker(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
-    await lockLabMarkers(client, userId);
-    await assertNotBuiltInName(client, userId, data.name);
+    await lockAndCheckCustomMarkerName(client, userId, data.name);
     const result = await client.query(
       `INSERT INTO lab_markers (
         user_id, name, unit, ref_range_low, ref_range_high,
@@ -185,8 +190,8 @@ export async function updateLabMarker(
   data: UpdateLabMarkerBody,
   authenticatedUserId?: string
 ): Promise<LabMarkerResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
-  try {
+  const context = { targetUserId: userId, actorUserId: authenticatedUserId };
+  return withTransaction(context, async (client) => {
     const { assignments, values } = buildUpdate(
       {
         name: data.name,
@@ -196,9 +201,8 @@ export async function updateLabMarker(
       },
       4
     );
-    await client.query('BEGIN');
     if (data.name !== undefined) {
-      await assertNotBuiltInName(client, userId, data.name);
+      await lockAndCheckCustomMarkerName(client, userId, data.name);
     }
     const result = await client.query(
       `UPDATE lab_markers
@@ -210,14 +214,8 @@ export async function updateLabMarker(
     if (result.rows[0] && data.name !== undefined) {
       await dropNameAlias(client, userId, data.name);
     }
-    await client.query('COMMIT');
     return result.rows[0] ? mapRowToMarker(result.rows[0]) : null;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 /** Deleting a marker also deletes its results (ON DELETE CASCADE). */
@@ -904,7 +902,7 @@ async function dropKeyAlias(
  * marker's alias: what the person named on purpose wins.
  */
 async function dropNameAlias(
-  client: QueryClient,
+  client: TransactionClient,
   userId: string,
   name: string
 ): Promise<void> {
