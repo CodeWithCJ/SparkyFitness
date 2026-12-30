@@ -380,13 +380,15 @@ async function clearOldChatHistory(authenticatedUserId: string) {
 async function getSparkyChatHistory(
   authenticatedUserId: string,
   accountUserId: string,
-  coachId: string | null = null
+  coachId: string | null = null,
+  chatId: string | null = null
 ) {
   try {
     const history = await chatRepository.getChatHistoryByUserId(
       authenticatedUserId,
       accountUserId,
-      coachId
+      coachId,
+      chatId
     );
     return history;
   } catch (error) {
@@ -754,7 +756,8 @@ async function prepareChatContext(
   // private network (a LAN Ollama), as in the chat call itself.
   actorIsAdmin = false,
   // Streaming chat: a described meal goes to the Meal Card (see getSystemPrompt).
-  mealCard = false
+  mealCard = false,
+  chatId?: string
 ) {
   const switched = userId !== authenticatedUserId;
   const loadContextInputs = async () => {
@@ -846,6 +849,7 @@ async function prepareChatContext(
     outsideTools,
     actorIsAdmin,
     familyMembers,
+    chatId,
   };
 
   if (categoriesAreManual) {
@@ -2806,7 +2810,8 @@ async function processChatMessage(
   actorIsAdmin = false,
   toolCategories?: readonly string[],
   conversationId?: string,
-  coachId?: string | null
+  coachId?: string | null,
+  chatId?: string
 ) {
   try {
     if (!Array.isArray(messages) || messages.length === 0) {
@@ -2913,14 +2918,17 @@ async function processChatMessage(
       ),
       heldBackChatTools(messages),
       false,
-      actorIsAdmin
+      actorIsAdmin,
+      false,
+      chatId
     );
 
     if (messages.at(-1)?.role === 'user') {
       await chatRepository.cancelChatApprovals(
         authenticatedUserId,
         userId,
-        conversationId
+        conversationId,
+        chatId
       );
     }
 
@@ -3044,6 +3052,7 @@ async function processChatMessage(
     await chatRepository
       .saveChatHistory({
         user_id: authenticatedUserId,
+        chat_id: chatId,
         metadata: accountHistoryMetadata(userId, authenticatedUserId, coachId),
         content: userMessageContent,
         messageType: 'user',
@@ -3070,6 +3079,7 @@ async function processChatMessage(
       await chatRepository
         .saveChatHistory({
           user_id: authenticatedUserId,
+          chat_id: chatId,
           metadata: accountHistoryMetadata(
             userId,
             authenticatedUserId,
@@ -3545,19 +3555,27 @@ export async function claimChatTurn(
   accountId: string,
   conversationId?: string,
   deadlineMs = Date.now() + CHAT_REQUEST_TIMEOUT_MS,
-  coachId?: string | null
+  coachId?: string | null,
+  chatId?: string
 ) {
   const continuation = prompt.role === 'assistant';
   const { content, parts } = continuation
     ? { content: '', parts: [] }
     : describeUserMessage(toCoreMessages([prompt])[0]);
-  return claimChatTurnPrompt(rowId, actorId, content, parts, {
-    ...accountHistoryMetadata(accountId, actorId, coachId),
-    ...(conversationId ? { chat_conversation_id: conversationId } : {}),
-    turnId,
-    turnDeadline: deadlineMs,
-    ...(continuation ? { turnHidden: true, continuationOf: prompt.id } : {}),
-  });
+  return claimChatTurnPrompt(
+    rowId,
+    actorId,
+    content,
+    parts,
+    {
+      ...accountHistoryMetadata(accountId, actorId, coachId),
+      ...(conversationId ? { chat_conversation_id: conversationId } : {}),
+      turnId,
+      turnDeadline: deadlineMs,
+      ...(continuation ? { turnHidden: true, continuationOf: prompt.id } : {}),
+    },
+    chatId
+  );
 }
 
 async function processChatMessageStream(
@@ -3572,7 +3590,8 @@ async function processChatMessageStream(
   turnId?: string,
   producerSignal?: AbortSignal,
   rowId?: string,
-  coachId?: string | null
+  coachId?: string | null,
+  chatId?: string
 ) {
   let continuation: UIMessage | undefined;
   let continuationContent = '';
@@ -3742,7 +3761,8 @@ async function processChatMessageStream(
       heldBackChatTools(messages),
       approvals,
       actorIsAdmin,
-      true
+      true,
+      chatId
     );
 
     const lastMessage = messages.at(-1);
@@ -3769,6 +3789,7 @@ async function processChatMessageStream(
         saved.user_id !== authenticatedUserId ||
         (metadata?.account_user_id ?? authenticatedUserId) !== userId ||
         metadata?.chat_conversation_id !== conversationId ||
+        (saved.chat_id ?? undefined) !== chatId ||
         saved.message_type !== 'assistant' ||
         !Array.isArray(saved.parts)
       ) {
@@ -3839,7 +3860,8 @@ async function processChatMessageStream(
       await chatRepository.cancelChatApprovals(
         authenticatedUserId,
         userId,
-        conversationId
+        conversationId,
+        chatId
       );
     }
     const storedSource = readChatOutsideSource(continuation?.metadata);
@@ -4145,6 +4167,7 @@ async function processChatMessageStream(
                 .find((msg) => msg.role === 'user');
               await chatRepository.saveChatHistory({
                 user_id: authenticatedUserId,
+                chat_id: chatId,
                 metadata: {
                   ...accountHistoryMetadata(
                     userId,
@@ -4200,6 +4223,7 @@ async function processChatMessageStream(
             }
             const history = {
               user_id: authenticatedUserId,
+              chat_id: chatId,
               metadata: {
                 ...(turnId ? { turnId } : {}),
                 custom: {

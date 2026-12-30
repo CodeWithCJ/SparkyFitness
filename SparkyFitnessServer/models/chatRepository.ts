@@ -404,6 +404,7 @@ async function getActiveVisionAiServiceSetting(accountUserId: string) {
     if (isHeld) client.release();
   }
 }
+// Leaves newer chats alone, like clearAllChatHistory.
 async function clearOldChatHistory(userId: string) {
   const client = await getClient(userId);
   try {
@@ -411,6 +412,7 @@ async function clearOldChatHistory(userId: string) {
       `
       DELETE FROM sparky_chat_history
       WHERE created_at < NOW() - INTERVAL '7 days'
+        AND chat_id IS NULL
     `,
       []
     );
@@ -425,6 +427,8 @@ async function clearOldChatHistory(userId: string) {
 // cleared on its own: tools follow the account, and a turn from one account
 // must not reach the model as context in another.
 const IN_ACCOUNT = "COALESCE(metadata->>'account_user_id', user_id::text) = $2";
+// NULL is the original chat, so a caller that names no chat gets only that one.
+const IN_CHAT = 'chat_id IS NOT DISTINCT FROM $3::uuid';
 
 // A coach's thread is the rows whose metadata.coach_id is that coach. The
 // server sets the marker; the main Sparky thread (coachId null) leaves them
@@ -432,7 +436,8 @@ const IN_ACCOUNT = "COALESCE(metadata->>'account_user_id', user_id::text) = $2";
 async function getChatHistoryByUserId(
   userId: string,
   accountUserId: string = userId,
-  coachId: string | null = null
+  coachId: string | null = null,
+  chatId: string | null = null
 ) {
   const client = await getClient(userId); // User-specific operation
   try {
@@ -445,14 +450,15 @@ async function getChatHistoryByUserId(
                    ELSE COALESCE(m.metadata, '{}'::jsonb) || jsonb_build_object('pendingTurnId', checkpoint.turn_id) END AS metadata
        FROM (
          SELECT * FROM sparky_chat_history WHERE user_id = $1 AND ${IN_ACCOUNT}
+           AND ${IN_CHAT}
            AND metadata->>'turnHidden' IS DISTINCT FROM 'true'
-           AND COALESCE(metadata->>'coach_id', '') = $3
+           AND COALESCE(metadata->>'coach_id', '') = $4
          ORDER BY created_at DESC LIMIT 50
        ) m
        LEFT JOIN LATERAL (
          SELECT metadata->>'turnId' AS turn_id, metadata->>'turnState' AS state
          FROM sparky_chat_history
-         WHERE user_id = $1 AND ${IN_ACCOUNT} AND message_type = 'user'
+         WHERE user_id = $1 AND ${IN_ACCOUNT} AND ${IN_CHAT} AND message_type = 'user'
            AND metadata->>'continuationOf' = m.id::text
            AND metadata->>'continuationFrom' IS NOT DISTINCT FROM m.metadata->>'turnId'
          ORDER BY created_at DESC LIMIT 1
@@ -460,7 +466,7 @@ async function getChatHistoryByUserId(
                   AND checkpoint.state IS DISTINCT FROM 'complete'
                   AND checkpoint.state IS DISTINCT FROM 'cancelled'
        ORDER BY m.created_at ASC`,
-      [userId, accountUserId, coachId ?? '']
+      [userId, accountUserId, chatId, coachId ?? '']
     );
     return result.rows;
   } finally {
@@ -570,6 +576,27 @@ async function deleteChatHistoryEntry(id: string, userId: string) {
     client.release();
   }
 }
+// Whether messages may be filed under this chat: it is this person's, in this
+// account, and not the original, whose messages keep chat_id NULL.
+export async function isOwnChat(
+  chatId: string,
+  userId: string,
+  accountUserId: string
+): Promise<boolean> {
+  const client = await getClient(userId); // User-specific operation
+  try {
+    const result = await client.query(
+      `SELECT 1 FROM sparky_chats
+       WHERE id = $1 AND user_id = $2 AND account_user_id = $3 AND NOT is_original`,
+      [chatId, userId, accountUserId]
+    );
+    return result.rows.length > 0;
+  } finally {
+    client.release();
+  }
+}
+// Clears the original chat and the coach threads. Apps that know nothing about
+// chats call this, so it leaves the chats they cannot show.
 async function clearAllChatHistory(
   userId: string,
   accountUserId: string = userId
@@ -577,8 +604,9 @@ async function clearAllChatHistory(
   const client = await getClient(userId); // User-specific operation
   try {
     await client.query(
-      `DELETE FROM sparky_chat_history WHERE user_id = $1 AND ${IN_ACCOUNT}`,
-      [userId, accountUserId]
+      `DELETE FROM sparky_chat_history
+       WHERE user_id = $1 AND ${IN_ACCOUNT} AND ${IN_CHAT}`,
+      [userId, accountUserId, null]
     );
     return true;
   } finally {
@@ -600,8 +628,8 @@ async function saveChatHistory(
   const client = await getClient(historyData.user_id); // User-specific operation
   try {
     await client.query(
-      `INSERT INTO sparky_chat_history (user_id, content, message_type, metadata, parts, id, created_at)
-       VALUES ($1, $2, $3, $4, $5, COALESCE($6::uuid, gen_random_uuid()), now())`,
+      `INSERT INTO sparky_chat_history (user_id, content, message_type, metadata, parts, id, chat_id, created_at)
+       VALUES ($1, $2, $3, $4, $5, COALESCE($6::uuid, gen_random_uuid()), $7, now())`,
       [
         historyData.user_id,
         historyData.content,
@@ -609,6 +637,7 @@ async function saveChatHistory(
         metadataParam(historyData.metadata),
         historyData.parts ? JSON.stringify(historyData.parts) : null,
         historyData.id ?? null,
+        historyData.chat_id ?? null,
       ]
     );
     return true;
@@ -650,11 +679,12 @@ export async function claimChatTurnPrompt(
   userId: string,
   content: string,
   parts: unknown[],
-  metadata: object
+  metadata: object,
+  chatId: string | null = null
 ) {
   return withTurnLock(id, userId, async (client) => {
     const result = await client.query(
-      `INSERT INTO sparky_chat_history (id, user_id, content, message_type, metadata, parts, created_at)
+      `INSERT INTO sparky_chat_history (id, user_id, content, message_type, metadata, parts, chat_id, created_at)
        SELECT $1, $2, $3, 'user', CASE WHEN $4::jsonb ? 'continuationOf' THEN
          $4::jsonb || jsonb_build_object('continuationFrom', (
            SELECT metadata->>'turnId' FROM sparky_chat_history
@@ -662,9 +692,16 @@ export async function claimChatTurnPrompt(
              AND message_type = 'assistant'
              AND metadata->>'account_user_id' IS NOT DISTINCT FROM ($4::jsonb->>'account_user_id')
            LIMIT 1
-         )) ELSE $4::jsonb END, $5, now()
+         )) ELSE $4::jsonb END, $5, $6::uuid, now()
        WHERE NOT EXISTS (SELECT 1 FROM sparky_chat_history WHERE id = $1 AND user_id = $2)`,
-      [id, userId, content, JSON.stringify(metadata), JSON.stringify(parts)]
+      [
+        id,
+        userId,
+        content,
+        JSON.stringify(metadata),
+        JSON.stringify(parts),
+        chatId,
+      ]
     );
     return result.rowCount === 1;
   });
@@ -725,6 +762,7 @@ const APPROVAL_IN_TURN = `answer.message_type = 'assistant' AND answer.user_id =
   AND answer.id::text = lower(prompt.metadata->>'continuationOf')
   AND answer.metadata->>'turnId' IS NOT DISTINCT FROM prompt.metadata->>'continuationFrom'
   AND answer.metadata->>'account_user_id' IS NOT DISTINCT FROM prompt.metadata->>'account_user_id'
+  AND answer.chat_id IS NOT DISTINCT FROM prompt.chat_id
   AND answer.metadata->>'chat_conversation_id' IS NOT DISTINCT FROM prompt.metadata->>'chat_conversation_id'`;
 
 export async function settleFailedApprovalTurn(
@@ -798,7 +836,8 @@ export async function completeChatTurn(
     const updated = await client.query(
       `UPDATE sparky_chat_history SET metadata = metadata || '{"turnState":"complete"}'::jsonb
        WHERE id = $1 AND user_id = $2 AND message_type = 'user' AND metadata->>'turnState' IS NULL
-         AND (metadata->>'turnDeadline' IS NULL OR (metadata->>'turnDeadline')::bigint > EXTRACT(EPOCH FROM clock_timestamp()) * 1000)`,
+         AND (metadata->>'turnDeadline' IS NULL OR (metadata->>'turnDeadline')::bigint > EXTRACT(EPOCH FROM clock_timestamp()) * 1000)
+       RETURNING chat_id`,
       [id, actor]
     );
     if (!updated.rowCount) return false;
@@ -819,9 +858,9 @@ export async function completeChatTurn(
         throw new Error('Approval continuation disappeared.');
     } else {
       await client.query(
-        `INSERT INTO sparky_chat_history (id,user_id,content,parts,metadata,message_type,created_at)
-        VALUES ($1,$2,$3,$4,$5,'assistant',now())`,
-        args
+        `INSERT INTO sparky_chat_history (id,user_id,content,parts,metadata,chat_id,message_type,created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,'assistant',now())`,
+        [...args, updated.rows[0].chat_id]
       );
     }
     return true;
@@ -861,7 +900,8 @@ export async function getChatTurnStatus(
 async function cancelChatApprovals(
   userId: string,
   accountUserId: string,
-  conversationId?: string
+  conversationId?: string,
+  chatId?: string
 ) {
   const client = await getClient(userId);
   try {
@@ -872,10 +912,10 @@ async function cancelChatApprovals(
              (part->'approval') || '{"approved":false,"reason":"A new user message cancelled this call."}'::jsonb)
            ELSE part END ORDER BY ordinal)
          FROM jsonb_array_elements(parts) WITH ORDINALITY AS item(part, ordinal)
-       ) WHERE user_id = $1 AND ${IN_ACCOUNT}
-         AND metadata->>'chat_conversation_id' IS NOT DISTINCT FROM $3::text
+       ) WHERE user_id = $1 AND ${IN_ACCOUNT} AND ${IN_CHAT}
+         AND metadata->>'chat_conversation_id' IS NOT DISTINCT FROM $4::text
          AND parts @> '[{"state":"approval-requested"}]'::jsonb`,
-      [userId, accountUserId, conversationId ?? null]
+      [userId, accountUserId, chatId ?? null, conversationId ?? null]
     );
   } finally {
     client.release();

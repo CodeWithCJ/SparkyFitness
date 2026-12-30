@@ -25,6 +25,7 @@ import {
 import {
   cancelChatTurn,
   getChatTurnStatus,
+  isOwnChat,
   markChatTurnFailed,
 } from '../models/chatRepository.js';
 import chatService, {
@@ -366,6 +367,10 @@ router.post(
  *               service_config_id:
  *                 type: string
  *                 format: uuid
+ *               chatId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: The chat to save to; leave out for the original chat.
  *               action:
  *                 type: string
  *                 enum: [save_ai_service_settings]
@@ -481,6 +486,8 @@ router.post('/', authenticate, async (req, res, next) => {
       );
       return res.status(200).json(result);
     }
+    const chat = await chatIdFor(req, res, req.body?.chatId, coachId.data);
+    if (!chat) return;
     const isAdmin = await resolveIsAdmin(req.user, req.authenticatedUserId);
     const {
       content,
@@ -496,7 +503,8 @@ router.post('/', authenticate, async (req, res, next) => {
       typeof req.body?.conversationId === 'string'
         ? req.body.conversationId
         : undefined,
-      coachId.data
+      coachId.data,
+      chat.chatId
     );
     return res.status(200).json({ content, action: actionType, executedTools });
   } catch (error) {
@@ -553,6 +561,31 @@ router.post('/', authenticate, async (req, res, next) => {
 // The coach whose thread a request is about; absent for the main Sparky chat.
 const coachIdSchema = z.uuid().optional();
 const coachIdFrom = (value: unknown) => coachIdSchema.safeParse(value);
+
+// The chat a request names; absent for the original chat. Answers the request
+// itself and returns null when the chat cannot be used.
+const chatIdSchema = z.uuid().toLowerCase().optional();
+async function chatIdFor(
+  req: express.Request,
+  res: express.Response,
+  value: unknown,
+  coachId?: string
+): Promise<{ chatId?: string } | null> {
+  const parsed = chatIdSchema.safeParse(value);
+  if (!parsed.success || (parsed.data && coachId)) {
+    res.status(400).json({ error: 'Invalid chat.' });
+    return null;
+  }
+  const chatId = parsed.data;
+  if (
+    chatId &&
+    !(await isOwnChat(chatId, req.authenticatedUserId, req.userId))
+  ) {
+    res.status(404).json({ error: 'Chat not found.' });
+    return null;
+  }
+  return { chatId };
+}
 
 const chatTurns = new ChatTurnStreams();
 const turnParams = z.object({ turnId: z.uuid() });
@@ -702,7 +735,9 @@ router.post('/stream', authenticate, async (req, res, next) => {
     });
   }
   try {
-    // Refuse a coach that is not the person's before a turn is claimed.
+    // Refuse a chat or coach that is not the person's before a turn is claimed.
+    const chat = await chatIdFor(req, res, req.body.chatId, coachId.data);
+    if (!chat) return;
     if (coachId.data) {
       await getCoachChatContext(
         req.userId,
@@ -724,7 +759,8 @@ router.post('/stream', authenticate, async (req, res, next) => {
         turnId,
         signal,
         key,
-        coachId.data
+        coachId.data,
+        chat.chatId
       );
     if (turnId) {
       const key = turnRowId(req.authenticatedUserId, req.userId, turnId);
@@ -755,7 +791,8 @@ router.post('/stream', authenticate, async (req, res, next) => {
             req.userId,
             conversationId,
             deadline,
-            coachId.data
+            coachId.data,
+            chat.chatId
           );
           if (!claimed) return null;
           if (signal.aborted) {
@@ -1119,11 +1156,22 @@ router.delete(
  *     tags: [AI & Insights]
  *     security:
  *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: chatId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: The chat to read; leave out for the original chat.
  *     responses:
  *       200:
  *         description: Chat history.
+ *       400:
+ *         description: Invalid chat or coach.
  *       403:
  *         description: Forbidden.
+ *       404:
+ *         description: Chat not found.
  *       500:
  *         description: Server error.
  */
@@ -1139,10 +1187,13 @@ router.get('/sparky-chat-history', authenticate, async (req, res, next) => {
         .status(403)
         .json({ error: 'Coaches are only for the account owner.' });
     }
+    const chat = await chatIdFor(req, res, req.query.chatId, coachId.data);
+    if (!chat) return;
     const history = await chatService.getSparkyChatHistory(
       req.authenticatedUserId,
       req.userId,
-      coachId.data ?? null
+      coachId.data ?? null,
+      chat.chatId
     );
     res.status(200).json(history);
   } catch (error) {
