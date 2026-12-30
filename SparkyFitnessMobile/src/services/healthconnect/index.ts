@@ -316,6 +316,26 @@ const buildFallbackWindows = (
   return windows;
 };
 
+// Splitting a read cannot grant a missing permission. Match record access
+// specifically so a restriction on older history can still yield recent data.
+const isReadPermissionDenied = (error: unknown, message: string): boolean => {
+  if (
+    /READ_HEALTH_DATA_HISTORY|history|older than|before the permitted/i.test(
+      message
+    )
+  )
+    return false;
+  return (
+    (typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'PERMISSION_ERROR') ||
+    /android\.permission\.health\.READ_|permission denied|permission not granted|missing (?:read )?permission|does not hold .*permission/i.test(
+      message
+    )
+  );
+};
+
 const readHealthRecordsOnce = async (
   recordType: string,
   startDate: Date,
@@ -323,7 +343,7 @@ const readHealthRecordsOnce = async (
 ): Promise<
   HealthConnectReadResult & {
     failedOnFirstPage: boolean;
-    quotaExceeded?: boolean;
+    stopSplitting?: boolean;
     clientUnavailable?: boolean;
   }
 > => {
@@ -379,7 +399,6 @@ const readHealthRecordsOnce = async (
     return { records: allRecords, failedOnFirstPage: false };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const quotaExceeded = isQuotaExceededError(error);
     const clientUnavailable = isClientUnavailableError(error);
     addLog(
       `[HealthConnectService] Failed reading ${recordType} on page ${page}: ${message}. Returning ${allRecords.length} records collected so far.`,
@@ -389,7 +408,10 @@ const readHealthRecordsOnce = async (
       records: allRecords,
       error: message,
       failedOnFirstPage: page <= 1 && allRecords.length === 0,
-      quotaExceeded,
+      stopSplitting:
+        clientUnavailable ||
+        isQuotaExceededError(error) ||
+        isReadPermissionDenied(error, message),
       clientUnavailable,
     };
   }
@@ -419,6 +441,12 @@ const readHealthRecordsFallback = async (
       dayWindow.start,
       dayWindow.end
     );
+    if (dayResult.stopSplitting) {
+      return {
+        records: [...records, ...dayResult.records],
+        error: dayResult.error,
+      };
+    }
     if (!dayResult.error) {
       records.push(...dayResult.records);
       continue;
@@ -438,6 +466,8 @@ const readHealthRecordsFallback = async (
           hourWindow.end
         );
         records.push(...hourResult.records);
+        if (hourResult.stopSplitting)
+          return { records, error: hourResult.error };
         if (hourResult.error) {
           errors.push(
             `${formatDateForLog(hourWindow.start)}-${formatDateForLog(hourWindow.end)}: ${hourResult.error}`
@@ -708,30 +738,10 @@ const readHealthRecordsDetailedInner = async (
     }
   }
 
-  if (!result.error || !result.failedOnFirstPage) {
-    return { records: result.records, error: result.error };
-  }
-
-  // Splitting into smaller windows would multiply the call rate and keep us
-  // pinned against the quota. Surface the original error instead.
-  if (result.quotaExceeded) {
-    addLog(
-      `[HealthConnectService] Skipping fallback split for ${recordType}: Health Connect quota exceeded.`,
-      'WARNING'
-    );
-    return { records: result.records, error: result.error };
-  }
-
-  // Still dead after the reconnect above. Splitting would turn one error into
-  // one per window per metric — hundreds of identical log lines and the
-  // AsyncStorage churn that comes with them, for no recovered records (#2191).
-  // The error reaches syncErrors, which holds the cursor so the window is
-  // retried next cycle.
-  if (result.clientUnavailable) {
-    addLog(
-      `[HealthConnectService] Skipping fallback split for ${recordType}: Health Connect client is unavailable.`,
-      'WARNING'
-    );
+  // A smaller range cannot fix a missing grant, exhausted quota or dead
+  // client. Surface the error so the sync cursor stays put, even if we
+  // encountered it partway through a fallback read.
+  if (!result.error || !result.failedOnFirstPage || result.stopSplitting) {
     return { records: result.records, error: result.error };
   }
 
@@ -1715,13 +1725,21 @@ export const getAggregatedActiveCaloriesByDateDetailed = async (
   return { records, ...(error ? { error } : {}) };
 };
 
-export const getAggregatedActiveCaloriesByDate = (
+export const getAggregatedActiveCaloriesByDate = async (
   startDate: Date,
-  endDate: Date
-): Promise<AggregatedHealthRecord[]> =>
-  getAggregatedActiveCaloriesByDateDetailed(startDate, endDate).then(
-    (result) => result.records
-  );
+  endDate: Date,
+  readable?: ReadonlySet<string>
+): Promise<AggregatedHealthRecord[]> => {
+  // The preview can still show reported active energy when it lacks either
+  // input needed to derive missing days from total minus basal energy.
+  const canDerive =
+    !readable ||
+    (readable.has('TotalCaloriesBurned') && readable.has('BasalMetabolicRate'));
+  const read = canDerive
+    ? getAggregatedActiveCaloriesByDateDetailed
+    : getNativeActiveCaloriesByDateDetailed;
+  return (await read(startDate, endDate)).records;
+};
 
 export const getAggregatedTotalCaloriesByDateDetailed = (
   startDate: Date,
