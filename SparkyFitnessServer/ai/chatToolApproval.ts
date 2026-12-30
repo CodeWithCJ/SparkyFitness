@@ -413,7 +413,7 @@ const addedNothing = (output: unknown): boolean =>
  * `tools` must belong to a single request.
  */
 export function refuseRepeatedAdds(tools: ToolSet): void {
-  const added = new Map<string, number>();
+  const added = new Map<string, { step: number; setsValue: boolean }>();
   for (const [name, current] of Object.entries(tools)) {
     if (!current.execute || !name.startsWith('sparky_')) continue;
     const execute = current.execute;
@@ -423,22 +423,26 @@ export function refuseRepeatedAdds(tools: ToolSet): void {
         if (
           isDestructiveToolCall(name, input) ||
           isOverrideToolCall(name, input)
-        )
-          added.clear();
-        else if (needsOutsideApproval(name, input)) {
+        ) {
+          const output: unknown = await execute(input, options);
+          // A refused or failed change leaves what was added in place.
+          if (!addedNothing(output)) added.clear();
+          return output;
+        }
+        if (needsOutsideApproval(name, input)) {
           const key = callKey(name, input);
           // Every call of one step sees the same messages.
           const step = options.messages.length;
-          const savedAt = added.get(key);
-          if (savedAt !== undefined && savedAt < step)
+          const saved = added.get(key);
+          if (saved && saved.step < step)
             return 'Already saved earlier in this reply with exactly these values, so it was not saved again. Tell the user it is saved. If they want it twice, change the quantity of the saved entry.';
           const output: unknown = await execute(input, options);
           if (addedNothing(output)) return output;
-          if (setsAValue(name, input))
-            for (const earlier of added.keys())
-              if (earlier !== key && earlier.startsWith(`${name}:`))
-                added.delete(earlier);
-          added.set(key, step);
+          // Anything else this tool saved may have changed the value.
+          for (const [earlier, { setsValue }] of added)
+            if (setsValue && earlier !== key && earlier.startsWith(`${name}:`))
+              added.delete(earlier);
+          added.set(key, { step, setsValue: setsAValue(name, input) });
           return output;
         }
         return execute(input, options);

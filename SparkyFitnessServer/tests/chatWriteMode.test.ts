@@ -288,6 +288,25 @@ describe('refuseRepeatedAdds', () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
+  it('remembers what was added when a delete is refused', async () => {
+    const { execute, run } = setup();
+    await run(log, 1);
+    execute.mockResolvedValueOnce('Error [FORBIDDEN]: not here');
+    await run({ action: 'delete_entry', entry_id: 'x' }, 3);
+    expect(await run(log, 5)).toContain('Already saved');
+  });
+
+  it('sets the primary container again after a new one took its place', async () => {
+    const { execute, run } = setup('Saved.', 'sparky_manage_water_containers');
+    const primary = { action: 'set_primary_water_container', id: 'a' };
+    const create = { action: 'create_water_container', is_primary: true };
+    await run(primary, 1);
+    await run(create, 3);
+    expect(await run(create, 5)).toContain('Already saved');
+    expect(await run(primary, 7)).toBe('Saved.');
+    expect(execute).toHaveBeenCalledTimes(3);
+  });
+
   it('does not call an empty copy saved', async () => {
     const empty = '✅ No entries found to copy from the source date.';
     const { run } = setup(empty);
