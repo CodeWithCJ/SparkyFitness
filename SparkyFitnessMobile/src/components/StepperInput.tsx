@@ -90,6 +90,8 @@ export function useStepperDraft({
   };
 }
 
+export const STEPPER_BUTTON_ROW_HEIGHT = 44;
+
 interface StepperInputProps {
   value: string;
   onChangeText: (text: string) => void;
@@ -126,6 +128,8 @@ interface StepperInputProps {
    * value is an arithmetic expression, where stepping is meaningless.
    */
   hideSteppers?: boolean;
+  /** Move the two buttons below the input if the row is too narrow. */
+  stacked?: boolean;
 }
 
 function StepperInput({
@@ -146,6 +150,7 @@ function StepperInput({
   controlHeight,
   fill = false,
   hideSteppers = false,
+  stacked = false,
 }: StepperInputProps) {
   const [accentColor, borderSubtle] = useCSSVariable([
     '--color-accent-primary',
@@ -162,8 +167,17 @@ function StepperInput({
   // (two stepper slots + the input) and let the input fill the freed space.
   const reserveStepperSpace = hideSteppers && !fill;
   const inputFlex = fill || reserveStepperSpace;
+  const stackButtons = stacked && !hideSteppers;
 
   const borderColor = isFocused ? accentColor : borderSubtle;
+  const lowerButton = stackButtons
+    ? {
+        flex: 1,
+        height: STEPPER_BUTTON_ROW_HEIGHT,
+        borderTopColor: borderColor,
+        borderTopWidth: 1,
+      }
+    : null;
   const {
     onFocus: externalOnFocus,
     onBlur: externalOnBlur,
@@ -176,7 +190,12 @@ function StepperInput({
       style={{
         borderWidth: 1,
         borderColor,
-        ...(reserveStepperSpace ? { width: size + inputWidth + size } : null),
+        width: stacked
+          ? '100%'
+          : reserveStepperSpace
+            ? size * 2 + inputWidth
+            : undefined,
+        paddingTop: stackButtons ? height : undefined,
       }}
     >
       {!hideSteppers && (
@@ -187,6 +206,7 @@ function StepperInput({
             height,
             borderRightWidth: 1,
             borderRightColor: borderColor,
+            ...lowerButton,
           }}
           className="items-center justify-center"
           activeOpacity={0.7}
@@ -221,6 +241,10 @@ function StepperInput({
           lineHeight: fontSize + 2,
           padding: 0,
           fontVariant: ['tabular-nums'],
+          // Keep the input mounted while expressions hide the buttons.
+          ...(stackButtons
+            ? { position: 'absolute', top: 0, width: '100%' }
+            : null),
         }}
         accessibilityLabel={accessibilityLabels?.input}
         {...restInputProps}
@@ -233,6 +257,7 @@ function StepperInput({
             height,
             borderLeftWidth: 1,
             borderLeftColor: borderColor,
+            ...lowerButton,
           }}
           className="items-center justify-center"
           activeOpacity={0.7}

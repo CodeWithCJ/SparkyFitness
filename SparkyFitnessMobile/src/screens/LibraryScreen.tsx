@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   Pressable,
   RefreshControl,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
@@ -93,6 +94,13 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   // The system adjusts the scroll insets under a native bar.
   const nativeChrome = pushed ? usesNativeHeader : usesNativeTabs;
   const verticalBar = useVerticalBar();
+  const { width, fontScale } = useWindowDimensions();
+  const [gridWidth, setGridWidth] = useState(0);
+  // Allow for the screen gutters until the measured grid width is available.
+  const tileClass =
+    (gridWidth || width - 32) / fontScale < 250
+      ? 'w-full mb-3'
+      : 'w-[48%] mb-3';
   const accentColor = useCSSVariable('--color-accent-primary') as string;
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { isNavigationLocked, runNavigationAction } =
@@ -350,7 +358,11 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         </Text>
       </View>
 
-      <View className="flex-row flex-wrap justify-between mb-6">
+      <View
+        testID="library-create-grid"
+        className="flex-row flex-wrap justify-between mb-6"
+        onLayout={({ nativeEvent }) => setGridWidth(nativeEvent.layout.width)}
+      >
         <CreateTile
           icon="food"
           title={t('screens.library.food', { defaultValue: 'Food' })}
@@ -366,7 +378,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
               })
             )
           }
-          className="w-[48%] mb-3"
+          className={tileClass}
         />
         <CreateTile
           icon="meal"
@@ -378,7 +390,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           onPress={() =>
             runNavigationAction(() => navigation.navigate('MealAdd'))
           }
-          className="w-[48%] mb-3"
+          className={tileClass}
         />
         <CreateTile
           icon="exercise-weights"
@@ -392,7 +404,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
               navigation.navigate('ExerciseForm', { mode: 'create-exercise' })
             )
           }
-          className="w-[48%] mb-3"
+          className={tileClass}
         />
         <CreateTile
           icon="bookmark-filled"
@@ -410,7 +422,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
               })
             )
           }
-          className="w-[48%] mb-3"
+          className={tileClass}
         />
       </View>
 
