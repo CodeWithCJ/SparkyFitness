@@ -130,7 +130,7 @@ function blocks(pool: readonly ScoredHour[], length: number): ScoredHour[][] {
   const found: ScoredHour[][] = [];
   for (let i = 0; i + length <= pool.length; i++) {
     const block = pool.slice(i, i + length);
-    if (block[length - 1].at - block[0].at === (length - 1) * MS_PER_HOUR) {
+    if (block[length - 1]!.at - block[0]!.at === (length - 1) * MS_PER_HOUR) {
       found.push(block);
     }
   }
@@ -148,8 +148,8 @@ const blockScore = (block: readonly ScoredHour[]) =>
 function spanOf(block: readonly ScoredHour[]): RunWindowSpan {
   const rains = block.map((h) => h.rain);
   return {
-    start: block[0].time,
-    end: new Date(block[block.length - 1].at + MS_PER_HOUR).toISOString(),
+    start: block[0]!.time,
+    end: new Date(block[block.length - 1]!.at + MS_PER_HOUR).toISOString(),
     temperatureCelsius: mean(block.map((h) => h.temperatureCelsius)),
     rain: rains.includes('likely')
       ? 'likely'
@@ -243,10 +243,10 @@ export function chooseRunWindow(input: RunWindowInput): RunWindow | null {
       h.good &&
       h.total <= limit &&
       Math.abs(h.at - neighbor.at) === MS_PER_HOUR;
-    let from = pool.indexOf(best[0]);
-    let to = pool.indexOf(best[best.length - 1]);
-    while (fits(pool[from - 1], pool[from])) from--;
-    while (fits(pool[to + 1], pool[to])) to++;
+    let from = pool.indexOf(best[0]!);
+    let to = pool.indexOf(best[best.length - 1]!);
+    while (fits(pool[from - 1], pool[from]!)) from--;
+    while (fits(pool[to + 1], pool[to]!)) to++;
     return { kind: 'best', hours, ...spanOf(pool.slice(from, to + 1)) };
   }
 
