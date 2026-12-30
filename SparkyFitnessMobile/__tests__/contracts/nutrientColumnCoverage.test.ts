@@ -188,6 +188,12 @@ const DELIBERATE_OMISSIONS: Omission[] = [
     reason:
       'Mirrors the AI photo-estimate response schema, which is deliberately narrow — every field costs tokens on every call.',
   },
+  {
+    file: /^services\/scale\/offlineImport\.ts$/,
+    columns: TRACKED_COLUMNS,
+    reason:
+      'Cosori VSV3 scale wire protocol carries 11 nutrition fields and has no caffeine_mg, water_ml, alcohol_g, or added_sugars fields.',
+  },
 ];
 
 function allowedMissing(relPath: string): Set<string> {

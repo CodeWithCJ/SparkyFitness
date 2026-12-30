@@ -326,6 +326,14 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) => {
                 iconColor={catPink}
                 subtitle={syncSubtitle}
               />
+              <SettingsRow
+                icon="scale"
+                title={t('settings.rows.kitchenScale', {
+                  defaultValue: 'Kitchen scale',
+                })}
+                onPress={() => navigation.navigate('KitchenScaleSettings')}
+                iconColor={catBlue}
+              />
             </SettingsRowGroup>
 
             <SectionErrorBoundary

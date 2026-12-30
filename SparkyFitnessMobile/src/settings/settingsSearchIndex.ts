@@ -42,7 +42,8 @@ export type SettingsSearchRoute =
   | 'WarmupSettings'
   | 'HeartRateZonesSettings'
   | 'HealthTrendsSettings'
-  | 'TreadmillSettings';
+  | 'TreadmillSettings'
+  | 'KitchenScaleSettings';
 
 export interface SettingsSearchEntry extends SettingsSearchable {
   id: string;
@@ -1472,6 +1473,45 @@ export function buildSettingsSearchIndex(
       }),
       route: 'TreadmillSettings',
       settingId: 'treadmillWatchEstimate',
+    },
+    {
+      id: 'kitchenScale',
+      title: t('settings.rows.kitchenScale', {
+        defaultValue: 'Kitchen scale',
+      }),
+      path: t('settings.title', { defaultValue: 'Settings' }),
+      keywords: t('settings.search.keywords.kitchenScale', {
+        defaultValue: 'bluetooth weigh cosori renpho grams',
+      }),
+      route: 'KitchenScaleSettings',
+    },
+    {
+      id: 'kitchenScaleUse',
+      title: t('kitchenScale.useScale', {
+        defaultValue: 'Use scale when adding food',
+      }),
+      path: t('settings.rows.kitchenScale', {
+        defaultValue: 'Kitchen scale',
+      }),
+      keywords: t('settings.search.keywords.kitchenScaleUse', {
+        defaultValue: 'weigh food entry quantity bluetooth',
+      }),
+      route: 'KitchenScaleSettings',
+      settingId: 'kitchenScaleUse',
+    },
+    {
+      id: 'kitchenScaleScan',
+      title: t('kitchenScale.scan', {
+        defaultValue: 'Scan for scales',
+      }),
+      path: t('settings.rows.kitchenScale', {
+        defaultValue: 'Kitchen scale',
+      }),
+      keywords: t('settings.search.keywords.kitchenScaleScan', {
+        defaultValue: 'pair bluetooth connect discover',
+      }),
+      route: 'KitchenScaleSettings',
+      settingId: 'kitchenScaleScan',
     },
     a.watch && {
       id: 'watchTopLine',

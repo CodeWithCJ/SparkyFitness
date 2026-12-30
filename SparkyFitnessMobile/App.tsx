@@ -201,6 +201,8 @@ import {
   SafeChangePassword,
   SafeAppSettings,
   SafeNotificationSettings,
+  SafeKitchenScaleSettings,
+  SafeCosoriScaleManage,
   SafeAbout,
   SafeWhatsNew,
   SafeDailyNutritionDetails,
@@ -621,6 +623,8 @@ function AppContent() {
         ChatSettings: 'settings/voice',
         HeartRateZonesSettings: 'settings/heart-rate-zones',
         AppIconShortcutsSettings: 'settings/app-icon-shortcuts',
+        KitchenScaleSettings: 'settings/kitchen-scale',
+        CosoriScaleManage: 'settings/kitchen-scale/cosori',
         // Tapping the workout Live Activity opens its associated URL.
         ActiveWorkout: 'active-workout',
         // The run Live Activity opens the recording screen.
@@ -1789,6 +1793,16 @@ function AppContent() {
             name="NotificationSettings"
             component={SafeNotificationSettings}
             options={createStackScreenOptions(t('notifications.title', { defaultValue: 'Notifications' }), { headerBackTitle: t('settings.app', { defaultValue: 'App Settings' }) })}
+          />
+          <Stack.Screen
+            name="KitchenScaleSettings"
+            component={SafeKitchenScaleSettings}
+            options={createStackScreenOptions(t('kitchenScale.title', { defaultValue: 'Kitchen scale' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="CosoriScaleManage"
+            component={SafeCosoriScaleManage}
+            options={createStackScreenOptions(t('kitchenScale.cosori.manageTitle', { defaultValue: 'Manage scale' }), { headerBackTitle: t('kitchenScale.title', { defaultValue: 'Kitchen scale' }) })}
           />
           <Stack.Screen
             name="About"
