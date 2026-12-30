@@ -332,8 +332,9 @@ const DailyScoresPlaceholder: React.FC = () => {
                 borderColor: track,
               }}
             />
-            <View className="gap-0.5">
+            <View className="min-w-0 shrink gap-0.5">
               <Text
+                numberOfLines={1}
                 className={`font-semibold text-text-primary ${inline ? 'text-center text-sm' : ''}`}
               >
                 {card.label}

@@ -10,7 +10,7 @@ import {
   type TimeWindow,
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
-import { actorUserIdFor } from '../db/poolManager.js';
+import { signedInUserIdOr } from '../db/poolManager.js';
 import {
   deleteWalkingLoads,
   getStepRowVersions,
@@ -162,7 +162,7 @@ export async function cachedWalkingLoads({
   for (const day of forgotten) entry.delete(day);
 
   // The table is the owner's alone, so someone acting for them goes without.
-  const canStore = actorUserIdFor(userId) === userId;
+  const canStore = signedInUserIdOr(userId) === userId;
   let gone: string[] = [];
   if (
     canStore &&

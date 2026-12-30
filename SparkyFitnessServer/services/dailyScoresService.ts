@@ -194,7 +194,11 @@ async function getAllDayStepsByDay(
   // Every provider's samples of each day; the one that counts is chosen once
   // the workout windows are known, by the steps outside them.
   const candidates = new Map<string, StepsIntervalSample[][]>();
-  for (const days of perProvider.values()) {
+  // By provider name, so a tie on steps picks the same provider whatever range
+  // was read or which provider synced last.
+  const providers = [...perProvider.keys()].sort();
+  for (const provider of providers) {
+    const days = perProvider.get(provider) ?? new Map();
     for (const [day, entry] of days) {
       if (day < startDay || day > endDay) continue;
       candidates.set(day, [...(candidates.get(day) ?? []), entry.samples]);
