@@ -8,7 +8,7 @@ jest.mock('expo-file-system', () => ({
     constructor(dir: string, name: string) {
       this.uri = `${dir}/${name}`;
     }
-    write = (...args: unknown[]) => mockWrite(...args);
+    writeSync = (...args: unknown[]) => mockWrite(...args);
   },
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));

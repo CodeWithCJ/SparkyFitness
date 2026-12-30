@@ -26,7 +26,7 @@ export function chatPhotosToFiles(sources: readonly string[]): string[] {
         Paths.cache,
         `chat-photo-${newUuid()}.${type === 'jpeg' ? 'jpg' : type}`
       );
-      file.write(match[2], { encoding: 'base64' });
+      file.writeSync(match[2], { encoding: 'base64' });
       uris.push(file.uri);
     } catch (error) {
       void addLog(
