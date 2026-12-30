@@ -82,7 +82,9 @@ it('waits for connectivity and live verification, then defers dismissal to the n
   profile.mockRejectedValueOnce(new Error('unreachable'));
   expect(await pendingImportUpgrade()).toBeNull();
   view.rerender(<HealthImportUpgrade />);
-  expect(await screen.findByText(/Alice.*sparky.example.com/)).toBeTruthy();
+  expect(
+    await screen.findByText('Alice https://sparky.example.com')
+  ).toBeTruthy();
   fireEvent.press(screen.getByText('Ask me next time'));
   expect(screen.queryAllByText(title)).toHaveLength(0);
   expect(await AsyncStorage.getAllKeys()).toEqual([weight]);
