@@ -20,6 +20,7 @@ import {
   computeCaloriesRemaining,
   computeCalorieProgress,
   getGoalModeDailyAdjustment,
+  getClinicalCalorieMinimum,
   getRecommendedCalorieSafetyFloor,
   isUsableMeasuredBmr,
   resolveCalorieSafetyFloor,
@@ -752,23 +753,26 @@ export function computeCalorieBalance({
       userPreferences?.goal_mode_weekly_change_kg ?? 0
     );
     let projectedTarget = Math.round(projectedBurn + goalModeAdjustment);
-    // The safety floor in force, which a weekly budget reduction respects too.
-    let projectionFloor: number | null = null;
-    if (
+    // The safety floor in force. Adaptive and weekly goals hold the projection
+    // at it; a weekly budget reduction respects it in every goal mode.
+    const gender = userProfile?.gender === 'female' ? 'female' : 'male';
+    const holdsProjectionAtFloor =
       userPreferences?.goal_mode_calculation_method === 'adaptive' ||
-      userPreferences?.goal_mode === 'weekly'
-    ) {
+      userPreferences?.goal_mode === 'weekly';
+    let projectionFloor: number | null = null;
+    if (holdsProjectionAtFloor || budgetShiftKcal < 0) {
       const safetyFloor = resolveCalorieSafetyFloor(
-        userPreferences.calorie_safety_floor_mode,
-        userPreferences.calorie_safety_floor_value,
-        getRecommendedCalorieSafetyFloor(
-          bmr,
-          userProfile?.gender === 'female' ? 'female' : 'male'
-        )
+        userPreferences?.calorie_safety_floor_mode,
+        userPreferences?.calorie_safety_floor_value,
+        bmr > 0
+          ? getRecommendedCalorieSafetyFloor(bmr, gender)
+          : getClinicalCalorieMinimum(gender)
       );
       if (safetyFloor !== null) {
         projectionFloor = Math.round(safetyFloor);
-        projectedTarget = Math.max(projectedTarget, projectionFloor);
+        if (holdsProjectionAtFloor) {
+          projectedTarget = Math.max(projectedTarget, projectionFloor);
+        }
       }
     }
     projectedTarget += extraGoalKcal;

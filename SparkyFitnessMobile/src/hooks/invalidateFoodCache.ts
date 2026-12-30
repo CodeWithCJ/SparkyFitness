@@ -27,6 +27,8 @@ export function invalidateFoodCache(
   });
   void queryClient.invalidateQueries({ queryKey: nutritionTrendsRootQueryKey });
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
+  // The weekly calorie budget moves later days' adjusted goals.
+  void queryClient.invalidateQueries({ queryKey: goalsRangeRootQueryKey });
   if (affectedDates) {
     const dates =
       typeof affectedDates === 'string' ? [affectedDates] : [...affectedDates];
@@ -39,7 +41,6 @@ export function invalidateFoodCache(
       void queryClient.invalidateQueries({
         queryKey: dailySummaryRangeRootQueryKey,
       });
-      void queryClient.invalidateQueries({ queryKey: goalsRangeRootQueryKey });
       void queryClient.invalidateQueries({
         queryKey: dailySummaryRootQueryKey,
         predicate: (query) => {

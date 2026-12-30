@@ -16091,7 +16091,7 @@
     "cyclingShare": "High days take a bigger share and low days a smaller one.",
     "limitedByCap": "Limited to ±{{percent}}% of your daily target.",
     "limitedByCapLater": "Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.",
-    "limitedByFloor": "Held at your safety floor."
+    "limitedByFloor": "A safety floor limited how the change was shared."
   },
   "repCounting": {
     "check": {

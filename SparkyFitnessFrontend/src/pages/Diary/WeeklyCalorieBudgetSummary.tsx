@@ -141,7 +141,7 @@ export function WeeklyCalorieBudgetSummary({
         {budget.limitedBy === 'floor' &&
           ` ${t(
             'diary.weeklyBudget.limitedByFloor',
-            'Held at your safety floor.'
+            'A safety floor limited how the change was shared.'
           )}`}
         {budget.unloggedDays > 0 &&
           ` ${t(

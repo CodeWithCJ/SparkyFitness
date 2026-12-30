@@ -451,13 +451,15 @@ async function getUserGoalsForRange(
     dateStr: string,
     goalCalories: number,
     dayPreferences: NonNullable<PreferencesRow>,
-    extraGoalKcal: number
+    extraGoalKcal: number,
+    weeklyBudgetShiftKcal = 0
   ): CalorieBalanceInputs => {
     const activity = activityByDate.get(dateStr);
     return {
       date: dateStr,
       eatenCalories: 0,
       adjustedGoalCalories: goalCalories,
+      weeklyBudgetShiftKcal,
       exercise: activity?.exercise ?? {
         activeCalories: 0,
         otherCalories: 0,
@@ -506,10 +508,17 @@ async function getUserGoalsForRange(
     dateStr: string,
     goalCalories: number,
     dayPreferences: NonNullable<PreferencesRow>,
-    extraGoalKcal: number
+    extraGoalKcal: number,
+    weeklyBudgetShiftKcal = 0
   ) =>
     computeCalorieBalance(
-      balanceInputsFor(dateStr, goalCalories, dayPreferences, extraGoalKcal)
+      balanceInputsFor(
+        dateStr,
+        goalCalories,
+        dayPreferences,
+        extraGoalKcal,
+        weeklyBudgetShiftKcal
+      )
     ).remaining;
 
   while (!isAfter(cursor, end)) {
@@ -908,23 +917,32 @@ async function getUserGoalsForRange(
         // What the day allowed counts its credited exercise or refuel, so a
         // workout is counted once, on its own day.
         const eaten = eatenByDate.get(dateStr);
+        const extraKcal = projectionExtraKcal(processedGoals);
+        const plannedAllowance = budgeted
+          ? Math.round(
+              allowanceFor(dateStr, plannedTarget, dayPreferences, extraKcal)
+            )
+          : plannedTarget;
+        // Device Projection may hold a reduction at the safety floor, so the
+        // shift that counts is the one the day's balance actually applies.
+        let appliedShift = budget?.shift ?? 0;
+        if (budget && appliedShift !== 0) {
+          appliedShift = Math.round(
+            allowanceFor(
+              dateStr,
+              plannedTarget + appliedShift,
+              dayPreferences,
+              extraKcal,
+              appliedShift
+            ) - plannedAllowance
+          );
+        }
         budgetLedger.push({
           date: dateStr,
           budgeted,
-          allowance:
-            refuelKcal +
-            (budgeted
-              ? Math.round(
-                  allowanceFor(
-                    dateStr,
-                    plannedTarget,
-                    dayPreferences,
-                    projectionExtraKcal(processedGoals)
-                  )
-                )
-              : plannedTarget),
+          allowance: refuelKcal + plannedAllowance,
           eaten: eaten === undefined ? null : eaten,
-          shift: budget?.shift ?? 0,
+          shift: appliedShift,
           shiftWeekStart: budget?.weekStart,
         });
       }

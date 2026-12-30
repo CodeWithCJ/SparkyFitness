@@ -79,7 +79,7 @@ export default function WeeklyCalorieBudgetCard({
           })
       : budget.limitedBy === 'floor'
         ? t('weeklyBudget.limitedByFloor', {
-            defaultValue: 'Held at your safety floor.',
+            defaultValue: 'A safety floor limited how the change was shared.',
           })
         : null;
 

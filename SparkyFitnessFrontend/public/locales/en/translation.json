@@ -5722,7 +5722,7 @@
       "estimateNoteCycling": "The week total is an estimate: the days left use your calorie cycling plan.",
       "limitedByCap": "Limited to ±{{percent}}% of your daily target.",
       "limitedByCapLater": "Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.",
-      "limitedByFloor": "Held at your safety floor.",
+      "limitedByFloor": "A safety floor limited how the change was shared.",
       "unloggedDays": "{{count}} day(s) with nothing logged count as on target.",
       "estimateNote": "The week total is an estimate: the days left use today’s base target ({{base}} {{unit}})."
     }
