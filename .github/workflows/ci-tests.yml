@@ -450,7 +450,7 @@ jobs:
       # The schema + RLS policies are now applied and the non-superuser app role
       # exists, so the permission matrix can verify every table's real RLS
       # behaviour as the app role (superuser DB user seeds, app role is enforced).
-      - name: Run the database tests
+      - name: Run the database tests, sharing a copy of a meal
         run: |
           pnpm run test:db
           REQUIRE_RECOVERY_TEST_DB=1 pnpm run test:db tests/sleepImportFreshness.integration.test.ts

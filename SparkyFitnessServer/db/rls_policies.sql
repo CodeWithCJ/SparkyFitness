@@ -83,6 +83,7 @@ BEGIN
     'shopping_list_items',
     'injuries',
     'injury_checkins',
+    'meal_share_links',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -1025,6 +1026,10 @@ SELECT create_owner_policy('injuries');
 SELECT create_owner_policy('injury_checkins');
 -- Movement guides describe the person's own body (#2758): owner-only.
 SELECT create_owner_policy('exercise_movement_guides');
+-- Meal share links: owner-only. Opening a link is done by the server, which
+-- reads the one row whose code hash matches and copies its snapshot into the
+-- opener's own library under their own context.
+SELECT create_owner_policy('meal_share_links');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (

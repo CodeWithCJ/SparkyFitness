@@ -1,0 +1,256 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { HttpApiError } from '@/api/api';
+import * as mealSharesApi from '@/api/Foods/mealShares';
+import OpenSharedMealDialog from '@/pages/Foods/OpenSharedMealDialog';
+import ShareMealCopyDialog from '@/pages/Foods/ShareMealCopyDialog';
+import SharedMealLink from '@/pages/Foods/SharedMealLink';
+import {
+  PENDING_SHARE_MAX_AGE_MS,
+  rememberPendingShare,
+  sharedMealLink,
+  takePendingShare,
+} from '@/pages/Foods/mealShareLinks';
+
+jest.mock('react-i18next', () =>
+  jest.requireActual('@/tests/mocks/reactI18next')
+);
+jest.mock('@/api/Foods/mealShares');
+jest.mock('@/hooks/use-toast', () => ({ toast: jest.fn() }));
+jest.mock('@/contexts/PreferencesContext', () => ({
+  usePreferences: () => ({ formatDate: (d: string) => d.slice(0, 10) }),
+}));
+
+const api = jest.mocked(mealSharesApi);
+const CODE = 'AbCdEfGhIjKlMnOpQrStUv';
+const MEAL = { id: '11111111-1111-4111-8111-111111111111', name: 'Porridge' };
+
+const wrapper = () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const Wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return Wrapper;
+};
+
+const preview = {
+  name: 'Porridge',
+  description: 'Warm',
+  notes: null,
+  serving_size: 1,
+  serving_unit: 'serving',
+  total_servings: 2,
+  image: '/uploads/meals/m1/dish.jpg' as string | null,
+  items: [
+    {
+      kind: 'food' as const,
+      name: 'Oats',
+      brand: 'Brand',
+      quantity: 1,
+      unit: 'cup',
+      calories: 300,
+    },
+    {
+      kind: 'meal' as const,
+      name: 'Topping',
+      brand: null,
+      quantity: 1,
+      unit: 'serving',
+      calories: null,
+    },
+  ],
+  foods_to_copy: 1,
+  linked_meals: 1,
+  expires_at: '2027-01-01T00:00:00.000Z',
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  sessionStorage.clear();
+});
+
+describe('share links', () => {
+  it('puts the code in the fragment', () => {
+    expect(sharedMealLink('https://fit.example', CODE)).toBe(
+      `https://fit.example/foods/shared-meal#${CODE}`
+    );
+  });
+
+  it('keeps a code across sign-in for a while only', () => {
+    rememberPendingShare(`#${CODE}`, 1000);
+    expect(takePendingShare(2000)).toBe(CODE);
+    expect(takePendingShare(2000)).toBeNull();
+    rememberPendingShare(`#${CODE}`, 1000);
+    expect(takePendingShare(1000 + PENDING_SHARE_MAX_AGE_MS + 1)).toBeNull();
+  });
+
+  it('hands the code from the link to the Foods page', () => {
+    const Foods = () => {
+      const location = useLocation();
+      return (
+        <p>{(location.state as { sharedMealCode?: string }).sharedMealCode}</p>
+      );
+    };
+    render(
+      <MemoryRouter initialEntries={[`/foods/shared-meal#${CODE}`]}>
+        <Routes>
+          <Route path="/foods/shared-meal" element={<SharedMealLink />} />
+          <Route path="/foods" element={<Foods />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(screen.getByText(CODE)).toBeInTheDocument();
+  });
+});
+
+describe('ShareMealCopyDialog', () => {
+  it('makes a link and shows it', async () => {
+    api.getMealShareStatus.mockResolvedValue({
+      active: false,
+      expires_at: null,
+      code: null,
+    });
+    api.createMealShare.mockResolvedValue({
+      code: CODE,
+      expires_at: '2027-01-01T00:00:00.000Z',
+    });
+    const Wrapper = wrapper();
+    render(
+      <Wrapper>
+        <ShareMealCopyDialog meal={MEAL} onOpenChange={jest.fn()} />
+      </Wrapper>
+    );
+    expect(await screen.findByText('No link is active.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Make a link/ }));
+    expect(
+      await screen.findByDisplayValue(
+        `${window.location.origin}/foods/shared-meal#${CODE}`
+      )
+    ).toBeInTheDocument();
+    expect(api.createMealShare).toHaveBeenCalledWith(MEAL.id);
+  });
+
+  it('shows the live link again for copying', async () => {
+    api.getMealShareStatus.mockResolvedValue({
+      active: true,
+      expires_at: '2027-01-01T00:00:00.000Z',
+      code: CODE,
+    });
+    const Wrapper = wrapper();
+    render(
+      <Wrapper>
+        <ShareMealCopyDialog meal={MEAL} onOpenChange={jest.fn()} />
+      </Wrapper>
+    );
+    expect(
+      await screen.findByDisplayValue(
+        `${window.location.origin}/foods/shared-meal#${CODE}`
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Making a new link stops this one/)
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('meal-share-hidden')).not.toBeInTheDocument();
+  });
+
+  it('says when a live link cannot be shown again', async () => {
+    api.getMealShareStatus.mockResolvedValue({
+      active: true,
+      expires_at: '2027-01-01T00:00:00.000Z',
+      code: null,
+    });
+    const Wrapper = wrapper();
+    render(
+      <Wrapper>
+        <ShareMealCopyDialog meal={MEAL} onOpenChange={jest.fn()} />
+      </Wrapper>
+    );
+    expect(await screen.findByTestId('meal-share-hidden')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('stops a live link', async () => {
+    api.getMealShareStatus.mockResolvedValue({
+      active: true,
+      expires_at: '2027-01-01T00:00:00.000Z',
+      code: CODE,
+    });
+    api.revokeMealShare.mockResolvedValue(undefined);
+    const Wrapper = wrapper();
+    render(
+      <Wrapper>
+        <ShareMealCopyDialog meal={MEAL} onOpenChange={jest.fn()} />
+      </Wrapper>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /Stop/ }));
+    await waitFor(() =>
+      expect(api.revokeMealShare).toHaveBeenCalledWith(MEAL.id)
+    );
+  });
+});
+
+describe('OpenSharedMealDialog', () => {
+  it('shows the shared meal and adds a copy', async () => {
+    api.previewMealShare.mockResolvedValue(preview);
+    api.redeemMealShare.mockResolvedValue({
+      meal_id: 'new-meal',
+      name: 'Porridge',
+    });
+    const onAdded = jest.fn();
+    const Wrapper = wrapper();
+    render(
+      <Wrapper>
+        <OpenSharedMealDialog
+          open
+          onOpenChange={jest.fn()}
+          initialCode={CODE}
+          onAdded={onAdded}
+        />
+      </Wrapper>
+    );
+    expect(await screen.findByTestId('shared-meal-preview')).toHaveTextContent(
+      'Oats (Brand)'
+    );
+    expect(screen.getByText(/300 kcal/)).toBeInTheDocument();
+    expect(screen.getByTestId('shared-meal-image')).toHaveAttribute(
+      'src',
+      '/uploads/meals/m1/dish.jpg'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add to my meals' }));
+    await waitFor(() => expect(onAdded).toHaveBeenCalledWith('new-meal'));
+    expect(api.redeemMealShare).toHaveBeenCalledWith(CODE);
+  });
+
+  it('reads the code out of a pasted link and explains a dead one', async () => {
+    api.previewMealShare.mockRejectedValue(
+      new HttpApiError('gone', 404, 'MEAL_SHARE_INVALID')
+    );
+    const Wrapper = wrapper();
+    render(
+      <Wrapper>
+        <OpenSharedMealDialog
+          open
+          onOpenChange={jest.fn()}
+          onAdded={jest.fn()}
+        />
+      </Wrapper>
+    );
+    fireEvent.change(screen.getByLabelText('Link or code'), {
+      target: { value: `https://fit.example/foods/shared-meal#${CODE}` },
+    });
+    expect(
+      await screen.findByText(
+        'This link is not valid any more. Ask for a new one.'
+      )
+    ).toBeInTheDocument();
+    expect(api.previewMealShare).toHaveBeenCalledWith(CODE);
+    expect(
+      screen.getByRole('button', { name: 'Add to my meals' })
+    ).toBeDisabled();
+  });
+});
