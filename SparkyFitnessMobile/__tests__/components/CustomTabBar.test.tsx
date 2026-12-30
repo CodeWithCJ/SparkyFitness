@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { Dimensions, ScrollView, StyleSheet } from 'react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import CustomTabBar from '../../src/components/CustomTabBar';
@@ -29,6 +30,7 @@ describe('CustomTabBar', () => {
         index: 0,
         routeNames: routes.map((route) => route.name),
         history: [],
+        preloadedRouteKeys: [],
         routes,
       },
       descriptors: Object.fromEntries(
@@ -55,6 +57,207 @@ describe('CustomTabBar', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    [320, 1],
+    [360, 1],
+    [320, 1.12],
+    [360, 1.15],
+    [768, 1.15],
+    [1024, 3.571],
+  ])(
+    'lets all four labels wrap at width %i and text scale %f',
+    (width, fontScale) => {
+      jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width,
+        height: 844,
+        scale: 3,
+        fontScale,
+      });
+      const props = createProps();
+      props.descriptors['Dashboard-key'].options.tabBarLabel =
+        'Tableau de bord';
+      props.descriptors['Settings-key'].options.tabBarLabel = 'Einstellungen';
+      const screen = render(
+        <SafeAreaProvider
+          initialMetrics={{ insets, frame: { ...frame, width } }}
+        >
+          <CustomTabBar {...props} />
+        </SafeAreaProvider>
+      );
+
+      expect(screen.queryByTestId('scrollable-tabs')).toBeNull();
+      for (const label of [
+        'Tableau de bord',
+        'Diary',
+        'Library',
+        'Einstellungen',
+      ]) {
+        const text = screen.getByText(label);
+        expect(text.props.numberOfLines).toBeUndefined();
+        expect(text.props.adjustsFontSizeToFit).not.toBe(true);
+        expect(text.props.allowFontScaling).not.toBe(false);
+        expect(text.props.maxFontSizeMultiplier).toBeUndefined();
+        expect(screen.getByRole('button', { name: label })).toBeOnTheScreen();
+      }
+    }
+  );
+
+  it.each([
+    [320, 3.2, 0],
+    [320, 3.571, 0],
+    [360, 1.9, 0],
+    [768, 3.571, 0],
+    [360, 3.571, 0],
+    [680, 3.571, 40],
+  ])(
+    'keeps Add fixed and all labels present in the scrollable bar at %i / %f with %i side insets',
+    (width, fontScale, sideInset) => {
+      jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width,
+        height: 844,
+        scale: 3,
+        fontScale,
+      });
+      const props = createProps();
+      props.descriptors['Dashboard-key'].options.tabBarLabel =
+        'Панель управления';
+      props.descriptors['Library-key'].options.tabBarLabel = 'دستورهای آشپزی';
+      const bar = (index: number): React.ReactElement => (
+        <SafeAreaProvider
+          initialMetrics={{
+            insets: {
+              ...insets,
+              bottom: 34,
+              left: sideInset,
+              right: sideInset,
+            },
+            frame: { ...frame, width },
+          }}
+        >
+          <CustomTabBar {...props} state={{ ...props.state, index }} />
+        </SafeAreaProvider>
+      );
+      const screen = render(bar(0));
+      expect(screen.getAllByRole('button')).toHaveLength(5);
+      expect(
+        screen.getByText('Панель управления').props.numberOfLines
+      ).toBeUndefined();
+      expect(screen.getByText('دستورهای آشپزی')).toBeOnTheScreen();
+      const labels = within(screen.getByTestId('scrollable-tabs'));
+      expect(labels.getAllByRole('button')).toHaveLength(4);
+      expect(labels.queryByRole('button', { name: 'Add' })).toBeNull();
+      fireEvent.press(screen.getByRole('button', { name: 'دستورهای آشپزی' }));
+      expect(props.navigation.navigate).toHaveBeenCalledWith(
+        'Library',
+        undefined
+      );
+
+      screen.rerender(bar(3));
+      expect(
+        screen.getByRole('button', { name: 'دستورهای آشپزی', selected: true })
+      ).toBeOnTheScreen();
+      expect(
+        screen.getByText('دستورهای آشپزی').props.allowFontScaling
+      ).not.toBe(false);
+      expect(screen.getByText('Панель управления')).toBeOnTheScreen();
+      expect(
+        screen.getByRole('button', { name: 'Панель управления' })
+      ).toBeOnTheScreen();
+      fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+      expect(props.navigation.emit).toHaveBeenCalledWith({
+        type: 'tabPress',
+        target: 'Add-key',
+        canPreventDefault: true,
+      });
+      expect(props.navigation.navigate).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('reveals a newly selected tab even when both targets share the first page', () => {
+    jest.spyOn(Dimensions, 'get').mockReturnValue({
+      width: 360,
+      height: 844,
+      scale: 3,
+      fontScale: 1.9,
+    });
+    const scrollTo = jest
+      .spyOn(ScrollView.prototype, 'scrollTo')
+      .mockImplementation(() => {});
+    const props = createProps();
+    const bar = (index: number) => (
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <CustomTabBar {...props} state={{ ...props.state, index }} />
+      </SafeAreaProvider>
+    );
+    const screen = render(bar(0));
+    const tabs = screen.getByTestId('scrollable-tabs');
+    expect(tabs.props.snapToInterval * 2).toBeLessThanOrEqual(360 - 64);
+    fireEvent.scroll(tabs, {
+      nativeEvent: { contentOffset: { x: 264, y: 0 } },
+    });
+    scrollTo.mockClear();
+    screen.rerender(bar(1));
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 0, animated: false });
+    screen.rerender(bar(4));
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 264, animated: false });
+  });
+
+  it('uses the rendered width after resizing a large-text tablet window', () => {
+    jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 1024, height: 844, scale: 2, fontScale: 2 });
+    const screen = render(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <CustomTabBar {...createProps()} />
+      </SafeAreaProvider>
+    );
+    const bar = screen.getByTestId('custom-tab-bar');
+    expect(screen.queryByTestId('scrollable-tabs')).toBeNull();
+    fireEvent(bar, 'layout', { nativeEvent: { layout: { width: 360 } } });
+    expect(screen.getByTestId('scrollable-tabs')).toBeOnTheScreen();
+    const scroller = screen.getByTestId('scrollable-tabs');
+    expect(scroller.props.persistentScrollbar).toBe(true);
+    expect(scroller.props.disableIntervalMomentum).toBe(true);
+    expect(scroller.props.contentContainerStyle).toEqual({ paddingEnd: 32 });
+    const tab = screen.getByRole('button', { name: 'Dashboard' });
+    expect(StyleSheet.flatten(tab.props.style).width).toBeLessThan(360 - 64);
+    expect(screen.getByText('Dashboard').props.className).toContain(
+      'max-w-full'
+    );
+    fireEvent(bar, 'layout', { nativeEvent: { layout: { width: 1024 } } });
+    expect(screen.queryByTestId('scrollable-tabs')).toBeNull();
+    for (const button of ['Dashboard', 'Diary', 'Library', 'Settings']) {
+      expect(screen.getByRole('button', { name: button })).toHaveStyle({
+        width: '20%',
+      });
+    }
+  });
+
+  it('uses the width inside the app frame without charging landscape insets twice', () => {
+    jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 680, height: 360, scale: 3, fontScale: 2 });
+    const screen = render(
+      <SafeAreaProvider
+        initialMetrics={{
+          insets: { ...insets, left: 44, right: 44 },
+          frame: { ...frame, width: 680 },
+        }}
+      >
+        <CustomTabBar {...createProps()} />
+      </SafeAreaProvider>
+    );
+    const bar = screen.getByTestId('custom-tab-bar');
+    fireEvent(bar, 'layout', { nativeEvent: { layout: { width: 592 } } });
+    expect(StyleSheet.flatten(bar.props.style).paddingLeft).toBeUndefined();
+    expect(StyleSheet.flatten(bar.props.style).paddingRight).toBeUndefined();
+    expect(screen.queryByTestId('scrollable-tabs')).toBeNull();
   });
 
   it('emits the Add tab press without navigating when the Add button is pressed', () => {
