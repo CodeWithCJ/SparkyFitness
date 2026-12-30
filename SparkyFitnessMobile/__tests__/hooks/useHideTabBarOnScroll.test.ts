@@ -14,8 +14,10 @@ const scrollEvent = (y: number, contentHeight = 2000) =>
     },
   }) as Parameters<ReturnType<typeof useHideTabBarOnScroll>>[0];
 
-async function setup() {
-  const { result } = await renderHook(() => useHideTabBarOnScroll());
+async function setup(minHideOffset?: number) {
+  const { result } = await renderHook(() =>
+    useHideTabBarOnScroll(minHideOffset)
+  );
   return async (y: number, contentHeight?: number) => {
     await act(async () => result.current(scrollEvent(y, contentHeight)));
     return useTabBarVisibilityStore.getState().hidden;
@@ -49,6 +51,25 @@ describe('useHideTabBarOnScroll', () => {
   it('keeps the bar on a short page', async () => {
     const scrollTo = await setup();
     expect(await scrollTo(100, 850)).toBe(false);
+  });
+
+  it('waits past minHideOffset before hiding on slow scroll and avoids boundary wobble', async () => {
+    const scrollTo = await setup(80);
+    for (let y = 4; y <= 80; y += 4) {
+      expect(await scrollTo(y)).toBe(false);
+    }
+    // Crossing past the header height hides once and stays hidden on a small upward wobble.
+    expect(await scrollTo(84)).toBe(true);
+    expect(await scrollTo(78)).toBe(true);
+    // Continuing up past the reveal threshold brings the header and bar back cleanly.
+    expect(await scrollTo(56)).toBe(false);
+  });
+
+  it('does not reset accumulated travel on zero-delta scroll events', async () => {
+    const scrollTo = await setup();
+    expect(await scrollTo(15)).toBe(false);
+    expect(await scrollTo(15)).toBe(false);
+    expect(await scrollTo(25)).toBe(true);
   });
 });
 
