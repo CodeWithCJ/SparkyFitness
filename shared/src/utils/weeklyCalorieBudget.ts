@@ -236,8 +236,9 @@ export function weeklyBudgetDayTarget(
       unloggedDays += 1;
       openShift += heldShift;
       openAllowance += Math.round(day.allowance) || 0;
-      // Taken as eaten to its allowance, so the week's remainder stays whole.
-      openEaten += Math.round(day.allowance) || 0;
+      // Taken as eaten to its moved target, so the week's remainder stays
+      // whole.
+      openEaten += (Math.round(day.allowance) || 0) + heldShift;
       continue;
     }
     countedDays += 1;

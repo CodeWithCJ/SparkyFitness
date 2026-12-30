@@ -513,6 +513,16 @@ describe('weekly budget used by the unlogged and open days', () => {
     });
   });
 
+  it('counts an unlogged day as eaten to its moved target', () => {
+    const result = weeklyBudgetDayTarget({
+      ...base,
+      date: WED,
+      today: WED,
+      ledger: [day(MON, 1000), { ...day(TUE, null), shift: 167 }],
+    });
+    expect(result).toMatchObject({ openEaten: 2167, unloggedDays: 1 });
+  });
+
   it('counts what was eaten today when a later day is shown', () => {
     const result = weeklyBudgetDayTarget({
       ...base,
