@@ -301,6 +301,7 @@ describe('WorkoutPresetDetailScreen', () => {
       exercises: buildPresetStartExercisesPayload(preset),
       exerciseConfigs: buildPresetLiveExerciseConfigs(preset),
       sourcePresetId: 7,
+      presetDescription: null,
       workoutFormat: 'standard',
       timeCapSeconds: null,
     });
