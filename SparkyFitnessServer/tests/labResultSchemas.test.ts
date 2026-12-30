@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createLabReportBodySchema,
   createLabMarkerBodySchema,
   createLabResultBodySchema,
   labResultListQuerySchema,
@@ -181,4 +182,28 @@ describe('labResultListQuerySchema', () => {
       }).success
     ).toBe(false);
   });
+});
+
+it('rejects null characters at the affected report and measurement fields', () => {
+  const parsed = createLabReportBodySchema.safeParse({
+    client_request_id: MARKER_ID,
+    entry_date: '2026-01-01',
+    lab_name: 'a\0b',
+    results: [
+      {
+        custom_marker_name: 'x\0',
+        unit: 'a\0b',
+        value_text: 'n\0',
+        notes: 'a\0b',
+      },
+    ],
+  });
+  if (parsed.success) throw new Error('Accepted a null character');
+  expect(parsed.error.issues.map((i) => i.path.join('.')).sort()).toEqual([
+    'lab_name',
+    'results.0.custom_marker_name',
+    'results.0.notes',
+    'results.0.unit',
+    'results.0.value_text',
+  ]);
 });

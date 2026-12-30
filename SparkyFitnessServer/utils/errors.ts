@@ -5,6 +5,12 @@ export class ValidationError extends Error {
   }
 }
 
+export class UnknownLabMarkerError extends ValidationError {
+  constructor(readonly position: number) {
+    super('Unknown custom marker at results[' + position + ']');
+  }
+}
+
 export class DiarySelectionChangedError extends Error {
   readonly statusCode = 409;
 

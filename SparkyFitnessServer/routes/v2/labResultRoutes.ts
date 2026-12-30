@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   LAB_MARKER_PRESETS,
   createLabMarkerBodySchema,
+  createLabReportBodySchema,
   createLabResultBodySchema,
   importLabReportBodySchema,
   isBuiltInLabMarkerKey,
@@ -18,6 +19,7 @@ import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
 import {
   createLabMarker,
+  createLabReport,
   createLabResult,
   deleteLabMarker,
   deleteLabMarkerAlias,
@@ -37,6 +39,8 @@ import {
   updateLabMarker,
   updateLabResult,
 } from '../../models/labResultRepository.js';
+
+import { UnknownLabMarkerError } from '../../utils/errors.js';
 
 const router = express.Router();
 
@@ -730,6 +734,8 @@ router.post('/entries', async (req, res, next) => {
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/LabResult'
+ *       409:
+ *         description: Change collection details on the whole manual report
  *       400:
  *         description: Invalid body, or a range or value the database rejects
  *       404:
@@ -830,11 +836,13 @@ router.delete('/entries/:id', async (req, res, next) => {
  *             $ref: '#/components/schemas/ImportLabReportInput'
  *     responses:
  *       201:
- *         description: The saved report and its results. With a client_request_id this user already used, the report that key saved and its results as they are now (a result edited or deleted since shows that way); nothing is saved again.
+ *         description: The saved report and its results. With a client_request_id this user already used for an import, the report that key saved and its results as they are now (a result edited or deleted since shows that way); nothing is saved again.
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ImportLabReportResponse'
+ *       409:
+ *         description: Request ID belongs to a different report origin
  *       400:
  *         description: Invalid body, an unknown marker, or a low bound above the high bound
  *       403:
@@ -861,6 +869,68 @@ router.delete('/entries/:id', async (req, res, next) => {
  *       500:
  *         description: Internal server error
  */
+/**
+ * @swagger
+ * /v2/lab-results/reports:
+ *   post:
+ *     summary: Save one manual lab report and all its results atomically
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/CreateLabReportInput'
+ *     responses:
+ *       201:
+ *         description: Report created
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ImportLabReportResponse'
+ *       200:
+ *         description: Previously saved report for this request ID
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ImportLabReportResponse'
+ *       400:
+ *         description: Invalid header, result or custom marker
+ *       403:
+ *         description: Missing check-in permission
+ *       409:
+ *         description: Request ID unavailable for this operation
+ */
+router.post('/reports', async (req, res, next) => {
+  try {
+    const { targetUserId, authenticatedUserId } = actingUsers(req);
+    const parsed = createLabReportBodySchema.safeParse(req.body);
+    if (!parsed.success) return invalidBody(res, parsed.error);
+    const { replayed, ...saved } = await createLabReport(
+      targetUserId,
+      parsed.data,
+      authenticatedUserId
+    );
+    res.status(replayed ? 200 : 201).json(saved);
+  } catch (error) {
+    if (error instanceof UnknownLabMarkerError) {
+      return invalidBody(
+        res,
+        new z.ZodError([
+          {
+            code: 'custom',
+            path: ['results', error.position, 'custom_marker_id'],
+            message: 'Unknown custom marker',
+          },
+        ])
+      );
+    }
+    next(error);
+  }
+});
+
 // POST /api/v2/lab-results/imports
 router.post('/imports', async (req, res, next) => {
   try {
