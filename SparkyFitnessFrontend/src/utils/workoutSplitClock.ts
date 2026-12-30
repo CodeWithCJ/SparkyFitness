@@ -1,6 +1,7 @@
 import {
   defaultsToTransitions,
   formatRaceTime,
+  isHybridRacePreset,
   isHybridRaceShape,
   shiftSplit,
   splitPartKind,
@@ -100,7 +101,11 @@ export function splitDurationMinutes(
   return timed ? ms / 60000 : null;
 }
 
-/** The clock is on by default for a workout shaped like a hybrid race. */
+/**
+ * The clock is on by default for a workout made as a hybrid race (a template)
+ * that is shaped like one. Any other For Time workout keeps its own timing,
+ * and the clock is switched on from the workout.
+ */
 export function withSplitClockDefaults(
   draft: WorkoutPlaybackDraft
 ): WorkoutPlaybackDraft {
@@ -108,7 +113,8 @@ export function withSplitClockDefaults(
   const kinds = buildDraftSplitParts(draft).map((p) => p.kind);
   return {
     ...draft,
-    split_clock: isHybridRaceShape(kinds),
+    split_clock:
+      isHybridRacePreset(draft.description) && isHybridRaceShape(kinds),
     split_transitions: defaultsToTransitions(kinds),
   };
 }

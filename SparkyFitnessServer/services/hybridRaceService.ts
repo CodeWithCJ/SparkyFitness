@@ -1,4 +1,5 @@
 import {
+  HYBRID_RACE_PRESET_DESCRIPTION,
   hybridRaceParts,
   summarizeSavedSplits,
   WORKOUT_PROGRAM_FILE_FORMAT,
@@ -41,7 +42,7 @@ function templateAsProgram(
       {
         key: PRESET_KEY,
         name: request.name,
-        description: null,
+        description: HYBRID_RACE_PRESET_DESCRIPTION,
         workoutFormat: 'for_time',
         exercises: parts.map(({ exercise, set }) => ({
           exercise: exercise.key,

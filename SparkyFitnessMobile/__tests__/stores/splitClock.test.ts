@@ -17,7 +17,10 @@ jest.mock('../../src/services/haptics', () => ({
   fireSelectionHaptic: jest.fn(),
 }));
 
-import type { PresetSessionResponse } from '@workspace/shared';
+import {
+  HYBRID_RACE_PRESET_DESCRIPTION,
+  type PresetSessionResponse,
+} from '@workspace/shared';
 import {
   __resetActiveWorkoutStoreForTests,
   useActiveWorkoutStore,
@@ -65,12 +68,16 @@ function exercise(index: number, name: string) {
   };
 }
 
-const session = (names: string[]) =>
+const session = (
+  names: string[],
+  description: string | null = HYBRID_RACE_PRESET_DESCRIPTION
+) =>
   ({
     type: 'preset',
     id: 'session-1',
     entry_date: '2026-03-20',
     name: 'Race',
+    description,
     activity_details: [],
     exercises: names.map((name, i) => exercise(i, name)),
   }) as unknown as PresetSessionResponse;
@@ -90,8 +97,10 @@ describe('split clock', () => {
   });
   afterEach(() => jest.useRealTimers());
 
-  const start = (names = RACE) => {
-    store().startWorkout(session(names), { workoutFormat: 'for_time' });
+  const start = (names = RACE, description?: string | null) => {
+    store().startWorkout(session(names, description), {
+      workoutFormat: 'for_time',
+    });
     jest.setSystemTime(ORIGIN + 1_000_000);
   };
 
@@ -100,6 +109,11 @@ describe('split clock', () => {
     expect(store().splitClockEnabled).toBe(true);
     expect(store().splitTransitions).toBe(false);
     start(['Sled Push', 'Sled Pull']);
+    expect(store().splitClockEnabled).toBe(false);
+  });
+
+  it('stays off for a race-shaped workout that was not made as a race', () => {
+    start(RACE, null);
     expect(store().splitClockEnabled).toBe(false);
   });
 

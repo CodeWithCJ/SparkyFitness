@@ -1,3 +1,4 @@
+import { HYBRID_RACE_PRESET_DESCRIPTION } from '@workspace/shared';
 import {
   buildPresetSessionCreateRequestFromDraft,
   createWorkoutPlaybackDraftFromPreset,
@@ -22,6 +23,7 @@ const exercise = (name: string, category: string) => ({
 const preset = {
   id: 1,
   name: 'Race',
+  description: HYBRID_RACE_PRESET_DESCRIPTION,
   user_id: 'u',
   workout_format: 'for_time',
   exercises: [
@@ -47,6 +49,14 @@ describe('web split clock', () => {
     const draft = createWorkoutPlaybackDraftFromPreset(preset, '2026-12-28');
     expect(draft.split_clock).toBe(true);
     expect(draft.split_transitions).toBe(false);
+  });
+
+  it('stays off for a race-shaped workout that was not made as a race', () => {
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      { ...preset, description: null },
+      '2026-12-28'
+    );
+    expect(draft.split_clock).toBe(false);
   });
 
   it('records one split per tap and sends them with the kind', () => {

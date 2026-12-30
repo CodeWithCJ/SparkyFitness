@@ -24,6 +24,7 @@ import {
   calculateDropSetWeightsKg,
   calculateWarmupSets,
   defaultsToTransitions,
+  isHybridRacePreset,
   isHybridRaceShape,
   shiftSplit,
   type WarmupOptions,
@@ -2274,10 +2275,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           intervalRepsCompleted: 0,
           intervalStatus: 'rx',
           intervalScalingNotes: '',
-          // A hybrid race starts on the split clock; other For Time workouts
-          // turn it on from the HUD.
+          // A workout made as a hybrid race starts on the split clock; other
+          // For Time workouts turn it on from the HUD.
           splitClockEnabled:
-            workoutFormat === 'for_time' && isHybridRaceShape(partKinds),
+            workoutFormat === 'for_time' &&
+            isHybridRacePreset(session.description) &&
+            isHybridRaceShape(partKinds),
           splitTransitions: defaultsToTransitions(partKinds),
           splitTargetSeconds: null,
           splitGpsRuns: false,
