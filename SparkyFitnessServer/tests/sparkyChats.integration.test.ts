@@ -1,0 +1,148 @@
+/**
+ * The rules the database itself keeps for a person's Sparky chats. Skipped
+ * unless a test database is reachable; REQUIRE_TEST_DB=1 makes that a failure.
+ */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const NAME = process.env.SPARKY_FITNESS_DB_NAME ?? '';
+
+async function connect(): Promise<pg.Client | null> {
+  const required = process.env.REQUIRE_TEST_DB === '1';
+  // It seeds and deletes users, so only ever against a test database.
+  if (
+    !process.env.SPARKY_FITNESS_DB_HOST ||
+    !/(^|[_-])test([_-]|$)/i.test(NAME)
+  ) {
+    if (required) {
+      throw new Error(
+        'REQUIRE_TEST_DB=1 needs SPARKY_FITNESS_DB_HOST and a SPARKY_FITNESS_DB_NAME containing "test".'
+      );
+    }
+    return null;
+  }
+  const client = new pg.Client({
+    host: process.env.SPARKY_FITNESS_DB_HOST,
+    port: Number(process.env.SPARKY_FITNESS_DB_PORT) || 5432,
+    database: NAME,
+    user: process.env.SPARKY_FITNESS_DB_USER,
+    password: process.env.SPARKY_FITNESS_DB_PASSWORD,
+    connectionTimeoutMillis: 2000,
+  });
+  try {
+    await client.connect();
+    return client;
+  } catch (error) {
+    await client.end().catch(() => {});
+    if (required) throw error;
+    return null;
+  }
+}
+
+const db = await connect();
+const ANNE = randomUUID();
+const BEN = randomUUID();
+
+async function addChat(userId: string): Promise<string> {
+  const { rows } = await db!.query(
+    'INSERT INTO sparky_chats (user_id, account_user_id) VALUES ($1, $1) RETURNING id',
+    [userId]
+  );
+  return rows[0].id;
+}
+
+function addMessage(
+  userId: string,
+  chatId: string | null,
+  content: string,
+  metadata: object | null = null
+) {
+  return db!.query(
+    `INSERT INTO sparky_chat_history (user_id, chat_id, content, message_type, metadata)
+     VALUES ($1, $2, $3, 'user', $4)`,
+    [userId, chatId, content, metadata]
+  );
+}
+
+async function messagesOf(userId: string): Promise<string[]> {
+  const { rows } = await db!.query(
+    'SELECT content FROM sparky_chat_history WHERE user_id = $1 ORDER BY content',
+    [userId]
+  );
+  return rows.map((row: { content: string }) => row.content);
+}
+
+describe.skipIf(!db)('sparky_chats', () => {
+  beforeAll(async () => {
+    for (const id of [ANNE, BEN]) {
+      await db!.query(
+        `INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at)
+         VALUES ($1, 'Chat test', $2, true, now(), now())`,
+        [id, `${id}@example.com`]
+      );
+    }
+  });
+
+  afterAll(async () => {
+    await db!.query('DELETE FROM "user" WHERE id = ANY($1)', [[ANNE, BEN]]);
+    await db!.end();
+  });
+
+  it('deletes only the messages of the deleted chat', async () => {
+    const kept = await addChat(ANNE);
+    const gone = await addChat(ANNE);
+    await addMessage(ANNE, null, 'original');
+    await addMessage(ANNE, kept, 'kept');
+    await addMessage(ANNE, gone, 'gone');
+
+    await db!.query('DELETE FROM sparky_chats WHERE id = $1', [gone]);
+
+    expect(await messagesOf(ANNE)).toEqual(['kept', 'original']);
+  });
+
+  it("refuses a message in another person's chat", async () => {
+    const annes = await addChat(ANNE);
+    await expect(addMessage(BEN, annes, 'not mine')).rejects.toThrow(
+      /sparky_chat_history_chat_fkey/
+    );
+  });
+
+  it('keeps coach messages out of the chats', async () => {
+    const chat = await addChat(ANNE);
+    const coach = { coach_id: randomUUID() };
+    await expect(addMessage(ANNE, chat, 'nudge', coach)).rejects.toThrow(
+      /sparky_chat_history_coach_chat_check/
+    );
+    await expect(addMessage(BEN, null, 'nudge', coach)).resolves.toBeDefined();
+  });
+
+  it('keeps one original chat per person and account', async () => {
+    const addOriginal = (accountId: string) =>
+      db!.query(
+        `INSERT INTO sparky_chats (user_id, account_user_id, is_original)
+         VALUES ($1, $2, true)`,
+        [ANNE, accountId]
+      );
+    await addOriginal(ANNE);
+    await addOriginal(BEN);
+    await expect(addOriginal(ANNE)).rejects.toThrow(/uq_sparky_chats_original/);
+  });
+
+  it('can run twice without losing chats', async () => {
+    const chat = await addChat(BEN);
+    await addMessage(BEN, chat, 'still here');
+    await db!.query(
+      readFileSync(
+        path.join(
+          __dirname,
+          '../db/migrations/20261231140000_create_sparky_chats.sql'
+        ),
+        'utf-8'
+      )
+    );
+    expect(await messagesOf(BEN)).toContain('still here');
+  });
+});

@@ -205,6 +205,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     // owner-only (no delegation)
     api_key: 'owner',
     sparky_chat_history: 'owner',
+    sparky_chats: 'owner',
     user_ignored_updates: 'owner',
     recovery_v4_morning_snapshots: 'owner',
     user_oidc_links: 'owner',

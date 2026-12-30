@@ -311,6 +311,7 @@ XP, levels, badges, weekly quests and the opt-in leaderboard. Written only by th
 | Table                        | Purpose                                                                    |
 | ---------------------------- | -------------------------------------------------------------------------- |
 | `sparky_chat_history`        | AI Assistant chat messages and history                                     |
+| `sparky_chats`               | AI Assistant chats: title and account worked in                            |
 | `coach_profile`              | AI coaches: shared "About me", check-in times, daily message limit, pause  |
 | `user_coaches`               | AI coaches a person switched on or created, with rule changes and settings |
 | `coach_nudges`               | Messages AI coaches sent, why, and whether they were read                  |

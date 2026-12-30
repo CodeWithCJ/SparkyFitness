@@ -91,6 +91,7 @@ BEGIN
     'profiles',
     'rate_limit',
     'sparky_chat_history',
+    'sparky_chats',
     'food_assistant_preferences',
     'food_assistant_tasks',
     'food_assistant_operations',
@@ -785,6 +786,7 @@ USING (
 SELECT create_owner_policy('api_key', 'reference_id');
 SELECT create_owner_policy('user_oidc_links');
 SELECT create_owner_policy('sparky_chat_history');
+SELECT create_owner_policy('sparky_chats');
 SELECT create_owner_policy('food_assistant_preferences');
 SELECT create_owner_policy('food_assistant_tasks');
 SELECT create_owner_policy('food_assistant_operations');

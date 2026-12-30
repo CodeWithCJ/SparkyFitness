@@ -293,6 +293,7 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM sparky_chat_history WHERE user_id = $1', [
     userId,
   ]);
+  await client.query('DELETE FROM sparky_chats WHERE user_id = $1', [userId]);
   await client.query('DELETE FROM injection_entries WHERE user_id = $1', [
     userId,
   ]);

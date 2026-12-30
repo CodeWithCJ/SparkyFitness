@@ -178,6 +178,7 @@ export * from './schemas/database/SleepEntries.zod.ts';
 export * from './schemas/database/SleepEntryStages.zod.ts';
 export * from './schemas/database/SleepNeedCalculations.zod.ts';
 export * from './schemas/database/SparkyChatHistory.zod.ts';
+export * from './schemas/database/SparkyChats.zod.ts';
 export * from './schemas/database/SsoProvider.zod.ts';
 export * from './schemas/database/TwoFactor.zod.ts';
 export * from './schemas/database/UserCustomNutrients.zod.ts';
