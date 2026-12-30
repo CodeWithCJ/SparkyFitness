@@ -76,9 +76,9 @@ export const mealShareSnapshotMealSchema = z.object({
   serving_unit: z.string(),
   total_servings: z.number().positive(),
   /**
-   * The meal's photos: its own uploads (`/uploads/meals/<meal id>/<file>`),
-   * copied into the new meal's folder on redeem, and remote URLs. Links made
-   * before photos were shared have none.
+   * The meal's photos: only its own uploads (`/uploads/meals/<meal id>/<file>`),
+   * copied into the new meal's folder on redeem. Remote URLs are never handed
+   * over, so opening a link never fetches a host the sender chose.
    */
   images: z.array(z.string()).max(10).default([]),
   items: z.array(mealShareSnapshotItemSchema),

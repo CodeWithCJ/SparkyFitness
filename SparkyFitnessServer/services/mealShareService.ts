@@ -20,6 +20,7 @@ import mealShareRepository, {
 import rateLimitWindowRepository from '../models/rateLimitWindowRepository.js';
 import {
   copySharedMealImages,
+  isSharedMealUpload,
   shareableMealImages,
 } from './mealShareImages.js';
 import { log } from '../config/logging.js';
@@ -516,7 +517,8 @@ export async function preview(
     serving_size: root.serving_size,
     serving_unit: root.serving_unit,
     total_servings: root.total_servings,
-    image: root.images[0] ?? null,
+    // Only this server's own uploads: never a URL the sender chose.
+    image: root.images.find(isSharedMealUpload) ?? null,
     items,
     foods_to_copy: snapshot.foods.filter((f) => !f.public_food_id).length,
     linked_meals: snapshot.meals.length - 1,

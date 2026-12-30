@@ -195,6 +195,28 @@ describe('ShareMealCopyDialog', () => {
 });
 
 describe('OpenSharedMealDialog', () => {
+  it('does not load a photo from another host', async () => {
+    api.previewMealShare.mockResolvedValue({
+      ...preview,
+      image: 'https://tracker.example.com/pixel.gif',
+    });
+    const Wrapper = wrapper();
+    render(
+      <Wrapper>
+        <OpenSharedMealDialog
+          open
+          onOpenChange={jest.fn()}
+          initialCode={CODE}
+          onAdded={jest.fn()}
+        />
+      </Wrapper>
+    );
+    expect(
+      await screen.findByTestId('shared-meal-preview')
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('shared-meal-image')).not.toBeInTheDocument();
+  });
+
   it('shows the shared meal and adds a copy', async () => {
     api.previewMealShare.mockResolvedValue(preview);
     api.redeemMealShare.mockResolvedValue({
@@ -217,10 +239,9 @@ describe('OpenSharedMealDialog', () => {
       'Oats (Brand)'
     );
     expect(screen.getByText(/300 kcal/)).toBeInTheDocument();
-    expect(screen.getByTestId('shared-meal-image')).toHaveAttribute(
-      'src',
-      '/uploads/meals/m1/dish.jpg'
-    );
+    const image = screen.getByTestId('shared-meal-image');
+    expect(image).toHaveAttribute('src', '/uploads/meals/m1/dish.jpg');
+    expect(image).toHaveAttribute('referrerpolicy', 'no-referrer');
     fireEvent.click(screen.getByRole('button', { name: 'Add to my meals' }));
     await waitFor(() => expect(onAdded).toHaveBeenCalledWith('new-meal'));
     expect(api.redeemMealShare).toHaveBeenCalledWith(CODE);
