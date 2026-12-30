@@ -455,6 +455,16 @@ describe('heldBackChatTools', () => {
     ['start the beginner 5K', 'sparky_manage_run_program'],
     ['I have a half marathon in May', 'sparky_plan_season'],
     ['better days for my training plan', 'sparky_plan_training_week'],
+    ['Should I add weight on bench press?', 'sparky_manage_workout_plans'],
+    ['Am I ready to lift heavier on squats?', 'sparky_manage_workout_plans'],
+    ['What should I train today?', 'sparky_manage_workout_plans'],
+    [
+      'Do my running and lifting days fit together?',
+      'sparky_plan_training_week',
+    ],
+    ['Am I ready for a longer run?', 'sparky_manage_run_program'],
+    ['I missed my run yesterday', 'sparky_manage_run_program'],
+    ['move my long run to Sunday', 'sparky_manage_run_program'],
   ])('sends the tool when asked: %s', (text, name) => {
     expect(heldBackChatTools([user(text)])).not.toContain(name);
   });
@@ -752,6 +762,24 @@ describe('lastStepAnswers', () => {
       toolChoice: 'none',
     });
   });
+});
+
+describe('amounts and vitamins', () => {
+  it.each([
+    'Did I get enough vitamin C yesterday?',
+    'which vitamins am I low on',
+    'I want to stay under 2300 mg sodium',
+    'is 400mg caffeine safe',
+  ])('does not send "%s" to medications', (message) => {
+    expect(classifyByKeywords(message)).not.toContain('medications');
+  });
+
+  it.each(['took my vitamins', 'I took 500 mg magnesium'])(
+    'sends "%s" to medications',
+    (message) => {
+      expect(classifyByKeywords(message)).toContain('medications');
+    }
+  );
 });
 
 describe('questions about how things are going', () => {

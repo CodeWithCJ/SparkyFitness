@@ -1158,6 +1158,9 @@ export function getSystemPrompt(
     if (has('sparky_manage_workout_plans')) {
       content += '\n\n' + readPrompt('chatbot-full-exercise-plans.md');
     }
+    if (has('sparky_plan_training_week')) {
+      content += '\n\n' + readPrompt('chatbot-full-exercise-runs.md');
+    }
   }
 
   if (categories.has('vision') && suffix === 'full') {
@@ -2621,14 +2624,14 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
   {
     category: 'medications',
     keywords:
-      /\b(medications?|medicines?|meds|pills?|tablets?|capsules?|prescriptions?|supplements?|doses?|dosage|injections?|injected|glp-?1|ozempic|wegovy|mounjaro|zepbound|semaglutide|tirzepatide|metformin|insulin|ibuprofen|paracetamol|antibiotics?|vitamins?|remind\s+me\s+to\s+take|\d+\s?mg)\b/i,
+      /\b(medications?|medicines?|meds|pills?|tablets?|capsules?|prescriptions?|supplements?|doses?|dosage|injections?|injected|glp-?1|ozempic|wegovy|mounjaro|zepbound|semaglutide|tirzepatide|metformin|insulin|ibuprofen|paracetamol|antibiotics?|remind\s+me\s+to\s+take|(?:take|took|taken|taking|missed|forgot)\s+(?:(?:my|the|a|some|morning|daily|evening|two|\d+)\s+){0,3}(?:(?:multi)?vitamins?|\d+\s?mg))\b/i,
   },
 ];
 
 // Any sign the chat is about planned training rather than logging or reading a
-// workout: plans, programs, splits, races and "what is next".
+// workout: plans, programs, splits, races, "what is next" and whether to do more.
 const TRAINING_PLAN_KEYWORDS =
-  /\b(plan\w*|program\w*|routines?|templates?|schedul\w*|next|upcoming|sessions?|splits?|ppl|5x5(?!\s*(?:@|at\b|with\b|\d))|full[- ]body|upper\/lower|push\/pull\w*|(?:days?|times|x)\s+(?:a|per)\s+week|races?|(?:half\s+)?marathon|season\w*|couch|beginner|(?:for|to|first|run)\s+(?:an?\s+|my\s+)?(?:first\s+)?(?:5|10)\s?k|(?:my|today(?:'|’)?s|tomorrow(?:'|’)?s)\s+workout|workout\s+(?:for\s+)?(?:today|tomorrow))\b/i;
+  /\b(plan\w*|program\w*|routines?|templates?|schedul\w*|next|upcoming|sessions?|splits?|ppl|5x5(?!\s*(?:@|at\b|with\b|\d))|full[- ]body|upper\/lower|push\/pull\w*|(?:days?|times|x)\s+(?:a|per)\s+week|races?|(?:half\s+)?marathon|season\w*|couch|beginner|(?:for|to|first|run)\s+(?:an?\s+|my\s+)?(?:first\s+)?(?:5|10)\s?k|(?:my|today(?:'|’)?s|tomorrow(?:'|’)?s)\s+workout|workout\s+(?:for\s+)?(?:today|tomorrow)|(?:should|do)\s+i\s+(?:train|lift|run|do)|(?:add(?:ing)?|increas\w*|more)\s+(?:the\s+|my\s+)?weights?|heavier|go\s+up|ready\s+(?:to|for)|long(?:er)?\s+runs?|fit\s+together|clash\w*|conflict\w*|(?:miss(?:ed)?|skip(?:ped)?|move)\s+(?:my|a|the|today(?:'|’)?s|yesterday(?:'|’)?s))\b/i;
 
 // Tools that only some requests in their category need. In auto mode
 // each stays out of the request until a user message in the conversation

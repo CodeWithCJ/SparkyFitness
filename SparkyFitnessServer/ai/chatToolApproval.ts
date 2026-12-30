@@ -452,6 +452,8 @@ export function refuseRepeatedAdds(tools: ToolSet): void {
   >();
   for (const [name, current] of Object.entries(tools)) {
     if (!current.execute || !name.startsWith('sparky_')) continue;
+    // A running sync is checked by sending the same call again.
+    if (name === 'sparky_sync_providers') continue;
     const execute = current.execute;
     tools[name] = {
       ...current,
@@ -471,7 +473,11 @@ export function refuseRepeatedAdds(tools: ToolSet): void {
           const step = options.messages.length;
           const saved = added.get(key);
           if (saved && saved.step < step)
-            return 'Already saved earlier in this reply with exactly these values, so it was not saved again. Tell the user it is saved. If they want it twice, change the quantity of the saved entry.';
+            return `Already saved earlier in this reply with exactly these values, so it was not saved again. Tell the user it is saved. ${
+              callRunsOnly(input, ['log_water'])
+                ? 'If they drank more than this, log the rest as one different amount.'
+                : 'If they want it twice, change the quantity of the saved entry.'
+            }`;
           const output: unknown = await execute(input, options);
           if (addedNothing(output)) return output;
           // Another save for the same thing may have changed its value.

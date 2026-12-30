@@ -187,7 +187,10 @@ describe('sparky_manage_symptoms tool', () => {
       },
       opts
     );
-    expect(startResult).toContain('Started ongoing episode for Migraine');
+    // In the user's time zone, not the server's.
+    expect(startResult).toMatch(
+      /Started ongoing episode for Migraine at 11:00/
+    );
 
     vi.mocked(symptomService.endEpisode).mockResolvedValueOnce({
       id: 'entry-ep-1',

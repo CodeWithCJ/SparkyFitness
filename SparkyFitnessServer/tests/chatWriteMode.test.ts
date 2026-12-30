@@ -308,6 +308,20 @@ describe('refuseRepeatedAdds', () => {
     expect(execute).toHaveBeenCalledTimes(2);
   });
 
+  it('lets a running sync be checked again', async () => {
+    const { execute, run } = setup('Running.', 'sparky_sync_providers');
+    await run({ check_only: true }, 1);
+    expect(await run({ check_only: true }, 3)).toBe('Running.');
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('says how to log more water', async () => {
+    const { run } = setup();
+    const water = { action: 'log_water', amount_ml: 250 };
+    await run(water, 1);
+    expect(await run(water, 3)).toContain('log the rest as one');
+  });
+
   it('remembers what was added when a delete is refused', async () => {
     const { execute, run } = setup();
     await run(log, 1);

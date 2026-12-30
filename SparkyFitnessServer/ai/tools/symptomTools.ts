@@ -235,7 +235,7 @@ symptom_id is a definition id (UUID); id is an entry id (from log_entry, list_en
                 })),
               });
               return formatConfirmation(
-                `Started ongoing episode for ${input.symptom_name} at ${new Date(startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Entry ID: ${entry.id}`
+                `Started ongoing episode for ${input.symptom_name} at ${new Date(startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: tz })}. Entry ID: ${entry.id}`
               );
             }
 
@@ -312,6 +312,7 @@ symptom_id is a definition id (UUID); id is an entry id (from log_entry, list_en
                   ? new Date(e.started_at).toLocaleTimeString([], {
                       hour: '2-digit',
                       minute: '2-digit',
+                      timeZone: tz,
                     })
                   : '';
                 const sev =
