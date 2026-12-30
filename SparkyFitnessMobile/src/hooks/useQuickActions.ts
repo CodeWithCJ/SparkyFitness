@@ -361,11 +361,12 @@ export function useQuickActions(enabled: boolean): void {
 
   const choices = choicesResponse?.feature_choices;
   const cycleEnabled = cycleSettings?.enabled;
-  // Fail closed for discreet mode while cycle settings load or fail to load.
+  // Fail closed for discreet mode while cycle settings load, are absent, or
+  // fail to load.
   const cycleDiscreet =
     cycleLoading ||
-    cycleSettings === undefined ||
-    (cycleSettings?.discreet_mode ?? false);
+    cycleSettings == null ||
+    (cycleSettings.discreet_mode ?? false);
   const cycleMode = cycleSettings?.mode ?? 'standard';
 
   const activeShortcuts = useMemo(() => {

@@ -449,6 +449,69 @@ describe('useQuickActions', () => {
     });
   });
 
+  it('keeps pinned wellness shortcut discreet when cycle settings return null', async () => {
+    setPlatform('android');
+    (getAndroidPinnedShortcutIds as jest.Mock).mockReturnValue(['wellness']);
+    (setAndroidLauncherShortcuts as jest.Mock).mockResolvedValue('published');
+    (getCycleSettings as jest.Mock).mockResolvedValueOnce(null);
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(QueryClientProvider, { client }, children);
+
+    renderHook(() => useQuickActions(true), { wrapper });
+
+    await waitFor(() => {
+      const state = client.getQueryState(cycleSettingsQueryKey);
+      expect(state?.status).toBe('success');
+      expect(state?.fetchStatus).toBe('idle');
+    });
+    expect(client.getQueryData(cycleSettingsQueryKey)).toBeNull();
+    await waitFor(() =>
+      expect(updateAndroidPinnedShortcuts).toHaveBeenCalled()
+    );
+    expect(
+      (updateAndroidPinnedShortcuts as jest.Mock).mock.calls.every((call) => {
+        const wellness = (call[0] as { id: string; title: string }[]).find(
+          (item) => item.id === 'wellness'
+        );
+        return wellness?.title === 'Wellness';
+      })
+    ).toBe(true);
+
+    // Also verify transitioning from non-discreet settings back to null scrubs
+    // the sensitive label rather than passing only via initial loading state.
+    act(() => {
+      client.setQueryData(cycleSettingsQueryKey, {
+        enabled: true,
+        discreet_mode: false,
+        mode: 'standard',
+      });
+    });
+    await waitFor(() => {
+      const lastCall = (
+        updateAndroidPinnedShortcuts as jest.Mock
+      ).mock.calls.at(-1)?.[0] as { id: string; title: string }[] | undefined;
+      expect(lastCall?.find((item) => item.id === 'wellness')?.title).toBe(
+        'Log cycle'
+      );
+    });
+
+    act(() => {
+      client.setQueryData(cycleSettingsQueryKey, null);
+    });
+    await waitFor(() => {
+      const lastCall = (
+        updateAndroidPinnedShortcuts as jest.Mock
+      ).mock.calls.at(-1)?.[0] as { id: string; title: string }[] | undefined;
+      expect(lastCall?.find((item) => item.id === 'wellness')?.title).toBe(
+        'Wellness'
+      );
+    });
+  });
+
   it('does not trigger legacy fallback when native Android publish fails', async () => {
     setPlatform('android');
     (setAndroidLauncherShortcuts as jest.Mock).mockResolvedValueOnce('failed');
