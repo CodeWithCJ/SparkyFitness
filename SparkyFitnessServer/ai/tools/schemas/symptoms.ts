@@ -304,11 +304,17 @@ export const manageSymptomsSchema = z.discriminatedUnion('action', [
 
 export type ManageSymptomsInput = z.infer<typeof manageSymptomsSchema>;
 
-// Offset datetime for the published schema: keeps `format: date-time` but
+// Datetime for the published schema. A time without an offset is the user's own
+// time: the tool adds their offset before the per-action schemas, which require
+// one, see it (the model is never told the offset, so it could only guess). It
+// keeps `format: date-time` but
 // drops Zod's long regex, which every chat request would otherwise resend
 // (as uuidSchema does); the per-action schemas still validate with it.
 const flatDateTime = () =>
-  z.string().datetime({ offset: true }).meta({ pattern: undefined });
+  z
+    .string()
+    .datetime({ offset: true, local: true })
+    .meta({ pattern: undefined, format: 'date-time' });
 
 export const manageSymptomsInput = z.object({
   action: z

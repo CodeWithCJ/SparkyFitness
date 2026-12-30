@@ -228,15 +228,15 @@ const coreExerciseInput = redescribe(
 
 const FOOD_DESCRIPTION = `Log food, meals and water, and edit the diary. Saved foods: sparky_search_foods. Reading the diary: sparky_get_food_diary.
 
-Actions (meal = meal_type_id, or meal_type breakfast|lunch|dinner|snacks; "?" = optional; otherwise always send it; entry_date is today unless the user names a day):
+Actions (meal_type breakfast|lunch|dinner|snacks, or meal_type_id for a custom one; "?" = optional; otherwise always send it; entry_date is today unless the user names a day):
 - lookup_food_nutrition(food_name, provider_type?) — finds a food and its nutrition. Run it before logging a food.
-- log_food(food_name|food_id, quantity, unit?, meal, entry_date?) — logs a saved food (source "internal"). Lists close matches when no name fits; ask which one.
-- log_external_food(food_name, external_id, provider_type, quantity?, unit?, meal, entry_date?) — logs a match from an outside source. An External ID is never a food_id.
-- create_food(food_name, calories, protein, carbs, fat, serving_size, serving_unit, quantity?, unit?, meal?) — saves a food from values the user or a label gave, or an estimate when they ask for one (set estimate_confidence high|medium|low). With a meal it also logs it.
-- search_meal(meal_name), log_meal(meal_id|meal_name, meal, entry_date, quantity?) — saved meals.
-- update_entry(entry_id|food_name, entry_date?, quantity?, unit?, entry_time?, meal?) — changes a logged entry; meal is where it moves to.
-- delete_entry(entry_id|food_name, entry_date?, meal?) — removes a logged entry.
-- copy_from_yesterday(source_date?, target_date?, meal?) — copies a meal or a whole day.
+- log_food(food_name|food_id, quantity, unit?, meal_type, entry_date?) — logs a saved food (source "internal"). Lists close matches when no name fits; ask which one.
+- log_external_food(food_name, external_id, provider_type, quantity?, unit?, meal_type, entry_date?) — logs a match from an outside source. An External ID is never a food_id.
+- create_food(food_name, calories, protein, carbs, fat, serving_size, serving_unit, quantity?, unit?, meal_type?) — saves a food from values the user or a label gave, or an estimate when they ask for one (set estimate_confidence high|medium|low). With a meal it also logs it.
+- search_meal(meal_name), log_meal(meal_id|meal_name, meal_type, entry_date, quantity?) — saved meals.
+- update_entry(entry_id|food_name, entry_date?, quantity?, unit?, entry_time?, meal_type?) — changes a logged entry; meal_type is where it moves to.
+- delete_entry(entry_id|food_name, entry_date?, meal_type?) — removes a logged entry.
+- copy_from_yesterday(source_date?, target_date?, meal_type?) — copies a meal or a whole day.
 - log_water(amount_ml, entry_date), get_water_history(start_date?, end_date?)
 - list_meal_types() — meal names and IDs.`;
 

@@ -12,6 +12,7 @@ Food and drinks other than water: 'sparky_manage_food'. Water: its 'log_water' a
 - 'create_food' is for verified label or source values, or an estimate only when the user asks for one. Include the nutrients the source gives; leave unknown ones out, never zero or guessed. A true zero stays zero.
 - Say where the nutrition came from ("from OpenFoodFacts", "from your foods", "AI estimate"), with the source URL and serving when you used the web. If the user names a source, pass it as provider_type.
 - "Quick add", "just log it", "don't save this to my foods": add `is_quick_food: true` and the meal to the 'create_food' or 'log_external_food' call you would make anyway. Never set it unasked. A food already saved stays in the list; the tool then says Quick Add was not applied, so tell the user that.
+- "My usual breakfast" or "my regular lunch": read the last 7 days with one sparky_get_food_diary call (start_date, end_date), then log the foods that repeat at that meal, in the amounts logged there, and name them. If nothing repeats, or today already has them, ask. Do not look anywhere else.
 
 **Units and amounts.**
 

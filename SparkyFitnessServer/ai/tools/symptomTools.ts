@@ -1,5 +1,9 @@
 import { tool } from 'ai';
-import { todayInZone, type TreatmentEffectiveness } from '@workspace/shared';
+import {
+  localDateTimeToUtc,
+  todayInZone,
+  type TreatmentEffectiveness,
+} from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import symptomService from '../../services/symptomService.js';
 import { ERRORS } from './errors.js';
@@ -34,6 +38,22 @@ const VALID_ACTIONS = [
   'get_metrics',
 ];
 
+const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+
+/** A time given without an offset is the user's own: make it an instant. */
+function settleLocalTimes(value: unknown, tz: string): void {
+  if (!value || typeof value !== 'object') return;
+  const args = value as Record<string, unknown>;
+  for (const key of ['started_at', 'ended_at', 'at', 'taken_at']) {
+    const time = args[key];
+    if (typeof time !== 'string' || !LOCAL_DATE_TIME.test(time)) continue;
+    const instant = localDateTimeToUtc(time, tz);
+    if (!Number.isNaN(instant.getTime())) args[key] = instant.toISOString();
+  }
+  if (Array.isArray(args.treatments))
+    args.treatments.forEach((treatment) => settleLocalTimes(treatment, tz));
+}
+
 export function buildSymptomTools(userId: string, tz: string) {
   return {
     sparky_manage_symptoms: tool({
@@ -55,7 +75,7 @@ Actions:
 - create_option(kind, name)
 - get_metrics(from, to)
 
-symptom_id is a definition id (UUID); id is an entry id (from log_entry, list_entries or get_ongoing) for update_severity/end_episode and a definition id (from list_definitions) for update_definition/delete_definition. severity is 0-10. entry_date/from/to are YYYY-MM-DD; started_at/ended_at/at/taken_at are ISO datetimes with offset. treatments: [{name_snapshot, kind?: medication|relief, effectiveness?, taken_at?, notes?}]`,
+symptom_id is a definition id (UUID); id is an entry id (from log_entry, list_entries or get_ongoing) for update_severity/end_episode and a definition id (from list_definitions) for update_definition/delete_definition. severity is 0-10. entry_date/from/to are YYYY-MM-DD; started_at/ended_at/at/taken_at are ISO datetimes in the user's local time without an offset (e.g. 2026-11-25T08:00:00). treatments: [{name_snapshot, kind?: medication|relief, effectiveness?, taken_at?, notes?}]`,
       inputSchema: manageSymptomsInput,
       execute: async (rawArgs: Record<string, unknown>) => {
         const normalized = normalizeActionArgs(rawArgs, tz, VALID_ACTIONS);
@@ -70,6 +90,7 @@ symptom_id is a definition id (UUID); id is an entry id (from log_entry, list_en
             args[key] = normalizeDayValue(args[key], tz);
           }
         }
+        settleLocalTimes(normalized, tz);
         settleDate(normalized, manageSymptomsSchema);
         const parsed = manageSymptomsSchema.safeParse(normalized);
         if (!parsed.success) {

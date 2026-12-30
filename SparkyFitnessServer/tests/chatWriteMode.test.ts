@@ -4,6 +4,7 @@ import { jsonSchema, tool, type ToolSet } from 'ai';
 import {
   createChatApprovalGate,
   refuseUnrenderableApprovals,
+  refuseRepeatedAdds,
   refuseWritesWhenReadOnly,
   type ChatWriteRules,
 } from '../ai/chatToolApproval.js';
@@ -217,5 +218,54 @@ describe('read only', () => {
       'sparky_get_food_diary',
       'sparky_ask_user',
     ]);
+  });
+});
+
+describe('refuseRepeatedAdds', () => {
+  const setup = (output = 'Logged.') => {
+    const execute = vi.fn(async () => output);
+    const tools = { sparky_manage_food: { execute } } as unknown as ToolSet;
+    refuseRepeatedAdds(tools);
+    // Calls of one step share the messages; each later step has more of them.
+    const run = (input: unknown, step: number) =>
+      tools.sparky_manage_food.execute!(input, {
+        toolCallId: 'call',
+        messages: Array.from({ length: step }, () => ({
+          role: 'user',
+          content: '',
+        })),
+      } as never);
+    return { execute, run };
+  };
+  const log = { action: 'log_food', food_name: 'Banana', quantity: 1 };
+
+  it('does not save the same thing again in a later step', async () => {
+    const { execute, run } = setup();
+    await run(log, 1);
+    const again = { quantity: 1, food_name: 'Banana', action: 'log_food' };
+    expect(await run(again, 3)).toContain('Already saved');
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs equal calls sent together, other values and reads', async () => {
+    const { execute, run } = setup();
+    await run(log, 1);
+    await run(log, 1);
+    await run({ ...log, quantity: 2 }, 3);
+    await run({ action: 'lookup_food_nutrition', food_name: 'Banana' }, 3);
+    await run({ action: 'lookup_food_nutrition', food_name: 'Banana' }, 5);
+    expect(execute).toHaveBeenCalledTimes(5);
+  });
+
+  it('retries after a failure and after a delete', async () => {
+    const failed = setup('Error [VALIDATION]: no');
+    await failed.run(log, 1);
+    await failed.run(log, 3);
+    expect(failed.execute).toHaveBeenCalledTimes(2);
+    const { execute, run } = setup();
+    await run(log, 1);
+    await run({ action: 'delete_entry', entry_id: 'x' }, 3);
+    await run(log, 5);
+    expect(execute).toHaveBeenCalledTimes(3);
   });
 });

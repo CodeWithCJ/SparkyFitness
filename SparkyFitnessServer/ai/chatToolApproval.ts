@@ -370,6 +370,54 @@ export function refuseWritesWhenReadOnly(
   }
 }
 
+// Same fields in any order make the same call.
+const callKey = (name: string, input: unknown): string =>
+  `${name}:${JSON.stringify(input, (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))
+        )
+      : value
+  )}`;
+
+/**
+ * One request never adds the same thing twice: a model that doubts its own
+ * save sends it again, and the diary would hold it twice. Calls sent together
+ * in one step all run, since that is how two equal items are logged. A delete
+ * or an edit in between clears the memory, so saving again after it works.
+ * `tools` must belong to a single request.
+ */
+export function refuseRepeatedAdds(tools: ToolSet): void {
+  const added = new Map<string, number>();
+  for (const [name, current] of Object.entries(tools)) {
+    if (!current.execute || !name.startsWith('sparky_')) continue;
+    const execute = current.execute;
+    tools[name] = {
+      ...current,
+      execute: async (input, options) => {
+        if (
+          isDestructiveToolCall(name, input) ||
+          isOverrideToolCall(name, input)
+        )
+          added.clear();
+        else if (needsOutsideApproval(name, input)) {
+          const key = callKey(name, input);
+          // Every call of one step sees the same messages.
+          const step = options.messages.length;
+          const savedAt = added.get(key);
+          if (savedAt !== undefined && savedAt < step)
+            return 'Already saved earlier in this reply with exactly these values, so it was not saved again. Tell the user it is saved. If they want it twice, change the quantity of the saved entry.';
+          const output: unknown = await execute(input, options);
+          if (!(typeof output === 'string' && output.startsWith('Error [')))
+            added.set(key, step);
+          return output;
+        }
+        return execute(input, options);
+      },
+    };
+  }
+}
+
 /**
  * The card is the confirmation. In chat that shows cards, a delete or override
  * only runs after Allow, so the tool must not ask a second time in text.

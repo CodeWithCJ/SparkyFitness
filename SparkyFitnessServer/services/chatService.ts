@@ -142,6 +142,7 @@ import {
   refuseUnrenderableApprovals,
   type ResultStep,
   confirmApprovedCalls,
+  refuseRepeatedAdds,
   refuseWritesWhenReadOnly,
 } from '../ai/chatToolApproval.js';
 import {
@@ -693,6 +694,19 @@ export function buildChatStopConditions(toolProfile: ChatToolProfile) {
     ),
     hasToolCall(ASK_USER_TOOL_NAME),
   ];
+}
+
+// The last step the ceiling allows must be words: a call there would run with
+// nobody left to report it, and the person would see an empty reply. The tools
+// stay in the request, because providers refuse a history of tool calls
+// without them. Exported for unit testing.
+export function lastStepAnswers(
+  toolProfile: ChatToolProfile,
+  finishedSteps: number
+): { toolChoice?: 'none' } {
+  const ceiling =
+    toolProfile === 'core' ? CORE_PROFILE_MAX_AGENTIC_STEPS : MAX_AGENTIC_STEPS;
+  return finishedSteps >= ceiling - 1 ? { toolChoice: 'none' } : {};
 }
 
 // Builds the prepareStep callback that implements the sparky_enable_tools
@@ -2566,32 +2580,32 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
   {
     category: 'exercise',
     keywords:
-      /\b(run|ran|running|walk|walked|walking|jog|jogged|jogging|lift|lifted|lifting|workout|workouts|exercise|exercises|reps|sets|cardio|strength|gym|heart rate|bpm|treadmill|squats?|bench press|swim|swam|swimming|bike|biking|cycling|cycled|yoga|hike[ds]?|hiking|steps|push-?ups?|pull-?ups?|training|trained|worked out|personal\s+record\w*|best\s+effort\w*|matched\s+course\w*|pace\s+record\w*|workout\s+plan\w*|workout\s+template\w*|training\s+plan\w*|training\s+program\w*|stalled|stalling|plateau\w*|1rm|one[- ]rep max)\b/i,
+      /\b(run|ran|running|walk|walked|walking|jog|jogged|jogging|lift|lifted|lifting|workout|workouts|exercise|exercises|reps|sets|cardio|strength|gym|heart rate|bpm|treadmill|squats?|bench press|swim|swam|swimming|bike|biking|cycling|cycled|yoga|hike[ds]?|hiking|steps|push-?ups?|pull-?ups?|training|trained|worked out|personal\s+record\w*|best\s+effort\w*|matched\s+course\w*|pace\s+record\w*|workout\s+plan\w*|workout\s+template\w*|training\s+plan\w*|training\s+program\w*|stalled|stalling|plateau\w*|1rm|one[- ]rep max|work(?:ed|ing)?\s*out|train|bench|deadlifts?|lunges?|planks?|elliptical|football|soccer|basketball|tennis|badminton|cricket|rowing|pilates|hiit|boxing|climbing|marathon|muscles?|stronger|rest\s+(?:day|today)|\d+\s*x\s*\d+|(?:another|\d+)\s+sets?|(?:did|do|hit|trained)\s+(?:legs|chest|back|arms|shoulders|abs|core))\b/i,
   },
   {
     category: 'food',
     keywords:
-      /\b(eat|ate|eating|food|foods|meal|meals|water|drink|drank|drinking|ml|oz|cup|cups|breakfast|lunch|dinner|snack|snacks|calories?|kcal|macro|macros|protein|carbs|fat|banana|apple|chicken|nutrition|nutrients?|coffee|tea|juice|smoothie|alcohol\w*|beers?|wines?|drunk|tipsy|intoxicat\w*|blood\s+alcohol|bac|promille|recipe|favou?rite\w*|meal\s*plan\w*|meal\s*template\w*|custom\s+nutrient\w*|micronutrient\w*|water\s+container\w*|water\s+bottle\w*|allerg\w*|intoleran\w*|anaphyla\w*|barcode|bar\s?code|UPC|EAN)\b/i,
+      /\b(eat|ate|eating|food|foods|meal|meals|water|drink|drank|drinking|ml|oz|cup|cups|breakfast|lunch|dinner|snack|snacks|calories?|kcal|macro|macros|protein|carbs|fat|banana|apple|chicken|nutrition|nutrients?|coffee|tea|juice|smoothie|alcohol\w*|beers?|wines?|drunk|tipsy|intoxicat\w*|blood\s+alcohol|bac|promille|recipe|favou?rite\w*|meal\s*plan\w*|meal\s*template\w*|custom\s+nutrient\w*|micronutrient\w*|water\s+container\w*|water\s+bottle\w*|allerg\w*|intoleran\w*|anaphyla\w*|barcode|bar\s?code|UPC|EAN|cals?|eggs?|rice|bread|toast|pizza|burger|sandwich|salad|soup|pasta|curry|paneer|roti|dal|milk|cheese|yogh?urt|fruits?|avocado|peanuts?|desserts?|hungry|what(?:'|’)?s\s+left|left\s+for\s+today)\b/i,
   },
   {
     category: 'checkin',
     keywords:
-      /\b(weigh(?:t|ts|ed|ing|s)?|height|waist|hips|neck|body fat|fat%|percentage|checkin|check-in|scale|bmi|mood|sleep|slept|nap|fasting|fasted|measurements?|measured|progress\s+photo\w*|body\s+photo\w*|transformation\s+photo\w*|sleep\s+debt|sleep\s+need|chronotype|energy\s+curve|circadian|MCTQ|social\s+jetlag|symptoms?|headaches?|migraines?|nausea|nauseous|cramps?|\d+[- ]?h(?:ou)?rs?\s+fast|(?:start|end|stop|break)\s+(?:a|my|the)\s+fast)\b/i,
+      /\b(weigh(?:t|ts|ed|ing|s)?|height|waist|hips|neck|body fat|fat%|percentage|checkin|check-in|scale|bmi|mood|sleep|slept|nap|fasting|fasted|measurements?|measured|progress\s+photo\w*|body\s+photo\w*|transformation\s+photo\w*|sleep\s+debt|sleep\s+need|chronotype|energy\s+curve|circadian|MCTQ|social\s+jetlag|symptoms?|headaches?|migraines?|nausea|nauseous|cramps?|\d+[- ]?h(?:ou)?rs?\s+fast|(?:start|end|stop|break)\s+(?:a|my|the)\s+fast|(?:start|end|stop)\s+fast|sleeping|go(?:ing)?\s+to\s+bed|bedtime|feeling|stressed|anxious|tired|pains?|hurts?|hurting|sore|sick|dizzy|period|pms|bp|blood\s+(?:pressure|sugar)|glucose|(?:i(?:'|’)?m|i\s+am)\s+\d+(?:[.,]\d+)?\s?(?:kgs?|kilos?|lbs?|pounds))\b/i,
   },
   {
     category: 'goals',
     keywords:
-      /\b(goal|goals|target|targets|set goal|set goals|objectives?|milestones?)\b/i,
+      /\b(goal|goals|target|targets|set goal|set goals|objectives?|milestones?|(?:lose|gain|drop)\s+\d+|(?:set|change|raise|lower|increase|reduce|decrease|bump|cut|adjust|update|make)\s+(?:my\s+)?(?:daily\s+)?(?:calories?|kcal|protein|carbs?|fat|fib(?:er|re)|sodium|sugar|water|steps?)(?:\s+intake)?\s+(?:up\s+|down\s+)?(?:to|by)\s+\d[\d.,]*)\b/i,
   },
   {
     category: 'reports',
     keywords:
-      /\b(report|reports|summar(?:y|ies|ize|ise|ized|ised|izing)|progress|tdee|chart|charts|analytics|recap|overview|trends?|graphs?|stats?|statistics|analy(?:ze|sis|tics)|averages?|compare|comparison|correlat\w*|how (?:am|did|was|have) i|dashboard|daily\s+summary|calorie\s+balance|calories\s+remaining|net\s+calories)\b/i,
+      /\b(report|reports|summar(?:y|ies|ize|ise|ized|ised|izing)|progress|tdee|chart|charts|analytics|recap|overview|trends?|graphs?|stats?|statistics|analy(?:ze|sis|tics)|averages?|compare|comparison|correlat\w*|affect(?:s|ed|ing)?|impact(?:s|ed|ing)?|influenc\w*|effects?\s+on|(?:better|worse|more|less|longer|shorter|higher|lower)\s+(?:when|after|if|on\s+days)|how (?:am|did|was|have) i|improv(?:e|es|ed|ing|ements?)|(?:doing|going)\s+(?:good|great|well|right|wrong|badly|poorly)|my\s+(?:logging|logs|diet)|dashboard|daily\s+summary|calorie\s+balance|calories\s+remaining|net\s+calories)\b/i,
   },
   {
     category: 'coaching',
     keywords:
-      /\b(advice|advise|tips?|motivat\w*|recommend\w*|suggest\w*|coach(?:ing)?|plan|recalibrat\w*|maintenance calories|tdee|xp|achievements?|badges?|leaderboard|my\s+level)\b/i,
+      /\b(advice|advise|tips?|motivat\w*|recommend\w*|suggest\w*|coach(?:ing)?|plan|recalibrat\w*|maintenance calories|tdee|xp|streaks?|improv(?:e|es|ed|ing|ements?)|(?:doing|going)\s+(?:good|great|well|right|wrong|badly|poorly)|in\s+a\s+row|(?:los(?:e|ing)|gain(?:ing)?|build(?:ing)?)\s+(?:any\s+)?(?:weight|fat|muscle)|(?:good|bad|better)\s+habits?|calor\w*\s+(?:\w+\s+){0,2}(?:too\s+(?:low|high|few|many|much|little)|enough|right)|achievements?|badges?|leaderboard|my\s+level)\b/i,
   },
   {
     category: 'vision',
@@ -2601,19 +2615,19 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
   {
     category: 'profile',
     keywords:
-      /\b(profile|habit|habits|preference|preferences|settings|timezone|unit|units|integration\w*|connected\s+(app|service|device|provider)\w*|external\s+provider\w*|wearable\w*|garmin|withings|fitbit|oura|polar|coros|strava|hevy|synced\s+data|delete\s+synced|imported\s+data)\b/i,
+      /\b(profile|habit|habits|preference|preferences|settings|timezone|unit|units|integration\w*|connected\s+(app|service|device|provider)\w*|external\s+provider\w*|wearable\w*|garmin|withings|fitbit|oura|polar|coros|strava|hevy|synced\s+data|delete\s+synced|imported\s+data|(?:change|switch)\s+(?:it\s+)?to\s+(?:pounds|lbs?|kgs?|kilos?|kilograms|miles|km|kilometers|metric|imperial))\b/i,
   },
   {
     category: 'medications',
     keywords:
-      /\b(medications?|medicines?|meds|pills?|tablets?|capsules?|prescriptions?|supplements?|doses?|dosage|injections?|injected|glp-?1|ozempic|wegovy|mounjaro|zepbound|semaglutide|tirzepatide|metformin|insulin|ibuprofen|paracetamol|antibiotics?)\b/i,
+      /\b(medications?|medicines?|meds|pills?|tablets?|capsules?|prescriptions?|supplements?|doses?|dosage|injections?|injected|glp-?1|ozempic|wegovy|mounjaro|zepbound|semaglutide|tirzepatide|metformin|insulin|ibuprofen|paracetamol|antibiotics?|vitamins?|remind\s+me\s+to\s+take|\d+\s?mg)\b/i,
   },
 ];
 
 // Any sign the chat is about planned training rather than logging or reading a
 // workout: plans, programs, splits, races and "what is next".
 const TRAINING_PLAN_KEYWORDS =
-  /\b(plan\w*|program\w*|routines?|templates?|schedul\w*|next|upcoming|sessions?|splits?|ppl|5x5|full[- ]body|upper\/lower|push\/pull\w*|(?:days?|times|x)\s+(?:a|per)\s+week|races?|(?:half\s+)?marathon|season\w*|couch|beginner|5\s?k|10\s?k)\b/i;
+  /\b(plan\w*|program\w*|routines?|templates?|schedul\w*|next|upcoming|sessions?|splits?|ppl|5x5(?!\s*(?:@|at\b|with\b|\d))|full[- ]body|upper\/lower|push\/pull\w*|(?:days?|times|x)\s+(?:a|per)\s+week|races?|(?:half\s+)?marathon|season\w*|couch|beginner|(?:for|to|first|run)\s+(?:an?\s+|my\s+)?(?:first\s+)?(?:5|10)\s?k|(?:my|today(?:'|’)?s|tomorrow(?:'|’)?s)\s+workout|workout\s+(?:for\s+)?(?:today|tomorrow))\b/i;
 
 // Tools that only some requests in their category need. In auto mode
 // each stays out of the request until a user message in the conversation
@@ -2672,6 +2686,20 @@ const ON_DEMAND_TOOLS: { tool: string; keywords: RegExp }[] = [
   ].map((tool) => ({ tool, keywords: TRAINING_PLAN_KEYWORDS })),
 ];
 
+// A symptom can be described in any words or language, so its tool is held back
+// only while every user message has a known topic and none has a word like
+// these. One message chat cannot place brings the tool in.
+const SYMPTOM_TOOL = 'sparky_manage_symptoms';
+const SYMPTOM_KEYWORDS =
+  /\b(symptom\w*|pain\w*|ach\w*|\w+aches?|migraines?|cramp\w*|nause\w*|vomit\w*|throw\w*\s+up|threw\s+up|dizz\w*|faint\w*|sore\w*|hurt\w*|sick\w*|ill|illness|unwell|fever\w*|chills|cough\w*|sneez\w*|congest\w*|bloat\w*|itch\w*|rash\w*|hives|swell\w*|swollen|numb\w*|tingl\w*|stiff\w*|bleed\w*|period|pms|hot\s+flash\w*|fatigue\w*|exhaust\w*|tired\w*|anxi\w*|panic\w*|stress\w*|feel\w*|felt|bad\w*|awful|terrible|worse|better|killing|flar\w*|episodes?|attacks?|severity|triggers?|relief|reliev\w*|treat\w*|ibuprofen|paracetamol|tylenol|advil|painkillers?|reflux|heartburn|constipat\w*|diarrh\w*|head|stomach|belly|back|throat|knees?|joints?|muscles?|skin|heart|racing|palpitat\w*|breath\w*|spinning|vertigo|blurr\w*|burning|tight\w*|weird|strange|barely|can(?:'|’)?t|cannot|out\s+of\s+10)\b/i;
+
+const SHORT_REPLY =
+  /^\W*(?:(?:yes|yep|yeah|no|nope|ok|okay|sure|thanks?|thank\s+you|great|nice|cool|please|do\s+it|log\s+it)\W*)+$/i;
+
+const mayDescribeSymptom = (text: string) =>
+  !SHORT_REPLY.test(text) &&
+  (SYMPTOM_KEYWORDS.test(text) || classifyByKeywords(text).length === 0);
+
 type ShortenedCategory = keyof typeof SHORT_VERSION_TOOLS;
 const SHORTENED_CATEGORIES = Object.keys(
   SHORT_VERSION_TOOLS
@@ -2683,7 +2711,7 @@ const SHORTENED_CATEGORIES = Object.keys(
 const FULL_TOOL_KEYWORDS: Record<ShortenedCategory, RegExp> = {
   food: /\b(renam\w*|merg\w*|duplicat\w*|templates?|recipes?|ingredients?|variants?|serving\s+sizes?|notes?|librar\w*|saved|custom|save\s+(?:[^\s.]+\s+){0,8}as|(?:create|make|build|new)\s+(?:an?\s+|my\s+)?(?:new\s+)?meal|correct|wrong|fix|frequent\w*|often|most\s+(?:logged|eaten))\b/i,
   exercise:
-    /\b(presets?|routines?|templates?|supersets?|emom|amrap|tabata|wod|interval\w*|time\s+cap|renam\w*|merg\w*|duplicat\w*|copy|import\w*|alternativ\w*|instead|substitut\w*|replac\w*|swap\w*|injur\w*|pain\w*|hurt\w*|sore\w*|rate|rating|too\s+(?:hard|easy)|felt|suggest\w*|correct|wrong|fix|librar\w*|progression|deload\w*)\b/i,
+    /\b(presets?|routines?|templates?|supersets?|emom|amrap|tabata|wod|interval\w*|time\s+cap|renam\w*|merg\w*|duplicat\w*|copy|import\w*|alternativ\w*|instead|substitut\w*|replac\w*|swap\w*|injur\w*|pain\w*|hurt\w*|sore\w*|rate\s+(?:it|my|this|that|the)|rating|too\s+(?:hard|easy)|felt|suggest\w*|correct|wrong|fix|librar\w*|progression|deload\w*)\b/i,
 };
 
 const allMessageParts = (messages: ChatMessage[]): ChatMessagePart[] =>
@@ -2721,16 +2749,19 @@ export function fullToolCategories(
 
 // Exported for unit testing.
 export function heldBackChatTools(messages: ChatMessage[]): string[] {
-  const userText = messages
+  const userTexts = messages
     .filter((m) => m.role === 'user')
-    .map(extractMessageText)
-    .join('\n');
+    .map(extractMessageText);
+  const userText = userTexts.join('\n');
   const parts = allMessageParts(messages);
-  return ON_DEMAND_TOOLS.filter(
-    ({ tool, keywords }) =>
-      !keywords.test(userText) &&
-      !parts.some((p) => p.type === `tool-${tool}` || p.toolName === tool)
-  ).map(({ tool }) => tool);
+  const unused = (tool: string) =>
+    !parts.some((p) => p.type === `tool-${tool}` || p.toolName === tool);
+  return [
+    ...ON_DEMAND_TOOLS.filter(({ keywords }) => !keywords.test(userText)).map(
+      ({ tool }) => tool
+    ),
+    ...(userTexts.some(mayDescribeSymptom) ? [] : [SYMPTOM_TOOL]),
+  ].filter(unused);
 }
 
 function extractMessageText(msg: ChatMessage): string {
@@ -2789,11 +2820,16 @@ export function toolOutputSize(output: unknown): number {
   }
 }
 
+const NOT_A_MEAL_LIST =
+  /\b(?:tell\s+me|show\s+me|explain|improv\w*|(?:what|how|why)\s+(?:am|do|did|does|is|are|was|were|should|can|could|would|i|my|to))\b/i;
+
 // A meal described as a list of foods ("half a chicken breast, a handful of
 // greens, a slice of cheddar"), exported for unit testing. Three or more
 // comma, semicolon, plus, "and" or line separated items read as a described
 // meal, which should get the same review card as a photo (#1703).
 export function looksLikeMealList(text: string): boolean {
+  // "tell me what I do well, and what to improve" has the commas, not the food.
+  if (NOT_A_MEAL_LIST.test(text)) return false;
   const items = text
     .split(/,|;|\+|\n|\band\b|\bwith\b/i)
     .map((item) => item.trim())
@@ -2827,6 +2863,38 @@ export function classifyByKeywords(text: string): ChatToolCategorySlug[] {
     }
   }
   return Array.from(matched);
+}
+
+// A short message that leans on what came before it ("how long until I can
+// eat?" during a fast, "should I add weight?" after a workout). "this morning"
+// and the like point at a time, not at the chat.
+const FOLLOW_UP_MAX_WORDS = 10;
+const FOLLOW_UP =
+  /^\W*(?:and|but|so|also|then|instead|what\s+about|how\s+about|how\s+long|how\s+much\s+longer|since\s+when|when|why|should\s+i|can\s+i|do\s+i)\b|\b(?:it|its|that|those|them|these|the\s+(?:same|other|first|second|last)(?:\s+one)?)\b/i;
+
+// Exported for unit testing. "yes" and "ok" are left out: they can accept an
+// offer the assistant made about something else, which the classifier sees.
+export const SMALL_TALK =
+  /^\W*(?:hi|hello|hey|hiya|good\s+(?:morning|evening|night)|thanks?(?:\s+(?:a\s+lot|you|so\s+much))?|thank\s+you(?:\s+so\s+much)?|thx|ty|great|nice|cool|awesome|perfect|bye|what\s+can\s+you\s+do)(?:\s+(?:there|sparky))?\W*$/i;
+const EDITS_THE_LAST_THING =
+  /^\W*(?:please\s+)?(?:change|delete|remove|move|make|undo|update|edit|fix)\s+(?:it|that|this|those|them|these)\b/i;
+
+/**
+ * The topic of the message before a short follow-up. The follow-up's own words
+ * can name another topic, and without the earlier tools the model spends a
+ * whole extra step asking for them. Exported for unit testing.
+ */
+export function followUpCategories(
+  messages: ChatMessage[]
+): ChatToolCategorySlug[] {
+  const [latest, previous] = messages
+    .filter((m) => m.role === 'user')
+    .slice(-2)
+    .reverse()
+    .map((m) => extractMessageText(m).trim());
+  if (!latest || !previous) return [];
+  if (latest.split(/\s+/).length > FOLLOW_UP_MAX_WORDS) return [];
+  return FOLLOW_UP.test(latest) ? classifyByKeywords(previous) : [];
 }
 
 /**
@@ -2887,6 +2955,12 @@ async function classifyUserIntent(
     }
   }
 
+  if (matchedCategories.size > 0) {
+    for (const category of followUpCategories(messages)) {
+      matchedCategories.add(category);
+    }
+  }
+
   // If we matched multiple clear keywords (e.g. food + exercise), return them immediately.
   if (matchedCategories.size > 0) {
     log(
@@ -2894,6 +2968,16 @@ async function classifyUserIntent(
       `[chatService] Keyword classifier matched: ${Array.from(matchedCategories).join(', ')}`
     );
     return Array.from(matchedCategories);
+  }
+
+  // A greeting or thanks needs no topic of its own, and an edit of "that" is
+  // about the message before it: neither is worth an extra request.
+  if (SMALL_TALK.test(text)) {
+    return categoriesWithoutClassifier(messages, remembered);
+  }
+  if (EDITS_THE_LAST_THING.test(text)) {
+    const topic = followUpCategories(messages);
+    if (topic.length > 0) return topic;
   }
 
   // 2. LLM Fallback (if keyword classifier is unsure/empty)
@@ -3158,6 +3242,7 @@ async function processChatMessage(
       () => requestSteps
     );
     refuseWritesWhenReadOnly(tools, writeRules);
+    refuseRepeatedAdds(tools);
 
     const executedToolsList: Array<{
       name: string;
@@ -3182,7 +3267,10 @@ async function processChatMessage(
           activeTools: activeToolNames,
           prepareStep: (options) => {
             requestSteps = options.steps;
-            return prepareStep?.(options);
+            return {
+              ...prepareStep?.(options),
+              ...lastStepAnswers(toolProfile, options.steps.length),
+            };
           },
           repairToolCall: repairRemovedToolCall,
           providerOptions: chatProviderOptions,
@@ -4128,6 +4216,7 @@ async function processChatMessageStream(
         () => requestSteps
       );
     refuseWritesWhenReadOnly(tools, writeRules);
+    refuseRepeatedAdds(tools);
 
     const chatProviderOptions = buildChatProviderOptions(
       aiService.service_type,
@@ -4183,6 +4272,7 @@ async function processChatMessageStream(
         const next = prepareStep?.(options) ?? {};
         return {
           ...next,
+          ...lastStepAnswers(toolProfile, options.steps.length),
           activeTools: approvalGate.restrictActiveTools(
             next.activeTools ?? activeToolNames ?? Object.keys(tools)
           ),

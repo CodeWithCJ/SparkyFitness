@@ -5,10 +5,13 @@ import {
   classifyByKeywords,
   getSystemPrompt,
   hasImageParts,
+  followUpCategories,
   fullToolCategories,
   heldBackChatTools,
+  lastStepAnswers,
   looksLikeMealList,
   mealListCategories,
+  SMALL_TALK,
   toolOutputSize,
 } from '../services/chatService.js';
 import { buildChatToolSurface } from '../ai/tools/index.js';
@@ -43,6 +46,25 @@ describe('classifyByKeywords', () => {
     expect(classifyByKeywords('does alcohol correlate with my HRV')).toContain(
       'reports'
     );
+  });
+
+  it.each([
+    'Does coffee affect my sleep?',
+    'what impact does alcohol have on my HRV',
+    'effect of late meals and their effects on sleep',
+    'is my mood better when I exercise?',
+    'do I sleep worse after drinking wine',
+  ])('sends "%s" to reports (sparky_compare_metrics)', (message) => {
+    expect(classifyByKeywords(message)).toContain('reports');
+  });
+
+  it('does not load reports for plain logging that mentions the same things', () => {
+    expect(classifyByKeywords('I had a coffee')).not.toContain('reports');
+    expect(classifyByKeywords('I slept 7 hours')).not.toContain('reports');
+  });
+
+  it('sends streak questions to coaching (sparky_get_logging_streak)', () => {
+    expect(classifyByKeywords('Show my logging streak')).toContain('coaching');
   });
 
   it('sends blood alcohol questions to food (sparky_get_blood_alcohol)', () => {
@@ -411,6 +433,7 @@ describe('heldBackChatTools', () => {
     'sparky_manage_run_program',
     'sparky_plan_season',
     'sparky_plan_training_week',
+    'sparky_manage_symptoms',
   ];
 
   it.each([
@@ -434,6 +457,35 @@ describe('heldBackChatTools', () => {
     ['better days for my training plan', 'sparky_plan_training_week'],
   ])('sends the tool when asked: %s', (text, name) => {
     expect(heldBackChatTools([user(text)])).not.toContain(name);
+  });
+
+  it.each([
+    'I weigh 82.4 kg today',
+    'I slept from 11 pm to 6:30 am',
+    'Start a 16 hour fast now',
+    'what was my mood this week?',
+  ])('holds back the symptoms tool for a plain check-in: %s', (text) => {
+    expect(heldBackChatTools([user(text)])).toContain('sparky_manage_symptoms');
+  });
+
+  it.each([
+    'I have a headache, 6 out of 10',
+    'slept badly, my head hurts',
+    'I threw up after lunch',
+    'weigh 82 kg and everything is spinning',
+    'I can barely move my neck',
+    'my heart is racing since the coffee',
+    'My period started today',
+    // No known word, or another language: never held back.
+    'my knee is killing me',
+    'Me duele la cabeza',
+  ])('sends the symptoms tool when it may be needed: %s', (text) => {
+    expect(heldBackChatTools([user(text)])).not.toContain(
+      'sparky_manage_symptoms'
+    );
+    expect(
+      heldBackChatTools([user(text), user('I weigh 82 kg')])
+    ).not.toContain('sparky_manage_symptoms');
   });
 
   it('never holds back allergens, which can be described without a keyword', () => {
@@ -478,7 +530,7 @@ describe('heldBackChatTools', () => {
           role: 'assistant',
           parts: [{ type: 'tool-sparky_get_caffeine_kinetics' }],
         },
-        user('and tomorrow?'),
+        user('ok thanks'),
       ])
     ).toEqual(
       ALL_HELD.filter((name) => name !== 'sparky_get_caffeine_kinetics')
@@ -632,5 +684,141 @@ describe('categoriesWithoutClassifier', () => {
     expect(categoriesWithoutClassifier(chat, ['goals'])).toEqual(['goals']);
     expect(categoriesWithoutClassifier(chat)).toEqual(['food']);
     expect(categoriesWithoutClassifier([chat[2]])).toEqual(['coaching']);
+  });
+});
+
+describe('followUpCategories', () => {
+  const chat = (...texts: string[]) =>
+    texts.map((content) => ({ role: 'user', content }));
+
+  it.each([
+    ['Start a 16 hour fast now', 'how long until I can eat?', 'checkin'],
+    ['How was my squat workout?', 'should I add weight?', 'exercise'],
+    ['I ran 5 km', 'move it to before breakfast', 'exercise'],
+  ])('keeps the topic of "%s" for "%s"', (first, next, category) => {
+    expect(followUpCategories(chat(first, next))).toContain(category);
+  });
+
+  it.each([
+    ['I ate two bananas', 'I weigh 82.4 kg today'],
+    ['I ate two bananas', 'I ran 5 km this morning'],
+    [
+      'I ate two bananas',
+      'I did it all today, a long run and then squats, lunges and planks',
+    ],
+  ])('starts afresh after "%s" for "%s"', (first, next) => {
+    expect(followUpCategories(chat(first, next))).toEqual([]);
+  });
+
+  it('has nothing to keep on the first message', () => {
+    expect(followUpCategories(chat('how long until I can eat?'))).toEqual([]);
+  });
+});
+
+describe('goal changes named by nutrient', () => {
+  it.each([
+    'Set protein to 150 g',
+    'raise my calories to 2,200',
+    'cut carbs by 20',
+  ])('sends "%s" to goals', (message) => {
+    expect(classifyByKeywords(message)).toContain('goals');
+  });
+
+  it('does not load goals for logging', () => {
+    expect(classifyByKeywords('I ate 150 g of protein pudding')).not.toContain(
+      'goals'
+    );
+  });
+});
+
+describe('lastStepAnswers', () => {
+  it.each([
+    ['full', 15],
+    ['core', 8],
+  ] as const)('forbids calls only on the last %s step', (profile, ceiling) => {
+    expect(lastStepAnswers(profile, ceiling - 2)).toEqual({});
+    expect(lastStepAnswers(profile, ceiling - 1)).toEqual({
+      toolChoice: 'none',
+    });
+  });
+});
+
+describe('questions about how things are going', () => {
+  it.each([
+    'Based on my logging, tell me what I am doing good and what I need to improve',
+    'what am I doing well, what am I doing wrong, and what should I improve?',
+    'Is my diet going well?',
+  ])('sends "%s" to reports and coaching, not to the meal card', (message) => {
+    const matched = new Set(classifyByKeywords(message));
+    expect([...matched]).toEqual(
+      expect.arrayContaining(['reports', 'coaching'])
+    );
+    expect(mealListCategories(message, matched)).toEqual([]);
+  });
+
+  it.each(['eggs, toast and coffee', 'I had rice, dal and curd'])(
+    'still reads "%s" as a meal',
+    (message) => {
+      expect(looksLikeMealList(message)).toBe(true);
+    }
+  );
+});
+
+describe('everyday wording', () => {
+  it.each([
+    ['how many cals in an avocado', 'food'],
+    ['whats left for today', 'food'],
+    ['did legs today', 'exercise'],
+    ['bench 3x8 at 60', 'exercise'],
+    ['back pain since yesterday', 'checkin'],
+    ['im 180 lbs today', 'checkin'],
+    ['i want to lose 5 kg', 'goals'],
+    ['is 1500 calories too low for me', 'coaching'],
+    ['why am i not losing weight', 'coaching'],
+    ['took my vitamins', 'medications'],
+    ['change to pounds', 'profile'],
+  ])('sends "%s" to %s', (message, category) => {
+    expect(classifyByKeywords(message)).toContain(category);
+  });
+
+  it.each(['hi', 'thanks!', 'Thank you so much', 'what can you do'])(
+    'takes "%s" as small talk',
+    (message) => {
+      expect(SMALL_TALK.test(message)).toBe(true);
+    }
+  );
+
+  it.each(['yes', 'ok', 'hi, I ate two bananas', 'great workout today'])(
+    'does not take "%s" as small talk',
+    (message) => {
+      expect(SMALL_TALK.test(message)).toBe(false);
+    }
+  );
+
+  const held = (content: string) =>
+    heldBackChatTools([{ role: 'user', content }]);
+
+  it.each(['ran 5k in 28 min', 'ran a 10k this morning', 'squat 5x5 80kg'])(
+    'logs "%s" without the training plan tools',
+    (message) => {
+      expect(held(message)).toContain('sparky_manage_workout_plans');
+    }
+  );
+
+  it.each([
+    'whats my workout today',
+    'train me for a 10k',
+    'couch to 5k',
+    'start a 5x5 program',
+  ])('brings the training plan tools for "%s"', (message) => {
+    expect(held(message)).not.toContain('sparky_manage_workout_plans');
+  });
+
+  it('keeps the short exercise tool for a heart rate', () => {
+    expect(
+      fullToolCategories([
+        { role: 'user', content: 'my heart rate was 150 on the run' },
+      ])
+    ).toEqual([]);
   });
 });
