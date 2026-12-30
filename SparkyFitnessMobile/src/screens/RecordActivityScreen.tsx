@@ -1306,6 +1306,9 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
         await finishQueuedRun();
         return;
       }
+      if (!sameAccount()) {
+        throw new Error('The account changed. Nothing was saved.');
+      }
       let saved: Awaited<ReturnType<typeof saveRecordedActivity>>;
       try {
         saved = await saveRecordedActivity(

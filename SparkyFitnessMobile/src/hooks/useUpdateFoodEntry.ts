@@ -100,18 +100,22 @@ export function useUpdateFoodEntry({
         throw new Error('A waiting entry can only change its amount');
       }
       const startedUnder = accountGeneration();
-      if (
-        isServerKnownUnreachable() &&
-        accountGeneration() === startedUnder &&
-        (await queueFoodEntryUpdate(
-          entryId,
-          entryDate,
-          payload,
-          displayFromPatch(payload, preview)
-        ))
-      ) {
-        notifyOfflineFallbackUsed();
-        return { keptOnPhone: displayFromPatch(payload, preview) };
+      if (isServerKnownUnreachable()) {
+        if (
+          accountGeneration() === startedUnder &&
+          (await queueFoodEntryUpdate(
+            entryId,
+            entryDate,
+            payload,
+            displayFromPatch(payload, preview)
+          ))
+        ) {
+          notifyOfflineFallbackUsed();
+          return { keptOnPhone: displayFromPatch(payload, preview) };
+        }
+        if (accountGeneration() !== startedUnder) {
+          throw new Error('The account changed. Nothing was saved.');
+        }
       }
       const requestStartedAt = Date.now();
       try {

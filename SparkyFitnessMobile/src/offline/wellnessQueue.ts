@@ -452,6 +452,9 @@ export async function sendOrQueue<T>(options: {
       notifyOfflineFallbackUsed();
       return queued();
     }
+    if (accountGeneration() !== startedUnder) {
+      throw new Error('The account changed. Nothing was saved.');
+    }
   }
   try {
     return await send();

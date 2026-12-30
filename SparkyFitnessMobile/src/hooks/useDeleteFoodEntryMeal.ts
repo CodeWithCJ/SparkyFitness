@@ -32,13 +32,17 @@ export function useDeleteFoodEntryMeal({
   const mutation = useMutation({
     mutationFn: async () => {
       const startedUnder = accountGeneration();
-      if (
-        isServerKnownUnreachable() &&
-        accountGeneration() === startedUnder &&
-        (await queueFoodEntryMealDelete(mealId, entryDate))
-      ) {
-        notifyOfflineFallbackUsed();
-        return;
+      if (isServerKnownUnreachable()) {
+        if (
+          accountGeneration() === startedUnder &&
+          (await queueFoodEntryMealDelete(mealId, entryDate))
+        ) {
+          notifyOfflineFallbackUsed();
+          return;
+        }
+        if (accountGeneration() !== startedUnder) {
+          throw new Error('The account changed. Nothing was saved.');
+        }
       }
       try {
         await deleteFoodEntryMeal(mealId);

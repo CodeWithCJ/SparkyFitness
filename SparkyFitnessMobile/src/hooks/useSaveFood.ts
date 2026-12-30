@@ -48,13 +48,17 @@ async function saveOrKeep({
   if (!queueable) return saveFood(payload, images);
   const clientId = newUuid();
   const startedUnder = accountGeneration();
-  if (
-    isServerKnownUnreachable() &&
-    accountGeneration() === startedUnder &&
-    (await queueFoodCreate(clientId, null, payload, null))
-  ) {
-    notifyOfflineFallbackUsed();
-    return foodFromWaiting(clientId, payload);
+  if (isServerKnownUnreachable()) {
+    if (
+      accountGeneration() === startedUnder &&
+      (await queueFoodCreate(clientId, null, payload, null))
+    ) {
+      notifyOfflineFallbackUsed();
+      return foodFromWaiting(clientId, payload);
+    }
+    if (accountGeneration() !== startedUnder) {
+      throw new Error('The account changed. Nothing was saved.');
+    }
   }
   try {
     return await saveFood({ ...payload, client_id: clientId }, images);

@@ -56,13 +56,17 @@ export function useUpdateFoodEntryMeal({
       display,
     }: MealChange): Promise<FoodEntryMeal | KeptOnPhone> => {
       const startedUnder = accountGeneration();
-      if (
-        isServerKnownUnreachable() &&
-        accountGeneration() === startedUnder &&
-        (await queueFoodEntryMealUpdate(mealId, entryDate, payload, display))
-      ) {
-        notifyOfflineFallbackUsed();
-        return { keptOnPhone: true };
+      if (isServerKnownUnreachable()) {
+        if (
+          accountGeneration() === startedUnder &&
+          (await queueFoodEntryMealUpdate(mealId, entryDate, payload, display))
+        ) {
+          notifyOfflineFallbackUsed();
+          return { keptOnPhone: true };
+        }
+        if (accountGeneration() !== startedUnder) {
+          throw new Error('The account changed. Nothing was saved.');
+        }
       }
       const requestStartedAt = Date.now();
       try {

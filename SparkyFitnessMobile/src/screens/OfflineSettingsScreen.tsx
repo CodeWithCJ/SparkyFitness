@@ -4,6 +4,7 @@ import {
   NotSearchable,
 } from '../components/SettingsTarget';
 import React, { useCallback, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   discardRefusedLog,
   resolveDoseConflict,
@@ -42,8 +43,8 @@ import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { formatLocalizedNumber, getAppLocale } from '../localization';
 import { clearCache } from '../offline/cacheStore';
-import { setServerKnownUnreachable } from '../offline/connection';
 import { getOfflineDb } from '../offline/db';
+import { serverConnectionQueryKey } from '../hooks/queryKeys';
 import { checkServerConnection } from '../services/api/healthDataApi';
 import { notifyOutboxChanged } from '../offline/events';
 import {
@@ -167,6 +168,7 @@ function kindLabel(row: OutboxRow, t: TFunction): string {
 
 const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
@@ -182,11 +184,18 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
   const uploadNow = useCallback(async () => {
     setUploading(true);
     try {
-      // Check reachability before draining so tapping Upload now against a
-      // reverse proxy returning 404 does not mark queued creates as failed or
-      // let 404-tolerant delete handlers drop queued removals.
-      if (!(await checkServerConnection())) {
-        setServerKnownUnreachable(true);
+      // Check reachability through the shared serverConnection query before
+      // draining so polling, the offline banner, and reconnect drains stay in
+      // sync, and tapping Upload now against a reverse proxy returning 404
+      // cannot park creates as failed or let 404-tolerant deletes drop rows.
+      const connected = await queryClient
+        .fetchQuery({
+          queryKey: serverConnectionQueryKey,
+          queryFn: checkServerConnection,
+          staleTime: 0,
+        })
+        .catch(() => false);
+      if (!connected) {
         Toast.show({
           type: 'info',
           text1: t('offline.uploadStillWaiting', {
@@ -231,7 +240,7 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
     } finally {
       setUploading(false);
     }
-  }, [distanceUnit, preferences, t]);
+  }, [distanceUnit, preferences, queryClient, t]);
 
   const refreshNow = useCallback(async () => {
     setRefreshing(true);

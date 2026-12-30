@@ -141,14 +141,17 @@ async function createOrQueueFoodEntry(
       calories: waiting.food.calories,
     });
   }
-  if (
-    isServerKnownUnreachable() &&
-    isQueueableFoodEntry(payload) &&
-    accountGeneration() === startedUnder &&
-    (await queueFoodEntry(clientId, payload))
-  ) {
-    notifyOfflineFallbackUsed();
-    return pendingEntryFrom(clientId, payload);
+  if (isServerKnownUnreachable() && isQueueableFoodEntry(payload)) {
+    if (
+      accountGeneration() === startedUnder &&
+      (await queueFoodEntry(clientId, payload))
+    ) {
+      notifyOfflineFallbackUsed();
+      return pendingEntryFrom(clientId, payload);
+    }
+    if (accountGeneration() !== startedUnder) {
+      throw new Error('The account changed. Nothing was saved.');
+    }
   }
   try {
     return await createFoodEntry({ ...payload, client_id: clientId });
@@ -368,26 +371,29 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
       if (input.savedFood) {
         saved = input.savedFood;
       } else {
-        if (
-          isServerKnownUnreachable() &&
-          queueable &&
-          accountGeneration() === startedUnder &&
-          (await queueFoodCreate(
-            foodClientId,
-            entryClientId,
-            saveFoodPayload,
-            input.createEntryPayload
-          ))
-        ) {
-          notifyOfflineFallbackUsed();
-          return pendingEntryFrom(entryClientId, {
-            ...input.createEntryPayload,
-            food_name: saveFoodPayload.name,
-            brand_name: saveFoodPayload.brand ?? undefined,
-            serving_size: saveFoodPayload.serving_size,
-            serving_unit: saveFoodPayload.serving_unit,
-            calories: saveFoodPayload.calories,
-          });
+        if (isServerKnownUnreachable() && queueable) {
+          if (
+            accountGeneration() === startedUnder &&
+            (await queueFoodCreate(
+              foodClientId,
+              entryClientId,
+              saveFoodPayload,
+              input.createEntryPayload
+            ))
+          ) {
+            notifyOfflineFallbackUsed();
+            return pendingEntryFrom(entryClientId, {
+              ...input.createEntryPayload,
+              food_name: saveFoodPayload.name,
+              brand_name: saveFoodPayload.brand ?? undefined,
+              serving_size: saveFoodPayload.serving_size,
+              serving_unit: saveFoodPayload.serving_unit,
+              calories: saveFoodPayload.calories,
+            });
+          }
+          if (accountGeneration() !== startedUnder) {
+            throw new Error('The account changed. Nothing was saved.');
+          }
         }
         try {
           saved = await saveFood(

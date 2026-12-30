@@ -7,6 +7,7 @@ import {
   setServerKnownUnreachable,
   subscribeOfflineFallbackUsed,
 } from '../../src/offline/connection';
+import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import {
   changeWaterIntake,
   logCustomWaterAmount,
@@ -276,5 +277,32 @@ describe('when the server is already known unreachable', () => {
     });
     expect(mockLogCustom).not.toHaveBeenCalled();
     expect(mockQueueCustom).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fall through to the water API if the account changes while queueing', async () => {
+    mockQueue.mockImplementationOnce(async () => {
+      bumpAccountGeneration();
+      return false;
+    });
+    mockRemoveOffline.mockImplementationOnce(async () => {
+      bumpAccountGeneration();
+      return 'none';
+    });
+    mockQueueCustom.mockImplementationOnce(async () => {
+      bumpAccountGeneration();
+      return false;
+    });
+
+    await expect(logDrinkOrQueue('2026-11-21', 4)).rejects.toThrow(
+      'The account changed. Nothing was saved.'
+    );
+    await expect(removeDrinkOrQueue('2026-11-21', 4)).rejects.toThrow(
+      'The account changed. Nothing was saved.'
+    );
+    await expect(logCustomAmountOrQueue('2026-11-21', 180)).rejects.toThrow(
+      'The account changed. Nothing was saved.'
+    );
+    expect(mockChange).not.toHaveBeenCalled();
+    expect(mockLogCustom).not.toHaveBeenCalled();
   });
 });

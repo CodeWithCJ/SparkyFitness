@@ -76,7 +76,7 @@ export function useActiveWorkoutDiscard({
               void (async () => {
                 if (
                   isServerKnownUnreachable() &&
-                  (await queueWorkoutSessionDelete(idToDelete))
+                  (await queueWorkoutSessionDelete(idToDelete, entryDate))
                 ) {
                   notifyOfflineFallbackUsed();
                   return;
@@ -90,7 +90,7 @@ export function useActiveWorkoutDiscard({
                   // not stay in the diary once it is back.
                   if (
                     serverMayBeDown(error) &&
-                    (await queueWorkoutSessionDelete(idToDelete))
+                    (await queueWorkoutSessionDelete(idToDelete, entryDate))
                   ) {
                     return;
                   }

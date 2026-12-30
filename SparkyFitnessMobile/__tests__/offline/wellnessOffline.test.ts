@@ -59,7 +59,10 @@ import {
   updateEntry,
 } from '../../src/services/api/medicationsApi';
 import { ApiError } from '../../src/services/api/errors';
-import { accountGeneration } from '../../src/offline/accountGeneration';
+import {
+  accountGeneration,
+  bumpAccountGeneration,
+} from '../../src/offline/accountGeneration';
 import {
   setServerKnownUnreachable,
   subscribeOfflineFallbackUsed,
@@ -725,5 +728,20 @@ describe('when the server is already known unreachable', () => {
     expect(upsertCheckIn).not.toHaveBeenCalled();
     const [row] = await rows();
     expect(row.payload).toEqual({ entryDate: DAY, fields: { weight: 70 } });
+  });
+
+  it('does not fall through to the server if the account changes while queueing', async () => {
+    setServerKnownUnreachable(true);
+    const storage = jest.requireMock('../../src/services/storage');
+    mock(storage.getActiveServerConfigId).mockImplementationOnce(async () => {
+      bumpAccountGeneration();
+      return 's1';
+    });
+
+    await expect(saveCheckIn({ entryDate: DAY, weight: 70 })).rejects.toThrow(
+      'The account changed. Nothing was saved.'
+    );
+    expect(upsertCheckIn).not.toHaveBeenCalled();
+    expect(await rows()).toHaveLength(0);
   });
 });

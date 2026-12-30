@@ -55,6 +55,9 @@ export async function logDrinkOrQueue(
         ? { queued: true, replayKey: clientId }
         : { queued: true };
     }
+    if (accountGeneration() !== startedUnder) {
+      throw new Error('The account changed. Nothing was saved.');
+    }
   }
   try {
     const response = await changeWaterIntake({
@@ -101,6 +104,9 @@ export async function removeDrinkOrQueue(
     if (result !== 'none' && result !== 'busy') {
       notifyOfflineFallbackUsed();
       return { kept: true, result };
+    }
+    if (accountGeneration() !== startedUnder) {
+      throw new Error('The account changed. Nothing was saved.');
     }
   }
   try {
@@ -159,6 +165,9 @@ export async function logCustomAmountOrQueue(
     ) {
       notifyOfflineFallbackUsed();
       return { queued: true };
+    }
+    if (accountGeneration() !== startedUnder) {
+      throw new Error('The account changed. Nothing was saved.');
     }
   }
   try {

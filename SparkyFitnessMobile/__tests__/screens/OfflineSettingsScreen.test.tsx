@@ -10,8 +10,13 @@ import {
   IDENTITY_COLLECTION,
   IDENTITY_KEY,
 } from '../../src/offline/syncEngine';
+import {
+  __clearOutboxHandlersForTests,
+  registerOutboxHandler,
+} from '../../src/offline/handlers/registry';
 import type { OfflineDb } from '../../src/offline/types';
 import { createTestDb } from '../helpers/offlineTestDb';
+import Toast from 'react-native-toast-message';
 import {
   processWatchRunQueue,
   readWaitingWatchRuns,
@@ -83,6 +88,7 @@ describe('OfflineSettingsScreen', () => {
   });
 
   afterEach(() => {
+    __clearOutboxHandlersForTests();
     setServerKnownUnreachable(false);
     __setOfflineDbForTests(null);
     db.close();
@@ -266,6 +272,13 @@ describe('OfflineSettingsScreen', () => {
     jest
       .mocked(readWaitingWatchRuns)
       .mockResolvedValue([waitingWatchRun] as never);
+    const send = jest.fn(async () => ({ outcome: 'synced' as const }));
+    registerOutboxHandler({
+      kind: 'workout_session.create',
+      payloadVersion: 1,
+      upgrade: (payload) => payload,
+      send,
+    });
     await putCacheRows(db, 's1', IDENTITY_COLLECTION, [
       { key: IDENTITY_KEY, payload: { id: 'u1' } },
     ]);
@@ -283,7 +296,16 @@ describe('OfflineSettingsScreen', () => {
     const { findByTestId } = renderScreen();
     fireEvent.press(await findByTestId('offline-upload-now'));
 
-    await waitFor(() => expect(checkServerConnection).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'info',
+          text1: 'Some items are still waiting',
+        })
+      )
+    );
+    expect(checkServerConnection).toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
     expect(processWatchRunQueue).not.toHaveBeenCalled();
     expect((await getOutboxRow(db, 'o1'))?.status).toBe('pending');
   });

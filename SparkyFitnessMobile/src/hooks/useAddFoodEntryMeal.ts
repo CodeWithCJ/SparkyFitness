@@ -56,14 +56,17 @@ async function createOrQueueMeal(
 ): Promise<FoodEntryMeal> {
   const clientId = newUuid();
   const startedUnder = accountGeneration();
-  if (
-    isServerKnownUnreachable() &&
-    isQueueableFoodEntryMeal(payload) &&
-    accountGeneration() === startedUnder &&
-    (await queueFoodEntryMeal(clientId, payload))
-  ) {
-    notifyOfflineFallbackUsed();
-    return pendingMealFrom(clientId, payload);
+  if (isServerKnownUnreachable() && isQueueableFoodEntryMeal(payload)) {
+    if (
+      accountGeneration() === startedUnder &&
+      (await queueFoodEntryMeal(clientId, payload))
+    ) {
+      notifyOfflineFallbackUsed();
+      return pendingMealFrom(clientId, payload);
+    }
+    if (accountGeneration() !== startedUnder) {
+      throw new Error('The account changed. Nothing was saved.');
+    }
   }
   try {
     return await createFoodEntryMeal({ ...payload, client_id: clientId });

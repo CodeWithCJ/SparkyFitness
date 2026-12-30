@@ -54,13 +54,17 @@ export function useDeleteFoodEntry({
         return;
       }
       const startedUnder = accountGeneration();
-      if (
-        isServerKnownUnreachable() &&
-        accountGeneration() === startedUnder &&
-        (await queueFoodEntryDelete(entryId, entryDate))
-      ) {
-        notifyOfflineFallbackUsed();
-        return;
+      if (isServerKnownUnreachable()) {
+        if (
+          accountGeneration() === startedUnder &&
+          (await queueFoodEntryDelete(entryId, entryDate))
+        ) {
+          notifyOfflineFallbackUsed();
+          return;
+        }
+        if (accountGeneration() !== startedUnder) {
+          throw new Error('The account changed. Nothing was saved.');
+        }
       }
       try {
         await deleteFoodEntry(entryId);
