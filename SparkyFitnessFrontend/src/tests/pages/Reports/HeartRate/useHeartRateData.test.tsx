@@ -109,3 +109,110 @@ describe('useHeartRateData with several sources on one day', () => {
     expect(data.relevantWorkouts.map((w) => w.id)).toEqual(['entry-1']);
   });
 });
+
+describe('useHeartRateData with a grouped workout', () => {
+  const sessionEntry = (exercise: string, over: Record<string, unknown>) =>
+    ({
+      exercise_name: exercise,
+      exercises: { name: exercise },
+      entry_date: DAY,
+      entry_time: '18:00',
+      duration_minutes: 0,
+      exercise_preset_entry_id: 'session-1',
+      exercise_preset_entry_name: 'Upper Body A',
+      exercise_source: 'Liftosaur',
+      ...over,
+    }) as unknown as DailyExerciseEntry;
+  const latPulldown = sessionEntry('Lat Pulldown', {
+    id: 'entry-1',
+    duration_minutes: 60,
+    avg_heart_rate: 115,
+  });
+  const curl = sessionEntry('Curl', { id: 'entry-2' });
+  // Untagged, so only the clock window links them; the window is browser time.
+  const at = (time: string) => new Date(`${DAY}T${time}:00`).toISOString();
+  const readings = [
+    row('healthconnect', [
+      { t: at('18:00'), bpm: 100 },
+      { t: at('18:30'), bpm: 120 },
+    ]),
+  ];
+  const listed = (data: ReturnType<typeof render>) =>
+    data.relevantWorkouts.map((w) => [w.id, data.workoutNameById.get(w.id)]);
+
+  it('lists an imported session once, under the workout name', () => {
+    const data = render(readings, [curl, latPulldown]);
+
+    expect(listed(data)).toEqual([['entry-1', 'Upper Body A']]);
+    expect(data.dayWorkoutBands.map((b) => b.name)).toEqual(['Upper Body A']);
+  });
+
+  it('keeps one entry when the session has no duration or heart rate', () => {
+    const data = render(readings, [
+      curl,
+      sessionEntry('Row', { id: 'entry-3' }),
+    ]);
+
+    expect(listed(data)).toEqual([['entry-2', 'Upper Body A']]);
+  });
+
+  it('keeps exercise names when several exercises have their own heart rate', () => {
+    const data = render(readings, [
+      latPulldown,
+      sessionEntry('Bench Press', {
+        id: 'entry-4',
+        duration_minutes: 10,
+        avg_heart_rate: 130,
+      }),
+    ]);
+
+    expect(listed(data)).toEqual([
+      ['entry-1', 'Lat Pulldown'],
+      ['entry-4', 'Bench Press'],
+    ]);
+  });
+
+  it('keeps the exercise name of the only timed exercise logged in the app', () => {
+    const logged = {
+      exercise_source: 'manual',
+      exercise_preset_entry_name: 'Monday Workout',
+    };
+    const data = render(readings, [
+      sessionEntry('Treadmill', {
+        id: 'entry-6',
+        duration_minutes: 10,
+        ...logged,
+      }),
+      sessionEntry('Bench Press', { id: 'entry-7', ...logged }),
+      sessionEntry('Squat', { id: 'entry-8', ...logged }),
+    ]);
+
+    expect(listed(data)).toEqual([['entry-6', 'Treadmill']]);
+  });
+
+  it('counts readings tagged to an exercise logged in the app as its own', () => {
+    const logged = { exercise_source: 'manual' };
+    const data = render(
+      [row('manual', [{ t: at('18:10'), bpm: 130, ex: 'entry-9' }])],
+      [
+        sessionEntry('Bench Press', { id: 'entry-10', ...logged }),
+        sessionEntry('Treadmill', { id: 'entry-9', ...logged }),
+      ]
+    );
+
+    expect(listed(data)).toEqual([['entry-9', 'Treadmill']]);
+  });
+
+  it('names a workout outside a session after its exercise', () => {
+    const data = render(readings, [
+      sessionEntry('Run', {
+        id: 'entry-5',
+        avg_heart_rate: 140,
+        exercise_preset_entry_id: null,
+        exercise_preset_entry_name: null,
+      }),
+    ]);
+
+    expect(listed(data)).toEqual([['entry-5', 'Run']]);
+  });
+});

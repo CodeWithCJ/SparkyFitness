@@ -32,10 +32,12 @@ import { useWorkoutZoneBreakdown } from './useWorkoutZoneBreakdown';
  */
 const WorkoutHeartRateItem: React.FC<{
   workout: DailyExerciseEntry;
+  /** The workout's name, not that of the exercise its heart rate is on. */
+  name: string | undefined;
   hrSampleBuckets: ReturnType<typeof useHealthMetricSamples>['data'];
   chartTheme: HeartRateChartTheme;
   timezone: string;
-}> = ({ workout, hrSampleBuckets = [], chartTheme, timezone }) => {
+}> = ({ workout, name, hrSampleBuckets = [], chartTheme, timezone }) => {
   const { t } = useTranslation();
   const { formatDateInUserTimezone, dateFormat } = usePreferences();
 
@@ -43,11 +45,7 @@ const WorkoutHeartRateItem: React.FC<{
     ? formatDateInUserTimezone(workout.entry_date, dateFormat)
     : '';
 
-  const title =
-    workout.exercises?.name ||
-    (typeof workout['exercise_name'] === 'string'
-      ? workout['exercise_name']
-      : t('heartRate.exerciseSession', 'Exercise Session'));
+  const title = name || t('heartRate.exerciseSession', 'Exercise Session');
 
   const durMinutes = Math.max(
     1,
