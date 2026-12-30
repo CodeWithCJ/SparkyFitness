@@ -110,3 +110,17 @@ function createFoodFields(): string[] {
   );
   return Object.keys(option!.shape);
 }
+
+it('keeps the place and the score of a workout logged with the short version', () => {
+  const input = buildChatToolSurface('core-size', 'UTC', undefined, 'core')
+    .tools.sparky_manage_exercise.inputSchema as z.ZodType;
+  const call = {
+    action: 'log_workout_preset',
+    preset_name: 'Fran',
+    entry_date: '2026-12-30',
+    location: 'Home gym',
+    wod_score: { score_type: 'time', elapsed_seconds: 300 },
+  };
+  expect(input.parse(call)).toMatchObject(call);
+  expect(manageExerciseSchema.safeParse(input.parse(call)).success).toBe(true);
+});

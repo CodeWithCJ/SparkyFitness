@@ -166,6 +166,7 @@ const EXERCISE_FIELDS = {
   distance: 'Distance in km (convert miles)',
   preset_id: 'Saved workout ID',
   preset_name: 'Saved workout name',
+  location: 'Gym or place, when the user names one',
   synced_entry_id: 'log_workout: entry UUID of the synced workout to add to',
   create_if_missing: 'log_workout: create exercises that have no match',
   entry_id: 'Exercise diary entry UUID',
@@ -198,17 +199,24 @@ const coreExerciseInput = redescribe(
       preset_id: true,
       preset_name: true,
       synced_entry_id: true,
+      location: true,
       create_if_missing: true,
       entry_id: true,
     })
     .extend({
       action: z.enum(CORE_EXERCISE_ACTIONS).optional(),
-      // The handler's own schema checks each item of these two.
+      // The handler's own schema checks what is inside these three.
       exercises: z
         .union([z.array(z.looseObject({})), z.string()])
         .optional()
         .describe(
           'log_workout: the exercises in the order done, [{exercise_id?|exercise_name?, duration_minutes?, distance?, sets?, notes?}]'
+        ),
+      wod_score: z
+        .union([z.looseObject({}), z.string()])
+        .optional()
+        .describe(
+          'log_workout_preset, timed formats: {score_type: time|rounds_reps|total_reps|completion, rounds_completed?, reps_completed?, elapsed_seconds?, status?: rx|scaled, scaling_notes?}'
         ),
       sets: z
         .union([z.array(z.looseObject({})), z.string()])
@@ -236,8 +244,8 @@ const EXERCISE_DESCRIPTION = `Log workouts. Find exercises with sparky_search_ex
 
 Actions ("?" = optional; always send entry_date, today unless the user names a day; weight in kg, distance in km):
 - log_exercise(exercise_id|exercise_name, entry_date, duration_minutes?, distance?, calories_burned?, avg_heart_rate?, steps?, sets?:[{reps,weight,duration,distance,rest_time,set_type,rpe,notes}], notes?) — one exercise.
-- log_workout(exercises, entry_date, name?, entry_time?, notes?, create_if_missing?, synced_entry_id?) — several exercises as one workout. synced_entry_id adds them to a workout a watch already synced.
-- get_workout_presets(), log_workout_preset(preset_id|preset_name, entry_date) — saved workouts.
+- log_workout(exercises, entry_date, name?, entry_time?, notes?, location?, create_if_missing?, synced_entry_id?) — several exercises as one workout. synced_entry_id adds them to a workout a watch already synced.
+- get_workout_presets(), log_workout_preset(preset_id|preset_name, entry_date, location?, wod_score?) — saved workouts.
 - update_exercise_entry(entry_id, ...fields to change) — sets replace all its sets.
 - delete_exercise_entry(entry_id)
 - create_exercise(name, category?, modality?, primary_muscles?, equipment?) — only when search finds no match.`;

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { getChatApprovalSummary } from '../ai/chatApprovalSummary.js';
 vi.mock('../ai/chatApprovalSummary.js', () => ({
   getChatApprovalSummary: vi.fn(async () => undefined),
@@ -1288,6 +1290,35 @@ describe('chatService', () => {
       expect(sentTools).toContain(ASK_USER_TOOL_NAME);
     });
 
+    it('adds the rules of the tools sparky_enable_tools brings in', async () => {
+      const enable = toolCallStep({ categories: ['exercise'] });
+      enable.content[0].toolName = 'sparky_enable_tools';
+      const model = scriptModel([enable, textStep('Done.')]);
+
+      await chatService.processChatMessage(
+        [{ role: 'user', content: 'log my lunch' }],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+
+      const system = (step: number) =>
+        String(
+          model.doGenerateCalls[step].prompt.find((m) => m.role === 'system')
+            ?.content
+        );
+      const planRules = readFileSync(
+        path.join(__dirname, '../prompts/chatbot-full-exercise-plans.md'),
+        'utf-8'
+      )
+        .trim()
+        .split('\n')[0];
+      expect(system(0)).not.toContain(planRules);
+      expect(system(1)).toContain(planRules);
+      // Nothing it started with is lost.
+      expect(system(1)).toContain('sparky_manage_food');
+    });
+
     it.each([
       ['ask_for_edit_delete', false],
       ['read_only', true],
@@ -1326,6 +1357,12 @@ describe('chatService', () => {
         const last = JSON.stringify(model.doGenerateCalls[2].prompt);
         expect(last).not.toContain('Invalid input for tool');
         expect(last.includes('Chat is set to read only')).toBe(refused);
+        // No Allow / Deny card on this path, so an edit is refused either way.
+        if (!refused) {
+          expect(last).toContain(
+            'This call requires approval in streaming chat with approval support.'
+          );
+        }
       }
     );
 
