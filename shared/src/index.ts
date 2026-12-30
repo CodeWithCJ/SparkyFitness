@@ -612,6 +612,7 @@ export * from './utils/loggingStreak.ts';
 export * from './utils/measuredRest.ts';
 
 export * from './utils/chatTools.ts';
+export * from './utils/chatPhoto.ts';
 export * from './constants/expenditureRange.ts';
 export * from './utils/expenditureTrend.ts';
 export * from './utils/formula.ts';

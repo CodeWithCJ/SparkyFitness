@@ -19,11 +19,9 @@ import {
   useSetFoodEntryImagesMutation,
   useSetFoodEntryMealImagesMutation,
 } from '@/hooks/Diary/useFoodEntries';
+import { imageSourceToFile } from '@/utils/chatPhotoAttachment';
 import {
-  imageSourceToFile,
   lastUserImageSources,
-} from '@/utils/chatPhotoAttachment';
-import {
   toPer100g,
   toFoodNutritionFields,
   defaultMealTypeForTime,
