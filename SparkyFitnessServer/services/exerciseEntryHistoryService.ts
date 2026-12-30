@@ -319,7 +319,8 @@ export async function getActivitySportsByEntryId(
      WHERE ee.id = ANY($1::uuid[])
        AND ee.distance > 0
        AND ee.duration_minutes > 0
-       AND ee.exercise_name != 'Active Calories'`,
+       AND ee.exercise_name != 'Active Calories'
+       AND NOT ${splitClockLegPredicateSql('ee')}`,
     [entryIds]
   );
   for (const row of result.rows as Array<{
