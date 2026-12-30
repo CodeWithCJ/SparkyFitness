@@ -1,4 +1,5 @@
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import {
   exerciseEquipmentLinkParamsSchema,
   setExerciseEquipmentLinkBodySchema,
@@ -11,9 +12,19 @@ import {
   getExerciseEquipmentLinks,
   setExerciseEquipmentLink,
 } from '../../models/exerciseEquipmentLinkRepository.js';
+import { getClientIp } from '../../utils/clientIp.js';
 
 const router = express.Router();
 
+router.use(
+  rateLimit({
+    windowMs: 60_000,
+    limit: 300,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+  })
+);
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
 // Links point at the owner's private bars, so like the plate inventory they
