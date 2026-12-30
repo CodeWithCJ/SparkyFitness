@@ -16086,10 +16086,11 @@
     "reasonOnTrack": "You are on track for the week, so today keeps its own target.",
     "daysLeft_one": "{{count}} day left",
     "daysLeft_other": "{{count}} days left",
-    "reasonUnder": "{{amount}} {{unit}} under so far, spread over {{daysLeft}}: +{{shift}} {{unit}} today.",
-    "reasonOver": "{{amount}} {{unit}} over so far, spread over {{daysLeft}}: −{{shift}} {{unit}} today.",
+    "reasonUnder": "{{amount}} {{unit}} under so far, spread over {{daysLeft}}: {{shift}} {{unit}} today.",
+    "reasonOver": "{{amount}} {{unit}} over so far, spread over {{daysLeft}}: {{shift}} {{unit}} today.",
     "cyclingShare": "High days take a bigger share and low days a smaller one.",
-    "limitedByCap": "Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.",
+    "limitedByCap": "Limited to ±{{percent}}% of your daily target.",
+    "limitedByCapLater": "Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.",
     "limitedByFloor": "Held at your safety floor."
   },
   "repCounting": {

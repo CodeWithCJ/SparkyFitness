@@ -925,6 +925,7 @@ async function getUserGoalsForRange(
               : plannedTarget),
           eaten: eaten === undefined ? null : eaten,
           shift: budget?.shift ?? 0,
+          shiftWeekStart: budget?.weekStart,
         });
       }
 

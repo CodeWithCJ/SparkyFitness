@@ -3,7 +3,9 @@ import {
   customReportDataQueryKeyRoot,
   glucoseContextQueryKeyRoot,
   dailySummaryQueryKey,
+  dailySummaryRangeRootQueryKey,
   dailySummaryRootQueryKey,
+  goalsRangeRootQueryKey,
   nutritionTrendsRootQueryKey,
   familyCopySourceQueryKey,
   familyCopySourceRootQueryKey,
@@ -33,6 +35,11 @@ export function invalidateFoodCache(
     // stale too. They refetch when next shown.
     const earliest = dates.reduce((a, b) => (a < b ? a : b), dates[0] ?? '');
     if (earliest) {
+      // Ranges (balances, adjusted goals) hold those later targets as well.
+      void queryClient.invalidateQueries({
+        queryKey: dailySummaryRangeRootQueryKey,
+      });
+      void queryClient.invalidateQueries({ queryKey: goalsRangeRootQueryKey });
       void queryClient.invalidateQueries({
         queryKey: dailySummaryRootQueryKey,
         predicate: (query) => {

@@ -24,7 +24,7 @@ export function WeeklyCalorieBudgetSummary({
 
   const used = budget.eatenSoFar + Math.max(0, eatenToday);
   const remaining = budget.weekBudget - used;
-  const absShift = show(Math.abs(budget.shift));
+  const signedShift = `${budget.shift < 0 ? '−' : '+'}${show(Math.abs(budget.shift))}`;
 
   const daysLeft =
     budget.daysLeft === 1
@@ -47,22 +47,22 @@ export function WeeklyCalorieBudgetSummary({
   } else if (budget.carryover > 0) {
     reason = t(
       'diary.weeklyBudget.reasonUnder',
-      '{{amount}} {{unit}} under so far, spread over {{daysLeft}}: +{{shift}} {{unit}} today.',
+      '{{amount}} {{unit}} under so far, spread over {{daysLeft}}: {{shift}} {{unit}} today.',
       {
         amount: show(budget.carryover),
         daysLeft,
-        shift: absShift,
+        shift: signedShift,
         unit,
       }
     );
   } else {
     reason = t(
       'diary.weeklyBudget.reasonOver',
-      '{{amount}} {{unit}} over so far, spread over {{daysLeft}}: −{{shift}} {{unit}} today.',
+      '{{amount}} {{unit}} over so far, spread over {{daysLeft}}: {{shift}} {{unit}} today.',
       {
         amount: show(-budget.carryover),
         daysLeft,
-        shift: absShift,
+        shift: signedShift,
         unit,
       }
     );
@@ -125,11 +125,19 @@ export function WeeklyCalorieBudgetSummary({
             'High days take a bigger share and low days a smaller one.'
           )}`}
         {budget.limitedBy === 'cap' &&
-          ` ${t(
-            'diary.weeklyBudget.limitedByCap',
-            'Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.',
-            { percent: budget.maxShiftPercent }
-          )}`}
+          ` ${
+            budget.daysLeft > 1
+              ? t(
+                  'diary.weeklyBudget.limitedByCapLater',
+                  'Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.',
+                  { percent: budget.maxShiftPercent }
+                )
+              : t(
+                  'diary.weeklyBudget.limitedByCap',
+                  'Limited to ±{{percent}}% of your daily target.',
+                  { percent: budget.maxShiftPercent }
+                )
+          }`}
         {budget.limitedBy === 'floor' &&
           ` ${t(
             'diary.weeklyBudget.limitedByFloor',

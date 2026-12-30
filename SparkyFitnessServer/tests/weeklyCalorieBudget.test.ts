@@ -260,6 +260,19 @@ describe('weekly budget day target', () => {
     });
   });
 
+  it('does not carry a shift funded by another week', () => {
+    const result = weeklyBudgetDayTarget({
+      ...base,
+      date: WED,
+      today: WED,
+      ledger: [
+        day(MON, null),
+        { ...day(TUE, null), shift: 100, shiftWeekStart: '2026-11-09' },
+      ],
+    });
+    expect(result).toMatchObject({ shift: 0, target: 2000 });
+  });
+
   it('counts exercise once, through the day allowance', () => {
     // Monday allowed 2000 + 500 credited exercise; eating 2500 is on target.
     const result = weeklyBudgetDayTarget({

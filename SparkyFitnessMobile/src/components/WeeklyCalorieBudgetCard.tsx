@@ -33,6 +33,8 @@ export default function WeeklyCalorieBudgetCard({
     count: budget.daysLeft,
   });
 
+  const signedShift = `${budget.shift < 0 ? '−' : '+'}${show(Math.abs(budget.shift))}`;
+
   let reason: string;
   if (budget.countedDays === 0) {
     reason = t('weeklyBudget.reasonNoDays', {
@@ -47,29 +49,34 @@ export default function WeeklyCalorieBudgetCard({
   } else if (budget.carryover > 0) {
     reason = t('weeklyBudget.reasonUnder', {
       defaultValue:
-        '{{amount}} {{unit}} under so far, spread over {{daysLeft}}: +{{shift}} {{unit}} today.',
+        '{{amount}} {{unit}} under so far, spread over {{daysLeft}}: {{shift}} {{unit}} today.',
       amount: show(budget.carryover),
       daysLeft,
-      shift: show(Math.abs(budget.shift)),
+      shift: signedShift,
       unit,
     });
   } else {
     reason = t('weeklyBudget.reasonOver', {
       defaultValue:
-        '{{amount}} {{unit}} over so far, spread over {{daysLeft}}: −{{shift}} {{unit}} today.',
+        '{{amount}} {{unit}} over so far, spread over {{daysLeft}}: {{shift}} {{unit}} today.',
       amount: show(-budget.carryover),
       daysLeft,
-      shift: show(Math.abs(budget.shift)),
+      shift: signedShift,
       unit,
     });
   }
   const limit =
     budget.limitedBy === 'cap'
-      ? t('weeklyBudget.limitedByCap', {
-          defaultValue:
-            'Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.',
-          percent: budget.maxShiftPercent,
-        })
+      ? budget.daysLeft > 1
+        ? t('weeklyBudget.limitedByCapLater', {
+            defaultValue:
+              'Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.',
+            percent: budget.maxShiftPercent,
+          })
+        : t('weeklyBudget.limitedByCap', {
+            defaultValue: 'Limited to ±{{percent}}% of your daily target.',
+            percent: budget.maxShiftPercent,
+          })
       : budget.limitedBy === 'floor'
         ? t('weeklyBudget.limitedByFloor', {
             defaultValue: 'Held at your safety floor.',

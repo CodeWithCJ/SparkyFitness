@@ -49,6 +49,11 @@ export interface WeeklyBudgetLedgerDay {
    * ahead does not hand out the same calories twice.
    */
   shift?: number;
+  /**
+   * The week that funded `shift`. A shift from another week (the first day of
+   * the week was changed) is not carried into this one.
+   */
+  shiftWeekStart?: string;
 }
 
 export interface WeeklyBudgetDayInput {
@@ -199,8 +204,12 @@ export function weeklyBudgetDayTarget(
       continue;
     }
     seen.add(day.date);
+    const heldShift =
+      day.shiftWeekStart === undefined || day.shiftWeekStart === weekStart
+        ? (day.shift ?? 0)
+        : 0;
     if (!completed) {
-      openShift += day.shift ?? 0;
+      openShift += heldShift;
       openAllowance += Math.round(day.allowance) || 0;
       continue;
     }
@@ -213,7 +222,7 @@ export function weeklyBudgetDayTarget(
       // Taken as eaten to its moved target, like a day still open: what it was
       // moved by stays spent, so a forgotten log never raises the rest.
       unloggedDays += 1;
-      openShift += day.shift ?? 0;
+      openShift += heldShift;
       openAllowance += Math.round(day.allowance) || 0;
       continue;
     }

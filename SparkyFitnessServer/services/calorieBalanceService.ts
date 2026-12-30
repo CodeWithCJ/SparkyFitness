@@ -752,6 +752,8 @@ export function computeCalorieBalance({
       userPreferences?.goal_mode_weekly_change_kg ?? 0
     );
     let projectedTarget = Math.round(projectedBurn + goalModeAdjustment);
+    // The safety floor in force, which a weekly budget reduction respects too.
+    let projectionFloor: number | null = null;
     if (
       userPreferences?.goal_mode_calculation_method === 'adaptive' ||
       userPreferences?.goal_mode === 'weekly'
@@ -765,10 +767,20 @@ export function computeCalorieBalance({
         )
       );
       if (safetyFloor !== null) {
-        projectedTarget = Math.max(projectedTarget, Math.round(safetyFloor));
+        projectionFloor = Math.round(safetyFloor);
+        projectedTarget = Math.max(projectedTarget, projectionFloor);
       }
     }
-    projectedTarget += extraGoalKcal + budgetShiftKcal;
+    projectedTarget += extraGoalKcal;
+    // A reduction stops at the floor, but never lifts a target already below it.
+    const shiftedTarget = projectedTarget + budgetShiftKcal;
+    projectedTarget =
+      budgetShiftKcal < 0 && projectionFloor !== null
+        ? Math.max(
+            shiftedTarget,
+            Math.min(projectedTarget, projectionFloor + extraGoalKcal)
+          )
+        : shiftedTarget;
     const projectedTargetAdjustment = projectedTarget - adjustedGoalCalories;
 
     // The device's own figures are the TDEE baseline Device Projection selects,
