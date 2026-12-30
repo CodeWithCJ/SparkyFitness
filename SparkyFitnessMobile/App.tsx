@@ -248,6 +248,7 @@ import {
   SafeManageSymptoms,
   SafeSymptomDefinitionEditor,
 } from './src/navigation/safeScreens';
+import HealthImportUpgrade from './src/components/HealthImportUpgrade';
 import ReauthModal from './src/components/ReauthModal';
 import ServerConfigModal from './src/components/ServerConfigModal';
 import { useAuth } from './src/hooks/useAuth';
@@ -1974,6 +1975,9 @@ function AppContent() {
           isPending={copyFromYesterdayPending}
           onCopy={copyFromYesterday}
         />
+        {!showSetupModal && !showApiKeySwitchModal && !showReauthModal && (
+          <HealthImportUpgrade />
+        )}
         <ReauthModal
           visible={showReauthModal}
           expiredConfigId={expiredConfigId}
