@@ -128,6 +128,9 @@ let rebuildGeneration = 0;
 let deliveryGeneration = 0;
 // Retry incomplete local setup on the next successful profile verification.
 let retryRegistration = false;
+// Native delivery survives a React unmount. Only a successful native clear
+// can retire a failed cleanup, even if the observer generation has changed.
+let retryNativeCleanup = false;
 
 /**
  * Resolve a metric recordType to the set of real HK identifiers it maps to.
@@ -161,7 +164,7 @@ function resolveHKIdentifiers(recordType: string): string[] {
 }
 
 // A native failure for one type must not prevent the other types from
-// registering. Retry on verification only for the still-active setup.
+// registering. Only enable failures belong to a particular observer setup.
 async function updateDelivery(
   id: string,
   frequency: NativeUpdateFrequency | undefined,
@@ -175,7 +178,8 @@ async function updateDelivery(
         : await enableBackgroundDelivery(type, frequency);
     if (success === false) throw new Error('HealthKit returned false');
   } catch (error) {
-    if (generation === deliveryGeneration) retryRegistration = true;
+    if (frequency === undefined) retryNativeCleanup = true;
+    else if (generation === deliveryGeneration) retryRegistration = true;
     addLog(
       `[BackgroundDelivery] Failed to ${frequency === undefined ? 'disable' : 'enable'} for ${id}: ${getErrorMessage(error)}`,
       'ERROR'
@@ -369,13 +373,14 @@ export function subscribeToEnabledMetricChanges(
 
 // Keep setting up the current profile even if HealthKit failed to remove
 // old delivery types. The next verification will retry the full reset.
-async function clearBackgroundDelivery(generation: number): Promise<void> {
+async function clearBackgroundDelivery(): Promise<void> {
   try {
     if ((await disableAllBackgroundDelivery()) === false) {
       throw new Error('HealthKit returned false');
     }
+    retryNativeCleanup = false;
   } catch (error) {
-    if (generation === deliveryGeneration) retryRegistration = true;
+    retryNativeCleanup = true;
     addLog(
       `[BackgroundDelivery] Failed to disable all background delivery: ${getErrorMessage(error)}`,
       'ERROR'
@@ -404,7 +409,7 @@ export function refreshSubscriptions(
           : disableBackgroundDeliveryForMetric;
         await update(change.recordType, owner);
       } else {
-        await clearBackgroundDelivery(generation);
+        await clearBackgroundDelivery();
         await setupBackgroundDeliveryForEnabledMetrics(generation, owner);
       }
     })
@@ -421,9 +426,7 @@ let stopWatching: (() => void) | undefined;
 let deliveryUpdates = Promise.resolve();
 
 function resetObservers(clearNative = true) {
-  const generation = ++deliveryGeneration;
-  // Start a new attempt here. Cleanup may fail before the profile lookup
-  // finishes, so registering that profile must not clear its pending retry.
+  ++deliveryGeneration;
   retryRegistration = false;
   ++rebuildGeneration;
   if (debounceTimer) clearTimeout(debounceTimer);
@@ -432,9 +435,7 @@ function resetObservers(clearNative = true) {
   if (!clearNative) return;
   // Finish any old enable call before disabling it, and finish disabling
   // before enabling delivery for the next profile.
-  deliveryUpdates = deliveryUpdates.then(() =>
-    clearBackgroundDelivery(generation)
-  );
+  deliveryUpdates = deliveryUpdates.then(clearBackgroundDelivery);
 }
 
 export function startObservers(
@@ -448,6 +449,7 @@ export function startObservers(
     if (
       !owner.current() ||
       (!retryRegistration &&
+        !retryNativeCleanup &&
         active?.current() &&
         owner.importKey('') === active.importKey(''))
     )
