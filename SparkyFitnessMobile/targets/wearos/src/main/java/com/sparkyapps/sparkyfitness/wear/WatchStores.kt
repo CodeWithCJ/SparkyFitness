@@ -6645,9 +6645,16 @@ class WorkoutSessionStore(private val context: Context) {
         }
       }
       val sameSet = keptIdx != null && keptIdx >= 0
-      setStepIndex(nextIdx, keepPart = sameSet)
+      // A set the wearer added on the watch gets its phone id in the same
+      // place: the part carries on instead of starting again.
+      val replacedWatchSet = !sameSet &&
+        prevStepId?.startsWith("watch_set_") == true &&
+        nextIdx == _stepIndex.value
+      setStepIndex(nextIdx, keepPart = sameSet || replacedWatchSet)
       // Another set now at the same place starts its own part.
-      if (!sameSet && nextIdx > 0) _partStartSeconds.value = _elapsedSeconds.value
+      if (!sameSet && !replacedWatchSet && nextIdx > 0) {
+        _partStartSeconds.value = _elapsedSeconds.value
+      }
       syncLoggedOrder(builtSteps)
       // Cancel Get Ready if its set was removed or is no longer current.
       val grId = _getReadySetId.value

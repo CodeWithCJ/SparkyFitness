@@ -94,7 +94,8 @@ export default function SplitClock() {
   const underWay =
     step != null &&
     (!transitions || stepIndex === 0 || setStartedAt[step.setId] != null);
-  const counting = now >= (splitOriginMs({ intervalPhases, startedAt }) ?? 0);
+  const counting =
+    now >= (splitOriginMs({ intervalPhases, startedAt, setStartedAt }) ?? 0);
   const gps = useRunLegGps(
     gpsRuns && isRunLeg && underWay && counting ? step.setId : null,
     legMeters,
@@ -103,7 +104,7 @@ export default function SplitClock() {
     }
   );
 
-  const origin = splitOriginMs({ intervalPhases, startedAt });
+  const origin = splitOriginMs({ intervalPhases, startedAt, setStartedAt });
   if (origin == null) return null;
 
   const parts = buildSplitParts({

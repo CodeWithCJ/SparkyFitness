@@ -628,6 +628,8 @@ function AppContent() {
         RouteGenerate: 'routes/generate',
         // Planned against completed training: sparkyfitnessmobile://training-calendar
         TrainingCalendar: 'training-calendar',
+        // The hybrid race screen: sparkyfitnessmobile://hybrid-race
+        HybridRace: 'hybrid-race',
         // An NFC tag tap: https://tag.sparkyfitness.com/t/<code> (#941).
         ActionTagScan: 't/:code',
       },

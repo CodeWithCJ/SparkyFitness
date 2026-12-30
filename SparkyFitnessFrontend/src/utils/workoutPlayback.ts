@@ -1757,6 +1757,21 @@ export function buildPresetSessionUpdateRequestFromDraft(
   return update;
 }
 
+/** The split-clock score saved with a session, when it has one. */
+function savedSplitClock(
+  session: PresetSessionResponse
+): { target_seconds?: number | null } | null {
+  const detail = (session.activity_details ?? []).find(
+    (d) => d.detail_type === 'wod_score'
+  );
+  const data = detail?.detail_data as
+    | { kind?: string; target_seconds?: number | null }
+    | undefined;
+  return data?.kind === 'split_clock' || data?.kind === 'hybrid_race'
+    ? { target_seconds: data.target_seconds }
+    : null;
+}
+
 /**
  * Rebuilds a playable draft from a saved session (#1995 phase 1), so a
  * partial workout can be resumed in the player. Sets already checked off
@@ -1826,6 +1841,15 @@ export function createWorkoutPlaybackDraftFromSession(
     .filter((value): value is string => value != null)
     .sort()[0];
 
+  // A saved split-clock race resumes on its clock, so the parts still to do
+  // can be timed too. Only the kind and target are saved with the score.
+  const split = savedSplitClock(session);
+  const splitStartedAt = exercises
+    .flatMap((exercise) => exercise.sets)
+    .map((set) => set.started_at)
+    .filter((value): value is string => value != null)
+    .sort()[0];
+
   const draft: WorkoutPlaybackDraft = {
     version: 1,
     preset_id: String(session.workout_preset_id ?? ''),
@@ -1835,7 +1859,14 @@ export function createWorkoutPlaybackDraftFromSession(
     notes: session.notes ?? null,
     location: session.location ?? null,
     source: 'sparky',
-    workout_format: 'standard',
+    workout_format: split ? 'for_time' : 'standard',
+    ...(split
+      ? {
+          split_clock: true,
+          split_started_at: splitStartedAt ?? null,
+          split_target_seconds: split.target_seconds ?? null,
+        }
+      : {}),
     active_exercise_index: 0,
     active_set_index: 0,
     rest_timer: DEFAULT_REST_TIMER,

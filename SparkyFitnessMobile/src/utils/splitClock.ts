@@ -30,14 +30,26 @@ export function isSplitClockOn(state: {
   return state.workoutFormat === 'for_time' && state.splitClockEnabled;
 }
 
-/** When the race clock started: after the countdown. */
+/**
+ * When the race clock started: after the countdown. A pause and resume moves
+ * the work phase forward, which must not move the origin of parts already
+ * timed, so the earliest part start keeps it from running late.
+ */
 export function splitOriginMs(
-  state: Pick<SplitClockState, 'intervalPhases' | 'startedAt'>
+  state: Pick<SplitClockState, 'intervalPhases' | 'startedAt'> &
+    Partial<Pick<SplitClockState, 'setStartedAt'>>
 ): number | null {
-  return (
+  const phaseStart =
     state.intervalPhases.find((p) => p.kind === 'work')?.startsAt ??
-    state.startedAt
-  );
+    state.startedAt;
+  let earliestPart: number | null = null;
+  for (const ms of Object.values(state.setStartedAt ?? {})) {
+    if (ms != null && (earliestPart == null || ms < earliestPart)) {
+      earliestPart = ms;
+    }
+  }
+  if (phaseStart == null) return earliestPart;
+  return earliestPart == null ? phaseStart : Math.min(phaseStart, earliestPart);
 }
 
 /** One part per set, in the order the workout runs them. */

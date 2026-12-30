@@ -807,6 +807,14 @@ private fun NewWorkoutSetScreen(
   val isHoldRunning = currentStep != null && holdSetId == currentStep.setId && holdEndsAtMs != null
   val stepTint = currentStep?.supersetRun?.let { SetSupersetPalette.tint(it) } ?: SetTint.Blue
 
+  // The race caption stops at the moment the last part ends; the session clock
+  // keeps running until Finish, and the phone freezes its split total too.
+  val allSteps by workoutStore.steps.collectAsState()
+  val raceDone = allSteps.isNotEmpty() && allSteps.all { completedIds.contains(it.setId) }
+  var raceFinishedAtSec by remember { mutableStateOf<Int?>(null) }
+  LaunchedEffect(raceDone) { raceFinishedAtSec = if (raceDone) elapsedSec else null }
+  val raceClockSec = raceFinishedAtSec ?: elapsedSec
+
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -848,7 +856,7 @@ private fun NewWorkoutSetScreen(
       val caption = if (plan?.splitClock == true) {
         // Part time, then the race clock.
         val origin = plan.splitOffsetSec()
-        "${formatCompactElapsed(maxOf(0, elapsedSec - maxOf(partStartSec, origin)))} · ${formatCompactElapsed(maxOf(0, elapsedSec - origin))}"
+        "${formatCompactElapsed(maxOf(0, raceClockSec - maxOf(partStartSec, origin)))} · ${formatCompactElapsed(maxOf(0, raceClockSec - origin))}"
       } else if (capRemaining != null) "$formatTag ${formatCompactElapsed(capRemaining!!)}" else formatTag
       Text(
         text = caption,
