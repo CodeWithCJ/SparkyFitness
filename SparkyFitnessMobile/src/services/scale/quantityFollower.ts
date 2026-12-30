@@ -10,6 +10,7 @@ export interface FollowState {
 
 export type FollowAction =
   | { readonly type: 'live'; readonly grams: number }
+  | { readonly type: 'confirm'; readonly grams: number }
   | { readonly type: 'capture' }
   | { readonly type: 'tare' }
   | { readonly type: 'manual' }
@@ -43,6 +44,9 @@ export function followReducer(
         return state;
       }
       return reading('following', action.grams);
+    case 'confirm':
+      if (Math.abs(action.grams) < MIN_WEIGHT_GRAMS) return state;
+      return reading('locked', action.grams);
     case 'capture':
       // Freezes the reading on screen. The scale's own settled indications can
       // differ by a gram from the display, so they never lock the quantity.

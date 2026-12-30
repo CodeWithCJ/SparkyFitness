@@ -151,8 +151,16 @@ export async function connectPairedScale(
     }
     return { kind: 'failed', reason: 'not-found' };
   }
+  let startupCompleted = false;
+  let disconnectedDuringStartup = false;
   const wrappedOnEvent = (event: ScaleEvent): void => {
-    if (event.kind === 'disconnected') releaseMine();
+    if (event.kind === 'disconnected') {
+      if (startupCompleted) {
+        releaseMine();
+      } else {
+        disconnectedDuringStartup = true;
+      }
+    }
     onEvent(event);
   };
   let outcome: ConnectOutcome;
@@ -165,6 +173,10 @@ export async function connectPairedScale(
   if (outcome.kind === 'failed') {
     releaseMine();
     return outcome;
+  }
+  startupCompleted = true;
+  if (disconnectedDuringStartup) {
+    releaseMine();
   }
   return {
     kind: 'connected',

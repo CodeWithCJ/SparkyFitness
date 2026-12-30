@@ -180,6 +180,44 @@ describe('connectPairedScale', () => {
       expect(thirdOutcome.kind).toBe('connected');
       if (thirdOutcome.kind === 'connected') await thirdOutcome.close();
     });
+
+    it('waits for pending startup cleanup when disconnect fires before start rejects', async () => {
+      let rejectStart: (error: Error) => void = () => undefined;
+      let emitStart: (event: { kind: 'disconnected' }) => void = () =>
+        undefined;
+      start.mockImplementationOnce(
+        (cb) =>
+          new Promise<void>((_resolve, reject) => {
+            emitStart = cb as typeof emitStart;
+            rejectStart = reject;
+          })
+      );
+
+      let retryPromise: ReturnType<typeof connectPairedScale> | null = null;
+      const firstPromise = connectPairedScale(paired, (event) => {
+        if (event.kind === 'disconnected') {
+          retryPromise = connectPairedScale(paired, jest.fn());
+        }
+      });
+      await flushPromises();
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+
+      emitStart({ kind: 'disconnected' });
+      await flushPromises();
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+
+      rejectStart(new Error('startup aborted'));
+      const firstOutcome = await firstPromise;
+      expect(firstOutcome).toEqual({ kind: 'failed', reason: 'not-found' });
+      expect(disconnect).toHaveBeenCalledTimes(1);
+
+      const secondOutcome = await retryPromise!;
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(disconnect.mock.invocationCallOrder[0]).toBeLessThan(
+        mockConnect.mock.invocationCallOrder[1]
+      );
+      if (secondOutcome.kind === 'connected') await secondOutcome.close();
+    });
   });
 
   it('stops the session and disconnects when session.start rejects', async () => {

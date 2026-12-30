@@ -134,8 +134,7 @@ export function useKitchenScale({
         case 'presetSelected':
           break;
         case 'confirmed':
-          dispatch({ type: 'live', grams: event.grams });
-          dispatch({ type: 'capture' });
+          dispatch({ type: 'confirm', grams: event.grams });
           onConfirmRef.current?.(event.grams);
           break;
         case 'status':

@@ -136,4 +136,25 @@ describe('followReducer', () => {
       INITIAL_FOLLOW_STATE
     );
   });
+
+  it('confirm updates the shown weight and locks from following, locked, or manual', () => {
+    expect(run([{ type: 'confirm', grams: 150 }])).toEqual({
+      mode: 'locked',
+      grams: 150,
+      negative: false,
+    });
+    const locked = run([{ type: 'live', grams: 100 }, { type: 'capture' }]);
+    expect(run([{ type: 'confirm', grams: 150 }], locked)).toEqual({
+      mode: 'locked',
+      grams: 150,
+      negative: false,
+    });
+    const manual = run([{ type: 'live', grams: 80 }, { type: 'manual' }]);
+    expect(run([{ type: 'confirm', grams: -120 }], manual)).toEqual({
+      mode: 'locked',
+      grams: 120,
+      negative: true,
+    });
+    expect(run([{ type: 'confirm', grams: 0 }], locked)).toBe(locked);
+  });
 });
