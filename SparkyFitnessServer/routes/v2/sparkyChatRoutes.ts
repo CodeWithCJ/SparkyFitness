@@ -20,6 +20,7 @@ import {
  */
 const router = express.Router();
 
+// codeql[js/missing-rate-limiting] makeIpRateLimit below limits requests per address; CodeQL only recognizes express-rate-limit.
 router.use(authenticate);
 // Every profile has an "original" chat, so an app names the profile it shows:
 // a switch elsewhere or an ended share must not delete another one's.

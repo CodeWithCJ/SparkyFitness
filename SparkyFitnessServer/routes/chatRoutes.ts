@@ -16,6 +16,8 @@ import { pipeUIMessageStreamToResponse } from 'ai';
 export const CHAT_STREAM_KEEP_ALIVE_MS = 15_000;
 import { authenticate } from '../middleware/authMiddleware.js';
 import { getClientIp } from '../utils/clientIp.js';
+import { describeError } from '../utils/errors.js';
+import { log } from '../config/logging.js';
 import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
 import {
@@ -878,11 +880,14 @@ router.post('/stream', authenticate, async (req, res, next) => {
       return sendChatTurn(res, key, req.authenticatedUserId, replay);
     }
     const { stream } = await generate();
+    // Unhandled, a failed save (the chat was deleted) would stop the server.
     pipeUIMessageStreamToResponse({
       response: res,
       stream,
       keepAliveMs: CHAT_STREAM_KEEP_ALIVE_MS,
-    });
+    }).catch((error: unknown) =>
+      log('error', 'Could not finish a chat answer:', describeError(error))
+    );
   } catch (error) {
     if (error instanceof CoachChatError) {
       return res.status(400).json({ error: error.message });

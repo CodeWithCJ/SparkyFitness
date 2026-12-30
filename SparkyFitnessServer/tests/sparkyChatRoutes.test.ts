@@ -98,7 +98,8 @@ describe('/api/v2/chats', () => {
         .set('x-on-behalf-of-user-id', profile);
     expect((await remove('no-longer-shared')).status).toBe(403);
     expect(deleteSparkyChat).not.toHaveBeenCalled();
-    expect((await remove('signed-in')).status).toBe(204);
+    // Saved account IDs are compared as lower-case text.
+    expect((await remove('SIGNED-IN')).status).toBe(204);
     expect(deleteSparkyChat).toHaveBeenCalledWith(
       'signed-in',
       'signed-in',

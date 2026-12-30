@@ -657,7 +657,7 @@ export async function listSparkyChats(
     }>(
       `SELECT used.chat_id AS id, used.last_message_at,
               COALESCE(chat.title, LEFT(BTRIM(REGEXP_REPLACE(
-                LEFT(opening.content, 500), '\\s+', ' ', 'g')), $3)) AS title
+                LEFT(REGEXP_REPLACE(opening.content, '^\\s+', ''), 500), '\\s+', ' ', 'g')), $3)) AS title
        FROM (
          SELECT chat_id, MAX(created_at) AS last_message_at
          FROM sparky_chat_history

@@ -313,7 +313,7 @@ describe.skipIf(!db)('sparky_chats', () => {
            VALUES ($1, $2, $3, 'user', TIMESTAMPTZ '2026-01-01' + $4 * INTERVAL '1 minute')`,
           [DAN, chat, content, minute]
         );
-      await say(null, '  What should\n I eat? ', 1);
+      await say(null, `${' '.repeat(501)}What should\n I eat? `, 1);
       await say(trip, '[Image message]', 2);
       await say(trip, `Plan ${'a'.repeat(200)}`, 3);
       await say(null, 'Thanks', 4);
