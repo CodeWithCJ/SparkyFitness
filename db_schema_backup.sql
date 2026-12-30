@@ -3892,6 +3892,21 @@ ALTER SEQUENCE public.exercise_entry_sets_id_seq OWNED BY public.exercise_entry_
 
 
 --
+-- Name: exercise_equipment_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exercise_equipment_links (
+    user_id uuid NOT NULL,
+    exercise_id uuid NOT NULL,
+    bar_id character varying(64),
+    gym_machine_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT exercise_equipment_links_one_target CHECK ((num_nonnulls(bar_id, gym_machine_id) = 1))
+);
+
+
+--
 -- Name: exercise_movement_guides; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4866,7 +4881,12 @@ CREATE TABLE public.gym_machines (
     updated_by_user_id uuid,
     image_url text,
     weight_stack jsonb,
+    plate_loaded boolean DEFAULT false NOT NULL,
+    base_weight_kg numeric(7,3),
+    weight_horns smallint DEFAULT 2 NOT NULL,
+    CONSTRAINT gym_machines_base_weight_kg_check CHECK (((base_weight_kg IS NULL) OR ((base_weight_kg >= (0)::numeric) AND (base_weight_kg <= (1000)::numeric)))),
     CONSTRAINT gym_machines_notes_length_check CHECK (((notes IS NULL) OR (char_length(notes) <= 1000))),
+    CONSTRAINT gym_machines_weight_horns_check CHECK (((weight_horns >= 1) AND (weight_horns <= 8))),
     CONSTRAINT gym_machines_weight_stack_object_check CHECK (((weight_stack IS NULL) OR (jsonb_typeof(weight_stack) = 'object'::text)))
 );
 
@@ -6315,6 +6335,28 @@ CREATE TABLE public.passkey_registration_tickets (
     expires_at timestamp with time zone NOT NULL,
     used_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: plate_bars; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.plate_bars (
+    user_id uuid NOT NULL,
+    id character varying(64) NOT NULL,
+    name character varying(60),
+    kind character varying(10) NOT NULL,
+    weight numeric(7,3) NOT NULL,
+    "position" smallint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid,
+    CONSTRAINT plate_bars_id_check CHECK ((char_length((id)::text) >= 1)),
+    CONSTRAINT plate_bars_kind_check CHECK (((kind)::text = ANY ((ARRAY['barbell'::character varying, 'womens'::character varying, 'ez'::character varying, 'trap'::character varying, 'other'::character varying])::text[]))),
+    CONSTRAINT plate_bars_name_check CHECK (((name IS NULL) OR (char_length(btrim((name)::text)) >= 1))),
+    CONSTRAINT plate_bars_weight_check CHECK (((weight >= (0)::numeric) AND (weight <= (100)::numeric)))
 );
 
 
@@ -9813,6 +9855,14 @@ ALTER TABLE public.exercise_entry_sets
 
 
 --
+-- Name: exercise_equipment_links exercise_equipment_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_equipment_links
+    ADD CONSTRAINT exercise_equipment_links_pkey PRIMARY KEY (user_id, exercise_id);
+
+
+--
 -- Name: exercise_movement_guides exercise_movement_guides_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10066,6 +10116,14 @@ ALTER TABLE ONLY public.goal_presets
 
 ALTER TABLE ONLY public.gym_machines
     ADD CONSTRAINT gym_machines_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: gym_machines gym_machines_user_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.gym_machines
+    ADD CONSTRAINT gym_machines_user_id_id_key UNIQUE (user_id, id);
 
 
 --
@@ -10562,6 +10620,14 @@ ALTER TABLE ONLY public.passkey_registration_tickets
 
 ALTER TABLE ONLY public.passkey_registration_tickets
     ADD CONSTRAINT passkey_registration_tickets_ticket_hash_key UNIQUE (ticket_hash);
+
+
+--
+-- Name: plate_bars plate_bars_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.plate_bars
+    ADD CONSTRAINT plate_bars_pkey PRIMARY KEY (user_id, id);
 
 
 --
@@ -12092,6 +12158,27 @@ CREATE INDEX idx_exercise_entry_laps_user_date ON public.exercise_entry_laps USI
 --
 
 CREATE INDEX idx_exercise_entry_sets_entry_id ON public.exercise_entry_sets USING btree (exercise_entry_id);
+
+
+--
+-- Name: idx_exercise_equipment_links_bar; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_exercise_equipment_links_bar ON public.exercise_equipment_links USING btree (user_id, bar_id) WHERE (bar_id IS NOT NULL);
+
+
+--
+-- Name: idx_exercise_equipment_links_exercise_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_exercise_equipment_links_exercise_id ON public.exercise_equipment_links USING btree (exercise_id);
+
+
+--
+-- Name: idx_exercise_equipment_links_machine; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_exercise_equipment_links_machine ON public.exercise_equipment_links USING btree (user_id, gym_machine_id) WHERE (gym_machine_id IS NOT NULL);
 
 
 --
@@ -15188,6 +15275,38 @@ ALTER TABLE ONLY public.exercise_entry_sets
 
 
 --
+-- Name: exercise_equipment_links exercise_equipment_links_bar_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_equipment_links
+    ADD CONSTRAINT exercise_equipment_links_bar_fkey FOREIGN KEY (user_id, bar_id) REFERENCES public.plate_bars(user_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_equipment_links exercise_equipment_links_exercise_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_equipment_links
+    ADD CONSTRAINT exercise_equipment_links_exercise_id_fkey FOREIGN KEY (exercise_id) REFERENCES public.exercises(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_equipment_links exercise_equipment_links_machine_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_equipment_links
+    ADD CONSTRAINT exercise_equipment_links_machine_fkey FOREIGN KEY (user_id, gym_machine_id) REFERENCES public.gym_machines(user_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_equipment_links exercise_equipment_links_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_equipment_links
+    ADD CONSTRAINT exercise_equipment_links_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: exercise_movement_guides exercise_movement_guides_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -16393,6 +16512,30 @@ ALTER TABLE ONLY public.passkey_registration_tickets
 
 ALTER TABLE ONLY public.passkey
     ADD CONSTRAINT passkey_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: plate_bars plate_bars_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.plate_bars
+    ADD CONSTRAINT plate_bars_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: plate_bars plate_bars_inventory_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.plate_bars
+    ADD CONSTRAINT plate_bars_inventory_fkey FOREIGN KEY (user_id) REFERENCES public.plate_inventories(user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: plate_bars plate_bars_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.plate_bars
+    ADD CONSTRAINT plate_bars_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
 
 
 --
@@ -18150,6 +18293,12 @@ ALTER TABLE public.exercise_entry_laps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exercise_entry_sets ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: exercise_equipment_links; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercise_equipment_links ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: exercise_movement_guides; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -19360,6 +19509,13 @@ CREATE POLICY owner_policy ON public.cycles USING ((user_id = public.authenticat
 
 
 --
+-- Name: exercise_equipment_links owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.exercise_equipment_links USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
 -- Name: exercise_movement_guides owner_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -19502,6 +19658,13 @@ CREATE POLICY owner_policy ON public.meal_plan_template_assignments USING (((EXI
 --
 
 CREATE POLICY owner_policy ON public.openfoodfacts_sync_queue USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: plate_bars owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.plate_bars USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -19706,6 +19869,12 @@ CREATE POLICY owner_select_policy ON public.recovery_v4_morning_snapshots FOR SE
 --
 
 ALTER TABLE public.passkey_registration_tickets ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: plate_bars; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.plate_bars ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: plate_inventories; Type: ROW SECURITY; Schema: public; Owner: -
@@ -22166,6 +22335,13 @@ GRANT SELECT,USAGE ON SEQUENCE public.exercise_entry_sets_id_seq TO sparky_app;
 
 
 --
+-- Name: TABLE exercise_equipment_links; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_equipment_links TO sparky_app;
+
+
+--
 -- Name: TABLE exercise_movement_guides; Type: ACL; Schema: public; Owner: -
 --
 
@@ -22695,6 +22871,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.passkey TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.passkey_registration_tickets TO sparky_app;
+
+
+--
+-- Name: TABLE plate_bars; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.plate_bars TO sparky_app;
 
 
 --
