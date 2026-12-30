@@ -78,7 +78,9 @@ The list under the form holds your latest weight, body measurements and custom v
 
 Your daily check-in can show the evening weight of 82 kg alongside the morning body fat reading of 20%. To see both weigh-ins, open your scale’s app.
 
-**Different sources.** When more than one app or device sends the same measurement, SparkyFitness keeps the last value to sync by default. To choose which source takes priority, use the **Measurement Sources** card in **Settings → Developer & Integrations → Food & Exercise Data Providers**. Ranking cannot keep multiple readings from the same source or bring back a value that was overwritten.
+**Different sources.** When more than one app or device sends the same measurement, SparkyFitness keeps the last value to sync by default. To choose which source takes priority, open Settings in the web app and search for Rank sources.
+
+**Ranking cannot keep multiple readings from the same source or bring back a value that was overwritten.**
 
 | Control          | What it does                                                                                 |
 | ---------------- | -------------------------------------------------------------------------------------------- |
