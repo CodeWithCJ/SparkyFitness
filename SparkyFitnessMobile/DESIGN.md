@@ -367,7 +367,7 @@ Radius classes in sections 1–5 use the app's remapped scale, not web Tailwind'
 
 ### Navigation chrome
 
-- Custom tab bar (Android, and iOS without Liquid Glass tabs): Chrome Bar fill with a hairline Chrome Edge top border, five slots (Dashboard, Diary, Add, Library, Settings), and bottom padding equal to the home-indicator inset (at least 4). Each tab has a 24px icon above a wrapping `text-xs` label. When the measured width leaves less than 54pt per slot at the current font scale, only the destination strip scrolls sideways. Icons stay above the labels when two or more destinations fit, or move beside them when only one fits. The selected destination scrolls into view. The focused tab is Active Tab color with a semibold label (and a bold glyph on iOS); the others are Inactive Tab color with a medium label. On Android the filled Ionicons glyph changes color only.
+- Custom tab bar (Android, and iOS without Liquid Glass tabs): Chrome Bar fill with a hairline Chrome Edge top border, five slots (Dashboard, Diary, Add, Library, Settings), and bottom padding equal to the home-indicator inset (at least 4). Each tab has a 24px icon above a wrapping `text-xs` label. When equal slots get tight, the two labels on each side share space to keep Add centered. When the measured width leaves less than 54pt per slot at the current font scale, only the destination strip scrolls sideways. Icons stay above the labels when two or more destinations fit, or move beside them when only one fits. The selected destination scrolls into view. The focused tab is Active Tab color with a semibold label (and a bold glyph on iOS); the others are Inactive Tab color with a medium label. On Android the filled Ionicons glyph changes color only.
 - Add button: a 56pt Sparky Blue circle with a 28pt bold white plus, bottom-aligned in the center slot. In the scrolling layout it stays visible in a 64pt slot at the trailing edge. Its top edge sits about 6pt above the bar's top hairline, so most of the circle lies inside the ~54pt bar. It has a shadow (black, offset 2/4, 25% opacity, blur 6; elevation 4 on Android) and opens the AddSheet instead of navigating.
 - iOS 26+ Liquid Glass tabs: the native system tab bar with SF Symbols (square.grid.2x2.fill, book.fill, books.vertical.fill, gearshape.fill), and Add shown as the detached trailing plus button. Do not redraw it.
 - Native iOS headers (pushed screens below iOS 26, and on 26+ with Liquid Glass on): title weight 600, no custom background, inheriting the canvas color. Native large titles on tab roots (weight 700) appear only with Liquid Glass tabs on.
@@ -523,7 +523,7 @@ Do:
 - Pair status washes with their ink (`bg-bg-warning` + `text-text-warning`); use `icon-*` tokens for standalone status text and glyphs.
 - Draw data in its metric token (calories, macros, hydration, exercise): the class form on Views (`bg-exercise`), and `useCSSVariable` only for Skia, SVG and icon color props.
 - Give every `Icon` an explicit token color.
-- Keep labels to one line with `numberOfLines={1}` in rows, tiles and buttons, and keep fixed-size controls stable when labels change. Custom tab labels can wrap to preserve the destination name.
+- Use `numberOfLines={1}` for labels in fixed-size rows, tiles and buttons. In responsive components that grow with the text, let labels wrap.
 - Use tabular figures for any number that ticks.
 - Give icon-only buttons an `accessibilityLabel` and an 8–10pt `hitSlop`.
 - Wire every new bottom sheet to `useSheetHardwareBack(isOpen, onBack)`: set `isOpen` to true from both `onAnimate` and `onChange` (index >= 0), and clear it only in `onDismiss`, not when the close starts, as `ActionSheet` does. Why Android Back needs this is explained in `AGENTS.md` (Styling And UI).
@@ -828,9 +828,10 @@ Variants:
 ### 9.5 Pre-PR checklist
 
 - [ ] Light, Dark and AMOLED all read correctly, on Android and on iOS (on iOS 26+, with Liquid Glass navigation on and off).
-- [ ] At 360pt width and with a large OS text size, check that screen content does not clip or scroll sideways and labels in rows, tiles and buttons stay on one line. In the custom tab bar, verify that every destination is readable and Add stays visible as the strip scrolls.
+- [ ] At 360pt width and with large system text, check for clipping or unintended horizontal scrolling. Fixed-size labels stay on one line. Responsive tiles and controls show their full labels, wrapping as needed.
 - [ ] Content clears the home indicator, the keyboard and a live active-workout bar.
 - [ ] Offline, loading, error, not-found and empty states render, and pull to refresh works where offered.
+- [ ] Switch custom tabs in both text directions. After each switch the selected label is visible. Add stays in view while scrolling.
 - [ ] On Android, hardware Back with any sheet open closes the sheet, not the screen.
 - [ ] At most one primary action, and Save appears once on each header path.
 - [ ] No hex, palette classes, `dark:`, `text-md` or other undefined classes; every `Icon` has a token color.

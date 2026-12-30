@@ -6,6 +6,7 @@ import {
   useWindowDimensions,
   TouchableOpacity,
   Text,
+  I18nManager,
   Platform,
   StyleSheet,
 } from 'react-native';
@@ -53,26 +54,41 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
   const [barWidth, setBarWidth] = useState(0);
   // HorizontalInsetsFrame already excludes the side insets from the measured bar.
   const available = barWidth || width - insets.left - insets.right;
-  const scrollable = available / state.routes.length < 54 * fontScale;
+  const perTab = available / state.routes.length;
+  const scrollable = perTab < 54 * fontScale;
   // Reset the Add slot's fixed width as well when leaving the scrollable layout.
   const slotWidth = `${100 / state.routes.length}%` as const;
   const scroll = useRef<ScrollViewInstance>(null);
   const addIndex = state.routes.findIndex((route) => route.name === 'Add');
+  const preferredWidth = 62 * fontScale + 8;
+  // Let neighboring labels share space without shifting the Add button.
+  const shareSpace = !scrollable && addIndex >= 0 && perTab < preferredWidth;
   // Show the next tab's leading icon as a scroll cue when there is room.
   const viewport = available - (addIndex < 0 ? 0 : ADD_WIDTH);
   const visible = Math.max(
     1,
-    Math.floor((viewport - TAB_PEEK) / (62 * fontScale + 8))
+    Math.floor((viewport - TAB_PEEK) / preferredWidth)
   );
   const labelWidth = Math.max(1, (viewport - TAB_PEEK) / visible);
 
   // Reveal the selected tab when another screen changes the active route.
   const selectedIndex =
     state.index - (addIndex >= 0 && state.index > addIndex ? 1 : 0);
+  const destinationCount = state.routes.length - (addIndex < 0 ? 0 : 1);
+  const lastStart = Math.max(0, destinationCount - visible);
+  const firstVisible = useRef(0);
   useEffect(() => {
-    const offset = Math.max(0, selectedIndex - visible + 1) * labelWidth;
-    scroll.current?.scrollTo({ x: offset, animated: false });
-  }, [selectedIndex, visible, labelWidth, scrollable]);
+    // Preserve a manual swipe when the destination is already fully visible.
+    const first = Math.min(firstVisible.current, lastStart);
+    const start =
+      selectedIndex >= first && selectedIndex < first + visible
+        ? first
+        : Math.max(0, selectedIndex - visible + 1);
+    firstVisible.current = start;
+    // Horizontal ScrollView offsets are measured from the left on both platforms.
+    const x = I18nManager.isRTL ? lastStart - start : start;
+    scroll.current?.scrollTo({ x: x * labelWidth, animated: false });
+  }, [selectedIndex, visible, labelWidth, scrollable, lastStart]);
 
   const buttons = state.routes.map((route, index) => {
     const { options } = descriptors[route.key];
@@ -166,7 +182,11 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
               : 'flex-row flex-wrap min-h-14 items-center content-center gap-x-2 gap-y-0.5 px-1 py-1'
             : 'items-center justify-center px-0.5 pt-2 pb-1 gap-0.5'
         }
-        style={{ width: scrollable ? labelWidth : slotWidth }}
+        style={
+          shareSpace
+            ? { flexGrow: 1, flexShrink: 1, minWidth: 48 }
+            : { width: scrollable ? labelWidth : slotWidth }
+        }
       >
         {iconName && (
           <Icon
@@ -177,7 +197,7 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
           />
         )}
         <Text
-          className={`text-xs text-center ${scrollable ? 'max-w-full' : 'w-full'} ${isFocused ? 'font-semibold' : 'font-medium'}`}
+          className={`text-xs text-center max-w-full ${isFocused ? 'font-semibold' : 'font-medium'}`}
           style={{ color: tintColor }}
         >
           {label}
@@ -206,6 +226,13 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
             persistentScrollbar
             disableIntervalMomentum
             snapToInterval={labelWidth}
+            onScroll={({ nativeEvent }) => {
+              const x = Math.round(nativeEvent.contentOffset.x / labelWidth);
+              firstVisible.current = Math.max(
+                0,
+                I18nManager.isRTL ? lastStart - x : x
+              );
+            }}
             testID="scrollable-tabs"
             className="flex-1"
             contentContainerStyle={{ paddingEnd: TAB_PEEK }}
@@ -213,6 +240,12 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
             {buttons.filter((_, index) => index !== addIndex)}
           </ScrollView>
           {buttons[addIndex]}
+        </>
+      ) : shareSpace ? (
+        <>
+          <View className="flex-1 flex-row">{buttons.slice(0, addIndex)}</View>
+          {buttons[addIndex]}
+          <View className="flex-1 flex-row">{buttons.slice(addIndex + 1)}</View>
         </>
       ) : (
         buttons

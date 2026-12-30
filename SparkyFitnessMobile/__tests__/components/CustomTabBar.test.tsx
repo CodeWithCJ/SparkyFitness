@@ -1,5 +1,11 @@
 import React from 'react';
-import { Dimensions, ScrollView, StyleSheet } from 'react-native';
+import {
+  Dimensions,
+  I18nManager,
+  Platform,
+  ScrollView,
+  StyleSheet,
+} from 'react-native';
 import { fireEvent, render, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
@@ -109,6 +115,44 @@ describe('CustomTabBar', () => {
   );
 
   it.each([
+    [320, 1],
+    [320, 1.12],
+    [360, 1.12],
+  ])(
+    'shares space between short and long labels on each side of Add at %i / %f',
+    (width, fontScale) => {
+      jest
+        .spyOn(Dimensions, 'get')
+        .mockReturnValue({ ...frame, width, scale: 3, fontScale });
+      const screen = render(
+        <SafeAreaProvider
+          initialMetrics={{ insets, frame: { ...frame, width } }}
+        >
+          <CustomTabBar {...createProps()} />
+        </SafeAreaProvider>
+      );
+      const [left, center, right] = screen
+        .getByTestId('custom-tab-bar')
+        .children.filter((child) => typeof child !== 'string');
+      expect(
+        within(center).getByRole('button', { name: 'Add' })
+      ).toBeOnTheScreen();
+      for (const [side, labels] of [
+        [left, ['Dashboard', 'Diary']],
+        [right, ['Library', 'Settings']],
+      ] as const) {
+        for (const name of labels) {
+          expect(within(side).getByRole('button', { name })).toHaveStyle({
+            flexGrow: 1,
+            flexShrink: 1,
+            minWidth: 48,
+          });
+        }
+      }
+    }
+  );
+
+  it.each([
     [320, 3.2, 0],
     [320, 3.571, 0],
     [360, 1.9, 0],
@@ -179,34 +223,61 @@ describe('CustomTabBar', () => {
     }
   );
 
-  it('reveals a newly selected tab even when both targets share the first page', () => {
-    jest.spyOn(Dimensions, 'get').mockReturnValue({
-      width: 360,
-      height: 844,
-      scale: 3,
-      fontScale: 1.9,
-    });
-    const scrollTo = jest
-      .spyOn(ScrollView.prototype, 'scrollTo')
-      .mockImplementation(() => {});
-    const props = createProps();
-    const bar = (index: number) => (
-      <SafeAreaProvider initialMetrics={{ insets, frame }}>
-        <CustomTabBar {...props} state={{ ...props.state, index }} />
-      </SafeAreaProvider>
-    );
-    const screen = render(bar(0));
-    const tabs = screen.getByTestId('scrollable-tabs');
-    expect(tabs.props.snapToInterval * 2).toBeLessThanOrEqual(360 - 64);
-    fireEvent.scroll(tabs, {
-      nativeEvent: { contentOffset: { x: 264, y: 0 } },
-    });
-    scrollTo.mockClear();
-    screen.rerender(bar(1));
-    expect(scrollTo).toHaveBeenLastCalledWith({ x: 0, animated: false });
-    screen.rerender(bar(4));
-    expect(scrollTo).toHaveBeenLastCalledWith({ x: 264, animated: false });
-  });
+  it.each([
+    ['android', false, 0, 264],
+    ['android', true, 264, 0],
+    ['ios', false, 0, 264],
+    ['ios', true, 264, 0],
+  ] as const)(
+    'reveals the selected tab on %s (RTL: %s), even on the same page',
+    (os, rtl, first, last) => {
+      jest.replaceProperty(Platform, 'OS', os);
+      jest.replaceProperty(I18nManager, 'isRTL', rtl);
+      jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width: 360,
+        height: 844,
+        scale: 3,
+        fontScale: 1.9,
+      });
+      const scrollTo = jest
+        .spyOn(ScrollView.prototype, 'scrollTo')
+        .mockImplementation(() => {});
+      const props = createProps();
+      const bar = (index: number) => (
+        <SafeAreaProvider initialMetrics={{ insets, frame }}>
+          <CustomTabBar {...props} state={{ ...props.state, index }} />
+        </SafeAreaProvider>
+      );
+      const screen = render(bar(0));
+      const tabs = screen.getByTestId('scrollable-tabs');
+      expect(tabs.props.snapToInterval * 2).toBeLessThanOrEqual(360 - 64);
+      expect(scrollTo).toHaveBeenLastCalledWith({ x: first, animated: false });
+      fireEvent.scroll(tabs, {
+        nativeEvent: { contentOffset: { x: last, y: 0 } },
+      });
+      scrollTo.mockClear();
+      screen.rerender(bar(1));
+      expect(scrollTo).toHaveBeenLastCalledWith({ x: first, animated: false });
+      screen.rerender(bar(3));
+      expect(scrollTo).toHaveBeenLastCalledWith({ x: 132, animated: false });
+      screen.rerender(bar(4));
+      expect(scrollTo).toHaveBeenLastCalledWith({ x: last, animated: false });
+      // Choosing a visible neighbor after a swipe should not shift the strip.
+      screen.rerender(bar(0));
+      fireEvent.scroll(tabs, {
+        nativeEvent: { contentOffset: { x: last, y: 0 } },
+      });
+      screen.rerender(bar(3));
+      expect(scrollTo).toHaveBeenLastCalledWith({ x: last, animated: false });
+      fireEvent(screen.getByTestId('custom-tab-bar'), 'layout', {
+        nativeEvent: { layout: { width: 320 } },
+      });
+      expect(scrollTo).toHaveBeenLastCalledWith({
+        x: rtl ? 224 : 448,
+        animated: false,
+      });
+    }
+  );
 
   it('uses the rendered width after resizing a large-text tablet window', () => {
     jest
