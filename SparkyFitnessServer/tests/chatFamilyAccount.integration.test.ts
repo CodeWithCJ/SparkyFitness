@@ -64,7 +64,8 @@ const OWNER = '00000000-0000-4000-b100-0000000000ff';
 const DIARY = '00000000-0000-4000-b100-000000000001';
 const REPORTS = '00000000-0000-4000-b100-000000000002';
 const CHECKIN = '00000000-0000-4000-b100-000000000003';
-const ALL_IDS = [OWNER, DIARY, REPORTS, CHECKIN];
+const CALORIE = '00000000-0000-4000-b100-000000000004';
+const ALL_IDS = [OWNER, DIARY, REPORTS, CHECKIN, CALORIE];
 
 let foodId: string;
 let diaryServiceId: string;
@@ -161,6 +162,7 @@ describe.runIf(RUN)("chat in a family member's account", () => {
         [DIARY, { can_manage_diary: true }],
         [REPORTS, { can_view_reports: true }],
         [CHECKIN, { can_manage_checkin: true }],
+        [CALORIE, { can_manage_checkin: true, calorie: true }],
       ] as const) {
         await sys.query(
           `INSERT INTO public.family_access
@@ -260,20 +262,24 @@ describe.runIf(RUN)("chat in a family member's account", () => {
       ).toMatch(/"adherence": \{\s*"calories": \{\s*"goal": 2345/);
     }
     // The hidden rows would otherwise come back as the default goals and an
-    // empty day.
-    const chat = chatIn(OWNER, CHECKIN);
-    for (const [tool, args] of [
-      ['sparky_get_goal_snapshot', { date }],
-      ['sparky_get_day_status', { date }],
-      ['sparky_get_caffeine_kinetics', { date }],
-      ['sparky_review_calorie_target', {}],
-    ] as const) {
-      expect.soft(await chat(tool, args), tool).toMatch(/^Error \[FORBIDDEN\]/);
+    // empty day. The old calorie grant doesn't open them either.
+    for (const id of [CHECKIN, CALORIE]) {
+      const chat = chatIn(OWNER, id);
+      for (const [tool, args] of [
+        ['sparky_get_goal_snapshot', { date }],
+        ['sparky_get_day_status', { date }],
+        ['sparky_get_caffeine_kinetics', { date }],
+        ['sparky_review_calorie_target', {}],
+      ] as const) {
+        expect
+          .soft(await chat(tool, args), tool)
+          .toMatch(/^Error \[FORBIDDEN\]/);
+      }
+      // The trends also cover check-in data, so only the goals are left out.
+      expect
+        .soft(await chat('sparky_get_30_day_trends', { end_date: date }))
+        .toContain('"adherence": null');
     }
-    // The trends also cover check-in data, so only the goals are left out.
-    expect
-      .soft(await chat('sparky_get_30_day_trends', { end_date: date }))
-      .toContain('"adherence": null');
   });
 
   it("logs into the owner's diary as a delegate with a diary grant", async () => {
