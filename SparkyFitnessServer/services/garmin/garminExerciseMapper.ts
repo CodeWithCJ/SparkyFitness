@@ -1,7 +1,7 @@
 import { log } from '../../config/logging.js';
 import exerciseRepository from '../../models/exercise.js';
 import garminExerciseLinkRepository from '../../models/garminExerciseLinkRepository.js';
-import { deriveExerciseModality } from '@workspace/shared';
+import { deriveExerciseModality, isExerciseModality } from '@workspace/shared';
 
 const GARMIN_CARDIO_CATEGORY_INDICATORS = [
   'running',
@@ -289,18 +289,25 @@ export async function getOrCreateGarminExercise(
       mappedCategory !== 'general'
     ) {
       updates.category = mappedCategory;
-      updates.modality = deriveExerciseModality(mappedCategory);
+      // A modality the person chose stays; only a missing one is derived.
+      if (!isExerciseModality(found.modality)) {
+        updates.modality = deriveExerciseModality(mappedCategory);
+      }
     }
     // Backfill muscles for a previously-created Garmin exercise that has none, so
     // the body map and muscle-group reports work for entries synced before this
     // mapping existed, without touching exercises the user has since edited.
-    const hasNoMuscles =
-      !found.primary_muscles ||
-      found.primary_muscles === '[]' ||
-      found.primary_muscles === 'null';
-    if (hasNoMuscles && primaryMuscles.length > 0) {
+    const isEmptyMuscles = (value: unknown) =>
+      !value ||
+      value === '[]' ||
+      value === 'null' ||
+      (Array.isArray(value) && value.length === 0);
+    if (isEmptyMuscles(found.primary_muscles) && primaryMuscles.length > 0) {
       updates.primary_muscles = primaryMuscles;
-      updates.secondary_muscles = secondaryMuscles;
+      // Secondary muscles the person already chose are kept.
+      if (isEmptyMuscles(found.secondary_muscles)) {
+        updates.secondary_muscles = secondaryMuscles;
+      }
     }
     if (Object.keys(updates).length > 0) {
       await exerciseRepository.updateExercise(found.id, userId, updates);
