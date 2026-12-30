@@ -1121,8 +1121,6 @@
       "stepCount": "{{totalInstructions}} adımının {{currentInstructionIndex}}. adımı"
     },
     "importFit": {
-      "title": "FIT Dosyalarını İçe Aktar",
-      "description": "Cihazınızdan veya uygulamanızdan dışa aktarılan FIT aktivite dosyalarını yükleyin (tek seferde en fazla 10). Her dosya nabız, tur ve diğer rapor verileriyle birlikte bir günlük kaydına dönüşür. Bir dosyayı yeniden yüklemek kaydını günceller.",
       "importButton": "{{count}} dosyayı içe aktar",
       "importing": "İçe aktarılıyor...",
       "successTitle": "İçe aktarma tamamlandı",
@@ -2265,10 +2263,6 @@
       "food": {
         "description": "Besin kütüphanenize yeniden kullanılabilir besinler (porsiyonları ve besin değerleriyle) ekleyin.",
         "title": "Besin Veritabanı (CSV)"
-      },
-      "garminFit": {
-        "description": "İkili .fit dosyalarından antrenman ve aktivite verilerini içe aktarın.",
-        "title": "Antrenman Aktiviteleri (FIT)"
       },
       "importButton": "İçe Aktar",
       "title": "Veri İçe Aktarma"
@@ -5307,28 +5301,21 @@
       "congratsTitle": "Tebrikler! 🎉",
       "dpo": "Yumurtlamadan Sonraki Gün (DPO)",
       "fertileWindowChart": "Doğurgan Dönem Gebelik Şansı",
-      "hptTestTitle": "Gebelik Testi",
       "implantationDesc": "Döllenmiş bir yumurta genellikle yumurtlamadan 6–12 gün sonra yerleşir. Bu dönemde hiç belirti hissetmemek veya hafif kramp ve lekelenme yaşamak yaygındır. Bunlar normal adet öncesi belirtilerle aynı hissettirebilir.",
       "implantationTitle": "Yerleşme Dönemi",
       "irregularCaveatDesc": "Döngü farklılıkları nedeniyle tahminler daha az doğru olabilir. Günlük BVS ve ovulasyon testi kaydetmek en kesin doğurgan dönemi verir.",
       "irregularCaveatTitle": "Düzensiz Döngü Algılandı",
       "logNegativeHpt": "Negatif Test Kaydet",
       "logPositiveHpt": "Pozitif Test Kaydet",
-      "logTestError": "Testiniz kaydedilemedi. Lütfen tekrar deneyin.",
       "noOvulationEstimate": "Henüz yumurtlama tahmini yok. Tahmin için kayıt yapmaya devam edin.",
-      "opkTestTitle": "Ovulasyon Testi (LH Artışı)",
       "ovulationEstimateBasis": " dayanarak: ",
       "ovulationEstimateDetail": "Tahmini yumurtlama tarihi: ",
       "pregnancyModeStubDesc": "Hamilelik Modu 4. Aşamada geliyor! İstatistiklerinizi o zaman aktaracağız.",
       "pregnancyModeStubTitle": "Hamilelik Modu",
       "startPregnancyMode": "Hamilelik Modunu Başlat",
       "testCountdown": "Test en doğru sonucu 10. DPO'dan itibaren verir ({{n}} gün sonra). Hayal kırıklığı veya soluk çizgi karışıklığını önlemek için beklemeye çalışın.",
-      "testDeleted": "Test Silindi",
-      "testDeletedDesc": "Test kaydı kaldırıldı.",
       "testLogged": "Test Kaydedildi",
       "testLoggedDesc": "Test sonucunuz başarıyla kaydedildi.",
-      "testLoggingTitle": "Ovulasyon ve Gebelik Testleri",
-      "testLogsHistory": "Bu Döngünün Test Kayıtları",
       "testReady": "{{dpo}}. DPO'ya ulaştınız! Şimdi yapılan bir gebelik testi oldukça doğrudur. En iyi yoğunluk için sabahın ilk idrarını kullanın.",
       "twoWeekWaitTitle": "İki Haftalık Bekleme"
     }

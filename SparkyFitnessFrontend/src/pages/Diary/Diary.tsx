@@ -26,6 +26,7 @@ import { hasRecoveryReadings, hasVisibleScores } from './dailyScoresVisibility';
 import { useDailyScores } from '@/hooks/Reports/useReports';
 import { useRecoveryV4 } from '@/hooks/Reports/useRecoveryV4';
 import { useBodyBatteryStress } from '@/hooks/Diary/useBodyBatteryStress';
+import AchievementsCard from './AchievementsCard';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
 import DiarySelectionActions from './DiarySelectionActions';
@@ -43,6 +44,7 @@ import DiaryWidgetGrid, { type DiaryWidget } from './DiaryWidgetGrid';
 import { YearInReviewCard } from '@/pages/Reports/YearInReview/YearInReviewCard';
 import { customReportWidgetKey, mealWidgetKey } from '@/utils/dashboardLayout';
 import {
+  Award,
   Activity,
   BatteryCharging,
   Flame,
@@ -108,6 +110,10 @@ import {
   useChallenges,
   useChallengesAvailable,
 } from '@/hooks/Challenges/useChallenges';
+import {
+  useAchievementsAvailable,
+  useAchievementsOverview,
+} from '@/hooks/Achievements/useAchievements';
 import { useNutrientGoalPreferences } from '@/hooks/Settings/useNutrientGoalPreferences';
 import { getCalorieBudget } from '@/utils/calorieBudget';
 
@@ -507,14 +513,22 @@ const Diary = () => {
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
   const { data: challengeList } = useChallenges(challengesAvailable);
-  const { isShown } = useWebFeatures();
+  // Achievements: owner-only, while the admin and feature switches are on.
+  const achievementsAvailable = useAchievementsAvailable();
+  const { data: achievements } = useAchievementsOverview(achievementsAvailable);
+  const shownAchievements = achievementsAvailable ? achievements : undefined;
+  const { isShown, isExplicitlyOn } = useWebFeatures();
   const routinesEnabled = isShown('routines');
   const { data: routinesData } = useRoutinesForDay(
     selectedDate,
     routinesEnabled
   );
-  const hasRoutines =
-    routinesEnabled && (routinesData?.routines.length ?? 0) > 0;
+  // With none yet, the widget's setup message shows only to someone who
+  // turned Routines on themselves.
+  const showRoutines =
+    routinesEnabled &&
+    routinesData !== undefined &&
+    (routinesData.routines.length > 0 || isExplicitlyOn('routines'));
   // The person's own; the hook asks for nothing while acting for someone else.
   const { data: customReports, isLoading: customReportsLoading } =
     useCustomReportList();
@@ -717,6 +731,15 @@ const Diary = () => {
       });
     }
 
+    if (shownAchievements) {
+      list.push({
+        key: 'achievements',
+        title: t('achievements.title', 'Achievements'),
+        icon: Award,
+        render: () => <AchievementsCard overview={shownAchievements} />,
+      });
+    }
+
     if (openInjuries.length > 0) {
       list.push({
         key: 'injuries',
@@ -728,8 +751,8 @@ const Diary = () => {
       });
     }
 
-    // Only while the Routines feature is on and the person has routines.
-    if (hasRoutines) {
+    // Only while the Routines feature is on, and there is something to show.
+    if (showRoutines) {
       list.push({
         key: 'routines',
         title: t('routines.title', 'Routines'),
@@ -801,9 +824,10 @@ const Diary = () => {
     isActingOnBehalf,
     customReports,
     myChallenges,
+    shownAchievements,
     showDailyScores,
     bodyBatteryStress,
-    hasRoutines,
+    showRoutines,
     openInjuries,
     t,
   ]);

@@ -3,7 +3,10 @@ import { emailLoginGuard } from './middleware/emailLoginGuard.js';
 import { passkeyLoginGuard } from './middleware/passkeyLoginGuard.js';
 import { magicLinkLoginGuard } from './middleware/magicLinkLoginGuard.js';
 import { restoreWriteFence } from './middleware/restoreWriteFence.js';
-import { blsImportJsonTooLarge } from './middleware/blsImportRequestLimit.js';
+import {
+  blsImportJsonTooLarge,
+  openNutritionImportJsonTooLarge,
+} from './middleware/blsImportRequestLimit.js';
 import { UPLOAD_STAGING_DIR, isSafePathSegment } from './utils/uploadsPath.js';
 
 import fs from 'fs';
@@ -146,6 +149,7 @@ import customReportRoutesV2 from './routes/v2/customReportRoutes.js';
 import webhookRoutesV2 from './routes/v2/webhookRoutes.js';
 import actionTagRoutesV2 from './routes/v2/actionTagRoutes.js';
 import routeRoutesV2 from './routes/v2/routeRoutes.js';
+import achievementRoutesV2 from './routes/v2/achievementRoutes.js';
 import challengeRoutesV2 from './routes/v2/challengeRoutes.js';
 import dailyCompletenessRoutesV2 from './routes/v2/dailyCompletenessRoutes.js';
 import journalRoutesV2 from './routes/v2/journalRoutes.js';
@@ -379,6 +383,14 @@ export function createApp(): express.Express {
   // An oversized body is answered with a message about this route, not the
   // shared handler's image-size one.
   app.use('/api/foods/bls/bulk-import', blsImportJsonTooLarge);
+  app.use(
+    '/api/foods/opennutrition/bulk-import',
+    express.json({ limit: '64kb' })
+  );
+  app.use(
+    '/api/foods/opennutrition/bulk-import',
+    openNutritionImportJsonTooLarge
+  );
   // Middleware to parse JSON bodies for all incoming requests
   // Increased limit to 50mb to accommodate image uploads. A public demo instance
   // takes a much lower cap: the routes that need the headroom (image analysis,
@@ -1008,6 +1020,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/action-tags', actionTagRoutesV2);
   app.use('/api/v2/routes', routeRoutesV2);
   app.use('/api/v2/challenges', challengeRoutesV2);
+  app.use('/api/v2/achievements', achievementRoutesV2);
   app.use('/api/v2/daily-completeness', dailyCompletenessRoutesV2);
   app.use('/api/v2/journal', journalRoutesV2);
   app.use('/api/v2/social', socialRoutesV2);

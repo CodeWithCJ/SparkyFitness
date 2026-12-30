@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { MemoryRouter } from 'react-router-dom';
 import {
   FEATURE_KEYS,
   featureStorage,
@@ -56,6 +57,21 @@ jest.mock('@/hooks/Settings/useFeatureChoices', () => ({
   }),
 }));
 
+let mockAchievementsJoined = false;
+const mockLeaveLeaderboard = jest.fn();
+jest.mock('@/hooks/Achievements/useAchievements', () => ({
+  useAchievementsStatus: () => ({ data: { enabled: true } }),
+  useAchievementsOverview: (enabled: boolean) => ({
+    data: enabled
+      ? { leaderboard: { joined: mockAchievementsJoined } }
+      : undefined,
+  }),
+  useLeaveAchievementLeaderboard: () => ({
+    mutate: mockLeaveLeaderboard,
+    isPending: false,
+  }),
+}));
+
 // One row each for the features switched per platform (`feature_choices`)
 // that this website offers.
 const CHOICE_FEATURE_COUNT = FEATURE_KEYS.filter(
@@ -68,7 +84,8 @@ function renderSettings() {
       <AccordionItem value="features">
         <FeatureSettings />
       </AccordionItem>
-    </Accordion>
+    </Accordion>,
+    { wrapper: MemoryRouter }
   );
 }
 
@@ -77,6 +94,7 @@ describe('FeatureSettings', () => {
     jest.clearAllMocks();
     mockActingOnBehalf = false;
     mockFeaturesOff = new Set();
+    mockAchievementsJoined = false;
     mockChoice = { state: 'ready', isPending: false };
     mockCycle = {
       on: false,
@@ -95,6 +113,24 @@ describe('FeatureSettings', () => {
     expect(
       screen.getByText('One switch for the website and the mobile app.')
     ).toBeInTheDocument();
+  });
+
+  it('links the routines row to the editor while the feature is on', () => {
+    renderSettings();
+
+    expect(screen.getByRole('link', { name: 'Add a routine' })).toHaveAttribute(
+      'href',
+      '/settings?section=custom-categories&add=routine'
+    );
+  });
+
+  it('drops the routines setup link while the feature is off', () => {
+    mockFeaturesOff = new Set(['routines']);
+    renderSettings();
+
+    expect(
+      screen.queryByRole('link', { name: 'Add a routine' })
+    ).not.toBeInTheDocument();
   });
 
   it('turns cycle on', () => {
@@ -306,6 +342,21 @@ describe('FeatureSettings', () => {
     expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
     expect(mockSetFeatureOn).toHaveBeenCalledWith('aiCoaches', true);
+  });
+
+  it('offers to leave the leaderboard once Achievements is off', () => {
+    mockAchievementsJoined = true;
+    const { unmount } = renderSettings();
+    expect(screen.getByRole('switch', { name: 'Achievements' })).toBeChecked();
+    expect(
+      screen.queryByRole('button', { name: 'Leave leaderboard' })
+    ).not.toBeInTheDocument();
+    unmount();
+
+    mockFeaturesOff = new Set<FeatureKey>(['achievements']);
+    renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave leaderboard' }));
+    expect(mockLeaveLeaderboard).toHaveBeenCalledTimes(1);
   });
 
   it('turns lab results off on this website', () => {

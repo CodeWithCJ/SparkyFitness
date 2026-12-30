@@ -290,6 +290,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     health_metric_samples: 'checkin',
     immunizations: 'checkin',
     lab_markers: 'checkin',
+    lab_marker_aliases: 'checkin',
+    lab_marker_names: 'checkin',
     lab_reports: 'checkin',
     lab_results: 'checkin',
     mindfulness_sessions: 'checkin',
@@ -387,6 +389,16 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     challenge_results: 'custom',
     challenge_rule_changes: 'custom',
     challenge_score_queue: 'custom',
+    // Achievements: own rows only (the signed-in person, never a delegate);
+    // only the server's owner pool writes (achievements.integration.test.ts).
+    xp_profile: 'custom',
+    xp_daily: 'custom',
+    xp_weekly: 'custom',
+    xp_bests: 'custom',
+    user_badges: 'custom',
+    award_events: 'custom',
+    xp_leaderboard_members: 'custom',
+    xp_score_queue: 'custom',
     // Social: per-person audience rules (social.integration.test.ts).
     social_profiles: 'custom',
     social_follows: 'custom',
@@ -1122,6 +1134,55 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       },
       {
         table: 'challenge_score_queue',
+        policy: 'deny_all_policy',
+        col: 'qual',
+        mustContain: 'false',
+      },
+      // Achievements: own rows only, server write.
+      {
+        table: 'xp_profile',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'xp_daily',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'xp_weekly',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'xp_bests',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'user_badges',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'award_events',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'authenticated_user_id() IS NOT NULL',
+      },
+      {
+        table: 'xp_leaderboard_members',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'xp_score_queue',
         policy: 'deny_all_policy',
         col: 'qual',
         mustContain: 'false',

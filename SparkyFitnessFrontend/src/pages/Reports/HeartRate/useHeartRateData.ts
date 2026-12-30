@@ -17,6 +17,7 @@ import { zoneGradientStops } from '@workspace/shared';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
 import { useTranslation } from 'react-i18next';
 import type { HeartRateWindow } from './useHeartRateWindow';
+import { withoutSessionPlaceholders, workoutNamesById } from './sessionEntries';
 
 /**
  * Puts an empty point wherever the readings stop for longer than `gapMs`, so
@@ -82,23 +83,9 @@ export const useHeartRateData = (
     endDate || ''
   );
 
-  // Lookup map for resolving exercise UUIDs in telemetry samples into human-readable workout names
-  const workoutNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    exerciseEntries.forEach((e) => {
-      const name =
-        e.exercises?.name ||
-        (typeof e['exercise_name'] === 'string'
-          ? e['exercise_name']
-          : t('common.workout', 'Workout'));
-      map.set(e.id, name);
-    });
-    return map;
-  }, [exerciseEntries, t]);
-
   // Find all actual workouts in the date range that have heart rate data (either direct columns or telemetry wear series)
   const relevantWorkouts = useMemo(() => {
-    return exerciseEntries.filter((e) => {
+    const withHeartRate = exerciseEntries.filter((e) => {
       const d = String(e.entry_date || '').slice(0, 10);
       const inRange =
         (!startDate || d >= startDate) && (!endDate || d <= endDate);
@@ -145,7 +132,20 @@ export const useHeartRateData = (
 
       return false;
     });
+    return withoutSessionPlaceholders(withHeartRate, hrSampleBuckets);
   }, [exerciseEntries, hrSampleBuckets, startDate, endDate]);
+
+  // Names shown for workouts, also for the entry ids that tag telemetry samples
+  const workoutNameById = useMemo(
+    () =>
+      workoutNamesById(
+        exerciseEntries,
+        relevantWorkouts,
+        hrSampleBuckets,
+        t('common.workout', 'Workout')
+      ),
+    [exerciseEntries, relevantWorkouts, hrSampleBuckets, t]
+  );
 
   // Fetch daily health metrics (where synced Apple Health, Garmin, and Polar resting HR live)
   const { data: dailyHealthMetrics = [] } = useDailyHealthMetrics(
@@ -361,11 +361,7 @@ export const useHeartRateData = (
       const endH = Math.floor(endMinutes / 60);
       const endM = endMinutes % 60;
       const endTime = `${String(endH).padStart(2, '0')}:${String(endM).padStart(2, '0')}`;
-      const name =
-        w.exercises?.name ||
-        (typeof w['exercise_name'] === 'string'
-          ? w['exercise_name']
-          : t('common.workout', 'Workout'));
+      const name = workoutNameById.get(w.id) ?? t('common.workout', 'Workout');
       return [
         {
           id: w.id,
@@ -377,7 +373,7 @@ export const useHeartRateData = (
         },
       ];
     });
-  }, [dayWorkouts, t]);
+  }, [dayWorkouts, workoutNameById, t]);
 
   // ==========================================================================
   // 24-HOUR CONTINUOUS TIMELINE DATA (MERGED VITALS + WORKOUT TELEMETRY)
@@ -744,13 +740,10 @@ export const useHeartRateData = (
         const x1 = new Date(`${d}T${time}:00`).getTime();
         const mins = Math.max(1, Math.round(Number(w.duration_minutes || 0)));
         const name =
-          w.exercises?.name ||
-          (typeof w['exercise_name'] === 'string'
-            ? w['exercise_name']
-            : t('common.workout', 'Workout'));
+          workoutNameById.get(w.id) ?? t('common.workout', 'Workout');
         return [{ id: w.id, name, x1, x2: x1 + mins * 60000 }];
       }),
-    [relevantWorkouts, dayWindow, t]
+    [relevantWorkouts, workoutNameById, dayWindow, t]
   );
 
   // Readings, with the highest reading of each stretch above 100 bpm outside

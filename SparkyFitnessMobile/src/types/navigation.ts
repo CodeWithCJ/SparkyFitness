@@ -214,6 +214,8 @@ export type RootStackParamList = {
   SocialProfile: { handle: string };
   SocialPeople: undefined;
   SocialNotifications: undefined;
+  /** XP, level, badges, events and the leaderboard. */
+  Achievements: undefined;
   Challenges: undefined;
   /** One challenge's standings; `name` titles the screen until it loads. */
   ChallengeDetail: { id: string; name?: string };
@@ -694,7 +696,7 @@ export type RootStackParamList = {
   DiarySettings: SettingsTargetParams;
   OfflineSettings: SettingsTargetParams;
   CustomCategories: undefined;
-  CustomCategoryEdit: { categoryId?: string } | undefined;
+  CustomCategoryEdit: { categoryId?: string; asRoutine?: boolean } | undefined;
   WorkoutSettings: SettingsTargetParams;
   WarmupSettings: SettingsTargetParams;
   TreadmillSettings: { settingId?: string } | undefined;

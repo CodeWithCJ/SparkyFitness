@@ -42,18 +42,21 @@ import { CofidBulkImportDialog } from './CofidBulkImportDialog';
 import { FridaBulkImportDialog } from './FridaBulkImportDialog';
 import { AusnutBulkImportDialog } from './AusnutBulkImportDialog';
 import { CiqualBulkImportDialog } from './CiqualBulkImportDialog';
+import { OpenNutritionBulkImportDialog } from './OpenNutritionBulkImportDialog';
 import { FineliCredit } from './FineliCredit';
 import { MatvaretabellenCredit } from './MatvaretabellenCredit';
 import { CofidCredit } from './CofidCredit';
 import { FridaCredit } from './FridaCredit';
 import { AusnutCredit } from './AusnutCredit';
 import { CiqualCredit } from './CiqualCredit';
+import { OpenNutritionCredit } from './OpenNutritionCredit';
 import { useFineliStatusQuery } from '@/hooks/Foods/useFineli';
 import { useMatvaretabellenStatusQuery } from '@/hooks/Foods/useMatvaretabellen';
 import { useCofidStatusQuery } from '@/hooks/Foods/useCofid';
 import { useFridaStatusQuery } from '@/hooks/Foods/useFrida';
 import { useAusnutStatusQuery } from '@/hooks/Foods/useAusnut';
 import { useCiqualStatusQuery } from '@/hooks/Foods/useCiqual';
+import { useOpenNutritionStatusQuery } from '@/hooks/Foods/useOpenNutrition';
 import { Trans } from 'react-i18next';
 
 import {
@@ -214,6 +217,10 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'ANSES Ciqual website',
     url: 'https://ciqual.anses.fr/',
   },
+  opennutrition: {
+    label: 'OpenNutrition website',
+    url: 'https://www.opennutrition.app',
+  },
 };
 
 export const ProviderCard = ({
@@ -270,6 +277,12 @@ export const ProviderCard = ({
   const { data: ciqualStatus } = useCiqualStatusQuery({
     enabled: isCiqual && isAdminMode,
   });
+  const [isOpenNutritionDialogOpen, setIsOpenNutritionDialogOpen] =
+    useState(false);
+  const isOpenNutrition = provider.provider_type === 'opennutrition';
+  const { data: openNutritionStatus } = useOpenNutritionStatusQuery({
+    enabled: isOpenNutrition && isAdminMode,
+  });
   // The mass-imported catalogs share their import button and progress.
   const catalog = isBls
     ? { status: blsStatus, openDialog: () => setIsBlsDialogOpen(true) }
@@ -300,7 +313,12 @@ export const ProviderCard = ({
                     status: ciqualStatus,
                     openDialog: () => setIsCiqualDialogOpen(true),
                   }
-                : null;
+                : isOpenNutrition
+                  ? {
+                      status: openNutritionStatus,
+                      openDialog: () => setIsOpenNutritionDialogOpen(true),
+                    }
+                  : null;
   const catalogImport = catalog?.status?.import;
   const { data: providerTypes } = useExternalProviderTypesQuery();
   const yazioDisplay = decodeYazioAppId(provider.app_id);
@@ -1277,6 +1295,14 @@ export const ProviderCard = ({
           </p>
         )}
 
+        {isOpenNutrition && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <OpenNutritionCredit
+              version={openNutritionStatus?.catalog?.version}
+            />
+          </p>
+        )}
+
         {catalog && (
           <>
             {catalogImport?.isRunning && (
@@ -1713,6 +1739,13 @@ export const ProviderCard = ({
         <CiqualBulkImportDialog
           open={isCiqualDialogOpen}
           onOpenChange={setIsCiqualDialogOpen}
+        />
+      )}
+
+      {isOpenNutrition && isAdminMode && (
+        <OpenNutritionBulkImportDialog
+          open={isOpenNutritionDialogOpen}
+          onOpenChange={setIsOpenNutritionDialogOpen}
         />
       )}
     </div>

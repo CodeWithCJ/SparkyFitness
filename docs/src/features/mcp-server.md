@@ -85,6 +85,7 @@ Set targets and get consolidated performance reviews.
 - **Your Goals** (`sparky_get_goal_snapshot`): "What are my goals for today?"
 - **Today at a Glance** (`sparky_get_day_status`): "How many calories do I have left, and how many steps have I taken?"
 - **Weekly Reports** (`sparky_get_report`): "Give me a weekly performance summary."
+- **Achievements** (`sparky_get_achievements`): "What level am I, and what are my quests this week?"
 - **Profile Settings** (`sparky_manage_profile`): "Change my energy unit to kJ."
 
 ---

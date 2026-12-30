@@ -149,6 +149,12 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   const setLabResultsCardVisible = useAppPreferencesStore(
     (s) => s.setLabResultsCardVisible
   );
+  const achievementsCardVisible = useAppPreferencesStore(
+    (s) => s.achievementsCardVisible
+  );
+  const setAchievementsCardVisible = useAppPreferencesStore(
+    (s) => s.setAchievementsCardVisible
+  );
   const challengesCardVisible = useAppPreferencesStore(
     (s) => s.challengesCardVisible
   );
@@ -216,6 +222,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     routines: routinesCardVisible,
     labResults: labResultsCardVisible,
     challenges: challengesCardVisible,
+    achievements: achievementsCardVisible,
     trainingLoad: trainingLoadCardVisible,
     dailyScores: dailyScoresCardVisible,
     bodyBatteryStress: bodyBatteryStressCardVisible,
@@ -278,6 +285,9 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
         case 'labResults':
           setLabResultsCardVisible(isVisible);
           break;
+        case 'achievements':
+          setAchievementsCardVisible(isVisible);
+          break;
         case 'challenges':
           setChallengesCardVisible(isVisible);
           break;
@@ -312,6 +322,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
       setRoutinesCardVisible,
       setLabResultsCardVisible,
       setChallengesCardVisible,
+      setAchievementsCardVisible,
       setTrainingLoadCardVisible,
       setDailyScoresCardVisible,
       setBodyBatteryStressCardVisible,

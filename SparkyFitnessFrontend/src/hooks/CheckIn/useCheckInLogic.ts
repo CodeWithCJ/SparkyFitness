@@ -377,16 +377,10 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
 
   const isCustomLoaded =
     existingCustom !== undefined && customCategories.length > 0;
-  const [customValues, setCustomValues, markValuesSent] = useFieldDrafts(
-    derivedCustomValues,
-    selectedDate,
-    isCustomLoaded
-  );
-  const [customNotes, setCustomNotes, markNotesSent] = useFieldDrafts(
-    derivedCustomNotes,
-    selectedDate,
-    isCustomLoaded
-  );
+  const [customValues, setCustomValues, markValuesSent, dropSentValue] =
+    useFieldDrafts(derivedCustomValues, selectedDate, isCustomLoaded);
+  const [customNotes, setCustomNotes, markNotesSent, dropSentNote] =
+    useFieldDrafts(derivedCustomNotes, selectedDate, isCustomLoaded);
 
   // What a save still running reads for the fields that were not edited, per
   // day so that opening another one meanwhile changes nothing.
@@ -767,7 +761,16 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
 
       const categoryMap = new Map(customCategories.map((c) => [c.id, c]));
 
-      const savePromises = Object.entries(customValues)
+      // A Yes / No note typed with no answer has no value entry; include it so
+      // the person is told it was not saved.
+      const answers: Record<string, string> = { ...customValues };
+      for (const categoryId of Object.keys(customNotes)) {
+        if (categoryMap.get(categoryId)?.data_type === 'boolean') {
+          answers[categoryId] ??= '';
+        }
+      }
+
+      const savePromises = Object.entries(answers)
         .filter(([categoryId, inputValue]) => {
           const isChanged =
             inputValue !== (derivedCustomValues[categoryId] || '') ||
@@ -793,6 +796,41 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
               : (latest.notes[categoryId] ?? '');
 
           if (!category) return;
+          // A cleared Yes / No answer is removed: the server takes no empty value.
+          if (category.data_type === 'boolean' && !inputValue) {
+            if (!derivedCustomValues[categoryId]) {
+              // A note cannot be saved alone; say so, and it stays typed.
+              if (note) {
+                toast({
+                  title: category.display_name || category.name,
+                  description: t(
+                    'checkIn.chooseYesNoForNote',
+                    'Choose Yes or No to save the note.'
+                  ),
+                  variant: 'destructive',
+                });
+              }
+              return;
+            }
+            const entries = (existingCustom ?? []).filter(
+              (entry) => entry.category_id === categoryId
+            );
+            // A category with several entries a day keeps the others: only
+            // the one the form shows, the last read, is removed.
+            const shown =
+              category.frequency === 'Daily' ? entries : entries.slice(-1);
+            await Promise.all(
+              shown.map((entry) => deleteCustomMeasurement(entry.id))
+            );
+            // The note went with the entry, so it is not sent again.
+            dropSentNote(categoryId);
+            // An entry left behind may hold the same answer, which would keep
+            // the cleared one and delete it on the next Save. With none left
+            // it stays until the day is read again, so the old answer does
+            // not flash back.
+            if (entries.length > shown.length) dropSentValue(categoryId);
+            return;
+          }
           if (!inputValue && !note) return;
 
           const isHourly = category.frequency === 'Hourly';

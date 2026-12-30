@@ -642,6 +642,8 @@ async function getExerciseEntries(
          ee.notes,
          ee.exercise_id,
          ee.exercise_name,
+         ee.exercise_preset_entry_id,
+         epe.name AS exercise_preset_entry_name,
          ee.category AS exercise_category,
          ee.calories_per_hour AS exercise_calories_per_hour,
          ee.equipment AS exercise_equipment,

@@ -489,3 +489,9 @@ export function isPlannedEntryRow(row: PlannedEntryRowInput): boolean {
  */
 export const SPLIT_CLOCK_KINDS = ['split_clock', 'hybrid_race'] as const;
 export type SplitClockKind = (typeof SPLIT_CLOCK_KINDS)[number];
+
+/**
+ * The name of a synced daily active-calorie total. Such a row holds the day's
+ * calories, not a workout.
+ */
+export const DAILY_SUMMARY_EXERCISE_NAME = 'Active Calories';

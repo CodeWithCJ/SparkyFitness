@@ -122,6 +122,7 @@ export function buildSettingsSearchIndex(
       defaultValue: 'Blood pressure',
     }),
     social: t('featureSettings.social.title', { defaultValue: 'Social' }),
+    achievements: t('achievements.title', { defaultValue: 'Achievements' }),
     immunizations: t('featureSettings.immunizations.title', {
       defaultValue: 'Immunizations',
     }),
@@ -2122,6 +2123,14 @@ export function buildSettingsSearchIndex(
           }
         : {}),
       path: featuresName,
+      ...(key === 'achievements'
+        ? {
+            keywords: t('settings.search.keywords.featureAchievements', {
+              defaultValue:
+                'xp points levels badges quests streak leaderboard awards',
+            }),
+          }
+        : {}),
       route: 'FeatureSettings' as const,
       settingId: `feature.${key}`,
     })),

@@ -125,6 +125,8 @@ function choicesFor(
           on: false,
         },
       ];
+    case 'award':
+      return [];
   }
 }
 

@@ -363,8 +363,6 @@
       "stepCount": "Stap {{currentInstructionIndex}} van {{totalInstructions}}"
     },
     "importFit": {
-      "title": "FIT bestand importeren",
-      "description": "Upload FIT-bestanden die u vanuit uw apparaat of app hebt geëxporteerd (maximaal 10 tegelijk). Elk bestand wordt een dagboekvermelding met hartslag, ronden en andere rapportgegevens. Als u een bestand opnieuw uploadt, wordt de bijbehorende vermelding bijgewerkt.",
       "importButton": "{{count}} bestand(en) importeren",
       "importing": "Bezig met importeren...",
       "successTitle": "Import voltooid",
@@ -2300,10 +2298,6 @@
       "food": {
         "description": "Voeg herbruikbare voedingsmiddelen (met porties en voedingswaarden) toe aan uw voedingsbibliotheek.",
         "title": "Voedingsdatabase (CSV)"
-      },
-      "garminFit": {
-        "description": "Importeer trainingen en activiteitsgegevens uit binaire .fit-bestanden.",
-        "title": "Trainingsactiviteiten (FIT)"
       },
       "importButton": "Importeren",
       "title": "Data importeren"
@@ -6843,28 +6837,21 @@
       "congratsTitle": "Gefeliciteerd! 🎉",
       "dpo": "Dagen na de eisprong (DPO)",
       "fertileWindowChart": "Vruchtbare periode – kans op bevruchting",
-      "hptTestTitle": "Zwangerschapstest",
       "implantationDesc": "Een bevruchte eicel nestelt zich doorgaans 6 tot 12 dagen na de eisprong in de baarmoeder. Tijdens deze periode is het gebruikelijk dat u helemaal geen symptomen ervaart, of juist lichte krampen en licht bloedverlies. Deze symptomen kunnen precies hetzelfde aanvoelen als gewone klachten na menstruatie.",
       "implantationTitle": "Implantatieperiode",
       "irregularCaveatDesc": "Voorspellingen kunnen minder nauwkeurig zijn als gevolg van cyclusvariaties. Door dagelijks de basale lichaamstemperatuur en ovulatietesten bij te houden, krijg u het meest nauwkeurige vruchtbaarheidsvenster.",
       "irregularCaveatTitle": "Onregelmatige cyclus gedetecteerd",
       "logNegativeHpt": "Negatieve zwangerschapstest registeren",
       "logPositiveHpt": "Positieve zwangerschapstest registeren",
-      "logTestError": "Het is niet gelukt om uw test te registreren. Probeer het nog eens.",
       "noOvulationEstimate": "Er is nog geen schatting van de eisprong beschikbaar. Blijf uw cyclus bijhouden om een voorspelling te kunnen doen.",
-      "opkTestTitle": "Ovulatietest",
       "ovulationEstimateBasis": " gebaseerd op ",
       "ovulationEstimateDetail": "De eisprong wordt geschat op ",
       "pregnancyModeStubDesc": "De zwangerschapsmodus komt binnenkort beschikbaar in fase 4! We zullen uw statistieken dan aanpassen.",
       "pregnancyModeStubTitle": "Zwangerschapsmodus",
       "startPregnancyMode": "Start de zwangerschapsmodus",
       "testCountdown": "De test is het meest nauwkeurig vanaf 10 dagen na ovulatie (over {{n}} dagen). Probeer nog even te wachten om teleurstelling of verwarring door een vage streep te voorkomen.",
-      "testDeleted": "Test verwijderd",
-      "testDeletedDesc": "Test verwijderd.",
       "testLogged": "Test geregistreerd",
       "testLoggedDesc": "Uw testresultaat is succesvol geregistreerd.",
-      "testLoggingTitle": "Ovulatie- en zwangerschapstests",
-      "testLogsHistory": "Deze cyclus",
       "testReady": "U bent nu {{dpo}} dagen na ovulatie! Een zwangerschapstest die u nu uitvoert, is zeer nauwkeurig. Gebruik de eerste ochtendurine voor de hoogste concentratie.",
       "twoWeekWaitTitle": "Twee weken wachten",
       "ovulationIsEstimatedOnBased": "Ovulation is schattingd on <strong>{{ovulationDate}}</strong> based on <span>{{basis}}</span>."
@@ -9963,18 +9950,6 @@
   "mainLayout": {
     "sparkyFitnessLogo": "SparkyFitness Logo"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "OPK (LH)",
-      "pregnancyHPT": "Pregnancy (HPT)",
-      "negative": "Negative",
-      "lowLH": "Laag LH",
-      "highLH": "Hoog LH",
-      "peakSurge": "Peak Surge",
-      "faintLine": "Faint Line",
-      "positive": "Positive ✓"
-    }
-  },
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "Laden mislukt: component",
@@ -10018,18 +9993,11 @@
     }
   },
   "fitnessFatigue": {
-    "title": "Readiness en Form",
     "loadFailed": "Laden mislukt: readiness en form.",
-    "outOf": "readiness out of 100",
     "fitness": "Fitness",
     "fatigue": "Vermoeidheid",
     "form": "Doseringsvorm",
     "chartLabel": "Form over the last four weken",
-    "level": {
-      "high": "Ready voor a hard session.",
-      "moderate": "Fine voor a normal session, but not uw hardest.",
-      "low": "Niet hersteld. Een rustige dag of rust is de betere keuze."
-    },
     "status": {
       "fresh": "Fris: uw recente training is licht vergeleken met wat u hebt opgebouwd.",
       "tired": "Moe: uw recente training is zwaar vergeleken met wat u hebt opgebouwd.",

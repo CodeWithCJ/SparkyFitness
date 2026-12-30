@@ -291,7 +291,12 @@ export async function getDailySummary({
       : null;
 
   return {
-    goals,
+    // The day's step goal may be Garmin's. It goes in `goals`, where the apps
+    // and watches already read it.
+    goals:
+      rawGoalData && adjustedGoalData?.target_steps
+        ? { ...rawGoalData, target_steps: adjustedGoalData.target_steps }
+        : goals,
     foodEntries,
     exerciseSessions: exerciseBurn.sessions,
     waterIntake: parseFloat(String(waterResult?.water_ml)) || 0,

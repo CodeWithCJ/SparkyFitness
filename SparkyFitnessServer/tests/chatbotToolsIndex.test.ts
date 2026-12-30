@@ -38,6 +38,7 @@ const EXPECTED_TOOLS = [
   'sparky_estimate_meal_description',
   'sparky_generate_coaching_plan',
   'sparky_get_30_day_trends',
+  'sparky_get_achievements',
   'sparky_get_activity_samples',
   'sparky_get_barcode',
   'sparky_get_blood_alcohol',
@@ -204,6 +205,7 @@ describe('chat tool actor', () => {
       'sparky_plan_season',
       'sparky_compare_metrics',
       'sparky_food_assistant_state',
+      'sparky_get_achievements',
       'sparky_get_blood_alcohol',
       'sparky_sync_providers',
     ];
@@ -240,6 +242,7 @@ describe('chat tool actor', () => {
     'sparky_plan_season',
     'sparky_compare_metrics',
     'sparky_food_assistant_state',
+    'sparky_get_achievements',
     'sparky_get_blood_alcohol',
     'sparky_sync_providers',
   ])("refuses %s in a family member's account", async (name) => {

@@ -7,6 +7,7 @@ import {
   hasSexSpecificRange,
   labPresetRange,
   findLabMarkerPreset,
+  labNameFasting,
   labRangeStatus,
 } from '@workspace/shared';
 
@@ -32,6 +33,12 @@ describe('findLabMarkerPreset', () => {
     expect(findLabMarkerPreset(' LDL-C ')?.key).toBe('ldl');
     expect(findLabMarkerPreset('vitamin_d')?.key).toBe('vitamin_d');
   });
+  it('treats hyphens and spaces alike', () => {
+    expect(findLabMarkerPreset('LDL-CHOLESTEROL')?.key).toBe('ldl');
+    expect(findLabMarkerPreset('HDL  Cholesterol')?.key).toBe('hdl');
+    expect(findLabMarkerPreset('NON-HDL CHOLESTEROL')?.key).not.toBe('hdl');
+  });
+
   it('matches Vietnamese report names, with or without diacritics', () => {
     expect(findLabMarkerPreset('Acid uric')?.key).toBe('uric_acid');
     expect(findLabMarkerPreset('Cholesterol toàn phần')?.key).toBe(
@@ -65,6 +72,21 @@ describe('findLabMarkerPreset', () => {
         expect(p.refRangeLow).toBeLessThanOrEqual(p.refRangeHigh);
       }
     }
+  });
+});
+
+describe('labNameFasting', () => {
+  it.each([
+    ['Glucose, Fasting', true],
+    ['F CHOLESTEROL, TOTAL', true],
+    ['Glucose, Non-Fasting', false],
+    ['NON FASTING GLUCOSE', false],
+    ['Nonfasting triglycerides', false],
+    ['Glucose (not fasting)', false],
+    ['Folate', null],
+    ['Glucose', null],
+  ])('%s is %s', (name, expected) => {
+    expect(labNameFasting(name)).toBe(expected);
   });
 });
 

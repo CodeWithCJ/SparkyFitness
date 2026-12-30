@@ -2,6 +2,8 @@ import express from 'express';
 import {
   assignShoeBodySchema,
   createShoeBodySchema,
+  GARMIN_PROVIDER_TYPE,
+  isGarminProviderType,
   shoeStatusSchema,
   updateShoeBodySchema,
 } from '@workspace/shared';
@@ -180,12 +182,28 @@ router.get('/garmin-gear', requireSelfActor, async (req, res, next) => {
         req.userId,
         req.userId
       );
-    const provider = ownProviders.find(
-      (p: { provider_name: string; user_id: string }) =>
-        p.provider_name === 'garmin' && p.user_id === req.userId
+    const garminProviders = ownProviders.filter(
+      (p: {
+        provider_name: string;
+        provider_type?: string;
+        user_id: string;
+        is_public?: boolean;
+      }) =>
+        isGarminProviderType(p.provider_type) &&
+        p.user_id === req.userId &&
+        !p.is_public
     );
-    if (!provider) {
-      return res.status(400).json({ error: 'Garmin is not linked' });
+    const connectProvider = garminProviders.find(
+      (p: { provider_type?: string }) =>
+        p.provider_type === GARMIN_PROVIDER_TYPE
+    );
+    if (!connectProvider) {
+      return res.status(400).json({
+        error:
+          garminProviders.length > 0
+            ? 'Garmin Connect sign-in is required to load gear'
+            : 'Garmin is not linked',
+      });
     }
     res.json(await listGarminGear(req.userId));
   } catch (error) {
