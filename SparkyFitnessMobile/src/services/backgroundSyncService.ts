@@ -237,7 +237,13 @@ const runBackgroundSync = async (
   telemetry: TelemetryRunContext
 ): Promise<void> => {
   const owner = await healthImportAccount();
-  if (!owner) return;
+  if (!owner) {
+    addLog(
+      '[Background Sync] Skipping sync because the account could not be verified.',
+      'WARNING'
+    );
+    return;
+  }
   return runSerializedSync(async () => {
     if (!owner.current()) return;
     resetDatabaseInaccessibleCount();

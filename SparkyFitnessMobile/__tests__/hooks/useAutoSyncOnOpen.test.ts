@@ -1,4 +1,6 @@
 import { renderHook, act, waitFor } from '@testing-library/react-native';
+import { writebackAccount } from '../../src/services/shared/writebackAccount';
+import { addLog } from '../../src/services/LogService';
 import { AppState } from 'react-native';
 import { useAutoSyncOnOpen } from '../../src/hooks/useAutoSyncOnOpen';
 import type { useSyncHealthData } from '../../src/hooks/useSyncHealthData';
@@ -23,10 +25,10 @@ import {
 } from '../../src/services/autoSyncCoordinator';
 
 jest.mock('../../src/services/shared/writebackAccount', () => ({
-  writebackAccount: async () => ({
+  writebackAccount: jest.fn(async () => ({
     current: () => true,
     importKey: (key: string) => 'profile:' + key,
-  }),
+  })),
 }));
 
 jest.mock('../../src/services/storage', () => ({
@@ -164,6 +166,22 @@ async function flushAsync() {
 }
 
 describe('useAutoSyncOnOpen cold-start sync', () => {
+  it('warns and releases the claim if the account cannot be verified', async () => {
+    mockHappyPathServices();
+    jest.mocked(writebackAccount).mockResolvedValueOnce(null);
+    const release = jest.fn();
+    mockTryClaimAutoSync.mockReturnValue(release);
+    const syncMutation = buildSyncMutation();
+    renderHook(() => useAutoSyncOnOpen({ initialRoute: 'Tabs', syncMutation }));
+    await waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+    expect(addLog).toHaveBeenCalledWith(
+      '[App] Skipping sync on open because the account could not be verified.',
+      'WARNING'
+    );
+    expect(syncMutation.mutate).not.toHaveBeenCalled();
+    expect(mockRecordAutoSyncTime).not.toHaveBeenCalled();
+  });
+
   it('releases the claim without starting a partial sync on a preference error', async () => {
     mockHappyPathServices();
     mockLoadHealthPreference.mockRejectedValueOnce(

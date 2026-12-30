@@ -418,6 +418,25 @@ describe('collectHealthData', () => {
     );
   });
 
+  test('passes the verified import scope through to sleep processing', async () => {
+    const provider = fakeProvider();
+    const sleep = metric({ recordType: 'SleepSession', readKind: 'raw' });
+    const raw = [{ startTime: '2026-07-02T22:00:00Z' }];
+    provider.readRaw.mockResolvedValue({ records: raw });
+    const telemetry = createTelemetryRunContext();
+    await collectHealthData(provider, [sleep], windows, {
+      configId: 'wb:profile:',
+      timeoutLabelPrefix: 'Test query',
+      telemetry,
+    });
+    expect(provider.postProcessRaw).toHaveBeenCalledWith(
+      sleep,
+      raw,
+      telemetry,
+      'wb:profile:'
+    );
+  });
+
   test('postProcessRaw runs only on non-empty raw reads', async () => {
     const provider = fakeProvider();
     const exercise = metric({
@@ -454,7 +473,8 @@ describe('collectHealthData', () => {
     expect(provider.postProcessRaw).toHaveBeenCalledWith(
       exercise,
       rawSessions,
-      expect.anything()
+      expect.anything(),
+      undefined
     );
     expect(provider.transform).toHaveBeenCalledWith(enriched, exercise);
     expect(secondOutcomes[0].data).toEqual(enriched);
