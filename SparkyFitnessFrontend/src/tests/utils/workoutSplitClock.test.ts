@@ -53,7 +53,7 @@ describe('web split clock', () => {
 
   it('stays off for a race-shaped workout that was not made as a race', () => {
     const draft = createWorkoutPlaybackDraftFromPreset(
-      { ...preset, description: null },
+      { ...preset, description: undefined },
       '2026-12-28'
     );
     expect(draft.split_clock).toBe(false);
