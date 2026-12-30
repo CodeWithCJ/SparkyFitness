@@ -110,7 +110,7 @@ export const loadStringPreference =
 export const saveSyncDuration = HealthConnectPreferences.saveSyncDuration;
 export const loadSyncDuration = HealthConnectPreferences.loadSyncDuration;
 export const refreshEnabledMetricPermissions = async (
-  healthMetricStates: HealthMetricStates,
+  healthMetricStates: HealthMetricStates | null,
   writebackStates: Record<string, boolean> | null = {}
 ): Promise<boolean> =>
   migrateEnabledMetricPermissionsIfNeeded({

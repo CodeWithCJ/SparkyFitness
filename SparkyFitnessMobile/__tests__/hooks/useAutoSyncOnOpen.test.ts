@@ -27,6 +27,7 @@ import {
 jest.mock('../../src/services/shared/writebackAccount', () => ({
   writebackAccount: jest.fn(async () => ({
     current: () => true,
+    key: (key: string) => 'export:' + key,
     importKey: (key: string) => 'profile:' + key,
   })),
 }));
@@ -155,6 +156,18 @@ beforeEach(() => {
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
+});
+
+it('releases a paused sync without recording a cooldown when exports are off', async () => {
+  mockHappyPathServices();
+  mockLoadHealthPreference.mockResolvedValue(false);
+  const release = jest.fn();
+  mockTryClaimAutoSync.mockReturnValue(release);
+  const syncMutation = buildSyncMutation();
+  renderHook(() => useAutoSyncOnOpen({ initialRoute: 'Tabs', syncMutation }));
+  await waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+  expect(syncMutation.mutate).not.toHaveBeenCalled();
+  expect(mockRecordAutoSyncTime).not.toHaveBeenCalled();
 });
 
 async function flushAsync() {

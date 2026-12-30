@@ -11,7 +11,7 @@ import { startGuidedCheckIn } from './useGuidedCheckIn';
 import { loadTimeRange } from '../services/storage';
 import type { TimeRange } from '../services/storage';
 import { initHealthConnect } from '../services/healthConnectService';
-import { loadImportMetricStates } from '../services/shared/importMetricStates';
+import { loadSyncMetricStates } from '../services/shared/importMetricStates';
 
 import { isSyncClaimed } from '../services/autoSyncCoordinator';
 import { loadActiveDraft, clearDraft } from '../services/workoutDraftService';
@@ -432,9 +432,9 @@ export function useAddSheetActions({
       );
       return;
     }
-    let healthMetricStates: Record<string, boolean>;
+    let healthMetricStates: Record<string, boolean> | null;
     try {
-      healthMetricStates = await loadImportMetricStates(owner);
+      healthMetricStates = await loadSyncMetricStates(owner);
     } catch {
       report(
         t('syncHealth.readSettings', {
@@ -448,6 +448,16 @@ export function useAddSheetActions({
         t('syncHealth.cancelled', {
           defaultValue:
             'Sync stopped because the account or sync settings changed. Start sync again.',
+        })
+      );
+      return;
+    }
+    if (!healthMetricStates) {
+      Alert.alert(
+        t('syncHealth.inactive', { defaultValue: 'Health sync is off' }),
+        t('syncHealth.enable', {
+          defaultValue:
+            'Enable imports or exports in Sync settings to sync health data.',
         })
       );
       return;

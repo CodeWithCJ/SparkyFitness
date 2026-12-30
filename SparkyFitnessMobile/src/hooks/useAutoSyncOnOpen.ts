@@ -8,7 +8,7 @@ import {
 } from '../services/storage';
 import type { TimeRange } from '../services/storage';
 import { initHealthConnect } from '../services/healthConnectService';
-import { loadImportMetricStates } from '../services/shared/importMetricStates';
+import { loadSyncMetricStates } from '../services/shared/importMetricStates';
 import { writebackAccount } from '../services/shared/writebackAccount';
 import { flushPendingHealthSyncCacheRefresh } from '../services/backgroundSyncService';
 import { notifyNewCoachMessages } from '../services/coachNotificationService';
@@ -76,8 +76,8 @@ export function useAutoSyncOnOpen({
           );
           return;
         }
-        const healthMetricStates = await loadImportMetricStates(owner);
-        if (!owner.current()) return;
+        const healthMetricStates = await loadSyncMetricStates(owner);
+        if (!owner.current() || !healthMetricStates) return;
 
         committed = true;
         syncMutation.mutate(
