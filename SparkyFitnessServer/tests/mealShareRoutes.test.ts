@@ -114,12 +114,29 @@ describe('meal share routes', () => {
   });
 
   it('adds a copy for the caller', async () => {
-    svc.redeem.mockResolvedValue({ meal_id: MEAL, name: 'Porridge' });
+    svc.redeem.mockResolvedValue({
+      meal_id: MEAL,
+      name: 'Porridge',
+      already_added: false,
+    });
     const res = await request(app)
       .post('/api/v2/meal-shares/redeem')
       .send({ code: CODE });
     expect(res.status).toBe(201);
     expect(svc.redeem).toHaveBeenCalledWith('owner', CODE);
+  });
+
+  it('answers 200 with the earlier copy when the link was used before', async () => {
+    svc.redeem.mockResolvedValue({
+      meal_id: MEAL,
+      name: 'Porridge',
+      already_added: true,
+    });
+    const res = await request(app)
+      .post('/api/v2/meal-shares/redeem')
+      .send({ code: CODE });
+    expect(res.status).toBe(200);
+    expect(res.body.already_added).toBe(true);
   });
 
   it('passes on the service’s status and code', async () => {

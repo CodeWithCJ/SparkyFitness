@@ -300,6 +300,7 @@ describe('OpenSharedMealDialog', () => {
     api.redeemMealShare.mockResolvedValue({
       meal_id: 'new-meal',
       name: 'Porridge',
+      already_added: false,
     });
     const onAdded = jest.fn();
     const Wrapper = wrapper();

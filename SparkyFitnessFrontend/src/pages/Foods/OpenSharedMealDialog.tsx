@@ -61,9 +61,15 @@ const OpenSharedMealDialog = ({
     redeem.mutate(code, {
       onSuccess: (result) => {
         toast({
-          title: t('mealShare.open.added', '{{name}} added to your meals', {
-            name: result.name,
-          }),
+          title: result.already_added
+            ? t(
+                'mealShare.open.alreadyAdded',
+                'You already have {{name}} from this link',
+                { name: result.name }
+              )
+            : t('mealShare.open.added', '{{name}} added to your meals', {
+                name: result.name,
+              }),
         });
         onAdded(result.meal_id);
       },

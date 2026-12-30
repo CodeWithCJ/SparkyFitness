@@ -114,6 +114,9 @@ jobs:
               - 'SparkyFitnessServer/services/exerciseCalorieLinkService.ts'
               - 'SparkyFitnessServer/models/activityDetailsRepository.ts'
               - 'SparkyFitnessServer/models/familyAccessRepository.ts'
+              - 'SparkyFitnessServer/services/mealShareService.ts'
+              - 'SparkyFitnessServer/services/mealShareImages.ts'
+              - 'SparkyFitnessServer/models/mealShareRepository.ts'
               - 'SparkyFitnessServer/models/workoutPresetRepository.ts'
               - 'SparkyFitnessServer/utils/manualFields.ts'
               - 'shared/src/utils/exerciseCalorieLink.ts'
@@ -450,11 +453,10 @@ jobs:
       # The schema + RLS policies are now applied and the non-superuser app role
       # exists, so the permission matrix can verify every table's real RLS
       # behaviour as the app role (superuser DB user seeds, app role is enforced).
-      - name: Run the database tests, sharing a copy of a meal
+      - name: Run the database tests
         run: |
           pnpm run test:db
           REQUIRE_RECOVERY_TEST_DB=1 pnpm run test:db tests/sleepImportFreshness.integration.test.ts
-          pnpm exec vitest run tests/mealShare.integration.test.ts
           # Initialization reapplies policies, so run it after the other database tests.
           RUN_DATABASE_INITIALIZATION_TEST=1 pnpm run test:db tests/initializeDatabase.integration.test.ts
         env:

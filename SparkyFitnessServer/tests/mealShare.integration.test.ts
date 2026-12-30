@@ -79,6 +79,10 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
   const taster = randomUUID();
   // Opens the link in the column check, with its own opener rate limit.
   const copier = randomUUID();
+  // Opens the same link more than once.
+  const repeater = randomUUID();
+  // Opens the meal whose linked meal was deleted.
+  const guest = randomUUID();
   const ids: Record<string, string> = {};
   const uploadsDir = mkdtempSync(path.join(tmpdir(), 'meal-share-uploads-'));
   const previousUploadsDir =
@@ -158,7 +162,15 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
   beforeAll(async () => {
     db = ownerClient();
     await db.connect();
-    for (const id of [owner, recipient, publisher, taster, copier]) {
+    for (const id of [
+      owner,
+      recipient,
+      publisher,
+      taster,
+      copier,
+      repeater,
+      guest,
+    ]) {
       await db.query(
         'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
         [id, `meal-share-${id}@example.com`]
@@ -214,7 +226,7 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
     }
     rmSync(uploadsDir, { recursive: true, force: true });
     await db.query('DELETE FROM public."user" WHERE id = ANY($1::uuid[])', [
-      [owner, recipient, publisher, taster, copier],
+      [owner, recipient, publisher, taster, copier, repeater, guest],
     ]);
     await db.end();
     await pools?.endPool();
@@ -913,6 +925,132 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
         `/uploads/meals/${mine}/copied.jpg`,
       ])
     ).toBeNull();
+  });
+
+  it('refuses a meal with a food that can no longer be read', async () => {
+    const gone = await insertFood(publisher, 'Withdrawn spread', true, [
+      [10, 'g', 60, true],
+    ]);
+    const meal = await insertMeal(owner, 'Toast', [
+      { food: ids.oats, variant: ids.oatsGram, quantity: 50, unit: 'g' },
+      { food: gone.food, variant: gone.variants[0], quantity: 10, unit: 'g' },
+    ]);
+    // Made private after the meal was built: the owner cannot read it now.
+    await db.query(
+      'UPDATE foods SET shared_with_public = FALSE WHERE id = $1',
+      [gone.food]
+    );
+    await expect(service.createLink(owner, meal, 14)).rejects.toMatchObject({
+      status: 422,
+      code: 'MEAL_SHARE_INCOMPLETE',
+    });
+    expect((await service.getStatus(owner, meal)).active).toBe(false);
+  });
+
+  it('refuses a meal whose linked meal was deleted, also from an older link', async () => {
+    const side = await insertMeal(owner, 'Guacamole', [
+      { food: ids.oats, variant: ids.oatsGram, quantity: 20, unit: 'g' },
+    ]);
+    const meal = await insertMeal(owner, 'Burrito bowl', [
+      { food: ids.oats, variant: ids.oatsGram, quantity: 50, unit: 'g' },
+      { child: side, quantity: 1, unit: 'serving', calories: 150 },
+    ]);
+    const { code } = await service.createLink(owner, meal, 14);
+    await db.query('DELETE FROM meals WHERE id = $1', [side]);
+    await expect(service.createLink(owner, meal, 14)).rejects.toMatchObject({
+      status: 422,
+      code: 'MEAL_SHARE_INCOMPLETE',
+    });
+    // A link stored before such rows were refused: the row has no linked meal.
+    await db.query(
+      `UPDATE meal_share_links
+          SET snapshot = jsonb_set(snapshot, '{meals}', (
+            SELECT jsonb_agg(
+              jsonb_set(m, '{items}', (
+                SELECT jsonb_agg(
+                  CASE WHEN i->>'kind' = 'meal'
+                       THEN jsonb_set(i, '{meal_ref}', 'null'::jsonb) ELSE i END)
+                  FROM jsonb_array_elements(m->'items') i)))
+              FROM jsonb_array_elements(snapshot->'meals') m))
+        WHERE meal_id = $1`,
+      [meal]
+    );
+    await expect(service.redeem(guest, code)).rejects.toMatchObject({
+      status: 409,
+      code: 'MEAL_SHARE_FOOD_UNAVAILABLE',
+    });
+    const copies = await db.query(
+      'SELECT COUNT(*)::int AS n FROM meals WHERE user_id = $1',
+      [guest]
+    );
+    expect(copies.rows[0].n).toBe(0);
+  });
+
+  it('returns the copy a person already has when the link is used again', async () => {
+    const meal = await insertMeal(owner, 'Once only', [
+      { food: ids.oats, variant: ids.oatsGram, quantity: 50, unit: 'g' },
+    ]);
+    const { code } = await service.createLink(owner, meal, 14);
+    const count = async () =>
+      (
+        await db.query(
+          `SELECT (SELECT COUNT(*)::int FROM meals WHERE user_id = $1) AS meals,
+                  (SELECT COUNT(*)::int FROM foods WHERE user_id = $1) AS foods`,
+          [repeater]
+        )
+      ).rows[0];
+    // A retry that overlaps the first attempt must not write a second copy.
+    const [a, b] = await Promise.all([
+      service.redeem(repeater, code),
+      service.redeem(repeater, code),
+    ]);
+    expect(a.meal_id).toBe(b.meal_id);
+    expect([a.already_added, b.already_added].sort()).toEqual([false, true]);
+    const after = await count();
+    expect(after).toEqual({ meals: 1, foods: 1 });
+    const again = await service.redeem(repeater, code);
+    expect(again).toMatchObject({ meal_id: a.meal_id, already_added: true });
+    expect(await count()).toEqual(after);
+    // Once the copy is deleted the link can be used for a fresh one.
+    await db.query('DELETE FROM meals WHERE id = $1', [a.meal_id]);
+    const fresh = await service.redeem(repeater, code);
+    expect(fresh.already_added).toBe(false);
+    expect(fresh.meal_id).not.toBe(a.meal_id);
+  });
+
+  it('removes expired links and old copy records, and keeps live ones', async () => {
+    const live = await insertMeal(owner, 'Live link', [
+      { food: ids.oats, variant: ids.oatsGram, quantity: 50, unit: 'g' },
+    ]);
+    const dead = await insertMeal(owner, 'Dead link', [
+      { food: ids.oats, variant: ids.oatsGram, quantity: 50, unit: 'g' },
+    ]);
+    await service.createLink(owner, live, 14);
+    await service.createLink(owner, dead, 14);
+    await db.query(
+      "UPDATE meal_share_links SET expires_at = NOW() - INTERVAL '1 minute' WHERE meal_id = $1",
+      [dead]
+    );
+    await db.query(
+      `INSERT INTO meal_share_redemptions (user_id, code_hash, meal_id, created_at)
+       VALUES ($1, 'old', $2, NOW() - INTERVAL '400 days'), ($1, 'recent', $2, NOW())`,
+      [owner, live]
+    );
+    await service.cleanupExpired();
+    const links = (
+      await db.query(
+        'SELECT meal_id FROM meal_share_links WHERE meal_id = ANY($1::uuid[])',
+        [[live, dead]]
+      )
+    ).rows.map((r: { meal_id: string }) => r.meal_id);
+    expect(links).toEqual([live]);
+    const records = (
+      await db.query(
+        'SELECT code_hash FROM meal_share_redemptions WHERE user_id = $1 ORDER BY code_hash',
+        [owner]
+      )
+    ).rows.map((r: { code_hash: string }) => r.code_hash);
+    expect(records).toEqual(['recent']);
   });
 
   it('removes the link with its meal', async () => {

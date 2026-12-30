@@ -100,7 +100,7 @@ const ShareMealCopyDialog = ({
           <DialogDescription>
             {t(
               'mealShare.description',
-              'Anyone you send the link to can add their own copy of this meal, with copies of the foods you made. They can change their copy freely; yours stays as it is. Later changes to your meal are not included.'
+              'Anyone signed in to this server who has the link can add their own copy of this meal, so send it only to people you want to have it. The copy includes its notes, photos, recipe steps and source link, with copies of the foods you made. They can change their copy freely; yours stays as it is. Later changes to your meal are not included.'
             )}
           </DialogDescription>
         </DialogHeader>

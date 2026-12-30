@@ -29,6 +29,11 @@ export const mealShareErrorText = (t: TFunction, error: unknown): string => {
         'mealShare.errors.tooLarge',
         'This meal uses too many foods or meals to share.'
       );
+    case 'MEAL_SHARE_INCOMPLETE':
+      return t(
+        'mealShare.errors.incomplete',
+        'This meal uses a food or meal that can no longer be read, so it cannot be shared. Replace or remove that ingredient first.'
+      );
     case 'MEAL_SHARE_NOT_YOURS':
       return t(
         'mealShare.errors.notYours',

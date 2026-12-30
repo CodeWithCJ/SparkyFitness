@@ -140,3 +140,12 @@ export const mealShareLinksSchema = z.object({
   created_at: z.coerce.date(),
 });
 export type MealShareLinks = z.infer<typeof mealShareLinksSchema>;
+
+/** `meal_share_redemptions`: the copy a person got from a link, owner-only. */
+export const mealShareRedemptionsSchema = z.object({
+  user_id: z.string(),
+  code_hash: z.string(),
+  meal_id: z.string(),
+  created_at: z.coerce.date(),
+});
+export type MealShareRedemptions = z.infer<typeof mealShareRedemptionsSchema>;

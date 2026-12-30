@@ -25,6 +25,7 @@ import {
 import { processXpQueue, queueRecentDays } from './achievementService.js';
 import { refreshAwardEvents } from './awardEventService.js';
 import { sweepOrphanPhotos } from './social/photoService.js';
+import { cleanupExpired as cleanupExpiredMealShares } from './mealShareService.js';
 
 // Backup scheduling is handled by services/backupScheduler.ts
 // Session cleanup scheduling
@@ -63,6 +64,13 @@ const scheduleSessionCleanup = async () => {
       await purgeOldAccountEvents();
     } catch (error) {
       log('error', '[CRON] Account history cleanup failed:', error);
+    }
+  });
+  scheduleJob('meal-share-cleanup', '50 3 * * *', async () => {
+    try {
+      await cleanupExpiredMealShares();
+    } catch (error) {
+      log('error', '[CRON] Meal share cleanup failed:', error);
     }
   });
   scheduleJob('lab-scan-job-cleanup', '*/15 * * * *', async () => {

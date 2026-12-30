@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { getClient } from '../db/poolManager.js';
+import { getClient, getSystemClient } from '../db/poolManager.js';
 import {
   MEAL_SHARE_VARIANT_NUMBER_FIELDS,
   mealShareSnapshotSchema,
@@ -354,10 +354,18 @@ async function importSnapshot(
   snapshot: MealShareSnapshot;
   /** Every meal written, with the photos its snapshot carried. */
   meals: Array<{ id: string; images: string[] }>;
+  /** True when the person already had a copy from this link. */
+  already: boolean;
 } | null> {
   const client = await getClient(userId, userId);
   try {
     await client.query('BEGIN');
+    // One copy per person and link at a time, so a retry that overlaps the
+    // first attempt waits for it and then finds its copy.
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [`meal-share:${userId}:${codeHash}`]
+    );
     const { rows: links } = await client.query(
       'SELECT snapshot FROM public.meal_share_link_by_hash($1)',
       [codeHash]
@@ -370,6 +378,23 @@ async function importSnapshot(
       return null;
     }
     const snapshot = parsed.data;
+    const { rows: earlier } = await client.query(
+      `SELECT m.id, m.name
+         FROM meal_share_redemptions r
+         JOIN meals m ON m.id = r.meal_id
+        WHERE r.user_id = $1 AND r.code_hash = $2`,
+      [userId, codeHash]
+    );
+    if (earlier[0]) {
+      await client.query('COMMIT');
+      return {
+        id: earlier[0].id as string,
+        name: String(earlier[0].name),
+        snapshot,
+        meals: [],
+        already: true,
+      };
+    }
     if (!(await publicMealsStillPublic(client, snapshot))) {
       throw new LinkedFoodUnavailableError();
     }
@@ -428,6 +453,11 @@ async function importSnapshot(
       const foods: MealFoodInput[] = meal.items.map((item) => {
         const values = item.values as Partial<MealFoodInput>;
         if (item.kind === 'meal') {
+          // A row with no linked meal (from a link made before these were
+          // refused) cannot be written under the ingredient policy.
+          if (!item.meal_ref || !mealIds.get(item.meal_ref)) {
+            throw new LinkedFoodUnavailableError();
+          }
           return {
             ...values,
             item_type: 'meal',
@@ -482,8 +512,15 @@ async function importSnapshot(
       }
     }
     if (!root) throw new Error('Share snapshot has no root meal');
+    await client.query(
+      `INSERT INTO meal_share_redemptions (user_id, code_hash, meal_id)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, code_hash) DO UPDATE SET
+         meal_id = EXCLUDED.meal_id, created_at = NOW()`,
+      [userId, codeHash, root.id]
+    );
     await client.query('COMMIT');
-    return { ...root, snapshot, meals };
+    return { ...root, snapshot, meals, already: false };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -528,7 +565,35 @@ async function getMealImages(
   });
 }
 
+/**
+ * Removes links that have expired and copy records too old to belong to a
+ * live link. Runs without a user context: it is housekeeping across accounts.
+ */
+async function deleteExpired(maxLinkDays: number): Promise<{
+  links: number;
+  redemptions: number;
+}> {
+  const client = await getSystemClient();
+  try {
+    const links = await client.query(
+      'DELETE FROM meal_share_links WHERE expires_at <= NOW()'
+    );
+    const redemptions = await client.query(
+      `DELETE FROM meal_share_redemptions
+        WHERE created_at < NOW() - make_interval(days => $1)`,
+      [maxLinkDays]
+    );
+    return {
+      links: links.rowCount ?? 0,
+      redemptions: redemptions.rowCount ?? 0,
+    };
+  } finally {
+    client.release();
+  }
+}
+
 export default {
+  deleteExpired,
   getMealImages,
   hasUnavailableLinkedFood,
   getFoodsWithVariants,

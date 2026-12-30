@@ -94,6 +94,8 @@ export type MealSharePreviewResponse = z.infer<
 export const mealShareRedeemResponseSchema = z.object({
   meal_id: z.string(),
   name: z.string(),
+  /** True when this link was already used and the earlier copy is returned. */
+  already_added: z.boolean(),
 });
 export type MealShareRedeemResponse = z.infer<
   typeof mealShareRedeemResponseSchema

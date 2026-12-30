@@ -91,7 +91,8 @@ router.post('/preview', async (req, res, next) => {
  *             properties:
  *               code: { type: string }
  *     responses:
- *       201: { description: "{ meal_id, name } of the new meal" }
+ *       200: { description: "{ meal_id, name, already_added: true }: this link was used before, the earlier copy is returned" }
+ *       201: { description: "{ meal_id, name, already_added: false } of the new meal" }
  *       404: { description: The code is not valid or has expired }
  *       429: { description: Too many attempts }
  */
@@ -99,9 +100,9 @@ router.post('/redeem', async (req, res, next) => {
   try {
     const parsed = mealShareCodeBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) return invalid(res, parsed.error);
-    res
-      .status(201)
-      .json(await mealShareService.redeem(me(req), parsed.data.code));
+    const result = await mealShareService.redeem(me(req), parsed.data.code);
+    // 200 when this link was used before and the earlier copy is returned.
+    res.status(result.already_added ? 200 : 201).json(result);
   } catch (error) {
     next(error);
   }
