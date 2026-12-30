@@ -2698,12 +2698,19 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (targetIndex < 0) return;
         // Already logged — the done row owns its own un-complete control.
         if (state.completedSetIds[setId] != null) return;
-        // On the split clock only the part under way can end, as on the web:
-        // a later part has no start yet, and its time would run into the next.
+        // On the split clock only the part under way can end from the phone,
+        // as on the web: a later part has no start yet, and its time would run
+        // into the next. A completion with its own time comes from a watch,
+        // which has already marked the set done, so it is kept.
         const underWay = state.steps.findIndex(
           (s) => state.completedSetIds[s.setId] == null
         );
-        if (isSplitClockOn(state) && underWay !== targetIndex) return;
+        if (
+          isSplitClockOn(state) &&
+          completedAtMs == null &&
+          underWay !== targetIndex
+        )
+          return;
 
         cancelCurrentRestNotification(state.rest);
 
