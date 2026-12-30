@@ -222,7 +222,13 @@ const performBackgroundSyncInternal = async (taskId: string): Promise<void> => {
 
 const runBackgroundSync = async (taskId: string): Promise<void> => {
   const owner = await healthImportAccount();
-  if (!owner) return;
+  if (!owner) {
+    addLog(
+      '[Background Sync] Skipping sync because the account could not be verified.',
+      'WARNING'
+    );
+    return;
+  }
   const importScope = owner.importKey('');
   // Limits are carried per run rather than via module state so a capped
   // headless run overlapping a foreground sync cannot strip the foreground

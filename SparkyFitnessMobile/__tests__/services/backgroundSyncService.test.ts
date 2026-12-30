@@ -1436,6 +1436,12 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       healthService.loadHealthPreference.mockResolvedValue(true);
       await performBackgroundSync('healthkit-observer');
       expect(healthImportAccount).toHaveBeenCalled();
+      expect(
+        jest.requireMock('../../src/services/LogService').addLog
+      ).toHaveBeenCalledWith(
+        '[Background Sync] Skipping sync because the account could not be verified.',
+        'WARNING'
+      );
       expect(healthService.initHealthConnect).not.toHaveBeenCalled();
       expect(healthService.readHealthRecords).not.toHaveBeenCalled();
       expect(healthService.readCumulativeByDay).not.toHaveBeenCalled();

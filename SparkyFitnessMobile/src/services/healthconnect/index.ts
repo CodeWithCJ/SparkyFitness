@@ -1,3 +1,4 @@
+import { loadSleepBiometricPreferences } from '../shared/sleepBiometricPreferences';
 import {
   initialize,
   requestPermission,
@@ -2125,16 +2126,6 @@ const readOptionalSleepBiometric = async (
   return result.records;
 };
 
-const isSleepBiometricSyncEnabled = async (
-  preferenceKey: string
-): Promise<boolean> => {
-  try {
-    return (await loadHealthPreference<boolean>(preferenceKey)) === true;
-  } catch {
-    return false;
-  }
-};
-
 /**
  * Attaches overnight HRV (RMSSD mean inside the wake day's longest sleep
  * session, 1 decimal) and the wake day's latest resting heart rate to every
@@ -2143,7 +2134,8 @@ const isSleepBiometricSyncEnabled = async (
  */
 export const enrichSleepSessions = async (
   records: unknown[],
-  telemetry: TelemetryRunContext
+  telemetry: TelemetryRunContext,
+  importScope?: string
 ): Promise<unknown[]> => {
   void telemetry;
   if (records.length === 0) return records;
@@ -2183,10 +2175,10 @@ export const enrichSleepSessions = async (
 
     // A metric switched off in the app keeps its Health Connect permission, so
     // both the permission and the in-app sync toggle must be on.
-    const [hrvEnabled, rhrEnabled] = await Promise.all([
-      isSleepBiometricSyncEnabled('syncHeartRateVariabilityEnabled'),
-      isSleepBiometricSyncEnabled('syncRestingHeartRateEnabled'),
-    ]);
+    const [hrvEnabled, rhrEnabled] = await loadSleepBiometricPreferences(
+      loadHealthPreference,
+      importScope
+    );
     const enabled = new Set<string>();
     if (hrvEnabled && granted.has('HeartRateVariabilityRmssd')) {
       enabled.add('HeartRateVariabilityRmssd');

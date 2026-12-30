@@ -77,6 +77,27 @@ describe('enrichSleepSessions', () => {
     grant('HeartRateVariabilityRmssd', 'RestingHeartRate');
   });
 
+  test('uses the verified import scope for both sleep switches, without a second account lookup', async () => {
+    const scope = 'wb:profile:';
+    setPreferences({ [scope + HRV_KEY]: true, [scope + RHR_KEY]: false });
+    setReads({
+      HeartRateVariabilityRmssd: { records: [hrv('2026-10-15', '02:00', 50)] },
+    });
+    mockLoadPreference.mockClear();
+    const [night] = await postProcessRaw(
+      { recordType: 'SleepSession' },
+      [mainSleep()],
+      createTelemetryRunContext(),
+      scope
+    );
+    expect(mockLoadPreference.mock.calls.map(([key]) => key)).toEqual([
+      scope + HRV_KEY,
+      scope + RHR_KEY,
+    ]);
+    expect(night).toHaveProperty('avg_overnight_hrv', 50);
+    expect(readsOf('RestingHeartRate')).toHaveLength(0);
+  });
+
   test('averages only HRV readings inside the session window', async () => {
     setReads({
       HeartRateVariabilityRmssd: {

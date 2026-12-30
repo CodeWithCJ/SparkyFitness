@@ -69,7 +69,13 @@ export function useAutoSyncOnOpen({
         const loadedTimeRange = await loadTimeRange();
         const timeRange: TimeRange = loadedTimeRange ?? '3d';
         const owner = await writebackAccount();
-        if (!owner) return;
+        if (!owner) {
+          addLog(
+            '[App] Skipping sync on open because the account could not be verified.',
+            'WARNING'
+          );
+          return;
+        }
         const healthMetricStates = await loadImportMetricStates(owner);
         if (!owner.current()) return;
 

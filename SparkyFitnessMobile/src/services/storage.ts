@@ -637,7 +637,7 @@ export const saveLastWritebackTime = async (
   }
 };
 
-const HEALTH_WATER_SYNC_TOKEN_KEY = (
+export const HEALTH_WATER_SYNC_TOKEN_KEY = (
   platform: 'ios' | 'android',
   configId?: string | null
 ) =>
