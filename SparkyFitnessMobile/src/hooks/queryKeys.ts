@@ -797,3 +797,6 @@ export const hybridRaceLastAttemptQueryKey = (
     partNames,
     beforeSessionId ?? null,
   ] as const;
+
+/** Every GPS activity of the person, for My map. */
+export const activityMapQueryKey = ['activityMap'] as const;

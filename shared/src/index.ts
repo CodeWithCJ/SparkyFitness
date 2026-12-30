@@ -546,6 +546,7 @@ export * from './utils/runningPowerDynamics.ts';
 export * from './utils/cyclingPower.ts';
 export * from './utils/routeGeometry.ts';
 export * from './utils/activityMapLine.ts';
+export * from './utils/activityMapStreets.ts';
 export * from './utils/routeGenerate.ts';
 export * from './utils/routeGpx.ts';
 export * from './compare/stats.ts';

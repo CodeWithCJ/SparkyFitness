@@ -96,6 +96,7 @@ import {
   SafeRouteDetail,
   SafeRouteDraw,
   SafeRouteGenerate,
+  SafeActivityMap,
   SafeRunProgramRace,
   SafeSeasonPlan,
   SafeRunProgramBrowse,
@@ -635,6 +636,7 @@ function AppContent() {
         OralCare: 'oral-care',
         // Route generation; without a routing provider the screen explains that.
         RouteGenerate: 'routes/generate',
+        ActivityMap: 'routes/my-map',
         // Planned against completed training: sparkyfitnessmobile://training-calendar
         TrainingCalendar: 'training-calendar',
         // The hybrid race screen: sparkyfitnessmobile://hybrid-race
@@ -908,6 +910,11 @@ function AppContent() {
             name="RouteGenerate"
             component={SafeRouteGenerate}
             options={createStackScreenOptions(t('screens.routeGenerate', { defaultValue: 'Generate a route' }), { headerBackTitle: t('screens.routes', { defaultValue: 'Routes' }) })}
+          />
+          <Stack.Screen
+            name="ActivityMap"
+            component={SafeActivityMap}
+            options={createStackScreenOptions(t('screens.activityMap', { defaultValue: 'My map' }), { headerBackTitle: t('screens.routes', { defaultValue: 'Routes' }) })}
           />
           <Stack.Screen
             name="PersonalRecords"
