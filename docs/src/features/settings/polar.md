@@ -23,10 +23,11 @@ If the approval fails, check the **Callback URL** matches the one on the form.
 | Steps, distance | Reports and the step log |
 | Active and total calories | The energy goal; the two totals are also custom measurements |
 | Resting heart rate and VO2 max | Daily Wearable Health Summary card |
+| All-day heart rate | Heart rate samples, when continuous heart rate is on in the device |
 
 ## Limits
 
-Polar gives only the data recorded **after** you connected. Leave **Sync entire history on connect** off if you like: there is no older history to fetch.
+Workouts come over only when they were uploaded to Polar **after** you connected. Daily activity and heart rate go back up to 365 days: press **Sync** on the card and pick the dates. A scheduled sync reads the last 3 days of heart rate, so after a longer gap sync those dates yourself.
 
 ## Setup Instructions
 
@@ -52,7 +53,7 @@ SparkyFitness pulls the following data from Polar:
 
 ::: warning
 **Polar API Restrictions**:
-*   **No Historical Backfill**: Polar only allows access to data uploaded **after** you have authorized the SparkyFitness integration. Workouts recorded before you linked your account will not sync.
+*   **No Workout Backfill**: Polar only gives workouts uploaded **after** you have authorized the SparkyFitness integration. Workouts recorded before you linked your account will not sync. Daily activity and heart rate are available for the past 365 days.
 *   **Manual Exercises**: Manually added exercises in Polar Flow may have limited support or availability depending on the Polar API version.
 :::
 
