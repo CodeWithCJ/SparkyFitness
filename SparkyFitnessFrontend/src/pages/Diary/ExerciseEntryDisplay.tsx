@@ -5,6 +5,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { PlannedVersusActual } from '@/components/CardioTargets';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -478,6 +479,14 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
                 );
               })}
             </div>
+          )}
+
+          {hasSets && entryModality === 'duration_distance' && (
+            <PlannedVersusActual
+              sets={exerciseEntry.sets!}
+              exerciseUnit={entryDistanceUnit}
+              accountUnit={distanceUnit}
+            />
           )}
 
           {/* Meta pills: level / force / mechanic */}

@@ -25,7 +25,9 @@ import { FooterSaveBar } from '../components/FormScreenChrome';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useMealTypes } from '../hooks/useMealTypes';
 import { usePreferences } from '../hooks/usePreferences';
-import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
+import LiveDailyTotalsStrip, {
+  useWrapLiveDailyTotals,
+} from '../components/LiveDailyTotalsStrip';
 import { useAddFoodEntriesBatch } from '../hooks/useAddFoodEntriesBatch';
 import { useFoodVariants } from '../hooks/useFoodVariants';
 import type { TFunction } from 'i18next';
@@ -191,6 +193,7 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
   const { t, i18n } = useTranslation();
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? 'en-US';
   const insets = useSafeAreaInsets();
+  const scrollDailyTotals = useWrapLiveDailyTotals();
   const [accentColor, textMuted, dangerColor] = useCSSVariable([
     '--color-accent-primary',
     '--color-text-muted',
@@ -409,16 +412,19 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
     [selection.basketRows]
   );
 
+  const dailyTotals = selection.basketRows.length > 0 && (
+    <LiveDailyTotalsStrip
+      date={date}
+      delta={liveDailyDelta}
+      showNetCarbs={showNetCarbs}
+      className={scrollDailyTotals ? '-mx-4 -mt-4 mb-1' : undefined}
+    />
+  );
+
   return (
     <View className="flex-1 bg-background">
       {header}
-      {selection.basketRows.length > 0 && (
-        <LiveDailyTotalsStrip
-          date={date}
-          delta={liveDailyDelta}
-          showNetCarbs={showNetCarbs}
-        />
-      )}
+      {!scrollDailyTotals && dailyTotals}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -438,6 +444,7 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
             contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
             keyboardShouldPersistTaps="handled"
           >
+            {scrollDailyTotals && dailyTotals}
             <Text className="text-sm text-text-secondary">
               {t('foodEntryMultiAdd.addingToDate', {
                 date: formatDateLabel(date, t, locale),

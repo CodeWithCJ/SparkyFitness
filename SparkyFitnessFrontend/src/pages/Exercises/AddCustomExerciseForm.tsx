@@ -31,6 +31,7 @@ import {
 } from '@workspace/shared';
 import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect';
 import { TagInput } from '@/components/ui/TagInput';
+import { ExerciseEquipmentLinkField } from '@/pages/Exercises/ExerciseEquipmentLinkField';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { kcalFromEnergyInput, shownEnergyInput } from '@/utils/energyInput';
@@ -82,6 +83,7 @@ export default function AddCustomExerciseForm({
     setNewExerciseInstructions,
     newExerciseImageUrls,
     handleAddCustomExercise,
+    isSubmitting,
     handleImageChange,
     handleRemoveImage,
     handleDragStart,
@@ -388,6 +390,12 @@ export default function AddCustomExerciseForm({
         </div>
       </div>
 
+      <ExerciseEquipmentLinkField
+        id="equipment-link"
+        value={form.equipmentLink.choice}
+        onChange={form.equipmentLink.setChoice}
+      />
+
       {/* Primary Muscles */}
       <div className="grid grid-cols-4 items-start gap-4">
         <Label htmlFor="primaryMuscles" className="text-right mt-1">
@@ -495,7 +503,7 @@ export default function AddCustomExerciseForm({
         </div>
       </div>
 
-      <Button onClick={handleAddCustomExercise}>
+      <Button onClick={handleAddCustomExercise} disabled={isSubmitting}>
         {t('exercise.addExerciseDialog.addButton', 'Add Exercise')}
       </Button>
     </div>

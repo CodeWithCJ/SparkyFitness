@@ -14,7 +14,8 @@ export interface CatalogAdminRoutes {
   path: string;
   /** Short name used in messages and logs. */
   label: string;
-  upload: { single: (field: string) => RequestHandler };
+  /** Left out for a source that is only downloaded, never uploaded. */
+  upload?: { single: (field: string) => RequestHandler };
   /**
    * What to import, from the request. Answers the response itself and returns
    * null when the request is not acceptable.
@@ -43,7 +44,7 @@ export function registerCatalogAdminRoutes(
     `/${path}/bulk-import`,
     authenticate,
     isAdmin,
-    source.upload.single('file'),
+    ...(source.upload ? [source.upload.single('file')] : []),
     async (req, res, next) => {
       try {
         // The signed-in administrator, not the profile they may be acting in

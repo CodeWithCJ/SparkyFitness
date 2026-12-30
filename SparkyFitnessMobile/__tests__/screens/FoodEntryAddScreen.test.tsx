@@ -1,10 +1,14 @@
 import React, { type ComponentProps } from 'react';
+import { testLiveDailyTotalsLayout } from './helpers/liveDailyTotalsLayoutTestUtils';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Keyboard, Platform } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   findHeaderItemByAccessibilityLabel,
   pressActionByAccessibilityLabel,
 } from './helpers/nativeHeaderTestUtils';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { mockWindowSize } from '../helpers/mockWindowSize';
 import Toast from 'react-native-toast-message';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import { catalogText } from '../helpers/catalogText';
@@ -41,6 +45,10 @@ import type {
   RootStackScreenProps,
 } from '../../src/types/navigation';
 import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
+
+jest.mock('../../src/components/LiveDailyTotalsStrip', () =>
+  require('./helpers/liveDailyTotalsLayoutTestUtils').mockLiveDailyTotalsStrip()
+);
 
 jest.mock('../../src/hooks/useRecipeImport', () => ({
   ...jest.requireActual('../../src/hooks/useRecipeImport'),
@@ -261,11 +269,13 @@ jest.mock('../../src/components/ui/Button', () => {
 jest.mock('../../src/components/StepperInput', () => {
   const React = require('react');
   const { TextInput } = require('react-native');
-  const ActualStepperInput = jest.requireActual<
+  const stepper = jest.requireActual<
     typeof import('../../src/components/StepperInput')
-  >('../../src/components/StepperInput').default;
+  >('../../src/components/StepperInput');
+  const ActualStepperInput = stepper.default;
   return {
     __esModule: true,
+    ...stepper,
     default: (
       props: ComponentProps<
         typeof import('../../src/components/StepperInput').default
@@ -619,6 +629,12 @@ describe('FoodEntryAddScreen', () => {
       invalidateCache: mockInvalidateMealCache,
     }));
   });
+
+  testLiveDailyTotalsLayout(
+    () => renderScreen({ item: baseLocalItem }),
+    KeyboardAwareScrollView,
+    '-mx-4 -mt-4'
+  );
 
   it('opens the exact missing-nutrition Mealie recipe as an ingredient meal without logging food', () => {
     const screen = renderScreen({
@@ -1282,6 +1298,78 @@ describe('FoodEntryAddScreen', () => {
         </SafeAreaProvider>
       );
       expect(screen.getByTestId('quantity-input').props.value).toBe(after);
+    }
+  );
+
+  it.each([
+    // Window, font scale, measured row, width for "1234.5".
+    [320, 1, 288, 80],
+    [360, 1.12, 328, 89],
+    [360, 1.15, 328, 91],
+    [360, 1.65, 328, 127],
+    [320, 3.2, 288, '100%'],
+    [320, 3.571, 288, '100%'],
+    [360, 3.571, 328, 246],
+    [360, 3.2, 328, 239],
+    [1024, 3.571, 688, 266],
+    [1024, 3.2, 300, '100%'],
+  ] as const)(
+    'keeps the quantity editable at width %i and font scale %f',
+    (width, fontScale, rowWidth, longWidth) => {
+      const dimensions = mockWindowSize(width, fontScale);
+      try {
+        mockUseRealStepperInput = true;
+        const screen = renderScreen({
+          item: baseLocalItem,
+          date: '2026-04-23',
+          entryTime: '08:15',
+        });
+        const input = screen.getByTestId('quantity-input');
+        const stacked = longWidth === '100%';
+        expect(input).toHaveStyle({
+          height: Math.max(40, Math.ceil(24 * fontScale)),
+          width:
+            width === 320 && stacked ? '100%' : Math.ceil(48 * fontScale + 8),
+          fontSize: 20,
+        });
+        fireEvent(screen.getByTestId('quantity-row'), 'layout', {
+          nativeEvent: { layout: { width: rowWidth } },
+        });
+        const shortWidth = stacked ? '100%' : Math.ceil(48 * fontScale + 8);
+        expect(input).toHaveStyle({ width: shortWidth });
+        fireEvent(input, 'focus');
+        fireEvent.changeText(input, '250/3');
+        expect(input.props.value).toBe('250/3');
+        expect(screen.queryByTestId('icon-add')).toBeNull();
+        const scroll = screen.UNSAFE_getByType(KeyboardAwareScrollView);
+        const expressionOffset = scroll.props.bottomOffset;
+        fireEvent.changeText(input, '1234.5');
+        expect(input.props.value).toBe('1234.5');
+        expect(input).toHaveStyle({ width: longWidth });
+        expect(scroll.props.bottomOffset).toBe(
+          expressionOffset + (stacked ? 44 : 0)
+        );
+        expect(screen.getByTestId('icon-add')).toBeTruthy();
+        expect(screen.getByTestId('icon-remove')).toBeTruthy();
+        if (stacked) {
+          const increase = screen.getByLabelText('Increase quantity');
+          const decrease = screen.getByLabelText('Decrease quantity');
+          expect(increase).toHaveStyle({ flex: 1, height: 44 });
+          expect(decrease).toHaveStyle({ flex: 1, height: 44 });
+          fireEvent.press(increase);
+          expect(input.props.value).toBe('1235');
+          expect(input).toHaveStyle({ width: '100%' });
+          fireEvent.press(decrease);
+          expect(input.props.value).toBe('1234.5');
+        }
+        expect(screen.getByTestId('quantity-operator-chips')).toBeTruthy();
+        fireEvent.press(screen.getByText('Clear'));
+        expect(screen.queryByText('Clear')).toBeNull();
+        fireEvent.press(screen.getByText('Use Today'));
+        expect(screen.getByText('Use Yesterday')).toBeTruthy();
+      } finally {
+        dimensions.mockRestore();
+      }
     }
   );
 
@@ -5168,6 +5256,10 @@ describe('FoodEntryAddScreen', () => {
   });
 
   describe('Quantity expressions (#3796)', () => {
+    beforeAll(async () => {
+      await initializeI18n('en');
+    });
+
     it('evaluates an arithmetic expression typed into the quantity field', () => {
       mockUseRealStepperInput = true;
       const screen = renderScreen({ item: baseLocalItem });
@@ -5212,6 +5304,105 @@ describe('FoodEntryAddScreen', () => {
       expect(screen.getByTestId('quantity-input').props.value).toBe('1+');
       fireEvent.press(screen.getByLabelText('Divide'));
       expect(screen.getByTestId('quantity-input').props.value).toBe('1+/');
+    });
+
+    it.each([
+      ['2 + 3/2', '3.5'],
+      ['250/3', '83.3333'],
+      ['123456789012+0', '123456789012+0'],
+      ['999999.9+0', '999999.9+0'],
+      ['1,5', '1,5'],
+      ['1 / 100000000', '1 / 100000000'],
+      ['1 +', '1 +'],
+    ])(
+      'closes the keyboard without saving when confirming quantity %s',
+      (entered, expected) => {
+        mockUseRealStepperInput = true;
+        const dismiss = jest
+          .spyOn(Keyboard, 'dismiss')
+          .mockImplementation(() => {});
+        try {
+          const screen = renderScreen({ item: baseLocalItem });
+          const input = screen.getByTestId('quantity-input');
+          fireEvent(input, 'focus');
+          fireEvent.changeText(input, entered);
+
+          fireEvent.press(screen.getByText('Done'));
+
+          expect(dismiss).toHaveBeenCalledTimes(1);
+          expect(screen.queryByTestId('quantity-operator-chips')).toBeNull();
+          expect(screen.getByTestId('quantity-input').props.value).toBe(
+            expected
+          );
+          expect(mockAddEntry).not.toHaveBeenCalled();
+          expect(screen.UNSAFE_getByType(FooterSaveBar).props.disabled).toBe(
+            entered === '1 +'
+          );
+        } finally {
+          dismiss.mockRestore();
+        }
+      }
+    );
+
+    it.each([
+      ['1,5 + 2', '3,5', 3.5],
+      ['250/3', '83,3333', 83.3333],
+    ])(
+      'confirms and saves %s with a decimal comma',
+      async (entered, expected, quantity) => {
+        mockUseRealStepperInput = true;
+        await i18n.changeLanguage('de');
+        try {
+          const screen = renderScreen({ item: baseLocalItem });
+          const input = screen.getByTestId('quantity-input');
+          fireEvent(input, 'focus');
+          fireEvent.changeText(input, entered);
+          fireEvent.press(screen.getByText(catalogText('de', 'common.done')));
+          expect(screen.getByTestId('quantity-input').props.value).toBe(
+            expected
+          );
+          expect(mockAddEntry).not.toHaveBeenCalled();
+          fireEvent.press(
+            screen.getByText(catalogText('de', 'foodEntryAdd.actions.addFood'))
+          );
+          expect(mockAddEntry).toHaveBeenCalledWith(
+            expect.objectContaining({
+              createEntryPayload: expect.objectContaining({ quantity }),
+            })
+          );
+        } finally {
+          await act(() => i18n.changeLanguage('en'));
+        }
+      }
+    );
+
+    it('dismisses Android Done without saving the entered food', () => {
+      mockUseRealStepperInput = true;
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      const dismiss = jest
+        .spyOn(Keyboard, 'dismiss')
+        .mockImplementation(() => {});
+      try {
+        const screen = renderScreen({ item: baseLocalItem });
+        const input = screen.getByTestId('quantity-input');
+        expect(input.props.returnKeyType).toBe('done');
+        fireEvent(input, 'focus');
+        fireEvent.changeText(input, '2 + 3/2');
+        expect(screen.getByTestId('quantity-operator-chips')).toBeTruthy();
+
+        fireEvent(input, 'submitEditing', { nativeEvent: { text: '2 + 3/2' } });
+
+        expect(dismiss).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('quantity-operator-chips')).toBeNull();
+        expect(screen.getByTestId('quantity-input').props.value).toBe('3.5');
+        expect(mockAddEntry).not.toHaveBeenCalled();
+
+        fireEvent(screen.getByTestId('quantity-input'), 'focus');
+        expect(screen.getByTestId('quantity-operator-chips')).toBeTruthy();
+      } finally {
+        dismiss.mockRestore();
+        platform.restore();
+      }
     });
 
     it('still parses a plain number (regression)', () => {

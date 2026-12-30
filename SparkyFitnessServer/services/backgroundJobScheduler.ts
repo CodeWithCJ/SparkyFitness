@@ -22,7 +22,10 @@ import {
   nightlyCatchUp,
   processScoreQueue,
 } from './challengeService.js';
+import { processXpQueue, queueRecentDays } from './achievementService.js';
+import { refreshAwardEvents } from './awardEventService.js';
 import { sweepOrphanPhotos } from './social/photoService.js';
+import { cleanupExpired as cleanupExpiredMealShares } from './mealShareService.js';
 
 // Backup scheduling is handled by services/backupScheduler.ts
 // Session cleanup scheduling
@@ -61,6 +64,13 @@ const scheduleSessionCleanup = async () => {
       await purgeOldAccountEvents();
     } catch (error) {
       log('error', '[CRON] Account history cleanup failed:', error);
+    }
+  });
+  scheduleJob('meal-share-cleanup', '50 3 * * *', async () => {
+    try {
+      await cleanupExpiredMealShares();
+    } catch (error) {
+      log('error', '[CRON] Meal share cleanup failed:', error);
     }
   });
   scheduleJob('lab-scan-job-cleanup', '*/15 * * * *', async () => {
@@ -102,6 +112,31 @@ const scheduleChallengeJobs = () => {
       await finalizePeriods();
     } catch (error) {
       log('error', '[CRON] Challenge finalise failed:', error);
+    }
+  });
+};
+
+// Achievements: score changed days every minute, and the last days again each
+// night for late syncs, days that rolled over and weeks that ended.
+const scheduleAchievementJobs = () => {
+  scheduleJob(
+    'achievement-score-queue',
+    '* * * * *',
+    async () => {
+      try {
+        await refreshAwardEvents();
+        await processXpQueue();
+      } catch (error) {
+        log('error', '[CRON] Achievement scoring failed:', error);
+      }
+    },
+    { noOverlap: true }
+  );
+  scheduleJob('achievement-catch-up', '50 2 * * *', async () => {
+    try {
+      await queueRecentDays();
+    } catch (error) {
+      log('error', '[CRON] Achievement catch-up failed:', error);
     }
   });
 };
@@ -160,6 +195,7 @@ export async function scheduleBackgroundJobs(): Promise<void> {
   });
   scheduleDemoMidnightReset();
   scheduleChallengeJobs();
+  scheduleAchievementJobs();
   scheduleSleepScoreBackfill();
   scheduleJob('recovery-v4-morning', '*/5 * * * *', runRecoveryV4MorningJob, {
     noOverlap: true,

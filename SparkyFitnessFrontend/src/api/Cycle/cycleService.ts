@@ -6,6 +6,8 @@ import type {
   SharedCycleDailyLog,
   SharedCycle,
   SharedCycleTestEntry,
+  CycleTestEntryBody,
+  FertilityDetails,
   CyclePrediction,
   CycleStats,
   CyclePhase,
@@ -79,36 +81,7 @@ export const deleteCycle = (id: string): Promise<void> =>
 export const getInsights = (): Promise<unknown> =>
   apiCall('/v2/cycle/insights', { method: 'GET' });
 
-export interface FertilityDetails {
-  ovulationEstimate: {
-    date: string;
-    basis: 'bbt' | 'opk' | 'calendar';
-    confidence: 'high' | 'medium' | 'low';
-  } | null;
-  conceptionProbability: {
-    probability: number;
-    band: 'low' | 'medium' | 'high' | 'peak';
-  };
-  fertileWindowSeries: Array<{
-    date: string;
-    offset: number;
-    probability: number;
-    band: 'low' | 'medium' | 'high' | 'peak';
-    isToday: boolean;
-  }>;
-  dpo: number | null;
-  bbtShiftStatus: {
-    coverline: number | null;
-    confirmedOvulationDate: string | null;
-    isConfirmed: boolean;
-  };
-  bbtStatus: {
-    categoryExists: boolean;
-    latestDate: string | null;
-    staleDays: number | null;
-    isStale: boolean;
-  };
-}
+export type { FertilityDetails };
 
 export const listTestEntries = (
   startDate: string,
@@ -117,11 +90,15 @@ export const listTestEntries = (
   apiCall('/v2/cycle/tests', { method: 'GET', params: { startDate, endDate } });
 
 export const createTestEntry = (
-  body: Omit<SharedCycleTestEntry, 'id' | 'user_id' | 'tested_at'> & {
-    tested_at?: string;
-  }
+  body: CycleTestEntryBody
 ): Promise<SharedCycleTestEntry> =>
   apiCall('/v2/cycle/tests', { method: 'POST', body });
+
+export const updateTestEntry = (
+  id: string,
+  body: CycleTestEntryBody
+): Promise<SharedCycleTestEntry> =>
+  apiCall(`/v2/cycle/tests/${id}`, { method: 'PUT', body });
 
 export const deleteTestEntry = (id: string): Promise<void> =>
   apiCall(`/v2/cycle/tests/${id}`, { method: 'DELETE' });

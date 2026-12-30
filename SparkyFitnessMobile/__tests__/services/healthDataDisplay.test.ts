@@ -5,6 +5,7 @@ import {
 import {
   readHealthRecords,
   getSyncStartDate,
+  getReadableRecordTypes,
   getAggregatedStepsByDate,
   getAggregatedActiveCaloriesByDate,
   getAggregatedTotalCaloriesByDate,
@@ -37,6 +38,7 @@ jest.mock('../../src/HealthMetrics', () => ({
 
 jest.mock('../../src/services/healthConnectService', () => ({
   getSyncStartDate: jest.fn(),
+  getReadableRecordTypes: jest.fn(),
   readHealthRecords: jest.fn(),
   getAggregatedStepsByDate: jest.fn(),
   getAggregatedActiveCaloriesByDate: jest.fn(),
@@ -97,6 +99,8 @@ async function displayFor(recordType: string): Promise<string> {
 describe('fetchHealthDisplayData', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
+    // HealthKit cannot enumerate grants. Keep the original direct-read path.
+    jest.mocked(getReadableRecordTypes).mockResolvedValue(null);
     await initializeI18n('en');
     await i18n.changeLanguage('en');
     mockGetSyncStartDate.mockReturnValue(new Date('2026-06-01T00:00:00Z'));
@@ -107,6 +111,97 @@ describe('fetchHealthDisplayData', () => {
     mockDistance.mockResolvedValue([]);
     mockFloors.mockResolvedValue([]);
     mockBasalEnergy.mockResolvedValue([]);
+  });
+
+  describe('preview permissions', () => {
+    beforeEach(() => {
+      mockHealthMetrics.length = 0;
+      mockHealthMetrics.push(
+        { id: 'weight', defaultLabel: 'Weight', recordType: 'Weight' },
+        { id: 'steps', defaultLabel: 'Steps', recordType: 'Steps' }
+      );
+      mockReadHealthRecords.mockResolvedValue([
+        { time: '2026-06-01T00:00:00Z', weight: { inKilograms: 75 } },
+      ]);
+      mockSteps.mockResolvedValue([{ value: 123 }]);
+    });
+
+    it('checks once per preview and respects changed grants for raw and aggregate reads', async () => {
+      jest
+        .mocked(getReadableRecordTypes)
+        .mockResolvedValueOnce(new Set(['Weight']))
+        .mockResolvedValueOnce(new Set(['Steps']));
+      expect(await fetchHealthDisplayData(TIME_RANGE)).toEqual({
+        weight: '75.0 kg',
+        steps: NO_DATA_DISPLAY,
+      });
+      expect(mockSteps).not.toHaveBeenCalled();
+      expect(await fetchHealthDisplayData(TIME_RANGE)).toEqual({
+        weight: NO_DATA_DISPLAY,
+        steps: '123',
+      });
+      expect(mockSteps).toHaveBeenCalledTimes(1);
+      expect(mockReadHealthRecords).toHaveBeenCalledTimes(1);
+      expect(getReadableRecordTypes).toHaveBeenCalledTimes(2);
+    });
+
+    it('passes preview grants to the active energy fallback', async () => {
+      const grants = new Set(['ActiveCaloriesBurned']);
+      jest.mocked(getReadableRecordTypes).mockResolvedValueOnce(grants);
+      await displayFor('ActiveCaloriesBurned');
+      expect(mockActiveCals).toHaveBeenCalledWith(
+        expect.any(Date),
+        expect.any(Date),
+        grants
+      );
+    });
+
+    it('previews derived active calories without a direct active grant', async () => {
+      const grants = new Set(['TotalCaloriesBurned', 'BasalMetabolicRate']);
+      jest.mocked(getReadableRecordTypes).mockResolvedValueOnce(grants);
+      mockActiveCals.mockResolvedValue([{ value: 650 }]);
+
+      expect(await displayFor('ActiveCaloriesBurned')).toBe('650 kcal');
+      expect(mockActiveCals).toHaveBeenCalledWith(
+        expect.any(Date),
+        expect.any(Date),
+        grants
+      );
+    });
+
+    it.each(['TotalCaloriesBurned', 'BasalMetabolicRate'])(
+      'skips the active preview with only %s',
+      async (type) => {
+        jest
+          .mocked(getReadableRecordTypes)
+          .mockResolvedValueOnce(new Set([type]));
+        expect(await displayFor('ActiveCaloriesBurned')).toBe(NO_DATA_DISPLAY);
+        expect(mockActiveCals).not.toHaveBeenCalled();
+      }
+    );
+
+    it('skips all reads without grants', async () => {
+      jest.mocked(getReadableRecordTypes).mockResolvedValueOnce(new Set());
+      expect(await fetchHealthDisplayData(TIME_RANGE)).toEqual({
+        weight: NO_DATA_DISPLAY,
+        steps: NO_DATA_DISPLAY,
+      });
+      expect(mockReadHealthRecords).not.toHaveBeenCalled();
+      expect(mockSteps).not.toHaveBeenCalled();
+    });
+
+    it('reports a failed lookup without probing every record type', async () => {
+      jest
+        .mocked(getReadableRecordTypes)
+        .mockRejectedValueOnce(new Error('client unavailable'));
+      expect(await fetchHealthDisplayData(TIME_RANGE)).toEqual({
+        weight: 'Error',
+        steps: 'Error',
+      });
+      expect(mockReadHealthRecords).not.toHaveBeenCalled();
+      expect(mockSteps).not.toHaveBeenCalled();
+      expect(mockAddLog).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('formats aggregated values according to the active Polish app locale', async () => {
@@ -464,6 +559,27 @@ describe('fetchHealthDisplayData', () => {
         { value: 36.45, date: '2026-06-02', timestamp: '2026-06-02T07:00:00Z' },
       ]);
       expect(await displayFor('OvernightBodyTemperature')).toBe('36.5°C');
+    });
+
+    it('formats Health Connect SkinTemperature baseline+delta and delta-only records', async () => {
+      mockReadHealthRecords.mockResolvedValue([
+        {
+          startTime: '2026-06-01T23:00:00Z',
+          endTime: '2026-06-02T07:00:00Z',
+          baseline: { inCelsius: 34.1 },
+          deltas: [{ time: '2026-06-02T02:00:00Z', delta: { inCelsius: 0.3 } }],
+        },
+      ]);
+      expect(await displayFor('SkinTemperature')).toBe('34.4°C');
+
+      mockReadHealthRecords.mockResolvedValue([
+        {
+          startTime: '2026-06-01T23:00:00Z',
+          endTime: '2026-06-02T07:00:00Z',
+          deltas: [{ time: '2026-06-02T02:00:00Z', delta: { inCelsius: 0.3 } }],
+        },
+      ]);
+      expect(await displayFor('SkinTemperature')).toBe('+0.3°C');
     });
 
     it('formats zero-valued temperature, mass, height and glucose records', async () => {

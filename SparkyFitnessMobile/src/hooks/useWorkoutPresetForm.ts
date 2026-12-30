@@ -132,6 +132,8 @@ export function presetFormReducer(
                 : '',
             setType: (set.set_type as DraftSetType) ?? undefined,
             duration: set.duration,
+            targetPace: set.target_pace,
+            targetRpe: set.target_rpe,
             notes: set.notes,
           })),
         })),
@@ -163,6 +165,9 @@ export function presetFormReducer(
             restTime: set.rest_time,
             setType: (set.set_type as DraftSetType) ?? undefined,
             duration: set.duration,
+            // The pace and RPE it was planned at stay the targets (#4344).
+            targetPace: set.planned?.pace,
+            targetRpe: set.planned?.rpe,
             notes: set.notes,
             weight:
               set.weight != null

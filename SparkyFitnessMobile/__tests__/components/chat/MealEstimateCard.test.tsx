@@ -17,6 +17,30 @@ jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
+let mockMessages: unknown[] = [];
+jest.mock('@assistant-ui/react-native', () => ({
+  useAui: () => ({
+    thread: () => ({ getState: () => ({ messages: mockMessages }) }),
+    message: () => ({ getState: () => ({ id: 'estimate' }) }),
+  }),
+}));
+
+const mockChatPhotosToFiles = jest.fn((sources: readonly string[]) =>
+  sources.map((source) => `file:///${source}`)
+);
+jest.mock('../../../src/utils/chatPhotoFiles', () => ({
+  chatPhotosToFiles: (sources: readonly string[]) =>
+    mockChatPhotosToFiles(sources),
+}));
+
+const userPhoto = (id: string, ...images: string[]) => ({
+  id,
+  role: 'user',
+  content: [{ type: 'text', text: 'my lunch' }],
+  attachments: images.map((image) => ({ content: [{ type: 'image', image }] })),
+});
+const estimateMessage = { id: 'estimate', role: 'assistant', content: [] };
+
 let mockMealTypesLoading = false;
 jest.mock('../../../src/hooks/useMealTypes', () => ({
   useMealTypes: () => ({
@@ -140,6 +164,8 @@ describe('readMealEstimateToolResult', () => {
 describe('MealEstimateCard', () => {
   beforeEach(() => {
     mockNavigate.mockClear();
+    mockChatPhotosToFiles.mockClear();
+    mockMessages = [];
     mockMealTypesLoading = false;
   });
 
@@ -183,5 +209,48 @@ describe('MealEstimateCard', () => {
       screen: 'EstimateReview',
       params: { estimate: read!.estimate, request: {} },
     });
+  });
+
+  const openedPhotoUris = (toolName: string) => {
+    const read = readMealEstimateToolResult(toolPart({ toolName }));
+    render(<MealEstimateCard result={read!} />);
+    fireEvent.press(screen.getByTestId('meal-estimate-review'));
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    return mockNavigate.mock.calls[0][1].params.photoUris;
+  };
+
+  it('passes on every photo the estimate was made from (#4766)', () => {
+    mockMessages = [
+      userPhoto('u0', 'older'),
+      userPhoto('u1', 'plate', 'side'),
+      estimateMessage,
+    ];
+    expect(openedPhotoUris('sparky_analyze_food_image')).toEqual([
+      'file:///plate',
+      'file:///side',
+    ]);
+  });
+
+  it('never takes a photo sent after the estimate', () => {
+    mockMessages = [
+      userPhoto('u1', 'plate'),
+      estimateMessage,
+      userPhoto('u2', 'newer'),
+    ];
+    expect(openedPhotoUris('sparky_analyze_food_image')).toEqual([
+      'file:///plate',
+    ]);
+  });
+
+  it('gives a meal described in words no earlier photo', () => {
+    mockMessages = [userPhoto('u1', 'plate'), estimateMessage];
+    expect(openedPhotoUris('sparky_estimate_meal_description')).toBeUndefined();
+    expect(mockChatPhotosToFiles).not.toHaveBeenCalled();
+  });
+
+  it('still opens the review when the photo cannot be prepared', () => {
+    mockMessages = [userPhoto('u1', 'plate'), estimateMessage];
+    mockChatPhotosToFiles.mockReturnValueOnce([]);
+    expect(openedPhotoUris('sparky_analyze_food_image')).toBeUndefined();
   });
 });

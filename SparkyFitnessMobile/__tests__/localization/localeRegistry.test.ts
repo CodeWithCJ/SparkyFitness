@@ -73,4 +73,9 @@ describe('locale registry contracts', () => {
     );
     expect(normalizeLocaleFromRegistry('pt', synthetic)).toBeNull();
   });
+
+  it('preserves pt-BR for extended tags when pt (pt-PT) is also registered', () => {
+    expect(normalizeLocaleFromRegistry('pt-BR-u-nu-latn')).toBe('pt-BR');
+    expect(normalizeLocaleFromRegistry('pt-PT-u-nu-latn')).toBe('pt');
+  });
 });

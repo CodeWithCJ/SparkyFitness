@@ -5,10 +5,13 @@ import { authenticate } from '../middleware/authMiddleware.js';
 import { getClientIp } from '../utils/clientIp.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import exerciseStatsService from '../services/exerciseStatsService.js';
+import zone2TrendService from '../services/zone2TrendService.js';
 import {
   exerciseStatsSummaryQuerySchema,
   exerciseActivityQueryRequestSchema,
   powerCurveQuerySchema,
+  toWeekStart,
+  zone2TrendQuerySchema,
 } from '@workspace/shared';
 
 const router = express.Router();
@@ -339,6 +342,63 @@ router.get('/power-curve', authenticate, async (req, res, next) => {
     if (!targetUserId) return;
     const curve = await exerciseStatsService.getPowerCurve(targetUserId, days);
     res.status(200).json(curve);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /exercise-stats/zone2-trend:
+ *   get:
+ *     summary: Get how much of each week's running was in, above and below heart rate zone 2
+ *     tags: [Exercise Stats]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: userId
+ *         schema: { type: string, format: uuid }
+ *         description: Target user; defaults to the account the session is currently acting in. Requires reports permission for anyone else.
+ *       - in: query
+ *         name: weeks
+ *         schema: { type: integer, minimum: 4, maximum: 26, default: 12 }
+ *         description: Weeks covered, the current one included.
+ *       - in: query
+ *         name: weekStartsOn
+ *         schema: { type: integer, minimum: 0, maximum: 6, default: 1 }
+ *         description: First day of the week, 0 for Sunday.
+ *     responses:
+ *       200:
+ *         description: The zone 2 range and one item per week, oldest first.
+ *       400:
+ *         description: Target User ID is required, or weeks or weekStartsOn is out of range.
+ *       403:
+ *         description: Forbidden — no reports permission for the requested user.
+ */
+router.get('/zone2-trend', authenticate, async (req, res, next) => {
+  try {
+    const parsed = zone2TrendQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error:
+          'Invalid query. weeks must be a whole number from 4 to 26 and weekStartsOn from 0 to 6.',
+      });
+    }
+    const { userId, weeks, weekStartsOn } = parsed.data;
+    const targetUserId = await resolveAuthorizedTargetUserId(
+      req,
+      res,
+      userId,
+      'Forbidden: You do not have permission to view the Zone 2 trend for this user.'
+    );
+    if (!targetUserId) return;
+    const trend = await zone2TrendService.getZone2Trend(
+      targetUserId,
+      weeks,
+      toWeekStart(weekStartsOn)
+    );
+    res.status(200).json(trend);
   } catch (error) {
     next(error);
   }

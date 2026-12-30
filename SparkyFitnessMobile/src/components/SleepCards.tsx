@@ -58,7 +58,7 @@ const SleepCardIconTitle: React.FC<{ icon: IconName; title: string }> = ({
         color={accentPrimary}
         style={{ marginRight: 6 }}
       />
-      <Text className="font-bold text-text-secondary">{title}</Text>
+      <Text className="shrink font-bold text-text-secondary">{title}</Text>
     </>
   );
 };
@@ -93,7 +93,7 @@ const SleepCardShell: React.FC<SleepCardShellProps> = ({
       accessibilityLabel={accessibilityLabel}
     >
       <View className="flex-row items-center justify-between mb-2">
-        <View className="flex-row items-center">
+        <View className="flex-row items-center shrink">
           <SleepCardIconTitle icon={icon} title={title} />
         </View>
         <Icon name="chevron-forward" size={14} color={accentPrimary} />
@@ -124,14 +124,14 @@ const SleepSummary: React.FC<SleepSummaryProps> = ({ entry, clockValue }) => {
     : t('sleep.timeInBed', { defaultValue: 'Time in bed' });
 
   return (
-    <View className="flex-row items-end justify-between">
-      <View>
+    <View className="flex-row flex-wrap items-end justify-between gap-x-2 gap-y-2">
+      <View className="max-w-full">
         <Text className="text-2xl font-bold text-text-primary">
           {clockValue}
         </Text>
       </View>
 
-      <View className="items-end">
+      <View className="items-end max-w-full">
         <Text className="text-xs text-text-muted">{durationLabel}</Text>
         <Text className="text-base font-semibold text-text-primary">
           {formatSleepDuration(durationSeconds, t)}
@@ -139,7 +139,7 @@ const SleepSummary: React.FC<SleepSummaryProps> = ({ entry, clockValue }) => {
       </View>
 
       {sleepScoreOf(entry) != null ? (
-        <View testID="sleep-score" className="items-end">
+        <View testID="sleep-score" className="items-end max-w-full">
           <Text className="text-xs text-text-muted">
             {sleepScoreCaption(entry, t)}
           </Text>
@@ -235,7 +235,7 @@ export const NapsCard: React.FC<NapsCardProps> = ({
           <Pressable
             key={nap.id}
             testID={`nap-row-${nap.id}`}
-            className="flex-row items-center justify-between py-2"
+            className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 py-2"
             onPress={() =>
               navigation.navigate('SleepDetail', { entryId: nap.id, day })
             }

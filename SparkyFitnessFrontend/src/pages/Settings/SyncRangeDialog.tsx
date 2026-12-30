@@ -150,7 +150,7 @@ const SyncRangeDialog = ({
             <AlertDescription className="text-xs text-blue-700">
               {t(
                 'syncRangeDialog.polarWarning',
-                'Note: Polar only allows syncing data recorded after you connected your account to SparkyFitness.'
+                'Note: Polar gives up to 365 days of daily activity and heart rate, but only workouts uploaded after you connected your account to SparkyFitness.'
               )}
             </AlertDescription>
           </Alert>

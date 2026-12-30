@@ -367,6 +367,7 @@ describe('appPreferencesStore', () => {
         'routines',
         'labResults',
         'challenges',
+        'achievements',
       ]);
     });
 

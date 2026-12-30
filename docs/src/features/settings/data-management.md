@@ -26,7 +26,7 @@ Each row is one file type with an **Import** button. The import opens in a large
 | Check-in & Health Data (CSV) | Measurements, sleep, vitals, activity, hydration and mood |
 | Exercise Database (CSV) | Reusable exercises |
 | Workout History (CSV) | Past workouts, sets, reps and weights |
-| Workout Activities (FIT) | Workout and activity files from a watch |
+| Workout Activities (FIT, GPX, TCX) | Recorded workouts from a watch or another app |
 | C-CDA Health Records | Vitals and lab panels from MyChart XML or a Lucy .zip |
 
 If a file holds a food or exercise you already have, the import stops and names the duplicates. Remove them from the file and try again. A window with unsaved rows asks before it closes.

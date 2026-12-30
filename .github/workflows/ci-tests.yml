@@ -5,20 +5,28 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
       - "SparkyFitnessFrontend/**"
       - "SparkyFitnessMobile/**"
       - "SparkyFitnessServer/**"
       - "SparkyFitnessGarmin/**"
       - "shared/**"
+      - "awards/**"
       - ".github/workflows/ci-tests.yml"
   push:
     branches: [main]
     paths:
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
       - "SparkyFitnessFrontend/**"
       - "SparkyFitnessMobile/**"
       - "SparkyFitnessServer/**"
       - "SparkyFitnessGarmin/**"
       - "shared/**"
+      - "awards/**"
       - ".github/workflows/ci-tests.yml"
 
 permissions:
@@ -44,7 +52,7 @@ jobs:
       mobile: ${{ steps.filter.outputs.mobile }}
       server: ${{ steps.filter.outputs.server }}
       garmin: ${{ steps.filter.outputs.garmin }}
-      shared: ${{ steps.filter.outputs.shared }}
+      shared: ${{ steps.filter.outputs.shared == 'true' || steps.filter.outputs.awards == 'true' }}
       migrations: ${{ steps.filter.outputs.migrations }}
     steps:
       - name: Checkout code
@@ -57,23 +65,33 @@ jobs:
         id: filter
         with:
           filters: |
+            # A lockfile change can affect other apps even when only one
+            # package manifest changed. Check all consumers of the workspace.
+            shared: &shared
+              - 'shared/**'
+              - 'package.json'
+              - 'pnpm-workspace.yaml'
+              - 'pnpm-lock.yaml'
             frontend:
               - 'SparkyFitnessFrontend/**'
-              - 'shared/**'
+              - *shared
             mobile:
               - 'SparkyFitnessMobile/**'
-              - 'shared/**'
+              - *shared
             server:
               - 'SparkyFitnessServer/**'
-              - 'shared/**'
+              - *shared
             garmin:
               - 'SparkyFitnessGarmin/**'
-            shared:
-              - 'shared/**'
+            # awards:check compares these with the generated lists.
+            awards:
+              - 'awards/**'
             # Files whose change can break a fresh-install migration run.
             # Includes the jobs' own execution path (workflow + script) so a
             # change there can't break migration CI while the jobs gate out.
             migrations:
+              - 'pnpm-workspace.yaml'
+              - 'pnpm-lock.yaml'
               - 'SparkyFitnessServer/db/migrations/**'
               - 'SparkyFitnessServer/utils/mainSleepOrderSql.ts'
               - 'SparkyFitnessServer/tests/**/*.integration.test.ts'
@@ -96,6 +114,9 @@ jobs:
               - 'SparkyFitnessServer/services/exerciseCalorieLinkService.ts'
               - 'SparkyFitnessServer/models/activityDetailsRepository.ts'
               - 'SparkyFitnessServer/models/familyAccessRepository.ts'
+              - 'SparkyFitnessServer/services/mealShareService.ts'
+              - 'SparkyFitnessServer/services/mealShareImages.ts'
+              - 'SparkyFitnessServer/models/mealShareRepository.ts'
               - 'SparkyFitnessServer/models/workoutPresetRepository.ts'
               - 'SparkyFitnessServer/utils/manualFields.ts'
               - 'shared/src/utils/exerciseCalorieLink.ts'
@@ -115,6 +136,7 @@ jobs:
               - 'SparkyFitnessServer/models/symptomRepository.ts'
               - 'SparkyFitnessServer/services/symptomService.ts'
               - 'SparkyFitnessServer/models/userRepository.ts'
+              - 'SparkyFitnessServer/utils/standaloneCaffeineSql.ts'
               - 'SparkyFitnessServer/models/mealCopyRepository.ts'
               - 'SparkyFitnessServer/models/mealType.ts'
               - 'SparkyFitnessServer/services/mealCopyService.ts'
@@ -127,9 +149,12 @@ jobs:
               - 'SparkyFitnessServer/middleware/imageUpload.ts'
               - 'SparkyFitnessServer/models/foodMisc.ts'
               - 'SparkyFitnessServer/services/importedWorkoutHeartRate.ts'
+              - 'SparkyFitnessServer/services/zone2TrendService.ts'
               - 'SparkyFitnessServer/models/foodMerge.ts'
               - 'SparkyFitnessServer/models/exerciseMerge.ts'
               - 'SparkyFitnessServer/db/rls_policies.sql'
+              - 'SparkyFitnessServer/tests/labMarkerMerge.integration.test.ts'
+              - 'SparkyFitnessServer/models/labResultRepository.ts'
               - 'SparkyFitnessServer/models/food.ts'
               - 'SparkyFitnessServer/ai/tools/exerciseTools.ts'
               - 'SparkyFitnessServer/ai/tools/pagination.ts'

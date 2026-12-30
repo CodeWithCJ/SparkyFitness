@@ -23,6 +23,7 @@ import { buildCheckinTools } from './checkinTools.js';
 import { buildCustomNutrientTools } from './customNutrientTools.js';
 import { buildWaterContainerTools } from './waterContainerTools.js';
 import { buildCaffeineKineticsTools } from './caffeineKineticsTools.js';
+import { buildAchievementTools } from './achievementTools.js';
 import { buildBloodAlcoholTools } from './bloodAlcoholTools.js';
 import { buildCoachTools } from './coachTools.js';
 import { buildCompareTools } from './compareTools.js';
@@ -45,6 +46,10 @@ import { buildMealPlanTools } from './mealPlansTools.js';
 import { buildMedicationTools } from './medicationTools.js';
 import { buildSymptomTools } from './symptomTools.js';
 import { ENABLE_TOOLS_TOOL_NAME, buildMetaTools } from './metaTools.js';
+import {
+  applyShortToolVersions,
+  SHORT_VERSION_TOOLS,
+} from './coreToolSchemas.js';
 import { buildProfileTools } from './profileTools.js';
 import { buildReportTools } from './reportTools.js';
 import { buildVisionTools } from './visionTools.js';
@@ -157,6 +162,7 @@ const CATEGORY_BUILDERS: Record<
   coaching: [
     (u, tz) => buildCoachTools(u, tz),
     (u, tz) => buildEngagementTools(u, tz),
+    (u) => buildAchievementTools(u),
     (u) => buildWizardTools(u),
   ],
   vision: [
@@ -307,11 +313,7 @@ function addFamilyMembers(
   );
 }
 
-// Applies chat-provider tuning that only matters when the tools are sent to an
-// LLM provider through the AI SDK. The MCP surface skips this — MCP publishes
-// the schemas over JSON-RPC where strict-mode flags and Anthropic cache
-// markers are meaningless.
-function applyChatProviderTuning(
+function prepareInputSchemas(
   tools: ToolMap,
   forFamily: ReadonlySet<string>
 ): void {
@@ -333,6 +335,17 @@ function applyChatProviderTuning(
       ) as unknown as typeof t.inputSchema;
     }
   }
+}
+
+// Applies chat-provider tuning that only matters when the tools are sent to an
+// LLM provider through the AI SDK. The MCP surface skips this — MCP publishes
+// the schemas over JSON-RPC where strict-mode flags and Anthropic cache
+// markers are meaningless.
+function applyChatProviderTuning(
+  tools: ToolMap,
+  forFamily: ReadonlySet<string>
+): void {
+  prepareInputSchemas(tools, forFamily);
   // The published flat schemas are advisory; real validation is the strict
   // per-action union inside each handler. Strict provider-side mode must stay
   // off: OpenAI's Responses API treats an omitted flag as "attempt strict
@@ -432,6 +445,7 @@ export function buildChatbotTools(
     Object.assign(tools, buildAskTools());
   }
   if (providerTuning) {
+    if (profile === 'core') applyShortToolVersions(tools, 'core');
     applyChatProviderTuning(tools, addFamilyMembers(tools, userId, ctx));
   }
   // MCP passes a context only when it acts in a family member's account.
@@ -450,12 +464,19 @@ export function buildChatbotTools(
   return tools;
 }
 
+type PublishedTool = Pick<Tool, 'description' | 'inputSchema'>;
+
 interface ChatToolSurface {
   tools: ToolMap;
+  /**
+   * What the full version of a shortened tool publishes, for a turn that needs
+   * it. Same name and handler, so only these two are swapped (full profile).
+   */
+  fullVersions: Record<string, PublishedTool>;
   toolNamesByCategory: Record<ChatToolCategorySlug, string[]>;
 }
 
-// Memoized per (userId, tz): same TTL/eviction policy as buildChatbotTools.
+// Memoized per (profile, userId, tz): same TTL/eviction policy as buildChatbotTools.
 const surfaceCache = new Map<
   string,
   { surface: ChatToolSurface; expiresAt: number }
@@ -473,9 +494,10 @@ const surfaceCache = new Map<
 export function buildChatToolSurface(
   userId: string,
   tz: string,
-  ctx?: ToolBuildContext
+  ctx?: ToolBuildContext,
+  profile: ChatToolProfile = 'full'
 ): ChatToolSurface {
-  const key = `${tz}|${userId}`;
+  const key = `${profile}|${tz}|${userId}`;
   const now = Date.now();
   // Same rule as buildChatbotTools: a per-turn context must never be cached,
   // or one turn's photo-estimate sink would be handed to the next.
@@ -490,6 +512,16 @@ export function buildChatToolSurface(
     tz,
     ctx
   );
+  const fullTools: ToolMap =
+    profile === 'full'
+      ? Object.fromEntries(
+          Object.values(SHORT_VERSION_TOOLS).map((name) => [
+            name,
+            { ...tools[name] },
+          ])
+        )
+      : {};
+  applyShortToolVersions(tools, profile);
   // After Sparky's own tools and before the two below, which keeps the cache
   // breakpoint on the escalation tool. Their names all start with mcp_, which
   // no built-in tool uses, so none can replace one.
@@ -503,9 +535,16 @@ export function buildChatToolSurface(
   // active, so the marker is always sent regardless of per-request narrowing.
   Object.assign(tools, buildMetaTools());
   applyChatProviderTuning(tools, addFamilyMembers(tools, userId, ctx));
+  prepareInputSchemas(fullTools, addFamilyMembers(fullTools, userId, ctx));
   fixToolActor(tools, ctx?.actorUserId ?? userId, userId);
 
-  const surface: ChatToolSurface = { tools, toolNamesByCategory };
+  const fullVersions = Object.fromEntries(
+    Object.entries(fullTools).map(([name, { description, inputSchema }]) => [
+      name,
+      { description, inputSchema },
+    ])
+  );
+  const surface: ChatToolSurface = { tools, fullVersions, toolNamesByCategory };
   if (!cacheable) return surface;
 
   if (surfaceCache.size >= TOOL_CACHE_MAX_ENTRIES) {
@@ -516,4 +555,4 @@ export function buildChatToolSurface(
   return surface;
 }
 
-export { ENABLE_TOOLS_TOOL_NAME, ASK_USER_TOOL_NAME };
+export { ENABLE_TOOLS_TOOL_NAME, ASK_USER_TOOL_NAME, SHORT_VERSION_TOOLS };

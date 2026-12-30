@@ -1,5 +1,11 @@
 import React from 'react';
-import { render as rtlRender, screen } from '@testing-library/react-native';
+import { mockWindowSize } from '../../helpers/mockWindowSize';
+import { Linking, TouchableOpacity } from 'react-native';
+import {
+  fireEvent,
+  render as rtlRender,
+  screen,
+} from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { OnlineResultRow } from '../../../src/components/foodSearch/FoodSearchResultRow';
 import type { ExternalFoodItem } from '../../../src/types/externalFoods';
@@ -14,7 +20,9 @@ const render = (ui: React.ReactElement) =>
   rtlRender(
     <QueryClientProvider
       client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        new QueryClient({
+          defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+        })
       }
     >
       {ui}
@@ -49,6 +57,68 @@ const createExternalFood = (
 });
 
 describe('OnlineResultRow', () => {
+  it.each([
+    [360, 1, false],
+    [360, 1.15, false],
+    [360, 1.6, true],
+    [360, 3.571, true],
+    [1024, 2.6, false],
+    [1024, 3.2, true],
+  ])(
+    'keeps provider results legible and selectable at %i dp / %fx',
+    (width, fontScale, stacked) => {
+      const dimensions = mockWindowSize(width, fontScale);
+      try {
+        const onSelect = jest.fn();
+        const item = createExternalFood({ brand: 'Example brand' });
+        render(
+          <OnlineResultRow
+            item={item}
+            badge="Example provider"
+            providerId="example"
+            accentColor="#007AFF"
+            loadingFoodId={null}
+            getProviderColor={() => '#007AFF'}
+            onSelect={onSelect}
+          />
+        );
+        expect(
+          screen.root.findByType(TouchableOpacity).props.style
+        ).toMatchObject({ flexDirection: stacked ? 'column' : 'row' });
+        fireEvent.press(screen.getByText('89 kcal'));
+        expect(onSelect).toHaveBeenCalledWith(item, 'example');
+      } finally {
+        dimensions.mockRestore();
+      }
+    }
+  );
+
+  it('responds to narrower and wider rows inside the tablet column', () => {
+    const dimensions = mockWindowSize(1024, 2.6);
+    try {
+      render(
+        <OnlineResultRow
+          item={createExternalFood()}
+          accentColor="#007AFF"
+          loadingFoodId={null}
+          getProviderColor={() => '#007AFF'}
+          onSelect={jest.fn()}
+        />
+      );
+      const row = screen.root.findByType(TouchableOpacity);
+      fireEvent(screen.root, 'layout', {
+        nativeEvent: { layout: { width: 688 } },
+      });
+      expect(row.props.style).toMatchObject({ flexDirection: 'column' });
+      fireEvent(screen.root, 'layout', {
+        nativeEvent: { layout: { width: 720 } },
+      });
+      expect(row.props.style).toMatchObject({ flexDirection: 'row' });
+    } finally {
+      dimensions.mockRestore();
+    }
+  });
+
   it('renders calories and "Tap for full nutrition" when has_core_nutrition is false but has_calories is true', () => {
     render(
       <OnlineResultRow
@@ -118,5 +188,42 @@ describe('OnlineResultRow', () => {
 
     expect(screen.getByText('89 kcal')).toBeTruthy();
     expect(screen.getByText(/Protein/i)).toBeTruthy();
+  });
+
+  it('links the credit of Food Info without selecting the food (#4628)', () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const onSelect = jest.fn();
+    render(
+      <OnlineResultRow
+        item={createExternalFood({ provider_type: 'food-info' })}
+        badge="My renamed provider"
+        accentColor="#007AFF"
+        loadingFoodId={null}
+        getProviderColor={() => '#007AFF'}
+        onSelect={onSelect}
+      />
+    );
+
+    fireEvent.press(
+      screen.getByRole('link', { name: 'Nutrition data by Food Info' })
+    );
+    expect(openURL).toHaveBeenCalledWith(
+      'https://food-info.org/?utm_source=api-credit'
+    );
+    expect(onSelect).not.toHaveBeenCalled();
+    openURL.mockRestore();
+  });
+
+  it('shows no credit for other providers', () => {
+    render(
+      <OnlineResultRow
+        item={createExternalFood({ provider_type: 'usda' })}
+        accentColor="#007AFF"
+        loadingFoodId={null}
+        getProviderColor={() => '#007AFF'}
+        onSelect={jest.fn()}
+      />
+    );
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

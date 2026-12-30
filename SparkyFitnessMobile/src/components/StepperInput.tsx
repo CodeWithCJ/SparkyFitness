@@ -90,6 +90,8 @@ export function useStepperDraft({
   };
 }
 
+export const STEPPER_BUTTON_ROW_HEIGHT = 44;
+
 interface StepperInputProps {
   value: string;
   onChangeText: (text: string) => void;
@@ -114,6 +116,8 @@ interface StepperInputProps {
   };
   /** Compact size for inline use in set rows */
   compact?: boolean;
+  inputWidth?: number;
+  controlHeight?: number;
   /**
    * Stretch to the parent's width with a flexible input, keeping the compact
    * buttons but padding their hit area to 44pt tall. For dense set rows.
@@ -124,6 +128,8 @@ interface StepperInputProps {
    * value is an arithmetic expression, where stepping is meaningless.
    */
   hideSteppers?: boolean;
+  /** Move the two buttons below the input if the row is too narrow. */
+  stacked?: boolean;
 }
 
 function StepperInput({
@@ -140,8 +146,11 @@ function StepperInput({
   inputRef,
   accessibilityLabels,
   compact = false,
+  inputWidth = compact ? 48 : 56,
+  controlHeight,
   fill = false,
   hideSteppers = false,
+  stacked = false,
 }: StepperInputProps) {
   const [accentColor, borderSubtle] = useCSSVariable([
     '--color-accent-primary',
@@ -150,7 +159,7 @@ function StepperInput({
   const [isFocused, setIsFocused] = useState(false);
 
   const size = compact || fill ? 32 : 40;
-  const inputWidth = compact ? 48 : 56;
+  const height = controlHeight ?? size;
   const iconSize = compact || fill ? 18 : 20;
   const fontSize = compact || fill ? 16 : 20;
   const buttonHitSlop = fill ? { top: 6, bottom: 6 } : undefined;
@@ -158,8 +167,17 @@ function StepperInput({
   // (two stepper slots + the input) and let the input fill the freed space.
   const reserveStepperSpace = hideSteppers && !fill;
   const inputFlex = fill || reserveStepperSpace;
+  const stackButtons = stacked && !hideSteppers;
 
   const borderColor = isFocused ? accentColor : borderSubtle;
+  const lowerButton = stackButtons
+    ? {
+        flex: 1,
+        height: STEPPER_BUTTON_ROW_HEIGHT,
+        borderTopColor: borderColor,
+        borderTopWidth: 1,
+      }
+    : null;
   const {
     onFocus: externalOnFocus,
     onBlur: externalOnBlur,
@@ -172,7 +190,12 @@ function StepperInput({
       style={{
         borderWidth: 1,
         borderColor,
-        ...(reserveStepperSpace ? { width: size + inputWidth + size } : null),
+        width: stacked
+          ? '100%'
+          : reserveStepperSpace
+            ? size * 2 + inputWidth
+            : undefined,
+        paddingTop: stackButtons ? height : undefined,
       }}
     >
       {!hideSteppers && (
@@ -180,9 +203,10 @@ function StepperInput({
           onPress={onDecrement}
           style={{
             width: size,
-            height: size,
+            height,
             borderRightWidth: 1,
             borderRightColor: borderColor,
+            ...lowerButton,
           }}
           className="items-center justify-center"
           activeOpacity={0.7}
@@ -212,11 +236,15 @@ function StepperInput({
         className="text-text-primary text-base text-center"
         style={{
           ...(inputFlex ? { flex: 1, minWidth: 0 } : { width: inputWidth }),
-          height: size,
+          height,
           fontSize,
           lineHeight: fontSize + 2,
           padding: 0,
           fontVariant: ['tabular-nums'],
+          // Keep the input mounted while expressions hide the buttons.
+          ...(stackButtons
+            ? { position: 'absolute', top: 0, width: '100%' }
+            : null),
         }}
         accessibilityLabel={accessibilityLabels?.input}
         {...restInputProps}
@@ -226,9 +254,10 @@ function StepperInput({
           onPress={onIncrement}
           style={{
             width: size,
-            height: size,
+            height,
             borderLeftWidth: 1,
             borderLeftColor: borderColor,
+            ...lowerButton,
           }}
           className="items-center justify-center"
           activeOpacity={0.7}

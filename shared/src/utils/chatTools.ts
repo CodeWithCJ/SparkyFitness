@@ -271,6 +271,37 @@ export function chatResultText(
     : cleaned.text;
 }
 
+type ChatApproval = {
+  id: string;
+  approved?: boolean;
+  resolution?: 'cancelled' | 'expired';
+};
+const unansweredApprovals = new Map<string, ChatApproval>();
+
+/**
+ * The approval to draw a tool call with. Sending a new message makes the chat
+ * library drop the approval of a call nobody answered and mark the call as
+ * failed, and only the approval says that it did not run. Kept outside the
+ * cards, which lose their state when a list redraws them, and by message too,
+ * so the same tool call id in another message cannot match.
+ */
+export function chatCallApproval<T extends ChatApproval>(
+  messageId: string,
+  call: { toolCallId: string; approval?: T; isError?: boolean }
+): T | ChatApproval | undefined {
+  const key = `${messageId}:${call.toolCallId}`;
+  if (!call.approval) {
+    const kept = call.isError ? unansweredApprovals.get(key) : undefined;
+    return kept && { ...kept, resolution: kept.resolution ?? 'cancelled' };
+  }
+  if (call.approval.approved === undefined) {
+    unansweredApprovals.set(key, call.approval);
+  } else {
+    unansweredApprovals.delete(key);
+  }
+  return call.approval;
+}
+
 export function chatApprovalState(
   approval:
     { approved?: boolean; resolution?: string; reason?: string } | undefined,

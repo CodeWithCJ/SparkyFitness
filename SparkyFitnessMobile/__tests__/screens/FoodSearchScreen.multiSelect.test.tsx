@@ -1,4 +1,5 @@
 import React from 'react';
+import { mockWindowSize } from '../helpers/mockWindowSize';
 import { QueryClient } from '@tanstack/react-query';
 const mockIdentityClient = new QueryClient();
 jest.mock('@tanstack/react-query', () => ({
@@ -169,9 +170,10 @@ describe('FoodSearchScreen multi-select', () => {
     );
   }
 
+  afterEach(() => mockIdentityClient.clear());
+
   beforeEach(() => {
     jest.clearAllMocks();
-    mockIdentityClient.clear();
     mockIdentityClient.setQueryData(['userProfile'], { id: 'user-1' });
     mockIdentityClient.setQueryData(['serverConfigs'], {
       activeConfig: { id: 'server-1', url: 'https://example.test' },
@@ -262,6 +264,51 @@ describe('FoodSearchScreen multi-select', () => {
       pickerMode: 'meal-builder',
     });
     expect(screen.queryByLabelText('Select')).toBeNull();
+  });
+
+  test.each([
+    [320, 1, false],
+    [360, 1.15, false],
+    [360, 1.6, true],
+    [402, 3.571, true],
+    [360, 3.2, true],
+    [1024, 2.6, false],
+    [1024, 3.2, true],
+  ])(
+    'keeps values out of the name column in selection mode at %i dp / %fx',
+    (width, fontScale, stacked) => {
+      const dimensions = mockWindowSize(width, fontScale);
+      try {
+        const screen = renderLanding();
+        fireEvent.press(screen.getByLabelText('Select'));
+        const row = screen.getByLabelText('Select Greek Chicken');
+        expect(row).toHaveStyle({ flexDirection: stacked ? 'column' : 'row' });
+        expect(
+          screen.getByText('Greek Chicken').props.numberOfLines
+        ).toBeUndefined();
+        fireEvent.press(screen.getByText('Greek Chicken'));
+        expect(row.props.accessibilityState.checked).toBe(true);
+      } finally {
+        dimensions.mockRestore();
+      }
+    }
+  );
+
+  test('keeps a local food selected as its tablet column resizes', () => {
+    const dimensions = mockWindowSize(1024, 2.6);
+    try {
+      const screen = renderLanding();
+      fireEvent.press(screen.getByLabelText('Select'));
+      const row = screen.getByLabelText('Select Greek Chicken');
+      fireEvent.press(row);
+      fireEvent(row, 'layout', { nativeEvent: { layout: { width: 688 } } });
+      expect(row).toHaveStyle({ flexDirection: 'column' });
+      fireEvent(row, 'layout', { nativeEvent: { layout: { width: 720 } } });
+      expect(row).toHaveStyle({ flexDirection: 'row' });
+      expect(row.props.accessibilityState.checked).toBe(true);
+    } finally {
+      dimensions.mockRestore();
+    }
   });
 
   test('a food row toggles selection instead of navigating in select mode', () => {

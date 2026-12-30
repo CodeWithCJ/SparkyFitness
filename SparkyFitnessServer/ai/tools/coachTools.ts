@@ -15,6 +15,7 @@ import coachRepository from '../../models/coachRepository.js';
 import reportRepository from '../../models/reportRepository.js';
 import symptomRepository from '../../models/symptomRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
+import { canReadGoals } from './goalAccess.js';
 import { normalizeDayKeywords } from './dates.js';
 import { toolDateRangeError } from './schemas/common.js';
 import { getResolvedExerciseCaloriesTotal } from '../../services/exerciseCalorieRangeService.js';
@@ -76,7 +77,10 @@ async function getHealthSummary(
     startDate,
     end
   );
-  const daysLogged = nutritionDays.length;
+  // Synced caffeine on its own is not a logged day, and would lower the averages.
+  const daysLogged = nutritionDays.filter(
+    (day: Record<string, unknown>) => !day.is_standalone_caffeine_only
+  ).length;
   const sumOf = (key: string) =>
     nutritionDays.reduce(
       (sum: number, day: Record<string, unknown>) =>
@@ -387,6 +391,7 @@ async function getGoalAdherence(
   end: string,
   today: string
 ) {
+  if (!(await canReadGoals(userId))) return null;
   const [nutritionDays, goalsByDate] = await Promise.all([
     reportRepository.getDailyNutritionTotalsRange(userId, start, end),
     goalService.getUserGoalsForRange(userId, start, end, true) as Promise<
@@ -697,6 +702,7 @@ export function buildCoachTools(userId: string, tz: string) {
           return formatZodError(parsed.error);
         }
         try {
+          if (!(await canReadGoals(userId))) return ERRORS.NOT_ALLOWED();
           const [review, prefs] = await Promise.all([
             calorieTargetReviewService.getCalorieTargetReview(
               userId,

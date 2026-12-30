@@ -38,6 +38,7 @@ export type SettingsSearchRoute =
   | 'DiarySettings'
   | 'ReportsSettings'
   | 'AddMenuSettings'
+  | 'AppIconShortcutsSettings'
   | 'WarmupSettings'
   | 'HeartRateZonesSettings'
   | 'HealthTrendsSettings'
@@ -122,9 +123,11 @@ export function buildSettingsSearchIndex(
       defaultValue: 'Blood pressure',
     }),
     social: t('featureSettings.social.title', { defaultValue: 'Social' }),
+    achievements: t('achievements.title', { defaultValue: 'Achievements' }),
     immunizations: t('featureSettings.immunizations.title', {
       defaultValue: 'Immunizations',
     }),
+    injuries: t('injuries.title', { defaultValue: 'Injuries' }),
     symptoms: t('featureSettings.symptoms.title', { defaultValue: 'Symptoms' }),
     seasonal: t('featureSettings.seasonal.title', {
       defaultValue: 'Seasonal effects',
@@ -358,6 +361,17 @@ export function buildSettingsSearchIndex(
         defaultValue: 'plus button add menu',
       }),
       route: 'AddMenuSettings',
+    },
+    {
+      id: 'appIconShortcuts',
+      title: t('settings.rows.appIconShortcuts', {
+        defaultValue: 'App Icon Shortcuts',
+      }),
+      path: t('settings.rows.app', { defaultValue: 'App Settings' }),
+      keywords: t('settings.search.keywords.appIconShortcuts', {
+        defaultValue: 'launcher long press home screen pin quick actions',
+      }),
+      route: 'AppIconShortcutsSettings',
     },
     a.connected &&
       a.sessionAuth && {
@@ -775,6 +789,18 @@ export function buildSettingsSearchIndex(
       }),
       route: 'CalorieSettings',
       settingId: 'calorieMode',
+    },
+    {
+      id: 'workoutRefuel',
+      title: t('calorieSettings.workoutRefuel.title', {
+        defaultValue: 'Workout refuel',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      keywords: t('settings.search.keywords.workoutRefuel', {
+        defaultValue: 'exercise eat back run carbs adaptive',
+      }),
+      route: 'CalorieSettings',
+      settingId: 'workoutRefuel',
     },
     {
       id: 'exerciseMacros',
@@ -2096,12 +2122,53 @@ export function buildSettingsSearchIndex(
       route: 'AddMenuSettings',
       settingId: 'quickActionTiles',
     },
+    a.connected && {
+      id: 'weeklyBudget',
+      title: t('calorieSettings.weeklyBudget.title', {
+        defaultValue: 'Weekly calorie budget',
+      }),
+      keywords: t('settings.search.keywords.weeklyBudget', {
+        defaultValue: 'carry over carryover largest daily change cap percent',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      route: 'CalorieSettings',
+      settingId: 'weeklyBudget',
+    },
+    {
+      id: 'appIconShortcutsMenu',
+      title: t('appIconShortcuts.searchMenuTitle', {
+        defaultValue: 'Menu shortcuts',
+      }),
+      path: t('settings.rows.appIconShortcuts', {
+        defaultValue: 'App Icon Shortcuts',
+      }),
+      keywords: t('settings.search.keywords.appIconShortcutsMenu', {
+        defaultValue: 'launcher long press home screen pin reorder',
+      }),
+      route: 'AppIconShortcutsSettings',
+      settingId: 'appIconShortcutsMenu',
+    },
     ...FEATURE_KEYS.filter(
       (key) => a.connected && isFeatureOffered(key, 'mobile')
     ).map((key) => ({
       id: `feature.${key}`,
       title: featureTitles[key],
+      ...(key === 'injuries'
+        ? {
+            keywords: t('settings.search.keywords.injuries', {
+              defaultValue: 'pain recovery hurt strain',
+            }),
+          }
+        : {}),
       path: featuresName,
+      ...(key === 'achievements'
+        ? {
+            keywords: t('settings.search.keywords.featureAchievements', {
+              defaultValue:
+                'xp points levels badges quests streak leaderboard awards',
+            }),
+          }
+        : {}),
       route: 'FeatureSettings' as const,
       settingId: `feature.${key}`,
     })),

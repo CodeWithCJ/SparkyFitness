@@ -37,8 +37,26 @@ import { CnfBulkImportDialog } from './CnfBulkImportDialog';
 import { LivsmedelsverketBulkImportDialog } from './LivsmedelsverketBulkImportDialog';
 import { BlsBulkImportDialog } from './BlsBulkImportDialog';
 import { FineliBulkImportDialog } from './FineliBulkImportDialog';
+import { MatvaretabellenBulkImportDialog } from './MatvaretabellenBulkImportDialog';
+import { CofidBulkImportDialog } from './CofidBulkImportDialog';
+import { FridaBulkImportDialog } from './FridaBulkImportDialog';
+import { AusnutBulkImportDialog } from './AusnutBulkImportDialog';
+import { CiqualBulkImportDialog } from './CiqualBulkImportDialog';
+import { OpenNutritionBulkImportDialog } from './OpenNutritionBulkImportDialog';
 import { FineliCredit } from './FineliCredit';
+import { MatvaretabellenCredit } from './MatvaretabellenCredit';
+import { CofidCredit } from './CofidCredit';
+import { FridaCredit } from './FridaCredit';
+import { AusnutCredit } from './AusnutCredit';
+import { CiqualCredit } from './CiqualCredit';
+import { OpenNutritionCredit } from './OpenNutritionCredit';
 import { useFineliStatusQuery } from '@/hooks/Foods/useFineli';
+import { useMatvaretabellenStatusQuery } from '@/hooks/Foods/useMatvaretabellen';
+import { useCofidStatusQuery } from '@/hooks/Foods/useCofid';
+import { useFridaStatusQuery } from '@/hooks/Foods/useFrida';
+import { useAusnutStatusQuery } from '@/hooks/Foods/useAusnut';
+import { useCiqualStatusQuery } from '@/hooks/Foods/useCiqual';
+import { useOpenNutritionStatusQuery } from '@/hooks/Foods/useOpenNutrition';
 import { Trans } from 'react-i18next';
 
 import {
@@ -179,6 +197,30 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'Fineli website',
     url: 'https://fineli.fi',
   },
+  matvaretabellen: {
+    label: 'Matvaretabellen website',
+    url: 'https://www.matvaretabellen.no/en/',
+  },
+  cofid: {
+    label: 'GOV.UK CoFID page',
+    url: 'https://www.gov.uk/government/publications/composition-of-foods-integrated-dataset-cofid',
+  },
+  frida: {
+    label: 'Frida website',
+    url: 'https://frida.fooddata.dk/',
+  },
+  ausnut: {
+    label: 'FSANZ AUSNUT page',
+    url: 'https://www.foodstandards.gov.au/science-data/food-nutrient-databases/ausnut/data-files',
+  },
+  ciqual: {
+    label: 'ANSES Ciqual website',
+    url: 'https://ciqual.anses.fr/',
+  },
+  opennutrition: {
+    label: 'OpenNutrition website',
+    url: 'https://www.opennutrition.app',
+  },
 };
 
 export const ProviderCard = ({
@@ -209,9 +251,75 @@ export const ProviderCard = ({
   const { data: fineliStatus } = useFineliStatusQuery({
     enabled: isFineli && isAdminMode,
   });
+  const [isMatvaretabellenDialogOpen, setIsMatvaretabellenDialogOpen] =
+    useState(false);
+  const isMatvaretabellen = provider.provider_type === 'matvaretabellen';
+  const { data: matvaretabellenStatus } = useMatvaretabellenStatusQuery({
+    enabled: isMatvaretabellen && isAdminMode,
+  });
+  const [isCofidDialogOpen, setIsCofidDialogOpen] = useState(false);
+  const isCofid = provider.provider_type === 'cofid';
+  const { data: cofidStatus } = useCofidStatusQuery({
+    enabled: isCofid && isAdminMode,
+  });
+  const [isFridaDialogOpen, setIsFridaDialogOpen] = useState(false);
+  const isFrida = provider.provider_type === 'frida';
+  const { data: fridaStatus } = useFridaStatusQuery({
+    enabled: isFrida && isAdminMode,
+  });
+  const [isAusnutDialogOpen, setIsAusnutDialogOpen] = useState(false);
+  const isAusnut = provider.provider_type === 'ausnut';
+  const { data: ausnutStatus } = useAusnutStatusQuery({
+    enabled: isAusnut && isAdminMode,
+  });
+  const [isCiqualDialogOpen, setIsCiqualDialogOpen] = useState(false);
+  const isCiqual = provider.provider_type === 'ciqual';
+  const { data: ciqualStatus } = useCiqualStatusQuery({
+    enabled: isCiqual && isAdminMode,
+  });
+  const [isOpenNutritionDialogOpen, setIsOpenNutritionDialogOpen] =
+    useState(false);
+  const isOpenNutrition = provider.provider_type === 'opennutrition';
+  const { data: openNutritionStatus } = useOpenNutritionStatusQuery({
+    enabled: isOpenNutrition && isAdminMode,
+  });
   // The mass-imported catalogs share their import button and progress.
-  const isCatalog = isBls || isFineli;
-  const catalogImport = (isBls ? blsStatus : fineliStatus)?.import;
+  const catalog = isBls
+    ? { status: blsStatus, openDialog: () => setIsBlsDialogOpen(true) }
+    : isFineli
+      ? { status: fineliStatus, openDialog: () => setIsFineliDialogOpen(true) }
+      : isMatvaretabellen
+        ? {
+            status: matvaretabellenStatus,
+            openDialog: () => setIsMatvaretabellenDialogOpen(true),
+          }
+        : isCofid
+          ? {
+              status: cofidStatus,
+              openDialog: () => setIsCofidDialogOpen(true),
+            }
+          : isFrida
+            ? {
+                status: fridaStatus,
+                openDialog: () => setIsFridaDialogOpen(true),
+              }
+            : isAusnut
+              ? {
+                  status: ausnutStatus,
+                  openDialog: () => setIsAusnutDialogOpen(true),
+                }
+              : isCiqual
+                ? {
+                    status: ciqualStatus,
+                    openDialog: () => setIsCiqualDialogOpen(true),
+                  }
+                : isOpenNutrition
+                  ? {
+                      status: openNutritionStatus,
+                      openDialog: () => setIsOpenNutritionDialogOpen(true),
+                    }
+                  : null;
+  const catalogImport = catalog?.status?.import;
   const { data: providerTypes } = useExternalProviderTypesQuery();
   const yazioDisplay = decodeYazioAppId(provider.app_id);
   const {
@@ -785,13 +893,11 @@ export const ProviderCard = ({
             </Button>
           )}
 
-          {isAdminMode && isCatalog && (
+          {isAdminMode && catalog && (
             <Button
               variant={catalogImport?.isRunning ? 'secondary' : 'outline'}
               size="sm"
-              onClick={() =>
-                isBls ? setIsBlsDialogOpen(true) : setIsFineliDialogOpen(true)
-              }
+              onClick={catalog.openDialog}
               disabled={loading}
               title={t(
                 'settings.providerCard.bulkImportReSync',
@@ -1157,7 +1263,47 @@ export const ProviderCard = ({
           </p>
         )}
 
-        {isCatalog && (
+        {isMatvaretabellen && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <MatvaretabellenCredit
+              version={matvaretabellenStatus?.catalog?.version}
+            />
+          </p>
+        )}
+
+        {isCofid && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <CofidCredit version={cofidStatus?.catalog?.version} />
+          </p>
+        )}
+
+        {isFrida && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <FridaCredit version={fridaStatus?.catalog?.version} />
+          </p>
+        )}
+
+        {isAusnut && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <AusnutCredit version={ausnutStatus?.catalog?.version} />
+          </p>
+        )}
+
+        {isCiqual && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <CiqualCredit version={ciqualStatus?.catalog?.version} />
+          </p>
+        )}
+
+        {isOpenNutrition && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <OpenNutritionCredit
+              version={openNutritionStatus?.catalog?.version}
+            />
+          </p>
+        )}
+
+        {catalog && (
           <>
             {catalogImport?.isRunning && (
               <div className="mt-3 space-y-2 rounded-lg border bg-muted/40 p-3 max-w-2xl">
@@ -1558,6 +1704,48 @@ export const ProviderCard = ({
         <FineliBulkImportDialog
           open={isFineliDialogOpen}
           onOpenChange={setIsFineliDialogOpen}
+        />
+      )}
+
+      {isMatvaretabellen && isAdminMode && (
+        <MatvaretabellenBulkImportDialog
+          open={isMatvaretabellenDialogOpen}
+          onOpenChange={setIsMatvaretabellenDialogOpen}
+        />
+      )}
+
+      {isCofid && isAdminMode && (
+        <CofidBulkImportDialog
+          open={isCofidDialogOpen}
+          onOpenChange={setIsCofidDialogOpen}
+        />
+      )}
+
+      {isFrida && isAdminMode && (
+        <FridaBulkImportDialog
+          open={isFridaDialogOpen}
+          onOpenChange={setIsFridaDialogOpen}
+        />
+      )}
+
+      {isAusnut && isAdminMode && (
+        <AusnutBulkImportDialog
+          open={isAusnutDialogOpen}
+          onOpenChange={setIsAusnutDialogOpen}
+        />
+      )}
+
+      {isCiqual && isAdminMode && (
+        <CiqualBulkImportDialog
+          open={isCiqualDialogOpen}
+          onOpenChange={setIsCiqualDialogOpen}
+        />
+      )}
+
+      {isOpenNutrition && isAdminMode && (
+        <OpenNutritionBulkImportDialog
+          open={isOpenNutritionDialogOpen}
+          onOpenChange={setIsOpenNutritionDialogOpen}
         />
       )}
     </div>

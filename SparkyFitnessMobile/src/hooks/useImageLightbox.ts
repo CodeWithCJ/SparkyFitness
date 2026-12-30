@@ -1,10 +1,13 @@
 import { useCallback, useState } from 'react';
 import type { ImageLightboxProps } from '../components/ImageLightbox';
 
-/** Per-open extras: an exercise viewer brings its own image resolver and controls. */
+/**
+ * Per-open extras: an exercise viewer brings its own image resolver and
+ * controls, the photo picker one that also opens photos not uploaded yet.
+ */
 export type LightboxOpenOptions = Pick<
   ImageLightboxProps,
-  'getImageSource' | 'controls'
+  'getImageSource' | 'controls' | 'autoPlay'
 >;
 
 type LightboxState = {

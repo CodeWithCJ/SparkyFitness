@@ -12,6 +12,7 @@ import {
   normalizeEnergyUnit,
   isCardioModality,
   isRawSeriesCategory,
+  plannedTargetsFromTemplate,
   resolveExerciseModality,
   type ExerciseSessionResponse,
   type PresetSessionExerciseRequest,
@@ -60,6 +61,7 @@ import DiaryEntrySelectionBar, {
   createDiaryEntrySelectionHeader,
 } from '../components/DiaryEntrySelectionBar';
 import DiaryCalorieMacroSummary from '../components/DiaryCalorieMacroSummary';
+import WeeklyCalorieBudgetCard from '../components/WeeklyCalorieBudgetCard';
 import EmptyDayIllustration from '../components/EmptyDayIllustration';
 import ExerciseSummary from '../components/ExerciseSummary';
 import FoodSummary from '../components/FoodSummary';
@@ -579,6 +581,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                           : (set.rest_time ?? null),
                         notes: set.notes ?? null,
                         rpe: null,
+                        planned: plannedTargetsFromTemplate(set, modality),
                         completed_at: null,
                       })),
               });
@@ -611,6 +614,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                       : (set.rest_time ?? null),
                     notes: set.notes ?? null,
                     rpe: null,
+                    planned: plannedTargetsFromTemplate(set, modality),
                     completed_at: null,
                   })),
           });
@@ -1012,6 +1016,12 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             customNutrients={customNutrients}
           />
         )}
+        {summary.weeklyCalorieBudget && (
+          <WeeklyCalorieBudgetCard
+            budget={summary.weeklyCalorieBudget}
+            eatenToday={summary.calorieBalance.eaten}
+          />
+        )}
         {!isDayEmpty && (
           <WakeUpCard
             entry={wakeUp}
@@ -1084,7 +1094,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
               day={selectedDate}
               navigation={navigation}
             />
-            <RoutinesCard variant="section" selectedDate={selectedDate} />
+            <RoutinesCard
+              variant="section"
+              selectedDate={selectedDate}
+              onEdit={() => navigation.navigate('CustomCategories')}
+            />
             <MeasurementsSummary
               measurements={measurements}
               customMeasurements={manualCustomMeasurements}

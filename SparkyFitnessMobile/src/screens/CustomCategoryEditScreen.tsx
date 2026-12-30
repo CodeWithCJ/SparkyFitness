@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { ROUTINE_UNIT } from '@workspace/shared';
 import { Pressable, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useTranslation } from 'react-i18next';
@@ -172,8 +173,17 @@ const CustomCategoryEditScreen: React.FC<CustomCategoryEditScreenProps> = ({
     return [...names].sort((a, b) => a.localeCompare(b));
   }, [categories]);
 
+  // `asRoutine` (the routine setup links) starts the usual new-category form
+  // with Yes / No and Show as a routine already chosen.
   const [form, setForm] = useState<FormState>(() =>
-    formStateFromCategory(existingCategory)
+    route.params?.asRoutine === true
+      ? {
+          ...emptyForm(),
+          unit: ROUTINE_UNIT,
+          dataType: 'boolean',
+          isRoutine: true,
+        }
+      : formStateFromCategory(existingCategory)
   );
   // The category list may still be loading on first render (deep link, cold
   // start); re-seed once when it arrives, during render so there is no blank

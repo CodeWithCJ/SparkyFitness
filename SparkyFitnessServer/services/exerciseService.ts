@@ -44,6 +44,9 @@ import {
   parseCsv,
   DEFAULT_CSV_FORMAT,
   PROGRESSION_HISTORY_SESSIONS,
+  plannedTargetsFromTemplate,
+  resolveExerciseModality,
+  type TemplateSetTargets,
   type ActivitySport,
   type CreateExerciseEntryRequest,
   type CreatePresetSessionRequest,
@@ -148,29 +151,62 @@ function assertImportImageLimits(rows: readonly { images?: unknown }[]): void {
   }
 }
 
+/**
+ * A row of the exercise list and search queries in `models/exercise.ts`,
+ * which returns them untyped; the JSON columns may arrive parsed or as text.
+ * `tags` is set on every row these service functions return.
+ */
+interface ExerciseListRow {
+  id: string;
+  name: string;
+  category?: string | null;
+  force?: string | null;
+  level?: string | null;
+  mechanic?: string | null;
+  equipment?: string[] | string | null;
+  primary_muscles?: string[] | string | null;
+  secondary_muscles?: string[] | string | null;
+  instructions?: string[] | string | null;
+  images?: string[] | string | null;
+  calories_per_hour?: number | null;
+  description?: string | null;
+  user_id?: string | null;
+  is_custom?: boolean | null;
+  shared_with_public?: boolean | null;
+  modality?: string | null;
+  tags?: string[];
+}
+
+/**
+ * An exercise list row with the tags saying why the signed-in person sees it:
+ * `private` (their own), `public`, or `family` (shared through family access).
+ */
+function withOwnershipTags(
+  exercise: ExerciseListRow,
+  authenticatedUserId: string
+): ExerciseListRow {
+  const tags: string[] = [];
+  const isOwner = exercise.user_id === authenticatedUserId;
+  if (isOwner) tags.push('private');
+  if (exercise.shared_with_public) tags.push('public');
+  if (!isOwner && !exercise.shared_with_public) tags.push('family');
+  return { ...exercise, tags };
+}
+
 async function getExercisesWithPagination(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  targetUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  searchTerm: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  categoryFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ownershipFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  equipmentFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  muscleGroupFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  currentPage: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  itemsPerPage: any
+  authenticatedUserId: string,
+  targetUserId: string,
+  searchTerm: string | undefined,
+  categoryFilter: string | undefined,
+  ownershipFilter: string | undefined,
+  equipmentFilter: string[],
+  muscleGroupFilter: string[],
+  currentPage: string | undefined,
+  itemsPerPage: string | undefined
 ) {
   try {
-    const limit = parseInt(itemsPerPage, 10) || 10;
-    const offset = ((parseInt(currentPage, 10) || 1) - 1) * limit;
+    const limit = Number.parseInt(itemsPerPage ?? '', 10) || 10;
+    const offset = ((Number.parseInt(currentPage ?? '', 10) || 1) - 1) * limit;
     const [exercises, totalCount] = await Promise.all([
       exerciseDb.getExercisesWithPagination(
         targetUserId,
@@ -191,23 +227,10 @@ async function getExercisesWithPagination(
         muscleGroupFilter
       ),
     ]);
-    const taggedExercises = await Promise.all(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      exercises.map(async (exercise: any) => {
-        const tags = [];
-        const isOwner = exercise.user_id === authenticatedUserId;
-        if (isOwner) {
-          tags.push('private');
-        }
-        if (exercise.shared_with_public) {
-          tags.push('public');
-        }
-        if (!isOwner && !exercise.shared_with_public) {
-          // If not owned and not public, it must be visible due to family access
-          tags.push('family');
-        }
-        return { ...exercise, tags };
-      })
+    // The repository returns its rows untyped.
+    const rows: ExerciseListRow[] = exercises;
+    const taggedExercises = rows.map((exercise) =>
+      withOwnershipTags(exercise, authenticatedUserId)
     );
     return { exercises: taggedExercises, totalCount };
   } catch (error) {
@@ -220,16 +243,11 @@ async function getExercisesWithPagination(
   }
 }
 async function searchExercises(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  name: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  targetUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  equipmentFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  muscleGroupFilter: any
+  authenticatedUserId: string,
+  name: string | null | undefined,
+  targetUserId: string,
+  equipmentFilter: string[] | null | undefined,
+  muscleGroupFilter: string[] | null | undefined
 ) {
   try {
     const exercises = await exerciseDb.searchExercises(
@@ -238,22 +256,10 @@ async function searchExercises(
       equipmentFilter,
       muscleGroupFilter
     );
-    const taggedExercises = await Promise.all(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      exercises.map(async (exercise: any) => {
-        const tags = [];
-        const isOwner = exercise.user_id === authenticatedUserId;
-        if (isOwner) {
-          tags.push('private');
-        }
-        if (exercise.shared_with_public) {
-          tags.push('public');
-        }
-        if (!isOwner && !exercise.shared_with_public) {
-          tags.push('family');
-        }
-        return { ...exercise, tags };
-      })
+    // The repository returns its rows untyped.
+    const rows: ExerciseListRow[] = exercises;
+    const taggedExercises = rows.map((exercise) =>
+      withOwnershipTags(exercise, authenticatedUserId)
     );
     return taggedExercises;
   } catch (error) {
@@ -266,20 +272,13 @@ async function searchExercises(
   }
 }
 async function searchExercisesPaginated(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  name: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  targetUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  equipmentFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  muscleGroupFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  limit: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  offset: any
+  authenticatedUserId: string,
+  name: string | null | undefined,
+  targetUserId: string,
+  equipmentFilter: string[] | null | undefined,
+  muscleGroupFilter: string[] | null | undefined,
+  limit: number,
+  offset: number
 ) {
   try {
     const { exercises, totalCount } = await exerciseDb.searchExercisesPaginated(
@@ -290,22 +289,10 @@ async function searchExercisesPaginated(
       limit,
       offset
     );
-    const taggedExercises = await Promise.all(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      exercises.map(async (exercise: any) => {
-        const tags = [];
-        const isOwner = exercise.user_id === authenticatedUserId;
-        if (isOwner) {
-          tags.push('private');
-        }
-        if (exercise.shared_with_public) {
-          tags.push('public');
-        }
-        if (!isOwner && !exercise.shared_with_public) {
-          tags.push('family');
-        }
-        return { ...exercise, tags };
-      })
+    // The repository returns its rows untyped.
+    const rows: ExerciseListRow[] = exercises;
+    const taggedExercises = rows.map((exercise) =>
+      withOwnershipTags(exercise, authenticatedUserId)
     );
     return { exercises: taggedExercises, totalCount };
   } catch (error) {
@@ -2269,6 +2256,29 @@ function stampAutosaveMutationReceiptDetailData(
   return sanitized;
 }
 
+/** Preset exercises with each cardio set's targets kept as its plan (#4344). */
+function withPlannedTargets<
+  T extends {
+    modality?: string | null;
+    category?: string | null;
+    sets?: TemplateSetTargets[] | null;
+  },
+>(exercises: T[]) {
+  return exercises.map((exercise) => {
+    const modality = resolveExerciseModality(
+      exercise.modality,
+      exercise.category ?? null
+    );
+    return {
+      ...exercise,
+      sets: (exercise.sets ?? []).map((set) => ({
+        ...set,
+        planned: plannedTargetsFromTemplate(set, modality),
+      })),
+    };
+  });
+}
+
 async function createGroupedWorkoutSession(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -2338,7 +2348,9 @@ async function createGroupedWorkoutSession(
       // client-authored session, unlike a pure workout_preset_id start
       // (source 'Workout Preset', not in EDITABLE_SOURCES).
       exerciseDefinitions =
-        exercises !== undefined ? exercises : workoutPreset.exercises || [];
+        exercises !== undefined
+          ? exercises
+          : withPlannedTargets(workoutPreset.exercises || []);
       assertExerciseWriteBounds(
         { exercises: exerciseDefinitions },
         'Workout session'

@@ -1,5 +1,6 @@
 /** Request and response contract of `/api/v2/social`. */
 import { z } from 'zod';
+import { awardBadgeEventSchema } from '../../achievements/events.ts';
 import { SOCIAL_HANDLE_PATTERN } from '../../social/text.ts';
 
 export const SOCIAL_AUDIENCES = [
@@ -72,6 +73,12 @@ export const socialAttachmentRequestSchema = z.discriminatedUnion('kind', [
     show_macros: z.boolean().default(false),
     show_exercise: z.boolean().default(true),
     show_body_weight: z.boolean().default(false),
+  }),
+  // A badge the author earned, or with no badge the level they are on.
+  z.object({
+    kind: z.literal('award'),
+    badge: z.string().min(1).max(80).optional(),
+    tier: z.number().int().min(1).max(6).default(1),
   }),
 ]);
 export type SocialAttachmentRequest = z.input<
@@ -151,6 +158,19 @@ export const socialAttachmentSnapshotSchema = z.discriminatedUnion('kind', [
     exercise_minutes: z.number().optional(),
     exercise_count: z.number().optional(),
     body_weight_kg: z.number().nullable().optional(),
+  }),
+  z.object({
+    version: z.literal(1),
+    kind: z.literal('award'),
+    date: z.string(),
+    /** English, for an app that does not know awards; others name it by id. */
+    name: z.string(),
+    /** Null when the award is a level. */
+    badge: z.string().nullable(),
+    tier: z.number(),
+    year: z.number().nullable(),
+    event: awardBadgeEventSchema.nullable(),
+    level: z.number(),
   }),
 ]);
 export type SocialAttachmentSnapshot = z.infer<
@@ -310,6 +330,8 @@ export interface SocialStatus {
   report_contact: string;
   /** null: not joined yet. */
   profile: SocialOwnProfile | null;
+  /** The leaderboard handle of someone not in Social yet, to join with. */
+  reserved_handle?: string | null;
   is_child: boolean;
   unread_notifications: number;
   pending_requests: number;

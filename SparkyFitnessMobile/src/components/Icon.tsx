@@ -187,9 +187,12 @@ const ICON_MAP = {
   'cycling-rest': { sf: 'moon', ion: 'moon-outline' },
   'watch-settings': { sf: 'applewatch', ion: 'watch-outline' },
   'app-settings': { sf: 'slider.horizontal.3', ion: 'options-outline' },
+  'app-shortcuts': { sf: 'square.stack.3d.up', ion: 'apps-outline' },
+  pin: { sf: 'pin', ion: 'pin-outline' },
   'feature-settings': { sf: 'switch.2', ion: 'toggle-outline' },
   'lab-results': { sf: 'flask', ion: 'flask-outline' },
   immunizations: { sf: 'syringe', ion: 'medkit-outline' },
+  injuries: { sf: 'bandage', ion: 'bandage-outline' },
   'blood-pressure': {
     sf: 'gauge.with.dots.needle.bottom.50percent',
     ion: 'speedometer-outline',
@@ -200,6 +203,16 @@ const ICON_MAP = {
 
   // AI features
   sparkles: { sf: 'sparkles', ion: 'sparkles' },
+
+  // Achievement badges
+  medal: { mci: 'medal' },
+  mountain: { mci: 'image-filter-hdr' },
+  snowflake: { mci: 'snowflake' },
+  flower: { mci: 'flower' },
+  shapes: { mci: 'shape' },
+  handshake: { mci: 'handshake' },
+  footprints: { mci: 'shoe-print' },
+  protein: { mci: 'food-steak' },
 
   // Biometrics/Security
   fingerprint: { sf: 'touchid', ion: 'finger-print-outline' },

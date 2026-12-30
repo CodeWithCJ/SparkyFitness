@@ -7,7 +7,8 @@
  * watch page settings on the device. Diary (home), Settings and Admin always
  * show, and cycle keeps its own switch (`cycle_settings.enabled`), so none of
  * them is listed here. Challenges also needs the admin switch
- * (`enable_challenges`) and the person's own account.
+ * (`enable_challenges`) and the person's own account, and Achievements needs
+ * `enable_achievements` the same way.
  */
 export const WEB_TABS_PAGE_KEY = 'web-tabs';
 
@@ -17,11 +18,13 @@ export const WEB_HIDEABLE_TAB_IDS = [
   'medications',
   'labs',
   'immunizations',
+  'injuries',
   'reports',
   'foods',
   'exercises',
   'goals',
   'challenges',
+  'achievements',
   'social',
 ] as const;
 

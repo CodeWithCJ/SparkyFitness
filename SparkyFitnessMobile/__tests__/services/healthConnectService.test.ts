@@ -7,6 +7,7 @@
 
 import {
   readRecords,
+  getGrantedPermissions,
   aggregateGroupByPeriod,
 } from 'react-native-health-connect';
 
@@ -144,6 +145,7 @@ const mockAggregateGroupByPeriod = aggregateGroupByPeriod as jest.Mock;
 // This bypasses Jest's platform resolution which would otherwise load .ios.ts
 const androidService =
   require('../../src/services/healthConnectService.ts') as {
+    getReadableRecordTypes: () => Promise<Set<string> | null>;
     getAggregatedTotalCaloriesByDate: (
       startDate: Date,
       endDate: Date
@@ -165,6 +167,17 @@ const androidService =
 describe('healthConnectService.ts (Android)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  test('preview uses read grants, without requiring workout enrichment grants', async () => {
+    (getGrantedPermissions as jest.Mock).mockResolvedValueOnce([
+      { accessType: 'read', recordType: 'ExerciseSession' },
+      { accessType: 'write', recordType: 'Weight' },
+    ]);
+
+    expect(await androidService.getReadableRecordTypes()).toEqual(
+      new Set(['ExerciseSession'])
+    );
   });
 
   describe('getAggregatedTotalCaloriesByDate', () => {

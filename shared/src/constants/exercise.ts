@@ -404,6 +404,12 @@ export const USER_ORIGINATED_SOURCES = [
   'workout plan',
 ] as const;
 
+/**
+ * Source tag of a workout imported from a GPX or TCX file. FIT files keep their
+ * own `garmin_fit` tag.
+ */
+export const WORKOUT_FILE_SOURCE = 'workout_file';
+
 /** True when a source string represents user-created data, regardless of casing. */
 export function isUserOriginatedSource(
   source: string | null | undefined
@@ -475,3 +481,9 @@ export function isPlannedEntryRow(row: PlannedEntryRowInput): boolean {
     )
   );
 }
+
+/**
+ * The name of a synced daily active-calorie total. Such a row holds the day's
+ * calories, not a workout.
+ */
+export const DAILY_SUMMARY_EXERCISE_NAME = 'Active Calories';

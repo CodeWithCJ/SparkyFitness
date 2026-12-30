@@ -4,6 +4,8 @@ import {
   NotSearchable,
 } from '../components/SettingsTarget';
 import type { ReactElement } from 'react';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -25,10 +27,18 @@ import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import type { IconName } from '../components/Icon';
 import { useSetMobileFeatureChoice } from '../hooks/useFeatureChoices';
+import {
+  useAchievements,
+  useAchievementsServerStatus,
+  useLeaveAchievementLeaderboard,
+} from '../hooks/useAchievements';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useCycleSwitch, useMobileFeatures } from '../hooks/useMobileFeatures';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
-import type { RootStackScreenProps } from '../types/navigation';
+import type {
+  RootStackParamList,
+  RootStackScreenProps,
+} from '../types/navigation';
 
 function groupLabel(t: TFunction, group: FeatureGroup): string {
   switch (group) {
@@ -122,22 +132,20 @@ function CycleFeatureRows() {
         />
       </NotSearchable>
       {cycle.needsSetup && (
-        <>
-          <View className="h-px bg-border-subtle" />
-          <NotSearchable reason="the caller wraps each feature">
-            <SettingsRow
-              title={t('featureSettings.cycle.setupAction', {
-                defaultValue: 'Set up',
-              })}
-              subtitle={t('featureSettings.cycle.setupHint', {
-                defaultValue: 'Answer a few questions to finish setting it up.',
-              })}
-              subtitleNumberOfLines={0}
-              onPress={cycle.openSetup}
-              testID="feature-setup-cycle"
-            />
-          </NotSearchable>
-        </>
+        <NotSearchable reason="the caller wraps each feature">
+          <SettingsRow
+            nested
+            title={t('featureSettings.cycle.setupAction', {
+              defaultValue: 'Set up',
+            })}
+            subtitle={t('featureSettings.cycle.setupHint', {
+              defaultValue: 'Answer a few questions to finish setting it up.',
+            })}
+            subtitleNumberOfLines={0}
+            onPress={cycle.openSetup}
+            testID="feature-setup-cycle"
+          />
+        </NotSearchable>
       )}
     </>
   );
@@ -251,6 +259,21 @@ function ImmunizationsFeatureRows() {
       description={t('featureSettings.immunizations.description', {
         defaultValue:
           'Keep a record of the vaccines you have had, with dose, lot and next-due date.',
+      })}
+    />
+  );
+}
+
+function InjuriesFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="injuries"
+      icon="injuries"
+      title={t('injuries.title', { defaultValue: 'Injuries' })}
+      description={t('featureSettings.injuries.description', {
+        defaultValue:
+          'Follow an injury with 0 to 10 pain ratings beside your running and lifting.',
       })}
     />
   );
@@ -441,18 +464,42 @@ function RepCountingFeatureRows() {
 
 function RoutinesFeatureRows() {
   const { t } = useTranslation();
+  const { isEnabled } = useMobileFeatures();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   return (
-    <ChoiceFeatureRows
-      feature="routines"
-      icon="check-in"
-      title={t('featureSettings.routines.title', {
-        defaultValue: 'Routines',
-      })}
-      description={t('featureSettings.routines.description', {
-        defaultValue:
-          'Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on.',
-      })}
-    />
+    <>
+      <ChoiceFeatureRows
+        feature="routines"
+        icon="check-in"
+        title={t('featureSettings.routines.title', {
+          defaultValue: 'Routines',
+        })}
+        description={t('featureSettings.routines.description', {
+          defaultValue:
+            'Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on.',
+        })}
+      />
+      {isEnabled('routines') && (
+        <NotSearchable reason="the caller wraps each feature">
+          <SettingsRow
+            nested
+            title={t('featureSettings.routines.setupAction', {
+              defaultValue: 'Add a routine',
+            })}
+            subtitle={t('featureSettings.routines.setupNote', {
+              defaultValue:
+                'Routines are Yes / No custom measurements. Add and edit them in Settings → Custom Measurements.',
+            })}
+            subtitleNumberOfLines={0}
+            onPress={() =>
+              navigation.navigate('CustomCategoryEdit', { asRoutine: true })
+            }
+            testID="feature-setup-routines"
+          />
+        </NotSearchable>
+      )}
+    </>
   );
 }
 
@@ -488,6 +535,49 @@ function SocialFeatureRows() {
   );
 }
 
+function AchievementsFeatureRows() {
+  const { t } = useTranslation();
+  const off = !useMobileFeatures().isEnabled('achievements');
+  const serverOn = useAchievementsServerStatus(off).data?.enabled === true;
+  // Off here only: the website may still show it, and so may the board.
+  const { data } = useAchievements({ enabled: off && serverOn });
+  const leave = useLeaveAchievementLeaderboard();
+  return (
+    <>
+      <ChoiceFeatureRows
+        feature="achievements"
+        icon="medal"
+        title={t('achievements.title', { defaultValue: 'Achievements' })}
+        description={t('featureSettings.achievements.description', {
+          defaultValue:
+            'XP, levels and badges for what you already log, weekly quests and an optional leaderboard. Scoring goes on while it is off, so you lose nothing.',
+        })}
+      />
+      {off && data?.leaderboard.joined ? (
+        <View className="px-4 pb-4 gap-3 items-start">
+          <Text className="text-sm text-text-secondary">
+            {t('featureSettings.achievements.stillJoined', {
+              defaultValue:
+                'You joined the leaderboard. Others stop seeing you once Achievements is also off on the website, or when you leave.',
+            })}
+          </Text>
+          <NotSearchable reason="only shown while the feature is off">
+            <Button
+              variant="secondary"
+              loading={leave.isPending}
+              onPress={() => leave.mutate()}
+            >
+              {t('achievements.leaderboard.leave', {
+                defaultValue: 'Leave leaderboard',
+              })}
+            </Button>
+          </NotSearchable>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 function NutriScoreFeatureRows() {
   const { t } = useTranslation();
   return (
@@ -515,6 +605,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRows />;
     case 'labResults':
       return <LabResultsFeatureRows />;
+    case 'injuries':
+      return <InjuriesFeatureRows />;
     case 'immunizations':
       return <ImmunizationsFeatureRows />;
     case 'bloodPressure':
@@ -543,6 +635,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <NutriScoreFeatureRows />;
     case 'social':
       return <SocialFeatureRows />;
+    case 'achievements':
+      return <AchievementsFeatureRows />;
   }
 }
 

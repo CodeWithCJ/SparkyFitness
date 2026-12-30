@@ -700,6 +700,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
           values={displayValues}
           showNetCarbs={showNetCarbs}
           provider_verified={food.provider_verified}
+          provider_type={food.provider_type}
           customNutrients={selectedCustomNutrients}
         />
 

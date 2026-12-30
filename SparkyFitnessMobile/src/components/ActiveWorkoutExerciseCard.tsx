@@ -34,6 +34,7 @@ import type { SetInputField } from './SetRowChrome';
 import ActiveWorkoutSetDetail from './ActiveWorkoutSetDetail';
 import BodyweightBanner from './BodyweightBanner';
 import CardioEffortForm from './CardioEffortForm';
+import CardioSetTargets, { type CardioTargetPatch } from './CardioSetTargets';
 import ExerciseHeartRateChip from './ExerciseHeartRateChip';
 import WorkoutNotesField from './WorkoutNotesField';
 import { measureAnchoredMenuTrigger, type AnchorRect } from './AnchoredMenu';
@@ -78,7 +79,6 @@ import {
   doubleProgressionBottom,
   gymMachineTitle,
   isBodyweightModality,
-  usesBarbell,
   type GymMachineResponse,
   ownDistanceUnit,
 } from '@workspace/shared';
@@ -110,6 +110,7 @@ import type { ActiveWorkoutMetricColumn } from '../stores/appPreferencesStore';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useEnergyInputText } from '../hooks/useEnergyInputText';
+import { useUsesPlates } from '../hooks/usePlateInventory';
 
 interface ActiveWorkoutExerciseCardProps {
   exercise: WorkoutCardExercise;
@@ -139,6 +140,8 @@ interface ActiveWorkoutExerciseCardProps {
    * so no rows are hidden.
    */
   cardioFormEnabled?: boolean;
+  /** Preset form only: shows target pace and RPE fields on cardio sets. */
+  onCommitCardioTargets?: (setId: string, patch: CardioTargetPatch) => void;
   getImageSource: GetImageSource;
   /**
    * 'view' renders the read-only variant (workout detail): no logging,
@@ -372,6 +375,7 @@ function ActiveWorkoutExerciseCard({
   onSwitchUnit,
   unitSwitched,
   cardioFormEnabled = true,
+  onCommitCardioTargets,
   getImageSource,
   mode = 'live',
   excludePresetEntryId,
@@ -716,8 +720,12 @@ function ActiveWorkoutExerciseCard({
   // The set the plates graphic shows: the active one, else the first working
   // set, using the weight it would log (typed or assumed).
   const plateEquipment = exercise.exercise_snapshot?.equipment ?? null;
-  const showPlates =
-    mode !== 'view' && !cardioForm && usesBarbell(plateEquipment);
+  const platesUsed = useUsesPlates(
+    plateEquipment,
+    machine,
+    exercise.exercise_id
+  );
+  const showPlates = mode !== 'view' && !cardioForm && platesUsed;
   const plateTargetKgValue = useMemo(
     () =>
       showPlates
@@ -1115,6 +1123,11 @@ function ActiveWorkoutExerciseCard({
                                   label: picked.label,
                                   brand: picked.brand,
                                   notes: picked.notes,
+                                  // The plate calculator loads a plate-loaded
+                                  // machine at once, as after a reload.
+                                  plate_loaded: picked.plate_loaded,
+                                  base_weight_kg: picked.base_weight_kg,
+                                  weight_horns: picked.weight_horns,
                                 }
                               : null,
                           });
@@ -1936,7 +1949,18 @@ function ActiveWorkoutExerciseCard({
                   weightUnit
                 )}
                 weightUnit={weightUnit}
+                // The account's unit when this exercise is switched, so the
+                // graphic loads the same plates as the calculator (#4049).
+                preferredWeightUnit={
+                  unitSwitched?.weight
+                    ? weightUnit === 'kg'
+                      ? 'lbs'
+                      : 'kg'
+                    : undefined
+                }
                 equipment={plateEquipment}
+                machine={machine}
+                exerciseId={exercise.exercise_id}
               />
             )}
             {bestDisplay != null && (
@@ -1993,6 +2017,17 @@ function ActiveWorkoutExerciseCard({
             onUncomplete={isLive ? onUncomplete : undefined}
             onActivateSet={onActivateSetKeyed}
             onRegisterAccessoryHandle={onRegisterAccessoryHandle}
+          />
+        )}
+        {cardioForm && exercise.sets[0] != null && (
+          <CardioSetTargets
+            set={exercise.sets[0]}
+            mode={mode}
+            distanceUnit={distanceUnit}
+            accountDistanceUnit={workoutDistanceUnit}
+            exerciseName={name}
+            onCommitField={onCommitField}
+            onCommitTargets={onCommitCardioTargets}
           />
         )}
 
@@ -2159,6 +2194,17 @@ function ActiveWorkoutExerciseCard({
                   onAddSet={onAddSet}
                   onRegisterAccessoryHandle={onRegisterAccessoryHandle}
                 />
+                {modality === 'duration_distance' && (
+                  <CardioSetTargets
+                    set={set}
+                    mode={mode}
+                    distanceUnit={distanceUnit}
+                    accountDistanceUnit={workoutDistanceUnit}
+                    exerciseName={name}
+                    setNumber={index + 1}
+                    onCommitTargets={onCommitCardioTargets}
+                  />
+                )}
                 {!readOnly &&
                   expandedSetKey === renderKey &&
                   onCommitField != null && (

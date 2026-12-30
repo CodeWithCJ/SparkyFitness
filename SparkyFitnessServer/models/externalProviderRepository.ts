@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import {
+  GARMIN_PROVIDER_TYPES,
   MCP_SERVER_PROVIDER_TYPE,
   type McpServerOptions,
 } from '@workspace/shared';
@@ -34,6 +35,13 @@ export interface ExpectedGarminLink {
 }
 
 /**
+ * Deterministic ordering for selecting a user's canonical Garmin provider row
+ * across lookup, pinning, token refresh, and Personal API updates.
+ */
+export const GARMIN_PROVIDER_ORDER_SQL =
+  'is_active DESC NULLS LAST, updated_at DESC NULLS LAST, created_at DESC NULLS LAST, id DESC';
+
+/**
  * Reads the caller's own Garmin provider row and, when its stored
  * `external_user_id` is still an unverified generic/null value and the caller
  * asks to assign a generation id, promotes `external_user_id` under the same
@@ -61,12 +69,12 @@ async function pinOwnGarminProviderSnapshot(
         `SELECT id, user_id, external_user_id, encrypted_garth_dump, garth_dump_iv, garth_dump_tag
          FROM external_data_providers
          WHERE user_id = $1
-           AND provider_name = 'garmin'
-           AND provider_type <> $2
-         ORDER BY created_at DESC
+           AND is_public = FALSE
+           AND provider_type = ANY($2::text[])
+         ORDER BY ${GARMIN_PROVIDER_ORDER_SQL}
          LIMIT 1
          FOR UPDATE`,
-        [userId, MCP_SERVER_PROVIDER_TYPE]
+        [userId, [...GARMIN_PROVIDER_TYPES]]
       );
       const row = rows[0];
       if (
@@ -151,14 +159,16 @@ async function replaceGarminTokensIfUnchanged(
         ? await client.query(
             `SELECT id, external_user_id, encrypted_garth_dump, garth_dump_iv, garth_dump_tag
              FROM external_data_providers
-             WHERE user_id = $1 AND provider_name = 'garmin' AND id = $2
+             WHERE user_id = $1 AND is_public = FALSE AND provider_type IN ('garmin', 'garmin_personal') AND id = $2
              FOR UPDATE`,
             [userId, expectedLink.providerId]
           )
         : await client.query(
             `SELECT id, external_user_id, encrypted_garth_dump, garth_dump_iv, garth_dump_tag
              FROM external_data_providers
-             WHERE user_id = $1 AND provider_name = 'garmin'
+             WHERE user_id = $1 AND is_public = FALSE AND provider_type IN ('garmin', 'garmin_personal')
+             ORDER BY ${GARMIN_PROVIDER_ORDER_SQL}
+             LIMIT 1
              FOR UPDATE`,
             [userId]
           );
@@ -469,6 +479,170 @@ async function createExternalDataProvider(providerData: any) {
   }
 }
 
+/**
+ * Atomically links or updates a user's Garmin Connect provider under a
+ * per-owner advisory lock so simultaneous logins produce a single Garmin row,
+ * preserve any user-chosen display name, reset water-push state when switching
+ * Garmin accounts, retire any previous Personal API credentials, and never
+ * overwrite a concurrently retyped or unrelated provider named 'garmin'.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function upsertGarminConnectProvider(providerData: any) {
+  const {
+    user_id,
+    provider_type = 'garmin',
+    is_active = true,
+    base_url = 'https://connect.garmin.com',
+    token_expires_at = null,
+    external_user_id = null,
+    encrypted_garth_dump = null,
+    garth_dump_iv = null,
+    garth_dump_tag = null,
+    sync_frequency = 'manual',
+  } = providerData;
+  const client = await getClient(user_id);
+  let destroyClient = false;
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtext('garmin_provider:' || $1::text))",
+      [user_id]
+    );
+    const existing = await client.query(
+      `SELECT id, external_user_id
+       FROM external_data_providers
+       WHERE user_id = $1 AND is_public = FALSE AND provider_type = ANY($2::text[])
+       ORDER BY ${GARMIN_PROVIDER_ORDER_SQL}
+       LIMIT 1
+       FOR UPDATE`,
+      [user_id, [...GARMIN_PROVIDER_TYPES]]
+    );
+    if (existing.rows[0]?.id) {
+      const existingExternalUserId = existing.rows[0].external_user_id;
+      if (
+        existingExternalUserId &&
+        external_user_id &&
+        existingExternalUserId !== external_user_id
+      ) {
+        // A different Garmin account: what was sent, and the opt-in to send,
+        // belonged to the old one. Reset atomically in the same transaction.
+        await client.query(
+          `INSERT INTO user_preferences (
+             user_id, garmin_push_water, created_at, updated_at
+           ) VALUES ($1, FALSE, now(), now())
+           ON CONFLICT (user_id) DO UPDATE SET
+             garmin_push_water = FALSE, updated_at = now()`,
+          [user_id]
+        );
+        await client.query(
+          'DELETE FROM garmin_water_pushes WHERE user_id = $1',
+          [user_id]
+        );
+      }
+      const updated = await client.query(
+        `UPDATE external_data_providers
+         SET provider_type = $1,
+             is_active = $2,
+             base_url = $3,
+             token_expires_at = $4,
+             external_user_id = $5,
+             encrypted_garth_dump = $6,
+             garth_dump_iv = $7,
+             garth_dump_tag = $8,
+             encrypted_app_key = NULL,
+             app_key_iv = NULL,
+             app_key_tag = NULL,
+             encrypted_access_token = NULL,
+             access_token_iv = NULL,
+             access_token_tag = NULL,
+             updated_at = NOW()
+         WHERE id = $9 AND user_id = $10 AND is_public = FALSE AND provider_type = ANY($11::text[])
+         RETURNING id, provider_name, provider_type, user_id, is_active,
+                   base_url, is_public, sync_frequency, sort_order,
+                   token_expires_at, external_user_id, created_at, updated_at`,
+        [
+          provider_type,
+          is_active,
+          base_url,
+          token_expires_at,
+          external_user_id,
+          encrypted_garth_dump,
+          garth_dump_iv,
+          garth_dump_tag,
+          existing.rows[0].id,
+          user_id,
+          [...GARMIN_PROVIDER_TYPES],
+        ]
+      );
+      if (!updated.rows[0]) {
+        throw new Error(
+          'Garmin provider was concurrently modified or removed.'
+        );
+      }
+      await client.query('COMMIT');
+      return updated.rows[0];
+    }
+
+    const occupied = await client.query(
+      'SELECT provider_name FROM external_data_providers WHERE user_id = $1',
+      [user_id]
+    );
+    const taken = new Set(
+      occupied.rows.map((r: { provider_name: string }) => r.provider_name)
+    );
+    let suffix = 2;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      let candidate = attempt === 0 && !taken.has('garmin') ? 'garmin' : '';
+      while (!candidate || taken.has(candidate)) {
+        candidate = `garmin (${suffix++})`;
+      }
+      const inserted = await client.query(
+        `INSERT INTO external_data_providers (
+          provider_name, provider_type, user_id, is_active, base_url, is_public,
+          token_expires_at, external_user_id,
+          encrypted_garth_dump, garth_dump_iv, garth_dump_tag,
+          sync_frequency, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, FALSE, $6, $7, $8, $9, $10, $11, now(), now())
+        ON CONFLICT (user_id, provider_name) DO NOTHING
+        RETURNING id, provider_name, provider_type, user_id, is_active,
+                  base_url, is_public, sync_frequency, sort_order,
+                  token_expires_at, external_user_id, created_at, updated_at`,
+        [
+          candidate,
+          provider_type,
+          user_id,
+          is_active,
+          base_url,
+          token_expires_at,
+          external_user_id,
+          encrypted_garth_dump,
+          garth_dump_iv,
+          garth_dump_tag,
+          sync_frequency,
+        ]
+      );
+      if (inserted.rows[0]) {
+        await client.query('COMMIT');
+        return inserted.rows[0];
+      }
+      // Remember names occupied by concurrent or RLS-hidden rows (e.g. inactive global providers).
+      taken.add(candidate);
+    }
+    throw new Error(
+      'Could not allocate a unique provider name for Garmin connection.'
+    );
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      destroyClient = true;
+    }
+    throw error;
+  } finally {
+    client.release(destroyClient || undefined);
+  }
+}
+
 // Note on OFF convention: the `app_id` / `app_key` columns (encrypted per-row)
 // double as OFF username / password for providers of type `openfoodfacts`. For
 // other providers they are API credential fields. Callers must honor the
@@ -674,6 +848,71 @@ async function getExternalDataProviderById(providerId: string) {
     client.release();
   }
 }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function decryptProviderLookupRow(data: any) {
+  let decryptedAppId = null;
+  let decryptedAppKey = null;
+  let decryptedGarthDump = null;
+  if (data.encrypted_app_id && data.app_id_iv && data.app_id_tag) {
+    try {
+      decryptedAppId = await decrypt(
+        data.encrypted_app_id,
+        data.app_id_iv,
+        data.app_id_tag,
+        ENCRYPTION_KEY
+      );
+    } catch (e) {
+      log('error', 'Error decrypting app_id for provider:', data.id, e);
+    }
+  }
+  if (data.encrypted_app_key && data.app_key_iv && data.app_key_tag) {
+    try {
+      decryptedAppKey = await decrypt(
+        data.encrypted_app_key,
+        data.app_key_iv,
+        data.app_key_tag,
+        ENCRYPTION_KEY
+      );
+    } catch (e) {
+      log('error', 'Error decrypting app_key for provider:', data.id, e);
+    }
+  }
+  if (data.encrypted_garth_dump && data.garth_dump_iv && data.garth_dump_tag) {
+    try {
+      decryptedGarthDump = await decrypt(
+        data.encrypted_garth_dump,
+        data.garth_dump_iv,
+        data.garth_dump_tag,
+        ENCRYPTION_KEY
+      );
+    } catch (e) {
+      log('error', 'Error decrypting garth_dump for provider:', data.id, e);
+    }
+  }
+  return {
+    id: data.id,
+    provider_name: data.provider_name,
+    provider_type: data.provider_type,
+    user_id: data.user_id,
+    is_public: data.is_public,
+    is_active: data.is_active,
+    base_url: data.base_url,
+    sync_frequency: data.sync_frequency,
+    app_id: decryptedAppId,
+    app_key: decryptedAppKey,
+    token_expires_at: data.token_expires_at,
+    external_user_id: data.external_user_id,
+    garth_dump: decryptedGarthDump,
+    updated_at: data.updated_at,
+    last_sync_at: (data.last_sync_at ?? null) as Date | null,
+    is_strictly_private: !!data.is_strictly_private,
+    categories: data.categories,
+    required_fields: data.required_fields,
+    field_labels: data.field_labels,
+    supports_barcode: !!data.supports_barcode,
+  };
+}
+
 async function getExternalDataProviderByUserIdAndProviderName(
   userId: string,
   providerName: string
@@ -686,7 +925,7 @@ async function getExternalDataProviderByUserIdAndProviderName(
     );
     const result = await client.query(
       `SELECT
-        edp.id, edp.provider_name, edp.provider_type, edp.user_id, edp.sync_frequency, edp.encrypted_app_id, edp.app_id_iv, edp.app_id_tag,
+        edp.id, edp.provider_name, edp.provider_type, edp.user_id, edp.is_public, edp.sync_frequency, edp.encrypted_app_id, edp.app_id_iv, edp.app_id_tag,
         edp.encrypted_app_key, edp.app_key_iv, edp.app_key_tag,
         edp.token_expires_at, edp.external_user_id, edp.is_active, edp.base_url, edp.updated_at, edp.last_sync_at,
         edp.encrypted_garth_dump, edp.garth_dump_iv, edp.garth_dump_tag,
@@ -709,71 +948,49 @@ async function getExternalDataProviderByUserIdAndProviderName(
       );
       return null;
     }
-    let decryptedAppId = null;
-    let decryptedAppKey = null;
-    let decryptedGarthDump = null;
-    if (data.encrypted_app_id && data.app_id_iv && data.app_id_tag) {
-      try {
-        decryptedAppId = await decrypt(
-          data.encrypted_app_id,
-          data.app_id_iv,
-          data.app_id_tag,
-          ENCRYPTION_KEY
-        );
-      } catch (e) {
-        log('error', 'Error decrypting app_id for provider:', data.id, e);
-      }
+    return decryptProviderLookupRow(data);
+  } finally {
+    client.release();
+  }
+}
+
+async function getExternalDataProviderByUserIdAndProviderTypes(
+  userId: string,
+  providerTypes: readonly string[]
+) {
+  if (providerTypes.length === 0) return null;
+  const client = await getClient(userId);
+  try {
+    log(
+      'debug',
+      `Fetching external data provider for user ${userId} and provider types ${providerTypes.join(', ')}`
+    );
+    const result = await client.query(
+      `SELECT
+        edp.id, edp.provider_name, edp.provider_type, edp.user_id, edp.is_public, edp.sync_frequency, edp.encrypted_app_id, edp.app_id_iv, edp.app_id_tag,
+        edp.encrypted_app_key, edp.app_key_iv, edp.app_key_tag,
+        edp.token_expires_at, edp.external_user_id, edp.is_active, edp.base_url, edp.updated_at, edp.last_sync_at,
+        edp.encrypted_garth_dump, edp.garth_dump_iv, edp.garth_dump_tag,
+        ept.is_strictly_private, ept.categories, ept.required_fields, ept.field_labels, ept.supports_barcode
+      FROM external_data_providers edp
+      LEFT JOIN external_provider_types ept ON edp.provider_type = ept.id
+      WHERE edp.user_id = $1
+        AND edp.is_public = FALSE
+        AND edp.provider_type = ANY($2::text[])
+        AND edp.provider_type <> $3
+      ORDER BY edp.is_active DESC NULLS LAST, edp.updated_at DESC NULLS LAST, edp.created_at DESC NULLS LAST, edp.id DESC
+      LIMIT 1`,
+      [userId, [...providerTypes], MCP_SERVER_PROVIDER_TYPE]
+    );
+    const data = result.rows[0];
+    if (!data) {
+      log(
+        'debug',
+        `No external data provider found for user ${userId} and provider types ${providerTypes.join(', ')}`
+      );
+      return null;
     }
-    if (data.encrypted_app_key && data.app_key_iv && data.app_key_tag) {
-      try {
-        decryptedAppKey = await decrypt(
-          data.encrypted_app_key,
-          data.app_key_iv,
-          data.app_key_tag,
-          ENCRYPTION_KEY
-        );
-      } catch (e) {
-        log('error', 'Error decrypting app_key for provider:', data.id, e);
-      }
-    }
-    if (
-      data.encrypted_garth_dump &&
-      data.garth_dump_iv &&
-      data.garth_dump_tag
-    ) {
-      try {
-        decryptedGarthDump = await decrypt(
-          data.encrypted_garth_dump,
-          data.garth_dump_iv,
-          data.garth_dump_tag,
-          ENCRYPTION_KEY
-        );
-      } catch (e) {
-        log('error', 'Error decrypting garth_dump for provider:', data.id, e);
-      }
-    }
-    return {
-      id: data.id,
-      provider_name: data.provider_name,
-      provider_type: data.provider_type,
-      user_id: data.user_id,
-      is_public: data.is_public,
-      is_active: data.is_active,
-      base_url: data.base_url,
-      sync_frequency: data.sync_frequency,
-      app_id: decryptedAppId,
-      app_key: decryptedAppKey,
-      token_expires_at: data.token_expires_at,
-      external_user_id: data.external_user_id,
-      garth_dump: decryptedGarthDump,
-      updated_at: data.updated_at, // Include updated_at
-      last_sync_at: (data.last_sync_at ?? null) as Date | null,
-      is_strictly_private: !!data.is_strictly_private,
-      categories: data.categories,
-      required_fields: data.required_fields,
-      field_labels: data.field_labels,
-      supports_barcode: !!data.supports_barcode,
-    };
+    return decryptProviderLookupRow(data);
   } finally {
     client.release();
   }
@@ -830,6 +1047,24 @@ async function deleteExternalDataProvider(id: any, userId: any) {
       [id, userId]
     );
     return result.rowCount > 0;
+  } finally {
+    client.release();
+  }
+}
+async function deleteExternalDataProvidersByUserIdAndProviderTypes(
+  userId: string,
+  providerTypes: readonly string[]
+): Promise<number> {
+  if (providerTypes.length === 0) return 0;
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `DELETE FROM external_data_providers
+       WHERE user_id = $1 AND is_public = FALSE AND provider_type = ANY($2::text[])
+       RETURNING id`,
+      [userId, [...providerTypes]]
+    );
+    return result.rowCount ?? result.rows.length;
   } finally {
     client.release();
   }
@@ -1525,12 +1760,15 @@ export { getActiveProvidersByTypes };
 export { getActiveProviderWithKeyByType };
 export { getActiveMcpServers };
 export { createExternalDataProvider };
+export { upsertGarminConnectProvider };
 export { updateExternalDataProvider };
 export { getExternalDataProviderById };
 export { checkExternalDataProviderOwnership };
 export { checkExternalDataProviderAccess };
 export { deleteExternalDataProvider };
+export { deleteExternalDataProvidersByUserIdAndProviderTypes };
 export { getExternalDataProviderByUserIdAndProviderName };
+export { getExternalDataProviderByUserIdAndProviderTypes };
 export { updateProviderLastSync };
 export { claimProviderSyncRows };
 export { releaseProviderSyncRows };
@@ -1553,12 +1791,15 @@ export default {
   getActiveProviderWithKeyByType,
   getActiveMcpServers,
   createExternalDataProvider,
+  upsertGarminConnectProvider,
   updateExternalDataProvider,
   getExternalDataProviderById,
   checkExternalDataProviderOwnership,
   checkExternalDataProviderAccess,
   deleteExternalDataProvider,
+  deleteExternalDataProvidersByUserIdAndProviderTypes,
   getExternalDataProviderByUserIdAndProviderName,
+  getExternalDataProviderByUserIdAndProviderTypes,
   updateProviderLastSync,
   claimProviderSyncRows,
   releaseProviderSyncRows,

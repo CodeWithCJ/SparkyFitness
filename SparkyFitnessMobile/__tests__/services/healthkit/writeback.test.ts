@@ -1,3 +1,5 @@
+import { verifyConsentRetry } from '../../helpers/verifyConsentRetry';
+import { addDays } from '../../../src/utils/dateUtils';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   saveCategorySample,
@@ -134,6 +136,29 @@ const manualLogEntry = (
 });
 
 describe('writebackPhase', () => {
+  it('keeps the last export intact if consent changes during the ordinary fetch', async () => {
+    const sig = 'writebackBodyWeightSig:2026-06-01';
+    prefs({ writebackWeightEnabled: true, [sig]: 'original' });
+    (fetchMeasurementsRange as jest.Mock).mockImplementationOnce(async () => {
+      store.writebackWeightEnabled = false;
+      return [{ entry_date: '2026-06-01', weight: 81 }];
+    });
+    await writebackPhase(['2026-06-01']);
+    expect(mockDeleteObjects).not.toHaveBeenCalled();
+    expect(mockSaveQuantity).not.toHaveBeenCalled();
+    expect(store[sig]).toBe('original');
+  });
+
+  it('still exports nutrition when retry preparation fails', async () => {
+    prefs({ writebackWeightEnabled: true, writebackNutritionEnabled: true });
+    (fetchMeasurementsRange as jest.Mock).mockResolvedValue([]);
+    jest
+      .mocked(AsyncStorage.getAllKeys)
+      .mockRejectedValueOnce(new Error('unavailable'));
+    await expect(writebackPhase(['2026-06-01'])).resolves.toBe(false);
+    expect(mockSaveCorrelation).toHaveBeenCalled();
+  });
+
   it('saves the check-in body fat (#2465) without loading the daily summary', async () => {
     prefs({ writebackBodyFatEnabled: true });
     (fetchMeasurementsRange as jest.Mock).mockResolvedValue([
@@ -528,6 +553,26 @@ describe('runWriteback (cursor)', () => {
   );
   const mockSaveCursor = saveLastWritebackTime as jest.Mock;
 
+  it('retries an untracked day-seven reading once after a final consent read error', async () => {
+    const real = jest.requireActual(
+      '../../../src/services/healthkit/preferences'
+    );
+
+    try {
+      await verifyConsentRetry(
+        runWriteback,
+        real,
+        mockLoadPref,
+        mockSavePref,
+        fetchMeasurementsRange as jest.Mock,
+        loadLastWritebackTime,
+        mockSaveCursor,
+        mockSaveQuantity
+      );
+    } finally {
+      prefs({});
+    }
+  });
   it('advances the cursor after a completed run', async () => {
     prefs({ writebackNutritionEnabled: true });
     await runWriteback();
@@ -634,11 +679,55 @@ describe('runWriteback (cursor)', () => {
     await AsyncStorage.clear();
   });
 
+  it('looks for delayed body readings without extending the diary or replaying a successful export', async () => {
+    const real = jest.requireActual(
+      '../../../src/services/healthkit/preferences'
+    );
+    const day = '2026-12-23';
+    const range = fetchMeasurementsRange as jest.Mock;
+    jest.useFakeTimers({ now: new Date(2026, 11, 27, 14) });
+    try {
+      await AsyncStorage.clear();
+      mockLoadPref.mockImplementation(real.loadHealthPreference);
+      mockSavePref.mockImplementation(real.saveHealthPreference);
+      await real.saveHealthPreference('writebackWeightEnabled', true);
+      await real.saveHealthPreference('writebackNutritionEnabled', true);
+      range.mockResolvedValue([]);
+      await runWriteback();
+      expect(mockSaveQuantity).not.toHaveBeenCalled();
+      loadLastWritebackTime.mockResolvedValue(new Date().toISOString());
+      range.mockResolvedValue([{ entry_date: day, weight: 82.47 }]);
+      await runWriteback();
+      await runWriteback();
+      expect(mockSaveQuantity).toHaveBeenCalledTimes(1);
+      expect(mockSaveQuantity).toHaveBeenCalledWith(
+        'HKQuantityTypeIdentifierBodyMass',
+        'kg',
+        82.47,
+        new Date(2026, 11, 23, 12),
+        new Date(2026, 11, 23, 12),
+        expect.any(Object)
+      );
+      expect(range).toHaveBeenCalledWith('2026-12-20', '2026-12-27');
+      expect(range).toHaveBeenCalledTimes(3);
+      expect(mockSummary).toHaveBeenCalledTimes(6);
+      expect(mockSummary).not.toHaveBeenCalledWith(day);
+      expect(mockSaveCursor).toHaveBeenCalledTimes(3);
+    } finally {
+      loadLastWritebackTime.mockResolvedValue(null);
+      jest.useRealTimers();
+      await AsyncStorage.clear();
+      prefs({});
+    }
+  });
+
   it('does not advance the cursor when a native body replacement fails', async () => {
     prefs({ writebackWeightEnabled: true });
     mockAuthStatus.mockReturnValue(SHARING_AUTHORIZED);
     (fetchMeasurementsRange as jest.Mock).mockImplementationOnce(
-      async (start: string) => [{ entry_date: start, weight: 80 }]
+      async (_start: string, end: string) => [
+        { entry_date: addDays(end, -1), weight: 80 },
+      ]
     );
     mockSaveQuantity.mockResolvedValueOnce(undefined);
     await runWriteback();

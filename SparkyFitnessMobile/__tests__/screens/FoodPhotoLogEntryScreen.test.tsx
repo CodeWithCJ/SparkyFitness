@@ -1,4 +1,6 @@
 import React from 'react';
+import { testLiveDailyTotalsLayout } from './helpers/liveDailyTotalsLayoutTestUtils';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -8,6 +10,10 @@ import { useMealTypes } from '../../src/hooks/useMealTypes';
 import { fetchDailyGoals } from '../../src/services/api/goalsApi';
 import type { SaveFoodPayload } from '../../src/services/api/foodsApi';
 import { createTestQueryClient } from '../hooks/queryTestUtils';
+
+jest.mock('../../src/components/LiveDailyTotalsStrip', () =>
+  require('./helpers/liveDailyTotalsLayoutTestUtils').mockLiveDailyTotalsStrip()
+);
 
 jest.mock('../../src/hooks', () => ({
   useNutrientDisplayPreferences: jest.fn(() => ({ preferences: [] })),
@@ -141,7 +147,12 @@ describe('FoodPhotoLogEntryScreen', () => {
     photoUris?: string[]
   ) =>
     render(
-      <QueryClientProvider client={createTestQueryClient()}>
+      <QueryClientProvider
+        client={createTestQueryClient({
+          queries: { retry: false, gcTime: Infinity },
+          mutations: { retry: false },
+        })}
+      >
         <SafeAreaProvider initialMetrics={{ insets, frame }}>
           <FoodPhotoLogEntryScreen
             navigation={navigation}
@@ -159,6 +170,12 @@ describe('FoodPhotoLogEntryScreen', () => {
         </SafeAreaProvider>
       </QueryClientProvider>
     );
+
+  testLiveDailyTotalsLayout(
+    renderScreen,
+    KeyboardAwareScrollView,
+    '-mx-4 -mt-4 mb-4'
+  );
 
   it('builds entry quantity from servings × serving_size at the default 1 serving', async () => {
     const screen = renderScreen();

@@ -116,6 +116,7 @@ export const getDailyScoresRange = async (
   if (userId) params.append('userId', userId);
   return apiCall(`/reports/daily-scores/range?${params.toString()}`, {
     method: 'GET',
+    suppressErrorToast: true,
   });
 };
 

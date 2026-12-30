@@ -375,13 +375,13 @@ router.get('/', authenticate, async (req, res, next) => {
         req.userId,
 
         req.userId,
-        searchTerm,
-        categoryFilter,
-        ownershipFilter,
+        queryString(searchTerm),
+        queryString(categoryFilter),
+        queryString(ownershipFilter),
         equipmentFilterArray,
         muscleGroupFilterArray,
-        currentPage,
-        itemsPerPage
+        queryString(currentPage),
+        queryString(itemsPerPage)
       );
     res.status(200).json({ exercises, totalCount });
   } catch (error) {
@@ -587,7 +587,7 @@ router.get('/search', authenticate, async (req, res, next) => {
   try {
     const exercises = await exerciseService.searchExercises(
       req.userId,
-      searchTerm,
+      queryString(searchTerm),
 
       req.userId,
       equipmentFilterArray,
