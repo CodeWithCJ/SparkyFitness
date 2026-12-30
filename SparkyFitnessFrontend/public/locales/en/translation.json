@@ -4901,6 +4901,8 @@
       "targetExerciseCaloriesBurned": "Target Exercise Calories Burned",
       "targetExerciseDurationMinutes": "Target Exercise Duration (minutes)",
       "targetSteps": "Daily Steps Goal",
+      "useGarminStepGoal": "Use Garmin's daily step goal",
+      "useGarminStepGoalHint": "Each day uses the step goal Garmin set for it. Days without one use your Daily Steps Goal.",
       "mealCalorieDistribution": "Meal Calorie Distribution",
       "saveGoals": "Save Goals",
       "saving": "Saving...",

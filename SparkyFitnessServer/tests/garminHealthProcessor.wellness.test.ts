@@ -323,6 +323,22 @@ describe('processGarminHealthAndWellnessData - daily summary calories', () => {
   const dailyMetricsPayload = (): DailyMetricsPayload =>
     upsertDailyHealthMetrics.mock.calls[0]?.[2] as DailyMetricsPayload;
 
+  it("stores the day's step goal", async () => {
+    await processGarminHealthAndWellnessData(
+      'user-1',
+      'user-1',
+      { daily_summary: [{ date: '2026-08-01', step_goal: 7430 }] },
+      '2026-08-01',
+      '2026-08-01'
+    );
+
+    expect(upsertDailyHealthMetrics).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ step_goal: 7430 })
+    );
+  });
+
   it('persists total_calories stamped with the microservice fetch instant', async () => {
     // routes.py sends captured_at as the get_user_summary fetch instant; the
     // total_calories gate orders on it, so the newest provider snapshot wins

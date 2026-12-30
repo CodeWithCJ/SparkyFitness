@@ -65,6 +65,7 @@ from service import (
     clean_garmin_data,
     convert_activities_units,
     extract_sleep_details,
+    extract_step_goal,
     get_dates_in_range,
     validate_date_range,
     grams_to_kg,
@@ -911,6 +912,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         resting_hr = summary_data.get("restingHeartRate")
                         avg_stress = summary_data.get("averageStressLevel")
                         max_stress = summary_data.get("maxStressLevel")
+                        step_goal = extract_step_goal(summary_data)
                         if any(
                             v is not None
                             for v in [
@@ -920,6 +922,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 resting_hr,
                                 avg_stress,
                                 max_stress,
+                                step_goal,
                             ]
                         ):
                             health_data["daily_summary"].append(
@@ -934,6 +937,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                     "resting_heart_rate": resting_hr,
                                     "avg_stress_level": avg_stress,
                                     "max_stress_level": max_stress,
+                                    "step_goal": step_goal,
                                 }
                             )
 
