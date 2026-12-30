@@ -200,6 +200,9 @@ const conditionsSchema = z.object({
     relative_humidity_2m: z.array(z.number().nullable()),
     // A compatible server that does not know the variable leaves it out.
     dew_point_2m: z.array(z.number().nullable()).optional(),
+    wind_speed_10m: z.array(z.number().nullable()).optional(),
+    precipitation_probability: z.array(z.number().nullable()).optional(),
+    weather_code: z.array(z.number().nullable()).optional(),
   }),
 });
 
@@ -208,7 +211,8 @@ export const CONDITIONS_HOURS_AHEAD = 12;
 
 /**
  * The current hour and the next 12 at a place (temperature, dew point and
- * humidity), from the forecast endpoint. The dew point is the provider's, or
+ * humidity), from the forecast endpoint. With `hoursAhead` it returns that
+ * many instead, plus wind, rain chance and weather code. The dew point is the provider's, or
  * worked out from temperature and humidity when it gave none. Coordinates are
  * rounded to two decimals as for the activity lookup. Returns null for
  * anything that cannot be answered; it never throws.
@@ -217,10 +221,15 @@ export async function fetchWeatherConditions(
   endpoint: ProviderEndpoint & { apiKey?: string },
   lat: number,
   lon: number,
-  now: Date
+  now: Date,
+  hoursAhead?: number
 ): Promise<WeatherConditionsHour[] | null> {
+  const extended = hoursAhead !== undefined;
+  const ahead = hoursAhead ?? CONDITIONS_HOURS_AHEAD;
   const startDay = now.toISOString().slice(0, 10);
-  const endDay = new Date(now.getTime() + MS_PER_DAY)
+  const endDay = new Date(
+    now.getTime() + Math.max(MS_PER_DAY, ahead * MS_PER_HOUR)
+  )
     .toISOString()
     .slice(0, 10);
   try {
@@ -228,7 +237,10 @@ export async function fetchWeatherConditions(
       params: {
         latitude: lat.toFixed(2),
         longitude: lon.toFixed(2),
-        hourly: 'temperature_2m,relative_humidity_2m,dew_point_2m',
+        hourly: extended
+          ? 'temperature_2m,relative_humidity_2m,dew_point_2m,wind_speed_10m,precipitation_probability,weather_code'
+          : 'temperature_2m,relative_humidity_2m,dew_point_2m',
+        ...(extended ? { wind_speed_unit: 'ms' } : {}),
         timezone: 'GMT',
         start_date: startDay,
         end_date: endDay,
@@ -248,11 +260,7 @@ export async function fetchWeatherConditions(
     const first = hourly.time.indexOf(utcHourKey(now));
     if (first < 0) return null;
     const hours: WeatherConditionsHour[] = [];
-    for (
-      let i = first;
-      i < hourly.time.length && i <= first + CONDITIONS_HOURS_AHEAD;
-      i++
-    ) {
+    for (let i = first; i < hourly.time.length && i <= first + ahead; i++) {
       const temperature = hourly.temperature_2m[i] ?? null;
       const humidity = hourly.relative_humidity_2m[i] ?? null;
       const dewPoint =
@@ -265,6 +273,14 @@ export async function fetchWeatherConditions(
         temperatureCelsius: temperature,
         dewPointCelsius: dewPoint,
         humidityPercent: humidity,
+        ...(extended
+          ? {
+              windSpeedMps: hourly.wind_speed_10m?.[i] ?? null,
+              precipitationProbability:
+                hourly.precipitation_probability?.[i] ?? null,
+              weatherCode: hourly.weather_code?.[i] ?? null,
+            }
+          : {}),
       });
     }
     return hours;

@@ -42,7 +42,8 @@ export type SettingsSearchRoute =
   | 'WarmupSettings'
   | 'HeartRateZonesSettings'
   | 'HealthTrendsSettings'
-  | 'TreadmillSettings';
+  | 'TreadmillSettings'
+  | 'RunWindowSettings';
 
 export interface SettingsSearchEntry extends SettingsSearchable {
   id: string;
@@ -1430,6 +1431,76 @@ export function buildSettingsSearchIndex(
       }),
       route: 'NotificationSettings',
       settingId: a.alerts ? 'waterReminderEnd' : 'allowNotifications',
+    },
+    {
+      id: 'runWindow',
+      title: t('workoutSettings.runWindow', {
+        defaultValue: 'Best time to run',
+      }),
+      path: t('screens.workoutSettings', {
+        defaultValue: 'Workout Settings',
+      }),
+      keywords: t('settings.search.keywords.runWindow', {
+        defaultValue: 'weather forecast running hour',
+      }),
+      route: 'WorkoutSettings',
+      settingId: 'runWindow',
+    },
+    {
+      id: 'runWindowEarliest',
+      title: t('runWindowSettings.earliest', {
+        defaultValue: 'Earliest I can run',
+      }),
+      path: t('workoutSettings.runWindow', {
+        defaultValue: 'Best time to run',
+      }),
+      keywords: t('settings.search.keywords.runWindowEarliest', {
+        defaultValue: 'morning start hour',
+      }),
+      route: 'RunWindowSettings',
+      settingId: 'runWindowEarliest',
+    },
+    {
+      id: 'runWindowLatest',
+      title: t('runWindowSettings.latest', {
+        defaultValue: 'Done running by',
+      }),
+      path: t('workoutSettings.runWindow', {
+        defaultValue: 'Best time to run',
+      }),
+      keywords: t('settings.search.keywords.runWindowLatest', {
+        defaultValue: 'evening end hour',
+      }),
+      route: 'RunWindowSettings',
+      settingId: 'runWindowLatest',
+    },
+    {
+      id: 'runWindowAvoidDark',
+      title: t('runWindowSettings.avoidDark', {
+        defaultValue: 'Avoid the dark',
+      }),
+      path: t('workoutSettings.runWindow', {
+        defaultValue: 'Best time to run',
+      }),
+      keywords: t('settings.search.keywords.runWindowAvoidDark', {
+        defaultValue: 'daylight night sunrise sunset',
+      }),
+      route: 'RunWindowSettings',
+      settingId: 'runWindowAvoidDark',
+    },
+    {
+      id: 'runWindowArea',
+      title: t('runWindowSettings.area', {
+        defaultValue: 'My area',
+      }),
+      path: t('workoutSettings.runWindow', {
+        defaultValue: 'Best time to run',
+      }),
+      keywords: t('settings.search.keywords.runWindowArea', {
+        defaultValue: 'home town place weather',
+      }),
+      route: 'RunWindowSettings',
+      settingId: 'runWindowArea',
     },
     {
       id: 'treadmillStride',

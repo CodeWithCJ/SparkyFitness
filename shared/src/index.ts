@@ -466,6 +466,8 @@ export * from './utils/adaptiveCoaching.ts';
 export * from './utils/runIntervals.ts';
 export * from './utils/paceTargets.ts';
 export * from './utils/heatPace.ts';
+export * from './utils/sunTimes.ts';
+export * from './utils/runWindow.ts';
 export * from './utils/paceZones.ts';
 export * from './utils/racePaceZones.ts';
 export * from './utils/heartRateTargets.ts';

@@ -19,6 +19,8 @@ import {
   DEFAULT_WARMUP_PLATE_ROUNDING,
   normalizeWarmupMethod,
   type PaceReferenceRace,
+  RUN_WINDOW_DEFAULT_EARLIEST_HOUR,
+  RUN_WINDOW_DEFAULT_LATEST_HOUR,
   type WarmupMethodStep,
   withRecentQuestion,
 } from '@workspace/shared';
@@ -202,6 +204,10 @@ export const PREFERENCE_DEFAULTS = {
   defaultRestSec: DEFAULT_REST_SEC as number,
   treadmillCorrectionEnabled: false,
   treadmillCorrectionPercent: 0,
+  runWindowEarliestHour: RUN_WINDOW_DEFAULT_EARLIEST_HOUR,
+  runWindowLatestHour: RUN_WINDOW_DEFAULT_LATEST_HOUR,
+  runWindowAvoidDark: false,
+  runWindowArea: null,
   paceReferenceRace: null as PaceReferenceRace | null,
   paceReferenceOnWatch: false,
   liveWorkoutEvents: false,
@@ -355,6 +361,13 @@ export type AppPreferencesData = {
   treadmillCorrectionEnabled: boolean;
   /** How far the treadmill display reads over (positive) or under (negative) the true distance. */
   treadmillCorrectionPercent: number;
+  /** Best time to run: the hours the person can run, on this phone. */
+  runWindowEarliestHour: number;
+  /** The hour a run must be over by. */
+  runWindowLatestHour: number;
+  runWindowAvoidDark: boolean;
+  /** A home area used when the phone has no last known place. */
+  runWindowArea: RunWindowArea | null;
   /**
    * A recent race result the training paces are worked out from (device-local),
    * or null to use the pace of recent sessions.
@@ -682,6 +695,9 @@ export interface AppPreferencesState extends AppPreferencesData {
   setWatchNutrientShown: (key: string, isShown: boolean) => void;
   setWatchSetInputStyle: (value: WatchSetInputStyle) => void;
   setWearSetInputStyle: (value: WearSetInputStyle) => void;
+  setRunWindowHours: (earliest: number, latest: number) => void;
+  setRunWindowAvoidDark: (value: boolean) => void;
+  setRunWindowArea: (value: RunWindowArea | null) => void;
   setFoodSearchOwnershipFilter: (value: OwnershipFilter) => void;
   setFoodsLibraryOwnershipFilter: (value: OwnershipFilter) => void;
   setMealsLibraryOwnershipFilter: (value: OwnershipFilter) => void;
@@ -689,6 +705,13 @@ export interface AppPreferencesState extends AppPreferencesData {
   setWorkoutPresetsLibraryOwnershipFilter: (value: OwnershipFilter) => void;
   setExerciseSearchOwnershipFilter: (value: OwnershipFilter) => void;
   setPresetSearchOwnershipFilter: (value: OwnershipFilter) => void;
+}
+
+/** A place typed in for Best time to run, rounded as the forecast needs. */
+export interface RunWindowArea {
+  label: string;
+  lat: number;
+  lon: number;
 }
 
 /**
@@ -1136,6 +1159,10 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             isHidden
           ),
         })),
+      setRunWindowHours: (earliest, latest) =>
+        set({ runWindowEarliestHour: earliest, runWindowLatestHour: latest }),
+      setRunWindowAvoidDark: (value) => set({ runWindowAvoidDark: value }),
+      setRunWindowArea: (value) => set({ runWindowArea: value }),
       setFoodSearchOwnershipFilter: (value) =>
         set({ foodSearchOwnershipFilter: value }),
       setFoodsLibraryOwnershipFilter: (value) =>
@@ -1228,6 +1255,10 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         defaultRestSec: state.defaultRestSec,
         treadmillCorrectionEnabled: state.treadmillCorrectionEnabled,
         treadmillCorrectionPercent: state.treadmillCorrectionPercent,
+        runWindowEarliestHour: state.runWindowEarliestHour,
+        runWindowLatestHour: state.runWindowLatestHour,
+        runWindowAvoidDark: state.runWindowAvoidDark,
+        runWindowArea: state.runWindowArea,
         paceReferenceRace: state.paceReferenceRace,
         paceReferenceOnWatch: state.paceReferenceOnWatch,
         liveWorkoutEvents: state.liveWorkoutEvents,
