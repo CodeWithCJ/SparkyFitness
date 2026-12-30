@@ -48,7 +48,7 @@ export const pageNumber = (schema: z.ZodNumber) =>
 // services always receive plain YYYY-MM-DD day strings. Rejecting these forms
 // at the published-schema layer instead would fail inside the AI SDK before
 // execute() runs, surfacing a raw Zod dump the model can't recover from.
-const DAY_INPUT_REGEX =
+export const DAY_INPUT_REGEX =
   /^(?:\d{4}-\d{2}-\d{2}(?:[T ].*)?|today|yesterday|tomorrow)$/i;
 const DAY_INPUT_MESSAGE =
   'Date must be in YYYY-MM-DD format (or "today", "yesterday", "tomorrow")';

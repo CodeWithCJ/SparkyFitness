@@ -370,6 +370,139 @@ export function refuseWritesWhenReadOnly(
   }
 }
 
+// Same fields in any order make the same call.
+const callKey = (name: string, input: unknown): string =>
+  `${name}:${JSON.stringify(input, (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))
+        )
+      : value
+  )}`;
+
+// Adds that record the current value of something, with the fields that name
+// what the value belongs to (none: there is only one). Sending the same value
+// again is a repeat, unless another value was saved for it in between: then it
+// sets it back. The day is not compared, because a model writes one day in
+// several ways ("today") and saving a value again does no harm.
+const VALUE_SETTING_ACTIONS: Readonly<
+  Record<string, Readonly<Record<string, readonly string[]>>>
+> = {
+  sparky_manage_habits: { log_habit: ['habit_id'] },
+  sparky_manage_checkin: {
+    log_biometrics: ['action'],
+    log_custom_metric: ['action', 'category_name'],
+    log_sleep: ['action'],
+  },
+  sparky_manage_symptoms: {
+    update_severity: ['id'],
+    end_episode: ['id'],
+    mark_symptom_free: [],
+  },
+  sparky_manage_water_containers: { set_primary_water_container: [] },
+};
+
+/** The fields naming what a value-setting call sets, else undefined. */
+const valueFields = (
+  name: string,
+  input: unknown
+): readonly string[] | undefined =>
+  Object.entries(VALUE_SETTING_ACTIONS[name] ?? {}).find(([action]) =>
+    callRunsOnly(input, [action])
+  )?.[1];
+
+const fieldText = (input: unknown, field: string): string => {
+  const args = (input ?? {}) as Record<string, unknown>;
+  return String(args[field] ?? '').toLowerCase();
+};
+
+/** Whether two calls name the same thing, for the same person. */
+const sameTarget = (
+  fields: readonly string[],
+  one: unknown,
+  other: unknown
+): boolean =>
+  ['family_member_id', ...fields].every(
+    (field) => fieldText(one, field) === fieldText(other, field)
+  );
+
+// Tools report a failure in a few ways: an error, a warning, a request to
+// confirm first, or a copy that found nothing. None of these saved anything.
+const NOTHING_SAVED =
+  /^(?:Error \[|❌|⚠️|No |Not possible|Not enough)|Nothing was (?:changed|deleted|saved)|Confirm with the user first|No entries found to copy|The original copy found no entries/;
+
+// A reply about a family member starts with a line naming the account.
+const ACCOUNT_LINE = /^Account: "(?:[^"\\]|\\.)*"\s*/;
+
+const addedNothing = (output: unknown): boolean =>
+  typeof output === 'string' &&
+  NOTHING_SAVED.test(output.replace(ACCOUNT_LINE, ''));
+
+/**
+ * One request never adds the same thing twice: a model that doubts its own
+ * save sends it again, and the diary would hold it twice. Calls sent together
+ * in one step all run, since that is how two equal items are logged. A delete
+ * or an edit in between clears the memory, so saving again after it works.
+ * `tools` must belong to a single request.
+ */
+export function refuseRepeatedAdds(tools: ToolSet): void {
+  const added = new Map<
+    string,
+    { step: number; name: string; input: unknown; fields?: readonly string[] }
+  >();
+  for (const [name, current] of Object.entries(tools)) {
+    if (!current.execute || !name.startsWith('sparky_')) continue;
+    // A running sync is checked by sending the same call again.
+    if (name === 'sparky_sync_providers') continue;
+    const execute = current.execute;
+    tools[name] = {
+      ...current,
+      execute: async (input, options) => {
+        if (
+          isDestructiveToolCall(name, input) ||
+          isOverrideToolCall(name, input)
+        ) {
+          const output: unknown = await execute(input, options);
+          // A refused or failed change leaves what was added in place.
+          if (!addedNothing(output)) added.clear();
+          return output;
+        }
+        if (needsOutsideApproval(name, input)) {
+          const key = callKey(name, input);
+          // Every call of one step sees the same messages.
+          const step = options.messages.length;
+          const saved = added.get(key);
+          if (saved && saved.step < step)
+            return `Already saved earlier in this reply with exactly these values, so it was not saved again. Tell the user it is saved. ${
+              callRunsOnly(input, ['log_water'])
+                ? 'If they drank more than this, log the rest as one different amount.'
+                : 'If they want it twice, change the quantity of the saved entry.'
+            }`;
+          const output: unknown = await execute(input, options);
+          if (addedNothing(output)) return output;
+          // Another save for the same thing may have changed its value.
+          for (const [earlier, call] of added)
+            if (
+              call.fields &&
+              earlier !== key &&
+              call.name === name &&
+              sameTarget(call.fields, call.input, input)
+            )
+              added.delete(earlier);
+          added.set(key, {
+            step,
+            name,
+            input,
+            fields: valueFields(name, input),
+          });
+          return output;
+        }
+        return execute(input, options);
+      },
+    };
+  }
+}
+
 /**
  * The card is the confirmation. In chat that shows cards, a delete or override
  * only runs after Allow, so the tool must not ask a second time in text.
