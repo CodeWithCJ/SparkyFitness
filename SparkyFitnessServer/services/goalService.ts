@@ -190,6 +190,7 @@ async function getUserGoalsForRange(
     : { preferencesOn: () => null, candidateDays: [startDate] };
 
   let waterEstimatedMap: Record<string, number> = {};
+  let garminStepGoals: Record<string, number> = {};
   let adaptiveTdeeMap: Record<string, AdaptiveTdeeResult> = {};
   let activityByDate = new Map<string, DailyActivity>();
   let deviceTotalsByDate = new Map<string, DeviceProjectionTotal | null>();
@@ -284,6 +285,22 @@ async function getUserGoalsForRange(
         log(
           'warn',
           `goalService: Failed to bulk fetch adaptive TDEE range for ${userId} [${startDate}, ${endDate}]: ${(err as Error).message}`
+        );
+      }
+    }
+    if (userPreferences.use_garmin_step_goal && includeMacroCheckin) {
+      try {
+        garminStepGoals =
+          await genericHealthRepository.getGarminStepGoalsByDateRange(
+            userId,
+            actorUserId,
+            startDate,
+            endDate
+          );
+      } catch (err) {
+        log(
+          'warn',
+          `goalService: Garmin step goals failed for ${userId}, using the fixed goal: ${(err as Error).message}`
         );
       }
     }
@@ -785,6 +802,13 @@ async function getUserGoalsForRange(
           water_goal_ml: Number(baseWaterGoal) + waterLoss,
         };
       }
+    }
+
+    // Only in adjusted goals: the goal editors read the unadjusted ones, so
+    // saving them never replaces the person's own step goal with Garmin's.
+    const garminStepGoal = garminStepGoals[dateStr];
+    if (garminStepGoal) {
+      processedGoals = { ...processedGoals, target_steps: garminStepGoal };
     }
 
     if (!includeMacroCheckin) {

@@ -188,6 +188,8 @@ interface PreferencesContextType {
   calorieBurnDedupMode: CalorieBurnDedupMode;
   /** Percentage of logged workouts added to an adaptive goal; 0 is off. */
   workoutRefuelPercentage: number;
+  /** Garmin's step goal for each day replaces the fixed one. */
+  useGarminStepGoal: boolean;
   breastfeedingMode: BreastfeedingMode;
   breastfeedingBabyBirthDate: string | null;
   breastfeedingKcalOverride: number | null;
@@ -358,6 +360,7 @@ export interface DefaultPreferences {
   exercise_macro_split?: number[];
   calorie_burn_dedup_mode?: CalorieBurnDedupMode;
   workout_refuel_percentage?: number;
+  use_garmin_step_goal?: boolean;
   breastfeeding_mode?: BreastfeedingMode;
   breastfeeding_baby_birth_date?: string | null;
   breastfeeding_kcal_override?: number | null;
@@ -527,6 +530,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   ]);
   const [calorieBurnDedupMode, setCalorieBurnDedupModeState] =
     useState<CalorieBurnDedupMode>('off');
+  const [useGarminStepGoal, setUseGarminStepGoalState] = useState(false);
   const [workoutRefuelPercentage, setWorkoutRefuelPercentageState] =
     useState(0);
   const [breastfeedingMode, setBreastfeedingModeState] =
@@ -978,6 +982,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             setAddExerciseWaterToGoalState(
               data.add_exercise_water_to_goal ?? false
             );
+            setUseGarminStepGoalState(data.use_garmin_step_goal ?? false);
             setAddFoodWaterToIntakeState(
               data.add_food_water_to_intake ?? false
             );
@@ -1310,6 +1315,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         show_net_carbs: edits.showNetCarbs ?? showNetCarbs,
         add_exercise_water_to_goal:
           edits.addExerciseWaterToGoal ?? addExerciseWaterToGoal,
+        // Sent only when changed here, so another device's choice is kept.
+        ...(edits.useGarminStepGoal !== undefined
+          ? { use_garmin_step_goal: edits.useGarminStepGoal }
+          : {}),
         add_food_water_to_intake:
           edits.addFoodWaterToIntake ?? addFoodWaterToIntake,
         ai_assisted_conversions:
@@ -1885,6 +1894,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       exerciseMacroSplitMode,
       exerciseMacroSplit,
       calorieBurnDedupMode,
+      useGarminStepGoal,
       workoutRefuelPercentage,
       goalModeCustomPercentage,
       goalModeWeeklyChangeKg,
@@ -2025,6 +2035,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       exerciseMacroSplitMode,
       exerciseMacroSplit,
       calorieBurnDedupMode,
+      useGarminStepGoal,
       workoutRefuelPercentage,
       goalModeCustomPercentage,
       goalModeWeeklyChangeKg,

@@ -10787,6 +10787,11 @@
     "mph": "mph"
   },
   "goals": {
+    "garminStepGoal": {
+      "label": "Use Garmin's daily step goal",
+      "hint": "Each day uses the step goal Garmin set for it. Days without one use the step goal above.",
+      "updateFailed": "Failed to update setting."
+    },
     "title": "Goals",
     "goalsSettings": {
       "unitGramsShort": "g",

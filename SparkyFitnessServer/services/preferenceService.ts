@@ -611,6 +611,7 @@ function getDefaultPreferences() {
     exercise_macro_split: [...DEFAULT_EXERCISE_MACRO_SPLIT],
     calorie_burn_dedup_mode: DEFAULT_CALORIE_BURN_DEDUP_MODE,
     workout_refuel_percentage: 0,
+    use_garmin_step_goal: false,
     breastfeeding_mode: 'off',
     breastfeeding_baby_birth_date: null,
     breastfeeding_kcal_override: null,
