@@ -26,6 +26,7 @@ interface TargetStepProps extends Pick<
   | 'activityMultiplier'
   | 'calorieCycling'
   | 'breastfeeding'
+  | 'workoutRefuel'
 > {
   isAdaptiveMethod: boolean;
   activitySeparated: boolean;
@@ -50,6 +51,7 @@ export const TargetStep = ({
   displayBmrVal,
   calorieCycling,
   breastfeeding,
+  workoutRefuel,
   headless = false,
 }: TargetStepProps) => {
   const { t, i18n } = useTranslation();
@@ -92,7 +94,9 @@ export const TargetStep = ({
   const shownTarget =
     calorieCycling?.status === 'active'
       ? calorieCycling.target
-      : previewResult.finalTarget + (breastfeeding?.addedKcal ?? 0);
+      : previewResult.finalTarget +
+        (breastfeeding?.addedKcal ?? 0) +
+        (workoutRefuel?.addedKcal ?? 0);
 
   // A manual 0% is neither a deficit nor a surplus, so it gets no sign at all:
   // signing it renders "Deficit (-0%) = -0 kcal", which reads as an error.
@@ -405,6 +409,33 @@ export const TargetStep = ({
               'Breastfeeding: included in measured expenditure'
             )}
           </p>
+        )}
+        {workoutRefuel && (
+          <div
+            className="flex justify-between items-center gap-2"
+            data-testid="workout-refuel-step"
+          >
+            <span>
+              {t(
+                'diary.workoutRefuel.stepLabel',
+                'Workout refuel ({{percentage}}% of {{workout}} {{unit}}):',
+                {
+                  percentage: workoutRefuel.percentage,
+                  workout: Math.round(
+                    convertEnergy(workoutRefuel.workoutKcal, 'kcal', energyUnit)
+                  ),
+                  unit: getEnergyUnitString(energyUnit),
+                }
+              )}
+            </span>
+            <span className="font-medium whitespace-nowrap">
+              +
+              {Math.round(
+                convertEnergy(workoutRefuel.addedKcal, 'kcal', energyUnit)
+              )}{' '}
+              {getEnergyUnitString(energyUnit)}
+            </span>
+          </div>
         )}
         {calorieCycling?.status === 'active' &&
           calorieCycling.dayType !== 'even' && (

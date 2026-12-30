@@ -5774,7 +5774,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Attività",
-      "duration": "Durata (min)",
       "distance": "Distanza ({{unit}})",
       "avgHeartRate": "Frequenza cardiaca media (bpm)",
       "notes": "Note",
@@ -5796,7 +5795,6 @@
       "useToday": "Usa oggi",
       "editActivityName": "Modifica nome dell'attività",
       "selectExercise": "Seleziona esercizio",
-      "duration": "Durata in minuti",
       "distance": "Distanza in {{unit}}",
       "calories": "Calorie",
       "avgHeartRate": "Frequenza cardiaca media (bpm)",
@@ -6359,9 +6357,7 @@
   },
   "cardioEffort": {
     "effort": "Sforzo {{name}}",
-    "duration": "Durata (min)",
     "distance": "Distanza ({{unit}})",
-    "durationHint": "Durata in minuti per {{name}}",
     "distanceHint": "Distanza in {{unit}} per {{name}}",
     "markIncomplete": "Segna {{name}} come incompleto",
     "complete": "Completa {{name}}",
@@ -8234,7 +8230,6 @@
     "count_other": "{{count}} selezionati",
     "deleteConfirm_one": "Eliminare {{count}} voce selezionata?",
     "deleteConfirm_other": "Eliminare {{count}} voci selezionate?",
-    "deleteFailed": "Impossibile eliminare alcune voci",
     "move": "Sposta",
     "moveFailed": "Impossibile spostare le voci",
     "moveMeal": "Sposta pasto",

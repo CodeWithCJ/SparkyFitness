@@ -126,6 +126,7 @@ export function buildSettingsSearchIndex(
     immunizations: t('featureSettings.immunizations.title', {
       defaultValue: 'Immunizations',
     }),
+    injuries: t('injuries.title', { defaultValue: 'Injuries' }),
     symptoms: t('featureSettings.symptoms.title', { defaultValue: 'Symptoms' }),
     seasonal: t('featureSettings.seasonal.title', {
       defaultValue: 'Seasonal effects',
@@ -776,6 +777,18 @@ export function buildSettingsSearchIndex(
       }),
       route: 'CalorieSettings',
       settingId: 'calorieMode',
+    },
+    {
+      id: 'workoutRefuel',
+      title: t('calorieSettings.workoutRefuel.title', {
+        defaultValue: 'Workout refuel',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      keywords: t('settings.search.keywords.workoutRefuel', {
+        defaultValue: 'exercise eat back run carbs adaptive',
+      }),
+      route: 'CalorieSettings',
+      settingId: 'workoutRefuel',
     },
     {
       id: 'exerciseMacros',
@@ -2102,6 +2115,13 @@ export function buildSettingsSearchIndex(
     ).map((key) => ({
       id: `feature.${key}`,
       title: featureTitles[key],
+      ...(key === 'injuries'
+        ? {
+            keywords: t('settings.search.keywords.injuries', {
+              defaultValue: 'pain recovery hurt strain',
+            }),
+          }
+        : {}),
       path: featuresName,
       ...(key === 'achievements'
         ? {

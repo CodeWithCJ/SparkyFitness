@@ -321,6 +321,7 @@ export function buildWidgetKeys(
     'challenges',
     'achievements',
     'routines',
+    'injuries',
     'caffeine',
     'bloodAlcohol',
   ];
@@ -368,13 +369,14 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     minH: 4,
   });
   lg.push({ i: 'routines', x: 0, y: lgY + 11, w: 12, h: 6, minW: 3, minH: 4 });
+  lg.push({ i: 'injuries', x: 0, y: lgY + 17, w: 12, h: 7, minW: 3, minH: 5 });
   // Full width and last: the caffeine card carries a curve, which is
   // unreadable in a quarter-width tile.
-  lg.push({ i: 'caffeine', x: 0, y: lgY + 18, w: 12, h: 11, minW: 4, minH: 7 });
+  lg.push({ i: 'caffeine', x: 0, y: lgY + 24, w: 12, h: 11, minW: 4, minH: 7 });
   lg.push({
     i: 'bloodAlcohol',
     x: 0,
-    y: lgY + 29,
+    y: lgY + 35,
     w: 12,
     h: 12,
     minW: 4,
@@ -407,11 +409,12 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     minH: 4,
   });
   md.push({ i: 'routines', x: 0, y: mdY + 11, w: 10, h: 6, minW: 3, minH: 4 });
-  md.push({ i: 'caffeine', x: 0, y: mdY + 18, w: 10, h: 11, minW: 4, minH: 7 });
+  md.push({ i: 'injuries', x: 0, y: mdY + 17, w: 10, h: 7, minW: 3, minH: 5 });
+  md.push({ i: 'caffeine', x: 0, y: mdY + 24, w: 10, h: 11, minW: 4, minH: 7 });
   md.push({
     i: 'bloodAlcohol',
     x: 0,
-    y: mdY + 29,
+    y: mdY + 35,
     w: 10,
     h: 12,
     minW: 4,
@@ -438,6 +441,7 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     push('challenges', 7, 4);
     push('achievements', 6, 4);
     push('routines', 6, 4);
+    push('injuries', 9, 5);
     push('caffeine', 11, 7);
     push('bloodAlcohol', 12, 7);
     return out;

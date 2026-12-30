@@ -32,6 +32,7 @@ const SHARED_SECTIONS = [
   'GuidedWorkoutSettingsSection',
   'NutriScoreSetting',
   'WeightTrendSmoothingSetting',
+  'WorkoutRefuelFields',
 ];
 
 const src = path.join(__dirname, '../../src');

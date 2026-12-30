@@ -17,6 +17,7 @@ import {
   formatServingUnit,
 } from '../../utils/foodDetails';
 import FoodUnitsLine from '../FoodUnitsLine';
+import FoodSourceCredit from '../FoodSourceCredit';
 import { mealToFoodInfo } from '../../types/foodInfo';
 import type { FoodInfoItem } from '../../types/foodInfo';
 import type { ExternalFoodItem } from '../../types/externalFoods';
@@ -66,151 +67,157 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
   const image = externalFoodImage(item);
   // Sibling thumbnail, not nested in the row's pressable — see FoodResultRow.
   return (
-    <View className="flex-row items-center border-b border-border-subtle">
-      <View className="pl-4 py-2">
-        <FoodThumbnail
-          image={image}
-          getImageSource={getImageSource}
-          size={40}
-          onPress={
-            image ? () => openLightbox([image], 0, item.name) : undefined
-          }
-        />
-      </View>
-      <TouchableOpacity
-        className="flex-1 flex-row justify-between items-center pr-4 py-2"
-        activeOpacity={0.7}
-        disabled={loadingFoodId !== null}
-        onPress={() => {
-          void onSelect(item, providerId);
-        }}
-      >
-        <View className="flex-1 mx-3">
-          <View className="flex-row items-start gap-1">
-            <Text className="text-text-primary text-base font-medium flex-shrink">
-              {item.name}
-            </Text>
-            {item.provider_verified ? (
-              <VerifiedBadge size="sm" style={{ marginTop: 2 }} />
-            ) : null}
-          </View>
-          {badge || item.brand ? (
-            <View className="flex-row items-center gap-1.5 mt-0.5">
-              {badge ? (
-                <View className="px-1.5 py-0.5 rounded overflow-hidden">
-                  <View
-                    style={{
-                      position: 'absolute',
-                      left: 0,
-                      top: 0,
-                      right: 0,
-                      bottom: 0,
-                      backgroundColor: getProviderColor(providerId),
-                      opacity: 0.07,
-                    }}
-                  />
-                  <Text
-                    className="text-xs font-semibold"
-                    style={{ color: getProviderColor(providerId) }}
-                  >
-                    {badge}
-                  </Text>
-                </View>
-              ) : null}
-              {item.brand ? (
-                <Text className="text-text-secondary text-sm">
-                  {item.brand}
-                </Text>
+    <View className="border-b border-border-subtle">
+      <View className="flex-row items-center">
+        <View className="pl-4 py-2">
+          <FoodThumbnail
+            image={image}
+            getImageSource={getImageSource}
+            size={40}
+            onPress={
+              image ? () => openLightbox([image], 0, item.name) : undefined
+            }
+          />
+        </View>
+        <TouchableOpacity
+          className="flex-1 flex-row justify-between items-center pr-4 py-2"
+          activeOpacity={0.7}
+          disabled={loadingFoodId !== null}
+          onPress={() => {
+            void onSelect(item, providerId);
+          }}
+        >
+          <View className="flex-1 mx-3">
+            <View className="flex-row items-start gap-1">
+              <Text className="text-text-primary text-base font-medium flex-shrink">
+                {item.name}
+              </Text>
+              {item.provider_verified ? (
+                <VerifiedBadge size="sm" style={{ marginTop: 2 }} />
               ) : null}
             </View>
-          ) : null}
-          <AllergenBadges allergens={item.allergens} traces={item.traces} />
-          {/* In this column, not the nutrient one: only here can a long
+            {badge || item.brand ? (
+              <View className="flex-row items-center gap-1.5 mt-0.5">
+                {badge ? (
+                  <View className="px-1.5 py-0.5 rounded overflow-hidden">
+                    <View
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                        backgroundColor: getProviderColor(providerId),
+                        opacity: 0.07,
+                      }}
+                    />
+                    <Text
+                      className="text-xs font-semibold"
+                      style={{ color: getProviderColor(providerId) }}
+                    >
+                      {badge}
+                    </Text>
+                  </View>
+                ) : null}
+                {item.brand ? (
+                  <Text className="text-text-secondary text-sm">
+                    {item.brand}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+            <AllergenBadges allergens={item.allergens} traces={item.traces} />
+            {/* In this column, not the nutrient one: only here can a long
               units line wrap instead of running off the screen edge. */}
-          <FoodUnitsLine
-            units={item.variants}
-            defaultVariant={{
-              serving_size: item.serving_size,
-              serving_unit: item.serving_unit,
-              serving_description: item.serving_description,
-            }}
-          />
-          {showMacros &&
-            item.recipe_has_nutrition !== false &&
-            (item.has_core_nutrition === false ? (
-              item.has_calories === true ? (
-                <Text className="text-text-secondary text-xs">
-                  {t('foodSearch.foodResultCard.tapForFullNutrition', {
-                    defaultValue: 'Tap for full nutrition',
-                  })}
-                </Text>
-              ) : null
-            ) : (
-              <Text className="text-text-secondary text-xs">
-                {useNetCarbs
-                  ? t('recipeImport.searchMacrosNetCarbs', {
-                      defaultValue:
-                        'Protein {{protein}} g · Net Carbs {{carbs}} g · Fat {{fat}} g',
-                      protein: formatLocalizedNumber(item.protein, {
-                        maximumFractionDigits: 2,
-                      }),
-                      carbs: formatLocalizedNumber(
-                        toDisplayCarbs(
-                          item.carbs,
-                          (item as { dietary_fiber?: number | null })
-                            .dietary_fiber ?? 0,
-                          'excluding_fiber'
-                        ),
-                        {
-                          maximumFractionDigits: 2,
-                        }
-                      ),
-                      fat: formatLocalizedNumber(item.fat, {
-                        maximumFractionDigits: 2,
-                      }),
-                    })
-                  : t('recipeImport.searchMacros', {
-                      defaultValue:
-                        'Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g',
-                      protein: formatLocalizedNumber(item.protein, {
-                        maximumFractionDigits: 2,
-                      }),
-                      carbs: formatLocalizedNumber(item.carbs, {
-                        maximumFractionDigits: 2,
-                      }),
-                      fat: formatLocalizedNumber(item.fat, {
-                        maximumFractionDigits: 2,
-                      }),
+            <FoodUnitsLine
+              units={item.variants}
+              defaultVariant={{
+                serving_size: item.serving_size,
+                serving_unit: item.serving_unit,
+                serving_description: item.serving_description,
+              }}
+            />
+            {showMacros &&
+              item.recipe_has_nutrition !== false &&
+              (item.has_core_nutrition === false ? (
+                item.has_calories === true ? (
+                  <Text className="text-text-secondary text-xs">
+                    {t('foodSearch.foodResultCard.tapForFullNutrition', {
+                      defaultValue: 'Tap for full nutrition',
                     })}
-              </Text>
-            ))}
-        </View>
-        <View className="items-end">
-          {loadingFoodId === item.id ? (
-            <ActivityIndicator size="small" color={accentColor} />
-          ) : (
-            <>
-              <Text className="text-text-primary text-base font-semibold">
-                {item.recipe_has_nutrition === false
-                  ? t('recipeImport.noDeclaredNutrition', {
-                      defaultValue: 'No declared nutrition',
-                    })
-                  : item.has_core_nutrition === false &&
-                      item.has_calories !== true
-                    ? t('foodSearch.foodResultCard.tapForNutrition', {
-                        defaultValue: 'Tap for nutrition',
+                  </Text>
+                ) : null
+              ) : (
+                <Text className="text-text-secondary text-xs">
+                  {useNetCarbs
+                    ? t('recipeImport.searchMacrosNetCarbs', {
+                        defaultValue:
+                          'Protein {{protein}} g · Net Carbs {{carbs}} g · Fat {{fat}} g',
+                        protein: formatLocalizedNumber(item.protein, {
+                          maximumFractionDigits: 2,
+                        }),
+                        carbs: formatLocalizedNumber(
+                          toDisplayCarbs(
+                            item.carbs,
+                            (item as { dietary_fiber?: number | null })
+                              .dietary_fiber ?? 0,
+                            'excluding_fiber'
+                          ),
+                          {
+                            maximumFractionDigits: 2,
+                          }
+                        ),
+                        fat: formatLocalizedNumber(item.fat, {
+                          maximumFractionDigits: 2,
+                        }),
                       })
-                    : `${roundedEnergy(item.calories, energyUnit)} ${energyUnitLabel(energyUnit, t)}`}
-              </Text>
-              <Text className="text-text-secondary text-xs">
-                {item.serving_description
-                  ? formatServingDescription(item.serving_description)
-                  : `${item.serving_size} ${formatServingUnit(item.serving_unit)}`}
-              </Text>
-            </>
-          )}
-        </View>
-      </TouchableOpacity>
+                    : t('recipeImport.searchMacros', {
+                        defaultValue:
+                          'Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g',
+                        protein: formatLocalizedNumber(item.protein, {
+                          maximumFractionDigits: 2,
+                        }),
+                        carbs: formatLocalizedNumber(item.carbs, {
+                          maximumFractionDigits: 2,
+                        }),
+                        fat: formatLocalizedNumber(item.fat, {
+                          maximumFractionDigits: 2,
+                        }),
+                      })}
+                </Text>
+              ))}
+          </View>
+          <View className="items-end">
+            {loadingFoodId === item.id ? (
+              <ActivityIndicator size="small" color={accentColor} />
+            ) : (
+              <>
+                <Text className="text-text-primary text-base font-semibold">
+                  {item.recipe_has_nutrition === false
+                    ? t('recipeImport.noDeclaredNutrition', {
+                        defaultValue: 'No declared nutrition',
+                      })
+                    : item.has_core_nutrition === false &&
+                        item.has_calories !== true
+                      ? t('foodSearch.foodResultCard.tapForNutrition', {
+                          defaultValue: 'Tap for nutrition',
+                        })
+                      : `${roundedEnergy(item.calories, energyUnit)} ${energyUnitLabel(energyUnit, t)}`}
+                </Text>
+                <Text className="text-text-secondary text-xs">
+                  {item.serving_description
+                    ? formatServingDescription(item.serving_description)
+                    : `${item.serving_size} ${formatServingUnit(item.serving_unit)}`}
+                </Text>
+              </>
+            )}
+          </View>
+        </TouchableOpacity>
+      </View>
+      <FoodSourceCredit
+        providerType={item.provider_type}
+        className="pl-[68px] pr-4 pb-2"
+      />
     </View>
   );
 };

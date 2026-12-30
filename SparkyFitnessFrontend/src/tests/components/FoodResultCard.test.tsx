@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '@testing-library/jest-dom';
 import FoodResultCard from '@/components/FoodSearch/FoodResultCard';
@@ -442,6 +442,45 @@ describe('FoodResultCard', () => {
         />
       );
       expect(screen.getByTestId('nutrient-grid')).toBeInTheDocument();
+    });
+  });
+
+  describe('provider credit (#4628)', () => {
+    const credit = { name: 'Nutrition data by Food Info' };
+
+    it.each([
+      ['a search result', true],
+      ['a saved food', false],
+    ])('links the credit on %s without selecting it', (_name, isOnline) => {
+      const onCardClick = jest.fn();
+      renderCard(
+        <FoodResultCard
+          item={createFood({ provider_type: 'food-info' })}
+          isOnline={isOnline}
+          providerLabel="My renamed provider"
+          nutrientConfig={nutrientConfig}
+          onCardClick={onCardClick}
+        />
+      );
+
+      const link = screen.getByRole('link', credit);
+      expect(link).toHaveAttribute(
+        'href',
+        'https://food-info.org/?utm_source=api-credit'
+      );
+      fireEvent.click(link);
+      expect(onCardClick).not.toHaveBeenCalled();
+    });
+
+    it('shows no credit for other providers', () => {
+      renderCard(
+        <FoodResultCard
+          item={createFood({ provider_type: 'usda' })}
+          isOnline
+          nutrientConfig={nutrientConfig}
+        />
+      );
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
   });
 });

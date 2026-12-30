@@ -27,6 +27,7 @@ import { externalProviderKeys } from '@/api/keys/settings';
 import { garminKeys } from '@/api/keys/integrations';
 import { achievementKeys } from '@/api/keys/achievements';
 import { challengeKeys } from '@/api/keys/challenges';
+import { injuryKeys } from '@/api/keys/injuries';
 
 /**
  * After a Garmin sync: the provider list carries the Garmin status (last sync,
@@ -48,6 +49,7 @@ export const useDiaryInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
     queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     queryClient.invalidateQueries({ queryKey: exerciseKeys.all });
+    queryClient.invalidateQueries({ queryKey: injuryKeys.all });
     queryClient.invalidateQueries({ queryKey: presetKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyCompletenessKeys.all });
@@ -154,6 +156,7 @@ export const useExerciseInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: presetKeys.all });
     queryClient.invalidateQueries({ queryKey: ['workoutPlanTemplates'] });
     queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
+    queryClient.invalidateQueries({ queryKey: injuryKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
     queryClient.invalidateQueries({ queryKey: goalKeys.all });
     queryClient.invalidateQueries({ queryKey: diaryReportKeys.all });

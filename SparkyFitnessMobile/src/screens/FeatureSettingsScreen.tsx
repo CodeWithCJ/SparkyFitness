@@ -4,6 +4,8 @@ import {
   NotSearchable,
 } from '../components/SettingsTarget';
 import type { ReactElement } from 'react';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -33,7 +35,10 @@ import {
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useCycleSwitch, useMobileFeatures } from '../hooks/useMobileFeatures';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
-import type { RootStackScreenProps } from '../types/navigation';
+import type {
+  RootStackParamList,
+  RootStackScreenProps,
+} from '../types/navigation';
 
 function groupLabel(t: TFunction, group: FeatureGroup): string {
   switch (group) {
@@ -127,22 +132,20 @@ function CycleFeatureRows() {
         />
       </NotSearchable>
       {cycle.needsSetup && (
-        <>
-          <View className="h-px bg-border-subtle" />
-          <NotSearchable reason="the caller wraps each feature">
-            <SettingsRow
-              title={t('featureSettings.cycle.setupAction', {
-                defaultValue: 'Set up',
-              })}
-              subtitle={t('featureSettings.cycle.setupHint', {
-                defaultValue: 'Answer a few questions to finish setting it up.',
-              })}
-              subtitleNumberOfLines={0}
-              onPress={cycle.openSetup}
-              testID="feature-setup-cycle"
-            />
-          </NotSearchable>
-        </>
+        <NotSearchable reason="the caller wraps each feature">
+          <SettingsRow
+            nested
+            title={t('featureSettings.cycle.setupAction', {
+              defaultValue: 'Set up',
+            })}
+            subtitle={t('featureSettings.cycle.setupHint', {
+              defaultValue: 'Answer a few questions to finish setting it up.',
+            })}
+            subtitleNumberOfLines={0}
+            onPress={cycle.openSetup}
+            testID="feature-setup-cycle"
+          />
+        </NotSearchable>
       )}
     </>
   );
@@ -256,6 +259,21 @@ function ImmunizationsFeatureRows() {
       description={t('featureSettings.immunizations.description', {
         defaultValue:
           'Keep a record of the vaccines you have had, with dose, lot and next-due date.',
+      })}
+    />
+  );
+}
+
+function InjuriesFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="injuries"
+      icon="injuries"
+      title={t('injuries.title', { defaultValue: 'Injuries' })}
+      description={t('featureSettings.injuries.description', {
+        defaultValue:
+          'Follow an injury with 0 to 10 pain ratings beside your running and lifting.',
       })}
     />
   );
@@ -446,18 +464,42 @@ function RepCountingFeatureRows() {
 
 function RoutinesFeatureRows() {
   const { t } = useTranslation();
+  const { isEnabled } = useMobileFeatures();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   return (
-    <ChoiceFeatureRows
-      feature="routines"
-      icon="check-in"
-      title={t('featureSettings.routines.title', {
-        defaultValue: 'Routines',
-      })}
-      description={t('featureSettings.routines.description', {
-        defaultValue:
-          'Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on.',
-      })}
-    />
+    <>
+      <ChoiceFeatureRows
+        feature="routines"
+        icon="check-in"
+        title={t('featureSettings.routines.title', {
+          defaultValue: 'Routines',
+        })}
+        description={t('featureSettings.routines.description', {
+          defaultValue:
+            'Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on.',
+        })}
+      />
+      {isEnabled('routines') && (
+        <NotSearchable reason="the caller wraps each feature">
+          <SettingsRow
+            nested
+            title={t('featureSettings.routines.setupAction', {
+              defaultValue: 'Add a routine',
+            })}
+            subtitle={t('featureSettings.routines.setupNote', {
+              defaultValue:
+                'Routines are Yes / No custom measurements. Add and edit them in Settings → Custom Measurements.',
+            })}
+            subtitleNumberOfLines={0}
+            onPress={() =>
+              navigation.navigate('CustomCategoryEdit', { asRoutine: true })
+            }
+            testID="feature-setup-routines"
+          />
+        </NotSearchable>
+      )}
+    </>
   );
 }
 
@@ -563,6 +605,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRows />;
     case 'labResults':
       return <LabResultsFeatureRows />;
+    case 'injuries':
+      return <InjuriesFeatureRows />;
     case 'immunizations':
       return <ImmunizationsFeatureRows />;
     case 'bloodPressure':

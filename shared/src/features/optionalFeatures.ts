@@ -96,6 +96,8 @@ export const OPTIONAL_FEATURES = {
   oralCare: { group: 'health', defaultEnabled: true, storage: 'choices' },
   routines: { group: 'health', defaultEnabled: true, storage: 'choices' },
   symptoms: { group: 'health', defaultEnabled: true, storage: 'choices' },
+  // Injuries and pain ratings. Hides UI only; it deletes nothing.
+  injuries: { group: 'health', defaultEnabled: true, storage: 'choices' },
   fasting: { group: 'nutrition', defaultEnabled: true, storage: 'choices' },
   mindfulness: { group: 'wellbeing', defaultEnabled: true, storage: 'choices' },
   aiCoaches: {
@@ -278,6 +280,21 @@ export function isFeatureExplicitlyOff(
     return sources.cycleEnabled === false;
   }
   return sources.choices?.[platform]?.[key] === false;
+}
+
+/**
+ * Turned on by the person, not merely on by default. For an empty state that
+ * helps set a feature up without showing it to people who never asked.
+ */
+export function isFeatureExplicitlyOn(
+  key: FeatureKey,
+  platform: FeaturePlatform,
+  sources: FeatureSources
+): boolean {
+  if (featureDefinition(key).storage === 'cycleSettings') {
+    return sources.cycleEnabled === true;
+  }
+  return sources.choices?.[platform]?.[key] === true;
 }
 
 /** Whether something of this feature shows: always when it has none. */

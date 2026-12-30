@@ -5230,7 +5230,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Activiteit",
-      "duration": "Duur (min)",
       "distance": "Afstand ({{unit}})",
       "avgHeartRate": "Gem. Hartslag (bpm)",
       "notes": "Notities",
@@ -5251,7 +5250,6 @@
       "useToday": "Gebruik vandaag",
       "editActivityName": "Naam van activiteit bewerken",
       "selectExercise": "Selecteer oefening",
-      "duration": "Duur in minuten",
       "distance": "Afstand in {{unit}}",
       "calories": "Calorieën",
       "avgHeartRate": "Gemiddelde hartslag in slagen per minuut",
@@ -5725,9 +5723,7 @@
   },
   "cardioEffort": {
     "effort": "{{name}} inspanning",
-    "duration": "Duur (min)",
     "distance": "Afstand ({{unit}})",
-    "durationHint": "Duur in minuten voor {{name}}",
     "distanceHint": "Afstand in {{unit}} voor {{name}}",
     "markIncomplete": "{{name}} als niet voltooid markeren",
     "complete": "{{name}} voltooien"
@@ -8728,7 +8724,6 @@
     "count_other": "{{count}} geselecteerd",
     "deleteConfirm_one": "{{count}} geselecteerde registratie verwijderen?",
     "deleteConfirm_other": "{{count}} geselecteerde registraties verwijderen?",
-    "deleteFailed": "Sommige registraties konden niet worden verwijderd",
     "move": "Verplaatsen",
     "moveFailed": "Kon registraties niet verplaatsen",
     "moveMeal": "Maaltijd verplaatsen",

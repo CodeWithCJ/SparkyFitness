@@ -24,6 +24,8 @@ An **Estimated times** badge appears when a drink had no time and the card worke
 
 The chips under the curve list each drink with its time and its milligrams. Remove the drink on the meal card and the curve updates.
 
+Caffeine that another app writes to Apple Health on its own, with no food or other nutrient, counts here and in the day's caffeine total. It is not listed on the meal cards and is not copied with a day, so it cannot be removed from the Diary. An entry you wrote a note on stays on its meal card like any other food.
+
 ## Settings
 
 The half-life, the target bedtime and the threshold are in [Preferences](/features/settings/preferences).

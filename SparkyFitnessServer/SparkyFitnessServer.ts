@@ -3,7 +3,10 @@ import { emailLoginGuard } from './middleware/emailLoginGuard.js';
 import { passkeyLoginGuard } from './middleware/passkeyLoginGuard.js';
 import { magicLinkLoginGuard } from './middleware/magicLinkLoginGuard.js';
 import { restoreWriteFence } from './middleware/restoreWriteFence.js';
-import { blsImportJsonTooLarge } from './middleware/blsImportRequestLimit.js';
+import {
+  blsImportJsonTooLarge,
+  openNutritionImportJsonTooLarge,
+} from './middleware/blsImportRequestLimit.js';
 import { UPLOAD_STAGING_DIR, isSafePathSegment } from './utils/uploadsPath.js';
 
 import fs from 'fs';
@@ -133,6 +136,7 @@ import workoutSplitRoutesV2 from './routes/v2/workoutSplitRoutes.js';
 import runnerRoutineRoutesV2 from './routes/v2/runnerRoutineRoutes.js';
 import workoutProgramRoutesV2 from './routes/v2/workoutProgramRoutes.js';
 import shoppingListRoutesV2 from './routes/v2/shoppingListRoutes.js';
+import injuryRoutesV2 from './routes/v2/injuryRoutes.js';
 import coachRoutesV2 from './routes/v2/coachRoutes.js';
 import shoeRoutesV2 from './routes/v2/shoeRoutes.js';
 import bikeRoutesV2 from './routes/v2/bikeRoutes.js';
@@ -378,6 +382,14 @@ export function createApp(): express.Express {
   // An oversized body is answered with a message about this route, not the
   // shared handler's image-size one.
   app.use('/api/foods/bls/bulk-import', blsImportJsonTooLarge);
+  app.use(
+    '/api/foods/opennutrition/bulk-import',
+    express.json({ limit: '64kb' })
+  );
+  app.use(
+    '/api/foods/opennutrition/bulk-import',
+    openNutritionImportJsonTooLarge
+  );
   // Middleware to parse JSON bodies for all incoming requests
   // Increased limit to 50mb to accommodate image uploads. A public demo instance
   // takes a much lower cap: the routes that need the headroom (image analysis,
@@ -993,6 +1005,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/runner-routines', runnerRoutineRoutesV2);
   app.use('/api/v2/workout-programs', workoutProgramRoutesV2);
   app.use('/api/v2/shopping-list', shoppingListRoutesV2);
+  app.use('/api/v2/injuries', injuryRoutesV2);
   app.use('/api/v2/coaches', coachRoutesV2);
   app.use('/api/v2/shoes', shoeRoutesV2);
   app.use('/api/v2/bikes', bikeRoutesV2);

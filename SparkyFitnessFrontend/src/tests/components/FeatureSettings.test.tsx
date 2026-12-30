@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { MemoryRouter } from 'react-router-dom';
 import {
   FEATURE_KEYS,
   featureStorage,
@@ -83,7 +84,8 @@ function renderSettings() {
       <AccordionItem value="features">
         <FeatureSettings />
       </AccordionItem>
-    </Accordion>
+    </Accordion>,
+    { wrapper: MemoryRouter }
   );
 }
 
@@ -111,6 +113,24 @@ describe('FeatureSettings', () => {
     expect(
       screen.getByText('One switch for the website and the mobile app.')
     ).toBeInTheDocument();
+  });
+
+  it('links the routines row to the editor while the feature is on', () => {
+    renderSettings();
+
+    expect(screen.getByRole('link', { name: 'Add a routine' })).toHaveAttribute(
+      'href',
+      '/settings?section=custom-categories&add=routine'
+    );
+  });
+
+  it('drops the routines setup link while the feature is off', () => {
+    mockFeaturesOff = new Set(['routines']);
+    renderSettings();
+
+    expect(
+      screen.queryByRole('link', { name: 'Add a routine' })
+    ).not.toBeInTheDocument();
   });
 
   it('turns cycle on', () => {

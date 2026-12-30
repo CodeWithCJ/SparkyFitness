@@ -3,6 +3,7 @@ import type {
   CalorieBalance,
   CalorieCyclingDay,
   LactationEnergy,
+  WorkoutRefuelDay,
   MacroGrams,
   SupplementTotals,
 } from '@workspace/shared';
@@ -23,6 +24,8 @@ export interface DailySummary {
   breastfeeding?: LactationEnergy;
   /** Macro grams that came from exercise (#1955); absent when none. */
   exerciseMacroAdded?: MacroGrams;
+  /** What the day's workouts added to an adaptive goal; absent when nothing. */
+  workoutRefuel?: WorkoutRefuelDay;
   caloriesConsumed: number;
   caloriesBurned: number;
   activeCalories: number; // From "Active Calories" exercises (watch/tracker)

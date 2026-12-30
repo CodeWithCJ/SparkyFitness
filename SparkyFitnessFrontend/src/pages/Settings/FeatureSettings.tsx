@@ -1,4 +1,5 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import {
@@ -141,11 +142,14 @@ function ChoiceFeatureRow({
   icon,
   label,
   description,
+  children,
 }: {
   feature: ChoiceFeatureKey;
   icon: LucideIcon;
   label: string;
   description: string;
+  /** Shown under the switch while the feature is on. */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const { isEnabled } = useWebFeatures();
@@ -183,6 +187,7 @@ function ChoiceFeatureRow({
           onCheckedChange={(on) => choice.setFeatureOn(feature, on)}
         />
       </div>
+      {isEnabled(feature) && children}
       {choice.state === 'loadFailed' && (
         <div className="flex flex-col items-start gap-2">
           <p className="text-sm text-destructive">
@@ -222,6 +227,21 @@ function LabResultsFeatureRow() {
       description={t(
         'settings.features.labResults.description',
         'Record blood tests and follow each marker over time.'
+      )}
+    />
+  );
+}
+
+function InjuriesFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="injuries"
+      icon={webTabIcon('injuries')}
+      label={choiceFeatureLabel(t, 'injuries')}
+      description={t(
+        'settings.features.injuries.description',
+        'Follow an injury with 0 to 10 pain ratings beside your running and lifting.'
       )}
     />
   );
@@ -283,7 +303,20 @@ function RoutinesFeatureRow() {
         'settings.features.routines.description',
         'Scheduled personal-care routines to tick off each day, with streaks and reminders in the mobile app.'
       )}
-    />
+    >
+      <p className="text-sm text-muted-foreground">
+        {t(
+          'settings.features.routines.setupNote',
+          'Routines are Yes / No custom categories. Add and edit them in Settings → Custom categories.'
+        )}{' '}
+        <Link
+          to="/settings?section=custom-categories&add=routine"
+          className="underline underline-offset-2"
+        >
+          {t('settings.features.routines.setupAction', 'Add a routine')}
+        </Link>
+      </p>
+    </ChoiceFeatureRow>
   );
 }
 
@@ -473,6 +506,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRow />;
     case 'labResults':
       return <LabResultsFeatureRow />;
+    case 'injuries':
+      return <InjuriesFeatureRow />;
     case 'immunizations':
       return <ImmunizationsFeatureRow />;
     case 'bloodPressure':

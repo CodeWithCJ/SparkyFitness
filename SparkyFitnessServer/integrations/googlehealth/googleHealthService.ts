@@ -868,6 +868,30 @@ async function fetchSpO2(
   }
 }
 
+async function fetchDailySpO2(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  providedToken: string | null = null
+) {
+  const accessToken =
+    providedToken || ((await getValidAccessToken(userId)) as string);
+  try {
+    return await fetchDataPointsRange(
+      accessToken,
+      'daily-oxygen-saturation',
+      startDate,
+      endDate
+    );
+  } catch (error) {
+    log(
+      'error',
+      `[googleHealthService] Error fetching daily SpO2 for user ${userId}: ${(error as Error).message}`
+    );
+    throw error;
+  }
+}
+
 async function fetchTemperature(
   userId: string,
   startDate: string,
@@ -1252,6 +1276,7 @@ export { fetchHeartRateSamples };
 export { fetchSteps };
 export { fetchWeight };
 export { fetchSpO2 };
+export { fetchDailySpO2 };
 export { fetchTemperature };
 export { fetchProfile };
 export { fetchActivities };
@@ -1281,6 +1306,7 @@ export default {
   fetchSteps,
   fetchWeight,
   fetchSpO2,
+  fetchDailySpO2,
   fetchTemperature,
   fetchProfile,
   fetchActivities,
