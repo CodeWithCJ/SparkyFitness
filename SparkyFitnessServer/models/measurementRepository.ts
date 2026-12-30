@@ -29,6 +29,7 @@ import format from 'pg-format';
 import {
   canReplaceMeasurement,
   isUserOriginatedSource,
+  measurementSourceKey,
   resolveBackgroundStepCalories,
   isDayString,
   isValidTimeZone,
@@ -120,6 +121,12 @@ const LATEST_CHECK_IN_ROWS_SQL = ALLOWED_CHECK_IN_COLUMNS.map(
     `('${column}', (SELECT id FROM check_in_measurements WHERE user_id = $1 AND entry_date ${EXACT_DAY_CHECK_IN_COLUMNS.has(column) ? '=' : '<='} $2 AND ${column} IS NOT NULL${column === 'steps' ? '' : ` AND ${column} > 0`} ORDER BY entry_date DESC LIMIT 1))`
 ).join(', ');
 
+// Match PostgreSQL NUMERIC(5, 2) rounding, including decimal ties, without
+// rounding the incoming percentage used to calculate the original mass.
+const storedWaterPercentage = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 2,
+});
+
 /**
  * The mass belongs to the water reading, never to a later weight. An unchanged
  * percentage echoed by a manual form is still the old reading. Prefer a
@@ -130,6 +137,7 @@ function waterMassForReading(
   reading: Record<string, unknown>,
   source: string,
   previous?: Record<string, unknown>,
+  previousSource?: string,
   dailyWeight: unknown = previous?.weight
 ): number | null {
   const percentage = reading.body_water_percentage;
@@ -144,6 +152,22 @@ function waterMassForReading(
       previous.body_water_mass_kg === undefined
       ? null
       : Number(previous.body_water_mass_kg);
+  }
+  // Without a paired weight or a reading ID, a repeat of the same provider's
+  // percentage is indistinguishable from a retry. Keep the known conversion
+  // even if a manual edit has changed the day's weight in the meantime.
+  if (
+    reading.weight === undefined &&
+    previous?.body_water_mass_kg !== undefined &&
+    previous.body_water_mass_kg !== null &&
+    previous.body_water_percentage !== undefined &&
+    previous.body_water_percentage !== null &&
+    previousSource &&
+    measurementSourceKey(previousSource) === measurementSourceKey(source) &&
+    storedWaterPercentage.format(Number(previous.body_water_percentage)) ===
+      storedWaterPercentage.format(Number(percentage))
+  ) {
+    return Number(previous.body_water_mass_kg);
   }
   // An explicit clear must not reuse the weight being removed.
   const weight = Number(
@@ -505,10 +529,16 @@ async function upsertCheckInMeasurementsWithClient(
   // With a source ranking, a value a higher source wrote stays; the other
   // fields of this write still land.
   let measurementKeys = allowedKeys;
+  const providerWater =
+    allowedKeys.includes('body_water_percentage') &&
+    !isUserOriginatedSource(source);
+  const sources =
+    existing && (priority.length > 0 || providerWater)
+      ? (await getCheckInSourcesWithClient(client, [existing.id])).get(
+          existing.id
+        )
+      : undefined;
   if (existing && priority.length > 0) {
-    const sources = (
-      await getCheckInSourcesWithClient(client, [existing.id])
-    ).get(existing.id);
     measurementKeys = allowedKeys.filter(
       (key) =>
         existing[key] === null ||
@@ -523,7 +553,8 @@ async function upsertCheckInMeasurementsWithClient(
     filteredMeasurements.body_water_mass_kg = waterMassForReading(
       filteredMeasurements,
       source,
-      existing
+      existing,
+      sources?.body_water_percentage
     );
     measurementKeys.push('body_water_mass_kg');
   }
@@ -804,11 +835,18 @@ async function bulkUpsertCheckInMeasurements(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         existing.rows.map((row: any) => [String(row.entry_date), row])
       );
+      // Unranked syncs also need the previous water source to detect replays.
+      const sourceIds: string[] = [];
+      for (const [date, row] of existingByDate) {
+        if (
+          priority.length > 0 ||
+          (waterByDate.has(date) && row.body_water_mass_kg !== null)
+        ) {
+          sourceIds.push(row.id);
+        }
+      }
+      const recorded = await getCheckInSourcesWithClient(client, sourceIds);
       if (priority.length > 0) {
-        const recorded = await getCheckInSourcesWithClient(
-          client,
-          existing.rows.map((row: { id: string }) => row.id)
-        );
         for (const [date, row] of existingByDate) {
           const merged = mergedByDate.get(date);
           for (const key of Object.keys(merged ?? {})) {
@@ -841,12 +879,14 @@ async function bulkUpsertCheckInMeasurements(
           values.body_water_percentage === null
         )
           continue;
+        const previous = existingByDate.get(date);
         values.body_water_mass_kg =
           reading.bodyWaterMassKg ??
           waterMassForReading(
             reading.measurements,
             reading.source,
-            existingByDate.get(date),
+            previous,
+            recorded.get(previous?.id)?.body_water_percentage,
             values.weight
           );
       }

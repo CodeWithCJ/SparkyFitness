@@ -23,7 +23,7 @@ Open **Settings → Health Sync** and find **Write to Apple Health** (iPhone) or
 
 **Body water on Android.** SparkyFitness saves the mass your scale reports. If it sends a percentage, SparkyFitness calculates the mass from the matching weight or, if there is no match, estimates it from that day’s weight. Changing only your weight later leaves the saved mass unchanged.
 
-Update both the app and server. If the updated server has no mass, for example on an older check-in or a day without a weight, the app leaves Health Connect unchanged. With an older server, the app recalculates the mass from the current daily weight on each export.
+Update both the app and server. If your check-in still shows a body water percentage but the mass is unknown, SparkyFitness leaves Health Connect unchanged. If you clear body water, the next sync that covers that day removes only the record SparkyFitness exported. With an older server, the app recalculates the mass from the current daily weight on each export.
 
 Body measurements can also come from a connected scale. Each day, SparkyFitness keeps one value per measurement. Steps, sleep and heart rate are excluded from write-back.
 

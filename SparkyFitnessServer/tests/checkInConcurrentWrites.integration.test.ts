@@ -435,6 +435,96 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
     }
   );
 
+  it('keeps the original water mass when Garmin replays a day after a manual weight edit', async () => {
+    const date = '2026-10-22';
+    const sync = async () => {
+      const records = parseGarminHealthMeasurements({
+        body_composition: [{ date, weight: 80, body_water_percentage: 50 }],
+      });
+      const result = await processHealthData(records, userId, userId);
+      expect(result.errors).toEqual([]);
+      const [row] =
+        await measurementRepository.getCheckInMeasurementsByDateRange(
+          userId,
+          date,
+          date
+        );
+      return row;
+    };
+    await db.query(
+      `INSERT INTO public.user_preferences (user_id, measurement_source_priority)
+       VALUES ($1, '{Garmin}')
+       ON CONFLICT (user_id) DO UPDATE
+       SET measurement_source_priority = EXCLUDED.measurement_source_priority`,
+      [userId]
+    );
+    try {
+      expect(await sync()).toMatchObject({
+        weight: 80,
+        body_water_mass_kg: 40,
+      });
+      await measurementRepository.upsertCheckInMeasurements(
+        userId,
+        userId,
+        date,
+        { weight: 82 },
+        'manual'
+      );
+      // Ranking protects the manual weight but still accepts Garmin's water.
+      expect(await sync()).toMatchObject({
+        weight: 82,
+        body_water_percentage: 50,
+        body_water_mass_kg: 40,
+        sources: { weight: 'manual', body_water_percentage: 'garmin' },
+      });
+    } finally {
+      await measurementSourceRepository.setMeasurementSourcePriority(
+        userId,
+        []
+      );
+    }
+  });
+
+  it('preserves only known, unpaired water conversions from the same source without a ranking', async () => {
+    const entryDate = '2026-10-23';
+    const save = async (
+      source: string,
+      measurements: Record<string, number>,
+      bodyWaterMassKg?: number
+    ) => {
+      const [row] = await measurementRepository.bulkUpsertCheckInMeasurements(
+        userId,
+        userId,
+        [{ entryDate, source, measurements, bodyWaterMassKg }]
+      );
+      return row.body_water_mass_kg === null
+        ? null
+        : Number(row.body_water_mass_kg);
+    };
+    const water = { body_water_percentage: 50.125 };
+    expect(await save('Garmin', water)).toBeNull();
+    await save('manual', { weight: 80 });
+    // A replay can fill an unknown mass. The percentage stores as 50.13%.
+    expect(await save('Garmin', water)).toBeCloseTo(40.1);
+    await save('manual', { weight: 82 });
+    expect(await save('garmin', water)).toBeCloseTo(40.1);
+    const single = await measurementRepository.upsertCheckInMeasurements(
+      userId,
+      userId,
+      entryDate,
+      water,
+      'Garmin'
+    );
+    expect(Number(single.body_water_mass_kg)).toBeCloseTo(40.1);
+    expect(await save('Fitbit', water)).toBeCloseTo(41.1025, 4);
+    expect(await save('Fitbit', { body_water_percentage: 50 })).toBe(41);
+    // Stronger evidence wins even at the same percentage.
+    expect(
+      await save('Fitbit', { body_water_percentage: 50, weight: 84 })
+    ).toBe(42);
+    expect(await save('Fitbit', { body_water_percentage: 50 }, 43)).toBe(43);
+  });
+
   it('uses the saved weight for a later percentage edit and freezes the result', async () => {
     const date = '2026-10-19';
     const initial = await measurementRepository.upsertCheckInMeasurements(
