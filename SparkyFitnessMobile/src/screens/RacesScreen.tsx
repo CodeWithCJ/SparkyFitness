@@ -3,18 +3,23 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  ageGradeSexFromGender,
   daysBetween,
   formatRaceTime,
+  raceAgeGrade,
   raceBests,
   racePaceSecondsPerKm,
   splitRaceLog,
   type Race,
 } from '@workspace/shared';
 import Button from '../components/ui/Button';
+import Switch from '../components/ui/Switch';
 import Icon from '../components/Icon';
 import { usePreferences } from '../hooks/usePreferences';
+import { useProfile } from '../hooks/useProfile';
 import { useRaceMutations, useRaces } from '../hooks/useRaces';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { RootStackScreenProps } from '../types/navigation';
 import { formatDayLabel } from '../utils/dayLabel';
 import {
@@ -34,6 +39,9 @@ const RacesScreen: React.FC<Props> = ({ navigation }) => {
   const unit = preferences?.default_distance_unit === 'miles' ? 'miles' : 'km';
   const { data, isError } = useRaces();
   const { dismissPrompt } = useRaceMutations();
+  const { profile } = useProfile();
+  const showAgeGrade = useAppPreferencesStore((s) => s.showRaceAgeGrade);
+  const setShowAgeGrade = useAppPreferencesStore((s) => s.setShowRaceAgeGrade);
 
   const header = useScreenHeader({
     title: t('screens.races', { defaultValue: 'Races' }),
@@ -49,6 +57,15 @@ const RacesScreen: React.FC<Props> = ({ navigation }) => {
   const prompted = data?.races.find(
     (race) => race.id === data.result_prompt?.race_id
   );
+
+  // The list has no place to choose a standard, so it needs the profile's sex.
+  const sex = ageGradeSexFromGender(profile?.gender);
+  const gradeOf = (race: Race) =>
+    sex ? raceAgeGrade(race, profile?.date_of_birth, sex) : null;
+  const canGrade = data?.races.some((race) => gradeOf(race) !== null);
+  const showInList = t('races.ageGrade.showInList', {
+    defaultValue: 'Show age grade in the list',
+  });
 
   const facts = (race: Race) => [
     formatDayLabel(race.race_date, 'short'),
@@ -174,12 +191,23 @@ const RacesScreen: React.FC<Props> = ({ navigation }) => {
           </View>
         ) : null}
 
+        {canGrade ? (
+          <View className="flex-row items-center justify-between mt-3">
+            <Text className="text-text-primary text-sm">{showInList}</Text>
+            <Switch
+              value={showAgeGrade}
+              onValueChange={setShowAgeGrade}
+              accessibilityLabel={showInList}
+            />
+          </View>
+        ) : null}
+
         {data && log && log.coming.length > 0 ? (
           <View>
             {heading(t('races.coming', { defaultValue: 'Coming up' }))}
             {log.coming.map((race) => {
               const days = daysBetween(data.today, race.race_date);
-              return row(
+              const line = row(
                 race,
                 days === 0
                   ? t('races.today', { defaultValue: 'Today' })
@@ -202,6 +230,21 @@ const RacesScreen: React.FC<Props> = ({ navigation }) => {
                     : null,
                 ]
               );
+              if (!race.is_countdown) return line;
+              return (
+                <View key={race.id}>
+                  {line}
+                  <Pressable
+                    accessibilityRole="link"
+                    className="self-start px-4 pb-3"
+                    onPress={() => navigation.navigate('RunPrograms')}
+                  >
+                    <Text className="text-accent-primary text-sm">
+                      {t('races.planLink', { defaultValue: 'Training plan' })}
+                    </Text>
+                  </Pressable>
+                </View>
+              );
             })}
           </View>
         ) : null}
@@ -211,6 +254,7 @@ const RacesScreen: React.FC<Props> = ({ navigation }) => {
             {heading(group.year)}
             {group.races.map((race) => {
               const pace = racePaceSecondsPerKm(race);
+              const grade = showAgeGrade ? gradeOf(race) : null;
               return row(
                 race,
                 race.official_seconds
@@ -223,6 +267,12 @@ const RacesScreen: React.FC<Props> = ({ navigation }) => {
                     ? t('races.placeShort', {
                         place: race.place,
                         defaultValue: 'position {{place}}',
+                      })
+                    : null,
+                  grade !== null
+                    ? t('races.ageGrade.line', {
+                        percent: grade,
+                        defaultValue: 'Age grade {{percent}}%',
                       })
                     : null,
                 ]

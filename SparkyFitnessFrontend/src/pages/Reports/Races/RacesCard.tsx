@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { Medal, Plus, Trophy } from 'lucide-react';
 import {
+  ageGradeSexFromGender,
   daysBetween,
   formatRaceTime,
+  raceAgeGrade,
   raceBests,
   racePaceSecondsPerKm,
   splitRaceLog,
@@ -12,7 +15,10 @@ import {
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useRaceMutations, useRaces } from '@/hooks/Reports/useRaces';
+import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { RaceDetailDialog } from './RaceDetailDialog';
 import { RaceDialog } from './RaceDialog';
 import { useRaceFormat } from './useRaceFormat';
@@ -22,6 +28,8 @@ interface FormState {
   run?: RaceRun | null;
 }
 
+const SHOW_AGE_GRADE_KEY = 'races.showAgeGrade';
+
 /** Your races, coming and past, with bests by distance. */
 export const RacesCard = () => {
   const { t } = useTranslation();
@@ -30,6 +38,11 @@ export const RacesCard = () => {
   const { dismissPrompt } = useRaceMutations();
   const [form, setForm] = useState<FormState | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const { activeUserId } = useActiveUser();
+  const { data: profile } = useProfileQuery(activeUserId ?? undefined);
+  const [showAgeGrade, setShowAgeGrade] = useState(
+    () => localStorage.getItem(SHOW_AGE_GRADE_KEY) === 'true'
+  );
 
   // A server without the race log has no card to show.
   if (isError || !data) return null;
@@ -41,6 +54,16 @@ export const RacesCard = () => {
   const prompted = data.races.find(
     (race) => race.id === data.result_prompt?.race_id
   );
+
+  // The list has no place to choose a standard, so it needs the profile's sex.
+  const sex = ageGradeSexFromGender(profile?.gender);
+  const gradeOf = (race: Race) =>
+    sex ? raceAgeGrade(race, profile?.date_of_birth, sex) : null;
+  const canGrade = data.races.some((race) => gradeOf(race) !== null);
+  const toggleAgeGrade = (on: boolean) => {
+    localStorage.setItem(SHOW_AGE_GRADE_KEY, String(on));
+    setShowAgeGrade(on);
+  };
 
   const row = (race: Race, right: string, sub: string) => (
     <li key={race.id}>
@@ -63,6 +86,18 @@ export const RacesCard = () => {
         </span>
         <span className="shrink-0 text-sm font-semibold">{right}</span>
       </button>
+      {race.is_countdown && race.race_date >= data.today && (
+        <Button
+          asChild
+          variant="link"
+          size="sm"
+          className="h-auto px-3 py-1 underline underline-offset-2"
+        >
+          <Link to="/exercises/training-programs">
+            {t('races.planLink', 'Training plan')}
+          </Link>
+        </Button>
+      )}
     </li>
   );
 
@@ -144,6 +179,13 @@ export const RacesCard = () => {
           </div>
         )}
 
+        {canGrade && (
+          <label className="flex items-center justify-end gap-2 text-sm">
+            {t('races.ageGrade.showInList', 'Show age grade in the list')}
+            <Switch checked={showAgeGrade} onCheckedChange={toggleAgeGrade} />
+          </label>
+        )}
+
         {coming.length > 0 && (
           <section className="space-y-2">
             <h3 className="text-sm font-semibold">
@@ -187,6 +229,7 @@ export const RacesCard = () => {
             <ul className="space-y-2">
               {group.races.map((race) => {
                 const pace = racePaceSecondsPerKm(race);
+                const grade = showAgeGrade ? gradeOf(race) : null;
                 return row(
                   race,
                   race.official_seconds
@@ -199,6 +242,12 @@ export const RacesCard = () => {
                       ? t('races.placeShort', {
                           place: race.place,
                           defaultValue: 'position {{place}}',
+                        })
+                      : null,
+                    grade !== null
+                      ? t('races.ageGrade.line', {
+                          percent: grade,
+                          defaultValue: 'Age grade {{percent}}%',
                         })
                       : null,
                   ]

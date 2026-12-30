@@ -6,8 +6,8 @@ import Toast from 'react-native-toast-message';
 import {
   RACE_BEST_DISTANCES,
   RACE_DISTANCE_METERS,
-  ageGradePercent,
   ageGradeSexFromGender,
+  raceAgeGrade,
   fillMinutesSeconds,
   filledSeconds,
   formatRaceTime,
@@ -387,21 +387,10 @@ const RaceResult: React.FC<{
   const [chosenSex, setChosenSex] = useState<AgeGradeSex | null>(null);
 
   const sex = ageGradeSexFromGender(profile?.gender) ?? chosenSex;
-  const gradeInput =
-    race.official_seconds && race.distance_km && profile?.date_of_birth
-      ? {
-          dateOfBirth: profile.date_of_birth,
-          raceDate: race.race_date,
-          distanceKm: race.distance_km,
-          seconds: race.official_seconds,
-          surface: race.surface,
-        }
-      : null;
   // Either sex tells whether the tables cover this race at all.
-  const gradable =
-    gradeInput && ageGradePercent({ ...gradeInput, sex: 'male' }) !== null;
-  const grade =
-    gradeInput && sex ? ageGradePercent({ ...gradeInput, sex }) : null;
+  const gradable = raceAgeGrade(race, profile?.date_of_birth, 'male') !== null;
+  const grade = sex ? raceAgeGrade(race, profile?.date_of_birth, sex) : null;
+
   const pace = racePaceSecondsPerKm(race);
   const difference =
     race.official_seconds && race.goal_seconds

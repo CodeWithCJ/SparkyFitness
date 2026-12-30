@@ -80,3 +80,28 @@ export function ageGradePercent(input: AgeGradeInput): number | null {
     ? null
     : ageGradePercentFrom(standard, 1, input.seconds);
 }
+
+/**
+ * A race's age grade, or null when there is no result, no date of birth or the
+ * tables do not cover it. Takes the race as the log holds it.
+ */
+export function raceAgeGrade(
+  race: {
+    race_date: string;
+    distance_km: number | null;
+    official_seconds: number | null;
+    surface: AgeGradeInput['surface'];
+  },
+  dateOfBirth: string | null | undefined,
+  sex: AgeGradeSex
+): number | null {
+  if (!race.official_seconds || !race.distance_km || !dateOfBirth) return null;
+  return ageGradePercent({
+    sex,
+    dateOfBirth,
+    raceDate: race.race_date,
+    distanceKm: race.distance_km,
+    seconds: race.official_seconds,
+    surface: race.surface,
+  });
+}

@@ -11,6 +11,8 @@ A list of your races, coming and past, with your official results and a best for
 | **Add race** | Adds a race: name, race day, surface, distance, goal time, category and notes. On or after race day also official time, finishing position, finishers and your run |
 | **Count down to this race** | Makes a coming race the one in your running goals and season plan |
 | **5K / 10K / half marathon / marathon best** | Your fastest official time at that distance. Press it to open the race. Trail races are left out |
+| **Training plan** | Under the race you are counting down to. Opens your training programs |
+| **Show age grade in the list** | Off at first. Shows with a date of birth and sex in your profile |
 | Medal | Marks a race that is a personal best |
 | A race row | Opens the result: pace, position, time against goal, age grade and easy weeks |
 | **Add result** / **Not now** | Asked once after race day, with your longest run near that distance already picked |

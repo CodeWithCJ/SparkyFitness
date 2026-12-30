@@ -16958,7 +16958,8 @@
       "choose": "Age grade: compare with",
       "female": "Female standards",
       "male": "Male standards",
-      "about": "Your time against the best for your age on race day. 2025 road tables, USATF Masters Long Distance Running."
+      "about": "Your time against the best for your age on race day. 2025 road tables, USATF Masters Long Distance Running.",
+      "showInList": "Show age grade in the list"
     },
     "delete": {
       "title": "Delete this race?",
@@ -16971,6 +16972,7 @@
       "message": "Your training paces on this phone will be worked out from this result.",
       "confirm": "Use it",
       "use": "Use for training paces"
-    }
+    },
+    "planLink": "Training plan"
   }
 }

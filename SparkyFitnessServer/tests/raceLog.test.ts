@@ -5,6 +5,7 @@ import {
   ageOnDay,
   achievementRules,
   evaluateAchievementBadges,
+  raceAgeGrade,
   raceBests,
   raceRecoveryWeeks,
   raceStandardOf,
@@ -31,8 +32,36 @@ const race = (over: Partial<Race>): Race => ({
 });
 
 describe('age grade', () => {
+  it('grades a race from the log, and says nothing without a result', () => {
+    const race = {
+      race_date: '2025-06-01',
+      distance_km: 10,
+      official_seconds: 2640,
+      surface: 'road' as const,
+    };
+    expect(raceAgeGrade(race, '2000-01-01', 'male')).toBe(60);
+    expect(raceAgeGrade(race, null, 'male')).toBeNull();
+    expect(
+      raceAgeGrade({ ...race, official_seconds: null }, '2000-01-01', 'male')
+    ).toBeNull();
+  });
+
   it('is the age standard over the time', () => {
     expect(ageGradePercentFrom(900, 0.9, 1250)).toBe(80);
+  });
+
+  it('has the mile distances the tables list, not an estimate of them', () => {
+    // Authors' standard for a woman of 35 over 10 miles: 2874.5 s.
+    expect(
+      ageGradePercent({
+        sex: 'female',
+        dateOfBirth: '1990-01-01',
+        raceDate: '2025-06-01',
+        distanceKm: 16.093,
+        seconds: 28.745,
+        surface: 'road',
+      })
+    ).toBe(10000);
   });
 
   it('uses the 2025 road tables', () => {
