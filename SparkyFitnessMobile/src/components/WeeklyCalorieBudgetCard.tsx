@@ -26,6 +26,14 @@ export default function WeeklyCalorieBudgetCard({
   const used = budget.eatenSoFar + Math.max(0, eatenToday);
   const remaining = budget.weekBudget - used;
 
+  const daysLeft =
+    budget.daysLeft === 1
+      ? t('weeklyBudget.daysLeftOne', { defaultValue: '1 day left' })
+      : t('weeklyBudget.daysLeftMany', {
+          defaultValue: '{{count}} days left',
+          count: budget.daysLeft,
+        });
+
   let reason: string;
   if (budget.countedDays === 0) {
     reason = t('weeklyBudget.reasonNoDays', {
@@ -40,18 +48,18 @@ export default function WeeklyCalorieBudgetCard({
   } else if (budget.carryover > 0) {
     reason = t('weeklyBudget.reasonUnder', {
       defaultValue:
-        '{{amount}} {{unit}} under so far, spread over {{days}} days left: +{{shift}} {{unit}} today.',
+        '{{amount}} {{unit}} under so far, spread over {{daysLeft}}: +{{shift}} {{unit}} today.',
       amount: show(budget.carryover),
-      days: budget.daysLeft,
+      daysLeft,
       shift: show(Math.abs(budget.shift)),
       unit,
     });
   } else {
     reason = t('weeklyBudget.reasonOver', {
       defaultValue:
-        '{{amount}} {{unit}} over so far, spread over {{days}} days left: −{{shift}} {{unit}} today.',
+        '{{amount}} {{unit}} over so far, spread over {{daysLeft}}: −{{shift}} {{unit}} today.',
       amount: show(-budget.carryover),
-      days: budget.daysLeft,
+      daysLeft,
       shift: show(Math.abs(budget.shift)),
       unit,
     });
@@ -59,7 +67,8 @@ export default function WeeklyCalorieBudgetCard({
   const limit =
     budget.limitedBy === 'cap'
       ? t('weeklyBudget.limitedByCap', {
-          defaultValue: 'Limited to ±{{percent}}% of your daily target.',
+          defaultValue:
+            'Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.',
           percent: budget.maxShiftPercent,
         })
       : budget.limitedBy === 'floor'
@@ -90,9 +99,17 @@ export default function WeeklyCalorieBudgetCard({
       className="bg-surface rounded-lg px-4 py-3 mb-3 shadow-sm"
       testID="weekly-calorie-budget-card"
     >
-      <Text className="text-md font-bold text-text-secondary mb-2">
-        {t('weeklyBudget.title', { defaultValue: 'Weekly budget' })}
-      </Text>
+      <View className="flex-row items-center justify-between mb-2">
+        <Text className="text-md font-bold text-text-secondary">
+          {t('weeklyBudget.title', { defaultValue: 'Weekly budget' })}
+        </Text>
+        <Text
+          className="text-xs text-text-secondary"
+          testID="weekly-budget-unit"
+        >
+          {unit}
+        </Text>
+      </View>
       <View className="flex-row">
         {stat(
           show(used),
@@ -109,7 +126,7 @@ export default function WeeklyCalorieBudgetCard({
         )}
         {stat(
           show(budget.target),
-          t('weeklyBudget.todayTarget', { defaultValue: "Today's target" }),
+          t('weeklyBudget.dayTarget', { defaultValue: 'Target for this day' }),
           'weekly-budget-target'
         )}
       </View>

@@ -26,11 +26,28 @@ export function invalidateFoodCache(
   void queryClient.invalidateQueries({ queryKey: nutritionTrendsRootQueryKey });
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
   if (affectedDates) {
+    const dates =
+      typeof affectedDates === 'string' ? [affectedDates] : [...affectedDates];
+    // The weekly calorie budget moves the targets of the days after a logged
+    // day, and summaries never go stale on their own, so mark the later days
+    // stale too. They refetch when next shown.
+    const earliest = dates.reduce((a, b) => (a < b ? a : b), dates[0] ?? '');
+    if (earliest) {
+      void queryClient.invalidateQueries({
+        queryKey: dailySummaryRootQueryKey,
+        predicate: (query) => {
+          const date = query.queryKey[1];
+          return (
+            typeof date === 'string' &&
+            /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+            date > earliest
+          );
+        },
+      });
+    }
     // A batch changes each daily summary but only needs one refresh of
     // shared reports and ranges, even when copying a full month.
-    for (const entryDate of typeof affectedDates === 'string'
-      ? [affectedDates]
-      : affectedDates) {
+    for (const entryDate of dates) {
       void queryClient.invalidateQueries({
         queryKey: familyCopySourceQueryKey(entryDate),
         refetchType: 'all',

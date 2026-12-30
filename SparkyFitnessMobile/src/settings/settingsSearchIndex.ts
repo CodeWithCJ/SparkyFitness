@@ -2115,6 +2115,9 @@ export function buildSettingsSearchIndex(
       title: t('calorieSettings.weeklyBudget.title', {
         defaultValue: 'Weekly calorie budget',
       }),
+      keywords: t('settings.search.keywords.weeklyBudget', {
+        defaultValue: 'carry over carryover largest daily change cap percent',
+      }),
       path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
       route: 'CalorieSettings',
       settingId: 'weeklyBudget',

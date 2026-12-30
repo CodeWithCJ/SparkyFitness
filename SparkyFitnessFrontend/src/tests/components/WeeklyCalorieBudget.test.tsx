@@ -67,7 +67,19 @@ describe('WeeklyCalorieBudgetSummary', () => {
       />
     );
     expect(screen.getByTestId('weekly-budget-reason')).toHaveTextContent(
-      '4,000 kcal over so far, spread over 6 days left: −400 kcal today. Limited to ±20% of your daily target.'
+      '4,000 kcal over so far, spread over 6 days left: −400 kcal today. Limited to ±20% of your daily target; the rest stays in the week for the later days.'
+    );
+  });
+
+  it('uses the singular with one day left', () => {
+    render(
+      <WeeklyCalorieBudgetSummary
+        budget={budget({ daysLeft: 1, shift: 400, target: 2400 })}
+        eatenToday={0}
+      />
+    );
+    expect(screen.getByTestId('weekly-budget-reason')).toHaveTextContent(
+      'spread over 1 day left: +400 kcal today.'
     );
   });
 

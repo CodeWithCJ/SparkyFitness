@@ -127,6 +127,11 @@ export interface CalorieBalanceInputs {
    * to the Device Projection target; other modes already have it in the goal.
    */
   extraGoalKcal?: number;
+  /**
+   * The weekly calorie budget's change to the day's target. Device Projection
+   * replaces the target with its own, so it adds this back on top.
+   */
+  weeklyBudgetShiftKcal?: number;
   /** Settled Adaptive TDEE for the day, when the goal used it (#1992 estimate). */
   adaptiveTdeeKcal?: number | null;
   /**
@@ -183,6 +188,34 @@ export function adaptiveTdeeForEstimateOf(goals: unknown): number | null {
     }
   }
   return null;
+}
+
+const WEEKLY_BUDGET_SHIFT_KCAL = Symbol('weeklyBudgetShiftKcal');
+
+/**
+ * Attach the weekly calorie budget's change to a day's adjusted goals, so
+ * Device Projection, which replaces the target with its own, can keep it.
+ */
+export function attachWeeklyBudgetShiftKcal(
+  goals: object,
+  shiftKcal: number
+): void {
+  if (Number.isFinite(shiftKcal) && shiftKcal !== 0) {
+    (goals as Record<symbol, number>)[WEEKLY_BUDGET_SHIFT_KCAL] = shiftKcal;
+  }
+}
+
+/** The weekly budget change attached to adjusted goals, or 0. */
+export function weeklyBudgetShiftKcal(goals: unknown): number {
+  if (goals && typeof goals === 'object') {
+    const attached = (goals as Record<symbol, number | undefined>)[
+      WEEKLY_BUDGET_SHIFT_KCAL
+    ];
+    if (typeof attached === 'number' && Number.isFinite(attached)) {
+      return attached;
+    }
+  }
+  return 0;
 }
 
 export function projectionExtraKcal(goals: unknown): number {
@@ -624,6 +657,7 @@ export function computeCalorieBalance({
   usualActivityCalories,
   dayFraction,
   extraGoalKcal = 0,
+  weeklyBudgetShiftKcal: budgetShiftKcal = 0,
   adaptiveTdeeKcal = null,
   includeExtraGoalKcalInEstimate = true,
   includeAdaptiveTdeeInEstimate = true,
@@ -734,7 +768,7 @@ export function computeCalorieBalance({
         projectedTarget = Math.max(projectedTarget, Math.round(safetyFloor));
       }
     }
-    projectedTarget += extraGoalKcal;
+    projectedTarget += extraGoalKcal + budgetShiftKcal;
     const projectedTargetAdjustment = projectedTarget - adjustedGoalCalories;
 
     // The device's own figures are the TDEE baseline Device Projection selects,

@@ -390,7 +390,7 @@ Turn it on under **Weekly calorie budget** in Calculation Settings on the web (p
 - Example: a 2,000 kcal target, Monday and Tuesday at 1,700 kcal each. That is 600 kcal under, spread over the five days from Wednesday to Sunday: Wednesday's target is 2,120 kcal.
 - The change is capped at **±20%** of the day's own target by default (choose 5% to 50% on the web, or 10% to 30% on the phone). The cap matters after a very big day: 4,000 kcal over on a Monday is −667 kcal a day for the six days left, which the cap limits to −400 on a 2,000 kcal target. What the cap holds back stays in the carryover, so the later days of the week pick it up; whatever is left when the week ends is dropped.
 - A day is **never set below your [safety floor](#_5-metabolic-safety-floors)**, and a day already at or below its floor is never lowered.
-- Carbs take the change, then fat, as with calorie cycling; protein stays.
+- Carbs take the change, then fat, as with calorie cycling; protein only moves when carbs and fat have nothing left to give.
 
 **Which days count**
 

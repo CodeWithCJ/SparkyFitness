@@ -1280,10 +1280,20 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
                   })}
                 </Text>
                 <SegmentedControl
-                  segments={WEEKLY_BUDGET_SHIFT_OPTIONS.map((percent) => ({
-                    key: String(percent),
-                    label: `±${percent}%`,
-                  }))}
+                  segments={[
+                    ...WEEKLY_BUDGET_SHIFT_OPTIONS,
+                    // A cap saved on the web (for example 40%) stays visible.
+                    ...(WEEKLY_BUDGET_SHIFT_OPTIONS.includes(
+                      normalized.weeklyCalorieBudgetMaxShiftPercent as never
+                    )
+                      ? []
+                      : [normalized.weeklyCalorieBudgetMaxShiftPercent]),
+                  ]
+                    .sort((a, b) => a - b)
+                    .map((percent) => ({
+                      key: String(percent),
+                      label: `±${percent}%`,
+                    }))}
                   activeKey={String(
                     normalized.weeklyCalorieBudgetMaxShiftPercent
                   )}

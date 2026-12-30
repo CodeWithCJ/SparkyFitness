@@ -26,6 +26,13 @@ export function WeeklyCalorieBudgetSummary({
   const remaining = budget.weekBudget - used;
   const absShift = show(Math.abs(budget.shift));
 
+  const daysLeft =
+    budget.daysLeft === 1
+      ? t('diary.weeklyBudget.daysLeftOne', '1 day left')
+      : t('diary.weeklyBudget.daysLeftMany', '{{count}} days left', {
+          count: budget.daysLeft,
+        });
+
   let reason: string;
   if (budget.countedDays === 0) {
     reason = t(
@@ -40,10 +47,10 @@ export function WeeklyCalorieBudgetSummary({
   } else if (budget.carryover > 0) {
     reason = t(
       'diary.weeklyBudget.reasonUnder',
-      '{{amount}} {{unit}} under so far, spread over {{days}} days left: +{{shift}} {{unit}} today.',
+      '{{amount}} {{unit}} under so far, spread over {{daysLeft}}: +{{shift}} {{unit}} today.',
       {
         amount: show(budget.carryover),
-        days: budget.daysLeft,
+        daysLeft,
         shift: absShift,
         unit,
       }
@@ -51,10 +58,10 @@ export function WeeklyCalorieBudgetSummary({
   } else {
     reason = t(
       'diary.weeklyBudget.reasonOver',
-      '{{amount}} {{unit}} over so far, spread over {{days}} days left: −{{shift}} {{unit}} today.',
+      '{{amount}} {{unit}} over so far, spread over {{daysLeft}}: −{{shift}} {{unit}} today.',
       {
         amount: show(-budget.carryover),
-        days: budget.daysLeft,
+        daysLeft,
         shift: absShift,
         unit,
       }
@@ -120,7 +127,7 @@ export function WeeklyCalorieBudgetSummary({
         {budget.limitedBy === 'cap' &&
           ` ${t(
             'diary.weeklyBudget.limitedByCap',
-            'Limited to ±{{percent}}% of your daily target.',
+            'Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.',
             { percent: budget.maxShiftPercent }
           )}`}
         {budget.limitedBy === 'floor' &&

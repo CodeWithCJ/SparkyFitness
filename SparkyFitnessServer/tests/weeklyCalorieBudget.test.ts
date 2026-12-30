@@ -237,6 +237,26 @@ describe('weekly budget day target', () => {
       target: 2000,
       countedDays: 0,
       unloggedDays: 2,
+      // A forgotten log still leaves the day in the week's budget.
+      weekBudget: 14000,
+    });
+  });
+
+  it('keeps what an unlogged day was moved by, so it never raises the rest', () => {
+    // Monday 600 under moved Tuesday up by 100. Tuesday was never logged, so it
+    // counts as eaten to 2100 and Wednesday gets the same 100, not 120.
+    const result = weeklyBudgetDayTarget({
+      ...base,
+      date: WED,
+      today: WED,
+      ledger: [day(MON, 1400), { ...day(TUE, null), shift: 100 }],
+    });
+    expect(result).toMatchObject({
+      carryover: 600,
+      shift: 100,
+      target: 2100,
+      unloggedDays: 1,
+      weekBudget: 14000,
     });
   });
 
@@ -403,8 +423,19 @@ describe('weekly budget with calorie cycling', () => {
     expect(result).toMatchObject({
       uncappedShift: -200,
       shift: -400,
-      limitedBy: 'none',
+      // The low days held at the floor, so the high day's share grew.
+      limitedBy: 'floor',
     });
+  });
+
+  it('reports a cap that binds after the floor handed its part over', () => {
+    const result = weeklyBudgetDayTarget({
+      ...cycled,
+      floor: 1750,
+      ledger: [day(MON, 2800)],
+    });
+    // 800 over: the low days give 50 each, the high day is held at its cap.
+    expect(result).toMatchObject({ shift: -480, limitedBy: 'cap' });
   });
 
   it('still keeps the high day within its own cap', () => {

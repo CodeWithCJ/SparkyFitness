@@ -20,6 +20,7 @@ import {
   applyExerciseCalorieBurnDedup,
   deviceProjectionTotalOf,
   projectionExtraKcal,
+  weeklyBudgetShiftKcal,
   resolveBmrInputs,
   resolveDeviceProjectionSnapshot,
   sumFoodEntryCalories,
@@ -243,6 +244,7 @@ export async function getDailySummary({
     userPreferences: dayPreferences,
     measurements,
     extraGoalKcal: projectionExtraKcal(adjustedGoals),
+    weeklyBudgetShiftKcal: weeklyBudgetShiftKcal(adjustedGoals),
     adaptiveTdeeKcal: adaptiveTdeeForEstimateOf(adjustedGoals),
     includeExtraGoalKcalInEstimate: actorUserId === targetUserId,
     includeAdaptiveTdeeInEstimate:

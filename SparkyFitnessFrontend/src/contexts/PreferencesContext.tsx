@@ -1374,11 +1374,17 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         calorie_cycling_mode: edits.calorieCyclingMode ?? calorieCyclingMode,
         calorie_cycling_offsets:
           edits.calorieCyclingOffsets ?? calorieCyclingOffsets,
-        weekly_calorie_budget_enabled:
-          edits.weeklyCalorieBudgetEnabled ?? weeklyCalorieBudgetEnabled,
-        weekly_calorie_budget_max_shift_percent:
-          edits.weeklyCalorieBudgetMaxShiftPercent ??
-          weeklyCalorieBudgetMaxShiftPercent,
+        // Sent only when edited here, so another device's choice is kept and
+        // an explicit false still goes through.
+        ...(edits.weeklyCalorieBudgetEnabled !== undefined
+          ? { weekly_calorie_budget_enabled: edits.weeklyCalorieBudgetEnabled }
+          : {}),
+        ...(edits.weeklyCalorieBudgetMaxShiftPercent !== undefined
+          ? {
+              weekly_calorie_budget_max_shift_percent:
+                edits.weeklyCalorieBudgetMaxShiftPercent,
+            }
+          : {}),
         exercise_macro_split_mode:
           edits.exerciseMacroSplitMode ?? exerciseMacroSplitMode,
         exercise_macro_split: edits.exerciseMacroSplit ?? exerciseMacroSplit,

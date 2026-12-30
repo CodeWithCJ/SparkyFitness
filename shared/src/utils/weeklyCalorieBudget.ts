@@ -210,7 +210,11 @@ export function weeklyBudgetDayTarget(
       day.eaten <= 0 ||
       !Number.isFinite(day.allowance)
     ) {
+      // Taken as eaten to its moved target, like a day still open: what it was
+      // moved by stays spent, so a forgotten log never raises the rest.
       unloggedDays += 1;
+      openShift += day.shift ?? 0;
+      openAllowance += Math.round(day.allowance) || 0;
       continue;
     }
     countedDays += 1;
@@ -225,19 +229,22 @@ export function weeklyBudgetDayTarget(
   // `+ 0` turns a negative zero into zero.
   const uncappedShift =
     baseTarget > 0 ? Math.round((toShare * baseTarget) / plannedLeft) + 0 : 0;
-  const shift =
-    Math.round(
-      firstDayShare(toShare, [
-        today,
-        ...laterTargets.map((target) =>
-          dayLimits(target, floor, maxShiftPercent)
-        ),
-      ])
-    ) + 0;
+  const laterLimits = laterTargets.map((target) =>
+    dayLimits(target, floor, maxShiftPercent)
+  );
+  const allLimits = [today, ...laterLimits];
+  const shift = Math.round(firstDayShare(toShare, allLimits)) + 0;
   let limitedBy: WeeklyCalorieBudgetDay['limitedBy'] = 'none';
-  if (Math.abs(shift) < Math.abs(uncappedShift)) {
-    // Lowered less than the cap allows means the floor stopped it.
-    limitedBy = shift <= 0 && shift > -maxShift ? 'floor' : 'cap';
+  if (shift !== uncappedShift) {
+    // The even share was not what the day got, so a limit bound: the day's own,
+    // or another day's that handed its part over. A lowering that stopped
+    // short of the cap was held by a safety floor.
+    const floorBound = (limits: DayLimits) => limits.lowest > -limits.highest;
+    const ownLimit = toShare < 0 ? today.lowest : today.highest;
+    const byFloor =
+      toShare < 0 &&
+      (shift === ownLimit ? floorBound(today) : laterLimits.some(floorBound));
+    limitedBy = byFloor ? 'floor' : 'cap';
   }
   const target = baseTarget + shift;
 
