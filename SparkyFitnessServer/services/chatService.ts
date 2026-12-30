@@ -936,6 +936,7 @@ async function prepareChatContext(
       toolProfile === 'full',
       toolBuildContext
     );
+    slimToolSchemas(tools);
     activeToolNames = undefined; // every composed tool is sent
     prepareStep = undefined; // no mid-request widening
   } else {
@@ -955,6 +956,7 @@ async function prepareChatContext(
       if (full) tools[name] = { ...tools[name], ...full } as Tool;
     };
     const { fullVersions } = surface;
+    slimToolSchemas(tools);
     slimToolSchemas(fullVersions as ToolSet);
     fullTools.forEach(publishFull);
     activeToolNames = [
@@ -988,7 +990,6 @@ async function prepareChatContext(
         )
     );
   }
-  slimToolSchemas(tools);
 
   const sentToolCount = activeToolNames?.length ?? Object.keys(tools).length;
   log(
