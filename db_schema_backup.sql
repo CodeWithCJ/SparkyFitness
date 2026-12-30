@@ -5294,7 +5294,9 @@ CREATE TABLE public.lab_reports (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by_user_id uuid,
     updated_by_user_id uuid,
-    client_request_id uuid
+    client_request_id uuid,
+    origin text DEFAULT 'imported'::text NOT NULL,
+    CONSTRAINT lab_reports_origin_check CHECK ((origin = ANY (ARRAY['imported'::text, 'manual'::text, 'csv'::text])))
 );
 
 
@@ -5302,7 +5304,7 @@ CREATE TABLE public.lab_reports (
 -- Name: TABLE lab_reports; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON TABLE public.lab_reports IS 'One imported lab report (a PDF or photo read into results). The report itself is not stored, only which results came from it.';
+COMMENT ON TABLE public.lab_reports IS 'One group of lab results. The original document is not stored.';
 
 
 --
@@ -5310,6 +5312,13 @@ COMMENT ON TABLE public.lab_reports IS 'One imported lab report (a PDF or photo 
 --
 
 COMMENT ON COLUMN public.lab_reports.client_request_id IS 'Key the client sent with the import, so a retried save returns this report instead of saving it again. NULL for imports without one.';
+
+
+--
+-- Name: COLUMN lab_reports.origin; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.lab_reports.origin IS 'Import deletion covers imported and csv reports. Manual reports are kept.';
 
 
 --
@@ -5368,7 +5377,7 @@ COMMENT ON COLUMN public.lab_results.source IS 'How the result got here: manual,
 -- Name: COLUMN lab_results.report_id; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.lab_results.report_id IS 'The imported report this result came from. NULL for results entered by hand. Deleting the report deletes the result.';
+COMMENT ON COLUMN public.lab_results.report_id IS 'The report this result belongs to. NULL for standalone results. Deleting a report deletes its results.';
 
 
 --
