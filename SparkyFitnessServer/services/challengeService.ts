@@ -6,6 +6,7 @@ import {
   CHALLENGE_MAX_LENGTH_DAYS,
   CHALLENGE_MAX_START_AHEAD_DAYS,
   CHALLENGE_RULES_VERSION,
+  DAILY_SUMMARY_EXERCISE_NAME,
   DEFAULT_CHALLENGE_GOAL_TYPE,
   DEFAULT_CHALLENGE_PRESET_ID,
   addDays,
@@ -58,6 +59,7 @@ import challengeRepository, {
   type ChallengeActivityCardInput,
   type MemberEntryRow,
 } from '../models/challengeRepository.js';
+import achievementRepository from '../models/achievementRepository.js';
 import rateLimitWindowRepository from '../models/rateLimitWindowRepository.js';
 import { isChallengesEnabled } from '../models/globalSettingsRepository.js';
 import heartRateZoneService from './heartRateZoneService.js';
@@ -834,12 +836,6 @@ const n = (v: unknown): number | null => {
   return Number.isFinite(x) ? x : null;
 };
 
-/**
- * The name upsertExerciseEntryData gives a synced daily active-calorie total.
- * Those rows hold the day's calories, not a workout.
- */
-const DAILY_SUMMARY_EXERCISE_NAME = 'Active Calories';
-
 // The planned-row rule lives in @workspace/shared (the exercise trend charts
 // count by it too); re-exported for this service's callers and tests.
 export { isPlannedEntryRow };
@@ -1321,6 +1317,8 @@ export async function finalizeChallenge(
     allFrozen
   ) {
     await challengeRepository.markEnded(challenge.id, challenge.created_at);
+    // A finished challenge counts towards a badge.
+    await achievementRepository.enqueueChallengeMembers(challenge.id);
   }
   return count;
 }

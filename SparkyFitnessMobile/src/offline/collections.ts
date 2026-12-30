@@ -65,6 +65,8 @@ export const CACHE_COLLECTIONS = {
   immunizations: 'immunizations',
   /** Routines with due/done/streak state, keyed by YYYY-MM-DD. */
   routines: 'routines',
+  /** Achievements: `status`, `overview`, `history` and `events`. */
+  achievements: 'achievements',
   /** The person's saved custom reports (one document). */
   customReports: 'custom_reports',
   /** The person's medications, keyed `all` or `active`. */

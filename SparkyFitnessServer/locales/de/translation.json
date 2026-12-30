@@ -26,6 +26,20 @@
       "actionPrompt": "Klicke auf den folgenden Link, um deine E-Mail-Adresse zu bestätigen:",
       "expiry": "Dieser Link läuft in {{expiresInMinutes}} Minuten ab.",
       "ignoreNotice": "Falls du kein Konto erstellt hast, kannst du diese E-Mail ignorieren."
+    },
+    "accountInvite": {
+      "subject": "Du bist zu SparkyFitness eingeladen",
+      "intro": "Ein Administrator hat dich zu SparkyFitness eingeladen.",
+      "actionPrompt": "Öffne diesen Link, um deinen Namen und dein Passwort festzulegen:",
+      "expiry": "Dieser Link läuft in {{expiresInDays}} Tagen ab.",
+      "ignoreNotice": "Falls du diese Einladung nicht erwartet hast, kannst du diese E-Mail ignorieren."
+    },
+    "recoveryStarted": {
+      "subject": "Für dein SparkyFitness-Konto wurde ein Zurücksetzen des Passworts gestartet",
+      "intro": "Deine Vertrauensperson {{contactEmail}} hat ein Zurücksetzen des Passworts gestartet. Es kann ab {{availableDate}} genutzt werden.",
+      "actionPrompt": "Falls du das nicht angefordert hast, melde dich an und brich es ab:",
+      "expiry": "Vor diesem Datum ändert sich nichts.",
+      "ignoreNotice": "Falls du deine Vertrauensperson darum gebeten hast, kannst du diese E-Mail ignorieren."
     }
   }
 }

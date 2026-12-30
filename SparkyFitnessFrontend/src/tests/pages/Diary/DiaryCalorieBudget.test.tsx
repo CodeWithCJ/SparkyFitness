@@ -48,6 +48,7 @@ jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({
     isShown: () => true,
     isEnabled: () => true,
+    isExplicitlyOn: () => false,
     hiddenCustomCategories: new Set<string>(),
   }),
 }));
@@ -87,6 +88,10 @@ jest.mock('@/hooks/Diary/useMealTypes', () => ({
 jest.mock('@/hooks/Challenges/useChallenges', () => ({
   useChallengesAvailable: () => ({ available: false, isLoading: false }),
   useChallenges: () => ({ data: undefined }),
+}));
+jest.mock('@/hooks/Achievements/useAchievements', () => ({
+  useAchievementsAvailable: () => false,
+  useAchievementsOverview: () => ({ data: undefined }),
 }));
 jest.mock('@/hooks/useGenericHealth', () => ({
   useDailyHealthMetrics: () => ({ data: [] }),

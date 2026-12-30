@@ -437,7 +437,8 @@ const paceOf = challengePace;
  */
 const loggedDistance = (e: ChallengeEntry): number =>
   num(e.measuredDistanceM ?? e.distanceM);
-const liftKey = (e: ChallengeEntry): string =>
+/** Identifies one lift across days: the exercise id, else its name. */
+export const challengeLiftKey = (e: ChallengeEntry): string =>
   e.exerciseKey
     ? `k:${e.exerciseKey}`
     : `n:${String(e.name ?? '')
@@ -489,9 +490,9 @@ export function challengePrsForDay(
   for (const e of today) {
     const e1 = num(e.bestE1rm);
     if (wants.has('lift') && e1 > 0) {
-      const key = liftKey(e);
+      const key = challengeLiftKey(e);
       const prev = earlier.filter(
-        (x) => num(x.bestE1rm) > 0 && liftKey(x) === key
+        (x) => num(x.bestE1rm) > 0 && challengeLiftKey(x) === key
       );
       const best = Math.max(0, ...prev.map((x) => num(x.bestE1rm)));
       if (prev.length >= pr.minEarlier && e1 > best) {

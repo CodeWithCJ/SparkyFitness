@@ -124,7 +124,7 @@ const DELIBERATE_OMISSIONS: Omission[] = [
       'Neither HealthKit nor Health Connect has an alcohol or added-sugars field on their nutrition records.',
   },
   {
-    file: /^services\/(cnfBulkImportService|livsmedelsverketBulkImportService|blsBulkImportService|fineliBulkImportService|matvaretabellenBulkImportService|cofidBulkImportService|fridaBulkImportService|ausnutBulkImportService|ciqualBulkImportService)\.ts$/,
+    file: /^services\/(cnfBulkImportService|livsmedelsverketBulkImportService|blsBulkImportService|fineliBulkImportService|matvaretabellenBulkImportService|cofidBulkImportService|fridaBulkImportService|ausnutBulkImportService|ciqualBulkImportService|openNutritionBulkImportService)\.ts$/,
     columns: ['added_sugars'],
     reason:
       'The bulk importers map a fixed set of source nutrient codes (CNF nutrient ids, EuroFIR codes) ' +

@@ -1066,6 +1066,31 @@ export async function getDailyHealthMetrics(
  * Each value is already that source's own full total, so sources are never
  * combined.
  */
+export async function getGarminStepGoalsByDateRange(
+  userId: string,
+  actingUserId: string,
+  startDate: string,
+  endDate: string
+): Promise<Record<string, number>> {
+  const client = await getClient(actingUserId);
+  try {
+    const { rows } = (await client.query(
+      `SELECT entry_date::text, step_goal
+       FROM daily_health_metrics
+       WHERE user_id = $1
+         AND source_provider = 'garmin'
+         AND step_goal > 0
+         AND entry_date BETWEEN $2 AND $3`,
+      [userId, startDate, endDate]
+    )) as { rows: { entry_date: string; step_goal: number }[] };
+    return Object.fromEntries(
+      rows.map((row) => [row.entry_date, row.step_goal])
+    );
+  } finally {
+    client.release();
+  }
+}
+
 export async function getDeviceTotalCaloriesByDateRange(
   userId: string,
   actingUserId: string,

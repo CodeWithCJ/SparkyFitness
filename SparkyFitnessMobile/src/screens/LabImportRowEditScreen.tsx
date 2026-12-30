@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ScrollView,
   Text,
@@ -14,13 +14,18 @@ import LabMarkerSearch from '../components/labs/LabMarkerSearch';
 import LabMarkerSourceTag from '../components/labs/LabMarkerSourceTag';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useLabMarkers } from '../hooks/useLabResults';
+import {
+  useLabMarkerAliases,
+  useLabMarkerNames,
+  useLabMarkers,
+} from '../hooks/useLabResults';
 import { useProfile } from '../hooks/useProfile';
 import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
   labImportEditFromForm,
   labImportSearchStart,
   labImportUnitTooLong,
+  labMarkerAliasLookups,
   previewLabImportRow,
   type LabImportMarkerChoice,
 } from '../utils/labReportImport';
@@ -51,8 +56,16 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
   const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
   const { row, edit } = route.params;
 
-  const { markers } = useLabMarkers();
-  const labels = useLabMarkerLabels();
+  const { markers, labels: namedLabels } = useLabMarkers();
+  const aliases = useLabMarkerAliases();
+  const names = useLabMarkerNames();
+  const aliasLookups = useMemo(
+    () => labMarkerAliasLookups(aliases.data ?? [], names.data ?? []),
+    [aliases.data, names.data]
+  );
+  const catalogLabels = useLabMarkerLabels();
+  // The person's own names for built-in markers, as the review shows them.
+  const labels = namedLabels ?? catalogLabels;
   const { profile } = useProfile();
   const sex = labSexFromGender(profile?.gender);
 
@@ -80,7 +93,8 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
     markers,
     labels,
     sex,
-    next ?? labImportEditFromForm(edit, { marker, unit: unitText }) ?? edit
+    next ?? labImportEditFromForm(edit, { marker, unit: unitText }) ?? edit,
+    aliasLookups
   );
   const shownRange = rangeText ?? {
     low: boundText(preview.range.low),
