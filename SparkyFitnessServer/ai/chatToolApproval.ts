@@ -398,12 +398,13 @@ const setsAValue = (name: string, input: unknown): boolean => {
   return !!actions && callRunsOnly(input, actions);
 };
 
-// A failed call, or a copy that found nothing to copy, added nothing.
+// Tools report a failure in a few ways: an error, a warning, a request to
+// confirm first, or a copy that found nothing. None of these saved anything.
+const NOTHING_SAVED =
+  /^(?:Error \[|❌|⚠️|No |Not possible|Not enough)|Nothing was (?:changed|deleted|saved)|Confirm with the user first|No entries found to copy|The original copy found no entries/;
+
 const addedNothing = (output: unknown): boolean =>
-  typeof output === 'string' &&
-  /^Error \[|No entries found to copy|The original copy found no entries/.test(
-    output
-  );
+  typeof output === 'string' && NOTHING_SAVED.test(output);
 
 /**
  * One request never adds the same thing twice: a model that doubts its own

@@ -307,6 +307,24 @@ describe('refuseRepeatedAdds', () => {
     expect(execute).toHaveBeenCalledTimes(3);
   });
 
+  it.each([
+    [
+      'sparky_log_food_photo',
+      '❌ No recent food photo analysis to log. Call sparky_analyze_food_image with the photo or sparky_estimate_meal_description with a description first, then log its result.',
+    ],
+    ['sparky_manage_checkin', 'No active fasting session.'],
+    [
+      'sparky_plan_season',
+      'Skipping a block cannot be undone. Confirm with the user first. If they agree, call this action again with confirmed=true. Nothing was changed.',
+    ],
+  ])('retries %s after it saved nothing', async (name, message) => {
+    const { execute, run } = setup(message, name);
+    const call = { action: 'log_fasting', save_mode: 'one_food' };
+    await run(call, 1);
+    expect(await run(call, 3)).toBe(message);
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
   it('does not call an empty copy saved', async () => {
     const empty = '✅ No entries found to copy from the source date.';
     const { run } = setup(empty);

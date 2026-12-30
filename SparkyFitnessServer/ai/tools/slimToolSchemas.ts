@@ -84,8 +84,8 @@ export const slimJsonSchema = (schema: JSONSchema7): JSONSchema7 =>
   slimNode(schema as Record<string, unknown>, true);
 
 /**
- * Publishes shorter field descriptions for chat. Length limits, patterns and
- * the time zone note on each date cost thousands of tokens on every request and
+ * Publishes shorter field descriptions for chat. Long length limits, patterns
+ * a description covers and the time zone note on each date cost thousands of tokens on every request and
  * tell the model nothing it acts on. Only what the model reads changes: every
  * call is still checked against the full schema.
  */
