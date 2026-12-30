@@ -43,15 +43,28 @@ vi.mock('../models/sleepRepository.js', () => ({
     upsertSleepStageEvent: vi.fn().mockResolvedValue(undefined),
   },
 }));
+vi.mock('../models/sleepNightRepository.js', () => ({
+  saveSleepRestlessness: vi.fn().mockResolvedValue(undefined),
+  mergeSleepDeviceDetails: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../services/healthMetricSampleWriter.js', () => ({
+  upsertSamplesByDay: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 import {
   processGoogleWeight,
   processGoogleSpO2,
+  processGoogleTemperature,
   processGoogleHeartRate,
   processGoogleHRV,
+  processGoogleRespiratoryRate,
   dailyHrvByDate,
   dailyRestingHeartRateByDate,
+  dailyRespiratoryRateByDate,
+  dailySpO2ByDate,
+  extractSpO2Samples,
+  dailySkinTemperatureByDate,
   processGoogleActiveZoneMinutes,
   processGoogleSleep,
   processGoogleActivities,
@@ -60,6 +73,11 @@ import {
 } from '../integrations/googlehealth/googleHealthDataProcessor.js';
 import measurementRepository from '../models/measurementRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
+import {
+  mergeSleepDeviceDetails,
+  saveSleepRestlessness,
+} from '../models/sleepNightRepository.js';
+import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
 import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import activityDetailsRepository from '../models/activityDetailsRepository.js';
@@ -166,6 +184,273 @@ describe('processGoogleSpO2', () => {
       expect.any(String),
       'Daily',
       'Google Health'
+    );
+  });
+
+  it('prefers daily-oxygen-saturation over instantaneous samples and aggregates multi-sample days', async () => {
+    const daily = dataPoints({
+      dailyOxygenSaturation: {
+        date: { year: 2026, month: 5, day: 1 },
+        averagePercentage: 97.4,
+        lowerBoundPercentage: 94.0,
+        upperBoundPercentage: 99.0,
+      },
+    });
+    const samples = dataPoints(
+      {
+        oxygenSaturation: {
+          sampleTime: { physicalTime: '2026-05-01T04:00:00Z' },
+          percentage: 95,
+        },
+      },
+      {
+        oxygenSaturation: {
+          sampleTime: { physicalTime: '2026-05-02T03:00:00Z' },
+          percentage: 94,
+        },
+      },
+      {
+        oxygenSaturation: {
+          sampleTime: { physicalTime: '2026-05-02T05:00:00Z' },
+          percentage: 98,
+        },
+      }
+    );
+
+    const byDate = dailySpO2ByDate(daily, samples, 'UTC');
+    // Confidence bounds (lowerBoundPercentage / upperBoundPercentage) are not
+    // stored as observed min/max extrema on daily-oxygen-saturation summaries.
+    expect(byDate.get('2026-05-01')).toEqual({
+      average: 97.4,
+    });
+    expect(byDate.get('2026-05-02')).toEqual({
+      average: 96,
+      lowest: 94,
+      highest: 98,
+    });
+
+    await processGoogleSpO2(UID, CID, samples, 'UTC', daily);
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledTimes(
+      2
+    );
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'cat-1',
+      97.4,
+      '2026-05-01',
+      0,
+      expect.any(String),
+      expect.any(String),
+      'Daily',
+      'Google Health'
+    );
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'cat-1',
+      96,
+      '2026-05-02',
+      0,
+      expect.any(String),
+      expect.any(String),
+      'Daily',
+      'Google Health'
+    );
+  });
+
+  it('remaps UTC-dated daily-oxygen-saturation summaries onto the local wake date before merging with intraday samples', async () => {
+    const sleep = dataPoints({
+      sleep: {
+        interval: {
+          startTime: '2026-11-23T14:00:00Z',
+          endTime: '2026-11-23T22:00:00Z',
+        },
+        summary: { minutesAsleep: '450' },
+      },
+    });
+    const samples = dataPoints({
+      oxygenSaturation: {
+        sampleTime: { physicalTime: '2026-11-23T18:00:00Z' },
+        percentage: 95.5,
+      },
+    });
+    const daily = dataPoints({
+      dailyOxygenSaturation: {
+        date: { year: 2026, month: 11, day: 23 },
+        averagePercentage: 97.6,
+      },
+    });
+
+    await processGoogleSpO2(UID, CID, samples, 'Asia/Tokyo', daily, sleep);
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledTimes(
+      1
+    );
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'cat-1',
+      97.6,
+      '2026-11-24',
+      0,
+      expect.any(String),
+      expect.any(String),
+      'Daily',
+      'Google Health'
+    );
+  });
+
+  it('prefers the main sleep summary over a same-local-day nap or unmapped UTC summary', async () => {
+    // Main sleep ends UTC 2026-11-23T22:00Z (local 2026-11-24 07:00, 450 min);
+    // nap ends UTC 2026-11-24T05:00Z (local 2026-11-24 14:00, 45 min).
+    const sleepWithNap = dataPoints(
+      {
+        sleep: {
+          interval: {
+            startTime: '2026-11-23T14:00:00Z',
+            endTime: '2026-11-23T22:00:00Z',
+          },
+          summary: { minutesAsleep: '450' },
+        },
+      },
+      {
+        sleep: {
+          interval: {
+            startTime: '2026-11-24T04:00:00Z',
+            endTime: '2026-11-24T05:00:00Z',
+          },
+          summary: { minutesAsleep: '45' },
+        },
+      }
+    );
+    const daily = dataPoints(
+      {
+        dailyOxygenSaturation: {
+          date: { year: 2026, month: 11, day: 23 },
+          averagePercentage: 97.6,
+        },
+      },
+      {
+        dailyOxygenSaturation: {
+          date: { year: 2026, month: 11, day: 24 },
+          averagePercentage: 94.2,
+        },
+      }
+    );
+
+    await processGoogleSpO2(UID, CID, null, 'Asia/Tokyo', daily, sleepWithNap);
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledTimes(
+      1
+    );
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'cat-1',
+      97.6,
+      '2026-11-24',
+      0,
+      expect.any(String),
+      expect.any(String),
+      'Daily',
+      'Google Health'
+    );
+
+    // Unmapped UTC 2026-11-24 summary must not overwrite mapped UTC 2026-11-23 -> local 2026-11-24
+    vi.clearAllMocks();
+    const mainSleepOnly = dataPoints({
+      sleep: {
+        interval: {
+          startTime: '2026-11-23T14:00:00Z',
+          endTime: '2026-11-23T22:00:00Z',
+        },
+        summary: { minutesAsleep: '450' },
+      },
+    });
+    await processGoogleSpO2(UID, CID, null, 'Asia/Tokyo', daily, mainSleepOnly);
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledTimes(
+      1
+    );
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'cat-1',
+      97.6,
+      '2026-11-24',
+      0,
+      expect.any(String),
+      expect.any(String),
+      'Daily',
+      'Google Health'
+    );
+  });
+});
+
+// ─── Skin temperature ────────────────────────────────────────────────────────
+
+describe('processGoogleTemperature', () => {
+  it('stores both skin temp variation custom measurement and skin_temperature sample', async () => {
+    const point = {
+      dailySleepTemperatureDerivations: {
+        date: { year: 2026, month: 5, day: 1 },
+        nightlyTemperatureCelsius: 34.12,
+        baselineTemperatureCelsius: 33.75,
+      },
+    };
+    await processGoogleTemperature(UID, CID, dataPoints(point), 'UTC');
+
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'cat-1',
+      0.37,
+      '2026-05-01',
+      0,
+      expect.any(String),
+      expect.any(String),
+      'Daily',
+      'Google Health'
+    );
+    expect(upsertSamplesByDay).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'skin_temperature',
+      'Google Health',
+      [
+        expect.objectContaining({
+          entry_date: '2026-05-01',
+          celsius: 34.12,
+          temperature_celsius: 34.12,
+          deviation_celsius: 0.37,
+          device_name: 'Google Health',
+        }),
+      ]
+    );
+  });
+
+  it('still writes skin_temperature sample when baseline is absent', async () => {
+    const point = {
+      dailySleepTemperatureDerivations: {
+        date: { year: 2026, month: 5, day: 2 },
+        nightlyTemperatureCelsius: 33.9,
+      },
+    };
+    await processGoogleTemperature(UID, CID, dataPoints(point), 'UTC');
+
+    expect(
+      measurementRepository.upsertCustomMeasurement
+    ).not.toHaveBeenCalled();
+    expect(upsertSamplesByDay).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'skin_temperature',
+      'Google Health',
+      [
+        expect.objectContaining({
+          entry_date: '2026-05-02',
+          celsius: 33.9,
+          temperature_celsius: 33.9,
+        }),
+      ]
     );
   });
 });
@@ -443,6 +728,55 @@ describe('processGoogleSleep — stage types', () => {
     expect(types).toEqual(['light', 'asleep', 'asleep']);
     const entry = vi.mocked(sleepRepository.upsertSleepEntry).mock.calls[0][2];
     expect(entry.light_sleep_seconds).toBe(7200);
+  });
+});
+
+describe('processGoogleSleep — restlessness', () => {
+  it('keeps shortAwakenings apart from the stages', async () => {
+    const point = sleepPoint('2026-05-01T23:00:00Z', '2026-05-02T07:00:00Z');
+    point.sleep.stages = [
+      {
+        type: 'LIGHT',
+        startTime: '2026-05-01T23:00:00Z',
+        endTime: '2026-05-02T07:00:00Z',
+      },
+    ] as never[];
+    Object.assign(point.sleep, {
+      shortAwakenings: [
+        {
+          type: 'LIGHT',
+          startTime: '2026-05-02T01:00:00Z',
+          endTime: '2026-05-02T01:02:00Z',
+        },
+      ],
+    });
+    await processGoogleSleep(UID, CID, dataPoints(point));
+
+    const entry = vi.mocked(sleepRepository.upsertSleepEntry).mock.calls[0][2];
+    // The count is written with the spans, never on its own.
+    expect(entry).not.toHaveProperty('restless_moments_count');
+    expect(entry.light_sleep_seconds).toBe(8 * 3600);
+    expect(sleepRepository.upsertSleepStageEvent).toHaveBeenCalledTimes(1);
+    const [, , entryId, restless] = vi.mocked(saveSleepRestlessness).mock
+      .calls[0];
+    expect(entryId).toBe('sleep-1');
+    expect(
+      restless.map(({ t, end }) => [Date.parse(t), Date.parse(end)])
+    ).toEqual([
+      [Date.parse('2026-05-02T01:00:00Z'), Date.parse('2026-05-02T01:02:00Z')],
+    ]);
+  });
+
+  it('still saves the night when storing restlessness fails', async () => {
+    vi.mocked(saveSleepRestlessness).mockRejectedValueOnce(new Error('db'));
+    await expect(
+      processGoogleSleep(
+        UID,
+        CID,
+        dataPoints(sleepPoint('2026-05-01T23:00:00Z', '2026-05-02T07:00:00Z'))
+      )
+    ).resolves.toBeUndefined();
+    expect(sleepRepository.upsertSleepEntry).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -724,17 +1058,185 @@ describe('processGoogleSleep — overnight biometrics', () => {
     );
   });
 
+  it('attaches respiratory rate, SpO2 and skin temperature deviation to sleep entries', async () => {
+    await processGoogleSleep(UID, CID, night(), 'UTC', {
+      hrvByDate: new Map([['2026-10-15', 42.3]]),
+      restingHrByDate: new Map([['2026-10-15', 58]]),
+      respiratoryRateByDate: new Map([['2026-10-15', 14.6]]),
+      spo2ByDate: new Map([
+        ['2026-10-15', { average: 97.2, lowest: 94.5, highest: 99.1 }],
+      ]),
+      skinTempByDate: new Map([
+        ['2026-10-15', { celsius: 34.1, deviation: 0.35 }],
+      ]),
+    });
+
+    expect(sleepRepository.upsertSleepEntry).toHaveBeenCalledWith(
+      UID,
+      CID,
+      expect.objectContaining({
+        entry_date: '2026-10-15',
+        avg_overnight_hrv: 42.3,
+        resting_heart_rate: 58,
+        average_respiration_value: 14.6,
+        average_spo2_value: 97.2,
+        lowest_spo2_value: 94.5,
+        highest_spo2_value: 99.1,
+      }),
+      { keepExistingBiometrics: true }
+    );
+    expect(mergeSleepDeviceDetails).toHaveBeenCalledWith(UID, CID, 'sleep-1', {
+      skin_temp_deviation_c: 0.35,
+    });
+  });
+
+  it('matches daily-oxygen-saturation by UTC wake date and aggregates fallback SpO2 samples strictly inside the sleep interval', async () => {
+    const utcPlus9Night = dataPoints({
+      sleep: {
+        interval: {
+          startTime: '2026-11-23T14:00:00Z',
+          endTime: '2026-11-23T22:00:00Z',
+        },
+        summary: { minutesAsleep: '450' },
+      },
+    });
+    // Wake is 2026-11-24 07:00 Asia/Tokyo, whose UTC wake date is 2026-11-23.
+    await processGoogleSleep(UID, CID, utcPlus9Night, 'Asia/Tokyo', {
+      spo2ByDate: new Map([
+        ['2026-11-23', { average: 97.6 }],
+        ['2026-11-24', { average: 91.0 }],
+      ]),
+    });
+    expect(sleepRepository.upsertSleepEntry).toHaveBeenCalledWith(
+      UID,
+      CID,
+      expect.objectContaining({
+        entry_date: '2026-11-24',
+        average_spo2_value: 97.6,
+      }),
+      { keepExistingBiometrics: true }
+    );
+
+    vi.mocked(sleepRepository.upsertSleepEntry).mockClear();
+
+    const crossingMidnightNight = dataPoints({
+      sleep: {
+        interval: {
+          startTime: '2026-05-01T23:00:00Z',
+          endTime: '2026-05-02T07:00:00Z',
+        },
+        summary: { minutesAsleep: '460' },
+      },
+    });
+    const spo2Samples = extractSpO2Samples(
+      dataPoints(
+        {
+          oxygenSaturation: {
+            sampleTime: { physicalTime: '2026-05-01T23:30:00Z' },
+            percentage: 94,
+          },
+        },
+        {
+          oxygenSaturation: {
+            sampleTime: { physicalTime: '2026-05-02T03:00:00Z' },
+            percentage: 98,
+          },
+        },
+        {
+          oxygenSaturation: {
+            sampleTime: { physicalTime: '2026-05-02T23:30:00Z' },
+            percentage: 90,
+          },
+        }
+      )
+    );
+    await processGoogleSleep(UID, CID, crossingMidnightNight, 'UTC', {
+      spo2Samples,
+    });
+    expect(sleepRepository.upsertSleepEntry).toHaveBeenCalledWith(
+      UID,
+      CID,
+      expect.objectContaining({
+        entry_date: '2026-05-02',
+        average_spo2_value: 96,
+        lowest_spo2_value: 94,
+        highest_spo2_value: 98,
+      }),
+      { keepExistingBiometrics: true }
+    );
+  });
+
+  it('still saves the night when merging skin temperature deviation fails', async () => {
+    vi.mocked(mergeSleepDeviceDetails).mockRejectedValueOnce(new Error('db'));
+    await expect(
+      processGoogleSleep(UID, CID, night(), 'UTC', {
+        skinTempByDate: new Map([['2026-10-15', { deviation: -0.2 }]]),
+      })
+    ).resolves.toBeUndefined();
+    expect(sleepRepository.upsertSleepEntry).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves both fields unset when no maps are passed', async () => {
     await processGoogleSleep(UID, CID, night());
     const [, , entry, options] = vi.mocked(sleepRepository.upsertSleepEntry)
       .mock.calls[0];
     expect(entry.avg_overnight_hrv).toBeUndefined();
     expect(entry.resting_heart_rate).toBeUndefined();
+    expect(entry.average_respiration_value).toBeUndefined();
+    expect(entry.average_spo2_value).toBeUndefined();
+    expect(mergeSleepDeviceDetails).not.toHaveBeenCalled();
     expect(options).toEqual({ keepExistingBiometrics: true });
   });
 });
 
 describe('daily biometric date maps', () => {
+  it('dailyRespiratoryRateByDate matches processGoogleRespiratoryRate date keys', async () => {
+    const point = {
+      dailyRespiratoryRate: {
+        date: { year: 2026, month: 10, day: 15 },
+        breathsPerMinute: 15.2,
+      },
+    };
+    const map = dailyRespiratoryRateByDate(dataPoints(point), 'UTC');
+    expect([...map.entries()]).toEqual([['2026-10-15', 15.2]]);
+    await processGoogleRespiratoryRate(UID, CID, dataPoints(point), 'UTC');
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'cat-1',
+      15.2,
+      '2026-10-15',
+      0,
+      expect.any(String),
+      expect.any(String),
+      'Daily',
+      'Google Health'
+    );
+  });
+
+  it('dailySkinTemperatureByDate extracts nightly celsius and deviation and drops implausible values', () => {
+    const map = dailySkinTemperatureByDate(
+      dataPoints(
+        {
+          dailySleepTemperatureDerivations: {
+            date: { year: 2026, month: 10, day: 15 },
+            nightlyTemperatureCelsius: 34.2,
+            baselineTemperatureCelsius: 33.9,
+          },
+        },
+        {
+          dailySleepTemperatureDerivations: {
+            date: { year: 2026, month: 10, day: 16 },
+            nightlyTemperatureCelsius: 5,
+            baselineTemperatureCelsius: 33.9,
+          },
+        }
+      ),
+      'UTC'
+    );
+    expect(map.get('2026-10-15')).toEqual({ celsius: 34.2, deviation: 0.3 });
+    expect(map.has('2026-10-16')).toBe(false);
+  });
   it('dailyHrvByDate uses the same date key processGoogleHRV stores', async () => {
     const point = {
       dailyHeartRateVariability: {

@@ -1475,6 +1475,26 @@ describe('bulk upsert of vitals', () => {
     expect(calls[1]?.[1]?.[3]).toBe(120);
   });
 
+  it('drops an impossible pulse and keeps the blood pressure (#4700)', async () => {
+    const { client } = bloodPressureClient({});
+    await genericHealthRepo.bulkUpsertVitals(
+      'user-1',
+      'user-1',
+      [0, 24, 251, 25, 62.4, 250].map((pulse_bpm, i) =>
+        entry({
+          timestamp: new Date(Date.UTC(2026, 10, 20, 8, i)),
+          systolic_mmhg: 120,
+          diastolic_mmhg: 80,
+          pulse_bpm,
+        })
+      )
+    );
+    const params = client.query.mock.calls.map((call) => call[1]);
+    expect(params.map((p) => p?.[3])).toEqual(Array(6).fill(120));
+    // Parameter 8 is the pulse.
+    expect(params.map((p) => p?.[7])).toEqual([null, null, null, 25, 62, 250]);
+  });
+
   it('skips a pair whose systolic is not above diastolic and goes on with the rest', async () => {
     const { client } = bloodPressureClient({});
     const written = await genericHealthRepo.bulkUpsertVitals(

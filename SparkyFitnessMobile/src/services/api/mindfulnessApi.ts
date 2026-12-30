@@ -1,8 +1,11 @@
 import { apiFetch } from './apiClient';
 import type {
+  BreathingPatternResponse,
+  BreathingPatternsResponse,
   CreateMindfulnessSessionBody,
   MindfulnessSessionResponse,
   MindfulnessDaySummaryResponse,
+  SaveBreathingPatternBody,
 } from '@workspace/shared';
 
 export const fetchMindfulnessDaySummary = (
@@ -52,5 +55,35 @@ export const deleteMindfulnessSession = (
     method: 'DELETE',
     serviceName: 'Mindfulness API',
     operation: 'delete mindfulness session',
+  });
+};
+
+export const fetchBreathingPatterns =
+  (): Promise<BreathingPatternsResponse> => {
+    return apiFetch<BreathingPatternsResponse>({
+      endpoint: '/api/v2/mindfulness/breathing-patterns',
+      serviceName: 'Mindfulness API',
+      operation: 'fetch breathing patterns',
+    });
+  };
+
+export const saveBreathingPattern = (
+  data: SaveBreathingPatternBody
+): Promise<BreathingPatternResponse> => {
+  return apiFetch<BreathingPatternResponse>({
+    endpoint: '/api/v2/mindfulness/breathing-patterns',
+    method: 'POST',
+    body: data,
+    serviceName: 'Mindfulness API',
+    operation: 'save breathing pattern',
+  });
+};
+
+export const deleteBreathingPattern = (id: string): Promise<void> => {
+  return apiFetch<void>({
+    endpoint: `/api/v2/mindfulness/breathing-patterns/${id}`,
+    method: 'DELETE',
+    serviceName: 'Mindfulness API',
+    operation: 'delete breathing pattern',
   });
 };

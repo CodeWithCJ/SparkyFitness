@@ -1,6 +1,14 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ImmunizationScanRecord } from '@workspace/shared';
+import {
+  immunizationImportBody,
+  immunizationImportProblem,
+  isStillRecorded,
+  needsReview,
+  planImmunizationImport,
+  todayInZone,
+  type ImmunizationImportRow,
+} from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -11,6 +19,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { usePreferences } from '@/contexts/PreferencesContext';
 import { toast } from '@/hooks/use-toast';
 import {
   useImportImmunizations,
@@ -29,14 +39,12 @@ interface ImmunizationImportDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const rowKey = (record: ImmunizationScanRecord, index: number) =>
-  `${index}|${record.vaccine_name}|${record.administered_on}`;
-
 const ImmunizationImportDialog = ({
   open,
   onOpenChange,
 }: ImmunizationImportDialogProps) => {
   const { t } = useTranslation();
+  const { timezone } = usePreferences();
   const scan = useScanImmunizations();
   const importRecords = useImportImmunizations();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -44,14 +52,12 @@ const ImmunizationImportDialog = ({
   // pick (or a reset) is ignored, so its rows never replace the newer file's.
   const selection = useRef(0);
 
-  const [records, setRecords] = useState<ImmunizationScanRecord[] | null>(null);
-  const [included, setIncluded] = useState<Record<string, boolean>>({});
+  const [rows, setRows] = useState<ImmunizationImportRow[] | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
 
   const reset = () => {
     selection.current += 1;
-    setRecords(null);
-    setIncluded({});
+    setRows(null);
     setFileError(null);
     scan.reset();
   };
@@ -100,17 +106,7 @@ const ImmunizationImportDialog = ({
     try {
       const response = await scan.mutateAsync({ document, mimeType });
       if (stale()) return;
-      setRecords(response.records);
-      // A vaccine already recorded on that day starts unchecked, so a second
-      // import of the same record does not add it twice.
-      setIncluded(
-        Object.fromEntries(
-          response.records.map((record, index) => [
-            rowKey(record, index),
-            !record.already_recorded,
-          ])
-        )
-      );
+      setRows(planImmunizationImport(response.records));
     } catch (err) {
       if (!stale()) {
         const detail = err instanceof Error ? err.message : '';
@@ -125,16 +121,35 @@ const ImmunizationImportDialog = ({
     }
   };
 
-  const chosen = (records ?? []).filter(
-    (record, index) => included[rowKey(record, index)]
-  );
+  const today = todayInZone(timezone);
+  const chosen = (rows ?? []).filter((row) => row.included);
+  // What is being saved is what was sent; a change now would be lost.
+  const isSaving = importRecords.isPending;
+  const invalid = chosen.some((row) => immunizationImportProblem(row, today));
+
+  const edit = (key: string, change: Partial<ImmunizationImportRow>) =>
+    setRows(
+      (current) =>
+        current?.map((row) =>
+          row.key === key ? { ...row, ...change } : row
+        ) ?? null
+    );
+
+  const problemText = {
+    name: t('immunizations.nameRequired', 'Enter the vaccine name.'),
+    date: t('immunizations.dateRequired', 'Enter the date it was given.'),
+    future: t(
+      'immunizations.dateFuture',
+      'The date given cannot be in the future.'
+    ),
+  };
 
   const save = async () => {
     const id = selection.current;
     try {
-      const saved = await importRecords.mutateAsync({
-        records: chosen.map(({ already_recorded: _skip, ...record }) => record),
-      });
+      const saved = await importRecords.mutateAsync(
+        immunizationImportBody(chosen)
+      );
       toast({
         title: t('immunizations.import.saved', {
           count: saved.created,
@@ -156,10 +171,10 @@ const ImmunizationImportDialog = ({
             {t('immunizations.import.cta', 'Import from a record')}
           </DialogTitle>
           <DialogDescription>
-            {records
+            {rows
               ? t(
-                  'immunizations.import.reviewHint',
-                  'Check the vaccines against your record. Ones you already have on that day start unchecked.'
+                  'immunizations.import.editHint',
+                  'Compare the names and dates with your record and correct them here. Vaccines you already have, and ones marked for a check, start unchecked.'
                 )
               : t(
                   'immunizations.import.intro',
@@ -168,7 +183,7 @@ const ImmunizationImportDialog = ({
           </DialogDescription>
         </DialogHeader>
 
-        {!records && (
+        {!rows && (
           <div className="space-y-3">
             <input
               ref={fileInput}
@@ -194,48 +209,135 @@ const ImmunizationImportDialog = ({
           </div>
         )}
 
-        {records && (
+        {rows && scan.data?.text_only && (
+          <p role="status" className="text-sm text-amber-600">
+            {t(
+              'immunizations.import.textOnly',
+              'Only the text of this PDF could be read. Vaccines shown in its images may be missing.'
+            )}
+          </p>
+        )}
+
+        {rows && (
           <ul className="divide-y rounded-md border">
-            {records.map((record, index) => {
-              const key = rowKey(record, index);
-              const id = `imm-import-${index}`;
+            {rows.map((row) => {
+              const { key, record } = row;
+              const name = row.name.trim() || record.vaccine_name;
+              const problem = row.included
+                ? immunizationImportProblem(row, today)
+                : null;
+              const errorId = `imm-import-error-${key}`;
+              const details = [
+                record.dose_number &&
+                  t('immunizations.doseShort', 'Dose {{n}}', {
+                    n: record.dose_number,
+                  }),
+                record.administered_by,
+                record.lot_number &&
+                  t('immunizations.lotShort', 'Lot {{lot}}', {
+                    lot: record.lot_number,
+                  }),
+              ].filter(Boolean);
               return (
                 <li key={key} className="flex items-start gap-3 p-3">
                   <Checkbox
-                    id={id}
-                    checked={included[key] ?? false}
+                    className="mt-3"
+                    checked={row.included}
+                    disabled={isSaving}
                     onCheckedChange={(checked) =>
-                      setIncluded((current) => ({
-                        ...current,
-                        [key]: checked === true,
-                      }))
+                      edit(key, { included: checked === true })
                     }
+                    aria-label={t(
+                      'immunizations.import.include',
+                      'Include {{name}}',
+                      { name }
+                    )}
                   />
-                  <label htmlFor={id} className="min-w-0 flex-1 text-sm">
-                    <span className="font-medium">
-                      {record.vaccine_name}
-                      {record.dose_number
-                        ? ` · ${t('immunizations.doseShort', 'Dose {{n}}', { n: record.dose_number })}`
-                        : ''}
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      {record.administered_on}
-                      {record.administered_by
-                        ? ` · ${record.administered_by}`
-                        : ''}
-                      {record.lot_number
-                        ? ` · ${t('immunizations.lotShort', 'Lot {{lot}}', { lot: record.lot_number })}`
-                        : ''}
-                    </span>
-                    {record.already_recorded && (
-                      <span className="block text-xs text-muted-foreground">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap gap-2">
+                      <Input
+                        className="min-w-40 flex-1"
+                        maxLength={200}
+                        disabled={isSaving}
+                        value={row.name}
+                        onChange={(e) => edit(key, { name: e.target.value })}
+                        aria-label={t(
+                          'immunizations.import.nameFor',
+                          'Vaccine name for {{name}}',
+                          { name: record.vaccine_name }
+                        )}
+                        aria-invalid={problem === 'name'}
+                        aria-describedby={problem ? errorId : undefined}
+                      />
+                      <Input
+                        type="date"
+                        className="w-40"
+                        max={today}
+                        disabled={isSaving}
+                        value={row.date}
+                        onChange={(e) => edit(key, { date: e.target.value })}
+                        aria-label={t(
+                          'immunizations.import.dateFor',
+                          'Date given for {{name}}',
+                          { name: record.vaccine_name }
+                        )}
+                        aria-invalid={
+                          problem === 'date' || problem === 'future'
+                        }
+                        aria-describedby={problem ? errorId : undefined}
+                      />
+                    </div>
+                    {details.length > 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        {details.join(' · ')}
+                      </p>
+                    )}
+                    {isStillRecorded(row) && (
+                      <p className="text-xs text-muted-foreground">
                         {t(
                           'immunizations.import.alreadyRecorded',
                           'Already recorded'
                         )}
-                      </span>
+                      </p>
                     )}
-                  </label>
+                    {needsReview(record) && (
+                      <ul className="text-xs text-amber-600">
+                        {record.administered_on === null && (
+                          <li>
+                            {t(
+                              'immunizations.import.reason.noDate',
+                              'No date could be read.'
+                            )}
+                          </li>
+                        )}
+                        {record.review_reasons?.includes('hard_to_read') && (
+                          <li>
+                            {t(
+                              'immunizations.import.reason.hardToRead',
+                              'Hard to read. Check the name and date.'
+                            )}
+                          </li>
+                        )}
+                        {record.review_reasons?.includes('out_of_order') && (
+                          <li>
+                            {t(
+                              'immunizations.import.reason.outOfOrder',
+                              'This date is out of order with the entries around it.'
+                            )}
+                          </li>
+                        )}
+                      </ul>
+                    )}
+                    {problem && (
+                      <p
+                        id={errorId}
+                        role="alert"
+                        className="text-xs text-destructive"
+                      >
+                        {problemText[problem]}
+                      </p>
+                    )}
+                  </div>
                 </li>
               );
             })}
@@ -246,10 +348,12 @@ const ImmunizationImportDialog = ({
           <Button variant="outline" onClick={() => close(false)}>
             {t('common.cancel', 'Cancel')}
           </Button>
-          {records && (
+          {rows && (
             <Button
               onClick={() => void save()}
-              disabled={chosen.length === 0 || importRecords.isPending}
+              disabled={
+                chosen.length === 0 || invalid || importRecords.isPending
+              }
             >
               {importRecords.isPending
                 ? t('common.saving', 'Saving...')

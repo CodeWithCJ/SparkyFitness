@@ -17,7 +17,8 @@
     "labs": "Exames",
     "challenges": "Desafios",
     "immunizations": "Vacinas",
-    "journal": "Diário pessoal"
+    "journal": "Diário pessoal",
+    "social": "Social"
   },
   "settings": {
     "profileInformation": {
@@ -215,7 +216,6 @@
       "addDialogTitle": "Adicionar acesso familiar",
       "familyMemberEmail": "E-mail do familiar",
       "emailPlaceholder": "Digite o e-mail do familiar",
-      "accountHint": "O acesso passa a valer quando a pessoa criar uma conta no SparkyFitness (se ainda não tiver)",
       "accessPermissions": "Permissões de acesso",
       "canManageDiary": "Pode gerenciar o diário",
       "canManageDiaryHelp": "Permite que a pessoa registre refeições, treinos, água e metas em seu nome. Registros de bem-estar (sono, humor, jejum) ficam bloqueados. Dá acesso somente leitura ao perfil.",
@@ -253,7 +253,13 @@
       "deleteRule": "Excluir regra de acesso",
       "canManageSymptoms": "Pode gerenciar sintomas",
       "canManageSymptomsHelp": "Permite que a pessoa registre e edite sintomas, episódios, gatilhos, tratamentos e fotos em seu nome. Sintomas do ciclo menstrual e da gravidez nunca são compartilhados. Registros do diário ficam bloqueados.",
-      "managesSymptoms": "Gerencia sintomas"
+      "managesSymptoms": "Gerencia sintomas",
+      "statusAccepted": "Aguardando você",
+      "acceptHint": "O acesso só começa depois que a pessoa aceitar. Ela vê a solicitação ao entrar na conta.",
+      "coachPreset": "Configuração para coach: só relatórios, 3 meses",
+      "confirm": "Confirmar {{email}}",
+      "canViewSocial": "Pode ver minhas publicações do Social marcadas como Família",
+      "seesSocial": "Vê as publicações da família"
     },
     "customCategories": {
       "title": "Categorias Personalizadas",
@@ -290,7 +296,7 @@
         "adminTitle": "Contribuições ao Open Food Facts",
         "serverGateLabel": "Permitir contribuições ao Open Food Facts neste servidor",
         "serverGateHelp": "Esta chave do servidor libera as contribuições manuais. Cada usuário precisa ver a prévia e confirmar um produto e a própria foto antes de publicar. As credenciais globais são uma alternativa opcional para quem não tem conta pessoal.",
-        "onlyDataYouEnteredFrom": "Só são aceitos dados digitados a partir da embalagem física. O Open Food Facts publica os dados estruturados sob a ODbL e a Database Contents License, e as suas fotos sob CC BY-SA. Cada contribuição exige confirmações separadas dos direitos sobre os dados e sobre as fotos. <link>Termos para colaboradores</link>"
+        "onlyDataYouEnteredFrom2": "Só podem ser enviados dados que você digitou a partir da embalagem física. O Open Food Facts publica os dados estruturados sob a ODbL e a Database Contents License, e as suas próprias fotos sob CC BY-SA. Cada contribuição exige confirmações separadas dos direitos sobre os dados e sobre as fotos. <site>Termos para colaboradores</site>"
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ API não oficial — use por sua conta e risco",
@@ -321,7 +327,9 @@
         "fitbit": "Painel de desenvolvedor do Fitbit",
         "oura": "Portal de desenvolvedor da Oura",
         "googlehealth": "Google Cloud Console",
-        "polar": "Polar AccessLink Admin"
+        "polar": "Polar AccessLink Admin",
+        "huawei": "Console do HUAWEI Developers",
+        "dexcom": "Portal do desenvolvedor da Dexcom"
       }
     },
     "aiService": {
@@ -858,10 +866,6 @@
         "description": "Adicione alimentos reutilizáveis (com porções e informação nutricional) à sua biblioteca de alimentos.",
         "title": "Banco de alimentos (CSV)"
       },
-      "garminFit": {
-        "description": "Importe treinos e dados de atividade de arquivos binários .fit.",
-        "title": "Atividades de treino (FIT)"
-      },
       "importButton": "Importar",
       "title": "Importação de dados",
       "clinical": {
@@ -1048,7 +1052,8 @@
       "adaptivePlausibilityBandHint": "💡 No modo adaptativo, este nível define a base da fórmula e a faixa de plausibilidade de ±{{band}} {{unit}} de cada estimativa completa. A estimativa exibida muda aos poucos e volta para a base da fórmula conforme os dados envelhecem, então um nível de atividade subestimado pode segurá-la para baixo.",
       "dynamicGoalAdaptiveMethod": "<span>Meta dinâmica:</span> com o método de cálculo Adaptativa, a sua meta é aprendida a partir dos registros de alimentos e da tendência do peso, então já inclui a sua atividade habitual, e as calorias restantes são a meta menos o consumido. Ligue <span>Contar as calorias de atividade separadamente</span> abaixo para somar os passos e treinos de cada dia a uma base que os deixa de fora.",
       "adaptiveFallbackActivityLevel": "Até a meta adaptativa ter {{days}} dias de registros de alimentos, a sua base é TMB × este nível, antes de aplicar o modo de objetivo, e os seus treinos não são somados por cima. Escolha um nível que inclua os seus treinos.",
-      "adaptiveFallbackActivitySeparated": "Até a meta adaptativa ter {{days}} dias de registros de alimentos, a sua base é TMB × este nível, antes de aplicar o modo de objetivo. Descreva a sua atividade fora dos passos e treinos que são contados separadamente."
+      "adaptiveFallbackActivitySeparated": "Até a meta adaptativa ter {{days}} dias de registros de alimentos, a sua base é TMB × este nível, antes de aplicar o modo de objetivo. Descreva a sua atividade fora dos passos e treinos que são contados separadamente.",
+      "safetyFloorChild": "Contas de menor sempre mantêm o piso de segurança padrão."
     },
     "mfa": {
       "confirmPassword": "Confirme a senha para continuar",
@@ -1059,11 +1064,7 @@
       "enable": "Ativar",
       "enterCode": "Digite o código de 6 dígitos",
       "enterPassword": "Digite a senha",
-      "generateNewCodes": "Gerar novos códigos de recuperação",
       "passwordRequired": "Digite a senha da sua conta para alterar as configurações de segurança.",
-      "recoveryCodesInfo": "Os códigos de recuperação permitem entrar na conta se você perder acesso aos métodos principais de MFA.",
-      "recoveryCodesTitle": "Códigos de recuperação",
-      "saveCodesWarning": "IMPORTANTE: guarde estes códigos em local seguro. Eles não serão mostrados de novo.",
       "scanQr": "Escaneie o QR code com o app autenticador e digite o código gerado para confirmar.",
       "title": "Autenticação multifator (MFA)",
       "totp": "App autenticador (TOTP)",
@@ -1071,9 +1072,9 @@
       "totpEnabled": "O app autenticador está ativado.",
       "verificationCode": "Código de verificação",
       "verify": "Verificar e ativar",
-      "yourRecoveryCodes": "Seus códigos de recuperação",
       "passwordSsoHint": "Deixe em branco se você entra por SSO.",
-      "emailUnavailable": "Os códigos por e-mail não estão disponíveis: este servidor não consegue enviar e-mails. O administrador precisa configurar o host, o usuário e a senha de e-mail."
+      "emailUnavailable": "Os códigos por e-mail não estão disponíveis: este servidor não consegue enviar e-mails. O administrador precisa configurar o host, o usuário e a senha de e-mail.",
+      "recoveryCodesMoved": "Crie códigos de recuperação em Segurança da conta para ainda conseguir entrar se perder seu autenticador."
     },
     "passkey": {
       "add": "Adicionar chave de acesso",
@@ -1312,26 +1313,12 @@
       "daily": "Diário",
       "selectRegion": "Selecione a região",
       "activateThisProvider": "Ativar este provedor",
-      "openFoodFactsIsA2": "O Open Food Facts é uma base de dados colaborativa com suporte a vários idiomas. O Sparky busca os produtos automaticamente no idioma ativo do SparkyFitness. Para mais informações, visite o <link>portal do Open Food Facts</link> ou veja o suporte a idiomas na <link2>wiki de traduções do Open Food Facts</link2>.",
       "noteForFatsecretYouNeed2": "Nota: no Fatsecret, é preciso liberar <strong>o seu IP público</strong> na lista de permissões da conta de desenvolvedor. Isso pode levar até 24 horas.",
       "yazioIntegrationUsesAnUnofficial": "A integração com o YAZIO usa uma <strong>API não oficial e não documentada</strong>, que não é fornecida nem endossada pelo YAZIO. Usá-la pode <strong2>levar ao banimento da sua conta YAZIO</strong2>. A API também pode <strong3>parar de funcionar a qualquer momento</strong3>, sem aviso, se o YAZIO mudar o backend.",
       "forMoreInformationClientCredentials2": "Para mais informações e credenciais de cliente, veja <1>saganos/yazio_public_api</1>.",
-      "getYourAppIDAnd2": "Pegue o ID e a chave do app no <link>portal de desenvolvedores do Nutritionix</link>.",
-      "getYourClientIDAnd2": "Pegue o ID e o segredo do cliente no <link>painel da plataforma Fatsecret</link>, em <strong>REST API OAuth 2.0 Credentials</strong> (não a Consumer Key/Secret do OAuth 1.0).",
-      "getYourAPIKeyFrom3": "Pegue a sua chave de API no <link>guia da API do USDA FoodData Central</link>.",
-      "withingsIntegrationUsesOAuth2You2": "A integração com a Withings usa OAuth2. Depois de adicionar o provedor, você será redirecionado à Withings para autorizar o acesso.<br/>No seu <link>painel de desenvolvedor da Withings</link>, defina a URL de retorno como:",
       "noteGarminConnectIntegrationIs2": "Nota: a integração com o Garmin Connect foi testada só com algumas métricas. Confira se o seu Docker Compose está atualizado com a seção da Garmin.<br/>O SparkyFitness não guarda o seu e-mail nem a senha da Garmin. Eles são usados só no login, para obter tokens seguros.",
-      "fitbitIntegrationUsesOAuth2You2": "A integração com o Fitbit usa OAuth2. Depois de adicionar o provedor, você será redirecionado ao Fitbit para autorizar o acesso.<br/>No seu <link>painel de desenvolvedor do Fitbit</link>, defina a URL de retorno como:",
-      "ouraIntegrationUsesOAuth2You2": "A integração com o Oura usa OAuth2. Depois de adicionar o provedor, você será redirecionado ao Oura para autorizar o acesso.<br/>No seu <link>portal de desenvolvedor do Oura</link>, defina a URL de retorno como:",
-      "stravaIntegrationUsesOAuth2You2": "A integração com o Strava usa OAuth2. Depois de adicionar ou atualizar o provedor, você será redirecionado ao Strava para autorizar o acesso.<br/>No seu <link>painel de API do Strava</link>, defina o \"Authorization Callback Domain\" como:",
-      "googleHealthIntegrationUsesOAuth22": "A integração com o Google Health usa OAuth2. Depois de salvar, clique em <strong>Conectar</strong> no card do provedor para autorizar o acesso.<br/>No seu <link>Google Cloud Console</link>, o cliente OAuth 2.0 do tipo Aplicativo da Web precisa ter esta URL de retorno:",
       "generateAnAPIKeyIn2": "Gere uma chave de API no app Liftosaur: Settings > API Keys (começa com <span>lftsk_</span>). É preciso ter assinatura Liftosaur Pro para usar a API.",
       "theSwissFoodCompositionDatabase2": "A API da base suíça de composição de alimentos é gratuita, pública e não exige credenciais. Os idiomas compatíveis para buscas e nomes de nutrientes são <strong>inglês (en)</strong>, <strong2>alemão (de)</strong2>, <strong3>francês (fr)</strong3> e <strong4>italiano (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Se o idioma ativo no SparkyFitness não for compatível, as buscas na API usam o inglês. Mais detalhes no portal oficial da <link>base suíça de composição de alimentos</link>.",
-      "theCanadianNutrientFileCNF2": "O Canadian Nutrient File (CNF) contém informações publicadas pela Health Canada sob a <link>Open Government Licence – Canada</link>. É gratuito, público e não exige credenciais. Os idiomas compatíveis são <strong>inglês (en)</strong> e <strong2>francês (fr)</strong2>.",
-      "forMoreDetailsSeeThe2": "Mais detalhes no portal oficial do <link>Canadian Nutrient File (Health Canada)</link>.",
-      "theFreeExerciseDBProvider2": "O provedor Free Exercise DB é público, gratuito e não exige credenciais. Ele busca os exercícios direto do repositório da comunidade <link>yuhonas/free-exercise-db no GitHub</link>.",
-      "theWgerProviderIsPublic2": "O provedor wger é público, gratuito e não exige credenciais. Ele busca treinos e exercícios direto do <link>site oficial do projeto wger</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(ainda não testado)</span>",
       "mainlandChinaMcpcnCorosCom": "China continental (mcpcn.coros.com) <span>(ainda não testado)</span>",
       "ensureLocalUrl": "Se estiver testando localmente, confira também se a sua URL local está correta.",
@@ -1339,7 +1326,28 @@
       "garminServiceUnreachable": "Serviço da Garmin inacessível",
       "garminServiceUnreachableDescription": "O SparkyFitness não consegue acessar o serviço da Garmin, então os dados da Garmin não podem ser sincronizados. Confira se o microsserviço da Garmin está em execução.",
       "hevyDaily": "Todos os dias às 21h",
-      "hevyDailyHelp": "A sincronização diária do Hevy roda às 21h ou depois, no fuso horário do seu SparkyFitness. Só uma sincronização bem-sucedida às 21h ou depois conta para aquela noite. A sincronização automática exige um provedor ativo."
+      "hevyDailyHelp": "A sincronização diária do Hevy roda às 21h ou depois, no fuso horário do seu SparkyFitness. Só uma sincronização bem-sucedida às 21h ou depois conta para aquela noite. A sincronização automática exige um provedor ativo.",
+      "enterHuaweiClientID": "Digite o Client ID da Huawei",
+      "enterHuaweiClientSecret": "Digite o Client Secret da Huawei",
+      "copyCallbackUrl": "Copiar URL de callback",
+      "openFoodFactsIsA3": "O Open Food Facts é um banco de dados mantido pela comunidade e com suporte a vários idiomas. O Sparky busca os produtos automaticamente no idioma ativo do SparkyFitness. Para mais informações, visite o <site>portal do Open Food Facts</site> ou saiba mais sobre os idiomas disponíveis na <link2>wiki de traduções do Open Food Facts</link2>.",
+      "getYourAppIDAnd3": "Obtenha seu App ID e sua App Key no <site>portal do desenvolvedor da Nutritionix</site>.",
+      "getYourClientIDAnd3": "Obtenha seu Client ID e seu Client Secret no <site>painel da Fatsecret Platform</site>, em <strong>REST API OAuth 2.0 Credentials</strong> (não a Consumer Key/Secret do OAuth 1.0).",
+      "getYourAPIKeyFrom4": "Obtenha sua chave de API no <site>guia da API do USDA FoodData Central</site>.",
+      "withingsIntegrationUsesOAuth2You3": "A integração com a Withings usa OAuth2. Depois de adicionar o provedor, você será redirecionado para a Withings para autorizar o acesso.<br/>No <site>painel do desenvolvedor da Withings</site>, defina a URL de callback como:",
+      "fitbitIntegrationUsesOAuth2You3": "A integração com o Fitbit usa OAuth2. Depois de adicionar o provedor, você será redirecionado para o Fitbit para autorizar o acesso.<br/>No <site>painel do desenvolvedor do Fitbit</site>, defina a URL de callback como:",
+      "ouraIntegrationUsesOAuth2You3": "A integração com a Oura usa OAuth2. Depois de adicionar o provedor, você será redirecionado para a Oura para autorizar o acesso.<br/>No <site>portal do desenvolvedor da Oura</site>, defina a URL de callback como:",
+      "huaweiIntegrationUsesOAuth2You": "O Huawei Health usa o seu próprio app da Huawei. Depois de adicionar o provedor, você será redirecionado para a Huawei para autorizar o acesso.<br/>No <site>console do HUAWEI Developers</site>, defina a URL de callback do seu app exatamente como:",
+      "stravaIntegrationUsesOAuth2You3": "A integração com o Strava usa OAuth2. Depois de adicionar ou atualizar o provedor, você será redirecionado para o Strava para autorizar o acesso.<br/>No <site>painel da API do Strava</site>, defina o \"Authorization Callback Domain\" como:",
+      "googleHealthIntegrationUsesOAuth23": "A integração com o Google Health usa OAuth2. Depois de salvar, clique em <strong>Conectar</strong> no cartão do provedor para autorizar o acesso.<br/>No <site>Google Cloud Console</site>, seu cliente OAuth 2.0 do tipo aplicativo da Web precisa ter esta URL de callback:",
+      "ifYourActiveLanguageIn3": "Se o idioma ativo do SparkyFitness não estiver disponível, as consultas à API serão feitas em inglês. Para mais detalhes, consulte o portal oficial da <site>Swiss Food Composition Database</site>.",
+      "theCanadianNutrientFileCNF3": "O Canadian Nutrient File (CNF) contém informações publicadas pela Health Canada sob a <site>Open Government Licence – Canada</site>. É gratuito, público e não exige credenciais. Os idiomas disponíveis são <strong>inglês (en)</strong> e <strong2>francês (fr)</strong2>.",
+      "forMoreDetailsSeeThe3": "Para mais detalhes, consulte o portal oficial do <site>Canadian Nutrient File (Health Canada)</site>.",
+      "theFreeExerciseDBProvider3": "O provedor Free Exercise DB é público, gratuito e não exige credenciais. Ele busca os dados de exercícios diretamente no repositório da comunidade, em <site>yuhonas/free-exercise-db no GitHub</site>.",
+      "theWgerProviderIsPublic3": "O provedor wger é público, gratuito e não exige credenciais. Ele busca os dados de treinos e exercícios diretamente no <site>site oficial do projeto wger</site>.",
+      "enterDexcomClientID": "Insira o Client ID da Dexcom",
+      "enterDexcomClientSecret": "Insira o Client Secret da Dexcom",
+      "dexcomIntegrationUsesOAuth2You2": "A integração com a Dexcom usa OAuth2. Depois de adicionar o provedor, você será redirecionado à Dexcom para autorizar o acesso.<br/>No <link>Portal do desenvolvedor da Dexcom</link>, defina a URI de redirecionamento como:"
     },
     "externalProviderList": {
       "dragToReorderProvider": "Arraste para reordenar o provedor",
@@ -1378,7 +1386,6 @@
       "passwordIsRequired": "A senha é obrigatória.",
       "scanQRCodeToVerify": "Leia o QR code para verificar.",
       "totpDisabled": "TOTP desativado.",
-      "backupCodesGenerated": "Códigos de backup gerados.",
       "failedToPerformAction": "Falha ao executar a ação",
       "totpVerifiedAndEnabled": "TOTP verificado e ativado!",
       "failedToVerifyTOTP": "Falha ao verificar o TOTP: {{message}}",
@@ -1417,11 +1424,7 @@
       "updated": "{{updated}} atualizados",
       "howToImproveThis": "Como melhorar isto?",
       "helpImproveThisIntegrationBy": "Ajude a melhorar esta integração compartilhando dados de exemplo anonimizados!",
-      "supportedLanguagesEnglishEnGerman": "Idiomas compatíveis: <strong>inglês (en)</strong>, <strong2>alemão (de)</strong2>, <strong3>francês (fr)</strong3> e <strong4>italiano (it)</strong4>. Usa o inglês se o seu idioma ativo não for compatível. <link>Base suíça de composição de alimentos</link>",
       "importingCatalogFoods": "Importando catálogo: {{processed}} / {{total}} alimentos",
-      "fetchesExerciseDataDirectlyFrom2": "Busca os exercícios direto do repositório da comunidade <link>yuhonas/free-exercise-db no GitHub</link>.",
-      "theWgerProviderIsPublic2": "O provedor wger é público, gratuito e não exige credenciais. Ele busca treinos e exercícios direto do <link>site oficial do projeto wger</link>.",
-      "forMoreDetailsOrTo2": "Para mais detalhes ou para gerenciar a integração, visite o <link>{{label}}</link>.",
       "lastSync2": "Última sincronização: {{value}}",
       "tokenExpires2": "Token expira em: {{value}}",
       "noteFromCodewithCJIDon": "<strong>Nota do CodewithCJ:</strong> eu não tenho aparelho/assinatura {{provider_name}}.",
@@ -1438,7 +1441,11 @@
       "mcpServerToolCount_many": "O chat pode usar {{count}} ferramentas",
       "mcpServerToolCount_other": "O chat pode usar {{count}} ferramentas",
       "importingCatalogFoodsUnknownTotal": "Importando catálogo: {{processed}} alimentos processados",
-      "mcpServerTrustsResults": "Adiciona alimentos dos resultados sem perguntar"
+      "mcpServerTrustsResults": "Adiciona alimentos dos resultados sem perguntar",
+      "supportedLanguagesEnglishEnGerman2": "Idiomas disponíveis: <strong>inglês (en)</strong>, <strong2>alemão (de)</strong2>, <strong3>francês (fr)</strong3> e <strong4>italiano (it)</strong4>. Se o seu idioma ativo não estiver disponível, será usado o inglês. <site>Swiss Food Composition Database</site>",
+      "fetchesExerciseDataDirectlyFrom3": "Busca os dados de exercícios diretamente no repositório da comunidade, em <site>yuhonas/free-exercise-db no GitHub</site>.",
+      "theWgerProviderIsPublic3": "O provedor wger é público, gratuito e não exige credenciais. Ele busca os dados de treinos e exercícios diretamente no <site>site oficial do projeto wger</site>.",
+      "forMoreDetailsOrTo3": "Para mais detalhes ou para gerenciar sua integração, acesse <site>{{label}}</site>."
     },
     "providerSpecificFields": {
       "appURL": "URL do app",
@@ -1463,22 +1470,22 @@
       "getYourAPIKeyFrom": "Pegue a sua chave de API em Hevy: Settings > API Key.",
       "syncEntireHistoryOnConnect": "Sincronizar todo o histórico ao conectar",
       "selectRegion": "Selecione a região",
-      "openFoodFactsIsA2": "O Open Food Facts é uma base de dados colaborativa com suporte a vários idiomas. O Sparky busca os produtos automaticamente no idioma ativo do SparkyFitness. Para mais informações, visite o <link>portal do Open Food Facts</link> ou veja o suporte a idiomas na <link2>wiki de traduções do Open Food Facts</link2>.",
-      "thisIntegrationUsesOAuth2You2": "Esta integração usa OAuth2. Depois de adicionar ou atualizar o provedor, você será redirecionado a ele para autorizar o acesso.<br/>No seu <link>{{dashboard}}</link>, defina a URL de retorno como:",
-      "stravaIntegrationUsesOAuth2You2": "A integração com o Strava usa OAuth2. Depois de adicionar ou atualizar o provedor, você será redirecionado ao Strava para autorizar o acesso.<br/>No seu <link>painel de API do Strava</link>, defina o \"Authorization Callback Domain\" como:",
       "noteGarminConnectIntegrationIs2": "Nota: a integração com o Garmin Connect foi testada só com algumas métricas. Confira se o seu Docker Compose está atualizado com a seção da Garmin.<br/>O SparkyFitness não guarda o seu e-mail nem a senha da Garmin. Eles são usados só no login, para obter tokens seguros.",
       "generateAnAPIKeyIn2": "Gere uma chave de API no app Liftosaur: Settings > API Keys (começa com <span>lftsk_</span>). É preciso ter assinatura Liftosaur Pro para usar a API.",
-      "getYourAppIDAnd2": "Pegue o ID e a chave do app no <link>portal de desenvolvedores do Nutritionix</link>.",
-      "noteForFatsecretYouNeed2": "Nota: no Fatsecret, é preciso liberar <strong>o seu IP público</strong> na lista de permissões da conta de desenvolvedor. Isso pode levar até 24 horas.<br/>Pegue o ID e o segredo do cliente no <link>painel da plataforma Fatsecret</link>, em <strong2>REST API OAuth 2.0 Credentials</strong2> (não a Consumer Key/Secret do OAuth 1.0).",
-      "getYourAPIKeyFrom3": "Pegue a sua chave de API no <link>guia da API do USDA FoodData Central</link>.",
       "theSwissFoodCompositionDatabase2": "A API da base suíça de composição de alimentos é gratuita, pública e não exige credenciais. Os idiomas compatíveis para buscas e nomes de nutrientes são <strong>inglês (en)</strong>, <strong2>alemão (de)</strong2>, <strong3>francês (fr)</strong3> e <strong4>italiano (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Se o idioma ativo no SparkyFitness não for compatível, as buscas na API usam o inglês. Mais detalhes no portal oficial da <link>base suíça de composição de alimentos</link>.",
-      "theFreeExerciseDBProvider2": "O provedor Free Exercise DB é público, gratuito e não exige credenciais. Ele busca os exercícios direto do repositório da comunidade <link>yuhonas/free-exercise-db no GitHub</link>.",
-      "theWgerProviderIsPublic2": "O provedor wger é público, gratuito e não exige credenciais. Ele busca treinos e exercícios direto do <link>site oficial do projeto wger</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(ainda não testado)</span>",
       "mainlandChinaMcpcnCorosCom": "China continental (mcpcn.coros.com) <span>(ainda não testado)</span>",
       "ensureLocalUrl": "Se estiver testando localmente, confira também se a sua URL local está correta.",
-      "stravaCallbackNote": "Nota: a URL de retorno do Strava no servidor está configurada como: <strong>{{value}}</strong>"
+      "stravaCallbackNote": "Nota: a URL de retorno do Strava no servidor está configurada como: <strong>{{value}}</strong>",
+      "openFoodFactsIsA3": "O Open Food Facts é um banco de dados mantido pela comunidade e com suporte a vários idiomas. O Sparky busca os produtos automaticamente no idioma ativo do SparkyFitness. Para mais informações, visite o <site>portal do Open Food Facts</site> ou saiba mais sobre os idiomas disponíveis na <link2>wiki de traduções do Open Food Facts</link2>.",
+      "thisIntegrationUsesOAuth2You3": "Esta integração usa OAuth2. Depois de adicionar ou atualizar o provedor, você será redirecionado para ele para autorizar o acesso.<br/>Em <site>{{dashboard}}</site>, defina a URL de callback como:",
+      "stravaIntegrationUsesOAuth2You3": "A integração com o Strava usa OAuth2. Depois de adicionar ou atualizar o provedor, você será redirecionado para o Strava para autorizar o acesso.<br/>No <site>painel da API do Strava</site>, defina o \"Authorization Callback Domain\" como:",
+      "getYourAppIDAnd3": "Obtenha seu App ID e sua App Key no <site>portal do desenvolvedor da Nutritionix</site>.",
+      "noteForFatsecretYouNeed3": "Observação: para usar o Fatsecret, você precisa incluir <strong>seu IP público</strong> na lista de IPs permitidos da sua conta de desenvolvedor do Fatsecret. Esse processo pode levar até 24 horas.<br/>Obtenha seu Client ID e seu Client Secret no <site>painel da Fatsecret Platform</site>, em <strong2>REST API OAuth 2.0 Credentials</strong2> (não a Consumer Key/Secret do OAuth 1.0).",
+      "getYourAPIKeyFrom4": "Obtenha sua chave de API no <site>guia da API do USDA FoodData Central</site>.",
+      "ifYourActiveLanguageIn3": "Se o idioma ativo do SparkyFitness não estiver disponível, as consultas à API serão feitas em inglês. Para mais detalhes, consulte o portal oficial da <site>Swiss Food Composition Database</site>.",
+      "theFreeExerciseDBProvider3": "O provedor Free Exercise DB é público, gratuito e não exige credenciais. Ele busca os dados de exercícios diretamente no repositório da comunidade, em <site>yuhonas/free-exercise-db no GitHub</site>.",
+      "theWgerProviderIsPublic3": "O provedor wger é público, gratuito e não exige credenciais. Ele busca os dados de treinos e exercícios diretamente no <site>site oficial do projeto wger</site>."
     },
     "waterContainerManager": {
       "food": "Alimento",
@@ -1740,6 +1747,23 @@
       },
       "recipesTab": {
         "label": "Aba Receitas"
+      },
+      "seasonal": {
+        "title": "Efeitos sazonais",
+        "description": "Neve perto do Natal, fogos de artifício perto do Ano-Novo e, nessa época, sua Retrospectiva do ano no Diário."
+      },
+      "recipeBook": {
+        "label": "Livro de receitas",
+        "discardChanges": "Descartar alterações da receita",
+        "paused": "O Livro de receitas está desativado. Ative-o novamente para continuar seu rascunho.",
+        "description": "Mostra detalhes das receitas, filtros, modo de preparo e importação por link, texto ou foto. As refeições salvas continuam disponíveis quando isto está desativado."
+      },
+      "social": {
+        "description": "Um feed para compartilhar publicações, refeições e treinos com seguidores, família ou todos neste servidor. Desativar oculta o feed; suas publicações são mantidas."
+      },
+      "repCounting": {
+        "description": "Ensine seu próprio movimento com um vídeo, para o app contar as repetições a partir dele. Beta.",
+        "title": "Contagem de repetições"
       }
     },
     "foodProviders": {
@@ -1816,8 +1840,8 @@
       "testFailed": "O teste do webhook falhou."
     },
     "bls": {
-      "dialogTitle": "Importação em massa da tabela alemã de alimentos (Bundeslebensmittelschlüssel)",
-      "dialogDescription": "Importe ou atualize o catálogo da tabela alemã de alimentos (Bundeslebensmittelschlüssel) nesta instância para poder buscar nele como em qualquer outro provedor de alimentos.",
+      "dialogTitle": "Importação em massa da tabela alemã de alimentos (BLS)",
+      "dialogDescription": "Importe ou atualize o catálogo da tabela alemã de alimentos (BLS) nesta instância para poder buscar nele como em qualquer outro provedor de alimentos.",
       "importingProgress": "Importação do catálogo em andamento...",
       "processed2": "Processados: <processed>{{processed}}</processed> / <total>{{total}}</total>",
       "processedOnly": "Processados: <processed>{{processed}}</processed>",
@@ -1831,22 +1855,21 @@
       "sourceLabel": "Fonte",
       "officialSource": "Baixar da fonte oficial (padrão)",
       "uploadZip": "Enviar arquivo ZIP local",
-      "customUrl": "Baixar de um link",
-      "urlLabel": "Link para um arquivo ZIP do BLS",
-      "urlHelp": "Um link https para um arquivo ZIP público do BLS. Só o host é registrado nos logs e salvo com a versão.",
-      "urlInvalid": "Informe um link completo que comece com https://.",
-      "urlNotAllowed": "O link não pode conter nome de usuário, senão nem um #fragmento.",
       "zipFileLabel": "Arquivo ZIP do BLS",
       "uploadHelp": "Selecione um arquivo ZIP do BLS baixado de blsdb.de.",
       "catalogBusy": "O catálogo está sendo finalizado. Iniciar importação e Excluir voltam a ficar disponíveis em instantes.",
       "licenceNotice": "Dados de alimentos do Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS), licenciados sob <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>.",
-      "providerCardLicence": "Contém informações publicadas pelo Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS), licenciadas sob <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Idiomas disponíveis: <3>alemão (de)</3> e <5>inglês (en)</5>. <7>Bundeslebensmittelschlüssel (BLS)</7>",
+      "providerCardLicence": "Bundeslebensmittelschlüssel (BLS), publicada pelo Max Rubner-Institut e licenciada sob <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Idiomas disponíveis: <3>alemão (de)</3> e <5>inglês (en)</5>.",
       "clearCatalog": "Excluir catálogo BLS",
       "startImport": "Iniciar importação",
       "confirmDeleteTitle": "Excluir o catálogo BLS?",
       "confirmDeleteDesc": "Isso remove desta instância a versão importada do BLS. Os alimentos já registrados nos diários são mantidos como cópias.",
       "importFailedToStart": "Falha ao iniciar a importação.",
-      "deleteFailed": "Falha ao excluir o catálogo."
+      "deleteFailed": "Falha ao excluir o catálogo.",
+      "needArchive": "Não tem o arquivo?",
+      "downloadArchiveLink": "Baixar o ZIP oficial da BLS (14 MB)",
+      "providerSpecificDescription": "A tabela alemã de alimentos (Bundeslebensmittelschlüssel, BLS) é publicada pelo Max Rubner-Institut e licenciada sob <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. É gratuita, pública e não exige credenciais. Os idiomas disponíveis são <3>alemão (de)</3> e <5>inglês (en)</5>.",
+      "providerSpecificPortal": "Para mais detalhes, consulte o <1>site oficial da BLS no Max Rubner-Institut</1>."
     },
     "chatWrite": {
       "title": "Quando o Sparky quiser alterar seus dados",
@@ -1870,6 +1893,111 @@
       },
       "loadError": "Não foi possível carregar esta configuração do chat.",
       "saveError": "Não foi possível salvar esta configuração do chat."
+    },
+    "measurementSources": {
+      "title": "Fontes de medições",
+      "description": "Com a ordem de prioridade ativada, quando duas fontes registram a mesma medida corporal ou as calorias ativas do dia, vale a que estiver mais acima, e seus próprios registros sempre vêm primeiro. Nos passos, o maior total é mantido em qualquer caso.",
+      "rank": "Priorizar fontes",
+      "unranked": "ainda sem prioridade",
+      "off": "Desativado: vale a última fonte sincronizada.",
+      "moveUp": "Mover {{source}} para cima",
+      "moveDown": "Mover {{source}} para baixo",
+      "saved": "Ordem das fontes salva.",
+      "failedToLoad": "Falha ao carregar as fontes de medições.",
+      "failedToSave": "Falha ao salvar a ordem das fontes."
+    },
+    "dexcomRegion": {
+      "label": "Região",
+      "us": "Estados Unidos",
+      "eu": "Europa",
+      "jp": "Japão",
+      "sandbox": "Sandbox (dados de teste)",
+      "help": "Escolha a região da sua conta Dexcom. Os dados da Dexcom chegam com uma hora de atraso nos Estados Unidos e três horas nas demais regiões."
+    },
+    "search": {
+      "avatar": "Foto do perfil",
+      "keywords": {
+        "dateOfBirth": "idade, aniversário",
+        "language": "tradução, idioma, localidade",
+        "weightUnit": "kg, lbs, libras, métrico",
+        "measurementUnit": "cm, polegadas, métrico",
+        "distanceUnit": "km, milhas",
+        "glucoseUnit": "mg/dL, mmol/L, açúcar",
+        "temperatureUnit": "celsius, fahrenheit",
+        "energyUnit": "kcal, kJ, calorias",
+        "alcohol": "álcool",
+        "bedtime": "sono",
+        "features": "desativar, ocultar, ativar, jejum, medicamentos, ciclo, atenção plena, saúde bucal",
+        "tabs": "navegação, menu",
+        "familyAccess": "compartilhamento, delegar, permissões",
+        "accountHistory": "atividade, auditoria, acessos",
+        "recovery": "contatos de confiança, esqueci a senha",
+        "dataExport": "baixar, backup, CSV",
+        "email": "alterar e-mail",
+        "mfa": "2FA, dois fatores, autenticador, códigos de recuperação",
+        "customMeals": "categorias de refeição, tipos de refeição",
+        "calorieAdjustment": "calorias de exercício",
+        "goalMode": "definição, ganho de massa, manutenção, perda de peso",
+        "water": "hidratação, beber",
+        "customCategories": "medidas, hábitos, rotinas",
+        "providers": "integrações, sincronização, Garmin, Fitbit, Withings, Oura, Open Food Facts, USDA",
+        "aiService": "OpenAI, Gemini, Claude, modelo",
+        "apiKeys": "token",
+        "developer": "documentação da API, Swagger",
+        "negativeAdjustment": "negativo, déficit",
+        "externalBmr": "balança inteligente, TMB do dispositivo",
+        "weighInMacros": "proteína por kg, peso",
+        "calorieThreshold": "quebrar jejum, café, lanche",
+        "preEndAlert": "lembrete, notificação",
+        "mealDuration": "tempo de refeição",
+        "fertileWindow": "ovulação",
+        "variation": "trocar exercício",
+        "chatModel": "serviço de IA ativo",
+        "visionModel": "foto, leitura de rótulo",
+        "zoneDisplay": "bpm, porcentagem",
+        "dataImport": "CSV, FIT, Flo, diário, exercício",
+        "allergens": "alergia, Open Food Facts",
+        "calculationMethod": "GET adaptativo, fórmula",
+        "customPercentage": "déficit, superávit",
+        "weeklyWeight": "perder, ganhar, por semana",
+        "calorieCycling": "dia de treino, dia de descanso",
+        "exerciseSplit": "proteína, carboidratos, gordura",
+        "breastfeeding": "amamentar, lactação",
+        "conditions": "SOP, endometriose",
+        "coachTone": "personalidade, estilo",
+        "checkInTimes": "horário, hora, notificação",
+        "pauseCoaches": "doente, viagem, silenciar",
+        "coachList": "recuperação, nutrição, sono, treino, hábitos",
+        "offContributions": "contribuir",
+        "chatWrite": "confirmar alterações, permissões",
+        "voiceInput": "microfone, fala",
+        "voiceRecognition": "transcrição",
+        "clearHistory": "excluir mensagens",
+        "tokenStats": "custo",
+        "sourceRanking": "prioridade de medições, duplicado, fonte preferida"
+      },
+      "placeholder": "Buscar configurações",
+      "clear": "Limpar busca",
+      "noResults": "Nenhuma configuração encontrada",
+      "calorieThreshold": "Limite de calorias",
+      "zoneDisplay": "Exibição das zonas",
+      "customAllergen": "Alérgeno personalizado",
+      "energyUnit": "Unidade de energia",
+      "customPercentage": "Porcentagem personalizada da meta",
+      "weeklyWeightGoal": "Meta de peso semanal",
+      "calorieCycling": "Ciclagem de calorias",
+      "activitySeparate": "Contar as calorias de atividade separadamente",
+      "exerciseSplit": "Divisão de macros das calorias de exercício",
+      "breastfeeding": "Calorias da amamentação",
+      "barcodeFallback": "Open Food Facts como alternativa para código de barras",
+      "offLanguage": "Idioma dos produtos do Open Food Facts",
+      "chatWriteMode": "Permissão de escrita do chat",
+      "voiceInput": "Entrada por voz",
+      "voiceRecognition": "Reconhecimento de voz",
+      "voiceModel": "Modelo de voz",
+      "autoClearHistory": "Limpar histórico do chat automaticamente",
+      "aiConversions": "Conversões de unidades com ajuda da IA",
+      "tokenStats": "Mostrar uso de tokens"
     }
   },
   "aboutDialog": {
@@ -1901,8 +2029,8 @@
     "express": "Express",
     "postgreSQL": "PostgreSQL",
     "applicationVersion2": "Versão do aplicativo: <strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "Participe da nossa comunidade no Discord: <link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "Para mais informações, visite o <link>repositório no GitHub</link>."
+    "joinOurCommunityOnDiscord2": "Participe da nossa comunidade no Discord: <site>discord.gg/vcnMT5cPEA</site>",
+    "forMoreInformationVisitThe2": "Para mais informações, visite o <site>repositório no GitHub</site>."
   },
   "exercise": {
     "title": "Exercícios",
@@ -2253,8 +2381,6 @@
       "duration": "Duração"
     },
     "importFit": {
-      "title": "Importar arquivos FIT",
-      "description": "Envie arquivos de atividade FIT exportados do seu dispositivo ou app (até 10 por vez). Cada arquivo vira um registro no diário, com frequência cardíaca, voltas e outros dados do relatório. Enviar o mesmo arquivo de novo atualiza o registro.",
       "importButton": "Importar {{count}} arquivo(s)",
       "importing": "Importando...",
       "successTitle": "Importação concluída",
@@ -2557,7 +2683,8 @@
     "boneMass2": "Massa óssea ({{weightUnit}})",
     "bmr2": "TMB ({{energyUnitString}})",
     "value": "Valor ({{value}})",
-    "rawSeriesValue": "Valor"
+    "rawSeriesValue": "Valor",
+    "actualRestS": "Descanso real (s)"
   },
   "exerciseCard": {
     "repsLabel": "Repetições",
@@ -3438,7 +3565,6 @@
     "waistToHeightRatio": "Relação cintura-altura",
     "waistToHipRatio": "Relação cintura-quadril",
     "relativeFatMass": "Massa de gordura relativa (estimativa)",
-    "bodyFatEstimatePercentage": "% de gordura corporal (estimativa)",
     "referenceLine": "Referência"
   },
   "logExerciseEntryDialog": {
@@ -3602,7 +3728,7 @@
     "enterHeight": "Digite a altura em",
     "bodyFatPercentage": "Gordura corporal %",
     "useRecent": "Use a recente",
-    "useMostRecentForCalculation": "Use as medidas mais recentes de peso, altura, cintura, pescoço e quadril para calculara a gordura corporal",
+    "useMostRecentForCalculation": "Preencher peso, altura, cintura, pescoço e quadril vazios com os últimos valores registrados para calcular a gordura corporal",
     "enterBodyFatPercentage": "Insira a porcentagem de gordura corporal",
     "calculate": "Calcular",
     "notesOptional": "Notas (opcional)",
@@ -3767,8 +3893,11 @@
         "obesity_1": "Obesidade grau I",
         "obesity_2": "Obesidade grau II",
         "obesity_3": "Obesidade grau III"
-      }
-    }
+      },
+      "recordedBodyFat": "Este dia já tem um valor de gordura corporal, por isso nenhuma estimativa é exibida. Os cálculos usam o valor registrado."
+    },
+    "bodyFatProfileRequired": "Defina o sexo no seu perfil para usar este cálculo.",
+    "bodyFatUncomputable": "Estas medidas não resultam num percentual de gordura válido. Confira cintura, pescoço, altura e quadril."
   },
   "workoutReport": {
     "weight": "Peso",
@@ -4819,7 +4948,6 @@
     "copyFamilyToSuccess": "Registros copiados para a família com sucesso.",
     "copySourceTitleFamily": "Origem (família)",
     "copySourceTitleSelf": "Origem (você)",
-    "copySuccess": "Registros copiados com sucesso.",
     "deleteError": "Falha ao excluir o registro.",
     "exerciseEntry": {
       "createError": "Falha ao registrar o exercício.",
@@ -5520,7 +5648,13 @@
       "bulkDeleteConfirm": "Excluir {{count}} usuários e todos os dados deles? Essa ação não pode ser desfeita. Sua própria conta não será incluída.",
       "disable": "Desativar",
       "enable": "Ativar",
-      "unknownUser": "Usuário"
+      "unknownUser": "Usuário",
+      "inviteLabel": "Convidar alguém por e-mail",
+      "invite": "Convidar",
+      "inviteLink": "O e-mail não está configurado, então envie este link você mesmo. Ele funciona uma única vez e vale por 7 dias.",
+      "inviteExpires": "expira em {{date}}",
+      "revokeInvite": "Revogar",
+      "childAccount": "Conta de menor"
     },
     "globalProviderSettings": {
       "globalDataProviders": "Provedores de dados globais",
@@ -5545,7 +5679,8 @@
     "challenges": {
       "title": "Desafios",
       "label": "Permitir desafios e classificações em grupo neste servidor",
-      "help": "As pessoas podem criar desafios, convidar outras com um código e ver as pontuações umas das outras, nunca os diários. Desligado, os desafios ficam ocultos e a pontuação para; nada é apagado."
+      "help": "As pessoas podem criar desafios, convidar outras com um código e ver as pontuações umas das outras, nunca os diários. Desligado, os desafios ficam ocultos e a pontuação para; nada é apagado.",
+      "description": "Ative ou desative os desafios e as classificações em grupo."
     },
     "customFoodSource": {
       "title": "Fonte de alimentos personalizada",
@@ -5600,6 +5735,28 @@
       "saveError": "Não foi possível salvar a fonte de alimentos personalizada.",
       "deleteSuccess": "Fonte de alimentos personalizada removida.",
       "deleteError": "Não foi possível remover a fonte de alimentos personalizada."
+    },
+    "childAccounts": {
+      "title": "Contas de menor",
+      "label": "Permitir novas contas de menor",
+      "help": "Desativado por padrão. Desativar esta opção impede novas contas de menor e novos responsáveis. As contas de menor existentes e seus responsáveis continuam funcionando. Aceitar contas de menores pode trazer obrigações legais, como COPPA ou GDPR, para quem administra o servidor."
+    },
+    "social": {
+      "enable": "Permitir o Social neste servidor",
+      "contact": "Contato para denúncias",
+      "words": "Palavras bloqueadas, uma por linha",
+      "reports": "Denúncias em aberto",
+      "reportedPhoto": "Foto denunciada",
+      "noReports": "Nenhuma denúncia em aberto.",
+      "hide": "Ocultar conteúdo",
+      "resolve": "Marcar como resolvida",
+      "dismiss": "Descartar",
+      "title": "Social",
+      "contactHelp": "Um endereço de e-mail ou nome. As pessoas veem esse contato junto com as regras da comunidade ao entrar no Social, para saber a quem recorrer em caso de problema.",
+      "description": "Ative ou desative o Social, bloqueie palavras e responda a denúncias.",
+      "openReports_one": "{{count}} denúncia em aberto",
+      "openReports_other": "{{count}} denúncias em aberto",
+      "openReports_many": "{{count}} denúncias em aberto"
     }
   },
   "workoutPlansManager": {
@@ -7527,7 +7684,7 @@
       "description": "Seu servidor exige verificação em duas etapas para todas as contas. Configure abaixo um app autenticador ou códigos por e-mail para continuar.",
       "signOut": "Sair",
       "continue": "Continuar",
-      "done": "A verificação em duas etapas está ativada. Salve seus códigos de recuperação abaixo e depois continue."
+      "doneCreateCodes": "O login em duas etapas está ativado. Pressione Continuar e depois crie códigos de recuperação em Configurações, na seção Segurança da conta."
     }
   },
   "diaryCsvImport": {
@@ -7855,28 +8012,21 @@
       "congratsTitle": "Parabéns! 🎉",
       "dpo": "Dias após a ovulação (DPO)",
       "fertileWindowChart": "Chance de concepção no período fértil",
-      "hptTestTitle": "Teste de gravidez",
       "implantationDesc": "O óvulo fecundado costuma se implantar de 6 a 12 dias depois da ovulação. Nessa janela é comum não sentir nada, ou ter cólica leve e escape. Isso pode parecer exatamente uma TPM comum.",
       "implantationTitle": "Janela de implantação",
       "irregularCaveatDesc": "As previsões podem ser menos precisas por causa da variação do ciclo. Registrar a TCB diária e os testes de ovulação dá o período fértil mais preciso.",
       "irregularCaveatTitle": "Ciclo irregular detectado",
       "logNegativeHpt": "Registrar teste negativo",
       "logPositiveHpt": "Registrar teste positivo",
-      "logTestError": "Falha ao registrar o teste. Tente novamente.",
       "noOvulationEstimate": "Ainda não há estimativa de ovulação. Continue registrando para gerar previsões.",
-      "opkTestTitle": "Teste de ovulação (pico de LH)",
       "ovulationEstimateBasis": " com base em ",
       "ovulationEstimateDetail": "A ovulação está estimada para ",
       "pregnancyModeStubDesc": "O Modo Gravidez chega em breve, na Fase 4! Seus dados serão transferidos quando isso acontecer.",
       "pregnancyModeStubTitle": "Modo Gravidez",
       "startPregnancyMode": "Iniciar Modo Gravidez",
       "testCountdown": "O teste fica mais preciso a partir de 10 DPO (daqui a {{n}} dias). Tente esperar para evitar decepção ou dúvida com linhas fracas.",
-      "testDeleted": "Teste excluído",
-      "testDeletedDesc": "Registro do teste removido.",
       "testLogged": "Teste registrado",
       "testLoggedDesc": "Resultado do teste registrado com sucesso.",
-      "testLoggingTitle": "Testes de ovulação e gravidez",
-      "testLogsHistory": "Testes registrados neste ciclo",
       "testReady": "Você chegou a {{dpo}} DPO! Um teste de gravidez feito agora é bem preciso. Use a primeira urina da manhã, que é mais concentrada.",
       "twoWeekWaitTitle": "Espera de duas semanas",
       "ovulationIsEstimatedOnBased": "A ovulação está estimada para <strong>{{ovulationDate}}</strong>, com base em <span>{{basis}}</span>."
@@ -9067,7 +9217,9 @@
       "mindfulness": "Respiração e meditação",
       "offInMobileApp": "Desligado no app para celular no momento",
       "offOnWebsite": "Desligado no site no momento",
-      "skip": "Pular esta etapa"
+      "skip": "Pular esta etapa",
+      "recipeBook": "Receitas e modo de preparo",
+      "social": "Compartilhe refeições e treinos com pessoas neste servidor"
     }
   },
   "healthDataImport": {
@@ -9130,7 +9282,7 @@
   "error": "Erro",
   "familyAccess": {
     "createError": "Falha ao conceder o acesso familiar",
-    "createSuccess": "Acesso familiar concedido com sucesso",
+    "createSuccess": "Solicitação enviada. O acesso começa quando a pessoa aceitar.",
     "deleteError": "Falha ao remover o acesso familiar",
     "deleteSuccess": "Acesso familiar removido com sucesso",
     "toggleError": "Falha ao atualizar a situação do acesso",
@@ -9251,7 +9403,22 @@
     "garminWaterPushNow": "Enviar água agora",
     "garminWaterPushResult": "{{count}} dia(s) enviado(s)",
     "garminWaterPushRunError": "Não foi possível enviar sua água para o Garmin.",
-    "garminWaterPushToggleError": "Não foi possível salvar a configuração de água do Garmin."
+    "garminWaterPushToggleError": "Não foi possível salvar a configuração de água do Garmin.",
+    "huaweiLinkError": "Falha ao vincular a conta do Huawei Health.",
+    "huaweiLinkSuccess": "Conta do Huawei Health vinculada com sucesso!",
+    "huaweiCallback": {
+      "processing": "Processando a autorização do Huawei Health...",
+      "cancelled": "A autorização da Huawei foi cancelada.",
+      "missingAuthorizationCodeInCallback": "A Huawei não autorizou o app. Verifique se o seu app no HUAWEI Developers foi aprovado para todas as permissões listadas no guia.",
+      "huaweiOAuthError": "Erro de OAuth do Huawei Health"
+    },
+    "dexcomLinkError": "Falha ao vincular a conta Dexcom.",
+    "dexcomLinkSuccess": "Conta Dexcom vinculada com sucesso!",
+    "dexcomCallback": {
+      "cancelled": "A autorização da Dexcom foi cancelada.",
+      "dexcomOAuthError": "Erro de OAuth da Dexcom",
+      "missingAuthorizationCodeInCallback": "Código de autorização ausente no retorno."
+    }
   },
   "measurements": {
     "errorLoadingBmr": "Falha ao carregar a TMB mais recente.",
@@ -9881,7 +10048,8 @@
       "rest_other": "Descanso. {{count}} segundos.",
       "intervalRest": "Descanso.",
       "nextUp": "Próximo: {{name}}.",
-      "workoutComplete": "Treino concluído."
+      "workoutComplete": "Treino concluído.",
+      "watchCounts": "Seu relógio vai sugerir suas repetições."
     },
     "card": {
       "badge": "GUIADO",
@@ -10690,7 +10858,7 @@
     },
     "useBls": {
       "blsImport": "Importação do BLS",
-      "importStartedSuccessfully": "Importação iniciada com sucesso.",
+      "importStartedSuccessfully": "A importação está em andamento em segundo plano. Aguarde até que apareça como concluída.",
       "importError": "Erro de importação",
       "blsCatalogDeleted": "Catálogo BLS excluído",
       "catalogRemovedSuccessfully": "O catálogo BLS foi removido desta instância.",
@@ -11010,7 +11178,7 @@
     "published2": "Publicada em: {{value}}",
     "iAcknowledgeThatThisRelease2": "Reconheço que esta versão traz uma <span>MUDANÇA QUE QUEBRA COMPATIBILIDADE</span> e li as mudanças.",
     "toConfirmYouUnderstandPlease2": "Para confirmar que entendeu, digite <strong>BREAKING</strong> abaixo:",
-    "viewOnGitHub2": "Ver no GitHub: <link>{{htmlUrl}}</link>"
+    "viewOnGitHub3": "Ver no GitHub: <site>{{htmlUrl}}</site>"
   },
   "oidcCallback": {
     "completingSecureLogin": "Concluindo o login seguro...",
@@ -11110,18 +11278,6 @@
   },
   "mainLayout": {
     "sparkyFitnessLogo": "Logo do SparkyFitness"
-  },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "Teste de ovulação (LH)",
-      "pregnancyHPT": "Gravidez (teste de farmácia)",
-      "negative": "Negativo",
-      "lowLH": "LH baixo",
-      "highLH": "LH alto",
-      "peakSurge": "Pico de LH",
-      "faintLine": "Linha fraca",
-      "positive": "Positivo ✓"
-    }
   },
   "errors": {
     "chartErrorFallback": {
@@ -11529,17 +11685,12 @@
     "invalidExpression": "Digite um cálculo válido dentro do intervalo permitido."
   },
   "fitnessFatigue": {
-    "title": "Prontidão e forma",
     "loadFailed": "Falha ao carregar a prontidão e a forma.",
-    "outOf": "prontidão de 0 a 100",
     "fitness": "Condicionamento",
     "fatigue": "Fadiga",
     "form": "Forma",
     "chartLabel": "Forma nas últimas quatro semanas",
     "level": {
-      "high": "Pronto para um treino forte.",
-      "moderate": "Bom para um treino normal, mas não o mais puxado.",
-      "low": "Sem recuperação. Um dia leve ou descanso é a melhor escolha.",
       "noVitals": "A recuperação precisa da VFC noturna ou da frequência cardíaca em repouso de um relógio ou anel. Sincronize um para ver sua pontuação.",
       "learningUsual": "Aprendendo a sua faixa habitual. Continue usando o relógio ou anel à noite: a pontuação aparece após 14 noites, com pelo menos 3 das últimas 7."
     },
@@ -11554,11 +11705,6 @@
       "sleep": "Sono",
       "restingHeartRate": "Frequência cardíaca em repouso",
       "hrv": "VFC"
-    },
-    "subtitleRecovery": "O quanto você parece recuperado hoje: VFC noturna e frequência cardíaca em repouso nas últimas 7 noites em relação ao seu normal, e o sono recente. A forma no treino aparece abaixo, mas não entra na pontuação.",
-    "warning": {
-      "respiration": "Sua frequência respiratória na noite passada ficou bem acima do seu normal. Isso limita a pontuação de hoje; não é um diagnóstico.",
-      "skinTemperature": "Sua temperatura da pele ficou bem acima do seu normal por duas noites seguidas. Isso limita a pontuação de hoje; não é um diagnóstico."
     },
     "overreaching": "A VFC está acima e a frequência cardíaca em repouso abaixo do seu normal enquanto o treino está pesado. Isso também pode ser sinal de excesso de treino (overreaching), então uma pontuação alta não significa que está tudo liberado.",
     "learningShort": "Aprendendo",
@@ -13478,7 +13624,6 @@
       "photoTooLarge": "Essa foto é grande demais para ser lida (limite de 6 MB). Tente uma foto menor ou uma captura de tela.",
       "readFailed": "Não foi possível abrir esse arquivo.",
       "reading": "Lendo seu documento...",
-      "reviewHint": "Confira as vacinas com o seu documento. As que você já tem nesse dia começam desmarcadas.",
       "save_one": "Salvar {{count}} vacina",
       "save_many": "Salvar {{count}} vacinas",
       "save_other": "Salvar {{count}} vacinas",
@@ -14185,7 +14330,6 @@
   },
   "routines": {
     "title": "Rotinas",
-    "empty": "Nenhuma rotina ainda. Marque uma categoria do tipo sim/não como rotina em <link>Configurações → Categorias personalizadas</link>.",
     "noneDue": "Nenhuma rotina prevista para este dia.",
     "ungrouped": "Outras rotinas",
     "notDueToday": "Não previstas para hoje ({{count}})",
@@ -14425,16 +14569,15 @@
     "now": "Usar a hora atual",
     "times": "Manter os horários originais",
     "warning": "A cópia original pode já ter sido salva. Repita-a com segurança ou inicie uma nova cópia com a seleção atual. Uma nova cópia pode adicionar outra porção.",
-    "legacyTitle": "Servidor antigo detectado",
-    "legacy": "Este servidor pode copiar só parte da sua seleção. Tentar de novo pode criar duplicatas. Confira seu diário antes de repetir uma cópia.",
     "all": "Todas as refeições",
     "retry": "Repetir a cópia original",
     "new": "Iniciar nova cópia",
-    "continue": "Continuar",
     "refreshDiary": "Atualize seu diário antes de copiar de novo.",
     "replayed": "Já estava salvo. Nenhum registro a mais foi adicionado.",
     "result": "Refeições copiadas: {{copied}} · Refeições vazias ignoradas: {{skipped}}",
-    "uncertain": "Cópia não confirmada. Confira seu diário ou repita a cópia original."
+    "uncertain": "Cópia não confirmada. Confira seu diário ou repita a cópia original.",
+    "updateTitle": "É preciso atualizar o servidor",
+    "updateServer": "Atualize seu servidor para a v1.14.1 ou posterior para copiar refeições."
   },
   "mealTypes": {
     "defaultLabel": "{{name}} (padrão)",
@@ -14462,6 +14605,497 @@
       "tooLarge": "Essa quantidade é grande demais para a lista.",
       "unavailable": "Não foi possível ler um dos ingredientes desta receita.",
       "generic": "Não foi possível alterar a lista de compras."
+    }
+  },
+  "seasonal": {
+    "posterLabel": "Feliz Natal e um próspero Ano-Novo da equipe do SparkyFitness"
+  },
+  "yearInReview": {
+    "summarySleep": "Média de sono",
+    "volume": "{{amount}} levantados",
+    "distance": "{{amount}} percorridos",
+    "bestMonth": "Melhor mês: {{month}}",
+    "favouriteWeekday": "Dia favorito: {{day}}",
+    "topFoods": "Registrados com mais frequência",
+    "summary": "Seu ano em números",
+    "summaryVolume": "Peso levantado",
+    "summaryDistance": "Distância",
+    "summaryStreak": "Maior sequência",
+    "summaryFoodDays": "Dias com alimentos registrados",
+    "summarySteps": "Passos",
+    "previousYear": "Ano anterior",
+    "nextYear": "Próximo ano",
+    "open": "Retrospectiva do ano",
+    "title": "Seu {{year}}",
+    "titleSoFar": "Seu {{year}} até agora",
+    "description": "Seus treinos, sequências, alimentos, passos e sono do ano",
+    "loadError": "Não foi possível carregar seu ano.",
+    "empty": "Ainda não há registros suficientes neste ano.",
+    "previous": "Slide anterior",
+    "next": "Próximo slide",
+    "cardTitle": "Sua retrospectiva de {{year}}",
+    "view": "Ver",
+    "dismiss": "Fechar",
+    "workouts": "Treinos",
+    "workoutsLabel_one": "treino registrado",
+    "workoutsLabel_other": "treinos registrados",
+    "workoutsLabel_many": "treinos registrados",
+    "activeHours_one": "{{hours}} hora ativa",
+    "activeHours_other": "{{hours}} horas ativas",
+    "activeHours_many": "{{hours}} horas ativas",
+    "consistency": "Constância",
+    "streakLabel_one": "dia seguido, sua maior sequência",
+    "streakLabel_other": "dias seguidos, sua maior sequência",
+    "streakLabel_many": "dias seguidos, sua maior sequência",
+    "trainedDays_one": "Você treinou em {{count}} dia",
+    "trainedDays_other": "Você treinou em {{count}} dias",
+    "trainedDays_many": "Você treinou em {{count}} dias",
+    "favourites": "Exercícios favoritos",
+    "onDays_one": "em {{count}} dia",
+    "onDays_other": "em {{count}} dias",
+    "onDays_many": "em {{count}} dias",
+    "food": "Diário alimentar",
+    "foodLabel_one": "dia com alimentos registrados",
+    "foodLabel_other": "dias com alimentos registrados",
+    "foodLabel_many": "dias com alimentos registrados",
+    "stepsAndSleep": "Passos e sono",
+    "stepsLabel_one": "passo",
+    "stepsLabel_other": "passos",
+    "stepsLabel_many": "passos",
+    "hoursMinutes": "{{hours}} h {{minutes}} min",
+    "sleepLabel": "média de sono"
+  },
+  "account": {
+    "recovery": {
+      "requestSent": "Solicitação enviada.",
+      "started": "Redefinição iniciada. A pessoa foi avisada.",
+      "codesTitle": "Códigos de recuperação",
+      "codesHelp": "Cada código funciona uma única vez: na etapa de dois fatores ou para redefinir uma senha esquecida. Redefinir a senha com um código cancela os demais. Códigos novos substituem os antigos.",
+      "remaining": "Códigos não usados: {{count}}",
+      "shownOnce": "Copie-os agora. Eles não serão mostrados de novo.",
+      "copy": "Copiar",
+      "newCodes": "Criar novos códigos",
+      "contactTitle": "Contatos de confiança",
+      "contactHelp": "Até três pessoas. Qualquer uma delas pode iniciar uma redefinição de senha para você; depois do período de espera, ela recebe um link, a menos que você cancele. Essas pessoas poderiam assumir o controle da sua conta, então escolha quem tem sua total confiança; um coach não é uma boa escolha. Elas nunca veem seus dados por este meio.",
+      "pending": "Pendente",
+      "remove": "Remover",
+      "email": "E-mail da pessoa",
+      "waitLabel": "Período de espera",
+      "days": "{{count}} dias",
+      "ask": "Enviar pedido",
+      "trustedBy": "Pessoas que confiam em você",
+      "startConfirm": "Iniciar uma redefinição de senha para {{name}}? Só faça isso se a pessoa tiver pedido.",
+      "start": "Iniciar redefinição",
+      "availableAt": "Link disponível em {{date}}",
+      "getLink": "Obter o link",
+      "linkHelp": "Envie este link à pessoa. Ele funciona uma única vez e vale por 24 horas.",
+      "cancelled": "A redefinição foi cancelada.",
+      "code": "Código de recuperação",
+      "useCode": "Redefinir com este código",
+      "useEmail": "Prefiro receber um link por e-mail",
+      "haveCode": "Tenho um código de recuperação",
+      "waitSaved": "Período de espera salvo.",
+      "waitFor": "Período de espera para {{email}}"
+    },
+    "confirm": {
+      "title": "Confirme que é você",
+      "description": "Digite sua senha. Se você entra com login único (SSO), deixe em branco; é preciso ter entrado nos últimos 15 minutos.",
+      "password": "Senha",
+      "continue": "Continuar"
+    },
+    "banner": {
+      "reset": "{{name}} iniciou uma redefinição de senha da sua conta e receberá o link em {{date}}, a menos que você cancele.",
+      "cancelReset": "Cancelar a redefinição",
+      "requests": "Solicitações aguardando sua resposta: {{count}}",
+      "review": "Revisar"
+    },
+    "requests": {
+      "share": "{{name}} ({{email}}) quer compartilhar dados com você.",
+      "parent": "Você recebeu um pedido para ser responsável por {{name}} ({{email}}). Você poderia ver e gerenciar os dados dessa pessoa até ela completar 18 anos.",
+      "recoveryContact": "{{name}} ({{email}}) pede que você seja seu contato de confiança, para ajudar a recuperar o acesso se não conseguir entrar na conta.",
+      "title": "Aguardando sua resposta",
+      "accept": "Aceitar",
+      "decline": "Recusar",
+      "needsConfirmation": "Aceito. Começa assim que a pessoa confirmar que é você.",
+      "permissions": "Permissões que você teria: {{list}}",
+      "until": "Termina em {{date}}",
+      "noEnd": "Sem data de término"
+    },
+    "child": {
+      "verifyNotice": "Um e-mail de verificação foi enviado. Você terá acesso assim que ele for confirmado.",
+      "addTitle": "Adicionar conta de menor",
+      "addHelp": "Para menores de 18 anos. Você vê e gerencia os dados até o aniversário de 18 anos; a pessoa pode usar suas bibliotecas de alimentos e exercícios. As metas de calorias são feitas para adultos, então consulte um médico sobre metas para crianças e adolescentes.",
+      "name": "Nome",
+      "email": "E-mail",
+      "password": "Senha",
+      "dob": "Data de nascimento",
+      "fasting": "Ativar jejum",
+      "coaches": "Ativar coaches de IA",
+      "create": "Criar conta",
+      "parentAsked": "Solicitação enviada.",
+      "addingOff": "A adição de responsáveis está desativada neste servidor.",
+      "dobSaved": "Data de nascimento salva.",
+      "passwordSaved": "Senha alterada.",
+      "shareAsked": "Solicitação enviada.",
+      "until": "acesso do responsável termina em {{date}}",
+      "leaveLast": "Você é o último responsável. Se sair, esta passa a ser uma conta comum e nenhum responsável poderá vê-la. Continuar?",
+      "leaveConfirm": "Deixar de ser responsável por esta conta?",
+      "leave": "Sair",
+      "parents": "Responsáveis",
+      "pending": "Pendente",
+      "secondParent": "E-mail do segundo responsável",
+      "addParent": "Adicionar",
+      "shares": "Também compartilhada com",
+      "removeShare": "Remover",
+      "shareEmail": "E-mail para compartilhar relatórios",
+      "addShare": "Compartilhar",
+      "newPassword": "Nova senha para a pessoa",
+      "setPassword": "Definir senha",
+      "title": "Contas de menor",
+      "youAreChild": "Esta é uma conta de menor. Seus responsáveis podem vê-la e gerenciá-la até você completar 18 anos, e só eles podem adicionar compartilhamentos.",
+      "parentName": "Responsável: {{name}}",
+      "add": "Adicionar menor",
+      "requestParent": "Esta conta é sua e você tem menos de 18 anos? Peça a um responsável para gerenciá-la",
+      "ask": "Pedir",
+      "toConfirm": "Aguardando sua confirmação",
+      "confirm": "Confirmar"
+    },
+    "history": {
+      "opened": "Sua conta foi aberta",
+      "adminSignedIn": "Login de administrador como você",
+      "status": "Sua conta foi ativada ou desativada",
+      "role": "Sua função foi alterada",
+      "name": "Seu nome foi alterado",
+      "passwordEmail": "E-mail de redefinição de senha enviado a você",
+      "mfa": "Sua verificação em duas etapas foi redefinida",
+      "shareRequested": "Compartilhamento de dados solicitado",
+      "shareUpdated": "Regra de compartilhamento alterada",
+      "shareRemoved": "Regra de compartilhamento removida",
+      "shareAccepted": "Solicitação de compartilhamento aceita",
+      "shareDeclined": "Solicitação de compartilhamento recusada",
+      "shareConfirmed": "Pessoa confirmada",
+      "childCreated": "Esta conta foi criada",
+      "parentInvited": "Responsável convidado",
+      "parentAccepted": "Pedido para ser seu responsável aceito",
+      "parentDeclined": "Pedido para ser seu responsável recusado",
+      "parentLeft": "Vínculo de responsável encerrado",
+      "dob": "Sua data de nascimento foi alterada",
+      "password": "Nova senha definida",
+      "codes": "Códigos de recuperação criados",
+      "codeUsed": "Um código de recuperação foi usado",
+      "contactChosen": "Contato escolhido",
+      "contactRemoved": "Contato removido",
+      "contactAccepted": "Pedido para ser seu contato de confiança aceito",
+      "contactDeclined": "Pedido para ser seu contato de confiança recusado",
+      "resetStarted": "Redefinição iniciada",
+      "resetCancelled": "Redefinição cancelada",
+      "resetLink": "Link de redefinição obtido",
+      "empty": "Nada para mostrar ainda.",
+      "other": "Sua conta foi alterada",
+      "by": "por {{name}}",
+      "description": "Quem fez o quê na sua conta",
+      "title": "Histórico da conta",
+      "sampleDataAdded": "Substituiu seus dados por dados de exemplo",
+      "sampleDataRemoved": "Removeu seus dados",
+      "parentConfirmed": "Confirmou um responsável",
+      "contactConfirmed": "Confirmou um contato de confiança",
+      "contactWaitChanged": "Alterou um período de espera"
+    },
+    "invite": {
+      "title": "Configure sua conta",
+      "invalid": "Este link de convite não é mais válido. Peça um novo.",
+      "verify": "Conta criada. Confira seu e-mail para verificar o endereço e depois entre.",
+      "done": "Conta criada. Você já pode entrar."
+    }
+  },
+  "foodUnit": {
+    "loggedAs": "Isto será registrado como {{amount}} {{unit}}. Só o dono do alimento pode adicionar uma unidade a ele."
+  },
+  "social": {
+    "errors": {
+      "handleTaken": "Esse nome de usuário já está em uso.",
+      "blockedWord": "Este texto usa uma palavra que o servidor não permite.",
+      "rateLimited": "Foram muitas ações em pouco tempo. Tente novamente mais tarde.",
+      "childAudience": "Esta conta pode compartilhar com a família ou manter as publicações privadas.",
+      "childFollow": "Contas infantis não têm seguidores.",
+      "cannotRepost": "Esta publicação não pode ser republicada.",
+      "photoTimeout": "Uma imagem demorou demais para ser processada. Tente novamente.",
+      "invalidPhoto": "Use até 10 imagens JPEG, PNG, GIF ou WebP de no máximo 10 MB.",
+      "emptyPost": "A publicação está vazia.",
+      "notFound": "Isto não está mais disponível.",
+      "generic": "Algo deu errado. Tente novamente.",
+      "postChanged": "Esta publicação foi alterada depois que você a abriu. Feche esta janela e edite-a novamente.",
+      "tooMany": "Uma publicação pode ter até 10 imagens e 4 registros do diário.",
+      "threadFull": "Esta publicação atingiu o limite de comentários."
+    },
+    "card": {
+      "protein": "Proteína",
+      "carbs": "Carboidratos",
+      "fat": "Gordura",
+      "distance": "Distância",
+      "time": "Tempo",
+      "pace": "Ritmo",
+      "volume": "Volume",
+      "exercises": "Exercícios",
+      "record": "Recorde pessoal",
+      "heartRate": "Frequência cardíaca média: {{bpm}} bpm",
+      "exercise": "Exercício",
+      "bodyWeight": "Peso corporal",
+      "route": "Rota",
+      "records_one": "{{count}} recorde pessoal",
+      "records_other": "{{count}} recordes pessoais",
+      "records_many": "{{count}} recordes pessoais",
+      "hoursMinutes": "{{hours}} h {{minutes}} min",
+      "minutes": "{{minutes}} min"
+    },
+    "edited": "editado",
+    "hidden": "Ocultado pelo administrador",
+    "like": "Curtir",
+    "reply": "Responder",
+    "report": {
+      "title": "Denunciar",
+      "spam": "Spam",
+      "harassment": "Assédio ou bullying",
+      "hate": "Ódio",
+      "violence": "Violência ou ameaças",
+      "sexual": "Conteúdo sexual",
+      "selfHarm": "Automutilação ou transtornos alimentares",
+      "other": "Outro motivo",
+      "sent": "Denúncia enviada ao administrador.",
+      "description": "O administrador do seu servidor analisa as denúncias. A pessoa não fica sabendo quem denunciou.",
+      "details": "Detalhes (opcional)",
+      "send": "Enviar denúncia"
+    },
+    "cancelEdit": "Cancelar edição",
+    "cancelReply": "Cancelar resposta",
+    "writeComment": "Escreva um comentário",
+    "send": "Enviar",
+    "share": {
+      "nutrition": "Calorias e macros",
+      "photo": "Foto",
+      "items": "O que tinha na refeição",
+      "sets": "Exercícios e melhores séries",
+      "route": "Rota (sem o início e o fim)",
+      "calories": "Calorias",
+      "heartRate": "Frequência cardíaca",
+      "notes": "Notas do treino",
+      "macros": "Macros",
+      "exercise": "Tempo de exercício",
+      "bodyWeight": "Peso corporal",
+      "title": "O que as pessoas veem"
+    },
+    "composer": {
+      "editTitle": "Editar publicação",
+      "repostTitle": "Republicar",
+      "title": "Nova publicação",
+      "description": "Escreva uma publicação e escolha quem pode vê-la.",
+      "audience": "Quem pode ver",
+      "text": "Texto da publicação",
+      "placeholder": "Como foi? Digite @ para mencionar alguém.",
+      "place": "Local",
+      "placeHint": "Onde você estava?",
+      "removePlace": "Remover local",
+      "removePhoto": "Remover foto",
+      "altText": "Descrição da foto",
+      "removeCard": "Remover",
+      "emoji": "Emoji",
+      "photo": "Foto",
+      "diary": "Do diário",
+      "checkIn": "Fazer check-in",
+      "post": "Publicar",
+      "code": "Código",
+      "link": "Link",
+      "linkAddress": "Endereço da web",
+      "addLink": "Adicionar link",
+      "pictureMissing": "Publicado sem a foto do diário, que não pôde ser copiada.",
+      "pictureType": "As imagens precisam ser JPEG, PNG, GIF ou WebP.",
+      "pictureSize": "Cada imagem pode ter até 10 MB.",
+      "pictureCount": "Uma publicação pode ter até {{max}} imagens.",
+      "pictureHint": "Você também pode colar imagens ou soltá-las aqui."
+    },
+    "picker": {
+      "title": "Adicionar do seu diário",
+      "description": "A publicação guarda uma cópia. Edições posteriores no diário não a alteram.",
+      "date": "Dia",
+      "failed": "Não foi possível carregar seu diário.",
+      "empty": "Nada registrado neste dia.",
+      "day": "Meu dia",
+      "shareDay": "Compartilhar um resumo do dia"
+    },
+    "empty": {
+      "following": "Nada por aqui ainda. Escreva uma publicação ou encontre pessoas para seguir.",
+      "everyone": "Só aparecem aqui as publicações compartilhadas com Todos. Você escolhe quem vê uma publicação, logo abaixo do seu nome, ao escrevê-la.",
+      "saved": "As publicações que você salvar aparecem aqui.",
+      "author": "Nenhuma publicação para mostrar.",
+      "liked": "As publicações que você curtir aparecem aqui.",
+      "commented": "As publicações que você comentar aparecem aqui."
+    },
+    "feedFailed": "Não foi possível carregar as publicações.",
+    "loadMore": "Mostrar mais",
+    "noNotifications": "Nada de novo.",
+    "accept": "Aceitar",
+    "decline": "Recusar",
+    "remove": "Remover",
+    "follow": "Seguir",
+    "requested": "Solicitado",
+    "unfollow": "Deixar de seguir",
+    "unblock": "Desbloquear",
+    "unmute": "Deixar de silenciar",
+    "search": "Buscar pessoas por nome ou nome de usuário",
+    "noPeople": "Ninguém encontrado.",
+    "requests": "Solicitações para seguir",
+    "following": "Seguindo",
+    "followers": "Seguidores",
+    "muted": "Silenciados",
+    "blocked": "Bloqueados",
+    "openPhoto": "Abrir foto",
+    "photo": "Foto",
+    "seeLess": "Ver menos",
+    "seeMore": "Ver mais",
+    "postMenu": "Opções da publicação",
+    "mute": "Silenciar {{name}}",
+    "block": "Bloquear {{name}}",
+    "unavailable": "Esta publicação não está disponível.",
+    "comments": "Comentários",
+    "repost": "Republicar",
+    "save": "Salvar publicação",
+    "deleteTitle": "Excluir esta publicação?",
+    "blockDescription": "Vocês não verão mais um ao outro no Social.",
+    "deleteDescription": "Os comentários, as curtidas e as fotos dela também serão excluídos.",
+    "blockConfirm": "Bloquear",
+    "profile": {
+      "edit": "Editar perfil",
+      "name": "Nome de exibição",
+      "handle": "Nome de usuário",
+      "handleHint": "De 3 a 30 letras, números ou sublinhados.",
+      "bio": "Bio",
+      "openFollow": "Permitir que as pessoas me sigam sem pedir antes",
+      "hideNutrition": "Ocultar calorias e macros nas publicações de outras pessoas",
+      "posts": "Publicações",
+      "liked": "Curtidas",
+      "commented": "Comentadas",
+      "onlyYou": "Só você pode ver esta lista."
+    },
+    "leave": "Sair do Social",
+    "leaveTitle": "Sair do Social?",
+    "leaveDescription": "Seu perfil, suas publicações, fotos, comentários e curtidas serão excluídos. Isso não pode ser desfeito.",
+    "rules": {
+      "title": "Regras da comunidade",
+      "respect": "Seja gentil. Nada de assédio ou ódio.",
+      "content": "Nada de conteúdo sexual, violento ou ilegal, nem spam.",
+      "health": "Não promova dietas perigosas nem automutilação.",
+      "privacy": "Só publique imagens de pessoas que concordaram com isso.",
+      "contact": "Contato para denúncias: {{contact}}",
+      "accept": "Aceito estas regras"
+    },
+    "join": {
+      "button": "Entrar no Social",
+      "title": "Entrar no Social",
+      "description": "Compartilhe treinos e refeições com pessoas neste servidor. Ninguém pode encontrar você até que você entre, e seu diário continua privado."
+    },
+    "shareToSocial": "Compartilhar no Social",
+    "ownOnly": "O Social só está disponível para a sua própria conta.",
+    "disabled": "O Social está desativado neste servidor.",
+    "people": "Pessoas",
+    "notifications": "Notificações",
+    "yourProfile": "Seu perfil",
+    "prompt": "Compartilhe um treino, uma refeição ou uma ideia",
+    "audience": {
+      "public": "Todos",
+      "followers": "Seguidores",
+      "family": "Família",
+      "private": "Só eu",
+      "publicHint": "Qualquer pessoa neste servidor",
+      "followersHint": "Pessoas que você aceitou",
+      "familyHint": "Pessoas a quem você deu acesso familiar às suas publicações",
+      "privateHint": "Mais ninguém"
+    },
+    "saved": "Salvas",
+    "findPeople": "Encontrar pessoas",
+    "notification": {
+      "followRequest": "pediu para seguir você",
+      "follow": "começou a seguir você",
+      "followAccepted": "aceitou sua solicitação para seguir",
+      "postLike": "curtiu sua publicação",
+      "commentLike": "curtiu seu comentário",
+      "comment": "comentou na sua publicação",
+      "reply": "respondeu ao seu comentário",
+      "mention": "mencionou você",
+      "repost": "republicou sua publicação"
+    },
+    "postCount_one": "Publicação",
+    "postCount_other": "Publicações",
+    "postCount_many": "Publicações",
+    "followerCount_one": "Seguidor",
+    "followerCount_other": "Seguidores",
+    "followerCount_many": "Seguidores",
+    "loadFailed": "Não foi possível carregar isto.",
+    "emoji": {
+      "search": "Buscar emoji",
+      "none": "Nenhum emoji encontrado.",
+      "smileys": "Carinhas",
+      "gestures": "Mãos e corações",
+      "activity": "Esporte",
+      "food": "Comidas e bebidas",
+      "nature": "Natureza",
+      "objects": "Objetos"
+    },
+    "feedEnd": "Você já viu tudo por aqui.",
+    "suggestions": "Pessoas neste servidor",
+    "nobodyElse": "Ninguém mais entrou ainda. As pessoas aparecem aqui quando entram no Social."
+  },
+  "repCounting": {
+    "video": {
+      "tooBig": "Escolha um vídeo com menos de 500 MB.",
+      "noPerson": "Nenhuma pessoa foi encontrada nesse vídeo.",
+      "tooLong": "Corte o vídeo para 2 minutos.",
+      "cannotOpen": "Este navegador não consegue abrir este vídeo. Use o app ou um MP4.",
+      "failed": "Não foi possível ler esse vídeo neste navegador.",
+      "choose": "Vídeo com cerca de 10 repetições",
+      "reading": "Lendo o vídeo… {{percent}}%"
+    },
+    "review": {
+      "tooFew": "São necessárias pelo menos 5 repetições nítidas",
+      "tooSmall": "Essa articulação quase não se moveu",
+      "saveFailed": "Não foi possível salvar o guia",
+      "position": "Posição no vídeo",
+      "add": "Adicionar repetição",
+      "remove": "Remover repetição",
+      "joint": "Articulação",
+      "side": "Lado",
+      "angle": "Filmado de",
+      "trueCount": "Repetições que você fez",
+      "mismatch": "Você fez {{done}}, mas {{marked}} estão marcadas. Adicione ou remova marcações.",
+      "save": "Salvar como meu guia",
+      "counted": "Contamos {{count}} repetições. Está certo?",
+      "adjust": "Ajustar"
+    },
+    "guide": {
+      "titleFor": "Guia de movimento para {{name}}",
+      "privacyWeb": "Seu vídeo fica neste navegador. Ele não é enviado nem guardado. Use apenas vídeos que você tem permissão para usar.",
+      "saved": "Um guia salvo está em uso.",
+      "reset": "Restaurar o padrão",
+      "title": "Guia de movimento",
+      "summary": "Ensinado com {{count}} repetições. Articulação: {{joint}}. Filmado de: {{view}}."
+    },
+    "joint": {
+      "knee": "Joelho",
+      "hip": "Quadril",
+      "elbow": "Cotovelo",
+      "shoulder": "Ombro"
+    },
+    "side": {
+      "clearer": "Lado mais visível",
+      "left": "Esquerdo",
+      "right": "Direito"
+    },
+    "view": {
+      "front": "Frente",
+      "diagonal": "Diagonal",
+      "side": "Lado"
+    },
+    "export": {
+      "title": "Exportar gravação"
     }
   }
 }

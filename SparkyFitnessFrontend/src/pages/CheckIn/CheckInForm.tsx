@@ -24,7 +24,8 @@ import {
   type DerivedBodyIndexKey,
 } from '@workspace/shared';
 import { CheckInPlaceholders } from '@/types/checkin';
-import { History } from 'lucide-react';
+import { History, ScanLine } from 'lucide-react';
+import BodyScanDialog from './BodyScanDialog';
 import {
   healthMetricLabel,
   healthMetricUnitLabel,
@@ -128,6 +129,7 @@ interface CheckInFormProps {
   bodyWaterPercentage: string;
   bmr: string;
   customCategories: CustomCategoriesResponse[];
+  selectedDate: string;
   customNotes: Record<string, string>;
   customPlaceholders: Record<string, number | string | null>;
   customValues: Record<string, string>;
@@ -170,6 +172,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
   bmr,
   customNotes,
   customCategories,
+  selectedDate,
   customPlaceholders,
   customValues,
   handleCalculateBodyFat,
@@ -213,6 +216,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
     () => readHiddenIndices(activeUserId),
     [activeUserId]
   );
+  const [scanOpen, setScanOpen] = useState(false);
   const [hiddenChoice, setHiddenChoice] = useState<{
     userId: string | undefined;
     hidden: readonly DerivedBodyIndexKey[];
@@ -370,9 +374,27 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle>{t('checkIn.dailyCheckIn', 'Daily Check-In')}</CardTitle>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setScanOpen(true)}
+        >
+          <ScanLine className="mr-2 h-4 w-4" />
+          {t('checkIn.bodyScan.cta', 'Scan result sheet')}
+        </Button>
       </CardHeader>
+      {scanOpen && (
+        <BodyScanDialog
+          // A sheet read for one diary is never saved into another.
+          key={activeUserId}
+          onClose={() => setScanOpen(false)}
+          categories={customCategories}
+          selectedDate={selectedDate}
+        />
+      )}
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -616,7 +638,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                 type="number"
                 min={MIN_MEASURED_BMR_KCAL}
                 max={MAX_MEASURED_BMR_KCAL}
-                step="1"
+                step="0.1"
                 value={bmr}
                 onChange={(e) => setBmr(e.target.value)}
                 placeholder={
@@ -644,6 +666,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                 : category.measurement_type;
               const displayUnit = healthMetricUnitLabel(unitToUse, t);
               const currentValue = customValues[category.id] || '';
+              const isYesNo = category.data_type === 'boolean';
               // Previous value for this category, offered only while the field
               // is empty. The server returns manual values only, so a health
               // sample can never be adopted here.
@@ -660,16 +683,65 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                 <MeasurementField
                   key={category.id}
                   id={`custom-${category.id}`}
-                  label={`${categoryLabel} (${displayUnit})`}
+                  label={
+                    isYesNo
+                      ? categoryLabel
+                      : `${categoryLabel} (${displayUnit})`
+                  }
                   actions={
-                    <UseLastButton
-                      value={currentValue}
-                      lastValue={offerPrevious ? previousValue : null}
-                      onAdopt={adoptPrevious}
-                    />
+                    isYesNo ? undefined : (
+                      <UseLastButton
+                        value={currentValue}
+                        lastValue={offerPrevious ? previousValue : null}
+                        onAdopt={adoptPrevious}
+                      />
+                    )
                   }
                 >
-                  {isConvertible && category.data_type === 'numeric' ? (
+                  {isYesNo ? (
+                    // Saved as 'true' / 'false', as the app and routine ticks do.
+                    <div
+                      id={`custom-${category.id}`}
+                      role="group"
+                      aria-label={categoryLabel}
+                      className="grid grid-cols-3 gap-2"
+                    >
+                      {(['true', 'false'] as const).map((answer) => (
+                        <Button
+                          key={answer}
+                          type="button"
+                          variant={
+                            currentValue === answer ? 'default' : 'outline'
+                          }
+                          aria-pressed={currentValue === answer}
+                          onClick={() =>
+                            setCustomValues((prev) => ({
+                              ...prev,
+                              [category.id]:
+                                currentValue === answer ? '' : answer,
+                            }))
+                          }
+                        >
+                          {answer === 'true'
+                            ? t('common.yes', 'Yes')
+                            : t('common.no', 'No')}
+                        </Button>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={currentValue === ''}
+                        onClick={() =>
+                          setCustomValues((prev) => ({
+                            ...prev,
+                            [category.id]: '',
+                          }))
+                        }
+                      >
+                        {t('common.clear', 'Clear')}
+                      </Button>
+                    </div>
+                  ) : isConvertible && category.data_type === 'numeric' ? (
                     <UnitInput
                       id={`custom-${category.id}`}
                       type={

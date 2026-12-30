@@ -34,6 +34,7 @@ import {
   setExerciseEntryEffortRequestSchema,
   setExerciseEntryVo2EstimateRequestSchema,
   setCalorieLinkRequestSchema,
+  createLoggedWorkoutRequestSchema,
   EXERCISE_IMPORT_MAX_ROWS,
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
@@ -48,6 +49,7 @@ import exerciseCalorieLinkService, {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+import { createLoggedWorkoutForEntry } from '../services/loggedWorkoutForEntryService.js';
 const router = express.Router();
 const exerciseImportRateLimiter = createUserRateLimiter(5, 10 * 60_000);
 const enforceExerciseImportRateLimit: express.RequestHandler = (
@@ -265,73 +267,6 @@ router.use(checkPermissionMiddleware('diary'));
  *         - exercise_id
  *         - entry_date
  */
-/**
- * @swagger
- * /exercise-entries/by-date:
- *   get:
- *     summary: Get exercise entries by selected date
- *     tags: [Fitness & Workouts]
- *     description: Retrieves a list of all exercise entries for a specific date, passed as a query parameter.
- *     security:
- *       - cookieAuth: []
- *     parameters:
- *       - in: query
- *         name: selectedDate
- *         required: true
- *         schema:
- *           type: string
- *           format: date
- *         description: The date to retrieve exercise entries for (YYYY-MM-DD).
- *     responses:
- *       200:
- *         description: A list of exercise entries for the specified date.
- *         content:
- *           application/json:
- *             schema:
- *               type: array
- *               items:
- *                 $ref: '#/components/schemas/ExerciseEntry'
- *       400:
- *         description: Selected date parameter is missing.
- *       403:
- *         description: User does not have permission to access this resource.
- *       500:
- *         description: Failed to fetch exercise entries.
- */
-router.get('/by-date', authenticate, async (req, res, next) => {
-  const { selectedDate } = req.query;
-  if (!selectedDate) {
-    return res.status(400).json({ error: 'Selected date is required.' });
-  }
-  try {
-    const { userId } = req.query; // Check for userId param
-
-    const targetUserId = userId || req.userId;
-
-    if (userId && userId !== req.userId) {
-      const hasPermission = await { canAccessUserData }.canAccessUserData(
-        userId,
-        'diary',
-
-        req.userId
-      ); // Permission check
-      if (!hasPermission) return res.status(403).json({ error: 'Forbidden' });
-    }
-    const entries = await exerciseService.getExerciseEntriesByDate(
-      req.userId,
-      targetUserId,
-      selectedDate
-    );
-    res.status(200).json(entries);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
-    }
-    next(error);
-  }
-});
 /**
  * @swagger
  * /exercise-entries:
@@ -846,6 +781,8 @@ router.get('/history/:exerciseId', authenticate, async (req, res, next) => {
  */
 router.get('/:id', authenticate, async (req, res, next) => {
   const { id } = req.params;
+  // Let the retired date lookup fall through to 404 instead of treating it as a malformed entry ID.
+  if (id.toLowerCase() === 'by-date') return next('route');
   const uuidRegex =
     /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
   if (!id || !uuidRegex.test(id)) {
@@ -1783,6 +1720,60 @@ const sendCalorieLinkError = (
   next(error);
 };
 
+/**
+ * @swagger
+ * /exercise-entries/{id}/logged-workout:
+ *   post:
+ *     summary: Add exercises to a synced workout
+ *     tags: [Fitness & Workouts]
+ *     description: >
+ *       Creates a logged workout session on the synced workout's day and links
+ *       the two in one transaction. A repeat with the same client id answers
+ *       200 with the session already made.
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       201:
+ *         description: Created and linked.
+ *       200:
+ *         description: Already created by an earlier request.
+ *       400:
+ *         description: The entry is not a synced workout.
+ *       409:
+ *         description: The synced workout is already linked.
+ */
+router.post(
+  '/:id/logged-workout',
+  authenticate,
+  demoGuard,
+  async (req, res, next) => {
+    const { id } = req.params;
+    if (!id || typeof id !== 'string' || !isValidUuid(id)) {
+      return res.status(400).json({
+        error: 'Exercise Entry ID is required and must be a valid UUID.',
+      });
+    }
+    const parsed = createLoggedWorkoutRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.message });
+    }
+    try {
+      const { session, replayed } = await createLoggedWorkoutForEntry(
+        req.userId,
+        req.originalUserId || req.userId,
+        id,
+        parsed.data
+      );
+      res.status(replayed ? 200 : 201).json(session);
+    } catch (error) {
+      sendCalorieLinkError(error, res, next);
+    }
+  }
+);
+
 router.get(
   '/:id/calorie-link/suggestions',
   authenticate,
@@ -2145,9 +2136,9 @@ router.post(
     }
   }
 );
-// Memory storage: FIT files are decoded from the buffer and never hit disk.
+// Memory storage: workout files are decoded from the buffer and never hit disk.
 // Real activity files are ~0.1-5MB; the limits bound worst-case buffering.
-// No fileFilter — a filter error aborts the whole batch, so non-FIT files are
+// No fileFilter — a filter error aborts the whole batch, so other files are
 // rejected per file inside the service instead.
 const fitUpload = multer({
   storage: multer.memoryStorage(),
@@ -2157,13 +2148,15 @@ const fitUpload = multer({
  * @swagger
  * /exercise-entries/import-fit:
  *   post:
- *     summary: Import Garmin FIT activity files as exercise diary entries.
+ *     summary: Import FIT, GPX or TCX workout files as exercise diary entries.
  *     description: >
- *       Decodes up to 10 uploaded .fit files and creates one exercise entry
- *       per file, including full activity details for reports. Re-uploading a
- *       file updates the existing entry. Per-file failures are reported as
- *       rows in the results array; the response is 200 unless the request
- *       itself is invalid.
+ *       Decodes up to 10 uploaded .fit, .gpx or .tcx files and creates one
+ *       exercise entry per file, including full activity details for reports.
+ *       Re-uploading a file updates the existing entry. A workout the diary
+ *       already has from elsewhere (same start, length and sport) is reported
+ *       as `skipped`, unless `allowDuplicates` is `true`. Per-file failures are
+ *       reported as rows in the results array; the response is 200 unless the
+ *       request itself is invalid.
  *     tags:
  *       - Exercise Entries
  *     security:
@@ -2180,6 +2173,9 @@ const fitUpload = multer({
  *                 items:
  *                   type: string
  *                   format: binary
+ *               allowDuplicates:
+ *                 type: string
+ *                 enum: ['true', 'false']
  *     responses:
  *       200:
  *         description: Per-file import results.
@@ -2194,6 +2190,8 @@ const fitUpload = multer({
  *                   type: number
  *                 updated:
  *                   type: number
+ *                 skipped:
+ *                   type: number
  *                 failed:
  *                   type: number
  *                 results:
@@ -2205,7 +2203,7 @@ const fitUpload = multer({
  *                         type: string
  *                       status:
  *                         type: string
- *                         enum: [created, updated, failed]
+ *                         enum: [created, updated, skipped, failed]
  *                       reason:
  *                         type: string
  *                       warning:
@@ -2219,12 +2217,25 @@ const fitUpload = multer({
  *                         type: string
  *                       sport:
  *                         type: string
+ *                       duplicateOf:
+ *                         type: object
+ *                         properties:
+ *                           exerciseEntryId:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *                           entryDate:
+ *                             type: string
+ *                             format: date
+ *                           source:
+ *                             type: string
+ *                             nullable: true
  *       400:
  *         description: No files uploaded, or the upload exceeded size/count limits.
  *       403:
- *         description: Demo mode accounts cannot import FIT workout files.
+ *         description: Demo mode accounts cannot import workout files.
  *       500:
- *         description: Failed to import FIT files.
+ *         description: Failed to import workout files.
  */
 router.post('/import-fit', authenticate, demoGuard, (req, res, next) => {
   fitUpload.array('files', 10)(req, res, async (uploadError: unknown) => {
@@ -2242,13 +2253,14 @@ router.post('/import-fit', authenticate, demoGuard, (req, res, next) => {
       if (!files || !Array.isArray(files) || files.length === 0) {
         return res.status(400).json({
           error:
-            'No files uploaded. Attach one or more .fit files in the "files" field.',
+            'No files uploaded. Attach one or more .fit, .gpx or .tcx files in the "files" field.',
         });
       }
       const result = await fitImportService.importFitFiles(
         req.userId,
         req.originalUserId || req.userId,
-        files
+        files,
+        { allowDuplicates: req.body?.allowDuplicates === 'true' }
       );
       res.status(200).json(importFitResponseSchema.parse(result));
     } catch (error) {

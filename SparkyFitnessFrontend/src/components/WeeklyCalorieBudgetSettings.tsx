@@ -88,6 +88,12 @@ export function WeeklyCalorieBudgetSettings({
             </li>
             <li>
               {t(
+                'settings.weeklyCalorieBudget.ruleCycling',
+                'With calorie cycling on, planned high days do not count as going over, and high days take a bigger share of the change than low days.'
+              )}
+            </li>
+            <li>
+              {t(
                 'settings.weeklyCalorieBudget.ruleWeekStart',
                 'The week starts on your first day of the week (Preferences). Nothing carries into the next week.'
               )}

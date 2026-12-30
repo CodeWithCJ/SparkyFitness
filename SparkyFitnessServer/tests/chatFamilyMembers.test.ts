@@ -55,8 +55,11 @@ describe('chat tools for a family member', () => {
       Object.keys(tools).filter((name) => !offered.includes(name))
     ).toEqual([
       'sparky_manage_run_program',
+      'sparky_plan_training_week',
+      'sparky_plan_season',
       'sparky_food_assistant_state',
       'sparky_get_blood_alcohol',
+      'sparky_get_achievements',
       'sparky_daily_checkin_wizard',
       'sparky_analyze_food_image',
       'sparky_estimate_meal_description',

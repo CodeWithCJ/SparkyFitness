@@ -69,8 +69,13 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
   // The whole program was already sent, so it is on Garmin's calendar.
   const alreadySent = sentThrough !== null && today <= sentThrough;
   // The server sends the program's next workout, so only offer it for that one.
+  // Rides are never sent to Garmin.
   const offerSend =
-    isToday && garminLinked && !alreadySent && run.index === status.done;
+    status.program.activity !== 'ride' &&
+    isToday &&
+    garminLinked &&
+    !alreadySent &&
+    run.index === status.done;
   // A week needs run days; without them the server would send only today's.
   const offerWeek = offerSend && schedule.days.length > 0;
   const minutes = planMinutes(workout.plan);
@@ -161,7 +166,10 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
             {t('trainingPrograms.banner.sendWeek', 'Send week to Garmin')}
           </Button>
         ) : null}
-        {isToday && garminLinked && alreadySent ? (
+        {isToday &&
+        garminLinked &&
+        alreadySent &&
+        status.program.activity !== 'ride' ? (
           <p
             className="self-center text-xs text-muted-foreground"
             data-testid="run-program-already-sent"

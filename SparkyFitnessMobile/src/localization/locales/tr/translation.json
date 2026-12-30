@@ -555,7 +555,6 @@
       "exercise": "Egzersiz",
       "workoutPreset": "Antrenman hazır ayarı",
       "exerciseRoutine": "Egzersiz rutini",
-      "browse": "Gözat",
       "foods": "Gıdalar",
       "meals": "Yemekler",
       "mealPlans": "Öğün planları",
@@ -3911,26 +3910,6 @@
       "timestamp": "Zaman damgası"
     }
   },
-  "testQuickLog": {
-    "title": "Test Kaydet",
-    "ovulation": "Ovulasyon (LH)",
-    "pregnancy": "Gebelik Testi",
-    "recent": "Son Kaydedilen Testler",
-    "testLogged": "Test kaydedildi",
-    "logFailed": "Test kaydedilemedi",
-    "removeFailed": "Test kaldırılamadı",
-    "results": {
-      "negative": "Negatif",
-      "low": "Düşük",
-      "high": "Yüksek",
-      "peak": "Zirve",
-      "faint": "Soluk",
-      "positive": "Pozitif"
-    },
-    "ovulationShort": "Yumurtlama",
-    "pregnancyShort": "Hamilelik",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "bumpPhotos": {
     "title": "Karın Fotoğrafları",
     "add": "Fotoğraf Ekle",
@@ -4178,7 +4157,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Aktivite",
-      "duration": "Süre (dk)",
       "distance": "Mesafe ({{unit}})",
       "avgHeartRate": "Ort. Nabız (atım/dk)",
       "notes": "Notlar",
@@ -4199,7 +4177,6 @@
       "useToday": "Bugünü kullan",
       "editActivityName": "Aktivite adını düzenle",
       "selectExercise": "Egzersiz seç",
-      "duration": "Dakika cinsinden süre",
       "distance": "{{unit}} cinsinden mesafe",
       "calories": "Kalori",
       "avgHeartRate": "Dakikadaki atım cinsinden ortalama nabız",
@@ -4649,9 +4626,7 @@
   },
   "cardioEffort": {
     "effort": "{{name}} eforu",
-    "duration": "Süre (dk)",
     "distance": "Mesafe ({{unit}})",
-    "durationHint": "{{name}} için dakika cinsinden süre",
     "distanceHint": "{{name}} için {{unit}} cinsinden mesafe",
     "markIncomplete": "{{name}} tamamlanmadı olarak işaretle",
     "complete": "{{name}} tamamla"
@@ -4713,7 +4688,6 @@
     "numberOfBabies": "Bebek sayısı"
   },
   "foodEntryCopy": {
-    "success": "Öğün kopyalandı",
     "failed": "Öğün kopyalanamadı"
   },
   "foodDelete": {

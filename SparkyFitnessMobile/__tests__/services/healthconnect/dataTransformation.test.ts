@@ -277,6 +277,7 @@ describe('transformHealthRecords', () => {
       }) as TransformedRecord[];
 
       expect(result).toHaveLength(1);
+      expect(result[0].timestamp).toBe(records[0].time);
       expect(result[0].value).toBe(75.5);
       expect(result[0].date).toBe('2024-01-15');
       expect(result[0].type).toBe('weight');
@@ -2244,6 +2245,106 @@ describe('transformHealthRecords', () => {
       expect(result[0].value).toBe(16);
     });
 
+    test('SleepSession forwards overnight SpO2 and respiratory rate biometrics', () => {
+      const records = [
+        {
+          startTime: '2026-12-29T06:56:00Z',
+          endTime: '2026-12-29T14:44:00Z',
+          avg_overnight_hrv: 10.7,
+          resting_heart_rate: 77,
+          average_spo2_value: 97.8,
+          lowest_spo2_value: 95.5,
+          highest_spo2_value: 99.0,
+          average_respiration_value: 15.2,
+          lowest_respiration_value: 14.0,
+          highest_respiration_value: 16.4,
+        },
+      ];
+      const result = transformHealthRecords(records, {
+        recordType: 'SleepSession',
+        unit: 'min',
+        type: 'SleepSession',
+      });
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        avg_overnight_hrv: 10.7,
+        resting_heart_rate: 77,
+        average_spo2_value: 97.8,
+        lowest_spo2_value: 95.5,
+        highest_spo2_value: 99.0,
+        average_respiration_value: 15.2,
+        lowest_respiration_value: 14.0,
+        highest_respiration_value: 16.4,
+      });
+    });
+
+    test('SkinTemperature transforms baseline + deltas, delta-only, and wake-day offset', () => {
+      const records = [
+        {
+          startTime: '2026-12-28T23:00:00Z',
+          endTime: '2026-12-29T07:00:00Z',
+          endZoneOffset: { totalSeconds: -21600 },
+          baseline: { inCelsius: 34.1 },
+          measurementLocation: 3,
+          deltas: [
+            { time: '2026-12-29T01:00:00Z', delta: { inCelsius: 0.2 } },
+            { time: '2026-12-29T04:00:00Z', delta: { inCelsius: 0.4 } },
+          ],
+        },
+        {
+          startTime: '2026-12-29T06:00:00Z',
+          endTime: '2026-12-29T14:00:00Z',
+          endZoneOffset: { totalSeconds: -21600 },
+          measurementLocation: 1,
+          deltas: [
+            { time: '2026-12-29T10:00:00Z', delta: { inCelsius: -0.3 } },
+          ],
+        },
+        {
+          startTime: '2026-12-29T06:00:00Z',
+          endTime: '2026-12-29T14:00:00Z',
+          endZoneOffset: { totalSeconds: -21600 },
+          measurementLocation: 2,
+          baseline: { inCelsius: 32.5 },
+          deltas: [],
+        },
+        {
+          startTime: '2026-12-29T06:00:00Z',
+          endTime: '2026-12-29T14:00:00Z',
+          deltas: [],
+        },
+      ];
+      const result = transformHealthRecords(records, {
+        recordType: 'SkinTemperature',
+        unit: 'celsius',
+        type: 'skin_temperature',
+      });
+
+      expect(result).toHaveLength(3);
+      expect(result[0]).toMatchObject({
+        type: 'skin_temperature',
+        date: '2026-12-29',
+        value: 34.4,
+        deviation: 0.3,
+        site: 'wrist',
+        record_utc_offset_minutes: -360,
+      });
+      expect(result[1]).toMatchObject({
+        type: 'skin_temperature',
+        date: '2026-12-29',
+        deviation: -0.3,
+        site: 'finger',
+      });
+      expect(result[1]).not.toHaveProperty('value');
+      expect(result[2]).toMatchObject({
+        type: 'skin_temperature',
+        date: '2026-12-29',
+        value: 32.5,
+        site: 'toe',
+      });
+    });
+
     test('Hydration converts volume.inLiters to integer ml and maps to water intake', () => {
       const records = [
         { startTime: '2024-01-15T08:00:00Z', volume: { inLiters: 0.5 } },
@@ -2356,6 +2457,47 @@ describe('transformHealthRecords', () => {
   });
 
   describe('timezone metadata', () => {
+    test.each([
+      ['Weight', { weight: { inKilograms: 80 } }],
+      ['Height', { height: { inMeters: 1.7 } }],
+      ['BodyFat', { percentage: 20 }],
+      ['BodyWaterMass', { mass: { inKilograms: 40 } }],
+      ['BoneMass', { mass: { inKilograms: 3 } }],
+      ['LeanBodyMass', { mass: { inKilograms: 60 } }],
+      ['BasalMetabolicRate', { basalMetabolicRate: 1600 }],
+    ] as const)(
+      'keeps the instant and original day of %s across midnight',
+      (recordType, fields) => {
+        const time = '2026-12-26T23:59:59.123Z';
+        const [record] = transformHealthRecords(
+          [{ ...fields, time, zoneOffset: { totalSeconds: 20700 } }],
+          { recordType, unit: 'test', type: recordType }
+        );
+        expect(record).toMatchObject({
+          timestamp: time,
+          date: '2026-12-27',
+          record_utc_offset_minutes: 345,
+        });
+      }
+    );
+
+    test('keeps each weight offset across a daylight saving transition, including zero', () => {
+      const records = [
+        { time: '2026-11-01T06:59:59Z', zoneOffset: { totalSeconds: -25200 } },
+        { time: '2026-11-01T10:00:00Z', zoneOffset: { totalSeconds: -28800 } },
+        { time: '2026-11-02T00:01:00Z', zoneOffset: { totalSeconds: 0 } },
+      ];
+      const result = transformHealthRecords(
+        records.map((record) => ({ ...record, weight: { inKilograms: 80 } })),
+        { recordType: 'Weight', unit: 'kg', type: 'weight' }
+      ) as TransformedRecord[];
+      expect(result.map((r) => [r.date, r.record_utc_offset_minutes])).toEqual([
+        ['2026-10-31', -420],
+        ['2026-11-01', -480],
+        ['2026-11-02', 0],
+      ]);
+    });
+
     test('value transformer includes record_utc_offset_minutes when startZoneOffset present', () => {
       const records = [
         {

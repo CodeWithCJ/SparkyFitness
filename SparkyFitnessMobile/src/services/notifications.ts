@@ -13,6 +13,7 @@ import {
 } from '../utils/checkinReminderTimes';
 import { CHALLENGE_WEEK_LEADER_KIND } from '../utils/challenges';
 import { IMMUNIZATION_REMINDER_KIND } from '../utils/immunizationReminders';
+import { BEDTIME_REMINDER_KIND } from '../utils/bedtimeReminder';
 import { ROUTINE_REMINDER_KIND } from '../utils/routineReminders';
 import { REFILL_REMINDER_KIND } from '../utils/refillReminders';
 import i18n from '../localization/i18n';
@@ -475,6 +476,7 @@ export async function initNotifications(): Promise<void> {
           kind === MOOD_CHECKIN_KIND ||
           kind === ORAL_CARE_REMINDER_KIND ||
           kind === IMMUNIZATION_REMINDER_KIND ||
+          kind === BEDTIME_REMINDER_KIND ||
           kind === ROUTINE_REMINDER_KIND ||
           kind === REFILL_REMINDER_KIND ||
           kind === CHALLENGE_WEEK_LEADER_KIND ||

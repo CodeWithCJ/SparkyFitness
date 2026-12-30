@@ -68,6 +68,14 @@ export default function WeeklyCalorieBudgetCard({
           })
         : null;
 
+  const cyclingShare =
+    budget.followsCycling && budget.shift !== 0
+      ? t('weeklyBudget.cyclingShare', {
+          defaultValue:
+            'High days take a bigger share and low days a smaller one.',
+        })
+      : null;
+
   const stat = (value: string, label: string, testID: string) => (
     <View className="flex-1 items-center">
       <Text className="text-lg font-bold text-text-primary" testID={testID}>
@@ -109,7 +117,7 @@ export default function WeeklyCalorieBudgetCard({
         className="text-xs text-text-secondary mt-2"
         testID="weekly-budget-reason"
       >
-        {limit ? `${reason} ${limit}` : reason}
+        {[reason, cyclingShare, limit].filter(Boolean).join(' ')}
       </Text>
     </View>
   );

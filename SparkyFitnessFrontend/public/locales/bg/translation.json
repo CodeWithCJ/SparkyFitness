@@ -1005,9 +1005,7 @@
     "nodeJs": "Node.js",
     "express": "Express",
     "postgreSQL": "PostgreSQL",
-    "applicationVersion2": "Версия на приложението: <strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "Присъединете се към общността ни в Discord: <link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "За повече информация посетете <link>хранилището в GitHub</link>."
+    "applicationVersion2": "Версия на приложението: <strong>{{version}}</strong>"
   },
   "settings": {
     "profileInformation": {
@@ -1205,7 +1203,6 @@
       "addDialogTitle": "Добавяне на семеен достъп",
       "familyMemberEmail": "Имейл на члена на семейството",
       "emailPlaceholder": "Въведете имейла на члена на семейството",
-      "accountHint": "Те ще получат достъп, след като си създадат профил в SparkyFitness (ако все още нямат такъв)",
       "accessPermissions": "Разрешения за достъп",
       "canManageDiary": "Може да управлява дневника",
       "canManageDiaryHelp": "Позволява на упълномощения да записва хранения, тренировки, вода и цели от ваше име. Здравните записи (сън, настроение, фастинг) са блокирани. Дава достъп само за четене до профила.",
@@ -1395,8 +1392,7 @@
         "saveError": "Моля, проверете настройката на сървъра и връзката с профила, след което опитайте отново.",
         "adminTitle": "Приноси към Open Food Facts",
         "serverGateLabel": "Разрешаване на приноси към Open Food Facts на този сървър",
-        "serverGateHelp": "Този сървърен превключвател прави ръчните приноси достъпни. Всеки потребител трябва да прегледа и потвърди по един продукт и собствената си снимка преди публикуване. Глобалните данни за достъп са незадължителен резервен вариант за потребители без личен профил.",
-        "onlyDataYouEnteredFrom": "Допустими са само данни, които сте въвели от физическа опаковка. Open Food Facts публикува структурираните данни под лицензите ODbL и Database Contents License, а вашите собствени снимки под CC BY-SA. Всеки принос изисква отделни потвърждения за правата върху данните и снимките. <link>Условия за сътрудници</link>"
+        "serverGateHelp": "Този сървърен превключвател прави ръчните приноси достъпни. Всеки потребител трябва да прегледа и потвърди по един продукт и собствената си снимка преди публикуване. Глобалните данни за достъп са незадължителен резервен вариант за потребители без личен профил."
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ Неофициално API — Използвайте на собствен риск",
@@ -1813,10 +1809,6 @@
         "description": "Добавете храни за многократна употреба (с порции и хранителни стойности) към вашата библиотека с храни.",
         "title": "База данни с храни (CSV)"
       },
-      "garminFit": {
-        "description": "Импортирайте тренировки и данни за активност от двоични .fit файлове.",
-        "title": "Тренировъчни активности (FIT)"
-      },
       "importButton": "Импортирай",
       "title": "Импортиране на данни"
     },
@@ -1963,19 +1955,14 @@
       "enable": "Активирай",
       "enterCode": "Въведете 6-цифрен код",
       "enterPassword": "Въведете парола",
-      "generateNewCodes": "Генерирай нови кодове за възстановяване",
       "passwordRequired": "Моля, въведете паролата за профила си, за да промените настройките за сигурност.",
-      "recoveryCodesInfo": "Кодовете за възстановяване могат да се използват за достъп до профила ви, ако загубите достъп до основните си MFA методи.",
-      "recoveryCodesTitle": "Кодове за възстановяване",
-      "saveCodesWarning": "ВАЖНО: Запазете тези кодове на сигурно място. Те няма да бъдат показани отново.",
       "scanQr": "Сканирайте QR кода с приложението си за удостоверяване и въведете генерирания код за потвърждение.",
       "title": "Многофакторно удостоверяване (MFA)",
       "totp": "Приложение за удостоверяване (TOTP)",
       "totpDisabled": "Приложението за удостоверяване в момента е деактивирано.",
       "totpEnabled": "Приложението за удостоверяване в момента е активирано.",
       "verificationCode": "Код за потвърждение",
-      "verify": "Потвърди и активирай",
-      "yourRecoveryCodes": "Вашите кодове за възстановяване"
+      "verify": "Потвърди и активирай"
     },
     "passkey": {
       "add": "Добави ключ за достъп (Passkey)",
@@ -2188,26 +2175,12 @@
       "hevyDailyHelp": "Ежедневното синхронизиране с Hevy се изпълнява в или след 21:00 ч. във вашата часова зона в SparkyFitness. Само успешно синхронизиране в или след 21:00 ч. се зачита за съответната вечер. Автоматичното синхронизиране изисква активен доставчик.",
       "selectRegion": "Изберете регион",
       "activateThisProvider": "Активирай този доставчик",
-      "openFoodFactsIsA2": "Open Food Facts е база данни, поддържана от общността, която поддържа локализация. Sparky автоматично търси продукти на активния ви език в SparkyFitness. За повече информация посетете <link>Портала на Open Food Facts</link> или научете повече за езиковата поддръжка в <link2>Уикито за преводи на Open Food Facts</link2>.",
       "noteForFatsecretYouNeed2": "Забележка: За Fatsecret трябва да добавите <strong>вашия публичен IP адрес</strong> в списъка с разрешени адреси във вашия разработчик акаунт във Fatsecret. Този процес може да отнеме до 24 часа.",
       "yazioIntegrationUsesAnUnofficial": "Интеграцията с YAZIO използва <strong>неофициално, недокументирано API</strong>, което не се предоставя и не е одобрено от YAZIO. Използването му може да <strong2>изложи вашия YAZIO акаунт на риск от блокиране</strong2>. API интерфейсът също така може да <strong3>спре да работи по всяко време</strong3> без предупреждение, ако YAZIO промени своята система.",
       "forMoreInformationClientCredentials2": "За повече информация и данни за достъп на клиента вижте <1>saganos/yazio_public_api</1>.",
-      "getYourAppIDAnd2": "Вземете своите App ID и App Key от <link>Портала за разработчици на Nutritionix</link>.",
-      "getYourClientIDAnd2": "Вземете своите Client ID и Client Secret от <link>Таблото на платформата Fatsecret</link>, в секция <strong>REST API OAuth 2.0 Credentials</strong> (а не OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Вземете своя API ключ от <link>Ръководството за API на USDA FoodData Central</link>.",
-      "withingsIntegrationUsesOAuth2You2": "Интеграцията с Withings използва OAuth2. Ще бъдете пренасочени към Withings, за да разрешите достъпа след добавяне на доставчика.<br/>Във вашето <link>Табло за разработчици на Withings</link> трябва да зададете следния Callback URL адрес:",
       "noteGarminConnectIntegrationIs2": "Забележка: Интеграцията с Garmin Connect е тествана само с няколко показателя. Уверете се, че вашият Docker Compose файл е обновен и включва секцията за Garmin.<br/>Sparky Fitness не съхранява вашия имейл или парола за Garmin. Те се използват само по време на вход за получаване на защитени токени.",
-      "fitbitIntegrationUsesOAuth2You2": "Интеграцията с Fitbit използва OAuth2. Ще бъдете пренасочени към Fitbit, за да разрешите достъпа след добавяне на доставчика.<br/>Във вашето <link>Табло за разработчици на Fitbit</link> трябва да зададете следния Callback URL адрес:",
-      "ouraIntegrationUsesOAuth2You2": "Интеграцията с Oura използва OAuth2. Ще бъдете пренасочени към Oura, за да разрешите достъпа след добавяне на доставчика.<br/>Във вашия <link>Портал за разработчици на Oura</link> трябва да зададете следния Callback URL адрес:",
-      "stravaIntegrationUsesOAuth2You2": "Интеграцията със Strava използва OAuth2. Ще бъдете пренасочени към Strava, за да разрешите достъпа след добавяне или обновяване на доставчика.<br/>Във вашето <link>API табло на Strava</link> трябва да зададете следния „Authorization Callback Domain“:",
-      "googleHealthIntegrationUsesOAuth22": "Интеграцията с Google Health използва OAuth2. След запазване щракнете върху <strong>Свържи</strong> в картата на доставчика, за да разрешите достъпа.<br/>Във вашата <link>Google Cloud конзола</link> вашият OAuth 2.0 клиент за уеб приложение трябва да има следния Callback URL адрес:",
       "generateAnAPIKeyIn2": "Генерирайте API ключ в приложението Liftosaur: Settings > API Keys (започва с <span>lftsk_</span>). За използване на Liftosaur API се изисква абонамент Liftosaur Pro.",
       "theSwissFoodCompositionDatabase2": "API интерфейсът на Швейцарската база данни за състава на храните е безплатен, публичен и не изисква данни за вход. Поддържаните езици за търсене и етикети с хранителни стойности са <strong>английски (en)</strong>, <strong2>немски (de)</strong2>, <strong3>френски (fr)</strong3> и <strong4>италиански (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Ако активният ви език в SparkyFitness не се поддържа, заявките към API ще се изпълняват по подразбиране на английски. За повече подробности вижте официалния портал на <link>Швейцарската база данни за състава на храните</link>.",
-      "theCanadianNutrientFileCNF2": "Канадският хранителен файл (CNF) съдържа информация, публикувана от Health Canada съгласно <link>Лиценза за отворено управление – Канада</link>. Той е безплатен, публичен и не изисква данни за вход. Поддържаните езици са <strong>английски (en)</strong> и <strong2>френски (fr)</strong2>.",
-      "forMoreDetailsSeeThe2": "За повече подробности вижте официалния портал на <link>Канадския хранителен файл (Health Canada)</link>.",
-      "theFreeExerciseDBProvider2": "Доставчикът Free Exercise DB е публичен, безплатен и не изисква данни за вход. Той извлича данни за упражнения директно от хранилището на общността в <link>yuhonas/free-exercise-db в GitHub</link>.",
-      "theWgerProviderIsPublic2": "Доставчикът wger е публичен, безплатен и не изисква данни за вход. Той извлича данни за тренировки и упражнения директно от официалния <link>уебсайт на проекта wger</link>.",
       "europeMcpeuCorosComNot": "Европа (mcpeu.coros.com) <span>(все още не е тествано)</span>",
       "mainlandChinaMcpcnCorosCom": "Континентален Китай (mcpcn.coros.com) <span>(все още не е тествано)</span>",
       "ensureLocalUrl": "Също така се уверете, че локалният ви URL адрес е правилен, ако тествате локално.",
@@ -2250,7 +2223,6 @@
       "passwordIsRequired": "Паролата е задължителна.",
       "scanQRCodeToVerify": "Сканирайте QR кода за потвърждение.",
       "totpDisabled": "TOTP е деактивиран.",
-      "backupCodesGenerated": "Резервните кодове са генерирани.",
       "failedToPerformAction": "Неуспешно изпълнение на действието",
       "totpVerifiedAndEnabled": "TOTP е потвърден и активиран!",
       "failedToVerifyTOTP": "Неуспешно потвърждаване на TOTP: {{message}}",
@@ -2288,11 +2260,7 @@
       "updated": "{{updated}} обновени",
       "howToImproveThis": "Как да подобрим това?",
       "helpImproveThisIntegrationBy": "Помогнете за подобряването на тази интеграция, като споделите анонимизирани тестови данни!",
-      "supportedLanguagesEnglishEnGerman": "Поддържани езици: <strong>английски (en)</strong>, <strong2>немски (de)</strong2>, <strong3>френски (fr)</strong3> и <strong4>италиански (it)</strong4>. Използва английски по подразбиране, ако активният ви език не се поддържа. <link>Швейцарска база данни за състава на храните</link>",
       "importingCatalogFoods": "Импортиране на каталог: {{processed}} / {{total}} храни",
-      "fetchesExerciseDataDirectlyFrom2": "Извлича данни за упражнения директно от хранилището на общността в <link>yuhonas/free-exercise-db в GitHub</link>.",
-      "theWgerProviderIsPublic2": "Доставчикът wger е публичен, безплатен и не изисква данни за вход. Той извлича данни за тренировки и упражнения директно от официалния <link>уебсайт на проекта wger</link>.",
-      "forMoreDetailsOrTo2": "За повече подробности или за управление на вашата интеграция посетете <link>{{label}}</link>.",
       "lastSync2": "Последно синхронизиране: {{value}}",
       "neverSynced": "Последно синхронизиране: никога",
       "garminServiceUnreachable": "Услугата на Garmin е недостъпна. Синхронизирането не е възможно.",
@@ -2344,18 +2312,9 @@
       "getYourAPIKeyFrom": "Вземете своя API ключ от Hevy Settings > API Key.",
       "syncEntireHistoryOnConnect": "Синхронизирай цялата история при свързване",
       "selectRegion": "Изберете регион",
-      "openFoodFactsIsA2": "Open Food Facts е база данни, поддържана от общността, която поддържа локализация. Sparky автоматично търси продукти на активния ви език в SparkyFitness. За повече информация посетете <link>Портала на Open Food Facts</link> или научете повече за езиковата поддръжка в <link2>Уикито за преводи на Open Food Facts</link2>.",
-      "thisIntegrationUsesOAuth2You2": "Тази интеграция използва OAuth2. Ще бъдете пренасочени към доставчика, за да разрешите достъпа след добавяне или обновяване на доставчика.<br/>Във вашето <link>{{dashboard}}</link> трябва да зададете следния Callback URL адрес:",
-      "stravaIntegrationUsesOAuth2You2": "Интеграцията със Strava използва OAuth2. Ще бъдете пренасочени към Strava, за да разрешите достъпа след добавяне или обновяване на доставчика.<br/>Във вашето <link>API табло на Strava</link> трябва да зададете следния „Authorization Callback Domain“:",
       "noteGarminConnectIntegrationIs2": "Забележка: Интеграцията с Garmin Connect е тествана само с няколко показателя. Уверете се, че вашият Docker Compose файл е обновен и включва секцията за Garmin.<br/>Sparky Fitness не съхранява вашия имейл или парола за Garmin. Те се използват само по време на вход за получаване на защитени токени.",
       "generateAnAPIKeyIn2": "Генерирайте API ключ в приложението Liftosaur: Settings > API Keys (започва с <span>lftsk_</span>). За използване на Liftosaur API се изисква абонамент Liftosaur Pro.",
-      "getYourAppIDAnd2": "Вземете своите App ID и App Key от <link>Портала за разработчици на Nutritionix</link>.",
-      "noteForFatsecretYouNeed2": "Забележка: За Fatsecret трябва да добавите <strong>вашия публичен IP адрес</strong> в списъка с разрешени адреси във вашия разработчик акаунт във Fatsecret. Този процес може да отнеме до 24 часа.<br/>Вземете своите Client ID и Client Secret от <link>Таблото на платформата Fatsecret</link>, в секция <strong2>REST API OAuth 2.0 Credentials</strong2> (а не OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Вземете своя API ключ от <link>Ръководството за API на USDA FoodData Central</link>.",
       "theSwissFoodCompositionDatabase2": "API интерфейсът на Швейцарската база данни за състава на храните е безплатен, публичен и не изисква данни за вход. Поддържаните езици за търсене и етикети с хранителни стойности са <strong>английски (en)</strong>, <strong2>немски (de)</strong2>, <strong3>френски (fr)</strong3> и <strong4>италиански (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Ако активният ви език в SparkyFitness не се поддържа, заявките към API ще се изпълняват по подразбиране на английски. За повече подробности вижте официалния портал на <link>Швейцарската база данни за състава на храните</link>.",
-      "theFreeExerciseDBProvider2": "Доставчикът Free Exercise DB е публичен, безплатен и не изисква данни за вход. Той извлича данни за упражнения директно от хранилището на общността в <link>yuhonas/free-exercise-db в GitHub</link>.",
-      "theWgerProviderIsPublic2": "Доставчикът wger е публичен, безплатен и не изисква данни за вход. Той извлича данни за тренировки и упражнения директно от официалния <link>уебсайт на проекта wger</link>.",
       "europeMcpeuCorosComNot": "Европа (mcpeu.coros.com) <span>(все още не е тествано)</span>",
       "mainlandChinaMcpcnCorosCom": "Континентален Китай (mcpcn.coros.com) <span>(все още не е тествано)</span>",
       "ensureLocalUrl": "Също така се уверете, че локалният ви URL адрес е правилен, ако тествате локално.",
@@ -2759,8 +2718,6 @@
       "stepCount": "Стъпка {{currentInstructionIndex}} от {{totalInstructions}}"
     },
     "importFit": {
-      "title": "Импортиране на FIT файлове",
-      "description": "Качете FIT файлове с активности, експортирани от вашето устройство или приложение (до 10 наведнъж). Всеки файл става запис в дневника с пулс, обиколки и други данни. Повторното качване на файл обновява неговия запис.",
       "importButton": "Импортирай {{count}} файл(а)",
       "importing": "Импортиране...",
       "successTitle": "Импортирането завърши",
@@ -3838,7 +3795,6 @@
     "copyFamilyToSuccess": "Записите са копирани успешно към семейството.",
     "copySourceTitleFamily": "Източник (Семейство)",
     "copySourceTitleSelf": "Източник (Вие)",
-    "copySuccess": "Записите са копирани успешно.",
     "copyTargetTitleFamily": "Цел (Семейство)",
     "copyTargetTitleSelf": "Цел (Вие)",
     "deleteError": "Неуспешно изтриване на записа.",
@@ -6660,28 +6616,21 @@
       "congratsTitle": "Поздравления! 🎉",
       "dpo": "Дни след овулация (DPO)",
       "fertileWindowChart": "Шанс за зачеване във фертилния прозорец",
-      "hptTestTitle": "Тест за бременност (HPT)",
       "implantationDesc": "Оплодената яйцеклетка обикновено се имплантира 6–12 дни след овулацията. През този прозорец е обичайно да не усещате никакви симптоми или да имате леки спазми и зацапване. Те могат да се усещат по същия начин като обикновен ПМС.",
       "implantationTitle": "Имплантационен прозорец",
       "irregularCaveatDesc": "Прогнозите може да са по-малко точни поради вариации в цикъла. Ежедневното записване на БТТ и тестове за овулация ще осигури най-точния фертилен прозорец.",
       "irregularCaveatTitle": "Открит е нередовен цикъл",
       "logNegativeHpt": "Запиши отрицателен тест за бременност",
       "logPositiveHpt": "Запиши положителен тест за бременност",
-      "logTestError": "Неуспешно записване на теста. Моля, опитайте отново.",
       "noOvulationEstimate": "Все още няма налична прогноза за овулация. Продължавайте да записвате данни за изготвяне на прогноза.",
-      "opkTestTitle": "Тест за овулация (OPK / пик на ЛХ)",
       "ovulationEstimateBasis": " въз основа на ",
       "ovulationEstimateDetail": "Овулацията се очаква на ",
       "pregnancyModeStubDesc": "Режимът за бременност се очаква скоро във Фаза 4! Тогава ще прехвърлим вашите статистики.",
       "pregnancyModeStubTitle": "Режим за бременност",
       "startPregnancyMode": "Стартирай режим за бременност",
       "testCountdown": "Тестването е най-точно след 10 DPO (след {{n}} дни). Опитайте се да изчакате, за да избегнете разочарование или объркване от бледа черта.",
-      "testDeleted": "Тестът е изтрит",
-      "testDeletedDesc": "Записът за теста е премахнат.",
       "testLogged": "Тестът е записан",
       "testLoggedDesc": "Резултатът от теста ви е записан успешно.",
-      "testLoggingTitle": "Тестове за овулация и бременност",
-      "testLogsHistory": "Записи на тестове за този цикъл",
       "testReady": "Достигнахте {{dpo}} DPO! Тест за бременност, направен сега, е с висока точност. Използвайте първата сутрешна урина за най-добра концентрация.",
       "twoWeekWaitTitle": "Двуседмично изчакване (TWW)",
       "ovulationIsEstimatedOnBased": "Овулацията се очаква на <strong>{{ovulationDate}}</strong> въз основа на <span>{{basis}}</span>."
@@ -9140,8 +9089,7 @@
     "donTShowAgainFor": "Не показвай отново за тази версия",
     "published2": "Публикувано: {{value}}",
     "iAcknowledgeThatThisRelease2": "Потвърждавам, че тази версия съдържа <span>НЕСЪВМЕСТИМА ПРОМЯНА (BREAKING CHANGE)</span> и се запознах с промените.",
-    "toConfirmYouUnderstandPlease2": "За да потвърдите, че разбирате, моля, въведете <strong>BREAKING</strong> по-долу:",
-    "viewOnGitHub2": "Вижте в GitHub: <link>{{htmlUrl}}</link>"
+    "toConfirmYouUnderstandPlease2": "За да потвърдите, че разбирате, моля, въведете <strong>BREAKING</strong> по-долу:"
   },
   "oidcCallback": {
     "completingSecureLogin": "Завършване на защитения вход...",
@@ -9234,18 +9182,6 @@
   "mainLayout": {
     "sparkyFitnessLogo": "Лого на SparkyFitness"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "Овулационен тест (LH)",
-      "pregnancyHPT": "Тест за бременност (HPT)",
-      "negative": "Отрицателен",
-      "lowLH": "Нисък LH",
-      "highLH": "Висок LH",
-      "peakSurge": "Пик на LH",
-      "faintLine": "Бледа черта",
-      "positive": "Положителен ✓"
-    }
-  },
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "Неуспешно зареждане на компонента",
@@ -9289,18 +9225,11 @@
     }
   },
   "fitnessFatigue": {
-    "title": "Готовност и форма",
     "loadFailed": "Неуспешно зареждане на готовността и формата.",
-    "outOf": "готовност от 100",
     "fitness": "Фитнес ниво",
     "fatigue": "Умора",
     "form": "Форма",
     "chartLabel": "Форма през последните четири седмици",
-    "level": {
-      "high": "Готови сте за тежка тренировка.",
-      "moderate": "Подходящо за нормална тренировка, но не и за най-тежката ви.",
-      "low": "Не сте възстановени. По-добрият избор е лек ден или почивка."
-    },
     "status": {
       "fresh": "Свежи: скорошните тренировки са леки спрямо изградената ви база.",
       "tired": "Уморени: скорошните тренировки са тежки спрямо изградената ви база.",

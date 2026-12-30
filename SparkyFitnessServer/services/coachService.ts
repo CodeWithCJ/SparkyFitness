@@ -54,6 +54,9 @@ const DEFAULT_PROFILE: CoachProfileRow = {
 };
 
 const MUTE_AFTER_DOWNVOTES = 3;
+/** The patterns coach leaves 90 days between two messages on the same link, so
+ * it would hardly ever get three inside 30 days. */
+const PATTERNS_MUTE_AFTER_DOWNVOTES = 1;
 const EMPTY_RULES: CoachRules = { version: 1, rules: [] };
 
 export class CoachNotFoundError extends Error {
@@ -458,13 +461,44 @@ export async function getOpenQuestions(userId: string) {
   return aiCoachRepository.listOpenQuestions(userId, todayInZone(tz));
 }
 
-export async function markThreadRead(userId: string, coachId: string) {
-  await aiCoachRepository.markRead(userId, coachId);
+export async function markThreadRead(
+  userId: string,
+  coachId: string,
+  upToMessageId?: string
+) {
+  await aiCoachRepository.markRead(userId, coachId, upToMessageId ?? null);
   return getUnread(userId);
 }
 
+/** The coach's rules with one of them switched off by feedback, or null when
+ * its stored rules cannot be read. */
+function withRuleMuted(
+  coach: UserCoachRow,
+  ruleKey: string
+): CoachRules | CoachRuleOverrides | null {
+  if (coach.builtin_key) {
+    const stored = coachRuleOverridesSchema.safeParse(coach.rules);
+    const others = (stored.success ? stored.data.rules : []).filter(
+      (rule) => rule.id !== ruleKey
+    );
+    return {
+      version: 1,
+      rules: [...others, { id: ruleKey, enabled: false, muted: 'feedback' }],
+    };
+  }
+  const rules = coachRulesSchema.safeParse(coach.rules);
+  if (!rules.success) return null;
+  return {
+    version: 1,
+    rules: rules.data.rules.map((rule) =>
+      rule.id === ruleKey ? { ...rule, enabled: false } : rule
+    ),
+  };
+}
+
 /** The person's thumb on a message. The third thumbs-down on one rule inside
- * 30 days switches that rule off, and says which. */
+ * 30 days switches that rule off, and says which. For the patterns coach one is
+ * enough. */
 export async function reactToNudge(
   userId: string,
   nudgeId: string,
@@ -481,52 +515,20 @@ export async function reactToNudge(
     nudge.coach_id,
     nudge.rule_key
   );
-  if (downvotes < MUTE_AFTER_DOWNVOTES) return { reaction, muted_rule: null };
-
   const coach = await aiCoachRepository.getCoachById(userId, nudge.coach_id);
   if (!coach) return { reaction, muted_rule: null };
-  if (coach.builtin_key) {
-    const catalog = getBuiltinCoach(coach.builtin_key);
-    const stored = coachRuleOverridesSchema.safeParse(coach.rules);
-    const others = (stored.success ? stored.data.rules : []).filter(
-      (rule) => rule.id !== nudge.rule_key
-    );
-    await aiCoachRepository.upsertBuiltinCoach(
-      userId,
-      coach.builtin_key,
-      {
-        toolCategories: catalog?.toolCategories ?? [],
-        sortOrder: catalog?.sortOrder ?? 0,
-      },
-      {
-        rules: {
-          version: 1,
-          rules: [
-            ...others,
-            { id: nudge.rule_key, enabled: false, muted: 'feedback' },
-          ],
-        },
-      }
-    );
-  } else {
-    const rules = coachRulesSchema.safeParse(coach.rules);
-    if (!rules.success) return { reaction, muted_rule: null };
-    await aiCoachRepository.updateCustomCoach(userId, coach.id, {
-      name: coach.name ?? '',
-      instructions: coach.instructions,
-      toolCategories: toolCategoriesOf(coach),
-      mode: coach.mode,
-      rules: {
-        version: 1,
-        rules: rules.data.rules.map((rule) =>
-          rule.id === nudge.rule_key ? { ...rule, enabled: false } : rule
-        ),
-      },
-      aiRule: coach.ai_rule,
-      enabled: coach.enabled,
-    });
-  }
-  return { reaction, muted_rule: nudge.rule_key };
+  const muteAfter =
+    coach.builtin_key === 'patterns'
+      ? PATTERNS_MUTE_AFTER_DOWNVOTES
+      : MUTE_AFTER_DOWNVOTES;
+  if (downvotes < muteAfter) return { reaction, muted_rule: null };
+
+  const muted = await aiCoachRepository.changeCoachRules(
+    userId,
+    nudge.coach_id,
+    (current) => withRuleMuted(current, nudge.rule_key)
+  );
+  return { reaction, muted_rule: muted ? nudge.rule_key : null };
 }
 
 /** What coaches know and have switched off, for the "What my coaches know"

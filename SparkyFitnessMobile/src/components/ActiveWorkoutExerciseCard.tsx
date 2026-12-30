@@ -34,16 +34,13 @@ import type { SetInputField } from './SetRowChrome';
 import ActiveWorkoutSetDetail from './ActiveWorkoutSetDetail';
 import BodyweightBanner from './BodyweightBanner';
 import CardioEffortForm from './CardioEffortForm';
+import CardioSetTargets, { type CardioTargetPatch } from './CardioSetTargets';
 import ExerciseHeartRateChip from './ExerciseHeartRateChip';
 import WorkoutNotesField from './WorkoutNotesField';
 import { measureAnchoredMenuTrigger, type AnchorRect } from './AnchoredMenu';
 import { useExerciseStats } from '../hooks/useExerciseStats';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
-import {
-  distanceFromKm,
-  storedWeightInUnit,
-  weightToKg,
-} from '../utils/unitConversions';
+import { storedWeightInUnit, weightToKg } from '../utils/unitConversions';
 import { formatLocalizedNumber } from '../localization';
 import { parseDecimalInput } from '../utils/numericInput';
 import {
@@ -59,6 +56,7 @@ import {
   isMetricClampedToRpe,
   isWeightDistanceModality,
   isWeightDurationModality,
+  setDistanceFromKm,
   setDistanceUnitLabel,
   plateTargetKg,
   rendersCardioEffortForm,
@@ -83,6 +81,7 @@ import {
   isBodyweightModality,
   usesBarbell,
   type GymMachineResponse,
+  ownDistanceUnit,
 } from '@workspace/shared';
 import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import {
@@ -141,6 +140,8 @@ interface ActiveWorkoutExerciseCardProps {
    * so no rows are hidden.
    */
   cardioFormEnabled?: boolean;
+  /** Preset form only: shows target pace and RPE fields on cardio sets. */
+  onCommitCardioTargets?: (setId: string, patch: CardioTargetPatch) => void;
   getImageSource: GetImageSource;
   /**
    * 'view' renders the read-only variant (workout detail): no logging,
@@ -184,6 +185,8 @@ interface ActiveWorkoutExerciseCardProps {
   prSetIds?: PrSetMap;
   /** Hide the rest chip entirely (e.g. imported workouts without rest data). */
   showRestChip?: boolean;
+  /** View only: seconds actually rested after this exercise's sets. */
+  measuredRests?: readonly number[];
   /**
    * Edit only: enables the inline calories field in the chip row. The text
    * comes from `exercise.editCaloriesText`; view mode instead shows
@@ -368,10 +371,11 @@ function ActiveWorkoutExerciseCard({
   metricColumn,
   weightUnit,
   entryDate,
-  distanceUnit = 'km',
+  distanceUnit: workoutDistanceUnit = 'km',
   onSwitchUnit,
   unitSwitched,
   cardioFormEnabled = true,
+  onCommitCardioTargets,
   getImageSource,
   mode = 'live',
   excludePresetEntryId,
@@ -379,6 +383,7 @@ function ActiveWorkoutExerciseCard({
   historyScopeSettled = true,
   prSetIds,
   showRestChip = true,
+  measuredRests,
   onChangeCalories,
   onPressThumb,
   onToggleExpanded,
@@ -459,6 +464,9 @@ function ActiveWorkoutExerciseCard({
     isBodyweightModality(modality)
   );
   const durationLike = isDurationModality(modality);
+  // The exercise's own distance unit (#4307) wins over the workout's switch.
+  const ownUnit = ownDistanceUnit(exercise.exercise_snapshot);
+  const distanceUnit = ownUnit ?? workoutDistanceUnit;
   const cardioForm =
     cardioFormEnabled &&
     rendersCardioEffortForm(exercise.exercise_snapshot, exercise.sets.length);
@@ -884,16 +892,14 @@ function ActiveWorkoutExerciseCard({
     if (cardioForm) {
       const firstCardioSet = exercise.sets[0];
       if (firstCardioSet?.duration != null) {
-        cardioParts.push(
-          `${formatLocalizedNumber(firstCardioSet.duration / 60, { maximumFractionDigits: 1 })} min`
-        );
+        cardioParts.push(formatDurationSeconds(firstCardioSet.duration));
       }
       if (firstCardioSet?.distance != null) {
         const dist = formatLocalizedNumber(
-          distanceFromKm(firstCardioSet.distance, distanceUnit),
+          setDistanceFromKm(firstCardioSet.distance, distanceUnit),
           { maximumFractionDigits: 2 }
         );
-        cardioParts.push(`${dist} ${distanceUnit === 'miles' ? 'mi' : 'km'}`);
+        cardioParts.push(`${dist} ${setDistanceUnitLabel(distanceUnit)}`);
       }
     }
     const totalDurationSec = durationLike
@@ -1834,6 +1840,7 @@ function ActiveWorkoutExerciseCard({
                 value={exercise.sets[0]?.rest_time}
                 values={exercise.sets.map((set) => set.rest_time)}
                 readOnly={readOnly}
+                measuredRests={measuredRests}
                 onPress={
                   readOnly
                     ? undefined
@@ -1969,7 +1976,9 @@ function ActiveWorkoutExerciseCard({
             exerciseName={name}
             mode={mode}
             distanceUnit={distanceUnit}
-            onSwitchUnit={readOnly ? undefined : onSwitchUnit}
+            onSwitchUnit={
+              readOnly || ownUnit != null ? undefined : onSwitchUnit
+            }
             unitSwitched={unitSwitched?.distance}
             assumed={assumedSetValues?.[0] ?? null}
             state={((): SetRowState => {
@@ -1988,6 +1997,17 @@ function ActiveWorkoutExerciseCard({
             onUncomplete={isLive ? onUncomplete : undefined}
             onActivateSet={onActivateSetKeyed}
             onRegisterAccessoryHandle={onRegisterAccessoryHandle}
+          />
+        )}
+        {cardioForm && exercise.sets[0] != null && (
+          <CardioSetTargets
+            set={exercise.sets[0]}
+            mode={mode}
+            distanceUnit={distanceUnit}
+            accountDistanceUnit={workoutDistanceUnit}
+            exerciseName={name}
+            onCommitField={onCommitField}
+            onCommitTargets={onCommitCardioTargets}
           />
         )}
 
@@ -2019,9 +2039,7 @@ function ActiveWorkoutExerciseCard({
                 </Text>
                 {(readOnly || isLive) && modality === 'duration_distance' && (
                   <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
-                    {distanceUnit === 'miles'
-                      ? t('workout.mi', { defaultValue: 'mi' })
-                      : t('workout.km', { defaultValue: 'km' })}
+                    {setDistanceUnitLabel(distanceUnit)}
                   </Text>
                 )}
               </>
@@ -2032,7 +2050,7 @@ function ActiveWorkoutExerciseCard({
                     <UnitChip
                       kind="weight"
                       weightUnit={weightUnit}
-                      distanceUnit={distanceUnit}
+                      distanceUnit={workoutDistanceUnit}
                       carry={weightDistance}
                       switched={unitSwitched?.weight ?? false}
                       onPress={() => onSwitchUnit('weight')}
@@ -2047,7 +2065,7 @@ function ActiveWorkoutExerciseCard({
                   <UnitChip
                     kind="distance"
                     weightUnit={weightUnit}
-                    distanceUnit={distanceUnit}
+                    distanceUnit={workoutDistanceUnit}
                     carry
                     switched={unitSwitched?.distance ?? false}
                     onPress={() => onSwitchUnit('distance')}
@@ -2156,6 +2174,17 @@ function ActiveWorkoutExerciseCard({
                   onAddSet={onAddSet}
                   onRegisterAccessoryHandle={onRegisterAccessoryHandle}
                 />
+                {modality === 'duration_distance' && (
+                  <CardioSetTargets
+                    set={set}
+                    mode={mode}
+                    distanceUnit={distanceUnit}
+                    accountDistanceUnit={workoutDistanceUnit}
+                    exerciseName={name}
+                    setNumber={index + 1}
+                    onCommitTargets={onCommitCardioTargets}
+                  />
+                )}
                 {!readOnly &&
                   expandedSetKey === renderKey &&
                   onCommitField != null && (

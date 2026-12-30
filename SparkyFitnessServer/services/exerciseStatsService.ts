@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
   addDays,
@@ -15,10 +16,13 @@ import {
   GPS_EFFORT_OPTIONS,
   activitySportLabel,
   isExerciseModality,
+  ONE_REP_MAX_MAX_REPS,
   PR_SPORT_GROUPS,
   POWER_CURVE_DURATIONS,
   powerCurve,
   todayInZone,
+  runningPartOfLaps,
+  type TypedLap,
 } from '@workspace/shared';
 import type {
   ActivitySport,
@@ -49,6 +53,9 @@ import {
   cardioPredicateSql,
   setLoadSql,
   setVolumeSql,
+  supersededSetsSql,
+  coveredByLinkedSyncSql,
+  effectiveLinkSql,
 } from '../utils/exerciseLoadSql.js';
 import {
   mobilityPredicateSql,
@@ -322,6 +329,34 @@ function activityCategoryPredicate(
     ? `(${exactCategory} OR ${syncedMobilityPredicateSql(alias)})`
     : exactCategory;
 }
+// Totals over `exercise_entries e` that count a linked pair as one workout:
+// distance and time from the side that supplies them, the calories the link
+// counts, and both sides as one workout.
+/**
+ * `e.<column>`, or null where the other side of the link already supplies it.
+ * `partnerSql` is the filter the totals apply, so a supplier the filter leaves
+ * out does not take the value with it.
+ */
+function linkedValueSql(
+  column:
+    | 'distance'
+    | 'duration_minutes'
+    | 'elevation_gain_meters'
+    | 'avg_heart_rate',
+  partnerSql?: string
+): string {
+  const covered = coveredByLinkedSyncSql(
+    'e',
+    column,
+    partnerSql ? () => partnerSql : undefined
+  );
+  return `CASE WHEN ${covered} THEN NULL ELSE e.${column} END`;
+}
+const LINKED_CALORIES_SQL = `CASE WHEN e.calorie_link_id IS NOT NULL
+  THEN COALESCE(e.calories_applied, e.calories_burned)
+  ELSE e.calories_burned END`;
+const LINKED_WORKOUT_KEY_SQL = `COALESCE(
+  e.entry_date::text || (${effectiveLinkSql('e')})::text, e.id::text)`;
 
 /**
  * Calculates multi-interval exercise statistics and period-over-period trends.
@@ -366,15 +401,25 @@ async function getExerciseStatsSummary(
       'e'
     );
     const categorySql = categoryPredicate ? `AND ${categoryPredicate}` : '';
+    // The same filter for a link's other side; it binds the same parameter.
+    const partnerSql = activityCategoryPredicate(
+      query,
+      totalParams.slice(0, 3),
+      'linked'
+    );
+    const distanceSql = linkedValueSql('distance', partnerSql);
+    const durationSql = linkedValueSql('duration_minutes', partnerSql);
+    const heartRateSql = linkedValueSql('avg_heart_rate', partnerSql);
+    const elevationSql = linkedValueSql('elevation_gain_meters', partnerSql);
 
     const totalSql = `
       SELECT 
-        COALESCE(SUM(COALESCE(distance, 0)), 0) as total_distance_km,
-        COALESCE(SUM(duration_minutes), 0) as total_duration_minutes,
-        COALESCE(SUM(calories_burned), 0) as total_calories_burned,
-        COUNT(DISTINCT id) as workout_count,
-        AVG(avg_heart_rate) as avg_heart_rate,
-        COALESCE(SUM(elevation_gain_meters), 0) as total_elevation_gain_meters
+        COALESCE(SUM(${distanceSql}), 0) as total_distance_km,
+        COALESCE(SUM(${durationSql}), 0) as total_duration_minutes,
+        COALESCE(SUM(${LINKED_CALORIES_SQL}), 0) as total_calories_burned,
+        COUNT(DISTINCT ${LINKED_WORKOUT_KEY_SQL}) as workout_count,
+        AVG(${heartRateSql}) as avg_heart_rate,
+        COALESCE(SUM(${elevationSql}), 0) as total_elevation_gain_meters
       FROM public.exercise_entries e
       WHERE user_id = $1 
         AND entry_date >= $2 
@@ -414,6 +459,7 @@ async function getExerciseStatsSummary(
         AND e.entry_date >= $2
         AND e.entry_date <= $3
         AND e.exercise_name != 'Active Calories'
+        AND NOT ${supersededSetsSql('e')}
         ${categorySql}
     `;
     const strengthResult = await client.query(strengthSql, totalParams);
@@ -456,12 +502,12 @@ async function getExerciseStatsSummary(
     const breakdownSql = `
       SELECT 
         DATE_TRUNC('${truncUnit}', entry_date) as period_start,
-        COALESCE(SUM(COALESCE(distance, 0)), 0) as distance_km,
-        COALESCE(SUM(duration_minutes), 0) as duration_minutes,
-        COALESCE(SUM(calories_burned), 0) as calories_burned,
-        COUNT(DISTINCT id) as workout_count,
-        AVG(avg_heart_rate) as avg_heart_rate,
-        COALESCE(SUM(elevation_gain_meters), 0) as elevation_gain_meters
+        COALESCE(SUM(${distanceSql}), 0) as distance_km,
+        COALESCE(SUM(${durationSql}), 0) as duration_minutes,
+        COALESCE(SUM(${LINKED_CALORIES_SQL}), 0) as calories_burned,
+        COUNT(DISTINCT ${LINKED_WORKOUT_KEY_SQL}) as workout_count,
+        AVG(${heartRateSql}) as avg_heart_rate,
+        COALESCE(SUM(${elevationSql}), 0) as elevation_gain_meters
       FROM public.exercise_entries e
       WHERE user_id = $1
         AND entry_date >= $2
@@ -488,6 +534,7 @@ async function getExerciseStatsSummary(
         AND e.entry_date >= $2
         AND e.entry_date <= $3
         AND e.exercise_name != 'Active Calories'
+        AND NOT ${supersededSetsSql('e')}
         ${categorySql}
       GROUP BY period_start
     `;
@@ -554,10 +601,10 @@ async function getExerciseStatsSummary(
 
     const prevSql = `
       SELECT 
-        COALESCE(SUM(COALESCE(distance, 0)), 0) as total_distance_km,
-        COALESCE(SUM(duration_minutes), 0) as total_duration_minutes,
-        COALESCE(SUM(calories_burned), 0) as total_calories_burned,
-        COUNT(DISTINCT id) as workout_count
+        COALESCE(SUM(${distanceSql}), 0) as total_distance_km,
+        COALESCE(SUM(${durationSql}), 0) as total_duration_minutes,
+        COALESCE(SUM(${LINKED_CALORIES_SQL}), 0) as total_calories_burned,
+        COUNT(DISTINCT ${LINKED_WORKOUT_KEY_SQL}) as workout_count
       FROM public.exercise_entries e
       WHERE user_id = $1 
         AND entry_date >= $2 
@@ -601,6 +648,16 @@ async function getExerciseStatsSummary(
         AND e.entry_date >= $2
         AND e.entry_date <= $3
         AND e.exercise_name != 'Active Calories'
+        AND NOT ${coveredByLinkedSyncSql(
+          'e',
+          'avg_heart_rate',
+          partnerSql ? () => partnerSql : undefined,
+          // Zones are only replaced by zones, with or without an average: a
+          // supplier that recorded none leaves the other copy's in place.
+          (partner) => `(SELECT COALESCE(SUM(supplied.seconds_in_zone), 0)
+            FROM public.exercise_entry_hr_zones supplied
+            WHERE supplied.exercise_entry_id = ${partner}.id)`
+        )}
         ${categorySql}
       GROUP BY z.zone_index
     `;
@@ -648,6 +705,45 @@ async function getExerciseStatsSummary(
   } finally {
     client.release();
   }
+}
+
+/**
+ * The running laps of each entry that also has labelled walking or resting
+ * laps, by entry id. Entries without such laps are left out.
+ */
+async function loadRunningParts(
+  client: PoolClient,
+  entryIds: readonly string[]
+): Promise<Map<string, NonNullable<ExerciseActivityQueryItem['runningPart']>>> {
+  const parts = new Map<
+    string,
+    NonNullable<ExerciseActivityQueryItem['runningPart']>
+  >();
+  if (entryIds.length === 0) return parts;
+  const result = await client.query<TypedLap & { exercise_entry_id: string }>(
+    `SELECT exercise_entry_id, lap_type, distance_meters, duration_seconds,
+            avg_heart_rate
+     FROM public.exercise_entry_laps
+     WHERE exercise_entry_id = ANY($1::uuid[])`,
+    [entryIds]
+  );
+  const lapsByEntry = new Map<string, TypedLap[]>();
+  for (const lap of result.rows) {
+    const laps = lapsByEntry.get(lap.exercise_entry_id);
+    if (laps) laps.push(lap);
+    else lapsByEntry.set(lap.exercise_entry_id, [lap]);
+  }
+  for (const [entryId, laps] of lapsByEntry) {
+    const running = runningPartOfLaps(laps);
+    if (!running?.leavesOutLaps) continue;
+    parts.set(entryId, {
+      distanceMeters: Math.round(running.distanceMeters),
+      durationSeconds: Math.round(running.seconds),
+      avgHeartRate:
+        running.avgHeartRate === null ? null : Math.round(running.avgHeartRate),
+    });
+  }
+  return parts;
 }
 
 /**
@@ -717,8 +813,13 @@ async function queryExerciseActivities(
       );
     }
 
-    const whereSql = whereClauses.join(' AND ');
+    let whereSql = whereClauses.join(' AND ');
 
+    // A linked run is listed once: the copy that supplies the distance, unless
+    // the filters leave that copy out.
+    const partnerListed = (partner: string) =>
+      `${partner}.id IN (SELECT id FROM public.exercise_entries WHERE ${whereClauses.join(' AND ')})`;
+    whereSql += ` AND NOT (COALESCE(distance, 0) > 0 AND ${coveredByLinkedSyncSql('exercise_entries', 'distance', partnerListed)})`;
     const countSql = `SELECT COUNT(*) FROM public.exercise_entries WHERE ${whereSql}`;
     const countResult = await client.query(countSql, params);
     const totalCount = parseInt(String(countResult.rows[0]?.count || '0'), 10);
@@ -768,6 +869,10 @@ async function queryExerciseActivities(
     `;
 
     const itemsResult = await client.query(itemsSql, params);
+    const runningParts = await loadRunningParts(
+      client,
+      itemsResult.rows.map((row: SqlRow) => String(row.id))
+    );
 
     const items: ExerciseActivityQueryItem[] = itemsResult.rows.map(
       (row: SqlRow) => {
@@ -834,6 +939,7 @@ async function queryExerciseActivities(
           source: row.source ? String(row.source) : null,
           notes: row.notes ? String(row.notes) : null,
           hasGpsTrack: row.has_gps_track === true,
+          runningPart: runningParts.get(String(row.id)) ?? null,
           // The column is plain text, so only a known modality is passed on.
           modality: isExerciseModality(row.modality) ? row.modality : null,
         };
@@ -1238,7 +1344,10 @@ async function getPersonalRecordMatrix(
         JOIN public.exercise_entries e ON s.exercise_entry_id = e.id
         ${bodyWeightJoinSql('e')}
         LEFT JOIN public.exercise_preset_entries epe ON epe.id = e.exercise_preset_entry_id
-        WHERE e.user_id = $1 AND (${setLoadSql('e', 's')}) > 0 AND s.reps > 0
+        WHERE e.user_id = $1 AND (${setLoadSql('e', 's')}) > 0
+          -- Same rep limit as epleyOneRepMaxKg: a longer set has no estimate.
+          AND s.reps BETWEEN 1 AND ${ONE_REP_MAX_MAX_REPS}
+          AND NOT ${supersededSetsSql('e')}
           -- Sets done inside interval/WOD sessions aren't comparable strength
           -- efforts; ad-hoc entries (no session) count as standard.
           AND COALESCE(epe.workout_format, 'standard') = 'standard'
@@ -1281,6 +1390,14 @@ async function getMatchedCourses(
   unitSystem: 'metric' | 'imperial' = 'metric'
 ): Promise<MatchedCoursesResponse> {
   const client = await getClient(targetUserId);
+  // What counts as a course activity, and so which linked copy can stand for
+  // the other: one without a duration must not hide the one that has it.
+  const eligibleSql = (alias: string) =>
+    `${alias}.distance > 0.5 AND ${alias}.duration_minutes > 0
+        AND ${alias}.exercise_name != 'Active Calories'
+        AND NOT ${mobilityPredicateSql(alias)}`;
+  const courseActivitySql = `${eligibleSql('exercise_entries')}
+        AND NOT ${coveredByLinkedSyncSql('exercise_entries', 'distance', eligibleSql)}`;
   try {
     const coursesSql = `
       SELECT 
@@ -1290,11 +1407,8 @@ async function getMatchedCourses(
         COUNT(id) as activity_count,
         AVG(distance) as avg_distance_km
       FROM public.exercise_entries
-      WHERE user_id = $1 
-        AND distance > 0.5 
-        AND duration_minutes > 0
-        AND exercise_name != 'Active Calories'
-        AND NOT ${mobilityPredicateSql()}
+      WHERE user_id = $1
+        AND ${courseActivitySql}
       GROUP BY LOWER(exercise_name), exercise_name, category
       HAVING COUNT(id) >= 2
       ORDER BY activity_count DESC
@@ -1315,7 +1429,7 @@ async function getMatchedCourses(
         SELECT id, exercise_name, entry_date, duration_minutes, distance, avg_heart_rate
         FROM public.exercise_entries
         WHERE user_id = $1 AND LOWER(exercise_name) = $2
-          AND NOT ${mobilityPredicateSql()}
+          AND ${courseActivitySql}
         ORDER BY entry_date DESC
         LIMIT ${COURSE_MAX_ACTIVITIES}
       `;

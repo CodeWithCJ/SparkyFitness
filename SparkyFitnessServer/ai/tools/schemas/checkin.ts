@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import {
+  checkInWeight,
+  checkInBodyFat,
+} from '../../../schemas/measurementSchemas.js';
+import {
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
 } from '@workspace/shared';
@@ -10,6 +14,7 @@ import {
   heightUnitEnum,
   measurementsUnitEnum,
   fastingStatusEnum,
+  uuidSchema,
   flagSchema,
   withDayNote,
 } from './common.js';
@@ -157,7 +162,7 @@ const logBiometricsSchema = z
   .object({
     action: z.literal('log_biometrics'),
     entry_date: dateSchema,
-    weight: z.coerce.number().min(0).optional().describe('Weight value'),
+    weight: checkInWeight.optional().describe('Weight value'),
     weight_unit: weightUnitEnum
       .optional()
       .describe('Unit for weight (defaults to kg)'),
@@ -175,11 +180,7 @@ const logBiometricsSchema = z
     measurements_unit: measurementsUnitEnum
       .optional()
       .describe('Unit for body measurements'),
-    body_fat: z.coerce
-      .number()
-      .min(0)
-      .optional()
-      .describe('Body fat percentage'),
+    body_fat: checkInBodyFat.optional().describe('Body fat percentage'),
     // Smart-scale composition. The masses follow weight_unit like weight does;
     // body_water is a percentage and is never unit-converted.
     muscle_mass: z.coerce
@@ -318,9 +319,39 @@ const logFastingSchema = z
       .describe('Current status of the fast'),
     fasting_type: z
       .string()
-      .max(100)
+      .max(50)
       .optional()
       .describe("Type of fasting (e.g., 'Intermittent')"),
+  })
+  .strict();
+
+const listFastingSchema = z
+  .object({
+    action: z.literal('list_fasting'),
+    limit: z
+      .preprocess(pageCount, z.number().int().min(1).max(50).optional())
+      .describe('Fasts per page (1-50, default 20)'),
+    offset: z
+      .preprocess(pageCount, z.number().int().min(0).optional())
+      .describe('Fasts to skip, from the newest (default 0)'),
+  })
+  .strict();
+
+const updateFastingSchema = z
+  .object({
+    action: z.literal('update_fasting'),
+    fast_id: uuidSchema,
+    start_time: z.string().optional(),
+    end_time: z.string().optional(),
+    fasting_status: z.enum(['COMPLETED', 'CANCELLED']).optional(),
+    fasting_type: z.string().max(50).optional(),
+  })
+  .strict();
+
+const deleteFastingSchema = z
+  .object({
+    action: z.literal('delete_fasting'),
+    fast_id: uuidSchema,
   })
   .strict();
 
@@ -456,6 +487,9 @@ export const manageCheckinSchema = z.discriminatedUnion('action', [
   createCategorySchema,
   logMoodSchema,
   logFastingSchema,
+  listFastingSchema,
+  updateFastingSchema,
+  deleteFastingSchema,
   logSleepSchema,
   listCheckinDiarySchema,
   getFastingStatusSchema,
@@ -481,6 +515,9 @@ export const manageCheckinInput = z.object({
       'create_category',
       'log_mood',
       'log_fasting',
+      'list_fasting',
+      'update_fasting',
+      'delete_fasting',
       'log_sleep',
       'list_checkin_diary',
       'get_fasting_status',
@@ -499,7 +536,7 @@ export const manageCheckinInput = z.object({
   // Unpublished, it would be dropped and the call would fall back to today.
   date: dateSchema.optional().describe(withDayNote('Same as entry_date')),
   // biometrics
-  weight: z.coerce.number().min(0).optional().describe('Weight value'),
+  weight: checkInWeight.optional().describe('Weight value'),
   weight_unit: weightUnitEnum
     .optional()
     .describe('Unit for weight (defaults to kg)'),
@@ -512,7 +549,7 @@ export const manageCheckinInput = z.object({
   measurements_unit: measurementsUnitEnum
     .optional()
     .describe('Unit for body measurements'),
-  body_fat: z.coerce.number().min(0).optional().describe('Body fat percentage'),
+  body_fat: checkInBodyFat.optional().describe('Body fat percentage'),
   muscle_mass: z.coerce
     .number()
     .min(0)
@@ -614,20 +651,24 @@ export const manageCheckinInput = z.object({
       'When the reading was taken (ISO 8601 with offset); defaults to now, or noon of entry_date'
     ),
   // fasting
+  fast_id: z
+    .string()
+    .optional()
+    .describe('Fast ID from list_fasting (update_fasting, delete_fasting)'),
   start_time: z
     .string()
     .optional()
-    .describe('Start timestamp (ISO 8601) — for log_fasting'),
+    .describe('Start timestamp (ISO 8601) — for log_fasting, update_fasting'),
   end_time: z
     .string()
     .optional()
-    .describe('End timestamp (ISO 8601) — for log_fasting'),
+    .describe('End timestamp (ISO 8601) — for log_fasting, update_fasting'),
   fasting_status: fastingStatusEnum
     .optional()
     .describe('Fasting session status'),
   fasting_type: z
     .string()
-    .max(100)
+    .max(50)
     .optional()
     .describe("Type of fasting (e.g., 'Intermittent')"),
   // sleep
@@ -660,6 +701,10 @@ export const manageCheckinInput = z.object({
   // get_biometrics_history / list_checkin_diary
   metrics: biometricMetricsSchema,
   include_custom: includeCustomSchema,
-  limit: historyLimitSchema,
-  offset: historyOffsetSchema,
+  limit: historyLimitSchema.describe(
+    'Days per page (1-366, default 60), or fasts for list_fasting (max 50, default 20)'
+  ),
+  offset: historyOffsetSchema.describe(
+    'Days to skip, from the newest (default 0), or fasts for list_fasting (default 0)'
+  ),
 });

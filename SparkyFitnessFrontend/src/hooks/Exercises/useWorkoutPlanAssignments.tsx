@@ -438,6 +438,7 @@ export function useWorkoutPlanAssignments(
             exercise_name: exercise.name,
             category: exercise.category ?? undefined,
             modality,
+            distance_unit: exercise.distance_unit ?? null,
             sets: [
               { ...defaultSetForModality(modality), id: generateClientId() },
             ],

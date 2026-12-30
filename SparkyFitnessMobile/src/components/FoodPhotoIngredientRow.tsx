@@ -13,6 +13,8 @@ import FormInput from './FormInput';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import type { IngredientDraftRow } from '../hooks/useFoodPhotoIngredientDraft';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { usePreferences } from '../hooks/usePreferences';
+import { formatArLength } from '../utils/arScaleLabel';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { energyFromKcal, energyToKcal } from '@workspace/shared';
 
@@ -112,6 +114,9 @@ const FoodPhotoIngredientRow: React.FC<FoodPhotoIngredientRowProps> = ({
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
+  const { preferences } = usePreferences();
+  const lengthUnit =
+    preferences?.default_measurement_unit === 'inches' ? 'inches' : 'cm';
   const [textPrimary, textDanger] = useCSSVariable([
     '--color-text-primary',
     '--color-text-danger-subtle',
@@ -203,7 +208,8 @@ const FoodPhotoIngredientRow: React.FC<FoodPhotoIngredientRowProps> = ({
 
         <TouchableOpacity
           onPress={onRemove}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          activeOpacity={0.7}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 0 }}
           accessibilityRole="button"
           accessibilityLabel={t('foodPhotoEstimate.ingredients.remove', {
             defaultValue: 'Remove {{name}}',
@@ -213,11 +219,23 @@ const FoodPhotoIngredientRow: React.FC<FoodPhotoIngredientRowProps> = ({
         >
           <Icon name="close" size={18} color={textDanger} />
         </TouchableOpacity>
-        <Icon
-          name={expanded ? 'chevron-down' : 'chevron-forward'}
-          size={14}
-          color={textPrimary}
-        />
+        {/* The name area already announces this action, so screen readers skip
+            the chevron. */}
+        <TouchableOpacity
+          testID={`ingredient-toggle-${row.id}`}
+          onPress={onToggle}
+          activeOpacity={0.7}
+          hitSlop={{ top: 10, bottom: 10, left: 0, right: 10 }}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          className="py-1 pl-3 pr-1"
+        >
+          <Icon
+            name={expanded ? 'chevron-down' : 'chevron-forward'}
+            size={14}
+            color={textPrimary}
+          />
+        </TouchableOpacity>
       </View>
 
       {canApplyMatch ? (
@@ -283,6 +301,19 @@ const FoodPhotoIngredientRow: React.FC<FoodPhotoIngredientRowProps> = ({
             keyboardType="decimal-pad"
             className="mb-3"
           />
+
+          {row.measuredSize ? (
+            <Text className="text-text-secondary text-xs mb-3">
+              {t('foodPhotoEstimate.ingredients.measuredSize', {
+                defaultValue:
+                  'Size judged from the table scale: {{length}} × {{width}} {{unit}}, {{height}} {{unit}} high',
+                length: formatArLength(row.measuredSize.lengthCm, lengthUnit),
+                width: formatArLength(row.measuredSize.widthCm, lengthUnit),
+                height: formatArLength(row.measuredSize.heightCm, lengthUnit),
+                unit: lengthUnit === 'inches' ? 'in' : 'cm',
+              })}
+            </Text>
+          ) : null}
 
           {row.manualOverride ? (
             <TouchableOpacity

@@ -24,6 +24,19 @@ const formatExerciseName = (name: string | undefined | null): string => {
   return name;
 };
 
+/**
+ * An entry's exercise details. Diary and session entries nest them in
+ * `exercise_snapshot`; a single entry read by id carries them on the row.
+ */
+const snapshotOf = (
+  entry: ExerciseEntryResponse | Record<string, unknown> | undefined
+): Record<string, unknown> | undefined => {
+  const row = entry as Record<string, unknown> | undefined;
+  const nested = row?.['exercise_snapshot'] as
+    Record<string, unknown> | null | undefined;
+  return nested ?? (row ? { ...row, name: row['exercise_name'] } : undefined);
+};
+
 interface ExerciseSetItem {
   setNumber: number;
   exerciseName: string;
@@ -114,8 +127,7 @@ export const WorkoutSessionBreakdown = ({
     const items: ExerciseSetItem[] = [];
 
     for (const entry of sessionExercises) {
-      const snapshot = entry?.exercise_snapshot as
-        Record<string, unknown> | undefined;
+      const snapshot = snapshotOf(entry);
       const exerciseName = formatExerciseName(
         (snapshot?.['name'] as string) || 'Exercise'
       );
@@ -195,8 +207,7 @@ export const WorkoutSessionBreakdown = ({
   const musclesByExerciseName = useMemo(() => {
     const map = new Map<string, { primary: string[]; secondary: string[] }>();
     for (const entry of sessionExercises) {
-      const snapshot = entry?.exercise_snapshot as
-        Record<string, unknown> | undefined;
+      const snapshot = snapshotOf(entry);
       const exerciseName = formatExerciseName(
         (snapshot?.['name'] as string) || 'Exercise'
       );

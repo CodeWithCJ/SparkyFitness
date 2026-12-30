@@ -1,3 +1,4 @@
+import { DiaryShareMenu } from '@/components/share/ScreenShares';
 import { getMealTypeLabels } from '@/utils/mealTypeLabels';
 import { YesterdayChoiceDialog } from './CopyYesterdayButton';
 import { useCopyTime } from '@/hooks/Diary/useCopyTime';
@@ -12,26 +13,44 @@ import NutritionSummaryCard, { DayTotals } from './NutritionSummaryCard';
 import DailyProgress from './DailyProgress';
 import WaterIntake from './WaterIntake';
 import CaffeineCard from './CaffeineCard';
+import { CustomReportCard } from './CustomReportCard';
 import BloodAlcoholCard from './BloodAlcoholCard';
 import RoutinesCard from './RoutinesCard';
+import { useCustomReportList } from '@/hooks/Reports/useCustomReports';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useRoutinesForDay } from '@/hooks/CheckIn/useRoutines';
 import DailyScoresCard from './DailyScoresCard';
+import BodyBatteryStressCard from './BodyBatteryStressCard';
 import WeightWidgetCard from './WeightWidgetCard';
-import { hasVisibleScores } from './dailyScoresVisibility';
+import { hasRecoveryReadings, hasVisibleScores } from './dailyScoresVisibility';
 import { useDailyScores } from '@/hooks/Reports/useReports';
+import { useRecoveryV4 } from '@/hooks/Reports/useRecoveryV4';
+import { useBodyBatteryStress } from '@/hooks/Diary/useBodyBatteryStress';
+import AchievementsCard from './AchievementsCard';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
+import DiarySelectionActions from './DiarySelectionActions';
+import {
+  type DiarySelection,
+  rowKey,
+} from '@/hooks/Diary/useDiarySelectionActions';
 import ExerciseCard from './ExerciseCard';
 import DailyCompletenessBar from './DailyCompletenessBar';
+import InjuryCheckinCard from '@/pages/Injuries/InjuryCheckinCard';
+import { useInjuries } from '@/hooks/Injuries/useInjuries';
+import { isInjuryOpen } from '@workspace/shared';
+import { Bandage } from 'lucide-react';
 import DiaryWidgetGrid, { type DiaryWidget } from './DiaryWidgetGrid';
 import { YearInReviewCard } from '@/pages/Reports/YearInReview/YearInReviewCard';
-import { mealWidgetKey } from '@/utils/dashboardLayout';
+import { customReportWidgetKey, mealWidgetKey } from '@/utils/dashboardLayout';
 import {
+  Award,
   Activity,
+  BatteryCharging,
   Flame,
   Salad,
   Droplet,
+  BarChart3,
   Coffee,
   Wine,
   Scale,
@@ -91,6 +110,10 @@ import {
   useChallenges,
   useChallengesAvailable,
 } from '@/hooks/Challenges/useChallenges';
+import {
+  useAchievementsAvailable,
+  useAchievementsOverview,
+} from '@/hooks/Achievements/useAchievements';
 import { useNutrientGoalPreferences } from '@/hooks/Settings/useNutrientGoalPreferences';
 import { getCalorieBudget } from '@/utils/calorieBudget';
 
@@ -418,6 +441,34 @@ const Diary = () => {
     [availableMealTypes]
   );
 
+  const [selection, setSelection] = useState<DiarySelection>({
+    rows: null,
+    busy: false,
+  });
+  useOnChange([activeUserId, selectedDate], () =>
+    setSelection({ rows: null, busy: false })
+  );
+  // Keep the checked rows in sync with refetches and changes to visible meals.
+  if (selection.rows && !selection.busy) {
+    const remaining = new Map(
+      [...selection.rows].filter(([key, row]) => {
+        const entries = row.meal ? foodEntryMeals : foodEntries;
+        return (
+          visibleMealTypes.some((type) => type.id === row.typeId) &&
+          entries?.some(
+            (entry) =>
+              rowKey(entry.id, row.meal) === key &&
+              (!entry.meal_type_id || entry.meal_type_id === row.typeId)
+          )
+        );
+      })
+    );
+    if (remaining.size !== selection.rows.size)
+      setSelection((previous) =>
+        previous === selection ? { rows: remaining, busy: false } : previous
+      );
+  }
+
   // Some Garmin sync fields (e.g. lactate_threshold, fitness_age) can create a
   // daily_health_metrics row for a date even when none of the metrics this
   // card actually displays came back populated (no real wearable, FIT-only
@@ -431,22 +482,56 @@ const Diary = () => {
   // single-provider by design -- it badges metrics.source_provider -- so this
   // selects one row rather than merging several, which would mislabel the badge.
   const todaysHealthMetrics = selectDisplayableHealthMetrics(healthMetricsData);
-  // The card is left out of the grid when none of the three scores has data
-  // (the card shares this query, so it costs no extra request).
+  // The morning endpoint can have data even when the daily scores endpoint is empty.
+  // Both queries are shared with the widget, so mounting it reuses the result.
   const { data: dailyScoresData } = useDailyScores(selectedDate, activeUserId);
-  const showDailyScores = hasVisibleScores(dailyScoresData);
+  const hasDayScores = hasVisibleScores(dailyScoresData);
+  const today = todayInZone(timezone);
+  const { data: recoveryOnlyData } = useRecoveryV4(
+    selectedDate,
+    7,
+    activeUserId,
+    Boolean(dailyScoresData) && !hasDayScores && selectedDate <= today,
+    { watchMorning: selectedDate === today }
+  );
+  const recoveryOnlyDay = recoveryOnlyData?.rows.find(
+    (day) => day.date === selectedDate
+  );
+  const recoveryOnlyPoint =
+    recoveryOnlyDay?.morning?.state === 'fixed'
+      ? recoveryOnlyDay.morning.point
+      : recoveryOnlyDay;
+  const showDailyScores =
+    hasDayScores ||
+    (recoveryOnlyDay?.morning?.state === 'fixed'
+      ? recoveryOnlyDay.morning.score != null
+      : recoveryOnlyDay?.score != null) ||
+    hasRecoveryReadings(recoveryOnlyPoint?.nightInputs);
+  // Null, so no card, on a day no watch reported either.
+  const bodyBatteryStress = useBodyBatteryStress(selectedDate);
 
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
   const { data: challengeList } = useChallenges(challengesAvailable);
-  const { isShown } = useWebFeatures();
+  // Achievements: owner-only, while the admin and feature switches are on.
+  const achievementsAvailable = useAchievementsAvailable();
+  const { data: achievements } = useAchievementsOverview(achievementsAvailable);
+  const shownAchievements = achievementsAvailable ? achievements : undefined;
+  const { isShown, isExplicitlyOn } = useWebFeatures();
   const routinesEnabled = isShown('routines');
   const { data: routinesData } = useRoutinesForDay(
     selectedDate,
     routinesEnabled
   );
-  const hasRoutines =
-    routinesEnabled && (routinesData?.routines.length ?? 0) > 0;
+  // With none yet, the widget's setup message shows only to someone who
+  // turned Routines on themselves.
+  const showRoutines =
+    routinesEnabled &&
+    routinesData !== undefined &&
+    (routinesData.routines.length > 0 || isExplicitlyOn('routines'));
+  // The person's own; the hook asks for nothing while acting for someone else.
+  const { data: customReports, isLoading: customReportsLoading } =
+    useCustomReportList();
   const myChallenges = useMemo(
     () =>
       challengesAvailable
@@ -455,11 +540,28 @@ const Diary = () => {
     [challengesAvailable, challengeList]
   );
 
+  // Injuries are owner-only and asked about only while one is open.
+  const injuriesEnabled = !isActingOnBehalf && isShown('injuries');
+  const { data: injuryData } = useInjuries(injuriesEnabled);
+  // Only from the day the injury started: an earlier day has nothing to rate.
+  const openInjuries = useMemo(
+    () =>
+      injuriesEnabled
+        ? (injuryData ?? []).filter(
+            (injury) =>
+              isInjuryOpen(injury) && injury.started_on <= selectedDate
+          )
+        : [],
+    [injuriesEnabled, injuryData, selectedDate]
+  );
+
   // Build the ordered widget registry: energy, nutrition, water, one card per
   // visible meal type, then exercise. Keys match buildWidgetKeys() so the saved
   // grid layout reconciles cleanly against the user's current meal types.
   const widgets: DiaryWidget[] = useMemo(() => {
-    if (!effectiveGoals) return [];
+    // Saved report tiles are kept only while the registry knows them, so the layout waits
+    // for the report list rather than saving over them.
+    if (!effectiveGoals || customReportsLoading) return [];
     const list: DiaryWidget[] = [
       {
         key: 'energy',
@@ -500,6 +602,21 @@ const Diary = () => {
       },
     ];
 
+    if (showDailyScores) {
+      list.push({
+        key: 'dailyScores',
+        title: t('dailyScores.title', 'Daily scores'),
+        icon: Activity,
+        // The three cards carry their own frames, and sit apart from the meal
+        // timeline, so no frame and no rail.
+        seamless: true,
+        rail: false,
+        render: () => (
+          <DailyScoresCard date={selectedDate} userId={activeUserId} />
+        ),
+      });
+    }
+
     if (todaysHealthMetrics) {
       list.push({
         key: 'healthMetrics',
@@ -517,18 +634,12 @@ const Diary = () => {
       });
     }
 
-    if (showDailyScores) {
+    if (bodyBatteryStress) {
       list.push({
-        key: 'dailyScores',
-        title: t('dailyScores.title', 'Daily scores'),
-        icon: Activity,
-        // The three cards carry their own frames, and sit apart from the meal
-        // timeline, so no frame and no rail.
-        seamless: true,
-        rail: false,
-        render: () => (
-          <DailyScoresCard date={selectedDate} userId={activeUserId} />
-        ),
+        key: 'bodyBatteryStress',
+        title: t('bodyBatteryStress.title', 'Body Battery & Stress'),
+        icon: BatteryCharging,
+        render: () => <BodyBatteryStressCard day={bodyBatteryStress} />,
       });
     }
 
@@ -549,6 +660,8 @@ const Diary = () => {
         seamless: true,
         render: () => (
           <MealCard
+            selection={selection}
+            onSelectionChange={setSelection}
             copyTimeChoice={copyTimeChoice}
             onEditCopyPreference={() => setEditingCopyFor(activeUserId)}
             meal={{
@@ -618,8 +731,28 @@ const Diary = () => {
       });
     }
 
-    // Only while the Routines feature is on and the person has routines.
-    if (hasRoutines) {
+    if (shownAchievements) {
+      list.push({
+        key: 'achievements',
+        title: t('achievements.title', 'Achievements'),
+        icon: Award,
+        render: () => <AchievementsCard overview={shownAchievements} />,
+      });
+    }
+
+    if (openInjuries.length > 0) {
+      list.push({
+        key: 'injuries',
+        title: t('injuries.title', 'Injuries'),
+        icon: Bandage,
+        render: () => (
+          <InjuryCheckinCard injuries={openInjuries} date={selectedDate} />
+        ),
+      });
+    }
+
+    // Only while the Routines feature is on, and there is something to show.
+    if (showRoutines) {
       list.push({
         key: 'routines',
         title: t('routines.title', 'Routines'),
@@ -647,15 +780,34 @@ const Diary = () => {
         icon: Wine,
         render: () => <BloodAlcoholCard date={selectedDate} />,
       });
+      // Hidden until shown from the Layout button (see DiaryWidgetGrid).
+      if (activeUserId) {
+        for (const report of customReports ?? []) {
+          list.push({
+            key: customReportWidgetKey(report.id),
+            title: report.name,
+            icon: BarChart3,
+            render: () => (
+              <CustomReportCard
+                report={report}
+                selectedDate={selectedDate}
+                userId={activeUserId}
+              />
+            ),
+          });
+        }
+      }
     }
 
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     effectiveGoals,
+    customReportsLoading,
     summaryData?.calorieBalance,
     calorieGoalPreference,
     visibleMealTypes,
+    selection,
     availableMealTypes,
     activeUserId,
     copyTimeChoice,
@@ -670,9 +822,13 @@ const Diary = () => {
     todaysHealthMetrics,
     loadingHealthMetrics,
     isActingOnBehalf,
+    customReports,
     myChallenges,
+    shownAchievements,
     showDailyScores,
-    hasRoutines,
+    bodyBatteryStress,
+    showRoutines,
+    openInjuries,
     t,
   ]);
 
@@ -700,9 +856,20 @@ const Diary = () => {
             }}
             className="grid-cols-none flex mb-0 items-center gap-2"
           />
+          <DiaryShareMenu date={selectedDate} />
         </div>
       </div>
 
+      {selection.rows && (
+        <DiarySelectionActions
+          key={JSON.stringify([activeUserId, selectedDate])}
+          rows={selection.rows}
+          busy={selection.busy}
+          sourceDate={selectedDate}
+          timeChoice={dateCopyChoice}
+          update={setSelection}
+        />
+      )}
       <YearInReviewCard />
 
       <DailyCompletenessBar date={selectedDate} />

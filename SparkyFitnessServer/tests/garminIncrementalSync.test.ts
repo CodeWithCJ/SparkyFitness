@@ -75,6 +75,36 @@ describe('Garmin syncGarminData - Incremental Chunk Resilience', () => {
     expect(partialErrors?.[0]).toContain('Connection reset on chunk 2');
   });
 
+  it('stops asking Garmin for activities once it has hit the rate limit', async () => {
+    const activities = vi
+      .spyOn(garminConnectService, 'fetchGarminActivitiesAndWorkoutsChunk')
+      .mockRejectedValue(
+        new Error('Garmin rate limit hit: GET activitylist-service')
+      );
+
+    vi.spyOn(
+      garminConnectService,
+      'fetchGarminHealthAndWellnessChunk'
+    ).mockResolvedValue({ data: {} });
+
+    vi.spyOn(
+      garminConnectService,
+      'fetchGarminNutritionDiaryChunk'
+    ).mockResolvedValue({ nutrition_data: [] });
+
+    const result = await syncGarminData(
+      'user-1',
+      'manual',
+      '2026-08-01',
+      '2026-08-15'
+    );
+
+    // Three chunks, but Garmin is asked once: the other two are skipped.
+    expect(activities).toHaveBeenCalledTimes(1);
+    expect(result.activities?.error).toContain('rate limit');
+    expect(result.activities?.error).toContain('skipped');
+  });
+
   it('marks phase with error if all chunks fail in that phase', async () => {
     vi.spyOn(
       garminConnectService,

@@ -27,7 +27,7 @@ const HeartRateWorkoutsSection: React.FC<HeartRateWorkoutsSectionProps> = ({
   const { t } = useTranslation();
   const { formatDateInUserTimezone, dateFormat, timezone } = usePreferences();
   const { setDayWindow } = heartRateWindow;
-  const { relevantWorkouts, hrSampleBuckets } = data;
+  const { relevantWorkouts, hrSampleBuckets, workoutNameById } = data;
 
   return (
     <div className="space-y-6 border-t border-border/60 pt-8">
@@ -77,11 +77,7 @@ const HeartRateWorkoutsSection: React.FC<HeartRateWorkoutsSectionProps> = ({
                 const formattedD = w.entry_date
                   ? formatDateInUserTimezone(w.entry_date, dateFormat)
                   : '';
-                const name =
-                  w.exercises?.name ||
-                  (typeof w['exercise_name'] === 'string'
-                    ? w['exercise_name']
-                    : 'Workout');
+                const name = workoutNameById.get(w.id);
                 const hrInfo = w['avg_heart_rate']
                   ? ` (${w['avg_heart_rate']} bpm)`
                   : '';
@@ -108,6 +104,7 @@ const HeartRateWorkoutsSection: React.FC<HeartRateWorkoutsSectionProps> = ({
           {displayedWorkouts.map((w) => (
             <WorkoutHeartRateItem
               key={w.id}
+              name={workoutNameById.get(w.id)}
               workout={w}
               hrSampleBuckets={hrSampleBuckets}
               chartTheme={chartTheme}

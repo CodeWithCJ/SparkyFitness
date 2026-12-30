@@ -48,12 +48,19 @@ jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({
     isShown: () => true,
     isEnabled: () => true,
+    isExplicitlyOn: () => false,
     hiddenCustomCategories: new Set<string>(),
   }),
+}));
+jest.mock('@/hooks/Reports/useCustomReports', () => ({
+  useCustomReportList: () => ({ data: [] }),
 }));
 jest.mock('@/hooks/CheckIn/useRoutines', () => ({
   useRoutinesForDay: () => ({ data: { routines: [] } }),
   useSetRoutineDone: () => ({ mutate: jest.fn() }),
+}));
+jest.mock('@/hooks/Injuries/useInjuries', () => ({
+  useInjuries: () => ({ data: [] }),
 }));
 jest.mock('@/hooks/Diary/useDailyProgress', () => ({
   useDailySummary: () => ({
@@ -82,11 +89,21 @@ jest.mock('@/hooks/Challenges/useChallenges', () => ({
   useChallengesAvailable: () => ({ available: false, isLoading: false }),
   useChallenges: () => ({ data: undefined }),
 }));
+jest.mock('@/hooks/Achievements/useAchievements', () => ({
+  useAchievementsAvailable: () => false,
+  useAchievementsOverview: () => ({ data: undefined }),
+}));
 jest.mock('@/hooks/useGenericHealth', () => ({
   useDailyHealthMetrics: () => ({ data: [] }),
 }));
+jest.mock('@/hooks/Diary/useBodyBatteryStress', () => ({
+  useBodyBatteryStress: () => null,
+}));
 jest.mock('@/hooks/Reports/useReports', () => ({
   useDailyScores: () => ({ data: undefined }),
+}));
+jest.mock('@/hooks/Reports/useRecoveryV4', () => ({
+  useRecoveryV4: () => ({ data: undefined }),
 }));
 jest.mock('@/pages/Diary/DiaryWidgetGrid', () => ({
   __esModule: true,

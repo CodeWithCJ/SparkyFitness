@@ -2,7 +2,9 @@ import type {
   AdaptiveTdeeResult,
   CalorieCyclingDay,
   LactationEnergy,
+  WorkoutRefuelDay,
   CalorieTargetResult,
+  WeeklyCalorieBudgetDay,
 } from '@workspace/shared';
 
 export type AdaptiveTdeeData = Partial<AdaptiveTdeeResult>;
@@ -37,6 +39,10 @@ export interface CalorieTargetBreakdownProps {
   adaptiveActivitySeparate?: boolean;
   /** How calorie cycling set this day's goal (#2327), from the daily summary. */
   calorieCycling?: CalorieCyclingDay;
+  /** How the weekly calorie budget moved this day's goal. */
+  weeklyBudget?: WeeklyCalorieBudgetDay;
   /** Extra calories while breastfeeding (#1929) on this day. */
   breastfeeding?: LactationEnergy;
+  /** What the day's workouts added to the goal (Workout refuel). */
+  workoutRefuel?: WorkoutRefuelDay;
 }

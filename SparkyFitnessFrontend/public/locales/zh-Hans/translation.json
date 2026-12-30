@@ -17,7 +17,8 @@
     "labs": "检验结果",
     "challenges": "挑战",
     "immunizations": "疫苗接种",
-    "journal": "日记"
+    "journal": "日记",
+    "social": "社交功能"
   },
   "aboutDialog": {
     "title": "关于SparkyFitness",
@@ -48,8 +49,8 @@
     "express": "Express",
     "postgreSQL": "PostgreSQL",
     "applicationVersion2": "应用版本：<strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "在 Discord 加入我们的社区：<link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "如需更多信息，请访问<link>GitHub 仓库</link>。"
+    "joinOurCommunityOnDiscord2": "加入我们的 Discord 社群：<site>discord.gg/vcnMT5cPEA</site>",
+    "forMoreInformationVisitThe2": "如需更多信息，请前往 <site>GitHub 仓库</site>。"
   },
   "medications": {
     "tabs": {
@@ -727,6 +728,25 @@
       "qid": "每日四次（QID）",
       "prn": "按需服用",
       "custom": "自定义"
+    },
+    "stock": {
+      "title": "库存",
+      "low": "库存偏低",
+      "out": "已用完",
+      "servings": "份",
+      "units": "单位",
+      "daysLeft_other": "约剩 {{count}} 天",
+      "notTracked": "数一下手头的数量，Sparky 会扣掉你每次记录为已服用的剂量。",
+      "refill": "补充",
+      "edit": "编辑库存",
+      "track": "追踪库存",
+      "onHand": "现有（{{unit}}）",
+      "unitsPerDose": "每次用量",
+      "lowThreshold": "低于或等于（{{unit}}）时提醒",
+      "lowDays": "剩余天数达到时提醒",
+      "stop": "停止追踪",
+      "added": "新增数量（{{unit}}）",
+      "unitsPerDoseHint": "你计数的数量每次使用多少。留空表示 1。"
     }
   },
   "nutrition": {
@@ -761,7 +781,8 @@
     "waterContent": "水分含量",
     "alcohol": "酒精",
     "abv": "酒精度（%）",
-    "addedSugars": "添加糖"
+    "addedSugars": "添加糖",
+    "salt": "盐"
   },
   "calculationSettings": {
     "showNetCarbs": "显示净碳水数值（总碳水减去纤维素含量）",
@@ -1202,8 +1223,6 @@
       "weightDuration": "重量与时长（负重支撑）"
     },
     "importFit": {
-      "title": "导入 FIT 文件",
-      "description": "上传从你的设备或应用导出的 FIT 活动文件（一次最多 10 个）。每个文件都会成为一条包含心率、圈速和其他报告数据的日记条目。重新上传文件会更新其条目.",
       "importButton": "导入 {{count}} 个文件",
       "importing": "正在导入...",
       "successTitle": "导入完成",
@@ -1218,7 +1237,13 @@
       "detailsColumn": "详情",
       "statusCreated": "已导入",
       "statusUpdated": "已更新",
-      "statusFailed": "失败"
+      "statusFailed": "失败",
+      "filesTitle": "导入训练文件",
+      "filesDescription": "上傳由裝置或應用程式匯出嘅 FIT、GPX 或 TCX 訓練檔案（每次最多 10 個，每個 10 MB）。每個檔案會變成一條日誌，包含路線、心率同圈數。重新上傳檔案會更新原有日誌；已喺日誌入面嘅訓練會跳過.",
+      "statusSkipped": "已跳过",
+      "skippedDescription": "已导入 {{imported}} 个，{{skipped}} 个已在日记中。",
+      "alreadyInDiary": "已在日记中：{{name}}，{{date}}（{{source}}）。",
+      "importAnyway": "仍然导入"
     },
     "importHistoryCSV": {
       "fileTooLarge": "所选文件过大。请上传小于 25MB 的文件.",
@@ -1235,7 +1260,7 @@
       "copyTooltip": "复制“{{value}}”",
       "customFieldsInfo": "活动字段和值是你可以为每条运动记录添加的自定义字段.",
       "dataCleared": "所有已解析的数据已清除.",
-      "description": "上传包含你历史运动记录的 CSV 文件。系统会创建不存在的运动或预设，并导入你的记录、组数和活动详情.",
+      "description": "上传包含历史运动记录的 CSV 文件，或由 Hevy、FitNotes、Strong、StrongLifts 5x5、Fitbod、JEFIT 或 Liftosaur 导出的文件。系统会自动识别格式；如果动作或预设不存在，会创建新条目，并导入你的记录、组数和活动详情。",
       "downloadTemplate": "下载模板",
       "emptyEntryAdded": "已添加新的空条目。请填写详情.",
       "emptyFile": "所选文件为空.",
@@ -1263,7 +1288,9 @@
       "copiedToClipboard": "“{{value}}”已复制到剪贴板.",
       "importError": "导入运动历史失败。请重试.",
       "partialImportError": "部分条目无法导入：{{details}}",
-      "partialBatchesImported": "{{total}} 条中有 {{completed}} 条已在之前批次导入。"
+      "partialBatchesImported": "{{total}} 条中有 {{completed}} 条已在之前批次导入。",
+      "rowsSkippedWarning": "有 {{count}} 行无法解析，已跳过。",
+      "detectedAppHint": "检测到 {{app}} 导出文件。导入前可按需在下方调整重量／距离单位或日期格式。"
     },
     "exerciseSearch": {
       "add": "添加",
@@ -1339,7 +1366,8 @@
       "viewImages": "查看 {{name}} 的图片",
       "replaceExercise": "替换动作",
       "replaceExerciseNamed": "替换 {{name}}",
-      "sets": "{{completedSets}}／{{totalSets}} 组"
+      "sets": "{{completedSets}}／{{totalSets}} 组",
+      "columnTimeDistance": "时间与距离"
     },
     "workoutFinishSummary": {
       "title": "训练完成",
@@ -1403,7 +1431,8 @@
       "titleSynced": "关联另一个来源的同一项运动",
       "descriptionSynced": "如果其他 App 或设备也同步了这项运动，请将两者关联，热量就只计一次。两边估算都会保留。",
       "noneSynced": "今天找不到其他来源的运动。",
-      "otherWorkout": "另一项运动（{{value}}）"
+      "otherWorkout": "另一项运动（{{value}}）",
+      "replaceWarning": "这会替换现有关联。当前关联的训练将再次独立显示和计算。"
     },
     "vo2Estimate": {
       "include": "用于 VO2 max 估算",
@@ -1417,6 +1446,52 @@
       "totalHint": "记录的重量即为整体负荷。",
       "perHandHint": "记录的重量是一只哑铃，因此计算训练量时会算两次。",
       "perSideHint": "次数按每侧计算。未标明侧数的一组会视为两侧都做。"
+    },
+    "distanceUnit": {
+      "label": "距离单位",
+      "account": "与我的设置相同",
+      "km": "公里（km）",
+      "miles": "英里（mi）",
+      "m": "米（m）",
+      "hint": "这项运动的距离会使用该单位输入和显示。已记录的距离不会改变。"
+    },
+    "linkedWorkout": {
+      "bpm": "{{value}} bpm",
+      "editLink": "编辑关联",
+      "groupExercises": "运动和组数",
+      "groupRoute": "时间、距离和路线",
+      "groupHeartRate": "心率",
+      "hasRoute": "路线",
+      "thisWorkout": "这次训练",
+      "noOverlap": "这两项在时间上没有重叠。请检查是否为同一次训练。",
+      "takeFrom": "取自",
+      "added": "已自动添加",
+      "partSets": "组数",
+      "partHeartRate": "心率",
+      "partCalories": "卡路里",
+      "givesNothing": "没有使用",
+      "showEntries": "查看已关联项目",
+      "hideEntries": "隐藏已关联项目",
+      "partExercises": "运动",
+      "partTime": "时间",
+      "partDistance": "距离",
+      "avgHeartRate": "平均心率 {{value}}",
+      "more": "更多",
+      "originals": "原始项目",
+      "shownAsOne": "显示为一次训练",
+      "editEntry": "编辑 {{name}}",
+      "deleteEntry": "删除 {{name}}",
+      "chip_other": "{{count}} 個已連結項目",
+      "sets_other": "{{count}} 組"
+    },
+    "addToSynced": {
+      "title": "添加运动",
+      "description": "会保存为你自己的训练，并关联到同步的训练。卡路里数值会保持手表测量结果。",
+      "template": "由范本开始",
+      "noTemplate": "没有范本",
+      "save": "添加训练",
+      "success": "运动已添加。",
+      "error": "添加运动失败。"
     }
   },
   "workoutPresetsManager": {
@@ -1949,7 +2024,6 @@
       "addDialogTitle": "添加家庭访问",
       "familyMemberEmail": "家庭成员邮箱",
       "emailPlaceholder": "输入家庭成员的邮箱",
-      "accountHint": "他们创建 SparkyFitness 账户后即可获得访问权限（如果还没有账户）",
       "accessPermissions": "访问权限",
       "canManageDiary": "可管理日记",
       "canManageDiaryHelp": "允许受托人代你记录餐食、训练、饮水和目标。健康记录（睡眠、心情、禁食）会被阻止。授予个人资料只读权限.",
@@ -1988,7 +2062,13 @@
       "deleteRule": "删除访问规则",
       "canManageSymptoms": "可管理症状",
       "canManageSymptomsHelp": "允许受托人代你记录和编辑症状、发作、诱因、治疗方式和照片。月经周期和怀孕相关症状永不共享。日志记录会被阻止。",
-      "managesSymptoms": "正在管理症状"
+      "managesSymptoms": "正在管理症状",
+      "statusAccepted": "等待你处理",
+      "acceptHint": "对方接受后才会开放访问。对方登录时会看到请求。",
+      "coachPreset": "教练预设：仅报告，3 个月",
+      "confirm": "确认 {{email}}",
+      "canViewSocial": "可查看我标记为家庭的社交帖子",
+      "seesSocial": "可查看家庭帖子"
     },
     "customCategories": {
       "title": "自定义监测分类",
@@ -2087,7 +2167,7 @@
         "adminTitle": "Open Food Facts 贡献",
         "serverGateLabel": "允许在此服务器上进行 Open Food Facts 贡献",
         "serverGateHelp": "此服务器开关可启用手动贡献。每位用户在发布前必须预览并确认一个产品和自己的照片。全局凭据是可选的备用方案，供没有个人账户的用户使用.",
-        "onlyDataYouEnteredFrom": "只有你从实体包装输入的数据才符合条件。Open Food Facts 以 ODbL 和数据库内容许可发布结构化数据，你自己的照片以 CC BY-SA 许可。每笔贡献都需要分别确认数据和照片权利。<link>贡献者条款</link>"
+        "onlyDataYouEnteredFrom2": "仅可提交你从实体包装输入的数据。Open Food Facts 以 ODbL 与 Database Contents License 发布结构化数据，你自己的照片则以 CC BY-SA 发布。每次提交都需分别确认数据与照片权利。<site>贡献者条款</site>"
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ 非官方 API — 使用风险自负",
@@ -2110,7 +2190,9 @@
         "fitbit": "Fitbit 开发者控制台",
         "oura": "Oura 开发者门户",
         "googlehealth": "Google Cloud 控制台",
-        "polar": "Polar AccessLink 管理后台"
+        "polar": "Polar AccessLink 管理后台",
+        "huawei": "HUAWEI Developers 控制台",
+        "dexcom": "Dexcom 开发者门户"
       },
       "coros": {
         "regionLabel": "COROS 地区",
@@ -2307,7 +2389,9 @@
         "systemVoiceFree": "系统识别（免费）",
         "loadModels": "加载模型",
         "loadingModels": "正在加载模型…",
-        "openCodeGoModelsLoadFailed": "无法加载 OpenCode Go 模型。请检查 API key 后再试。"
+        "openCodeGoModelsLoadFailed": "无法加载 OpenCode Go 模型。请检查 API key 后再试。",
+        "showMessageTimestamps": "显示消息时间戳",
+        "showMessageTimestampsDescription": "在 Sparky 聊天和教练消息中显示日期和时间。"
       },
       "test": {
         "successTitle": "连接测试成功",
@@ -2506,16 +2590,12 @@
         "title": "运动数据库（CSV）"
       },
       "exerciseHistory": {
-        "description": "导入过去的训练、组数、次数和重量.",
+        "description": "导入过去的训练、组数、次数和重量（支持 SparkyFitness CSV、Hevy、FitNotes、Strong、StrongLifts 5×5、Fitbod、JEFIT 和 Liftosaur）。",
         "title": "训练历史（CSV）"
       },
       "food": {
         "description": "向你的食物库添加可复用的食物（含份量和营养）.",
         "title": "食物数据库（CSV）"
-      },
-      "garminFit": {
-        "description": "从二进制 .fit 文件导入训练和活动数据.",
-        "title": "训练活动（FIT）"
       },
       "importButton": "导入",
       "title": "数据导入",
@@ -2561,6 +2641,62 @@
       "cycle": {
         "title": "周期记录（Flo 或 CSV）",
         "description": "从 Flo 的数据导出或 CSV 文件导入你的经期、症状、心情和检验记录。"
+      },
+      "googleTakeout": {
+        "categories": {
+          "calories": "每日总卡路里",
+          "heartRate": "心率、血压和体温",
+          "hydration": "饮水／水分",
+          "measurements": "身体量度（体重、体脂、身高、基础代谢率）",
+          "sleep": "睡眠时段和阶段",
+          "steps": "每日步数",
+          "workouts": "训练和 TCX 活动"
+        },
+        "categoryResultCounts": "已导入 {{imported}}，跳过 {{skipped}}",
+        "chunkFailedError": "第 {{current}}／{{total}} 批失败：{{message}}",
+        "conflictLabel": "如果某日已有数据",
+        "dialogDescription": "上传 Google Takeout 的 .zip 压缩包，或解压后的 Fit／Google Health 文件。压缩包会先在浏览器本地解压，再上传。",
+        "dialogTitle": "导入 Google Takeout（Google Fit／Health）",
+        "endDate": "截止日期",
+        "filesSummary": "识别到 {{recognized}} 个文件（{{minDate}} 至 {{maxDate}}）",
+        "importErrorTitle": "导入失败",
+        "importPartialTitle": "Google Takeout 导入完成，但有错误",
+        "importSuccessDescription": "你过去的 Google Fit／Google Health 数据已导入。",
+        "importSuccessTitle": "Google Takeout 导入完成",
+        "launcherDescription": "从 Google Takeout .zip 压缩包导入过去所有步数、体重、身体组成、睡眠、训练、TCX 活动摘要、心率和饮水数据。",
+        "launcherTitle": "Google Takeout（Google Fit／Health）",
+        "moreWarnings": "+{{count}} 个警告",
+        "noFilesDescription": "请选择 Google Takeout .zip 压缩包，或解压后的 .json、.csv 或 .tcx 文件。",
+        "noFilesTitle": "未找到支持的文件",
+        "oversizedRequestEntry": "已跳过 {{file}}，因为超过 7.5 MB 的单批上传限制。",
+        "oversizedZipEntry": "已跳过 {{file}}（{{size}} MB 超过每档 15 MB 限制）。",
+        "overwriteTakeout": "更新先前的 Google Takeout 导入",
+        "parseErrorTitle": "无法读取 Takeout 压缩档",
+        "readingArchive": "读取压缩档中…",
+        "resultsTitle": "导入结果",
+        "skipExisting": "跳过已有数据的日期（保护你手动记录和同步的记录）",
+        "startDate": "开始日期",
+        "startImport": "导入数据"
+      },
+      "workoutApps": {
+        "description": "上传 Hevy、FitNotes（Android 或 iOS）、Strong、StrongLifts 5×5、Fitbod、JEFIT 或 Liftosaur 的 CSV 导出文件。系统会自动识别应用格式。",
+        "done": "成功导入 {{count}} 项记录。",
+        "importButton": "导入 {{count}} 项记录",
+        "importErrorTitle": "导入失败",
+        "importSuccessDescription": "已从 {{app}} 导入 {{count}} 条运动记录。",
+        "importSuccessTitle": "训练历史已导入",
+        "launcherDescription": "自动识别并导入 Hevy、FitNotes、Strong、StrongLifts 5×5、Fitbod、JEFIT 或 Liftosaur 的训练历史 CSV。",
+        "sourceDistanceUnit": "来源档距离单位",
+        "sourceExercise": "来源运动",
+        "sourceWeightUnit": "来源档重量单位",
+        "summary": "{{entries}} 项运动记录、{{sets}} 组、{{exercises}} 种独立运动",
+        "targetExercise": "SparkyFitness 运动名称（可编辑）",
+        "title": "训练应用（Hevy、FitNotes、Strong、Liftosaur…）",
+        "unrecognized": "无法识别受支持的训练应用 CSV 格式。若有自定义字段，请改用通用的“训练历史（CSV）”导入工具。"
+      },
+      "workoutFiles": {
+        "description": "从 .fit、.gpx 和 .tcx 文件导入训练，包含路线、心率和圈数。",
+        "title": "训练活动（FIT、GPX、TCX）"
       }
     },
     "developerResources": {
@@ -2703,7 +2839,8 @@
       "adaptivePlausibilityBandHint": "💡 在自适应模式下，该项设置公式基准，以及每个完整推算的 ±{{band}} {{unit}} 合理范围。显示的推算会逐步变化，证据过时后会逐渐回到公式基准，因此低估活动量会使其维持偏低。",
       "dynamicGoalAdaptiveMethod": "<span>动态目标：</span>使用自适应计算方法时，你的目标由饮食记录和体重趋势推算，因此已包含你平时的活动量，“剩余”即目标减已摄入。请在下方开启<span>单独计算活动热量</span>，即可将每天步数和运动加到一个原本不含这些项目的基准值上。",
       "adaptiveFallbackActivityLevel": "在自适应累计满 {{days}} 天饮食记录之前，你的基准值是 BMR × 该活动等级，之后才应用目标模式；你的运动不会额外加上去。请选择一个已包含你运动量的等级。",
-      "adaptiveFallbackActivitySeparated": "在自适应累计满 {{days}} 天饮食记录之前，你的基准值是 BMR × 该活动等级，之后才应用目标模式。该等级只描述步数和运动以外的活动，因为这两项会单独计算。"
+      "adaptiveFallbackActivitySeparated": "在自适应累计满 {{days}} 天饮食记录之前，你的基准值是 BMR × 该活动等级，之后才应用目标模式。该等级只描述步数和运动以外的活动，因为这两项会单独计算。",
+      "safetyFloorChild": "子账户始终保留标准安全下限。"
     },
     "mfa": {
       "confirmPassword": "输入密码以继续",
@@ -2714,11 +2851,7 @@
       "enable": "启用",
       "enterCode": "输入 6 位验证码",
       "enterPassword": "输入密码",
-      "generateNewCodes": "生成新的恢复代码",
       "passwordRequired": "请输入你的账户密码以修改安全设置.",
-      "recoveryCodesInfo": "如果你无法使用主要 MFA 方式，恢复代码可用于访问你的账户.",
-      "recoveryCodesTitle": "恢复代码",
-      "saveCodesWarning": "重要提示：请将这些代码保存在安全的地方。它们不会再次显示.",
       "scanQr": "用你的身份验证器应用扫描二维码，并输入生成的代码进行验证.",
       "title": "多因素身份验证（MFA）",
       "totp": "身份验证器应用（TOTP）",
@@ -2726,9 +2859,9 @@
       "totpEnabled": "身份验证器应用当前已启用.",
       "verificationCode": "验证代码",
       "verify": "验证并启用",
-      "yourRecoveryCodes": "你的恢复代码",
       "passwordSsoHint": "若使用 SSO 登录请留空。",
-      "emailUnavailable": "电子邮件验证码不可用：此服务器无法发送邮件，管理员需设置邮件主机、用户名和密码。"
+      "emailUnavailable": "电子邮件验证码不可用：此服务器无法发送邮件，管理员需设置邮件主机、用户名和密码。",
+      "recoveryCodesMoved": "请在“账户安全”中创建恢复码，即使丢失验证器仍可登录。"
     },
     "passkey": {
       "add": "添加密钥",
@@ -3007,26 +3140,12 @@
       "daily": "每日",
       "selectRegion": "选择地区",
       "activateThisProvider": "启用此服务商",
-      "openFoodFactsIsA2": "Open Food Facts 是支持本地化的社区驱动数据库。Sparky 会自动以你在 SparkyFitness 中启用的语言查询产品。如需更多信息，请访问<link>Open Food Facts 门户</link>，或在<link2>Open Food Facts 翻译 Wiki</link2>了解语言支持。",
       "noteForFatsecretYouNeed2": "注意：使用 Fatsecret 时，你需要在 Fatsecret 开发者账户中设置<strong>你的公网 IP</strong>白名单。此过程最多可能需要 24 小时。",
       "yazioIntegrationUsesAnUnofficial": "YAZIO 集成使用一个<strong>非官方、未公开的 API</strong>，并非由 YAZIO 提供或认可。使用它可能<strong2>导致你的 YAZIO 账户被停用</strong2>。若 YAZIO 变更其后端，此 API 也可能<strong3>随时停止运行</strong3>而不另行通知。",
       "forMoreInformationClientCredentials2": "如需更多信息和客户端凭据，请参阅 <1>saganos/yazio_public_api</1>。",
-      "getYourAppIDAnd2": "在<link>Nutritionix 开发者门户</link>获取你的 App ID 和 App Key。",
-      "getYourClientIDAnd2": "在<link>Fatsecret 平台控制台</link>的<strong>REST API OAuth 2.0 凭据</strong>下获取你的 Client ID 和 Client Secret（不是 OAuth 1.0 Consumer Key／Secret）。",
-      "getYourAPIKeyFrom3": "在<link>USDA FoodData Central API 指南</link>中获取你的 API 密钥。",
-      "withingsIntegrationUsesOAuth2You2": "Withings 集成使用 OAuth2。添加服务商后，你将被重定向至 Withings 授权访问。<br/>在<link>Withings 开发者控制台</link>中，你必须将回调 URL 设为：",
       "noteGarminConnectIntegrationIs2": "注意：Garmin Connect 集成仅测试了少数指标。请确保你的 Docker Compose 已更新以包含 Garmin 部分。<br/>Sparky Fitness 不会存储你的 Garmin 邮箱或密码。它们仅在登录期间用于获取安全令牌。",
-      "fitbitIntegrationUsesOAuth2You2": "Fitbit 集成使用 OAuth2。添加服务商后，你将被重定向至 Fitbit 授权访问。<br/>在<link>Fitbit 开发者控制台</link>中，你必须将回调 URL 设为：",
-      "ouraIntegrationUsesOAuth2You2": "Oura 集成使用 OAuth2。添加服务商后，你将被重定向至 Oura 授权访问。<br/>在<link>Oura 开发者门户</link>中，你必须将回调 URL 设为：",
-      "stravaIntegrationUsesOAuth2You2": "Strava 集成使用 OAuth2。添加或更新服务商后，你将被重定向至 Strava 授权访问。<br/>在<link>Strava API 控制台</link>中，你必须将「Authorization Callback Domain」设为：",
-      "googleHealthIntegrationUsesOAuth22": "Google Health 集成使用 OAuth2。保存后，请在服务商卡片上点击<strong>连接</strong>以授权访问。<br/>在<link>Google Cloud 控制台</link>中，你的 OAuth 2.0 Web 应用客户端必须设置此回调 URL：",
       "generateAnAPIKeyIn2": "在 Liftosaur 应用中生成 API 密钥：设置 > API 密钥（以 <span>lftsk_</span> 开头）。使用 Liftosaur API 需要 Liftosaur Pro 订阅。",
       "theSwissFoodCompositionDatabase2": "瑞士食品成分数据库 API 免费、公开，且无需任何凭据。搜索和营养数值标签支持的语言为<strong>英语（en）</strong>、<strong2>德语（de）</strong2>、<strong3>法语（fr）</strong3>和<strong4>意大利语（it）</strong4>。",
-      "ifYourActiveLanguageIn2": "若你在 SparkyFitness 中启用的语言不受支持，API 查询将默认使用英语。更多详情请参阅<link>瑞士食品成分数据库</link>的官方门户。",
-      "theCanadianNutrientFileCNF2": "加拿大营养素档案（CNF）包含由加拿大卫生部依<link>开放政府许可 – 加拿大</link>发布的信息。它免费、公开，且无需任何凭据。支持的语言为<strong>英语（en）</strong>和<strong2>法语（fr）</strong2>。",
-      "forMoreDetailsSeeThe2": "更多详情请参阅<link>加拿大营养素档案（加拿大卫生部）</link>的官方门户。",
-      "theFreeExerciseDBProvider2": "Free Exercise DB 服务商公开、免费，且无需任何凭据。它直接从<link>GitHub 上的 yuhonas/free-exercise-db</link>社区仓库获取动作数据。",
-      "theWgerProviderIsPublic2": "wger 服务商公开、免费，且无需任何凭据。它直接从官方<link>wger 项目网站</link>获取训练和动作数据。",
       "europeMcpeuCorosComNot": "欧洲（mcpeu.coros.com）<span>（尚未测试）</span>",
       "mainlandChinaMcpcnCorosCom": "中国大陆（mcpcn.coros.com）<span>（尚未测试）</span>",
       "ensureLocalUrl": "若在本机测试，也请确保你的本地 URL 正确。",
@@ -3034,7 +3153,32 @@
       "garminServiceUnreachable": "无法连接到 Garmin 服务",
       "garminServiceUnreachableDescription": "SparkyFitness 无法连接到 Garmin 服务，因此无法同步 Garmin 数据。请检查 Garmin 微服务是否正在运行。",
       "hevyDaily": "每日 21:00",
-      "hevyDailyHelp": "每日 Hevy 同步会在你 SparkyFitness 时区 21:00 或之后执行。仅 21:00 或之后成功同步，才计入当晚。自动同步需要提供商启用。"
+      "hevyDailyHelp": "每日 Hevy 同步会在你 SparkyFitness 时区 21:00 或之后执行。仅 21:00 或之后成功同步，才计入当晚。自动同步需要提供商启用。",
+      "enterHuaweiClientID": "输入 Huawei Client ID",
+      "enterHuaweiClientSecret": "输入 Huawei Client Secret",
+      "copyCallbackUrl": "复制回调 URL",
+      "openFoodFactsIsA3": "Open Food Facts 是社区维护的数据库，支持多语言。Sparky 会按你在 SparkyFitness 设置的语言自动查询产品。如需了解更多，请前往 <site>Open Food Facts 门户网站</site>，或参阅 <link2>Open Food Facts 翻译 Wiki</link2> 了解语言支持。",
+      "getYourAppIDAnd3": "请到 <site>Nutritionix 开发者门户</site> 获取你的 App ID 和 App Key。",
+      "getYourClientIDAnd3": "请到 <site>Fatsecret 平台仪表板</site> 的 <strong>REST API OAuth 2.0 凭据</strong> 获取你的 Client ID 和 Client Secret（不是 OAuth 1.0 的 Consumer Key／Secret）。",
+      "getYourAPIKeyFrom4": "请到 <site>USDA FoodData Central API 指南</site> 获取你的 API Key。",
+      "withingsIntegrationUsesOAuth2You3": "Withings 集成使用 OAuth2。添加提供者后会跳转到 Withings 授权。<br/>在你的 <site>Withings 开发者仪表板</site> 中，必须将回调 URL 设为：",
+      "fitbitIntegrationUsesOAuth2You3": "Fitbit 集成使用 OAuth2。添加提供者后会跳转到 Fitbit 授权。<br/>在你的 <site>Fitbit 开发者仪表板</site> 中，必须将回调 URL 设为：",
+      "ouraIntegrationUsesOAuth2You3": "Oura 集成使用 OAuth2。添加提供者后会跳转到 Oura 授权。<br/>在你的 <site>Oura 开发者门户</site> 中，必须将回调 URL 设为：",
+      "huaweiIntegrationUsesOAuth2You": "Huawei Health 使用你自己的 Huawei 应用。添加提供者后会跳转到 Huawei 授权。<br/>在 <site>HUAWEI Developers 控制台</site> 中，必须将应用的回调 URL 设为完全相同：",
+      "stravaIntegrationUsesOAuth2You3": "Strava 集成使用 OAuth2。添加或更新提供者后会跳转到 Strava 授权。<br/>在你的 <site>Strava API 仪表板</site> 中，必须将「Authorization Callback Domain」设为：",
+      "googleHealthIntegrationUsesOAuth23": "Google Health 集成使用 OAuth2。保存后，请在提供者卡片点击 <strong>连接</strong> 授权。<br/>在你的 <site>Google Cloud Console</site> 中，OAuth 2.0 Web 应用客户端必须有这个回调 URL：",
+      "ifYourActiveLanguageIn3": "如果你在 SparkyFitness 的语言不受支持，API 查询将默认使用英文。详情请参阅官方入口 <site>瑞士食物成分数据库</site>。",
+      "theCanadianNutrientFileCNF3": "加拿大营养档案（CNF）包含加拿大卫生部依 <site>加拿大政府开放数据许可</site> 发布的数据。免费、公开，无需凭据。支持语言为 <strong>英语（en）</strong> 和 <strong2>法语（fr）</strong2>。",
+      "forMoreDetailsSeeThe3": "详情请参阅 <site>加拿大营养档案（加拿大卫生部）</site> 官方入口。",
+      "theFreeExerciseDBProvider3": "Free Exercise DB 提供者是公开、免费，且无需凭据。它会直接从 <site>GitHub 上 yuhonas/free-exercise-db</site> 的社区仓库获取动作数据。",
+      "theWgerProviderIsPublic3": "wger 提供者是公开、免费，且无需凭据。它会直接从官方 <site>wger 项目网站</site> 获取运动与动作数据。",
+      "enterDexcomClientID": "输入 Dexcom 客户端 ID",
+      "enterDexcomClientSecret": "输入 Dexcom 客户端密钥",
+      "dexcomIntegrationUsesOAuth2You2": "Dexcom 集成使用 OAuth2。添加供应商后，会跳转至 Dexcom 授权访问。<br/>在你的 <link>Dexcom 开发者门户</link>，必须将重定向 URI 设置为：",
+      "garminPersonalApiKeyRefused": "Garmin 已不再接受此密钥",
+      "garminPersonalApiStatusUnavailable": "目前无法获取 Garmin 连接状态",
+      "connectedToGarminWithApiKey": "已使用个人 API 密钥连接 Garmin",
+      "garminPersonalApiKeyReplace": "密钥会加密保存，之后不会再次显示。若要使用新密钥，请先断开连接，再重新添加 Garmin。"
     },
     "externalProviderList": {
       "dragToReorderProvider": "拖拽以重新排序服务商",
@@ -3073,7 +3217,6 @@
       "passwordIsRequired": "需要密码。",
       "scanQRCodeToVerify": "扫描二维码以验证。",
       "totpDisabled": "TOTP 已停用。",
-      "backupCodesGenerated": "备用码已生成。",
       "failedToPerformAction": "无法执行此操作",
       "totpVerifiedAndEnabled": "TOTP 已验证并启用！",
       "failedToVerifyTOTP": "无法验证 TOTP：{{message}}",
@@ -3112,11 +3255,7 @@
       "updated": "已更新 {{updated}} 项",
       "howToImproveThis": "如何改进此功能？",
       "helpImproveThisIntegrationBy": "通过分享匿名模拟数据来帮助改进此集成！",
-      "supportedLanguagesEnglishEnGerman": "支持语言：<strong>英语（en）</strong>、<strong2>德语（de）</strong2>、<strong3>法语（fr）</strong3>和<strong4>意大利语（it）</strong4>。若你启用的语言不受支持，将默认使用英语。<link>瑞士食品成分数据库</link>",
       "importingCatalogFoods": "导入目录中：{{processed}}／{{total}} 种食物",
-      "fetchesExerciseDataDirectlyFrom2": "直接从<link>GitHub 上的 yuhonas/free-exercise-db</link>社区仓库获取动作数据。",
-      "theWgerProviderIsPublic2": "wger 服务商公开、免费，且无需任何凭据。它直接从官方<link>wger 项目网站</link>获取训练和动作数据。",
-      "forMoreDetailsOrTo2": "更多详情或管理你的集成，请访问<link>{{label}}</link>。",
       "lastSync2": "上次同步：{{value}}",
       "tokenExpires2": "令牌到期：{{value}}",
       "noteFromCodewithCJIDon": "<strong>CodewithCJ 的备注：</strong>我不拥有 {{provider_name}} 设备／订阅。",
@@ -3131,7 +3270,12 @@
       "mcpServerToolCount_other": "对话可使用 {{count}} 个工具",
       "mcpServerSendsUserId": "会告知服务器谁在对话",
       "importingCatalogFoodsUnknownTotal": "正在导入目录：已处理 {{processed}} 种食物",
-      "mcpServerTrustsResults": "未经询问即按其结果添加食物"
+      "mcpServerTrustsResults": "未经询问即按其结果添加食物",
+      "supportedLanguagesEnglishEnGerman2": "支持语言：<strong>英语（en）</strong>、<strong2>德语（de）</strong2>、<strong3>法语（fr）</strong3> 和 <strong4>意大利语（it）</strong4>。如果你的语言不受支持，将默认使用英文。<site>瑞士食物成分数据库</site>",
+      "fetchesExerciseDataDirectlyFrom3": "直接从 <site>GitHub 上 yuhonas/free-exercise-db</site> 的社区仓库获取动作数据。",
+      "theWgerProviderIsPublic3": "wger 提供者是公开、免费，且无需凭据。它会直接从官方 <site>wger 项目网站</site> 获取运动与动作数据。",
+      "forMoreDetailsOrTo3": "如需更多信息或管理集成，请前往 <site>{{label}}</site>。",
+      "garminPersonalApiKeyRefused": "Garmin 已不再接受此个人 API 密钥。请断开连接，并在 Garmin Connect 中创建新密钥，然后重新添加 Garmin。"
     },
     "providerSpecificFields": {
       "appURL": "App URL",
@@ -3156,22 +3300,25 @@
       "getYourAPIKeyFrom": "在 Hevy 设置 > API 密钥中获取你的 API 密钥。",
       "syncEntireHistoryOnConnect": "连接时同步完整历史",
       "selectRegion": "选择地区",
-      "openFoodFactsIsA2": "Open Food Facts 是支持本地化的社区驱动数据库。Sparky 会自动以你在 SparkyFitness 中启用的语言查询产品。如需更多信息，请访问<link>Open Food Facts 门户</link>，或在<link2>Open Food Facts 翻译 Wiki</link2>了解语言支持。",
-      "thisIntegrationUsesOAuth2You2": "此集成使用 OAuth2。添加或更新服务商后，你将被重定向至服务商授权访问。<br/>在<link>{{dashboard}}</link>中，你必须将回调 URL 设为：",
-      "stravaIntegrationUsesOAuth2You2": "Strava 集成使用 OAuth2。添加或更新服务商后，你将被重定向至 Strava 授权访问。<br/>在<link>Strava API 控制台</link>中，你必须将「Authorization Callback Domain」设为：",
       "noteGarminConnectIntegrationIs2": "注意：Garmin Connect 集成仅测试了少数指标。请确保你的 Docker Compose 已更新以包含 Garmin 部分。<br/>Sparky Fitness 不会存储你的 Garmin 邮箱或密码。它们仅在登录期间用于获取安全令牌。",
       "generateAnAPIKeyIn2": "在 Liftosaur 应用中生成 API 密钥：设置 > API 密钥（以 <span>lftsk_</span> 开头）。使用 Liftosaur API 需要 Liftosaur Pro 订阅。",
-      "getYourAppIDAnd2": "在<link>Nutritionix 开发者门户</link>获取你的 App ID 和 App Key。",
-      "noteForFatsecretYouNeed2": "注意：使用 Fatsecret 时，你需要在 Fatsecret 开发者账户中设置<strong>你的公网 IP</strong>白名单。此过程最多可能需要 24 小时。<br/>在<link>Fatsecret 平台控制台</link>的<strong2>REST API OAuth 2.0 凭据</strong2>下获取你的 Client ID 和 Client Secret（不是 OAuth 1.0 Consumer Key／Secret）。",
-      "getYourAPIKeyFrom3": "在<link>USDA FoodData Central API 指南</link>中获取你的 API 密钥。",
       "theSwissFoodCompositionDatabase2": "瑞士食品成分数据库 API 免费、公开，且无需任何凭据。搜索和营养数值标签支持的语言为<strong>英语（en）</strong>、<strong2>德语（de）</strong2>、<strong3>法语（fr）</strong3>和<strong4>意大利语（it）</strong4>。",
-      "ifYourActiveLanguageIn2": "若你在 SparkyFitness 中启用的语言不受支持，API 查询将默认使用英语。更多详情请参阅<link>瑞士食品成分数据库</link>的官方门户。",
-      "theFreeExerciseDBProvider2": "Free Exercise DB 服务商公开、免费，且无需任何凭据。它直接从<link>GitHub 上的 yuhonas/free-exercise-db</link>社区仓库获取动作数据。",
-      "theWgerProviderIsPublic2": "wger 服务商公开、免费，且无需任何凭据。它直接从官方<link>wger 项目网站</link>获取训练和动作数据。",
       "europeMcpeuCorosComNot": "欧洲（mcpeu.coros.com）<span>（尚未测试）</span>",
       "mainlandChinaMcpcnCorosCom": "中国大陆（mcpcn.coros.com）<span>（尚未测试）</span>",
       "ensureLocalUrl": "若在本机测试，也请确保你的本地 URL 正确。",
-      "stravaCallbackNote": "注意：服务器上的 Strava 回调 URL 设置为：<strong>{{value}}</strong>"
+      "stravaCallbackNote": "注意：服务器上的 Strava 回调 URL 设置为：<strong>{{value}}</strong>",
+      "openFoodFactsIsA3": "Open Food Facts 是社区维护的数据库，支持多语言。Sparky 会按你在 SparkyFitness 设置的语言自动查询产品。如需了解更多，请前往 <site>Open Food Facts 门户网站</site>，或参阅 <link2>Open Food Facts 翻译 Wiki</link2> 了解语言支持。",
+      "thisIntegrationUsesOAuth2You3": "此集成使用 OAuth2。添加或更新提供者后会跳转到提供者授权。<br/>在你的 <site>{{dashboard}}</site> 中，必须将回调 URL 设为：",
+      "stravaIntegrationUsesOAuth2You3": "Strava 集成使用 OAuth2。添加或更新提供者后会跳转到 Strava 授权。<br/>在你的 <site>Strava API 仪表板</site> 中，必须将「Authorization Callback Domain」设为：",
+      "getYourAppIDAnd3": "请到 <site>Nutritionix 开发者门户</site> 获取你的 App ID 和 App Key。",
+      "noteForFatsecretYouNeed3": "注意：Fatsecret 需要在你的 Fatsecret 开发者账户中将 <strong>你的公网 IP</strong> 加入白名单，最多可能需要 24 小时。<br/>请到 <site>Fatsecret 平台仪表板</site> 的 <strong2>REST API OAuth 2.0 凭据</strong2> 获取你的 Client ID 和 Client Secret（不是 OAuth 1.0 的 Consumer Key／Secret）。",
+      "getYourAPIKeyFrom4": "请到 <site>USDA FoodData Central API 指南</site> 获取你的 API Key。",
+      "ifYourActiveLanguageIn3": "如果你在 SparkyFitness 的语言不受支持，API 查询将默认使用英文。详情请参阅官方入口 <site>瑞士食物成分数据库</site>。",
+      "theFreeExerciseDBProvider3": "Free Exercise DB 提供者是公开、免费，且无需凭据。它会直接从 <site>GitHub 上 yuhonas/free-exercise-db</site> 的社区仓库获取动作数据。",
+      "theWgerProviderIsPublic3": "wger 提供者是公开、免费，且无需凭据。它会直接从官方 <site>wger 项目网站</site> 获取运动与动作数据。",
+      "garminPersonalApiKey": "个人 API 密钥",
+      "enterGarminPersonalApiKey": "粘贴你的 Garmin 个人 API 密钥",
+      "garminPersonalApiKeyHelp": "在 Garmin Connect 的 <link>设置、个人 API 令牌</link>中创建密钥。Garmin 官方 API 为只读，指标少于 Garmin Connect（非官方）；不能将训练发送到手表。"
     },
     "waterContainerManager": {
       "food": "食物",
@@ -3429,6 +3576,23 @@
       },
       "recipesTab": {
         "label": "食谱分页"
+      },
+      "seasonal": {
+        "title": "季节效果",
+        "description": "圣诞节前后下雪、新年放烟花，以及期间在日记显示的年度回顾。"
+      },
+      "recipeBook": {
+        "label": "食谱书",
+        "discardChanges": "放弃食谱更改",
+        "paused": "食谱书已关闭。重新开启即可继续草稿。",
+        "description": "显示食谱详情、筛选、烹饪说明，以及从链接、文字或照片导入。关闭后，已保存餐食仍可使用。"
+      },
+      "social": {
+        "description": "一个动态，可与关注者、家人或此服务器所有人分享帖子、餐食和训练。关闭后会隐藏动态，但帖子会保留。"
+      },
+      "repCounting": {
+        "description": "从视频教会你自己的动作，供应用计数使用。测试版。",
+        "title": "次数计算"
       }
     },
     "foodProviders": {
@@ -3505,8 +3669,8 @@
       "testFailed": "Webhook 测试失败。"
     },
     "bls": {
-      "dialogTitle": "德国联邦食品代码（Bundeslebensmittelschlüssel）批量导入",
-      "dialogDescription": "在此实例导入或更新德国联邦食品代码（Bundeslebensmittelschlüssel）食物目录，使其可像其他食物提供者一样搜索。",
+      "dialogTitle": "德国营养数据库（BLS）批量导入",
+      "dialogDescription": "在这个实例导入或更新德国营养数据库（BLS）食物目录，之后即可像其他食物提供者一样搜索。",
       "importingProgress": "正在导入目录…",
       "processed2": "已处理：<processed>{{processed}}</processed> / <total>{{total}}</total>",
       "processedOnly": "已处理：<processed>{{processed}}</processed>",
@@ -3520,22 +3684,177 @@
       "sourceLabel": "来源",
       "officialSource": "从官方来源下载（默认）",
       "uploadZip": "上传本地 ZIP 压缩包",
-      "customUrl": "从链接下载",
-      "urlLabel": "BLS ZIP 压缩包链接",
-      "urlHelp": "指向公开 BLS ZIP 压缩包的 https 链接；只会记录并保存主机名。",
-      "urlInvalid": "请输入以 https:// 开头的完整链接。",
-      "urlNotAllowed": "链接不得包含用户名、密码或 #片段。",
       "zipFileLabel": "BLS ZIP 压缩包",
       "uploadHelp": "选择从 blsdb.de 下载的 BLS ZIP 压缩包。",
       "catalogBusy": "目录正在完成处理，稍后即可再次使用“开始导入”和“删除”。",
       "licenceNotice": "食物数据来自 Max Rubner-Institut（Bundeslebensmittelschlüssel，BLS），采用 <1>知识共享署名 4.0（CC BY 4.0）</1> 许可。",
-      "providerCardLicence": "包含 Max Rubner-Institut（Bundeslebensmittelschlüssel，BLS）发布的信息，采用 <1>知识共享署名 4.0（CC BY 4.0）</1> 许可。支持语言：<3>德语（de）</3> 和 <5>英语（en）</5>。<7>Bundeslebensmittelschlüssel（BLS）</7>",
+      "providerCardLicence": "Bundeslebensmittelschlüssel（BLS）由 Max Rubner-Institut 发布，采用 <1>知识共享 署名 4.0（CC BY 4.0）</1> 授权。支持语言：<3>德语（de）</3> 和 <5>英语（en）</5>。",
       "clearCatalog": "删除 BLS 目录",
       "startImport": "开始导入",
       "confirmDeleteTitle": "删除 BLS 目录？",
       "confirmDeleteDesc": "会从此实例移除已导入的 BLS 版本；日记中已记录的食物会保留为快照。",
       "importFailedToStart": "无法开始导入。",
-      "deleteFailed": "无法删除目录。"
+      "deleteFailed": "无法删除目录。",
+      "needArchive": "没有文件？",
+      "downloadArchiveLink": "下载官方 BLS ZIP（14 MB）",
+      "providerSpecificDescription": "德国营养数据库（Bundeslebensmittelschlüssel，BLS）由 Max Rubner-Institut 发布，采用 <1>知识共享 署名 4.0（CC BY 4.0）</1> 授权。免费、公开，无需凭据。支持语言为 <3>德语（de）</3> 和 <5>英语（en）</5>。",
+      "providerSpecificPortal": "详情请参阅官方 <1>Max Rubner-Institut BLS 网站</1>。"
+    },
+    "chatWrite": {
+      "title": "Sparky 想更改你的数据时",
+      "modes": {
+        "always_allow": "一律允许",
+        "ask_for_edit_delete": "替换或删除前先询问",
+        "always_ask": "每次更改前都询问",
+        "read_only": "仅可读取"
+      },
+      "hints": {
+        "always_allow": "Sparky 会直接新增、更改与删除，不会询问。",
+        "ask_for_edit_delete": "新的食物、饮水与运动会立即保存；更改或删除已有数据则要等你允许。",
+        "always_ask": "每次更改都要等你允许，包括新的食物与饮水。",
+        "read_only": "Sparky 可以查看你的数据并回答问题。"
+      },
+      "limits": {
+        "always_allow": "你的数据不会有允许或拒绝的步骤，也没有撤销按钮。但若要更改你未指名的家庭成员数据，或在读取网页或外部工具之后，仍会询问你。",
+        "ask_for_edit_delete": "新增前不会询问。习惯打勾、收藏与运动评分也会直接保存。",
+        "always_ask": "仅读取你的数据或回答问题时不询问。",
+        "read_only": "无法新增、更改或删除任何内容。你自己点按的按钮仍可正常使用。"
+      },
+      "loadError": "无法加载此对话设置。",
+      "saveError": "无法保存此对话设置。"
+    },
+    "search": {
+      "placeholder": "搜索设置",
+      "clear": "清除搜索",
+      "noResults": "找不到设置",
+      "avatar": "头像",
+      "keywords": {
+        "dateOfBirth": "年龄、出生日期",
+        "language": "翻译、语言区域",
+        "weightUnit": "千克、磅、公制",
+        "measurementUnit": "厘米、英寸、公制",
+        "distanceUnit": "公里、英里",
+        "glucoseUnit": "毫克/分升、毫摩尔/升、血糖",
+        "temperatureUnit": "摄氏、华氏",
+        "energyUnit": "千卡、千焦、热量",
+        "alcohol": "酒精",
+        "bedtime": "睡眠",
+        "features": "关闭、隐藏、启用、禁食、药物、周期、正念、口腔护理",
+        "tabs": "导航、菜单",
+        "familyAccess": "分享、委托、权限",
+        "accountHistory": "活动、审计、登录",
+        "recovery": "信任联系人、忘记密码",
+        "dataExport": "下载、备份、CSV",
+        "email": "更改邮箱",
+        "mfa": "两步验证、双重认证、验证器、恢复码",
+        "customMeals": "餐食分类、餐食类型",
+        "calorieAdjustment": "运动热量",
+        "goalMode": "减脂、增肌、维持、减重",
+        "water": "补水、饮水",
+        "customCategories": "测量、习惯、常规",
+        "providers": "集成、同步、Garmin、Fitbit、Withings、Oura、Open Food Facts、USDA",
+        "aiService": "OpenAI、Gemini、Claude、模型",
+        "apiKeys": "令牌",
+        "developer": "API 文档、Swagger",
+        "negativeAdjustment": "负数、缺口",
+        "externalBmr": "智能体重秤、设备、基础代谢率",
+        "weighInMacros": "每公斤蛋白质、体重",
+        "calorieThreshold": "早餐、咖啡、零食",
+        "preEndAlert": "提醒、通知",
+        "mealDuration": "进食时间",
+        "fertileWindow": "排卵",
+        "variation": "替换动作",
+        "chatModel": "启用 AI 服务",
+        "visionModel": "照片、标签扫描",
+        "zoneDisplay": "每分钟心跳、百分比",
+        "dataImport": "CSV、FIT、Flo、日记、运动",
+        "allergens": "过敏、Open Food Facts",
+        "calculationMethod": "自适应 TDEE、公式",
+        "customPercentage": "缺口、盈余",
+        "weeklyWeight": "减重、增重、每周",
+        "calorieCycling": "训练日、休息日",
+        "exerciseSplit": "蛋白质、碳水化合物、脂肪",
+        "breastfeeding": "哺乳、泌乳",
+        "conditions": "多囊卵巢综合征、子宫内膜异位症",
+        "coachTone": "个性、风格",
+        "checkInTimes": "日程、时间、通知",
+        "pauseCoaches": "生病、旅行、静音",
+        "coachList": "恢复、营养、睡眠、训练、习惯",
+        "offContributions": "贡献",
+        "chatWrite": "确认更改、权限",
+        "voiceInput": "麦克风、语音",
+        "voiceRecognition": "语音转文字",
+        "clearHistory": "删除消息",
+        "tokenStats": "费用",
+        "sourceRanking": "测量优先级、重复、首选来源",
+        "messageTimestamps": "日期、时间、时钟、教练"
+      },
+      "calorieThreshold": "热量阈值",
+      "zoneDisplay": "区间显示",
+      "customAllergen": "自定义过敏原",
+      "energyUnit": "能量单位",
+      "customPercentage": "自定义目标百分比",
+      "weeklyWeightGoal": "每周体重目标",
+      "calorieCycling": "热量循环",
+      "activitySeparate": "分开计算活动热量",
+      "exerciseSplit": "运动热量宏量营养素分配",
+      "breastfeeding": "哺乳热量",
+      "barcodeFallback": "Open Food Facts 条码后备查询",
+      "offLanguage": "Open Food Facts 产品语言",
+      "chatWriteMode": "聊天写入权限",
+      "voiceInput": "语音输入",
+      "voiceRecognition": "语音识别",
+      "voiceModel": "语音模型",
+      "autoClearHistory": "自动清除聊天记录",
+      "aiConversions": "AI 辅助单位换算",
+      "tokenStats": "显示令牌用量",
+      "messageTimestamps": "显示消息时间戳"
+    },
+    "measurementSources": {
+      "title": "测量来源",
+      "description": "开启排名后，若两个来源记录相同身体测量或每日活动热量，会保留较高数值；你自己的输入永远优先。步数则保留最高总数。",
+      "rank": "排列来源优先级",
+      "unranked": "尚未排名",
+      "off": "关闭：保留最后同步的来源。",
+      "moveUp": "将 {{source}} 上移",
+      "moveDown": "将 {{source}} 下移",
+      "saved": "来源顺序已保存。",
+      "failedToLoad": "无法加载测量来源。",
+      "failedToSave": "无法保存来源顺序。"
+    },
+    "dexcomRegion": {
+      "label": "地区",
+      "us": "美国",
+      "eu": "欧洲",
+      "jp": "日本",
+      "sandbox": "沙盒（测试数据）",
+      "help": "选择你的 Dexcom 账户所属地区。美国的 Dexcom 数据延迟一小时，其他地区延迟三小时。"
+    },
+    "fineli": {
+      "dialogTitle": "芬兰食物数据库（Fineli）导入",
+      "dialogDescription": "在此实例导入或更新 Fineli 食物目录，之后即可像其他食物供应商一样搜索。",
+      "noCatalog": "此实例尚未导入任何 Fineli 版本。",
+      "stepOpen": "打开 Fineli 开放数据页面。",
+      "stepDownload": "下载 Basic package 2（ZIP，1.9 MB）。不要解压。",
+      "stepUpload": "在此上传 ZIP。",
+      "openWebsite": "打开 Fineli 网站",
+      "zipFileLabel": "Fineli ZIP 压缩包",
+      "uploadHelp": "Basic package 1 也可以使用，但少 19 种营养素；用它覆盖 package 2 会从目录中移除这些营养素。",
+      "clearCatalog": "删除 Fineli 目录",
+      "confirmDeleteTitle": "删除 Fineli 目录？",
+      "confirmDeleteDesc": "这会从此实例移除已导入的 Fineli 版本。已记录在日记中的食物会保留为快照。",
+      "release": "版本 {{version}}。",
+      "credit": "食物資料：芬蘭健康與福利研究院（THL），<site>Fineli</site>。授權條款：<licence>創用 CC 姓名標示 4.0（CC BY 4.0）</licence>。已為 SparkyFitness 調整：能量單位、碳水化合物同名稱格式。THL 不對資料錯誤負責."
+    },
+    "matvaretabellen": {
+      "dialogTitle": "挪威食物数据库（Matvaretabellen）导入",
+      "dialogDescription": "在此实例导入或更新 Matvaretabellen 食物目录，之后即可像其他食物供应商一样搜索。",
+      "noCatalog": "此实例尚未导入任何 Matvaretabellen 版本。点击“开始导入”会从 matvaretabellen.no 下载最新版本。",
+      "clearCatalog": "删除目录",
+      "confirmDeleteTitle": "删除 Matvaretabellen 目录？",
+      "confirmDeleteDesc": "这会从此实例移除已导入的 Matvaretabellen 版本。已记录在日记中的食物会保留为快照。",
+      "release": "版本 {{version}}。",
+      "credit": "食物資料：<site>Matvaretabellen</site>，挪威食品安全局。授權：<licence>創用 CC 姓名標示 4.0（CC BY 4.0）</licence>。已為 SparkyFitness 調整：將纖維加入碳水化合物."
     }
   },
   "admin": {
@@ -3754,7 +4073,13 @@
       "bulkDeleteConfirm": "删除 {{count}} 位用户及其所有数据？删除后无法恢复。你自己的账户不受影响。",
       "disable": "停用",
       "enable": "启用",
-      "unknownUser": "用户"
+      "unknownUser": "用户",
+      "inviteLabel": "通过邮箱邀请某人",
+      "invite": "邀请",
+      "inviteLink": "未设置邮箱，请自行发送此链接。链接仅可使用一次，有效期 7 天。",
+      "inviteExpires": "于 {{date}} 到期",
+      "revokeInvite": "撤销",
+      "childAccount": "子账户"
     },
     "globalProviderSettings": {
       "globalDataProviders": "全局数据服务商",
@@ -3779,7 +4104,8 @@
     "challenges": {
       "title": "挑战",
       "label": "允许此服务器上的挑战与群组排行榜",
-      "help": "用户可以发起挑战、用邀请码邀请他人，并互相看到彼此的分数，但永远看不到对方的日记。关闭后，挑战会隐藏、计分停止，但不会删除任何数据。"
+      "help": "用户可以发起挑战、用邀请码邀请他人，并互相看到彼此的分数，但永远看不到对方的日记。关闭后，挑战会隐藏、计分停止，但不会删除任何数据。",
+      "description": "开启或关闭挑战和群组排行榜。"
     },
     "customFoodSource": {
       "title": "自定义食物来源",
@@ -3834,6 +4160,26 @@
       "saveError": "无法保存自定义食物来源。",
       "deleteSuccess": "自定义食物来源已移除。",
       "deleteError": "无法移除自定义食物来源。"
+    },
+    "childAccounts": {
+      "title": "子账户",
+      "label": "允许添加子账户",
+      "help": "默认关闭。关闭后会停止添加子账户和家长；现有子账户及其家长仍可使用。接受儿童账户可能使服务器运营者承担法律责任，例如 COPPA 或 GDPR。"
+    },
+    "social": {
+      "enable": "允许此服务器使用社交功能",
+      "contact": "报告联系人",
+      "words": "屏蔽词，每行一个",
+      "reports": "打开报告",
+      "reportedPhoto": "已举报照片",
+      "noReports": "没有待处理报告。",
+      "hide": "隐藏内容",
+      "resolve": "标记为已解决",
+      "dismiss": "关闭",
+      "title": "社交功能",
+      "contactHelp": "邮箱地址或姓名。用户加入社交功能时会与社区规则一同显示，以便知道问题应联系谁。",
+      "description": "开启或关闭社交功能、屏蔽词语并处理举报。",
+      "openReports_other": "{{count}} 个待处理报告"
     }
   },
   "goals": {
@@ -4158,7 +4504,8 @@
     "unit": "单位",
     "value": "数值",
     "apply": "应用",
-    "servingUnit_other": "份"
+    "servingUnit_other": "份",
+    "done": "完成"
   },
   "diary": {
     "nutritionSummary": "营养摄入汇总",
@@ -4356,7 +4703,6 @@
     "copyFamilyToSuccess": "已成功复制条目到家庭.",
     "copySourceTitleFamily": "来源（家庭）",
     "copySourceTitleSelf": "来源（你）",
-    "copySuccess": "条目复制成功.",
     "copyTargetTitleFamily": "目标（家庭）",
     "copyTargetTitleSelf": "目标（你）",
     "deleteError": "删除条目失败.",
@@ -4650,7 +4996,11 @@
     "copyFuture": "更改只应用到之后的复制。",
     "askAgain": "从昨日复制时再次询问",
     "copiedYesterday": "已从昨日复制 {{meal}}",
-    "copyAtCurrentTime": "将进食时间设为当前时间"
+    "copyAtCurrentTime": "将进食时间设为当前时间",
+    "customReport": {
+      "days": "显示日数",
+      "dayCount_other": "{{count}} 日"
+    }
   },
   "foodDiary": {
     "title": "饮食日记",
@@ -4752,7 +5102,7 @@
     "enterHeight": "填写身高数值，单位",
     "bodyFatPercentage": "体脂率(%)",
     "useRecent": "取用最新测量值",
-    "useMostRecentForCalculation": "使用最新体重、身高、腰围、颈围、臀围数据计算体脂率",
+    "useMostRecentForCalculation": "空白的体重、身高、腰围、颈围与臀围，将使用你上次记录的数值计算体脂",
     "enterBodyFatPercentage": "手动填写体脂百分比数值",
     "calculate": "开始计算",
     "notesOptional": "备注信息（选填）",
@@ -4892,7 +5242,93 @@
     "checkinDeleted": "打卡已删除",
     "deleteCheckinTitle": "删除这个打卡？",
     "deleteCheckinDescription": "这会删除该打卡及其日记条目。",
-    "journalOptional": "日记（可选）"
+    "journalOptional": "日记（可选）",
+    "derivedIndices": {
+      "title": "推算指标",
+      "hint": "由上方身体数据计算，空白字段会使用你上次记录的数值。体脂数值仅为估算。",
+      "bmi": "BMI",
+      "waistToHeight": "腰高比",
+      "waistToHip": "腰臀比",
+      "relativeFatMass": "相对脂肪量",
+      "navyBodyFat": "体脂率（海军法估算）",
+      "bodyFatBmiEstimate": "体脂率（BMI 估算）",
+      "estimate": "估算",
+      "waistToHeightReference": "参考值 {{reference}}",
+      "waistToHipReference": "参考值低于 {{threshold}}",
+      "missingInputs": "输入体重与身高（需要时输入腰围／臀围），即可查看推算指标。",
+      "bmiCategory": {
+        "underweight": "偏瘦",
+        "normal": "正常",
+        "overweight": "超重",
+        "obesity_1": "肥胖一级",
+        "obesity_2": "肥胖二级",
+        "obesity_3": "肥胖三级"
+      },
+      "recordedBodyFat": "此日已有体脂数值，因此不显示估算。计算将使用你记录的数值。"
+    },
+    "bodyFatProfileRequired": "请在个人资料中设置性别以使用此计算。",
+    "bodyFatUncomputable": "这些数据无法算出有效的体脂率。请检查腰围、颈围、身高与臀围数值。",
+    "bodyScan": {
+      "dayFailed": "无法检查当天已有的记录。",
+      "photoTooLarge": "该照片过大无法读取（上限 6 MB）。请试较小的照片或截图。",
+      "fileTooLarge": "该文件过大无法读取（上限 14 MB）。",
+      "scanFailed": "无法读取该表格。",
+      "saved": "已添加到 {{date}}",
+      "bodyFat": "体脂",
+      "bodyFatMass": "体脂量",
+      "skeletalMuscleMass": "骨骼肌量",
+      "totalBodyWater": "身体总水分",
+      "visceralFatLevel": "内脏脂肪等级",
+      "visceralFatArea": "内脏脂肪面积",
+      "bmr": "基础代谢率（BMR）",
+      "fills": "填入 {{name}}",
+      "categoryUnit": "“{{name}}”的测量值不能使用这个数值，请选择其他数值。",
+      "outOfRange": "这个数字超出可能范围，请检查数字和单位。",
+      "notANumber": "请输入数字以保存。",
+      "aboveWeight": "这个数字不小于体重，请检查。",
+      "fatMismatch": "{{value}} {{unit}} 占体重的 {{percent}}%，但表格显示 {{printed}}%。请检查这个数字。",
+      "reviewTitle": "检查数值",
+      "cta": "扫描结果报告",
+      "reviewHint": "请与你的报告比对。在选择保存前，不会保存任何内容。",
+      "intro": "请选择 InBody、Tanita 或类似的结果报告，可以是 PDF、照片或截图。报告会连同上面印的姓名、年龄或 ID 一起发送给 AI 供应商。Sparky 不会保留文件。",
+      "reading": "正在读取结果报告…",
+      "chooseFile": "选择 PDF 或照片",
+      "aiSettings": "打开 AI 设置",
+      "zoom": "放大报告",
+      "sheetAlt": "你的结果报告",
+      "date": "检验日期",
+      "sheetUnit": "报告单位",
+      "noDate": "报告上找不到日期。请检查上方日期。",
+      "ambiguousDate": "报告上的日期有两种读法。哪一个正确？",
+      "dateInvalid": "请输入检验日期。",
+      "dateFuture": "检验日期不能是未来。",
+      "include": "包括{{name}}",
+      "valueFor": "{{name}} 的数值",
+      "existing": "你当天已经记录了 {{value}} {{unit}}。开启后将替换原有记录。",
+      "alreadySaved": "当天已记录。",
+      "segmental": "分段结果不会导入。",
+      "chooseAnother": "选择另一张报告",
+      "saveFailed": "无法保存这些测量数据。",
+      "saveCount_other": "保存 {{count}} 项测量数据",
+      "keptNote_other": "当天已记录的 {{count}} 个数值已保留。",
+      "leanBodyMass": "瘦体重",
+      "dryLeanMass": "干瘦体重",
+      "intracellularWater": "细胞内液",
+      "extracellularWater": "细胞外液",
+      "ecwTbwRatio": "细胞外液/总体水比例",
+      "smi": "骨骼肌指数（SMI）",
+      "sameDestination": "“{{name}}”已经对应另一个数值。请选择其他名称。",
+      "number": "数值",
+      "daily": "每日",
+      "saveTo": "将 {{name}} 保存至",
+      "createNamed": "新增：{{name}}",
+      "toNamed": "保存至 {{name}}",
+      "search": "搜索，或输入新名称",
+      "createOption": "创建“{{name}}”",
+      "selectAll": "全选",
+      "selectNone": "全部不选",
+      "resetSelection": "重置"
+    }
   },
   "sleepTimelineEditor": {
     "sleepTimeline": "睡眠阶段分布图",
@@ -5244,7 +5680,12 @@
     "quantityConsumed": "食用份量（{{servingUnit}}）",
     "loadingIngredients": "正在加载餐食食材…",
     "retryLoad": "重试加载餐食",
-    "macroGrams": "{{value}} g"
+    "macroGrams": "{{value}} g",
+    "templateYieldLoadError": "无法加载食谱产量。更新此条目之前请重试。",
+    "useIngredientSum": "使用食材总重（{{weight}} {{unit}}）",
+    "useRecipeWeight": "使用食谱重量（{{weight}} {{unit}}）",
+    "estimatedWeightTotal": "估算重量：总计约 {{total}} {{unit}}",
+    "estimatedWeightPerServing": "估算重量：总计约 {{total}} {{unit}} · 每份约 {{perServing}} {{unit}}"
   },
   "mealPlanCalendar": {
     "title": "周期食谱计划",
@@ -5534,7 +5975,16 @@
       "avgHRBpm": "平均心率（bpm）",
       "maxHRBpm": "最大心率（bpm）",
       "avgCadenceSpm": "平均步频（spm）",
-      "maxCadenceSpm": "最大步频（spm）"
+      "maxCadenceSpm": "最大步频（spm）",
+      "type": {
+        "warmup": "热身",
+        "active": "活动",
+        "recovery": "恢复",
+        "rest": "休息",
+        "cooldown": "缓和"
+      },
+      "avgCadenceRpm": "平均踏频（rpm）",
+      "maxCadenceRpm": "最高踏频（rpm）"
     },
     "noMapDataAvailable": "暂无轨迹地图数据。",
     "activityReport": {
@@ -5642,7 +6092,32 @@
       "avgSpeed": "平均速度",
       "minHrValue": "最低心率 {{bpm}} bpm",
       "avgHrValue": "平均心率 {{bpm}} bpm",
-      "maxHrValue": "最高心率 {{bpm}} bpm"
+      "maxHrValue": "最高心率 {{bpm}} bpm",
+      "runningPace": "跑步配速",
+      "ridePower": {
+        "test": {
+          "title": "20 分钟测试",
+          "result": "本次骑行最佳 20 分钟：{{best}} W，推算阈值功率为 {{watts}} W。",
+          "current": "这就是你目前的阈值功率。",
+          "use": "使用 {{watts}} W",
+          "how": "测试方法",
+          "needs": "这个应用本身无法读取功率计。请用支持功率计的手表或码表记录骑行，再同步。",
+          "warmUp": "热身：轻松骑行 15 至 20 分钟，并加入几次短暂强度。",
+          "effort": "连续骑行 20 分钟，尽可能保持稳定强度，不要停下。",
+          "coolDown": "放松：轻松骑行 10 分钟或以上。"
+        },
+        "title": "骑行功率",
+        "intensity": "强度",
+        "wattsPerKg": "平均 W/kg",
+        "threshold": "阈值功率（FTP）",
+        "setThreshold": "设置我的阈值功率",
+        "changeThreshold": "更改我的阈值功率",
+        "zonesBasisSet": "按你 {{watts}} W 的阈值功率计算区间。",
+        "zonesBasis": "按 {{watts}} W 的阈值功率计算区间；该数值由过去 90 天最佳 20 分钟表现的 95% 估算（骑行日期：{{date}}）。",
+        "noThreshold": "功率区间需要阈值功率。请设置，或记录一次包含 20 分钟功率数据的骑行。"
+      },
+      "zone2Share": "跑步期间：{{inZone}}% 时间处于第 2 区（{{lower}} 至 {{upper}} bpm），{{above}}% 高于该区间，{{below}}% 低于该区间。",
+      "rideCadenceRpm": "踏频（rpm）"
     },
     "bodyBattery": "身体体能储备值",
     "charged": "体能充沛",
@@ -5941,7 +6416,8 @@
         "peakSymptomSeverity": "症状最高严重程度",
         "symptomCount": "症状次数",
         "oralCareSessions": "口腔护理次数",
-        "brushingMinutes": "刷牙时长"
+        "brushingMinutes": "刷牙时长",
+        "cuffPulse": "脉搏（血压计）"
       },
       "showTrend": "为该组数据画一条直线趋势",
       "daysUnit": "天",
@@ -5956,7 +6432,8 @@
         "perDay": "每日 {{value}}",
         "perWeek": "每周 {{value}}",
         "perMonth": "每月 {{value}}",
-        "needsMore": "至少需要 3 个数据点"
+        "needsMore": "至少需要 3 个数据点",
+        "latest": "最新"
       },
       "bucket": {
         "day": "天",
@@ -6082,7 +6559,16 @@
       "markersAuto": "自动（≤ 40 点）",
       "markersAlways": "始终显示",
       "markersHide": "隐藏",
-      "alsoShowIn": "同时显示在报告标签页"
+      "alsoShowIn": "同时显示在报告标签页",
+      "ownMeasurements": "你的量度",
+      "markMedications": "标示药物变更",
+      "markMedicationsHint": "会在药物开始、改剂量或停用的日子画线。最多 {{max}} 项。",
+      "medicationChanges": "药物变更",
+      "medStarted": "开始",
+      "medStartedAt": "开始服用 {{dose}}",
+      "medChanged": "已更改",
+      "medChangedTo": "改为 {{dose}}",
+      "medStopped": "停用"
     },
     "expenditure": {
       "title": "消耗",
@@ -6138,6 +6624,20 @@
       "suggestionNoise": "水分和称重误差：盐、碳水、训练、睡眠和荷尔蒙可能将变化掩盖一两周。",
       "suggestionMaintenance": "维持期：刻意安排一段时间维持热量，也是合理选择。",
       "summary_other": "平滑后的体重趋势在窄幅范围停留了 {{count}} 天（{{weighIns}} 次称重）。"
+    },
+    "trackingFilterOff": "关闭",
+    "trackingFilter": "排除记录低于热量目标此比例的日子",
+    "averagedDays": "已平均 {{total}} 天中的 {{included}} 天",
+    "excludedIntake": "已排除的日子 · 在日记中将“食物”设为完整或部分，即可覆盖追踪估算。",
+    "statusUnavailable": "无法获取每日状态，仅使用已记录的热量。",
+    "goalDataUnavailable": "无法获取目标数据。关闭筛选即可查看使用已记录热量的图表。",
+    "bmi": "BMI",
+    "waistToHeightRatio": "腰高比",
+    "waistToHipRatio": "腰臀比",
+    "relativeFatMass": "相对脂肪量（估算）",
+    "referenceLine": "参考值",
+    "appleHealthNight": {
+      "title": "Apple 健康 · 夜间"
     }
   },
   "sleepHealth": {
@@ -6343,7 +6843,8 @@
     "boneMass2": "骨量（{{weightUnit}}）",
     "bmr2": "BMR（{{energyUnitString}}）",
     "value": "数值（{{value}}）",
-    "rawSeriesValue": "数值"
+    "rawSeriesValue": "数值",
+    "actualRestS": "实际休息（秒）"
   },
   "moodReports": {
     "title": "心情数据报表",
@@ -6431,7 +6932,8 @@
     "showAll": "显示全部（{{count}}）",
     "sleepDebtDisclaimerPersonalized": "*睡眠债根据你的个性化睡眠需求 {{time}} 计算.",
     "total2": "总计：",
-    "asleep": "已睡（未细分）"
+    "asleep": "已睡（未细分）",
+    "restless": "翻来覆去"
   },
   "sleepAnalyticsTable": {
     "exportToCSV": "导出为 CSV 文件",
@@ -6960,7 +7462,14 @@
     "debtSurplusDesc": "你的睡眠有盈余。今晚需求会较低。",
     "trainingLoad": "训练负荷",
     "recovery": "恢复",
-    "recoveryScore": "{{score}}/100"
+    "recoveryScore": "{{score}}/100",
+    "bedtimeTonight": "今晚就寝时间",
+    "bedtimeReasonWeekday": "需在 {{wake}} 醒来，即你当天的常规起床时间；睡眠 {{hours}} 小时 {{minutes}} 分钟，另需 {{settling}} 分钟入睡。",
+    "bedtimeReasonOverall": "需在 {{wake}} 醒来，即你平时的起床时间；睡眠 {{hours}} 小时 {{minutes}} 分钟，另需 {{settling}} 分钟入睡。",
+    "bedtimeNotEnough": "睡眠夜数不足：最近 {{nightsNeeded}} 晚中有 {{nightsUsed}} 晚记录了就寝和起床时间。",
+    "bedtimeSmallStep": "比平常早少少。",
+    "bedtimeInSettings": "你设置的就寝时间：{{time}}",
+    "bedtimeChange": "更改"
   },
   "onboarding": {
     "completeSetup": "完成初始化配置",
@@ -7245,7 +7754,25 @@
       "calorieBuyback2": "热量回补：<span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}}／天"
     },
-    "sexCycleHint": "选择「女性」完成设置会同时开启周期追踪。你可以在设置 → 功能中关闭。"
+    "sexCycleHint": "选择「女性」完成设置会同时开启周期追踪。你可以在设置 → 功能中关闭。",
+    "tracking": {
+      "title": "你想追踪哪些项目？",
+      "description": "取消勾选你不需要的项目。取消后会在此网站与手机应用中隐藏，手机提醒会在你下次打开应用前停止。不会删除任何内容，你可随时在“设置 → 功能”中更改，每个应用分别设置。",
+      "medications": "药物、补充剂与 GLP-1 剂量",
+      "labResults": "血液检验数值变化",
+      "immunizations": "疫苗与下次接种时间",
+      "bloodPressure": "读数与趋势",
+      "oralCare": "刷牙与使用牙线",
+      "routines": "每日勾选的个人护理",
+      "symptoms": "你的感受，以及诱发原因",
+      "fasting": "断食计时器与记录",
+      "mindfulness": "呼吸与冥想",
+      "offInMobileApp": "手机应用当前关闭",
+      "offOnWebsite": "网站当前关闭",
+      "skip": "跳过此步骤",
+      "recipeBook": "食谱和烹饪步骤",
+      "social": "与此服务器的用户分享餐食和训练"
+    }
   },
   "cycle": {
     "hub": "经期与孕期总面板",
@@ -7533,27 +8060,20 @@
       "congratsTitle": "恭喜！🎉",
       "dpo": "排卵后天数（DPO）",
       "fertileWindowChart": "受孕窗口受孕几率",
-      "hptTestTitle": "验孕（HPT）",
       "implantationDesc": "受精卵通常在排卵后 6–12 天着床。在此窗口期间，完全没有症状或出现轻微痉挛和点滴出血都是常见的。这些感觉可能与常规经前综合征（PMS）完全相同.",
       "implantationTitle": "着床窗口",
       "irregularCaveatDesc": "由于周期变化，预测可能不太准确。记录每日 BBT 和 OPK 测试将提供最精确的受孕窗口.",
       "irregularCaveatTitle": "检测到不规则周期",
       "logNegativeHpt": "记录阴性验孕结果",
       "logPositiveHpt": "记录阳性验孕结果",
-      "logTestError": "记录你的测试失败。请重试.",
       "noOvulationEstimate": "尚无排卵估算。继续记录以进行预测.",
-      "opkTestTitle": "排卵测试（OPK / LH 峰值）",
       "ovulationEstimateDetail": "排卵估算于 ",
       "pregnancyModeStubDesc": "孕期模式即将在第 4 阶段推出！届时我们会转换你的统计数据.",
       "pregnancyModeStubTitle": "孕期模式",
       "startPregnancyMode": "开始孕期模式",
       "testCountdown": "从 10 DPO 开始检测最准确（还有 {{n}} 天）。请尽量等待，以避免失望或弱阳性线混淆.",
-      "testDeleted": "测试已删除",
-      "testDeletedDesc": "已移除测试记录.",
       "testLogged": "测试已记录",
       "testLoggedDesc": "已成功记录你的测试结果.",
-      "testLoggingTitle": "排卵与验孕测试",
-      "testLogsHistory": "本周期测试记录",
       "testReady": "你已达到 {{dpo}} DPO！现在记录的验孕结果非常准确。请使用晨起第一次尿液以获得最佳浓度.",
       "twoWeekWaitTitle": "两周等待（TWW）",
       "ovulationEstimateBasis": " 基于 ",
@@ -7593,7 +8113,42 @@
       "displayNameCapacityMlml": "{{displayName}}（<span>{{capacityMl}}</span>ml）",
       "energy": "精力：{{energy}}"
     },
-    "ownerOnly": "仅账户拥有者可查看与更改该项。"
+    "ownerOnly": "仅账户拥有者可查看与更改该项。",
+    "tests": {
+      "title": "测试",
+      "addTitle": "添加测试",
+      "editTitle": "编辑测试",
+      "empty": "尚未记录测试。",
+      "earlierCycle": "本周期较早时（{{total}}）",
+      "earlier": "较早的测试（{{total}}）",
+      "ovulation": "排卵",
+      "ovulationLh": "排卵（LH）",
+      "pregnancy": "怀孕",
+      "resultLabel": "结果",
+      "result": {
+        "negative": "阴性",
+        "low": "偏低",
+        "high": "上限",
+        "peak": "峰值",
+        "invalid": "无效",
+        "faint": "淡线",
+        "positive": "阳性"
+      },
+      "peakHint": "高峰＝阳性（LH 峰值）",
+      "date": "日期",
+      "time": "时间",
+      "ratio": "T/C 比值（可选）",
+      "ratioError": "请输入 0 至 10 之间的数字。",
+      "ratioValue": "T/C {{ratio}}",
+      "note": "备注",
+      "disclaimer": "仅供追踪使用。结果和估算可能不准确。这不是诊断，也不是避孕方法。请咨询医护人员。",
+      "positiveTitle": "已记录阳性妊娠测试",
+      "positiveConfirm": "请向医护人员确认结果。",
+      "startPregnancy": "开始怀孕追踪",
+      "notNow": "现在不更改",
+      "loadError": "无法加载测试。",
+      "switchMode": "切换至怀孕模式"
+    }
   },
   "layout": {
     "welcome": "欢迎 {{activeUserName}}",
@@ -7659,7 +8214,9 @@
       "exercise": "运动",
       "checkin": "打卡",
       "goals": "目标",
-      "lookedUp": "查询了{{name}}"
+      "lookedUp": "查询了{{name}}",
+      "trainingWeek": "训练周",
+      "season": "赛季计划"
     },
     "approval": {
       "title": "允许该步骤？",
@@ -8307,7 +8864,7 @@
       "description": "你的服务器要求每个账户使用两步验证登录。请在下方设置验证器应用或电子邮件验证码以继续。",
       "signOut": "退出登录",
       "continue": "继续",
-      "done": "两步验证登录已开启。请先保存下方的恢复代码，然后继续。"
+      "doneCreateCodes": "两步验证已开启。点击“继续”，然后在“设置 → 账户安全”创建恢复码。"
     }
   },
   "copied": "已复制！",
@@ -8327,7 +8884,8 @@
       "today": "今天",
       "tomorrow": "明天"
     },
-    "titleFood": "复制{{food}}"
+    "titleFood": "复制{{food}}",
+    "sameMeal": "请选择其他日期或餐次。"
   },
   "customNutrients": {
     "failedToAddNutrient": "添加营养素失败.",
@@ -8341,7 +8899,7 @@
   "error": "错误",
   "familyAccess": {
     "createError": "授予家庭访问失败",
-    "createSuccess": "家庭访问授予成功",
+    "createSuccess": "家庭存取授予成功.",
     "deleteError": "移除家庭访问失败",
     "deleteSuccess": "家庭访问移除成功",
     "toggleError": "更新访问状态失败",
@@ -8609,7 +9167,29 @@
     "garminWeightPushNow": "立即发送",
     "garminWeightPushResult": "已发送 {{sent}}，{{skipped}} 已在 Garmin",
     "garminWeightPushRunError": "无法将你的体重发送到 Garmin。",
-    "garminWeightPushToggleError": "无法保存 Garmin 体重设置。"
+    "garminWeightPushToggleError": "无法保存 Garmin 体重设置。",
+    "garminWaterPushHint": "每小时会发送你在此记录、最近三天的饮水。来自 Garmin 或其他应用的饮水永远不会回传。",
+    "garminWaterPushLabel": "将我的饮水发送到 Garmin Connect",
+    "garminWaterPushNow": "立即发送饮水",
+    "garminWaterPushResult": "已发送 {{count}} 天",
+    "garminWaterPushRunError": "无法将饮水发送到 Garmin。",
+    "garminWaterPushToggleError": "无法保存 Garmin 饮水设置。",
+    "huaweiLinkError": "无法关联 Huawei Health 账户。",
+    "huaweiLinkSuccess": "已成功关联 Huawei Health 账户！",
+    "huaweiCallback": {
+      "processing": "正在处理 Huawei Health 授权...",
+      "cancelled": "Huawei 授权已取消。",
+      "missingAuthorizationCodeInCallback": "Huawei 未授权此应用。请确认你在 HUAWEI Developers 的应用已通过指南列出的所有权限。",
+      "huaweiOAuthError": "Huawei Health OAuth 错误"
+    },
+    "dexcomLinkError": "无法关联 Dexcom 账户。",
+    "dexcomLinkSuccess": "Dexcom 账户已成功关联！",
+    "dexcomCallback": {
+      "cancelled": "Dexcom 授权已取消。",
+      "dexcomOAuthError": "Dexcom OAuth 错误",
+      "missingAuthorizationCodeInCallback": "回调中缺少授权码。"
+    },
+    "garminPersonalApiConnectError": "Garmin 不接受此个人 API 密钥。"
   },
   "mealCreation": {
     "convertToMeal": "从日记创建餐食",
@@ -8914,7 +9494,10 @@
       "leftShort": "左",
       "rightShort": "右",
       "bothShort": "左右"
-    }
+    },
+    "durationClock": "时长（分:秒）",
+    "durationClockPlaceholder": "分:秒",
+    "distanceSet": "第 {{setNumber}} 组距离（{{distanceUnit}}）"
   },
   "food": {
     "imagesLabel": "图片",
@@ -9392,7 +9975,8 @@
     "activityLogs": {
       "strength": "力量训练活动记录",
       "cardio": "有氧与 GPS 活动地图",
-      "all": "训练活动历史与地图"
+      "all": "训练活动历史与地图",
+      "showMore": "显示更多训练（剩余 {{count}}）"
     },
     "cardio": {
       "sessionsTitle": "时段",
@@ -9458,6 +10042,15 @@
         "dHalf": "半马",
         "perKm": "/km",
         "perMile": "/英里"
+      },
+      "paceByZone": {
+        "title": "按心率区间显示配速",
+        "subtitle": "每个月在相同强度下的平均配速。标记为热身、恢复和放松的圈数不计入。",
+        "zone2": "第 2 区：轻松有氧",
+        "zone3": "第 3 区：节奏",
+        "faster_other": "相同强度下变快（{{count}} 个月变化 {{change}}）",
+        "slower_other": "相同强度下变慢（{{count}} 个月变化 {{change}}）",
+        "steady_other": "{{count}} 个月内保持稳定"
       }
     },
     "moreAnalysis": "更多分析",
@@ -10028,7 +10621,8 @@
       "rest_other": "休息。{{count}} 秒。",
       "intervalRest": "休息。",
       "nextUp": "下一个：{{name}}。",
-      "workoutComplete": "训练完成。"
+      "workoutComplete": "训练完成。",
+      "watchCounts": "你的手表会建议次数。"
     },
     "card": {
       "badge": "引导",
@@ -10157,7 +10751,26 @@
       "ready": "准备",
       "begin": "开始呼吸",
       "complete": "完成",
-      "complete2": "完成（{{breathElapsed}}）"
+      "complete2": "完成（{{breathElapsed}}）",
+      "extendedExhaleName": "延长呼气",
+      "extendedExhaleDesc": "呼气时间更长，不屏息",
+      "customName": "自定义",
+      "customDesc": "自定义每个步骤的秒数",
+      "savedDesc": "已保存的模式",
+      "holdAfterInhale": "吸气后屏息",
+      "holdAfterExhale": "呼气后屏息",
+      "stepSeconds": "{{step}}（秒）",
+      "customHint": "整数秒：吸气和呼气为 1 至 {{max}} 秒，屏息为 0 至 {{max}} 秒。",
+      "patternName": "模式名称",
+      "patternNamePlaceholder": "例如：晚间呼吸",
+      "savePattern": "保存模式",
+      "saveHint": "用已使用的名称保存，会替换原有模式。",
+      "editPattern": "编辑模式",
+      "deletePattern": "删除模式",
+      "deletePatternTitle": "删除“{{name}}”？",
+      "deletePatternDescription": "已用此模式记录的训练会保持不变。",
+      "saveError": "无法保存模式。",
+      "deleteError": "无法删除模式。"
     },
     "history": {
       "title": "今日时段",
@@ -10384,7 +10997,8 @@
       "failedToLoadCorrelations": "无法加载关联数据。",
       "couldNotExportYourData": "无法导出你的数据。",
       "failedToLoadDisplayPreferences": "无法加载显示偏好设置。",
-      "couldNotSaveDisplayPreferences": "无法保存显示偏好设置。"
+      "couldNotSaveDisplayPreferences": "无法保存显示偏好设置。",
+      "couldNotSaveTestEntry": "无法保存测试记录。"
     },
     "useGenericHealth": {
       "failedToLoadHealthMetric": "无法加载健康指标样本。",
@@ -10435,7 +11049,9 @@
       "couldNotDeleteSchedule": "无法删除时间表。",
       "scheduleDeleted": "时间表已删除。",
       "couldNotUpdateSchedule": "无法更新时间表。",
-      "scheduleUpdated": "时间表已更新。"
+      "scheduleUpdated": "时间表已更新。",
+      "couldNotUpdateStock": "无法更新库存。",
+      "stockUpdated": "库存已更新。"
     },
     "usePregnancy": {
       "failedToLoadAppointments": "无法加载预约。",
@@ -10497,11 +11113,21 @@
     },
     "useBls": {
       "blsImport": "BLS 导入",
-      "importStartedSuccessfully": "导入已成功开始。",
+      "importStartedSuccessfully": "导入正在后台运行，请等待显示为已完成。",
       "importError": "导入错误",
       "blsCatalogDeleted": "BLS 目录已删除",
       "catalogRemovedSuccessfully": "BLS 目录已从此实例移除。",
       "deletionError": "删除错误"
+    },
+    "useFineli": {
+      "fineliImport": "Fineli 导入",
+      "catalogDeleted": "已删除 Fineli 目录",
+      "catalogRemoved": "Fineli 目录已从此实例移除。"
+    },
+    "useMatvaretabellen": {
+      "import": "Matvaretabellen 导入",
+      "catalogDeleted": "已删除 Matvaretabellen 目录",
+      "catalogRemoved": "Matvaretabellen 目录已从此实例移除。"
     }
   },
   "allergenBadges": {
@@ -10817,7 +11443,7 @@
     "published2": "发布时间：{{value}}",
     "iAcknowledgeThatThisRelease2": "我确认此版本包含<span>破坏性变更</span>，且我已阅读相关变更。",
     "toConfirmYouUnderstandPlease2": "为确认你已了解，请在下方输入<strong>BREAKING</strong>：",
-    "viewOnGitHub2": "在 GitHub 上查看：<link>{{htmlUrl}}</link>"
+    "viewOnGitHub3": "在 GitHub 查看：<site>{{htmlUrl}}</site>"
   },
   "oidcCallback": {
     "completingSecureLogin": "正在完成安全登录…",
@@ -10881,6 +11507,11 @@
       "uncached": "未缓存 {{value}}",
       "input": "输入 {{value}}",
       "output": "输出 {{value}}"
+    },
+    "timestamp": {
+      "today": "今天，{{time}}",
+      "yesterday": "昨天，{{time}}",
+      "date": "{{date}}，{{time}}"
     }
   },
   "toolfallback": {
@@ -10917,18 +11548,6 @@
   },
   "mainLayout": {
     "sparkyFitnessLogo": "SparkyFitness 徽标"
-  },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "OPK（LH）",
-      "pregnancyHPT": "怀孕（HPT）",
-      "negative": "阴性",
-      "lowLH": "LH 偏低",
-      "highLH": "LH 偏高",
-      "peakSurge": "达峰激增",
-      "faintLine": "浅色线",
-      "positive": "阳性 ✓"
-    }
   },
   "errors": {
     "chartErrorFallback": {
@@ -11063,7 +11682,9 @@
       "showAll_other": "显示全部 {{count}} 堂",
       "sendAllToGarmin": "全部发送到 Garmin",
       "sentThrough": "已发送到 Garmin，截至 {{date}}。再次发送会替换原有内容。",
-      "sendAllToGarminTreadmill": "所有室内跑发送到 Garmin"
+      "sendAllToGarminTreadmill": "所有室内跑发送到 Garmin",
+      "noDaysRide_other": "还有 {{count}} 次训练。选择骑行日即可查看各次安排；在此之前，日记会每天提供下一次训练。",
+      "tooFarRide_other": "落后太多，跳过训练也追不上：{{count}} 次训练无法安排。请增加骑行日或更改目标日期。"
     },
     "card": {
       "actionsHint": "跳过会略过这堂训练不执行。重新开始则回到第一堂。",
@@ -11099,7 +11720,16 @@
       "switchHint": "遵循一个每周逐步加强的计划。",
       "title": "训练计划",
       "use": "使用训练计划",
-      "week": "第 {{week}} 周"
+      "week": "第 {{week}} 周",
+      "pickRide": "骑行 {{number}}",
+      "stepTargetWatts": "心率区间 {{zone}} · {{min}}–{{max}} W",
+      "stepTarget": "心率区间 {{zone}}",
+      "rideDays": "骑行日",
+      "stepWarmup": "热身",
+      "stepCooldown": "放松",
+      "stepEasy": "轻松",
+      "stepTempo": "节奏",
+      "stepHard": "辛苦"
     },
     "custom": {
       "intro": "你在移动应用中编写或创建的计划。开始一个计划即可像任何计划一样跟随。",
@@ -11136,7 +11766,9 @@
       "hideWeeks": "隐藏各周",
       "week": "第 {{week}} 周",
       "workoutRun": "跑步 {{number}} · {{total}} 分钟，其中强度 {{effort}} 分钟",
-      "workoutWalk": "步行 {{number}} · {{total}} 分钟，快走 {{effort}} 分钟"
+      "workoutWalk": "步行 {{number}} · {{total}} 分钟，快走 {{effort}} 分钟",
+      "outlineRide": "第 1 周：主组每组 {{weekOne}} 分钟，逐步增加至 {{peak}} 分钟主组，另加热身和放松。",
+      "workoutRide": "骑行 {{number}} · {{total}} 分钟"
     },
     "programs": {
       "advancedMarathon": {
@@ -11243,6 +11875,16 @@
         "description": "Zone 2 基础：十周，每周四次轻松跑，全程控制在 Zone 2 心率（或说话测试），长跑最多 70 分钟。适合能跑 30 分钟的人。",
         "name": "Zone 2 基础（每周四次）",
         "structure": "每周有两次短跑、中距离跑与长跑，全部轻松并控制在 Zone 2。Zone 2 时间由每周 130 增至 190 分钟，长跑由 40 增至 70 分钟，第 4 与第 8 周较轻松。第 6、7、9 周第一次跑尾段加四次放松加速跑。第 4、8、10 周的中距离跑为 Zone 检查。"
+      },
+      "startRiding": {
+        "name": "开始骑行",
+        "description": "开始骑行：为刚开始骑车的人设计，共 8 周、每周 3 次。以轻松骑行为主，每周一天较高强度，逐步增加至 1 小时骑行。不需要功率计。",
+        "structure": "每周包括一次短程轻松骑、一次含少量节奏强度的骑行，以及一次较长的轻松骑。最长骑行由 35 分钟增至 60 分钟，第 4 周强度较低。"
+      },
+      "buildEndurance": {
+        "name": "建立耐力",
+        "description": "建立耐力：适合可连续骑 1 小时的人，共 8 周、每周 3 次。以轻松骑行为主，每周一天较高强度，长距离骑行逐步增至 2 小时。不需要功率计。",
+        "structure": "每周包括一次轻松骑、一次节奏或较高强度骑行，以及一次长距离轻松骑。长距离骑行由 70 分钟增至 2 小时；第 4、8 周较轻松，第 5 至 7 周使用较高强度。"
       }
     },
     "start": {
@@ -11261,7 +11903,90 @@
       "label": "{{name}} · {{workout}}",
       "number": "训练 {{number}}",
       "titleRun": "第 {{week}} 周，跑第 {{run}} 次",
-      "titleWalk": "第 {{week}} 周，走第 {{walk}} 次"
+      "titleWalk": "第 {{week}} 周，走第 {{walk}} 次",
+      "titleRide": "第 {{week}} 周，骑行 {{ride}}"
+    },
+    "season": {
+      "heading": "赛季计划：{{date}} 的 {{race}}",
+      "title": "赛季计划",
+      "intro": "准备参加比赛？Sparky 会从比赛日倒推，依次安排助你达标 的训练计划。",
+      "plan": "规划赛季",
+      "titles": {
+        "plan": "{{label}} 比赛计划",
+        "easy": "轻松跑",
+        "long": "长跑",
+        "tempo": "节奏跑",
+        "intervals": "间歇跑",
+        "shakeout": "放松慢跑",
+        "race": "比赛日：{{label}}"
+      },
+      "status": {
+        "current": "现在",
+        "done": "完成",
+        "skipped": "已跳过",
+        "next": "下一步"
+      },
+      "over": "比赛日已过。准备好后可规划新赛季。",
+      "lastBlock": "这是最后一个阶段。比赛日加油！",
+      "ready": "是时候进入下一个阶段：{{name}}。",
+      "upcoming": "下一个阶段安排在 {{date}}，你可以提前开始。",
+      "liftingFailed": "阶段已开始，但力量训练日无法更改。请在训练计划中设置。",
+      "dates": "{{start}} 至 {{end}}",
+      "running": "跑步：{{days}}",
+      "lifting": "力量训练：{{days}}",
+      "runDays": "跑步日",
+      "liftingDays": "力量训练日",
+      "start": "开始 {{name}}",
+      "skip": "跳过此阶段",
+      "planAgain": "重新规划",
+      "remove": "移除",
+      "startTitle": "开始 {{name}}？",
+      "startReplaces": "今天开始，并取代你正在跟进的计划。原有计划的进度不会保留。",
+      "startMessage": "今天开始，成为你跟进的计划。",
+      "startConfirm": "开始",
+      "removeTitle": "移除你的赛季计划？",
+      "removeMessage": "尚未进行的阶段会被删除，你正在跟进的计划会继续。",
+      "form": {
+        "distance": "比赛",
+        "raceDay": "比赛日",
+        "level": "你目前的跑步量",
+        "runDaysHint": "会自动加入比赛的星期，让长跑落在当天。",
+        "liftingDaysHint": "在 {{plan}} 阶段开始时设置。保存后可为每个阶段选择其他日子。",
+        "noDay": "请选择比赛日。",
+        "tooFewDays": "请至少选择两个跑步日。",
+        "tooShort": "准备时间不足：从现在算起，这场比赛至少需要 {{weeks}} 周。最早比赛日为 {{date}}。",
+        "block": "{{start}} 至 {{end}} · {{weeks}} 周 · {{days}}",
+        "replaces": "保存会取代你的赛季计划。你正在跟进的计划会继续，直至开始新阶段。",
+        "save": "保存赛季计划",
+        "suggested": "返回建议计划"
+      },
+      "distance": {
+        "5k": "5 公里",
+        "10k": "10 公里",
+        "half": "半马",
+        "marathon": "马拉松"
+      },
+      "level": {
+        "new": "跑步新手",
+        "some": "少量：每次 30 分钟",
+        "regular": "规律：每周跑，最长 10 公里",
+        "experienced": "大量：也会跑更长距离"
+      },
+      "loadError": "无法加载你的赛季计划。",
+      "saveError": "无法更改赛季计划，请重试。",
+      "programOption": "{{name}} · 每周 {{days}} 天 · {{weeks}} 周",
+      "addProgram": "添加计划",
+      "gap": "从 {{start}} 起暂无计划 · {{weeks}} 周",
+      "change": "更改",
+      "changeBlock": "更改 {{name}}",
+      "closeBlock": "关闭 {{name}}",
+      "program": "计划",
+      "firstDay": "首日",
+      "doesNotFit": "不符合条件。每个阶段至少需要两个跑步日，而且比赛前要有足够周数。",
+      "removeBlock": "移除这个阶段",
+      "editBlocks": "更改阶段",
+      "runDaysOf": "{{name}} 的跑步日",
+      "liftingDaysOf": "{{name}} 的力量训练日"
     }
   },
   "foodAssistant": {
@@ -11312,17 +12037,12 @@
     "invalidExpression": "请输入允许范围内的有效算式。"
   },
   "fitnessFatigue": {
-    "title": "准备度与状态",
     "loadFailed": "准备度与状态加载失败。",
-    "outOf": "准备度（满分 100）",
     "fitness": "体能",
     "fatigue": "疲劳",
     "form": "状态",
     "chartLabel": "过去四周状态",
     "level": {
-      "high": "可以进行高强度训练。",
-      "moderate": "适合一般训练，但不建议最高强度。",
-      "low": "尚未恢复。建议轻松一天或休息。",
       "noVitals": "恢复分数需要手表或戒指的夜间 HRV 或静息心率。同步一个即可看到分数。",
       "learningUsual": "正在学习你的平常范围。夜间请继续佩戴手表或戒指：14 晚后即会显示分数，其中最近 7 晚至少需有 3 晚数据。"
     },
@@ -11338,11 +12058,6 @@
       "restingHeartRate": "静息心率",
       "hrv": "HRV"
     },
-    "subtitleRecovery": "看你今天恢复得如何：最近 7 晚的夜间 HRV 和静息心率对比你平常水平，再加上近期睡眠。训练状态显示在下方，但不计分。",
-    "warning": {
-      "respiration": "你昨晚呼吸率远高于平常。这会限制今天分数上限；但不是诊断。",
-      "skinTemperature": "你连续两晚皮肤温度远高于平常。这会限制今天分数上限；但不是诊断。"
-    },
     "overreaching": "训练量大时，HRV 高于平常而静息心率低于平常，也可能是过度训练的征兆，因此高分不代表完全无虞。",
     "learningShort": "学习中",
     "disclaimer": "依据你自己数据得出的参考，不是医疗测量。如果你的感受不同，请以感受为准。",
@@ -11350,7 +12065,19 @@
       "weekRange": "最近 {{recent}} 晚 {{current}} {{unit}}；你平常为 {{low}} 至 {{high}} {{unit}}（来自 {{count}} 晚）",
       "weekLearning": "最近 {{recent}} 晚 {{current}} {{unit}}；目前为止你平常为 {{baseline}} {{unit}}（来自 {{count}} 晚）",
       "lastNight": "昨晚 {{value}} {{unit}}"
-    }
+    },
+    "trendTitle": "7 晚恢复趋势和训练状态",
+    "trendDescription": "将过去 7 晚的夜间心率变异性、静息心率和睡眠，与你的平常范围比较。",
+    "trendLevel": {
+      "high": "7 晚评分高",
+      "moderate": "7 晚评分中等",
+      "low": "7 晚评分低"
+    },
+    "trendWarning": {
+      "respiration": "你昨晚的呼吸率明显高于平常，因此限制了 7 晚评分。",
+      "skinTemperature": "你连续两晚的皮肤温度都明显高于平常，因此限制了 7 晚评分。"
+    },
+    "trendWarningDisclaimer": "这不是诊断。"
   },
   "runEstimates": {
     "title": "跑步估算",
@@ -11374,7 +12101,8 @@
       "meditation": "冥想",
       "food": "饮食",
       "training": "训练",
-      "body": "身体"
+      "body": "身体",
+      "bloodPressure": "血压"
     },
     "metrics": {
       "mood": "心情",
@@ -11560,7 +12288,13 @@
         "usual": "通常介于",
         "atOrAbove": "达到或以上 {{line}}",
         "stretch": "时段"
-      }
+      },
+      "changedDetailLastYearDate": "过去一年，你的 {{outcome}} 平均为 {{since}}，而 {{start}} 前一年为 {{before}}（{{diff}}）。",
+      "noChangeDetailLastYearDate": "过去一年，你的 {{outcome}} 平均值为 {{since}}，而 {{start}} 前一年为 {{before}}；差异尚不足以排除偶然因素。",
+      "alreadyChangingDate": "⚠ {{metric}} 在该日期之前已有相同趋势。",
+      "medicationCaveat": "此处仅显示从该日期开始的变化，不代表 {{medication}} 导致。请勿因此自行调整药物，请咨询医生。",
+      "noMedications": "请先添加药物并记录剂量，才能使用。",
+      "otherChanges": "比较的日期还包括：{{changes}}。平均值混合了超过一种剂量。"
     },
     "stats": {
       "pTiny": "p < 0.001"
@@ -11637,7 +12371,12 @@
       "regularlyHas": "规律地，是否已经",
       "changed": "改变了？",
       "sinceHabit": "自某个习惯开始",
-      "beforeVsSince": "之前与之后"
+      "beforeVsSince": "之前与之后",
+      "sinceMedication": "自药物开始",
+      "medicationChanged": "开始、更改或停用",
+      "medicationTitle": "药物",
+      "aMedication": "一种药物",
+      "medicationChangedHas": "开始或更改，已"
     },
     "span": {
       "30d": "30 天",
@@ -11666,6 +12405,67 @@
       "daysDeviation": "{{amount}} 天",
       "minutesDeviation": "{{amount}} 分钟",
       "metricWhen": "{{metric}}（{{timing}}）"
+    },
+    "insights": {
+      "title": "什么会影响我",
+      "back": "返回“什么会影响我”",
+      "caveat": "这两项有关联，但不代表其中一项导致另一项。",
+      "nothing": "过去 90 天没有明显关联。",
+      "keepLogging": "继续记录睡眠、心情和日常。模式会在这里显示。",
+      "daysWith": "有做的日子",
+      "daysWithout": "没做的日子",
+      "sentence": "{{when}}，{{change}}。",
+      "sentenceNight": "{{when}}，当晚{{change}}。",
+      "when": {
+        "routine": "在你做 {{name}} 的日子",
+        "meditated": "在你冥想的日子",
+        "caffeine": "咖啡因摄入较多的日子",
+        "alcohol": "酒精摄入较多的日子",
+        "trainingLoad": "训练负荷较高的日子",
+        "workoutMinutes": "训练时间较长的日子",
+        "steps": "步数较多的日子",
+        "protein": "蛋白质摄入较多的日子",
+        "bedtime": "就寝时间较晚之后"
+      },
+      "change": {
+        "longer": "你多睡了 {{amount}} 分钟",
+        "shorter": "你少睡了 {{amount}} 分钟",
+        "sleepScoreHigher": "你的睡眠评分高 {{amount}} 分",
+        "sleepScoreLower": "你的睡眠评分低 {{amount}} 分",
+        "hrvHigher": "你的夜间 HRV 高 {{amount}} ms",
+        "hrvLower": "你的夜间 HRV 低 {{amount}} ms",
+        "heartRateHigher": "你的静息心率高 {{amount}} bpm",
+        "heartRateLower": "你的静息心率低 {{amount}} bpm",
+        "moodHigher": "你的心情高 {{amount}} 分",
+        "moodLower": "你的心情低 {{amount}} 分",
+        "energyHigher": "你的精力高 {{amount}} 分",
+        "energyLower": "你的精力低 {{amount}} 分"
+      },
+      "counts": {
+        "yesNo": "有 {{withCount}} 天，没有 {{withoutCount}} 天。",
+        "bedtime": "较晚 {{withCount}} 晚，较早 {{withoutCount}} 晚。",
+        "halves": "较高 {{withCount}} 天，较低 {{withoutCount}} 天。"
+      },
+      "value": {
+        "asleep": "{{hours}} 小时 {{minutes}} 分钟",
+        "ms": "{{value}} ms",
+        "bpm": "{{value}} 次(bpm)/分钟"
+      },
+      "needed": {
+        "with_other": "{{name}} 还需要 {{count}} 天有这项数据。",
+        "without_other": "{{name}} 还需要 {{count}} 天没有这项数据。",
+        "days_other": "{{name}} 还需要 {{count}} 天数据。"
+      },
+      "quickLog": {
+        "title": "快速记录",
+        "today": "今天",
+        "yesterday": "昨天",
+        "lateMeal": "晚餐太晚",
+        "screenInBed": "床上看屏幕",
+        "nap": "午睡",
+        "name": "要追踪的项目",
+        "add": "追踪"
+      }
     }
   },
   "plates": {
@@ -11928,7 +12728,9 @@
     "rangeFromReport": "请使用你报告上印的范围。会与该结果一同保存。",
     "import": {
       "blocked": {
-        "duplicate": "已从该报告加入。"
+        "duplicate": "已从该报告加入。",
+        "nameTooLong": "这个名称太长，不适合做标记。请选择标记，或搜索较短名称并添加。",
+        "unitTooLong": "此单位太长，请缩短至 40 个字符或以下。"
       },
       "chooseAnother": "选择另一份报告",
       "cta": "从报告导入",
@@ -11950,7 +12752,7 @@
       "lockedAfterFailedSave": "保存未完成，因此该查看已锁定：再次保存会送出完全相同的报告，只会存一次。若要更改数值，请重新选择报告。",
       "chooseFile": "选择 PDF 或照片",
       "introWeb": "选择一份检验报告 PDF，或报告的照片／截图。你的 AI 提供商读取后，保存前你会先查看结果。报告本身不会保存。",
-      "editHintWeb": "请对照报告核对数值。每个结果会与此处显示的单位与参考范围一同保存：报告上印的，或报告未印时使用指标默认值。",
+      "editHintWeb": "對住報告核對數值。每個結果會同呢度顯示嘅單位同參考範圍一齊儲存：報告印嘅，或者報告冇印就用指標預設.",
       "tooLarge": "该文件过大无法读取（上限 14 MB）。",
       "nothingFound": "该报告中找不到结果。",
       "readFailed": "无法打开该文件。",
@@ -11959,7 +12761,13 @@
       "dataCta": "导入数据",
       "fromReport": "从报告（PDF／图片）",
       "clinicalRecord": "从 C-CDA（XML／zip）",
-      "scanTookTooLong": "扫描时间过长。请再试一次。"
+      "scanTookTooLong": "扫描时间过长。请再试一次。",
+      "builtInMarker": "内置",
+      "ownMarker": "你的标记",
+      "editRow": "编辑 {{name}}",
+      "marker": "标记",
+      "readAs": "报告上：{{text}}",
+      "valueInvalid": "请以数字输入结果。"
     },
     "moreActions": "更多操作",
     "deleteMarker": "删除指标与所有结果",
@@ -12806,7 +13614,8 @@
       "daily_outlook": "每日展望",
       "weekly_review": "每周回顾",
       "training": "训练",
-      "habits": "习惯"
+      "habits": "习惯",
+      "patterns": "模式"
     },
     "descriptions": {
       "recovery": "同时查看训练和食物，让你在辛苦训练后吃够蛋白质和碳水。",
@@ -12816,7 +13625,8 @@
       "daily_outlook": "每天早上：根据睡眠和近期训练，说明今天可以冲、正常或放松。",
       "weekly_review": "每周一次：这一周表现如何，若体重趋势允许，建议新的热量目标。",
       "training": "查看你的举重，在重量可以上调或放松时提出计划调整。",
-      "habits": "一次帮一个习惯，晚上有温和提醒。"
+      "habits": "一次帮一个习惯，晚上有温和提醒。",
+      "patterns": "每周一次：对照你过去 90 天的步数、睡眠等问题，只有答案明确时才会提示。"
     },
     "when": {
       "morning": "早上",
@@ -12922,6 +13732,15 @@
       "habits": {
         "not_done_evening": "今天尚未完成习惯",
         "streak_win": "习惯连续记录"
+      },
+      "patterns": {
+        "sleep_energy": "睡眠和精力",
+        "sleep_mood": "睡眠和心情",
+        "meditation_mood": "冥想和心情",
+        "caffeine_sleep": "咖啡因和当晚睡眠",
+        "steps_sleep": "步数和当晚睡眠",
+        "training_hrv": "训练负荷和隔夜心率变异性",
+        "training_calories": "训练时间和进食卡路里"
       }
     },
     "templates": {
@@ -12965,6 +13784,36 @@
       },
       "habits": {
         "streak_win": "专注习惯连续 {{focus_habit_streak_days}} 天。继续保持。"
+      },
+      "patterns": {
+        "sleep_energy": {
+          "positive": "睡眠比平常长的夜晚之后，你的精力通常较高。按 {{days_compared}} 日比较。这个只是关联，不代表因果。",
+          "negative": "睡眠比平常长的夜晚之后，你的精力通常较低。按 {{days_compared}} 日比较。这个只是关联，不代表因果。"
+        },
+        "sleep_mood": {
+          "positive": "睡眠比平常长的夜晚之后，你的心情通常较好。按 {{days_compared}} 日比较。这个只是关联，不代表因果。",
+          "negative": "睡眠比平常长的夜晚之后，你的心情通常较差。按 {{days_compared}} 日比较。这个只是关联，不代表因果。"
+        },
+        "meditation_mood": {
+          "positive": "冥想的日子，你的心情通常较好。按 {{days_compared}} 日比较。这个只是关联，不代表因果。",
+          "negative": "冥想的日子，你的心情通常较差。按 {{days_compared}} 日比较。这个只是关联，不代表因果。"
+        },
+        "caffeine_sleep": {
+          "positive": "咖啡因比平常多的日子，当晚睡眠通常较长。按 {{days_compared}} 日比较。这个只是关联，不代表因果。",
+          "negative": "咖啡因比平常多的日子，当晚睡眠通常较短。按 {{days_compared}} 日比较。这个只是关联，不代表因果。"
+        },
+        "steps_sleep": {
+          "positive": "步数比平常多的日子，当晚睡眠通常较长。按 {{days_compared}} 日比较。这个只是关联，不代表因果。",
+          "negative": "步数比平常多的日子，当晚睡眠通常较短。按 {{days_compared}} 日比较。这个只是关联，不代表因果。"
+        },
+        "training_hrv": {
+          "positive": "训练负荷比平常高的日子之后，隔夜心率变异性通常较高。按 {{days_compared}} 日比较。这个只是关联，不代表因果。",
+          "negative": "训练负荷比平常高的日子之后，隔夜心率变异性通常较低。按 {{days_compared}} 日比较。这个只是关联，不代表因果。"
+        },
+        "training_calories": {
+          "positive": "训练时间比平常长的日子，你通常吃得较多。按 {{days_compared}} 日比较。这个只是关联，不代表因果。",
+          "negative": "训练时间比平常长的日子，你通常吃得较少。按 {{days_compared}} 日比较。这个只是关联，不代表因果。"
+        }
       }
     },
     "answerFailed": "无法保存你的答案。",
@@ -13079,6 +13928,10 @@
       "resetConfirmTitle": "清除今日教练消息？",
       "resetConfirmDescription": "今日教练消息会从对话移除，包括其中的建议或问题，今日计数从零重新开始。你已应用的更改会保留。",
       "resetConfirm": "清除"
+    },
+    "writeMode": {
+      "title": "更改你的数据",
+      "same": "与 Sparky 相同"
     }
   },
   "bloodPressure": {
@@ -13189,16 +14042,25 @@
       "clinicalCta": "从 C-CDA（XML／zip）",
       "photoTooLarge": "照片过大无法读取（上限 6 MB）。请改用较小的照片或截图。",
       "readFailed": "无法打开该文件。",
-      "reviewHint": "请核对该记录中的疫苗。当天已有的会默认不勾选。",
       "save_other": "保存 {{count}} 项疫苗记录",
       "saveFailed": "无法保存记录，未存入任何数据。",
-      "tooLarge": "文件过大无法读取（上限 14 MB）。"
+      "tooLarge": "文件过大无法读取（上限 14 MB）。",
+      "editHint": "将名称和日期与你的记录对照，并在这里修正。已接种的疫苗，以及标记为需要核对的疫苗，初始均为未勾选。",
+      "nameFor": "{{name}} 的疫苗名称",
+      "dateFor": "{{name}} 的接种日期",
+      "include": "包含{{name}}",
+      "reason": {
+        "noDate": "无法读取日期。",
+        "hardToRead": "难以识别。请检查名称和日期。",
+        "outOfOrder": "此日期与附近记录的顺序不一致。"
+      },
+      "textOnly": "只能读取此 PDF 的文字。图片中显示的疫苗可能遗漏。"
     },
-    "dateRequired": "请填写接种日期。",
+    "dateRequired": "请输入接种日期。",
     "dueInvalid": "请填写有效的下次到期日。",
     "edit": "编辑疫苗记录",
     "lotShort": "批号 {{lot}}",
-    "nameRequired": "请填写疫苗名称。",
+    "nameRequired": "请输入疫苗名称。",
     "nextDue": "下次到期（选填）",
     "nextDueOn": "下次到期 {{date}}",
     "notes": "备注"
@@ -13351,7 +14213,106 @@
       "rangeLabel": "显示天数",
       "sevenDays": "7 天",
       "thirtyDays": "30 天"
-    }
+    },
+    "scoreStages": {
+      "recovery": {
+        "stage1": "好好休息",
+        "stage2": "轻松些",
+        "stage3": "稳定",
+        "stage4": "恢复良好",
+        "stage5": "可以上阵"
+      },
+      "sleep": {
+        "stage1": "非常差",
+        "stage2": "差",
+        "stage3": "一般",
+        "stage4": "睡得还不错",
+        "stage5": "恢复良好"
+      }
+    },
+    "stageOutOfFive": "第 {{stage}}/5 级",
+    "detailsShort": "详情",
+    "vitalsTitle": "生命体征",
+    "overviewSleepMinutes": "{{value}} 分钟",
+    "summaryCardio": "有氧",
+    "summaryStrength": "剂量",
+    "summaryDaily": "日常活动",
+    "summaryDuration": "时长",
+    "summaryRhythm": "节律",
+    "summaryAwake": "清醒",
+    "summaryPoints": "{{value}} 分",
+    "morningRecovery": {
+      "title": "晨间恢复",
+      "provisional": "暂定",
+      "unavailable": "晨间评分待更新",
+      "learningShort": "正在建立基准",
+      "loadFailed": "无法加载晨间恢复数据",
+      "details": "晨间恢复详情",
+      "scaleExplanation": "大约 50 对你来说属于正常。分数越高，代表恢复比平常好；分数越低，代表恢复比平常差。",
+      "saved": "已保存晨间评分",
+      "savedAt": "晨间评分已于 {{time}} 保存",
+      "fromLatestData": "根据最新数据计算",
+      "sleepSource": "睡眠数据来源",
+      "sleepEnd": "睡眠结束",
+      "measurements": "夜间测量",
+      "vitals": "恢复生命体征",
+      "restingPulseShort": "静息心率",
+      "sleepDurationCompact": "{{hours}} 小时 {{minutes}} 分",
+      "wristShort": "手腕温度.",
+      "respiration": "呼吸率",
+      "respirationShort": "呼吸练习",
+      "oxygen": "血氧",
+      "rangeIn": "范围内",
+      "rangeBelow": "低于范围",
+      "rangeAbove": "高于范围",
+      "rangeUnavailable": "暂无比较数据",
+      "vsUsual": "与平常比较",
+      "vsUsualShort": "对比平常",
+      "dailyAverage": "当日平均 · {{date}}",
+      "dailyAverageShort": "当日平均.",
+      "lateAverage": "与已保存的晨间输入分开显示。",
+      "currentReference": "当前参考范围",
+      "laterSync": "日后睡眠数据更新后可能变为 {{score}}。你的晨间评分已保存。"
+    },
+    "recoveryV4": {
+      "days": "{{count}} 日",
+      "provisional": "晨间恢复为暂定数值，睡眠数据同步后可能改变。",
+      "chart": "晨间恢复历史，0 至 100",
+      "heart": "心脏评分",
+      "sleepDeduction": "睡眠扣分",
+      "vitalDeduction": "生命体征扣分",
+      "checkIn": "打卡贡献",
+      "learning": "正在建立个人参考基准（{{count}} 晚）。",
+      "missing": "缺少数据：{{metrics}}",
+      "fields": {
+        "sleep": "睡眠",
+        "hrv": "心率变异性",
+        "rhr": "静息心率",
+        "reference": "参考夜晚",
+        "recentNights": "最近夜晚",
+        "wrist": "手腕温度",
+        "resp": "呼吸率",
+        "spo2": "血氧",
+        "sleepGoal": "睡眠目标",
+        "checkIn": "打卡"
+      }
+    },
+    "weeklyRecovery": {
+      "level": {
+        "high": "上限",
+        "moderate": "中等",
+        "low": "偏低"
+      },
+      "title": "过去 7 晚恢复情况",
+      "description": "将过去 7 晚与你的平常范围比较，为晨间评分提供背景。",
+      "outOf100": "7 晚评分 · 满分 100",
+      "shortTitle": "7 晚评分"
+    },
+    "breakdownDescription": "查看每日评分背后的测量数据和贡献项目。",
+    "componentScore": "{{score}} / 100",
+    "accessibleScore": "满分 100，得分 {{score}}。{{status}}",
+    "sparkySleepContributors": "Sparky 睡眠分析",
+    "sleepDeviceShort": "设备评分"
   },
   "bikes": {
     "title": "单车",
@@ -13650,7 +14611,7 @@
       "flow": "spotting、light、medium 或 heavy。yes 视为 medium。",
       "symptoms": "例如 cramps 或 headache，用 ; 分隔",
       "moods": "例如 happy 或 sad，用 ; 分隔",
-      "ovulation_test": "negative、low、high 或 peak。",
+      "ovulation_test": "negative、low、high 或者 peak.",
       "pregnancy_test": "negative、faint 或 positive。",
       "intercourse": "protected、unprotected 或 yes。",
       "notes": "任何文本。"
@@ -13903,7 +14864,6 @@
     "errors": {
       "save": "无法保存习惯。"
     },
-    "empty": "还没有习惯。请在 <link>设置 → 自定义分类</link> 将是／否分类标记为习惯。",
     "noneDue": "今天没有到期的习惯。",
     "ungrouped": "其他习惯",
     "notDueToday": "今日未到期（{{count}}）",
@@ -14055,7 +15015,22 @@
     "filterAll": "全部",
     "filterQuick": "快手（20 分钟以内）",
     "filterHighProtein": "高蛋白",
-    "filterLabel": "筛选食谱"
+    "filterLabel": "筛选食谱",
+    "cook": {
+      "start": "开始烹饪",
+      "stepsTab": "步骤",
+      "ingredientsTab": "食材",
+      "noSteps": "这个食谱尚无任何步骤。",
+      "stepOf": "第 {{step}} 步，共 {{total}} 步",
+      "startTimer": "开始计时",
+      "stopTimer": "停止计时",
+      "timerDone": "时间到",
+      "timerChipShort": "第 {{step}} 步 · {{time}}",
+      "previous": "上一步",
+      "next": "下一步",
+      "finish": "完成烹饪",
+      "description": "一步一步烹饪。"
+    }
   },
   "foodSourceSync": {
     "syncFromSource": "从来源同步",
@@ -14115,5 +15090,949 @@
       "update_failed": "无法保存刷新后的食物",
       "worker_timeout": "处理超时"
     }
+  },
+  "mealCopy": {
+    "retryTitle": "重试原来的复制？",
+    "now": "使用当前时间",
+    "times": "保留原来的时间",
+    "warning": "原来的复制可能已经保存。可以安全地重试，或用当前的选择开始新的复制。新的复制会再加一份分量。",
+    "all": "所有餐次",
+    "retry": "重试原来的复制",
+    "new": "开始新的复制",
+    "replayed": "已经保存，没有新增任何项目。",
+    "toDate": "将餐次复制到日期",
+    "refreshDiary": "再次复制前，请刷新你的日记。",
+    "result": "已复制餐次：{{copied}} · 已跳过空白餐次：{{skipped}}",
+    "uncertain": "无法确认复制结果。请查看日记，或重试原来的复制。",
+    "updateTitle": "需要更新服务器",
+    "updateServer": "请将服务器更新至 v1.14.1 或更高版本，才能复制餐食。",
+    "selectedEntries": "已选项目",
+    "entriesResult": "已复制项目：{{copied}}",
+    "updateEntries": "请更新服务器，才能复制日志中的已选项目。"
+  },
+  "mealTypes": {
+    "defaultLabel": "{{name}}（默认）",
+    "customLabel": "{{name}}（自定义）"
+  },
+  "shoppingList": {
+    "title": "购物清单",
+    "addPlaceholder": "添加项目，例如 2 升牛奶",
+    "addLabel": "添加项目",
+    "add": "添加",
+    "inBasket": "已放入购物篮（{{number}}）",
+    "clearTicked": "清除已勾选",
+    "clearAll": "清空清单",
+    "fromRecipe": "用于 {{recipe}}",
+    "remove": "移除 {{name}}",
+    "addRecipe": "将食材加入购物清单",
+    "addedRecipe": "已加入你的购物清单",
+    "errors": {
+      "full": "你的购物清单已满。",
+      "generic": "无法更改购物清单。",
+      "tooLarge": "此数量对清单而言太大。",
+      "unavailable": "此食谱有食材无法读取。"
+    },
+    "description": "可从食谱页面添加，或在此输入项目。",
+    "loadError": "无法加载购物清单。",
+    "empty": "没有要买的东西。可在此添加项目，或从食谱页面添加。",
+    "clearAllConfirm": "要清空整个清单吗？不论是否已勾选？",
+    "retry": "再试一次"
+  },
+  "seasonal": {
+    "posterLabel": "SparkyFitness 祝你圣诞快乐、新年快乐"
+  },
+  "yearInReview": {
+    "summarySleep": "平均睡眠",
+    "volume": "举起 {{amount}}",
+    "distance": "完成 {{amount}}",
+    "bestMonth": "最佳月份：{{month}}",
+    "favouriteWeekday": "最喜欢的日子：{{day}}",
+    "topFoods": "记录最多",
+    "summary": "你的年度数字",
+    "summaryVolume": "举起重量",
+    "summaryDistance": "距离",
+    "summaryStreak": "最长连续",
+    "summaryFoodDays": "有记录食物的天数",
+    "summarySteps": "步数",
+    "previousYear": "上一年",
+    "nextYear": "下一年",
+    "open": "年度回顾",
+    "title": "你的 {{year}}",
+    "titleSoFar": "你 {{year}} 年至今",
+    "description": "你今年的运动、连续纪录、食物、步数与睡眠",
+    "loadError": "无法加载你的年度数据。",
+    "empty": "今年记录的还不足。",
+    "previous": "上一张",
+    "next": "下一张",
+    "cardTitle": "你的 {{year}} 回顾",
+    "dismiss": "关闭",
+    "workouts": "运动",
+    "workoutsLabel_other": "次运动记录",
+    "activeHours_other": "{{hours}} 小时活动",
+    "consistency": "持续度",
+    "streakLabel_other": "天连续，你的最长纪录",
+    "trainedDays_other": "你在 {{count}} 天有训练",
+    "favourites": "最爱动作",
+    "onDays_other": "于 {{count}} 天",
+    "food": "食物日记",
+    "foodLabel_other": "天有记录食物",
+    "stepsAndSleep": "步数与睡眠",
+    "stepsLabel_other": "步",
+    "hoursMinutes": "{{hours}} 小时 {{minutes}} 分",
+    "sleepLabel": "平均睡眠",
+    "view": "查看"
+  },
+  "social": {
+    "card": {
+      "protein": "蛋白质",
+      "carbs": "碳水化合物",
+      "fat": "脂肪",
+      "distance": "距离",
+      "time": "时间",
+      "pace": "配速",
+      "volume": "音量",
+      "heartRate": "平均心率 {{bpm}} bpm",
+      "exercise": "运动",
+      "bodyWeight": "体重",
+      "route": "路线",
+      "hoursMinutes": "{{hours}} 小时 {{minutes}} 分钟",
+      "minutes": "{{minutes}} 分钟",
+      "exercises": "运动",
+      "record": "个人纪录",
+      "records_other": "{{count}} 项个人纪录"
+    },
+    "composer": {
+      "repostTitle": "转发",
+      "title": "新帖子",
+      "post": "帖子",
+      "removePlace": "移除地点",
+      "removePhoto": "移除照片",
+      "photo": "照片",
+      "checkIn": "打卡",
+      "pictureMissing": "已发布，但日记照片无法复制，因此未包含在内。",
+      "pictureCount": "每篇帖子最多可包含 {{max}} 张图片。",
+      "editTitle": "编辑帖子",
+      "description": "写帖子并选择可见对象。",
+      "audience": "谁可以看到",
+      "text": "帖子内容",
+      "placeholder": "表现如何？输入 @ 可提及某人。",
+      "place": "地点",
+      "placeHint": "你当时在哪里？",
+      "altText": "照片描述",
+      "removeCard": "移除",
+      "emoji": "表情符号",
+      "diary": "从日记",
+      "code": "代码",
+      "link": "链接",
+      "linkAddress": "网址",
+      "addLink": "添加链接",
+      "pictureType": "图片须为 JPEG、PNG、GIF 或 WebP 格式。",
+      "pictureSize": "每张图片最大 10 MB。",
+      "pictureHint": "你也可以粘贴图片或将图片拖到这里。"
+    },
+    "report": {
+      "sent": "已向管理员提交举报。",
+      "title": "举报",
+      "spam": "垃圾信息",
+      "harassment": "骚扰或欺凌",
+      "hate": "仇恨言论",
+      "violence": "暴力或威胁",
+      "sexual": "色情内容",
+      "selfHarm": "自伤或饮食失调",
+      "other": "其他事项",
+      "description": "服务器管理员会审核举报，不会告知被举报者是谁举报。",
+      "details": "详情（可选）",
+      "send": "提交举报"
+    },
+    "deleteTitle": "删除这篇帖子？",
+    "deleteDescription": "评论、点赞和照片都会一并删除。",
+    "block": "屏蔽 {{name}}",
+    "postMenu": "帖子选项",
+    "hidden": "已被管理员隐藏",
+    "unavailable": "此帖子无法使用。",
+    "like": "点赞",
+    "comments": "评论",
+    "repost": "转发",
+    "save": "保存帖子",
+    "audience": {
+      "public": "所有人",
+      "followers": "关注者",
+      "family": "家庭",
+      "private": "仅我",
+      "publicHint": "此服务器任何人",
+      "followersHint": "你已接受的人",
+      "familyHint": "你已授予家庭帖子访问权限的人",
+      "privateHint": "没有其他人"
+    },
+    "notification": {
+      "followRequest": "请求关注你",
+      "follow": "开始关注你",
+      "followAccepted": "已接受你的关注请求",
+      "postLike": "点赞了你的帖子",
+      "commentLike": "点赞了你的评论",
+      "comment": "评论了你的帖子",
+      "reply": "回复了你的评论",
+      "mention": "提到你",
+      "repost": "转发了你的帖子"
+    },
+    "errors": {
+      "handleTaken": "此账号名称已被使用。",
+      "blockedWord": "此文字包含服务器不允许的词语。",
+      "rateLimited": "短时间内操作过于频繁，请稍后再试。",
+      "photoTimeout": "图片处理时间过长，请重试。",
+      "generic": "出现问题，请重试。",
+      "tooMany": "每篇帖子最多可包含 10 张图片和 4 条日记。",
+      "threadFull": "此帖子已达评论上限。",
+      "childAudience": "此账户可与家庭分享，或将帖子设为私密。",
+      "childFollow": "子账户没有关注者。",
+      "cannotRepost": "此帖子不能转发。",
+      "invalidPhoto": "最多使用 10 张 JPEG、PNG、GIF 或 WebP 图片，每张不超过 10 MB。",
+      "emptyPost": "帖子内容为空。",
+      "notFound": "此功能已不再提供。",
+      "postChanged": "你打开后此帖子已被更改。请关闭窗口再重新编辑。"
+    },
+    "prompt": "分享训练、餐食或想法",
+    "notifications": "通知",
+    "empty": {
+      "following": "这里暂无内容。写篇帖子，或找人关注。",
+      "everyone": "只有分享给所有人的帖子会显示在这里。你发帖时可选择谁能看到。",
+      "saved": "你保存的帖子会显示在这里。",
+      "author": "没有可显示的帖子。",
+      "liked": "你点赞的帖子会显示在这里。",
+      "commented": "你评论的帖子会显示在这里。"
+    },
+    "accept": "接受",
+    "decline": "拒绝",
+    "unblock": "取消屏蔽",
+    "follow": "关注",
+    "requested": "已请求",
+    "unfollow": "取消关注",
+    "people": "用户",
+    "followers": "关注者",
+    "following": "关注中",
+    "blocked": "已屏蔽",
+    "reply": "回复",
+    "writeComment": "写评论",
+    "send": "发送",
+    "rules": {
+      "respect": "请友善待人，禁止骚扰或仇恨言论。",
+      "content": "不得包含色情、暴力或违法内容，也不得发送垃圾信息。",
+      "health": "不得宣扬不安全节食或自伤行为。",
+      "privacy": "只可发布已同意被拍摄者的照片。",
+      "title": "社区规则",
+      "contact": "报告联系人：{{contact}}",
+      "accept": "我接受这些规则"
+    },
+    "join": {
+      "title": "加入社交功能",
+      "description": "与此服务器的用户分享训练和餐食。加入前没人能找到你，你的日记会保持私密。",
+      "button": "加入社交功能"
+    },
+    "profile": {
+      "name": "显示名称",
+      "handle": "账号名称",
+      "handleHint": "3 至 30 个字母、数字或下划线。",
+      "edit": "编辑个人资料",
+      "bio": "简介",
+      "openFollow": "允许他人无需先经我批准即可关注",
+      "hideNutrition": "在他人帖子中隐藏热量和宏量营养素",
+      "posts": "帖子",
+      "liked": "已点赞",
+      "commented": "已评论",
+      "onlyYou": "只有你可以看到这个列表。"
+    },
+    "feedFailed": "无法加载帖子。",
+    "disabled": "此服务器已关闭社交功能。",
+    "yourProfile": "你的个人资料",
+    "saved": "已保存",
+    "loadFailed": "无法加载此项内容。",
+    "muted": "已静音",
+    "unmute": "取消静音",
+    "edited": "已编辑",
+    "cancelEdit": "取消编辑",
+    "cancelReply": "取消回复",
+    "share": {
+      "nutrition": "热量与宏量营养素",
+      "photo": "照片",
+      "items": "其中包含什么",
+      "sets": "动作与最佳组",
+      "route": "路线（末端已截短）",
+      "calories": "热量",
+      "heartRate": "心率",
+      "notes": "训练备注",
+      "macros": "宏量营养素",
+      "exercise": "运动时间",
+      "bodyWeight": "体重",
+      "title": "其他人看到的内容"
+    },
+    "picker": {
+      "title": "从日记添加",
+      "description": "帖子会保留副本，之后修改日记不会改变帖子。",
+      "date": "天",
+      "failed": "无法加载你的日记。",
+      "empty": "当天没有记录。",
+      "day": "我的一天",
+      "shareDay": "分享当日摘要"
+    },
+    "loadMore": "显示更多",
+    "noNotifications": "没有新内容。",
+    "remove": "移除",
+    "search": "按姓名或账号名称搜索用户",
+    "noPeople": "找不到。",
+    "requests": "关注请求",
+    "openPhoto": "打开照片",
+    "photo": "照片",
+    "seeLess": "收起",
+    "seeMore": "显示更多",
+    "mute": "静音 {{name}}",
+    "blockDescription": "你们在社交功能中都不会看到对方。",
+    "blockConfirm": "屏蔽",
+    "leave": "离开社交功能",
+    "leaveTitle": "离开社交功能？",
+    "leaveDescription": "你的个人资料、帖子、照片、评论和点赞会被删除，且无法恢复。",
+    "shareToSocial": "分享到社交功能",
+    "ownOnly": "社交功能仅适用于你自己的账户。",
+    "findPeople": "查找用户",
+    "emoji": {
+      "search": "搜索表情符号",
+      "none": "找不到表情符号。",
+      "smileys": "表情",
+      "gestures": "手和心形",
+      "activity": "运动",
+      "food": "食物和饮品",
+      "nature": "自然",
+      "objects": "对象"
+    },
+    "feedEnd": "这里的内容你都看完了。",
+    "suggestions": "此服务器的用户",
+    "nobodyElse": "暂无其他人加入。用户加入社交功能后会显示在这里。",
+    "postCount_other": "帖子",
+    "followerCount_other": "关注者"
+  },
+  "repCounting": {
+    "review": {
+      "tooFew": "至少需要清楚识别 5 次",
+      "tooSmall": "该关节几乎没有移动",
+      "add": "添加次数",
+      "remove": "减少一次",
+      "trueCount": "你完成的次数",
+      "mismatch": "你完成了 {{done}} 次，但有 {{marked}} 次被标记。请添加或移除标记。",
+      "save": "保存为我的指引",
+      "adjust": "调整",
+      "saveFailed": "无法保存指引",
+      "position": "视频中的位置",
+      "joint": "关节",
+      "side": "侧面",
+      "angle": "拍摄角度",
+      "counted": "我们数到 {{count}} 次，对吗？"
+    },
+    "joint": {
+      "knee": "膝盖",
+      "hip": "髋部",
+      "elbow": "手肘",
+      "shoulder": "肩膀"
+    },
+    "side": {
+      "clearer": "较清晰的一侧",
+      "left": "已离开",
+      "right": "右侧"
+    },
+    "view": {
+      "front": "正面",
+      "diagonal": "斜向",
+      "side": "侧面"
+    },
+    "video": {
+      "reading": "读取视频中… {{percent}}%",
+      "tooBig": "请选择小于 500 MB 的视频。",
+      "noPerson": "视频中找不到人物。",
+      "tooLong": "将视频剪至 2 分钟。",
+      "cannotOpen": "此浏览器无法打开此视频，请使用应用或 MP4 文件。",
+      "failed": "此浏览器无法读取该视频。",
+      "choose": "约 10 次动作的视频"
+    },
+    "guide": {
+      "reset": "恢复默认值",
+      "title": "动作指引",
+      "titleFor": "{{name}} 的动作指引",
+      "privacyWeb": "你的视频仅保留在此浏览器，不会上传或保存。请只使用你有权使用的视频。",
+      "saved": "正在使用已保存的动作指引。",
+      "summary": "已从 {{count}} 次动作学习。关节：{{joint}}。拍摄角度：{{view}}。"
+    },
+    "export": {
+      "title": "导出记录"
+    }
+  },
+  "account": {
+    "recovery": {
+      "requestSent": "已发送请求。",
+      "started": "已开始，已通知对方。",
+      "codesTitle": "恢复码",
+      "codesHelp": "每个代码仅可使用一次：用于两步验证，或重置忘记的密码。使用代码重置密码会使其余代码失效，新代码会取代旧代码。",
+      "remaining": "未使用代码：{{count}}",
+      "shownOnce": "请立即复制。之后不会再次显示。",
+      "copy": "复制",
+      "newCodes": "创建新代码",
+      "contactTitle": "信任联系人",
+      "contactHelp": "最多三人。任何一人都可以为你开始密码重置；等待期过后会获得链接，除非你取消。对方可能接管你的账户，因此请选择完全信任的人；教练并非合适人选。通过这种方式，他们不会看到你的数据。",
+      "pending": "待处理",
+      "remove": "移除",
+      "email": "对方邮箱",
+      "waitLabel": "等待期",
+      "days": "{{count}} 天",
+      "ask": "问他们",
+      "trustedBy": "信任你的人",
+      "startConfirm": "为 {{name}} 开始重置密码？仅可在对方要求时这样做。",
+      "start": "开始重置",
+      "availableAt": "链接于 {{date}} 可用",
+      "getLink": "获取链接",
+      "linkHelp": "将此链接发给对方。链接仅可使用一次，有效期 24 小时。",
+      "cancelled": "重置已取消。",
+      "code": "恢复码",
+      "useCode": "用此代码重置",
+      "useEmail": "改为发送链接到我的邮箱",
+      "haveCode": "我有恢复码",
+      "waitSaved": "等待期已保存。",
+      "waitFor": "{{email}} 的等待期"
+    },
+    "confirm": {
+      "title": "确认是你本人",
+      "description": "输入密码。如果你使用单点登录，请留空；你必须在过去 15 分钟内登录过。",
+      "password": "密码",
+      "continue": "继续"
+    },
+    "banner": {
+      "reset": "{{name}} 已为你的账户开始重置密码。除非你取消，否则对方会在 {{date}} 获得链接。",
+      "cancelReset": "取消重置",
+      "requests": "等待你回复的请求：{{count}}",
+      "review": "查看"
+    },
+    "requests": {
+      "share": "{{name}}（{{email}}）想和你分享数据。",
+      "parent": "有人邀请你担任 {{name}}（{{email}}）的家长。在对方满 18 岁前，你可以查看并管理其数据。",
+      "recoveryContact": "{{name}}（{{email}}）请你担任信任联系人，在对方被锁定时协助重新登录。",
+      "title": "等待你回复",
+      "accept": "接受",
+      "decline": "拒绝",
+      "needsConfirmation": "已接受。对方确认是你后即会开始。",
+      "permissions": "你会得到：{{list}}",
+      "until": "截止日期：{{date}}",
+      "noEnd": "无结束日期"
+    },
+    "child": {
+      "verifyNotice": "已发送验证邮件。确认后即可访问。",
+      "addTitle": "添加子账户",
+      "addHelp": "适用于未满 18 岁者。在其 18 岁生日前，你可以查看并管理其数据；他们可使用你的食物和运动库。热量目标按成人设计，儿童目标请咨询医生。",
+      "name": "名称",
+      "email": "邮箱",
+      "password": "密码",
+      "dob": "出生日期",
+      "fasting": "开启禁食",
+      "coaches": "开启 AI 教练",
+      "create": "创建账户",
+      "parentAsked": "已发送请求。",
+      "addingOff": "此服务器已关闭添加家长功能。",
+      "dobSaved": "出生日期已保存。",
+      "passwordSaved": "密码已更改。",
+      "shareAsked": "已发送请求。",
+      "until": "家长访问于 {{date}} 结束",
+      "leaveLast": "你是最后一位家长。如果你离开，此账户会变成普通账户，没有家长可以查看。继续吗？",
+      "leaveConfirm": "停止担任此账户的家长？",
+      "leave": "离开",
+      "parents": "家长",
+      "pending": "待处理",
+      "secondParent": "第二位家长邮箱",
+      "addParent": "添加",
+      "shares": "也分享给",
+      "removeShare": "移除",
+      "shareEmail": "用于分享报告的邮箱",
+      "addShare": "分享",
+      "newPassword": "为对方设置新密码",
+      "setPassword": "设置密码",
+      "title": "子账户",
+      "youAreChild": "这是子账户。你满 18 岁前，家长可以查看并管理；只有他们能添加分享设置。",
+      "parentName": "家长：{{name}}",
+      "add": "添加子账户",
+      "requestParent": "这是你自己的账户，且你未满 18 岁吗？请让家长管理",
+      "ask": "询问",
+      "toConfirm": "等待你确认",
+      "confirm": "确认"
+    },
+    "history": {
+      "opened": "已开启你的账户",
+      "adminSignedIn": "管理员以你的身份登录",
+      "status": "已启用或停用你的账户",
+      "role": "已更改角色",
+      "name": "已更改姓名",
+      "passwordEmail": "已向你发送密码重置邮件",
+      "mfa": "重置两步验证登录",
+      "sampleDataAdded": "已用示例数据替换你的数据",
+      "sampleDataRemoved": "已移除你的数据",
+      "parentConfirmed": "已确认家长",
+      "contactConfirmed": "已确认信任联系人",
+      "contactWaitChanged": "已更改等待期",
+      "shareRequested": "要求分享数据",
+      "shareUpdated": "已更改分享规则",
+      "shareRemoved": "已移除分享规则",
+      "shareAccepted": "已接受分享请求",
+      "shareDeclined": "已拒绝分享请求",
+      "shareConfirmed": "已确认对方",
+      "childCreated": "已创建此账户",
+      "parentInvited": "已邀请家长",
+      "parentAccepted": "成为你的家长",
+      "parentDeclined": "拒绝成为你的家长",
+      "parentLeft": "已不再是你的家长",
+      "dob": "已更改出生日期",
+      "password": "设置新密码",
+      "codes": "已创建恢复码",
+      "codeUsed": "已使用恢复码",
+      "contactChosen": "已选择联系人",
+      "contactRemoved": "已移除联系人",
+      "contactAccepted": "同意成为你的信任联系人",
+      "contactDeclined": "拒绝成为你的信任联系人",
+      "resetStarted": "已开始重置",
+      "resetCancelled": "已取消重置",
+      "resetLink": "已取得重置链接",
+      "empty": "暂无内容可显示。",
+      "other": "已更改你的账户",
+      "by": "作者：{{name}}",
+      "description": "谁对你的账户做过什么",
+      "title": "账户历史"
+    },
+    "invite": {
+      "title": "设置你的账户",
+      "invalid": "此邀请链接已失效，请重新索取。",
+      "verify": "账户已创建。请查收邮件验证地址，然后登录。",
+      "done": "账户已创建，可以登录。"
+    }
+  },
+  "foodUnit": {
+    "loggedAs": "将记录为 {{amount}} {{unit}}。只有食物所有者可以添加单位。"
+  },
+  "mealPlanner": {
+    "tabPlanner": "计划",
+    "tabRepeating": "重复",
+    "previousWeek": "上一星期",
+    "nextWeek": "下一星期",
+    "thisWeek": "本星期",
+    "weekOf": "{{start}} 至 {{end}}",
+    "plannedOfGoal": "{{goal}} {{unit}} 中已计划 {{planned}}",
+    "planned": "已计划 {{planned}} {{unit}}",
+    "unavailable": "已不再提供",
+    "isLogged": "已记录",
+    "log": "记录",
+    "logDay": "记录当日",
+    "remove": "移除 {{name}}",
+    "copyLastWeek": "复制上星期",
+    "fillFrom": "由重复计划填写",
+    "shopWeek": "将这一周加入购物清单",
+    "logged": "已记录到日志",
+    "loggedDay": "已将 {{number}} 记录到日志",
+    "loadError": "无法载入膳食计划。",
+    "errors": {
+      "alreadyLogged": "已经记录。",
+      "targetNotFound": "这个餐食或食物已不再提供。",
+      "templateNotFound": "找不到这个重复计划。",
+      "generic": "无法更改膳食计划。"
+    },
+    "title": "膳食计划",
+    "jumpTo": "前往日期",
+    "fill": "填写一星期",
+    "addTo": "添加到 {{day}}",
+    "addMealToPlan": "计划 {{name}}",
+    "addToPlan": "添加到计划",
+    "addDescription": "已计划的餐食需在你记录后才计入。",
+    "day": "日期",
+    "mealType": "餐次",
+    "pickFood": "选择食谱或食物",
+    "chooseAmount": "选择份量",
+    "orNote": "或添加备注",
+    "notePlaceholder": "例如：外出用餐",
+    "addNote": "添加备注"
+  },
+  "runnerRoutines": {
+    "add": "添加",
+    "after_run": {
+      "description": "小腿、腘绳肌、股四头肌和髋屈肌拉伸，每侧 30 秒，适合跑完之后做。",
+      "name": "跑完之后"
+    },
+    "before_run": {
+      "description": "摆腿、步行弓步、转踝和高抬腿，帮助你在跑步前活动身体。",
+      "name": "跑步之前"
+    },
+    "inPresets": "已在预设组合中",
+    "intro": "简短的活动度和力量训练。每项都会保存为可修改的预设组合。",
+    "minutes": "{{minutes}} 分钟",
+    "notes": {
+      "alternate": "左右交替：第一组做左边，下一组做右边。",
+      "ankles": "每个脚踝做一组。",
+      "calfRaise": "哑铃为可选器材。缓慢抬起和放下。",
+      "legSwings": "每只脚做一组。扶住物体，将脚向前、向后摆动。",
+      "lunges": "合共 20 步，每只脚 10 步。",
+      "stepUp": "每只脚 10 次。到最高点时单脚停一停，锻炼平衡。"
+    },
+    "strength_balance": {
+      "description": "臀桥、侧平板、提踵和踏阶。每星期两日，不要在高强度跑步前做。",
+      "name": "跑者力量和平衡"
+    },
+    "title": "适合跑者",
+    "added": "已添加。可在预设组合中找到。"
+  },
+  "diarySelection": {
+    "select": "选择",
+    "selectEntry": "选择 {{name}}",
+    "count": "已选 {{count}} 项",
+    "copyTitle": "复制已选项目",
+    "move": "移动",
+    "moveTitle": "移动已选项目",
+    "moveDescription": "选择日期和餐次。已记录的时间会维持不变。",
+    "moveTo": "移动到",
+    "moved": "项目已移动",
+    "deleteTitle": "删除已选项目？",
+    "deleteDescription": "已选 {{count}} 项。这个操作无法还原。"
+  },
+  "doctorReport": {
+    "open": "医生报告",
+    "title": "就医用健康报告",
+    "description": "就医时可打印，或在打印窗口选择“另存为 PDF”。",
+    "days": "涵盖日数",
+    "print": "打印或另存为 PDF",
+    "sections": {
+      "bloodPressure": "血压",
+      "medications": "药物",
+      "associations": "每次变更前后"
+    },
+    "latestWeek": "最近 7 日",
+    "wholeRange": "全部日期",
+    "averages": "平均值，mmHg",
+    "all": "所有读数",
+    "morning": "早上",
+    "evening": "晚上",
+    "readings": "读数",
+    "highestLowest": "最高 {{highest}}，最低 {{lowest}}。",
+    "averagesNote": "早上指 12:00 前，晚上从 17:00 开始。读数为已记录或同步到应用的数据。",
+    "tooFew": "读数太少",
+    "noClearChange": "没有明显变化",
+    "alreadyMoving": "此前已有相同趋势",
+    "associationNotice": "这个表显示每次变更前后的平均血压，但不代表药物导致差异：睡眠、饮食、运动、其他药物和偶然因素都可能有影响。",
+    "noComparisons": "这段时间没有药物变更可供比较。",
+    "change": "变更",
+    "systolic": "收缩压，变更前 → 变更后",
+    "diastolic": "舒张压，变更前 → 变更后",
+    "readingDays": "有读数的日数，变更前／后",
+    "associationMethod": "每日数值的平均值，单位为 mmHg。变更前的日数和变更后一样，最长一年，可能超出报告开始日期；期间亦可能有另一次变更。每边需要在至少 {{days}} 日中有 {{values}} 日有读数。",
+    "notCompared": "只比较最近 {{shown}} 次变更。",
+    "takingNow": "当前用药",
+    "strength": "剂量",
+    "dose": "剂量",
+    "noChanges": "这段时间没有开始服药、改剂量或停用药物。",
+    "date": "日期",
+    "medication": "药物",
+    "whatChanged": "变更内容",
+    "medicationsNote": "变更来自应用记录的剂量；未记录的剂量会在此处缺失。",
+    "loadFailed": "无法载入这份报告的全部内容。请关闭后再试。",
+    "noReadings": "这段时间没有血压读数。",
+    "footer": "SparkyFitness 用户自行填报的数据，不属于诊断。",
+    "chartCaption": "每日平均值，mmHg。",
+    "chartMarks": "有编号的线代表药物变更，并在下面按编号列出。",
+    "dayCount_other": "{{count}} 日"
+  },
+  "planTrainingDays": {
+    "label": "训练日（可选）",
+    "set": "即将进行的训练会显示在训练日历的这些日子。错过的训练会保留到下一次。",
+    "hint": "选择你计划训练的日子，即可在训练日历中查看即将进行的训练。"
+  },
+  "bodyBatteryStress": {
+    "title": "身体电量与压力",
+    "chart": "全天身体电量和压力",
+    "hoursMinutes": "{{hours}} 小时 {{minutes}} 分",
+    "minutes": "{{minutes}} 分钟",
+    "bodyBattery": "身体电量",
+    "stress": "压力",
+    "asOf": "于 {{time}}",
+    "dayPeak": "当日最高值",
+    "chargedDrained": "+{{charged}} / -{{drained}}",
+    "dayAverage": "当日平均值",
+    "max": "最高 {{value}}",
+    "factors": "是什么改变了它",
+    "event": {
+      "sleep": "睡眠",
+      "nap": "午睡",
+      "workout": "运动"
+    },
+    "level": {
+      "low": "偏低",
+      "moderate": "中等",
+      "good": "良好",
+      "excellent": "极佳"
+    },
+    "band": {
+      "rest": "休息",
+      "low": "偏低",
+      "medium": "中等",
+      "high": "上限"
+    }
+  },
+  "trainingCalendar": {
+    "title": "训练日历",
+    "back": "运动",
+    "intro": "将训练计划和训练安排放在同一个日历，并对照你实际完成的内容。",
+    "entry": {
+      "description": "一次查看跑步和力量训练、完成情况，以及哪些日子会互相影响。",
+      "open": "打开训练日历"
+    },
+    "loadFailed": "无法加载你的训练日历。",
+    "retry": "重试",
+    "nothing": "暂无计划或记录。",
+    "completed": "已完成",
+    "minutes": "{{minutes}} 分钟",
+    "km": "公里",
+    "miles": "英里",
+    "programWorkout": "{{name}} · 第 {{number}} 次训练",
+    "workoutPlanFallback": "训练计划",
+    "status": {
+      "done": "完成",
+      "partial": "部分完成",
+      "missed": "已错过",
+      "upcoming": "即将",
+      "extra": "未计划"
+    },
+    "sport": {
+      "running": "跑步",
+      "cycling": "骑行",
+      "walking": "步行",
+      "cardio": "有氧",
+      "strength": "剂量",
+      "other": "其他"
+    },
+    "tips": {
+      "legsOnLongRun": {
+        "title": "长跑日双腿沉重",
+        "detail": "{{first}} 同时有腿部训练和长跑。移动腿部训练日，可让跑步时双腿更轻松。"
+      },
+      "legsBeforeLongRun": {
+        "title": "长跑前双腿沉重",
+        "detail": "{{first}} 是腿部高强度日，{{last}} 是长跑日。移动腿部训练日，可让跑步时双腿更轻松。"
+      },
+      "legsBeforeHardRun": {
+        "title": "高强度跑步前双腿沉重",
+        "detail": "{{first}} 是腿部高强度日，{{last}} 是高强度跑步日。拉开时间有帮助，同一天完成两项也可以。"
+      },
+      "demandingDays": {
+        "title": "连续高负荷日",
+        "detail": "从 {{first}} 至 {{last}} 每天都有长跑、高强度跑步或腿部高强度训练。中间安排较轻松的一天有助恢复。"
+      },
+      "noRestDay": {
+        "title": "本周没有休息日",
+        "detail": "从 {{first}} 至 {{last}} 每天都有训练安排。休息日有助恢复。"
+      },
+      "dismiss": "隐藏这类提示",
+      "restore": "显示已隐藏提示"
+    },
+    "betterWeek": {
+      "title": "部分日子互相冲突",
+      "intro": "Sparky 可在未来 4 周寻找更合适的力量训练日，跑步安排保持不变。",
+      "suggest": "建议更合适的一周",
+      "loading": "正在尝试其他力量训练日…",
+      "previewTitle": "{{plan}} 更合适的一周",
+      "fewerTitle": "或每周减少一天力量训练",
+      "fewerOnlyTitle": "{{plan}} 每周减少一天力量训练",
+      "clashes": "未来 4 周冲突：目前 {{before}}，调整后 {{after}}。",
+      "day": "天",
+      "now": "现在",
+      "after": "调整后",
+      "nothing": "休息",
+      "run": {
+        "longRun": "长跑",
+        "hardRun": "高强度跑步",
+        "run": "跑步"
+      },
+      "change": {
+        "move": "将 {{from}} 移至 {{to}}",
+        "drop": "{{from}} 不做力量训练"
+      },
+      "reason": {
+        "legsOnLongRun": "避免长跑当天双腿沉重。",
+        "legsBeforeLongRun": "避免长跑前一天双腿沉重。",
+        "legsBeforeHardRun": "拉长腿部高强度训练和高强度跑步之间的时间。",
+        "demandingDays": "打散连续高负荷日。",
+        "noRestDay": "每周保留一个休息日。",
+        "room": "为其他调整腾出空间。"
+      },
+      "keeps": "动作、组数和重量保持不变。",
+      "pastWeeks": "此日历过去几周也会显示新的训练日。",
+      "rotates": "此计划按顺序进行训练，因此随着时间推移，各项会落在不同星期。",
+      "apply": "应用",
+      "notNow": "现在不更改",
+      "applied": "你的力量训练日已更改。",
+      "undone": "你的力量训练日已恢复原状。",
+      "regenerationFailed": "部分已计划的日记条目无法更新。请重新保存计划以修正。",
+      "undo": "撤销",
+      "done": "完成",
+      "noPlan": "你目前没有进行中的训练计划，因此没有力量训练日可移动。",
+      "clear": "未来 4 周没有冲突。",
+      "noBetter": "其他力量训练日都不会更好。",
+      "tryRunDays": "其他力量训练日都不会更好。改变跑步日可能有帮助，可在训练计划中更改。",
+      "noTrainingDays": "请先选择 {{plan}} 的训练日，才有日子可以移动。",
+      "changed": "此后你的训练已改变，请重新寻找更合适的一周。",
+      "failed": "操作失败，请重试。"
+    }
+  },
+  "share": {
+    "gradientStart": "渐变起始颜色",
+    "gradientEnd": "渐变结束颜色",
+    "period": {
+      "30": "30 日",
+      "90": "90 日",
+      "all": "全部时间",
+      "label": "经期"
+    },
+    "menu": {
+      "day": "当天",
+      "streak": "连续记录",
+      "progress": "我的进度",
+      "week": "最近 7 天"
+    },
+    "title": "分享",
+    "field": {
+      "percent": "以百分比显示",
+      "trend": "趋势线",
+      "streak": "连续记录",
+      "weight": "实际体重",
+      "medication": "药物名称",
+      "dose": "当前剂量",
+      "sets": "运动和组数",
+      "volume": "总量",
+      "records": "个人纪录",
+      "calories": "热量",
+      "heartRate": "心率",
+      "notes": "备注",
+      "route": "路线",
+      "trimRoute": "隐藏开始和结束",
+      "pace": "配速",
+      "elevation": "爬升",
+      "previous": "上一次最佳",
+      "oneRepMax": "估算 1RM",
+      "bodyWeightRatio": "体重比例",
+      "macros": "宏量营养素",
+      "items": "其中包含什么",
+      "steps": "步数",
+      "exercise": "运动时间",
+      "scores": "恢复、睡眠和负荷",
+      "chart": "每日图表",
+      "workouts": "运动",
+      "protein": "平均蛋白质",
+      "weightChange": "体重变化",
+      "calendar": "日历圆点",
+      "best": "最长连续记录",
+      "dates": "日期",
+      "weights": "实际体重",
+      "distance": "距离",
+      "topExercise": "最常做的运动",
+      "cycleLength": "平均周期长度",
+      "periodLength": "平均经期长度",
+      "cycleDay": "当前周期日",
+      "nextPeriod": "预估下次经期",
+      "ring": "周期环（需要周期长度）",
+      "phase": "当前阶段"
+    },
+    "size": {
+      "story": "故事",
+      "post": "帖子",
+      "square": "正方形",
+      "wide": "宽版",
+      "label": "尺寸"
+    },
+    "background": {
+      "dark": "深色",
+      "light": "轻度",
+      "photo": "我的照片",
+      "transparent": "透明",
+      "label": "背景",
+      "color": "颜色",
+      "gradient": "渐变"
+    },
+    "failed": "无法分享",
+    "textCopied": "文字已复制",
+    "description": "图片会在你的浏览器中生成。未分享前不会发送任何内容。",
+    "loading": "加载中…",
+    "nothing": "暂无内容可以分享。",
+    "loadFailed": "无法加载卡片。",
+    "retry": "重试",
+    "choosePhoto": "选择照片",
+    "private": "私人资料",
+    "shareImage": "分享图片",
+    "download": "下载",
+    "imageCopied": "图片已复制",
+    "copyImage": "复制图片",
+    "copyText": "复制文字",
+    "postToSocial": "发布到社交平台",
+    "card": {
+      "time": "时间",
+      "volume": "音量",
+      "records": "记录",
+      "calories": "热量",
+      "heartRate": "平均心率",
+      "distance": "距离",
+      "pace": "配速",
+      "climb": "爬升",
+      "protein": "蛋白质",
+      "carbs": "碳水化合物",
+      "fat": "脂肪",
+      "steps": "步数",
+      "exercise": "运动",
+      "recovery": "恢复",
+      "sleep": "睡眠",
+      "strain": "负荷",
+      "workouts": "运动",
+      "avgProtein": "平均蛋白质",
+      "weight": "体重",
+      "weightChange": "体重变化",
+      "currentWeight": "当前体重",
+      "medication": "药物",
+      "dose": "剂量",
+      "daysLogged": "连续记录天数",
+      "daysInARow": "连续记录天数",
+      "bestStreak": "最长连续记录",
+      "streakTitle": "状态良好",
+      "progressTitle": "我的进度",
+      "sinceStart": "本周期变化",
+      "dayTitle": "我的一天",
+      "weekTitle": "我的一周",
+      "recordTitle": "个人纪录",
+      "previousBest": "之前",
+      "oneRepMax": "估算 1RM",
+      "bodyWeightRatio": "体重",
+      "yearSubtitle": "年度回顾",
+      "lifted": "举起重量",
+      "covered": "已涵盖",
+      "topExercise": "最常做的运动",
+      "minutes": "{{minutes}} 分钟",
+      "weekNumber": "第 {{week}} 周",
+      "yearTitle": "我的 {{year}}",
+      "photosTitle_other": "{{count}} 周",
+      "setsCount_other": "{{count}} 组",
+      "cycleTitle": "我的周期",
+      "avgCycle": "平均周期",
+      "avgPeriod": "平均经期",
+      "cycleDay": "周期日",
+      "nextPeriod": "下次经期（预估）",
+      "discreetTitle": "我的健康状态",
+      "discreetAvgPeriod": "平均阶段",
+      "discreetNextPeriod": "预计下次",
+      "days_other": "{{count}} 天",
+      "phase": "阶段",
+      "phaseMenstrual": "经期",
+      "phaseFollicular": "卵泡期",
+      "phaseFertile": "易孕期（预估）",
+      "phaseOvulation": "排卵（预估）",
+      "phaseLuteal": "黄体期",
+      "discreetAvgCycle": "平均长度",
+      "discreetCycleDay": "日"
+    },
+    "customColor": "自定义颜色",
+    "chooseDetail": "开启你想分享的项目。",
+    "showAll": "显示全部",
+    "postDetails": "发布日记详情"
   }
 }

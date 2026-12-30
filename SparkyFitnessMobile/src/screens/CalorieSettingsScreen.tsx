@@ -20,6 +20,7 @@ import WeeklyWeightGoalFields from '../components/WeeklyWeightGoalFields';
 import CalorieCyclingCard from '../components/CalorieCyclingCard';
 import BreastfeedingCard from '../components/BreastfeedingCard';
 import ExerciseMacroSplitFields from '../components/ExerciseMacroSplitFields';
+import WorkoutRefuelFields from '../components/WorkoutRefuelFields';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import Switch from '../components/ui/Switch';
 import { usePreferences } from '../hooks/usePreferences';
@@ -79,6 +80,7 @@ function normalizePreferences(prefs: UserPreferences | undefined) {
     exerciseMacroSplit: prefs?.exercise_macro_split ?? [
       ...DEFAULT_EXERCISE_MACRO_SPLIT,
     ],
+    workoutRefuelPercentage: prefs?.workout_refuel_percentage ?? 0,
     breastfeedingMode: prefs?.breastfeeding_mode ?? 'off',
     breastfeedingBabyBirthDate: prefs?.breastfeeding_baby_birth_date ?? null,
     breastfeedingKcalOverride: prefs?.breastfeeding_kcal_override ?? null,
@@ -803,6 +805,17 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
           layout={optionsLayout}
         >
           <View className="mb-4">
+            <WorkoutRefuelFields
+              rules={preferences ?? {}}
+              percentage={normalized.workoutRefuelPercentage}
+              weightUnit={preferences?.default_weight_unit}
+              energyUnit={normalized.energyUnit}
+              onSave={(percentage) =>
+                mutation.mutate({ workout_refuel_percentage: percentage })
+              }
+            />
+          </View>
+          <View className="mb-4">
             <SettingsTarget id="exerciseMacros">
               <View className="flex-row items-center justify-between gap-3">
                 <Text className="flex-1 text-base font-semibold text-text-primary">
@@ -1286,6 +1299,17 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
                       "A day's target never moves by more than this share of its own target, and never goes below your safety floor. The week starts on your first day of the week.",
                   })}
                 </Text>
+                {normalized.calorieCyclingMode !== 'off' && (
+                  <Text
+                    className="text-sm text-text-secondary mt-2"
+                    testID="weekly-budget-cycling-hint"
+                  >
+                    {t('calorieSettings.weeklyBudget.cyclingHint', {
+                      defaultValue:
+                        'With calorie cycling on, planned high days do not count as going over, and high days take a bigger share of the change than low days.',
+                    })}
+                  </Text>
+                )}
               </View>
             )}
           </Animated.View>

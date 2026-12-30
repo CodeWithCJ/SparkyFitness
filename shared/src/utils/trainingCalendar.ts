@@ -7,13 +7,16 @@ import {
   type PlannedItem,
   type PlannedStatus,
   type SportLoad,
+  type TrainingCalendarResponse,
 } from '../schemas/api/TrainingCalendar.api.zod.ts';
 import type { ActivitySport } from './activitySport.ts';
 import { projectRuns, type ProgramSchedule } from './runProgramSchedule.ts';
+import { byProgramActivity, type ProgramActivity } from './runPrograms.ts';
 import { addDays, compareDays, dayOfWeek, daysBetween } from './timezone.ts';
 import { weekStartOf } from './trainingConsistency.ts';
 import { FALLBACK_MAX_HR, percentMaxFloors } from './heartRateZones.ts';
 import { sessionLoad } from './trainingLoad.ts';
+import { HEAVY_LEG_SETS } from './trainingConflicts.ts';
 
 /**
  * Planned against completed work. What was PLANNED comes from the run program
@@ -87,6 +90,11 @@ export interface CalendarEntry {
    * from the entry's duration and average heart rate.
    */
   load?: number;
+  /**
+   * A plan session written to the diary ahead of time, with no set started or
+   * checked off yet. On or after today it is still to come, not done.
+   */
+  untouched?: boolean;
 }
 
 /** Shortest entry that counts as a workout session, in minutes. */
@@ -208,6 +216,7 @@ export function groupPresetEntries(
           : null,
       linkKey: links[0] ?? null,
       alsoLinked: links.slice(1),
+      untouched: group.every((e) => e.untouched === true),
       // Each exercise is weighted by its own heart rate; the averaged heart
       // rate above is for display only.
       load: group.reduce((sum, e) => sum + sessionLoad(e, zoneFloors), 0),
@@ -227,6 +236,8 @@ export interface PlanSlot {
   plannedMinutes: number | null;
   /** Entries carrying one of these were logged as this item. */
   linkKeys: string[];
+  /** A hard run, or a session with many leg sets (see `trainingConflicts.ts`). */
+  demanding?: boolean;
 }
 
 const hasHeartRate = (bpm: number | null) =>
@@ -260,7 +271,12 @@ export function matchPlan(
     (a, b) => compareDays(a.day, b.day) || a.id.localeCompare(b.id)
   );
   const free = entries
-    .filter((entry) => !isPassiveEntry(entry))
+    // A session written ahead and not started is still to come.
+    .filter(
+      (entry) =>
+        !isPassiveEntry(entry) &&
+        !(entry.untouched && compareDays(entry.day, today) >= 0)
+    )
     .sort((a, b) => compareDays(a.day, b.day) || a.id.localeCompare(b.id));
   // Indexes, so matching costs about the number of slots plus entries rather
   // than their product.
@@ -550,13 +566,15 @@ function nextMonth(month: string): string {
 export interface ProgramPlanInput {
   programId: string;
   /** What the program's workouts are recorded as. */
-  activity: 'run' | 'walk';
+  activity: ProgramActivity;
   enabled: boolean;
   total: number;
   /** Index of the next workout due. */
   next: number;
   /** Planned minutes of each workout, by index. */
   minutes: readonly number[];
+  /** Whether each workout is a hard run, by index. */
+  hard?: readonly boolean[];
   schedule: ProgramSchedule;
   /** The local day a program workout was last completed. */
   doneDay: string | null;
@@ -579,11 +597,16 @@ export function programSlots(
   input: ProgramPlanInput,
   today: string,
   start: string,
-  end: string
+  end: string,
+  /** Most workouts projected ahead; a calendar needs few, a plan all. */
+  limit: number = MAX_PROJECTED
 ): PlanSlot[] {
   const { schedule } = input;
-  const sport: LoadSportGroup =
-    input.activity === 'walk' ? 'walking' : 'running';
+  const sport = byProgramActivity<LoadSportGroup>(input.activity, {
+    run: 'running',
+    walk: 'walking',
+    ride: 'cycling',
+  });
   const slot = (index: number, day: string): PlanSlot => ({
     id: `runProgram:${day}:${index}`,
     day,
@@ -594,6 +617,7 @@ export function programSlots(
     workoutNumber: index + 1,
     plannedMinutes: input.minutes[index] ?? null,
     linkKeys: [`runProgram:${index}`],
+    demanding: input.hard?.[index] ?? false,
   });
   const slots: PlanSlot[] = [];
 
@@ -612,7 +636,7 @@ export function programSlots(
         schedule,
         today,
         doneToday,
-        limit: MAX_PROJECTED,
+        limit,
       })) {
         if (compareDays(run.day, from) >= 0 && compareDays(run.day, end) <= 0) {
           slots.push(slot(run.index, run.day));
@@ -709,12 +733,21 @@ export interface PlanAssignmentInput {
   sport: LoadSportGroup;
   /** Planned minutes, when the plan gives sets with times. */
   minutes: number | null;
+  /** Planned working sets for the big leg muscles (`plannedLegSets`). */
+  legSets?: number;
+  /** A preset that holds a run among its exercises. */
+  runsInside?: boolean;
 }
 
 export interface PlanTemplateInput {
   id: number | string;
   name: string;
   scheduleType: 'weekly' | 'sequential';
+  /**
+   * Weekdays a sequential plan is trained on, 0 = Sunday. Empty or missing
+   * means no set days, so only its next session can be placed.
+   */
+  trainingDays?: readonly number[];
   /** First and last day the plan runs; the end is open when null. */
   start: string;
   end: string | null;
@@ -743,6 +776,9 @@ export function planSessionSlot(
         ? null
         : known.reduce((sum, a) => sum + (a.minutes ?? 0), 0),
     linkKeys: assignments.map((a) => `plan:${a.id}`),
+    demanding:
+      assignments.reduce((sum, a) => sum + (a.legSets ?? 0), 0) >=
+      HEAVY_LEG_SETS,
   };
 }
 
@@ -782,4 +818,114 @@ export function weeklyPlanSlots(
     }
   }
   return slots;
+}
+
+/**
+ * The coming sessions of a sequential plan, laid in order onto its training
+ * days from `from` on and starting over after the last one. `next` holds the
+ * assignments still to do in the session that is due; the ones after it are
+ * whole sessions. Only slots between `start` and `end` are returned, and none
+ * when the plan has no training days. A missed session stays due, so the rest
+ * move along with it.
+ */
+export function sequentialPlanSlots(
+  template: PlanTemplateInput,
+  next: readonly PlanAssignmentInput[],
+  from: string,
+  start: string,
+  end: string
+): PlanSlot[] {
+  const days = new Set(template.trainingDays ?? []);
+  if (template.scheduleType !== 'sequential' || days.size === 0) return [];
+  const sessions = new Map<number, PlanAssignmentInput[]>();
+  for (const a of template.assignments.slice(0, MAX_PLAN_ASSIGNMENTS)) {
+    const key = a.sessionIndex ?? 1;
+    const group = sessions.get(key);
+    if (group) group.push(a);
+    else sessions.set(key, [a]);
+  }
+  const order = [...sessions.keys()].sort((a, b) => a - b);
+  if (order.length === 0) return [];
+  const firstIndex = order.indexOf(next[0]?.sessionIndex ?? 1);
+  const offset = Math.max(0, firstIndex);
+
+  const first = compareDays(template.start, from) > 0 ? template.start : from;
+  const last =
+    template.end && compareDays(template.end, end) < 0 ? template.end : end;
+  // Whole weeks before the range are counted, not walked: the range can be
+  // any distance ahead.
+  const weeksAhead = Math.max(0, Math.floor(daysBetween(first, start) / 7));
+  let done = weeksAhead * days.size;
+  const slots: PlanSlot[] = [];
+  for (
+    let day = addDays(first, weeksAhead * 7);
+    compareDays(day, last) <= 0;
+    day = addDays(day, 1)
+  ) {
+    if (!days.has(dayOfWeek(day))) continue;
+    const session = order[(offset + done) % order.length]!;
+    const whole = sessions.get(session)!;
+    const assignments = done === 0 && next.length > 0 ? next : whole;
+    done += 1;
+    if (compareDays(day, start) < 0) continue;
+    slots.push(planSessionSlot(template, day, session, assignments));
+  }
+  return slots;
+}
+
+// ---------------------------------------------------------------------------
+// Reading the response, for the web and mobile calendars
+// ---------------------------------------------------------------------------
+
+export interface DayItems {
+  planned: PlannedItem[];
+  completed: CompletedItem[];
+}
+
+/** What the training calendar holds for each day that has anything. */
+export function calendarItemsByDay(
+  data: TrainingCalendarResponse | undefined
+): Map<string, DayItems> {
+  const days = new Map<string, DayItems>();
+  const at = (day: string) => {
+    const found = days.get(day);
+    if (found) return found;
+    const created: DayItems = { planned: [], completed: [] };
+    days.set(day, created);
+    return created;
+  };
+  for (const item of data?.planned ?? []) at(item.day).planned.push(item);
+  for (const item of data?.completed ?? []) at(item.day).completed.push(item);
+  return days;
+}
+
+export interface DayMark {
+  key: string;
+  sport: LoadSportGroup;
+  /** A planned item's status, or `extra` for work nothing was planned for. */
+  status: PlannedStatus | 'extra';
+}
+
+/** What a day's cell draws: planned items first, then unplanned work. */
+export function dayMarks(items: DayItems): DayMark[] {
+  return [
+    ...items.planned.map((item): DayMark => ({
+      key: item.id,
+      sport: item.sport,
+      status: item.status,
+    })),
+    ...items.completed
+      // A completion that counted for an item planned on another day keeps its
+      // own mark here; it is hidden only when that item is on this same day.
+      .filter(
+        (item) =>
+          item.plannedItemId === null ||
+          !items.planned.some((p) => p.id === item.plannedItemId)
+      )
+      .map((item): DayMark => ({
+        key: item.id,
+        sport: item.sport,
+        status: item.plannedItemId === null ? 'extra' : 'done',
+      })),
+  ];
 }

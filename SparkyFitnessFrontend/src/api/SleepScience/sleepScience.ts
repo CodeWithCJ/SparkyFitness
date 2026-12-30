@@ -1,4 +1,6 @@
 import {
+  BedtimeGuidanceData,
+  bedtimeGuidanceResponseSchema,
   SleepDebtData,
   sleepDebtDataSchema,
   BaselineResult,
@@ -41,6 +43,15 @@ export const getDailyNeed = async (
     params: { date, targetUserId },
   });
   return dailyNeedResponseSchema.parse(response);
+};
+
+export const getBedtime = async (
+  targetUserId?: string
+): Promise<BedtimeGuidanceData> => {
+  const response = await apiCall('/sleep-science/bedtime', {
+    params: { targetUserId },
+  });
+  return bedtimeGuidanceResponseSchema.parse(response);
 };
 
 export const getEnergyCurve = async (

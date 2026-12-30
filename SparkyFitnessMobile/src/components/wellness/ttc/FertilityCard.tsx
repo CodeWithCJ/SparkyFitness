@@ -3,10 +3,14 @@ import { View, Text, ActivityIndicator } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import { useCycleFertility } from '../../../hooks/useCycleInsights';
-import { daysBetween } from '@workspace/shared';
+import { addDays, CYCLE_DEFAULTS, daysBetween } from '@workspace/shared';
 import { getTodayDate, formatDate } from '../../../utils/dateUtils';
 
-import { useCyclePredictionData } from '../../../hooks/useCyclePredictionData';
+import {
+  isFertilitySuppressed,
+  useCyclePredictionData,
+} from '../../../hooks/useCyclePredictionData';
+import { useCycleSettings } from '../../../hooks/useCycleSettings';
 
 interface FertilityCardProps {
   date?: string;
@@ -27,18 +31,34 @@ const FertilityCard: React.FC<FertilityCardProps> = ({ date }) => {
   const predictionData = useCyclePredictionData(referenceDate);
   const [accentColor] = useCSSVariable(['--color-accent-primary']) as [string];
 
-  const effectiveOvulationDate =
-    fertility?.ovulationDate ||
-    predictionData?.prediction.cycles[0]?.ovulation ||
-    null;
-  const effectiveFertileStart =
-    fertility?.fertileWindow?.[0] ||
-    predictionData?.prediction.cycles[0]?.fertileStart ||
-    null;
-  const effectiveFertileEnd =
-    fertility?.fertileWindow?.slice(-1)[0] ||
-    predictionData?.prediction.cycles[0]?.fertileEnd ||
-    null;
+  const { settings } = useCycleSettings();
+  // Unknown until the settings load, so nothing flashes before it is allowed.
+  const suppressed = settings
+    ? isFertilitySuppressed(settings)
+    : settings === undefined;
+
+  // The server's estimate counts logged tests and temperatures; the on-device
+  // calendar prediction only fills in while it is missing.
+  // A server estimate from the calendar alone adds nothing, and does not know
+  // the learned cycle length, so the on-device one stays.
+  const calendar = predictionData?.prediction.cycles[0];
+  const estimate = fertility?.ovulationEstimate;
+  const fromEvidence = !!estimate && estimate.basis !== 'calendar';
+  const serverOvulation =
+    fromEvidence || !calendar?.ovulation ? estimate?.date : undefined;
+  const effectiveOvulationDate = suppressed
+    ? null
+    : serverOvulation || calendar?.ovulation || null;
+  const effectiveFertileStart = suppressed
+    ? null
+    : serverOvulation
+      ? addDays(serverOvulation, -CYCLE_DEFAULTS.fertileBefore)
+      : calendar?.fertileStart || null;
+  const effectiveFertileEnd = suppressed
+    ? null
+    : serverOvulation
+      ? addDays(serverOvulation, CYCLE_DEFAULTS.fertileAfter)
+      : calendar?.fertileEnd || null;
 
   const dpo = useMemo(() => {
     if (!effectiveOvulationDate) return null;
@@ -47,9 +67,6 @@ const FertilityCard: React.FC<FertilityCardProps> = ({ date }) => {
   }, [effectiveOvulationDate, referenceDate]);
 
   const isFertileToday = useMemo(() => {
-    if (fertility?.fertileWindow && fertility.fertileWindow.length > 0) {
-      return fertility.fertileWindow.includes(referenceDate);
-    }
     if (effectiveFertileStart && effectiveFertileEnd) {
       return (
         referenceDate >= effectiveFertileStart &&
@@ -57,21 +74,16 @@ const FertilityCard: React.FC<FertilityCardProps> = ({ date }) => {
       );
     }
     return false;
-  }, [fertility, effectiveFertileStart, effectiveFertileEnd, referenceDate]);
+  }, [effectiveFertileStart, effectiveFertileEnd, referenceDate]);
 
   const daysUntilNextPeriod = useMemo(() => {
-    if (fertility?.daysUntilNextPeriod != null) {
-      return fertility.daysUntilNextPeriod >= 0
-        ? fertility.daysUntilNextPeriod
-        : null;
-    }
     const nextStart = predictionData?.prediction.cycles[0]?.periodStart;
     if (nextStart != null) {
       const days = daysBetween(referenceDate, nextStart);
       return days >= 0 ? days : null;
     }
     return null;
-  }, [fertility, predictionData, referenceDate]);
+  }, [predictionData, referenceDate]);
 
   if (isLoading && !predictionData) {
     return (
@@ -120,7 +132,11 @@ const FertilityCard: React.FC<FertilityCardProps> = ({ date }) => {
         </View>
         <View className="items-end">
           <Text className="text-text-secondary text-sm">
-            {t('fertility.nextPeriod', { defaultValue: 'Next period in' })}
+            {fromEvidence
+              ? t('fertility.nextPeriodCalendar', {
+                  defaultValue: 'Next period in (calendar)',
+                })
+              : t('fertility.nextPeriod', { defaultValue: 'Next period in' })}
           </Text>
           <Text className="text-text-primary text-base font-bold">
             {daysUntilNextPeriod != null

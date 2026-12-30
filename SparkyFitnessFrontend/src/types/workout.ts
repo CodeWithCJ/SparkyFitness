@@ -6,10 +6,12 @@ import {
   PresetExerciseMachine,
   PresetSessionResponse,
   WorkoutFormat,
+  WorkoutPresetSetRequest,
 } from '@workspace/shared';
 import { Exercise } from './exercises';
 
-export type WorkoutPresetSet = ExerciseEntrySetRequest;
+export type WorkoutPresetSet = ExerciseEntrySetRequest &
+  Pick<WorkoutPresetSetRequest, 'target_pace' | 'target_rpe'>;
 export interface PresetExercise {
   id: string;
   exercise_id: string;
@@ -30,6 +32,8 @@ export interface WorkoutPresetExercise {
   category?: string;
   modality?: ExerciseModality | null; // Populated from backend join
   load_convention?: string | null; // Populated from backend join
+  /** Own distance unit (#4307); null follows the account. */
+  distance_unit?: string | null;
   /** Library equipment, sent on the preset exercise itself by the presets API. */
   equipment?: string[];
   superset_group?: number | null;
@@ -86,6 +90,7 @@ export interface WorkoutPlanAssignment {
   updated_at?: string;
   category?: string;
   modality?: ExerciseModality | null; // Populated from backend join
+  distance_unit?: string | null; // Populated from backend join
 }
 
 export interface WorkoutPlanTemplate {
@@ -98,6 +103,8 @@ export interface WorkoutPlanTemplate {
   is_active?: boolean;
   schedule_type?: 'weekly' | 'sequential';
   entry_mode?: 'prompt' | 'prefill';
+  /** Weekdays a sequential plan is trained on, 0 = Sunday. */
+  training_days?: number[];
   created_at?: string;
   updated_at?: string;
   assignments?: WorkoutPlanAssignment[];

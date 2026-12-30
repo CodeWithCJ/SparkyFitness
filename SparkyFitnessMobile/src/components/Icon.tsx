@@ -12,6 +12,8 @@ const ICON_MAP = {
   // Navigation
   'chevron-down': { sf: 'chevron.down', ion: 'chevron-down' },
   'chevron-up': { sf: 'chevron.up', ion: 'chevron-up' },
+  'chevron-double-down': { mci: 'chevron-double-down' },
+  'chevron-double-up': { mci: 'chevron-double-up' },
   'chevron-forward': { sf: 'chevron.right', ion: 'chevron-forward' },
   'chevron-back': { sf: 'chevron.left', ion: 'chevron-back' },
   'chevron-expand': { sf: 'chevron.up.chevron.down', ion: 'chevron-expand' },
@@ -188,6 +190,7 @@ const ICON_MAP = {
   'feature-settings': { sf: 'switch.2', ion: 'toggle-outline' },
   'lab-results': { sf: 'flask', ion: 'flask-outline' },
   immunizations: { sf: 'syringe', ion: 'medkit-outline' },
+  injuries: { sf: 'bandage', ion: 'bandage-outline' },
   'blood-pressure': {
     sf: 'gauge.with.dots.needle.bottom.50percent',
     ion: 'speedometer-outline',
@@ -199,12 +202,24 @@ const ICON_MAP = {
   // AI features
   sparkles: { sf: 'sparkles', ion: 'sparkles' },
 
+  // Achievement badges
+  medal: { mci: 'medal' },
+  mountain: { mci: 'image-filter-hdr' },
+  snowflake: { mci: 'snowflake' },
+  flower: { mci: 'flower' },
+  shapes: { mci: 'shape' },
+  handshake: { mci: 'handshake' },
+  footprints: { mci: 'shoe-print' },
+  protein: { mci: 'food-steak' },
+
   // Biometrics/Security
   fingerprint: { sf: 'touchid', ion: 'finger-print-outline' },
   'lock-closed': { sf: 'lock.fill', ion: 'lock-closed-outline' },
   'lock-open': { sf: 'lock.open', ion: 'lock-open-outline' },
+  // The network shape means public sharing; 'share' (box and arrow) sends
+  // something out of the app.
   'share-public': {
-    sf: 'square.and.arrow.up',
+    sf: 'point.3.connected.trianglepath.dotted',
     ion: 'share-social-outline',
     useIoniconOnIOS: true,
   },
@@ -229,6 +244,7 @@ const ICON_MAP = {
   'sleep-score': { sf: 'star.fill', ion: 'star' },
   spo2: { sf: 'lungs.fill', ion: 'pulse' },
   'heart-rate': { sf: 'heart.fill', ion: 'heart' },
+  'heart-variability': { sf: 'waveform.path.ecg', ion: 'pulse-outline' },
   'skin-temperature': { sf: 'thermometer.medium', ion: 'thermometer-outline' },
 } as const;
 

@@ -20,6 +20,8 @@ import { learnFromWatchRun } from '../../src/services/stepDistance';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 import type { RunSummaryParams } from '../../src/utils/runSummary';
 
+// The injury question has its own test.
+jest.mock('../../src/components/InjuryCheckinSection', () => () => null);
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: jest.fn(() => null),
 }));
@@ -40,6 +42,7 @@ jest.mock('../../src/services/watchIndoorScale', () => ({
 jest.mock('../../src/hooks/usePersonalRecords', () => ({
   usePersonalRecords: jest.fn(() => ({ records: [] })),
 }));
+jest.mock('../../src/components/StretchNowButton', () => () => null);
 jest.mock('../../src/utils/routeMapSupport', () => ({
   canShowRouteMap: () => false,
 }));

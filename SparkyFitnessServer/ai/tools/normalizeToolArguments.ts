@@ -7,7 +7,26 @@ export function normalizeToolArguments(name: string, input: unknown): unknown {
   // misspelled selector like mealType: null would allow a whole-day copy.
   const shape =
     name === 'sparky_manage_food' ? manageFoodInput.shape : undefined;
-  return omitNullFields(input, shape);
+  const normalized = omitNullFields(input, shape);
+  return name === 'sparky_plan_training_week'
+    ? keepDroppedDays(input, normalized)
+    : normalized;
+}
+
+// A dropped lifting day is moves[].to = null, which is a real value there:
+// without it the move fails validation and the fewer-days option cannot run.
+function keepDroppedDays(input: unknown, normalized: unknown): unknown {
+  if (!input || typeof input !== 'object' || !normalized) return normalized;
+  const { moves } = input as { moves?: unknown };
+  if (!Array.isArray(moves)) return normalized;
+  return {
+    ...(normalized as Record<string, unknown>),
+    moves: moves.map((move: unknown) =>
+      move && typeof move === 'object' && (move as { to?: unknown }).to === null
+        ? { ...(omitNullFields(move) as object), to: null }
+        : omitNullFields(move)
+    ),
+  };
 }
 
 function omitNullFields(value: unknown, shape?: object): unknown {

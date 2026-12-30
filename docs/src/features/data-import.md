@@ -22,7 +22,7 @@ If the import ends and nothing appears, the file's dates may be older than the d
 | Check-in & Health Data (CSV) | Measurements, sleep, vitals, activity, water, mood |
 | Exercise Database (CSV) | Your exercise list |
 | Workout History (CSV) | Past workouts, sets, reps and weights |
-| Workout Activities (FIT) | Activity files from a watch |
+| Workout Activities (FIT, GPX, TCX) | Recorded workouts from a watch or another app |
 | C-CDA Health Records | Vitals, labs and vaccines from a patient record |
 | Period History (Flo or CSV) | Periods, symptoms, moods and tests from Flo or a CSV. Shown only while cycle tracking is on |
 
@@ -89,6 +89,24 @@ Imports past workouts, sets, reps and weights, and creates any exercise or prese
 | Per set | `rest_time_sec` | No | Seconds |
 
 **Activity Field** and **Value** add a custom field to an entry. Weight is stored in your profile's weight unit without conversion, so convert the values first if the file uses another unit.
+
+## Workout Activities
+
+Takes recorded workouts as `.fit`, `.gpx` or `.tcx` files, up to 10 at a time and 10 MB each. There is no preview: press **Import** and a table shows what happened to each file.
+
+| Status | Meaning |
+| --- | --- |
+| **Imported** | A new diary entry, with the route, heart rate, laps, cadence and power the file has |
+| **Updated** | You imported this file before, so its entry was refreshed |
+| **Skipped** | The workout is already in your diary, for example from a Garmin or Strava sync. **Import anyway** adds it as a second entry |
+| **Failed** | The row says why |
+
+A workout counts as already there when it starts within 3 minutes of another, lasts about as long and is not a different sport.
+
+- **Calories**: GPX files never hold them, so they are estimated from the sport, the time and your weight. TCX and FIT files keep their own; a TCX without any is estimated too.
+- **Heart rate zones**: a FIT file keeps the zones your watch stored. For GPX and TCX they are worked out from your own zones.
+- **Sport**: a file that does not name its sport is saved as **Workout**.
+- **A GPX with no times** is a planned route and not a workout, so it is not imported here. Import it under **Routes** in the mobile app.
 
 ## Check-in & Health Data
 

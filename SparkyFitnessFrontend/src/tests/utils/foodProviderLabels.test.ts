@@ -17,6 +17,8 @@ describe('getProviderDisplayName', () => {
     ['canadian-nutrient-file', 'Canadian Nutrient File'],
     ['livsmedelsverket', 'Swedish Food Agency (Livsmedelsverket)'],
     ['bls', 'German Nutrient Database (BLS)'],
+    ['fineli', 'Fineli'],
+    ['matvaretabellen', 'Matvaretabellen'],
     ['cooktool', 'CookTool'],
     ['nutrientgraph', 'NutrientGraph'],
     ['food-info', 'Food Info'],
@@ -40,13 +42,20 @@ describe('getProviderDisplayName', () => {
 
 describe('FOOD_PROVIDER_TYPES', () => {
   it('covers the active backend providers without legacy nutritionix', () => {
-    expect(FOOD_PROVIDER_TYPES).toHaveLength(15);
+    expect(FOOD_PROVIDER_TYPES).toHaveLength(22);
     expect(FOOD_PROVIDER_TYPES).not.toContain('nutritionix');
     expect(FOOD_PROVIDER_TYPES).toContain('openfoodfacts');
+    expect(FOOD_PROVIDER_TYPES).toContain('opennutrition');
     expect(FOOD_PROVIDER_TYPES).toContain('usda');
     expect(FOOD_PROVIDER_TYPES).toContain('canadian-nutrient-file');
     expect(FOOD_PROVIDER_TYPES).toContain('livsmedelsverket');
     expect(FOOD_PROVIDER_TYPES).toContain('bls');
+    expect(FOOD_PROVIDER_TYPES).toContain('fineli');
+    expect(FOOD_PROVIDER_TYPES).toContain('matvaretabellen');
+    expect(FOOD_PROVIDER_TYPES).toContain('cofid');
+    expect(FOOD_PROVIDER_TYPES).toContain('frida');
+    expect(FOOD_PROVIDER_TYPES).toContain('ausnut');
+    expect(FOOD_PROVIDER_TYPES).toContain('ciqual');
     expect(FOOD_PROVIDER_TYPES).toContain('cooktool');
     expect(FOOD_PROVIDER_TYPES).toContain('nutrientgraph');
     expect(FOOD_PROVIDER_TYPES).toContain('food-info');

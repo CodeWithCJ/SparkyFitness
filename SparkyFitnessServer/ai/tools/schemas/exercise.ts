@@ -22,6 +22,9 @@ import {
   REP_STEP_MAX,
   RIR_MAX,
   RIR_MIN,
+  TARGET_PACE_MAX,
+  TARGET_RPE_MAX,
+  TARGET_RPE_MIN,
   WORKOUT_LOCATION_MAX_LENGTH,
   workoutFormatSchema,
 } from '@workspace/shared';
@@ -449,8 +452,26 @@ const getWorkoutPresetSchema = z
   })
   .strict();
 
-// A preset's saved sets. Same shape as exerciseSetSchema minus rpe, which
-// diary sets support but workout_preset_exercise_sets has no column for.
+/** Cardio targets of a preset or plan set (#4344). */
+export const cardioTargetFields = {
+  target_pace: z.coerce
+    .number()
+    .positive()
+    .max(TARGET_PACE_MAX)
+    .optional()
+    .describe(
+      'Target pace in seconds per km — cardio sets (8:00 per mile is 298.26)'
+    ),
+  target_rpe: z.coerce
+    .number()
+    .min(TARGET_RPE_MIN)
+    .max(TARGET_RPE_MAX)
+    .optional()
+    .describe('Target effort, RPE 1-10 — cardio sets'),
+};
+
+// A preset's saved sets. Same shape as exerciseSetSchema minus rpe (a logged
+// value), plus the cardio targets.
 export const presetSetSchema = z
   .object({
     set_type: setTypeEnum.default('Working Set'),
@@ -467,6 +488,7 @@ export const presetSetSchema = z
       .min(0)
       .optional()
       .describe('Distance in km — cardio sets'),
+    ...cardioTargetFields,
     rest_time: z.coerce
       .number()
       .min(0)
@@ -845,6 +867,7 @@ const logWorkoutSchema = z
       .describe('Name of the session; defaults to "Workout"'),
     notes: z.string().max(2000).optional().describe('Note for the session'),
     location: workoutLocationSchema,
+    synced_entry_id: uuidSchema.optional(),
     create_if_missing: flagSchema
       .optional()
       .default(false)
@@ -1275,6 +1298,8 @@ export const manageExerciseInput = z.object({
                   weight: flatSetMetric,
                   duration: flatSetMetric,
                   distance: flatSetMetric,
+                  target_pace: flatSetMetric.describe('Presets only, s/km'),
+                  target_rpe: flatSetMetric.describe('Presets only, 1-10'),
                   rest_time: flatSetMetric,
                   rpe: flatSetMetric.describe('0-10'),
                   rir: flatSetMetric.describe(`${RIR_MIN}-${RIR_MAX}`),
@@ -1297,7 +1322,7 @@ export const manageExerciseInput = z.object({
       'Exercises as array of objects or JSON string — for log_workout / create_workout_preset / update_workout_preset. ' +
         'On log_workout each item is {exercise_id?|exercise_name?, notes?, duration_minutes?, calories_burned?, distance? (km), avg_heart_rate?, superset_group?, sets?:[{reps,weight,duration,distance,rest_time,set_type,rpe,rir,notes}]}, in the order done; null or "" means not set. ' +
         'On update_workout_preset this REPLACES the full exercise list, so call get_workout_preset first and include every exercise that should remain. ' +
-        'Each item is {exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}; items sharing the same superset_group are grouped as a superset. ' +
+        'Each item is {exercise_id, sets?:[{reps,weight,duration,distance,target_pace?,target_rpe?,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}; items sharing the same superset_group are grouped as a superset. ' +
         'progression_* / increment_* are between-session overload (increment_value is kg for weight); failures_allowed + deload_percent deload a lift after repeated missed sessions, and amrap_bonus_reps + amrap_bonus_multiplier give a bigger jump after a strong last AMRAP set. ramp_increment is kg added to each successive working set within ONE session (negative ramps down). ' +
         'On update, a progression or ramp field left out keeps the current value; null clears it.'
     ),
@@ -1592,6 +1617,11 @@ export const manageExerciseInput = z.object({
     .max(WORKOUT_LOCATION_MAX_LENGTH)
     .optional()
     .describe('Gym / location name — for log_workout_preset / log_workout'),
+  synced_entry_id: uuidSchema
+    .optional()
+    .describe(
+      'For log_workout: entry_id of a synced (watch or app) workout these exercises belong to; they are saved on its day and linked to it'
+    ),
   create_if_missing: flagSchema
     .optional()
     .describe(

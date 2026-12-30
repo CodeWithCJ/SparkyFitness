@@ -72,6 +72,11 @@ import {
   isArScaleEnabled,
   saveArScaleEnabled,
 } from '../services/arScalePreference';
+import {
+  logArCapture,
+  logArCaptureError,
+  logArUnavailable,
+} from '../services/arScaleLog';
 import ArScaleBadge from '../components/ArScaleBadge';
 import MealPhotoFrame from '../components/MealPhotoFrame';
 import {
@@ -218,6 +223,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
     return requested;
   });
   const [notFoundBarcode, setNotFoundBarcode] = useState<string | null>(null);
+  // The mode now, for a photo that finishes after the user has moved on.
+  const scanModeRef = useRef(scanMode);
+  useEffect(() => {
+    scanModeRef.current = scanMode;
+  }, [scanMode]);
   const [pendingBarcode, setPendingBarcode] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<{
     barcode: string;
@@ -871,6 +881,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
 
   const handleArScaleStatus = useCallback((status: ArScaleStatus) => {
     if (!status.available) {
+      logArUnavailable(status);
       setArScaleStatus(null);
       setArFailed(true);
       return;
@@ -906,7 +917,14 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       if (pickerLock.current) return;
       pickerLock.current = true;
       try {
-        const captured = await captureArFoodPhoto();
+        const session = cameraSessionRef.current;
+        // A slow still can land after the user left Photo mode or the camera
+        // restarted; it must not touch the new session.
+        const stale = () =>
+          session !== cameraSessionRef.current ||
+          scanModeRef.current !== 'photo';
+        const captured = await captureArFoodPhoto(logArCaptureError);
+        if (stale()) return;
         if (!captured) {
           // The AR session could not provide a frame: fall back to the
           // standard camera so the user can still take the photo.
@@ -915,19 +933,22 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           showCaptureError();
           return;
         }
+        logArCapture(captured.scaleMetadata);
         const prepared = await downscaleFoodPhoto({
           uri: captured.imageUri,
         }).catch(() => ({ uri: captured.imageUri }));
         // Mark seen even if user retakes — the intro shouldn't reappear later.
         await markFoodPhotoIntroSeen();
+        if (stale()) return;
+        const scaleContext = scaleMetadataToContext(captured.scaleMetadata);
         navigation.replace('FoodPhotoFlow', {
           screen: 'Improve',
           params: {
             date,
             photo: { uri: prepared.uri },
             mealTypeId: mealTypeId ?? undefined,
-            scaleContext:
-              scaleMetadataToContext(captured.scaleMetadata) ?? undefined,
+            scaleContext: scaleContext ?? undefined,
+            scaleMissing: scaleContext === null,
           },
         });
       } catch {

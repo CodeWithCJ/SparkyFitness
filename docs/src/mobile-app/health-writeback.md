@@ -4,6 +4,8 @@ Besides reading from Apple Health (iPhone) and Health Connect (Android), the mob
 
 ## Turning it on
 
+**Upgrading from device-wide settings?** Turn exports on again for each account. Changing the address of the same server keeps the profile’s export history. Avoid switching back to an older app, which can reuse previous switches and remove records across accounts.
+
 Open **Settings → Health Sync** and find **Write to Apple Health** (iPhone) or **Write to Health Connect** (Android). Turn on what you want to send. The phone asks for permission to write that kind of data; if you decline, the switch turns itself off again. You can change the permissions later in the Health app (iPhone) or the Health Connect app (Android).
 
 ## What each switch writes
@@ -29,7 +31,13 @@ The **Estimated VO2 max** switch is different from the others: the number is a m
 
 Writing happens during each sync, in the background or when you open the app. Body measurements have no time of day in SparkyFitness, so they are written at 12:00 on their day, and today's value goes out on the first sync after noon. When you turn a switch on, yesterday and today are written. After that, each sync writes the days since the previous one, starting the day before it: if you sync every day, that is yesterday and today; after a few days without syncing it catches up on up to seven days.
 
-Editing or deleting something in SparkyFitness replaces or removes its copy on the next sync, but only if its day is in that window. Changes to older days are not sent. A day with no changes is skipped, and a day is never written twice: its earlier copy is replaced.
+Within that window, the next sync replaces or removes a copy you edited or deleted in SparkyFitness. It skips unchanged days.
+
+**Late measurements.** Each regular sync also checks the previous seven days for a first reading. For example, if an earlier sync found no weight on Monday and your scale sends Monday’s weight on Thursday, SparkyFitness can still export it. This extra check skips days that already had a weight.
+
+**Interrupted exports.** SparkyFitness retries unfinished body measurements even after the day leaves this window. The retry uses the value it reads from SparkyFitness at the start of that day's retry. Once it succeeds, SparkyFitness no longer checks that older day. An edit made during or after the retry may need to be corrected in your health app.
+
+On Android, if you let SparkyFitness read a measurement to check for duplicates, an older retry may need **Allow access to all past data** in Health Connect. The measurement stays pending while other days continue to sync.
 
 ## Using two phones
 
@@ -47,4 +55,4 @@ Written data is listed under the app that wrote it, **SparkyFitness**. A develop
 
 ## Removing what was written
 
-**Remove from Apple Health** / **Remove from Health Connect** on the same screen deletes what SparkyFitness wrote, for a date range or for all time. It deletes only SparkyFitness's own records, never other apps' or the Apple Watch app's. Removing all time also turns writing off. Your SparkyFitness diary is not affected.
+**Remove from Apple Health** / **Remove from Health Connect** deletes only records tracked for the current SparkyFitness account on this device. You can choose a date range or all time. Removing all time also turns off exports for this account. Records from older versions without account information stay in the health app. Your diary and other apps’ records are unchanged.

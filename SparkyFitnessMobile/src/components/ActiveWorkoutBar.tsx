@@ -268,8 +268,13 @@ const HIDDEN_ROUTES = new Set<string>([
   'ImmunizationForm',
   'ImmunizationImport',
   'LabReportImport',
+  'BodyCompositionScan',
+  'LabImportRowEdit',
   'Chat',
   'ActiveWorkout',
+  // Rep counting: the camera and review screens have their own bottom buttons.
+  'RepCamera',
+  'MovementReview',
 ]);
 
 export function shouldSuppressActiveWorkoutBar(

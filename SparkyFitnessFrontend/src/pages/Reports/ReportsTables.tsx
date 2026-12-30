@@ -43,6 +43,7 @@ import {
   healthMetricLabel,
   healthMetricUnitLabel,
 } from '@/utils/healthMetricLabels';
+import { isListedFood } from '@/utils/standaloneCaffeine';
 import {
   CheckInMeasurementsResponse,
   CustomMeasurementsResponse,
@@ -52,6 +53,7 @@ import {
   entryCaloriesCounted,
   isBodyweightModality,
   isRawSeriesCategory,
+  measuredRestSeconds,
   resolveExerciseModality,
   setVolumeKg,
 } from '@workspace/shared';
@@ -75,6 +77,22 @@ const formatAvgWeight = (
     weighted.reduce((acc, s) => acc + Number(s.weight), 0) / weighted.length,
     weightUnit
   );
+};
+
+/** The rest actually taken after one set, or a dash when it was not recorded. */
+const formatMeasuredRest = (
+  entry: DailyExerciseEntry,
+  set: DailyExerciseEntry['sets'][number]
+) => measuredRestSeconds(set, entry.session?.sets ?? entry.sets) ?? '-';
+
+/** The entry's recorded rests added up; sets without one are left out. */
+const formatMeasuredRestTotal = (entry: DailyExerciseEntry) => {
+  const workoutSets = entry.session?.sets ?? entry.sets;
+  const rests = entry.sets
+    .map((s) => measuredRestSeconds(s, workoutSets))
+    .filter((rest): rest is number => rest != null);
+  if (rests.length === 0) return '-';
+  return rests.reduce((acc, rest) => acc + rest, 0);
 };
 
 type BodyWeightReadings = readonly { date: string; weightKg: number }[];
@@ -239,8 +257,14 @@ const ReportsTables = ({
     .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())
     .forEach((date) => {
       const entries = groupedFoodData[date];
-      if (entries) foodDataWithTotals.push(...entries);
-      if (entries) {
+      const listed = entries?.filter(isListedFood) ?? [];
+      foodDataWithTotals.push(...listed);
+      // A day holding only synced caffeine gets a bare total row, and none at
+      // all when the caffeine column is hidden: it would be entirely blank.
+      if (
+        entries &&
+        (listed.length > 0 || visibleNutrients.includes('caffeine_mg'))
+      ) {
         // Calculate totals for the day directly from the already calculated values
         const dailyTotals = entries.reduce(
           (acc, entry) => {
@@ -727,6 +751,9 @@ const ReportsTables = ({
                     <TableHead onClick={() => requestSort('rest_time')}>
                       {t('reportsTables.restS', 'Rest (s)')}
                     </TableHead>
+                    <TableHead>
+                      {t('reportsTables.actualRestS', 'Actual rest (s)')}
+                    </TableHead>
                     <TableHead>{t('reportsTables.notes', 'Notes')}</TableHead>
                     <TableHead onClick={() => requestSort('calories_burned')}>
                       {t(
@@ -795,6 +822,9 @@ const ReportsTables = ({
                               0
                             )}
                           </TableCell>
+                          <TableCell>
+                            {formatMeasuredRestTotal(entry)}
+                          </TableCell>
                           <TableCell>{entry.notes || ''}</TableCell>
                           <TableCell>
                             {Math.round(
@@ -842,6 +872,9 @@ const ReportsTables = ({
                               </TableCell>
                               <TableCell>{set.duration || '-'}</TableCell>
                               <TableCell>{set.rest_time || '-'}</TableCell>
+                              <TableCell>
+                                {formatMeasuredRest(entry, set)}
+                              </TableCell>
                               <TableCell colSpan={2}>
                                 {set.notes || '-'}
                               </TableCell>

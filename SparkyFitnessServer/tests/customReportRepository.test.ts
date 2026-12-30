@@ -3,6 +3,7 @@ import {
   createCustomReport,
   CustomReportLimitError,
   CustomReportNameTakenError,
+  updateCustomReport,
 } from '../models/customReportRepository.js';
 import { getClient } from '../db/poolManager.js';
 
@@ -79,5 +80,17 @@ describe('createCustomReport', () => {
       CustomReportNameTakenError
     );
     expect(statements).toContain('ROLLBACK');
+  });
+});
+
+describe('updateCustomReport', () => {
+  it('keeps the stored medication markers when an update leaves them out', async () => {
+    const { client } = arrangeClient(async () => ({ rows: [] }));
+    await updateCustomReport('u1', 'r1', body);
+    const sql = client.query.mock.calls
+      .map(([text]) => text)
+      .find((text) => text.includes('UPDATE custom_reports'));
+    expect(sql).toContain("$4::jsonb ? 'medicationIds'");
+    expect(sql).toContain("config->'medicationIds'");
   });
 });

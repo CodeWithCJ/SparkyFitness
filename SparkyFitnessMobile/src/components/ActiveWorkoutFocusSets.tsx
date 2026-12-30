@@ -1,4 +1,5 @@
 import { LOG_LOCKED_OPACITY, useFocusLogLocked } from './focusLogLock';
+import { useLiveReps } from '../hooks/useLiveReps';
 import React, {
   useCallback,
   useContext,
@@ -21,6 +22,7 @@ import {
   DEFAULT_WARMUP_PLATE_ROUNDING,
   isBodyweightModality,
   type ExerciseRecentSessionSet,
+  ownDistanceUnit,
 } from '@workspace/shared';
 import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import { measureAnchoredMenuTrigger, type AnchorRect } from './AnchoredMenu';
@@ -34,6 +36,7 @@ import ActiveWorkoutSetRow, {
 } from './ActiveWorkoutSetRow';
 import BodyweightBanner from './BodyweightBanner';
 import CardioEffortForm from './CardioEffortForm';
+import CardioSetTargets from './CardioSetTargets';
 import Icon from './Icon';
 import {
   HeroLabel,
@@ -322,9 +325,11 @@ const FocusSetRow = React.memo(function FocusSetRow({
             : quantizeSetWeightKg(weightToKg(next, weightUnit)),
       }),
   });
+  // The watch's count stands in for the planned reps until a number is typed.
+  const liveReps = useLiveReps(setId);
   const reps = useStepperField({
     value: set.reps ?? null,
-    assumed: assumed?.reps ?? null,
+    assumed: liveReps ?? assumed?.reps ?? null,
     step: 1,
     min: 0,
     format: String,
@@ -581,18 +586,33 @@ const FocusSetRow = React.memo(function FocusSetRow({
               </Text>
             </Pressable>
           )}
-          {plannedReps != null && (
+          {liveReps != null && set.reps == null ? (
             <Text
-              className="ml-auto text-xs text-text-secondary"
+              testID="watch-reps"
+              className="ml-auto text-xs font-semibold text-accent-primary"
               style={{ fontVariant: ['tabular-nums'] }}
             >
-              {t('activeWorkout.focus.hero.planReps', {
-                defaultValue_one: 'Plan {{count}} rep',
-                defaultValue_other: 'Plan {{count}} reps',
-                defaultValue: 'Plan {{count}} reps',
-                count: plannedReps,
+              {t('activeWorkout.focus.hero.watchReps', {
+                defaultValue_one: 'Watch: about {{count}} rep',
+                defaultValue_other: 'Watch: about {{count}} reps',
+                defaultValue: 'Watch: about {{count}} reps',
+                count: liveReps,
               })}
             </Text>
+          ) : (
+            plannedReps != null && (
+              <Text
+                className="ml-auto text-xs text-text-secondary"
+                style={{ fontVariant: ['tabular-nums'] }}
+              >
+                {t('activeWorkout.focus.hero.planReps', {
+                  defaultValue_one: 'Plan {{count}} rep',
+                  defaultValue_other: 'Plan {{count}} reps',
+                  defaultValue: 'Plan {{count}} reps',
+                  count: plannedReps,
+                })}
+              </Text>
+            )
           )}
           {serverStoresStart &&
             (setStarted ? (
@@ -908,7 +928,7 @@ function ActiveWorkoutFocusSets({
   setRenderKeys,
   metricColumn,
   weightUnit,
-  distanceUnit,
+  distanceUnit: workoutDistanceUnit,
   onSwitchUnit,
   unitSwitched,
   assumedSetValues,
@@ -938,6 +958,9 @@ function ActiveWorkoutFocusSets({
     '--color-text-primary',
   ]) as [string, string];
   const modality = resolveSnapshotModality(exercise.exercise_snapshot);
+  // The exercise's own distance unit (#4307) wins over the workout's switch.
+  const ownUnit = ownDistanceUnit(exercise.exercise_snapshot);
+  const distanceUnit = ownUnit ?? workoutDistanceUnit;
   const stepperRows =
     !isDurationModality(modality) &&
     !isWeightDurationModality(modality) &&
@@ -1066,7 +1089,7 @@ function ActiveWorkoutFocusSets({
           }
           mode="live"
           distanceUnit={distanceUnit}
-          onSwitchUnit={onSwitchUnit}
+          onSwitchUnit={ownUnit != null ? undefined : onSwitchUnit}
           unitSwitched={unitSwitched?.distance}
           assumed={assumedSetValues?.[0] ?? null}
           state={
@@ -1089,6 +1112,19 @@ function ActiveWorkoutFocusSets({
           onActivateSet={activateSetById}
           onRegisterAccessoryHandle={onRegisterAccessoryHandle}
         />
+        {cardioSet != null && (
+          <CardioSetTargets
+            set={cardioSet}
+            mode="live"
+            distanceUnit={distanceUnit}
+            accountDistanceUnit={workoutDistanceUnit}
+            exerciseName={
+              exercise.exercise_snapshot?.name ??
+              t('workout.exercise', { defaultValue: 'Exercise' })
+            }
+            onCommitField={onCommitField}
+          />
+        )}
       </View>
     );
     // A horizontal swipe reveals Delete, like the strength rows; the only set
@@ -1145,7 +1181,7 @@ function ActiveWorkoutFocusSets({
                 <UnitChip
                   kind="weight"
                   weightUnit={weightUnit}
-                  distanceUnit={distanceUnit}
+                  distanceUnit={workoutDistanceUnit}
                   switched={unitSwitched?.weight ?? false}
                   onPress={() => onSwitchUnit('weight')}
                   style={{ flex: 82 }}
@@ -1191,11 +1227,11 @@ function ActiveWorkoutFocusSets({
                 {t('workout.sec', { defaultValue: 'Sec' })}
               </Text>
               {modality === 'duration_distance' &&
-                (onSwitchUnit ? (
+                (onSwitchUnit && ownUnit == null ? (
                   <UnitChip
                     kind="distance"
                     weightUnit={weightUnit}
-                    distanceUnit={distanceUnit}
+                    distanceUnit={workoutDistanceUnit}
                     switched={unitSwitched?.distance ?? false}
                     onPress={() => onSwitchUnit('distance')}
                     className="flex-1"
@@ -1212,7 +1248,7 @@ function ActiveWorkoutFocusSets({
                 <UnitChip
                   kind="weight"
                   weightUnit={weightUnit}
-                  distanceUnit={distanceUnit}
+                  distanceUnit={workoutDistanceUnit}
                   carry={isWeightDistanceModality(modality)}
                   switched={unitSwitched?.weight ?? false}
                   onPress={() => onSwitchUnit('weight')}
@@ -1233,7 +1269,7 @@ function ActiveWorkoutFocusSets({
                 <UnitChip
                   kind="distance"
                   weightUnit={weightUnit}
-                  distanceUnit={distanceUnit}
+                  distanceUnit={workoutDistanceUnit}
                   carry={isWeightDistanceModality(modality)}
                   switched={unitSwitched?.distance ?? false}
                   onPress={() => onSwitchUnit('distance')}
@@ -1345,6 +1381,19 @@ function ActiveWorkoutFocusSets({
         return (
           <React.Fragment key={renderKey}>
             {holdSetId === setId ? (holdCard ?? holdReadyCard ?? row) : row}
+            {modality === 'duration_distance' && (
+              <CardioSetTargets
+                set={set}
+                mode="live"
+                distanceUnit={distanceUnit}
+                accountDistanceUnit={workoutDistanceUnit}
+                exerciseName={
+                  exercise.exercise_snapshot?.name ??
+                  t('workout.exercise', { defaultValue: 'Exercise' })
+                }
+                setNumber={index + 1}
+              />
+            )}
             {expandedSetKey === renderKey && (
               <ActiveWorkoutSetDetail
                 set={set}

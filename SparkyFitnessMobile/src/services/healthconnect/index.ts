@@ -143,17 +143,26 @@ export const requestGrantedHealthPermissions = async (
   // Android has no medication record type, so the flag is unused here.
   _options?: { requireMedicationGrant?: boolean }
 ): Promise<PermissionRequest[]> => {
-  const uniquePermissions = uniquePermissionRequests(permissionsToRequest);
+  // Native grants belong to the app. Reaffirm existing writes even when
+  // another profile is active, without asking for its ungranted permissions.
+  const existing = (await getGrantedHealthPermissions()).filter(
+    (p) => p.accessType === 'write'
+  );
+  const uniquePermissions = uniquePermissionRequests([
+    ...permissionsToRequest,
+    ...existing,
+  ]);
   // Cast to library's Permission type - our PermissionRequest interface is compatible
   const grantedPermissions = (await requestPermission(
     uniquePermissions as Parameters<typeof requestPermission>[0]
   )) as GrantedPermission[];
-  return uniquePermissions.filter((requestedPerm) =>
-    grantedPermissions.some(
-      (grantedPerm) =>
-        grantedPerm.recordType === requestedPerm.recordType &&
-        grantedPerm.accessType === requestedPerm.accessType
-    )
+  return uniquePermissionRequests(permissionsToRequest).filter(
+    (requestedPerm) =>
+      grantedPermissions.some(
+        (grantedPerm) =>
+          grantedPerm.recordType === requestedPerm.recordType &&
+          grantedPerm.accessType === requestedPerm.accessType
+      )
   );
 };
 
@@ -196,9 +205,9 @@ export const requestHealthPermissions = async (
   }
 };
 
-// Health Connect's history read permission ("Allow access to all past data"). The
-// runtime grant is required to read records older than 30 days; without it reads
-// silently cap at the 30-day window, which the history-import probes then reflect.
+// Without history access, other apps' data is visible starting 30 days
+// before the first health permission grant. Losing every grant can reset
+// that boundary, and a range read can silently omit earlier records.
 const HISTORY_READ_PERMISSION = {
   accessType: 'read',
   recordType: 'ReadHealthDataHistory',
@@ -214,7 +223,7 @@ const isHistoryReadGrant = (permission: {
 /**
  * Ensures the history read permission is granted, requesting it if not. Returns
  * whether it is granted; callers treat a decline as informational (probes then
- * naturally cap the reachable floor at ~30 days), never as a hard failure.
+ * reflect the earliest readable record), never as a hard failure.
  */
 export const ensureHistoryReadPermission = async (): Promise<boolean> => {
   try {
@@ -239,10 +248,17 @@ const MAX_PAGES = 100;
 
 /**
  * Enrichment runs inside the SleepSession metric's own timeout; each optional
- * HRV/RHR read gets its own shorter limit, so a slow read cannot fail the sleep
- * sync or discard the other metric's result.
+ * biometric read gets its own shorter limit, so a slow read cannot fail the
+ * sleep sync or discard another metric's result.
  */
 const SLEEP_BIOMETRICS_TIMEOUT_MS = 15_000;
+/**
+ * Tolerance around a sleep session when no overnight HRV, SpO2, or respiratory
+ * rate record falls strictly inside [bedtime, wake_time] (e.g., trackers that
+ * stamp the night's summary at midnight before a late bedtime or shortly after
+ * waking). Strictly in-window readings always take priority.
+ */
+const SLEEP_BIOMETRICS_PADDING_MS = 3 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_DAY_WINDOW_MS = DAY_MS;
 const FALLBACK_HOUR_WINDOW_MS = 60 * 60 * 1000;
@@ -2128,9 +2144,44 @@ const isSleepBiometricSyncEnabled = async (
   }
 };
 
+const selectSleepWindowReadings = (
+  readings: readonly { ms: number; value: number }[],
+  primary: SleepEnrichmentWindow
+): { ms: number; value: number }[] => {
+  const inWindow = readings.filter(
+    (r) => r.ms >= primary.startMs && r.ms <= primary.endMs
+  );
+  if (inWindow.length > 0) return inWindow;
+  return readings.filter(
+    (r) =>
+      r.ms >= primary.startMs - SLEEP_BIOMETRICS_PADDING_MS &&
+      r.ms <= primary.endMs + SLEEP_BIOMETRICS_PADDING_MS
+  );
+};
+
+const extractOxygenPercent = (rec: Record<string, unknown>): number | null => {
+  const pct = rec.percentage as number | { inPercent?: unknown } | undefined;
+  const raw =
+    typeof pct === 'object' && pct !== null && typeof pct.inPercent === 'number'
+      ? pct.inPercent
+      : typeof pct === 'number'
+        ? pct
+        : typeof rec.value === 'number'
+          ? rec.value
+          : typeof rec.oxygenSaturation === 'number'
+            ? rec.oxygenSaturation
+            : typeof rec.spo2 === 'number'
+              ? rec.spo2
+              : null;
+  if (raw === null || !Number.isFinite(raw) || raw <= 0 || raw > 100) {
+    return null;
+  }
+  return raw <= 1 ? raw * 100 : raw;
+};
+
 /**
- * Attaches overnight HRV (RMSSD mean inside the wake day's longest sleep
- * session, 1 decimal) and the wake day's latest resting heart rate to every
+ * Attaches overnight HRV (RMSSD mean), wake-day latest resting heart rate,
+ * overnight respiratory rate, and overnight blood oxygen saturation to every
  * sleep session of that wake day. Failed, empty or unpermitted reads leave the
  * fields unset and never fail the sync.
  */
@@ -2156,6 +2207,8 @@ export const enrichSleepSessions = async (
 
     const minStartMs = Math.min(...valid.map((w) => w.startMs));
     const maxEndMs = Math.max(...valid.map((w) => w.endMs));
+    const paddedStart = new Date(minStartMs - SLEEP_BIOMETRICS_PADDING_MS);
+    const paddedEnd = new Date(maxEndMs + SLEEP_BIOMETRICS_PADDING_MS);
     const days = [...primaryByDay.keys()].sort();
     const firstDay = days[0].split('-').map(Number);
     const lastDay = days[days.length - 1].split('-').map(Number);
@@ -2169,17 +2222,20 @@ export const enrichSleepSessions = async (
       );
     } catch (error) {
       addLog(
-        `[HealthConnectService] Sleep HRV/RHR enrichment skipped, permissions unavailable: ${getErrorMessage(error)}`,
+        `[HealthConnectService] Sleep vitals enrichment skipped, permissions unavailable: ${getErrorMessage(error)}`,
         'DEBUG'
       );
     }
 
     // A metric switched off in the app keeps its Health Connect permission, so
     // both the permission and the in-app sync toggle must be on.
-    const [hrvEnabled, rhrEnabled] = await Promise.all([
-      isSleepBiometricSyncEnabled('syncHeartRateVariabilityEnabled'),
-      isSleepBiometricSyncEnabled('syncRestingHeartRateEnabled'),
-    ]);
+    const [hrvEnabled, rhrEnabled, respEnabled, spo2Enabled] =
+      await Promise.all([
+        isSleepBiometricSyncEnabled('syncHeartRateVariabilityEnabled'),
+        isSleepBiometricSyncEnabled('syncRestingHeartRateEnabled'),
+        isSleepBiometricSyncEnabled('syncRespiratoryRateEnabled'),
+        isSleepBiometricSyncEnabled('syncBloodOxygenSaturationEnabled'),
+      ]);
     const enabled = new Set<string>();
     if (hrvEnabled && granted.has('HeartRateVariabilityRmssd')) {
       enabled.add('HeartRateVariabilityRmssd');
@@ -2187,24 +2243,43 @@ export const enrichSleepSessions = async (
     if (rhrEnabled && granted.has('RestingHeartRate')) {
       enabled.add('RestingHeartRate');
     }
+    if (respEnabled && granted.has('RespiratoryRate')) {
+      enabled.add('RespiratoryRate');
+    }
+    if (spo2Enabled && granted.has('OxygenSaturation')) {
+      enabled.add('OxygenSaturation');
+    }
 
     // Each read carries its own time limit, so one slow metric only drops itself.
-    const [hrvRecords, rhrRecords] = await Promise.all([
-      readOptionalSleepBiometric(
-        'HeartRateVariabilityRmssd',
-        enabled,
-        new Date(minStartMs),
-        new Date(maxEndMs)
-      ),
-      readOptionalSleepBiometric(
-        'RestingHeartRate',
-        enabled,
-        // One extra day each side: wake days are dated at the record's offset,
-        // which can sit a day away from the device's local midnights.
-        new Date(firstDay[0], firstDay[1] - 1, firstDay[2] - 1, 0, 0, 0, 0),
-        new Date(lastDay[0], lastDay[1] - 1, lastDay[2] + 1, 23, 59, 59, 999)
-      ),
-    ]);
+    const [hrvRecords, rhrRecords, respRecords, spo2Records] =
+      await Promise.all([
+        readOptionalSleepBiometric(
+          'HeartRateVariabilityRmssd',
+          enabled,
+          paddedStart,
+          paddedEnd
+        ),
+        readOptionalSleepBiometric(
+          'RestingHeartRate',
+          enabled,
+          // One extra day each side: wake days are dated at the record's offset,
+          // which can sit a day away from the device's local midnights.
+          new Date(firstDay[0], firstDay[1] - 1, firstDay[2] - 1, 0, 0, 0, 0),
+          new Date(lastDay[0], lastDay[1] - 1, lastDay[2] + 1, 23, 59, 59, 999)
+        ),
+        readOptionalSleepBiometric(
+          'RespiratoryRate',
+          enabled,
+          paddedStart,
+          paddedEnd
+        ),
+        readOptionalSleepBiometric(
+          'OxygenSaturation',
+          enabled,
+          paddedStart,
+          paddedEnd
+        ),
+      ]);
 
     const hrvReadings = hrvRecords.flatMap((r) => {
       const rec = r as { time?: unknown; heartRateVariabilityMillis?: unknown };
@@ -2216,6 +2291,38 @@ export const enrichSleepSessions = async (
         value > 0
         ? [{ ms, value }]
         : [];
+    });
+
+    const respReadings = respRecords.flatMap((r) => {
+      const rec = r as { time?: unknown; startTime?: unknown; rate?: unknown };
+      const rawTime =
+        typeof rec.time === 'string'
+          ? rec.time
+          : typeof rec.startTime === 'string'
+            ? rec.startTime
+            : null;
+      const ms = rawTime ? Date.parse(rawTime) : NaN;
+      const value = rec.rate;
+      return Number.isFinite(ms) &&
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        value >= 1 &&
+        value <= 120
+        ? [{ ms, value }]
+        : [];
+    });
+
+    const spo2Readings = spo2Records.flatMap((r) => {
+      const rec = r as Record<string, unknown>;
+      const rawTime =
+        typeof rec.time === 'string'
+          ? rec.time
+          : typeof rec.startTime === 'string'
+            ? rec.startTime
+            : null;
+      const ms = rawTime ? Date.parse(rawTime) : NaN;
+      const value = extractOxygenPercent(rec);
+      return Number.isFinite(ms) && value !== null ? [{ ms, value }] : [];
     });
 
     const latestRhrByDay = new Map<string, { ms: number; value: number }>();
@@ -2240,25 +2347,65 @@ export const enrichSleepSessions = async (
       if (!current || ms > current.ms) latestRhrByDay.set(day, { ms, value });
     }
 
+    const round1 = (value: number) => Math.round(value * 10) / 10;
+
     const biometricsByDay = new Map<
       string,
-      { avg_overnight_hrv?: number; resting_heart_rate?: number }
+      {
+        avg_overnight_hrv?: number;
+        resting_heart_rate?: number;
+        average_respiration_value?: number;
+        lowest_respiration_value?: number;
+        highest_respiration_value?: number;
+        average_spo2_value?: number;
+        lowest_spo2_value?: number;
+        highest_spo2_value?: number;
+      }
     >();
     for (const [day, primary] of primaryByDay) {
-      const inWindow = hrvReadings.filter(
-        (h) => h.ms >= primary.startMs && h.ms <= primary.endMs
-      );
       const biometrics: {
         avg_overnight_hrv?: number;
         resting_heart_rate?: number;
+        average_respiration_value?: number;
+        lowest_respiration_value?: number;
+        highest_respiration_value?: number;
+        average_spo2_value?: number;
+        lowest_spo2_value?: number;
+        highest_spo2_value?: number;
       } = {};
-      if (inWindow.length > 0) {
+
+      const selectedHrv = selectSleepWindowReadings(hrvReadings, primary);
+      if (selectedHrv.length > 0) {
         const mean =
-          inWindow.reduce((sum, h) => sum + h.value, 0) / inWindow.length;
-        biometrics.avg_overnight_hrv = Math.round(mean * 10) / 10;
+          selectedHrv.reduce((sum, h) => sum + h.value, 0) / selectedHrv.length;
+        biometrics.avg_overnight_hrv = round1(mean);
       }
+
       const rhr = latestRhrByDay.get(day);
       if (rhr) biometrics.resting_heart_rate = rhr.value;
+
+      const selectedResp = selectSleepWindowReadings(respReadings, primary);
+      if (selectedResp.length > 0) {
+        const values = selectedResp.map((r) => r.value);
+        const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+        biometrics.average_respiration_value = round1(mean);
+        if (values.length > 1) {
+          biometrics.lowest_respiration_value = round1(Math.min(...values));
+          biometrics.highest_respiration_value = round1(Math.max(...values));
+        }
+      }
+
+      const selectedSpo2 = selectSleepWindowReadings(spo2Readings, primary);
+      if (selectedSpo2.length > 0) {
+        const values = selectedSpo2.map((r) => r.value);
+        const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+        biometrics.average_spo2_value = round1(mean);
+        if (values.length > 1) {
+          biometrics.lowest_spo2_value = round1(Math.min(...values));
+          biometrics.highest_spo2_value = round1(Math.max(...values));
+        }
+      }
+
       biometricsByDay.set(day, biometrics);
     }
 
@@ -2271,11 +2418,266 @@ export const enrichSleepSessions = async (
     });
   } catch (error) {
     addLog(
-      `[HealthConnectService] Sleep HRV/RHR enrichment skipped: ${getErrorMessage(error)}`,
+      `[HealthConnectService] Sleep vitals enrichment skipped: ${getErrorMessage(error)}`,
       'DEBUG'
     );
     return records;
   }
+};
+
+/**
+ * Clips Health Connect `SkinTemperature` records with deltas to the
+ * overlapping sleep night cluster so daytime deltas never contaminate an
+ * overnight temperature deviation. Records with deltas are skipped when
+ * `SleepSession` read permission is not granted or no sleep session overlaps
+ * them; transient `SleepSession` read failures propagate so the sync engine
+ * holds its checkpoint and retries instead of silently dropping records.
+ * Baseline-only records without deltas pass through unchanged.
+ */
+export const clipSkinTemperatureToSleep = async (
+  records: unknown[],
+  telemetry: TelemetryRunContext
+): Promise<unknown[]> => {
+  void telemetry;
+  if (records.length === 0) return records;
+
+  const hasRecordDeltas = (record: unknown): boolean => {
+    const rec = record as { deltas?: unknown };
+    return Array.isArray(rec?.deltas) && rec.deltas.length > 0;
+  };
+  const parsed = records.map((record) => {
+    const rec = record as {
+      startTime?: unknown;
+      endTime?: unknown;
+    };
+    const startMs =
+      typeof rec.startTime === 'string' ? Date.parse(rec.startTime) : NaN;
+    const endMs =
+      typeof rec.endTime === 'string' ? Date.parse(rec.endTime) : NaN;
+    return Number.isFinite(startMs) &&
+      Number.isFinite(endMs) &&
+      endMs > startMs &&
+      hasRecordDeltas(record)
+      ? { startMs, endMs }
+      : null;
+  });
+  const withoutDeltas = () => records.filter((r) => !hasRecordDeltas(r));
+
+  const valid = parsed.filter(
+    (p): p is { startMs: number; endMs: number } => p !== null
+  );
+  if (valid.length === 0) return records;
+
+  const granted = new Set(
+    (await getGrantedPermissions())
+      .filter((p) => p.accessType === 'read')
+      .map((p) => p.recordType)
+  );
+  if (!granted.has('SleepSession')) return withoutDeltas();
+
+  const minStartMs = Math.min(...valid.map((v) => v.startMs));
+  const maxEndMs = Math.max(...valid.map((v) => v.endMs));
+  const padMs = 12 * 60 * 60 * 1000;
+  const sleepResult = await withTimeout(
+    readHealthRecordsOnce(
+      'SleepSession',
+      new Date(minStartMs - padMs),
+      new Date(maxEndMs + padMs)
+    ),
+    SLEEP_BIOMETRICS_TIMEOUT_MS,
+    'SkinTemperature sleep-window read'
+  );
+  if (sleepResult.error) {
+    throw new Error(
+      `SkinTemperature sleep-window read failed: ${sleepResult.error}`
+    );
+  }
+  const sleepRecords = sleepResult.records;
+  const validOffset = (
+    o: HCZoneOffset | undefined
+  ): HCZoneOffset | undefined =>
+    typeof o?.totalSeconds === 'number' && Number.isFinite(o.totalSeconds)
+      ? o
+      : undefined;
+
+  interface SleepClipBlock extends SleepEnrichmentWindow {
+    endTime: string;
+    endZoneOffset?: HCZoneOffset;
+    startZoneOffset?: HCZoneOffset;
+  }
+  interface SleepNightCluster {
+    startMs: number;
+    endMs: number;
+    endTime: string;
+    endZoneOffset?: HCZoneOffset;
+    startZoneOffset?: HCZoneOffset;
+    asleepMs: number;
+    blocks: { startMs: number; endMs: number }[];
+  }
+
+  const rawSleepBlocks: SleepClipBlock[] = sleepRecords.flatMap((s) => {
+    const w = sleepEnrichmentWindow(s);
+    const rec = s as {
+      endTime?: unknown;
+      endZoneOffset?: HCZoneOffset;
+      startZoneOffset?: HCZoneOffset;
+    };
+    return w && typeof rec.endTime === 'string'
+      ? [
+          {
+            ...w,
+            endTime: rec.endTime,
+            endZoneOffset: validOffset(rec.endZoneOffset),
+            startZoneOffset: validOffset(rec.startZoneOffset),
+          },
+        ]
+      : [];
+  });
+  const toReconcileRemoval = (record: unknown) => ({
+    ...(record as Record<string, unknown>),
+    _reconcileRemoval: true,
+  });
+  if (rawSleepBlocks.length === 0) {
+    return records.map((record, i) =>
+      parsed[i] !== null ? toReconcileRemoval(record) : record
+    );
+  }
+
+  // Group sleep blocks belonging to the same night (same wake day with
+  // gaps <= 2h, matching Recovery V4's mainNight clustering) while keeping
+  // different nights and daytime naps separate.
+  const twoHoursMs = 2 * 60 * 60 * 1000;
+  const blocksByWakeDay = new Map<string, SleepClipBlock[]>();
+  for (const block of rawSleepBlocks) {
+    const list = blocksByWakeDay.get(block.wakeDay);
+    if (list) list.push(block);
+    else blocksByWakeDay.set(block.wakeDay, [block]);
+  }
+  const sleepClusters: SleepNightCluster[] = [];
+  for (const dayBlocks of blocksByWakeDay.values()) {
+    dayBlocks.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+    let current: SleepNightCluster | null = null;
+    for (const block of dayBlocks) {
+      if (!current || block.startMs > current.endMs + twoHoursMs) {
+        current = {
+          startMs: block.startMs,
+          endMs: block.endMs,
+          endTime: block.endTime,
+          endZoneOffset: block.endZoneOffset,
+          startZoneOffset: block.startZoneOffset,
+          asleepMs: block.asleepMs,
+          blocks: [{ startMs: block.startMs, endMs: block.endMs }],
+        };
+        sleepClusters.push(current);
+      } else {
+        const last = current.blocks[current.blocks.length - 1];
+        if (block.startMs <= last.endMs) {
+          last.endMs = Math.max(last.endMs, block.endMs);
+        } else {
+          current.blocks.push({ startMs: block.startMs, endMs: block.endMs });
+        }
+        current.asleepMs += block.asleepMs;
+        if (block.endMs > current.endMs) {
+          current.endMs = block.endMs;
+          current.endTime = block.endTime;
+          current.endZoneOffset = block.endZoneOffset;
+          current.startZoneOffset = block.startZoneOffset;
+        } else if (block.endMs === current.endMs) {
+          current.endZoneOffset ??= block.endZoneOffset;
+          current.startZoneOffset ??= block.startZoneOffset;
+        }
+      }
+    }
+  }
+
+  return records.flatMap((record, i) => {
+    const span = parsed[i];
+    if (!span) return [record];
+    const overlapping = sleepClusters
+      .map((cluster) => ({
+        cluster,
+        overlapMs: cluster.blocks.reduce(
+          (sum, b) =>
+            sum +
+            Math.max(
+              0,
+              Math.min(b.endMs, span.endMs) - Math.max(b.startMs, span.startMs)
+            ),
+          0
+        ),
+      }))
+      .filter((entry) => entry.overlapMs > 0)
+      .sort(
+        (a, b) =>
+          b.overlapMs - a.overlapMs || b.cluster.asleepMs - a.cluster.asleepMs
+      );
+    const rec = record as Record<string, unknown> & {
+      endTime?: string;
+      time?: string;
+      zoneOffset?: HCZoneOffset;
+      endZoneOffset?: HCZoneOffset;
+      startZoneOffset?: HCZoneOffset;
+      deltas: { time?: unknown; delta?: unknown }[];
+    };
+    const overlappingWithDeltas = overlapping.map(({ cluster }) => ({
+      sleep: cluster,
+      inSleepDeltas: rec.deltas.filter((d) => {
+        const ms = typeof d?.time === 'string' ? Date.parse(d.time) : NaN;
+        return (
+          Number.isFinite(ms) &&
+          cluster.blocks.some((b) => ms >= b.startMs && ms <= b.endMs)
+        );
+      }),
+    }));
+    const matched =
+      overlappingWithDeltas.find((entry) => entry.inSleepDeltas.length > 0) ??
+      overlappingWithDeltas[0];
+    if (!matched) return [toReconcileRemoval(rec)];
+    const { sleep, inSleepDeltas } = matched;
+    if (inSleepDeltas.length === 0) {
+      // Delta-bearing records whose deltas all fall outside sleep blocks
+      // (daytime or awake gaps) emit a deletion-only reconciliation record
+      // so any previously uploaded sample for this record is cleaned up.
+      return [toReconcileRemoval(rec)];
+    }
+    const extendsOutsideSleep =
+      span.startMs < sleep.startMs - twoHoursMs ||
+      span.endMs > sleep.endMs + twoHoursMs;
+    if (!extendsOutsideSleep) {
+      return [{ ...rec, deltas: inSleepDeltas }];
+    }
+    const clipped: Record<string, unknown> = {
+      ...rec,
+      deltas: inSleepDeltas,
+      endTime: sleep.endTime,
+    };
+    const origOffset =
+      (typeof rec.time === 'string'
+        ? validOffset(rec.zoneOffset)
+        : undefined) ??
+      validOffset(rec.endZoneOffset) ??
+      validOffset(rec.startZoneOffset);
+    const sleepOffset = sleep.endZoneOffset ?? sleep.startZoneOffset;
+    const origDate =
+      typeof rec.endTime === 'string'
+        ? dayAtRecordOffset(rec.endTime, origOffset)
+        : undefined;
+    const newDate = dayAtRecordOffset(sleep.endTime, sleepOffset);
+    if (
+      typeof rec.endTime === 'string' &&
+      (span.endMs !== sleep.endMs || (origDate && origDate !== newDate))
+    ) {
+      clipped.replaced_timestamp = new Date(span.endMs).toISOString();
+      if (origDate) clipped.replaced_date = origDate;
+    }
+    delete clipped.endZoneOffset;
+    delete clipped.startZoneOffset;
+    delete clipped.zoneOffset;
+    if (sleepOffset) {
+      clipped.endZoneOffset = sleepOffset;
+    }
+    return [clipped];
+  });
 };
 
 /**

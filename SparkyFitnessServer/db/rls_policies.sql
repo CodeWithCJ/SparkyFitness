@@ -29,10 +29,13 @@ BEGIN
     'custom_categories',
     'custom_measurements',
     'lab_markers',
+    'lab_marker_aliases',
+    'lab_marker_names',
     'lab_results',
     'lab_reports',
     'immunizations',
     'exercise_entries',
+    'workout_link_memories',
     'exercise_entry_sets',
     'exercise_entry_activity_details',
     'exercises',
@@ -60,19 +63,24 @@ BEGIN
     'meal_types',
     'mood_entries',
     'mindfulness_sessions',
+    'breathing_patterns',
     'oral_care_sessions',
     'run_programs',
     'run_goals',
+    'training_blocks',
     'shoes',
     'bikes',
     'bike_components',
     'plate_inventories',
+    'exercise_movement_guides',
     'gym_machines',
     'custom_reports',
     'user_webhooks',
     'lab_report_scan_jobs',
     'action_tags',
     'shopping_list_items',
+    'injuries',
+    'injury_checkins',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -130,6 +138,7 @@ BEGIN
     'workout_preset_exercises',
     'workout_presets',
     'sleep_entries',
+    'recovery_v4_morning_snapshots',
     'sleep_entry_stages',
     'fasting_logs',
     'user_custom_nutrients',
@@ -182,6 +191,14 @@ BEGIN
     'challenge_results',
     'challenge_rule_changes',
     'challenge_score_queue',
+    'xp_profile',
+    'xp_daily',
+    'xp_weekly',
+    'xp_bests',
+    'user_badges',
+    'award_events',
+    'xp_score_queue',
+    'xp_leaderboard_members',
     'social_profiles',
     'social_follows',
     'social_blocks',
@@ -577,6 +594,8 @@ AS $function$
       OR EXISTS (SELECT 1 FROM public.workout_plan_template_assignments a
                    JOIN public.workout_plan_templates t ON t.id = a.template_id
                   WHERE a.exercise_id = x.id AND t.user_id <> x.user_id)
+      OR EXISTS (SELECT 1 FROM public.exercise_movement_guides g
+                  WHERE g.exercise_id = x.id AND g.user_id <> x.user_id)
     )
   ORDER BY x.id;
 $function$;
@@ -773,6 +792,15 @@ SELECT create_owner_policy('coach_profile');
 SELECT create_owner_policy('user_coaches');
 SELECT create_owner_policy('coach_nudges');
 
+-- Fixed mornings are private and cannot be updated. The owner can purge
+-- imported data by source. Account deletion cascades through the foreign key.
+CREATE POLICY owner_select_policy ON public.recovery_v4_morning_snapshots FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id() AND user_id = current_user_id());
+CREATE POLICY owner_insert_policy ON public.recovery_v4_morning_snapshots FOR INSERT TO PUBLIC
+WITH CHECK (user_id = authenticated_user_id() AND user_id = current_user_id());
+CREATE POLICY owner_delete_policy ON public.recovery_v4_morning_snapshots FOR DELETE TO PUBLIC
+USING (user_id = authenticated_user_id() AND user_id = current_user_id());
+
 -- Profiles: delegates can read (with any meaningful permission) but only owner can write.
 -- Delegates do not need to modify another user's profile to manage their diary.
 CREATE POLICY select_policy ON public.profiles FOR SELECT TO PUBLIC USING (has_profile_read_access(id));
@@ -794,6 +822,7 @@ CREATE POLICY modify_policy ON public.profiles FOR ALL TO PUBLIC USING (authenti
 -- use_move_ring_active_calories inherits the existing preference read/write rules.
 -- default_temperature_unit inherits the existing preference read/write rules.
 -- running_critical_power_watts inherits the existing preference read/write rules.
+-- cycling_ftp_watts inherits the existing preference read/write rules.
 -- oral_care_daily_target and oral_care_target_seconds inherit the existing preference read/write rules.
 -- bac_distribution_formula, bac_elimination_rate and bac_display_unit inherit the existing preference read/write rules.
 -- feature_choices (optional features per platform, #3487) inherits the existing preference read/write rules.
@@ -963,6 +992,7 @@ WITH CHECK (
   )
 );
 SELECT create_diary_policy('exercise_entries');
+SELECT create_diary_policy('workout_link_memories');
 -- Running shoes belong to the exercise diary, so diary delegates manage them.
 SELECT create_diary_policy('shoes');
 -- Bikes and their components are the same kind of equipment: diary delegates manage them.
@@ -984,6 +1014,11 @@ SELECT create_owner_policy('food_source_sync_job_items');
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
 SELECT create_owner_policy('shopping_list_items');
+-- Injuries and pain ratings are sensitive health notes: owner-only.
+SELECT create_owner_policy('injuries');
+SELECT create_owner_policy('injury_checkins');
+-- Movement guides describe the person's own body (#2758): owner-only.
+SELECT create_owner_policy('exercise_movement_guides');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (
@@ -1079,6 +1114,7 @@ SELECT create_owner_policy('pregnancy_checklist_state');
 SELECT create_owner_policy('health_appointments');
 SELECT create_owner_policy('run_programs');
 SELECT create_owner_policy('run_goals');
+SELECT create_owner_policy('training_blocks');
 SELECT create_owner_policy('custom_run_programs');
 -- Running fitness tests (5K, 30-minute run, Cooper) and the paces they gave: personal training data, owner-only.
 SELECT create_owner_policy('fitness_tests');
@@ -1099,11 +1135,14 @@ SELECT create_owner_policy('garmin_water_pushes');
 -- consistency (a delegate managing the owner's check-in sees the owner's moods).
 SELECT create_checkin_policy('user_custom_moods');
 SELECT create_checkin_policy('mindfulness_sessions');
+SELECT create_checkin_policy('breathing_patterns');
 -- Oral care (brushing, flossing, ...) is check-in data like mindfulness (#1862).
 SELECT create_checkin_policy('oral_care_sessions');
 -- Lab results are check-in data. Built-in markers live in @workspace/shared; only a
 -- user's own markers and their results are stored, both under the check-in policy.
 SELECT create_checkin_policy('lab_markers');
+SELECT create_checkin_policy('lab_marker_aliases');
+SELECT create_checkin_policy('lab_marker_names');
 SELECT create_checkin_policy('lab_results');
 SELECT create_checkin_policy('lab_reports');
 -- Immunization records (#2765) are check-in data like lab results.
@@ -1773,3 +1812,67 @@ CREATE POLICY select_policy ON public.social_reports FOR SELECT
   USING (reporter_id = authenticated_user_id());
 CREATE POLICY insert_policy ON public.social_reports FOR INSERT
   WITH CHECK (reporter_id = authenticated_user_id() AND status = 'open');
+
+-- =============================================================================
+-- Achievements (owner-read, server-write)
+--
+-- A person reads their own XP and badges; a family delegate never does, so
+-- every check uses authenticated_user_id(). Only the server's owner pool
+-- writes, so nobody can award themselves anything: the app role gets no write
+-- policy.
+-- =============================================================================
+CREATE POLICY select_policy ON public.xp_profile FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+CREATE POLICY select_policy ON public.xp_daily FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+CREATE POLICY select_policy ON public.xp_weekly FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+CREATE POLICY select_policy ON public.xp_bests FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+CREATE POLICY select_policy ON public.user_badges FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+CREATE POLICY select_policy ON public.xp_leaderboard_members FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+-- The project's own limited-time awards: the same for everyone signed in.
+CREATE POLICY select_policy ON public.award_events FOR SELECT TO PUBLIC
+USING (authenticated_user_id() IS NOT NULL);
+-- Internal to the score job and its triggers.
+CREATE POLICY deny_all_policy ON public.xp_score_queue FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
+
+-- The only way to see anyone else's XP: the people who joined, to someone who
+-- joined, acting as themselves. It returns names and points, never an id.
+CREATE OR REPLACE FUNCTION public.xp_leaderboard(p_from date, p_to date)
+RETURNS TABLE(handle text, total_xp integer, period_xp integer, is_me boolean)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT m.handle::text,
+         COALESCE(p.total_xp, 0),
+         COALESCE((SELECT SUM(d.xp + d.quest_xp) FROM public.xp_daily d
+                    WHERE d.user_id = m.user_id AND d.day BETWEEN p_from AND p_to), 0)::integer,
+         m.user_id = authenticated_user_id()
+    FROM public.xp_leaderboard_members m
+    JOIN public."user" u ON u.id = m.user_id AND u.banned IS NOT TRUE
+    LEFT JOIN public.xp_profile p ON p.user_id = m.user_id
+   WHERE current_user_id() = authenticated_user_id()
+     AND EXISTS (SELECT 1 FROM public.xp_leaderboard_members me
+                  WHERE me.user_id = authenticated_user_id() AND NOT me.hidden)
+     AND NOT public.social_is_child(authenticated_user_id())
+     AND NOT m.hidden
+     AND NOT public.social_is_child(m.user_id)
+     AND NOT public.social_is_blocked(m.user_id);
+$function$;
+
+-- The one thing a member changes on their own board row: hidden while the
+-- feature is off on every app. The app role cannot write the table itself.
+CREATE OR REPLACE FUNCTION public.xp_set_leaderboard_hidden(p_hidden boolean)
+RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  UPDATE public.xp_leaderboard_members
+     SET hidden = p_hidden
+   WHERE user_id = authenticated_user_id()
+     AND current_user_id() = authenticated_user_id()
+     AND hidden <> p_hidden;
+$function$;

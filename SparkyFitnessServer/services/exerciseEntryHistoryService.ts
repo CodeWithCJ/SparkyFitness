@@ -15,6 +15,7 @@ import {
   type ExerciseSessionResponse,
   type CalorieLinkResolution,
   type CalorieLinkRole,
+  isExerciseDistanceUnit,
   isExerciseLoadConvention,
 } from '@workspace/shared';
 
@@ -107,9 +108,7 @@ interface ActivityDetailRow {
 
 // Raw provider sync dumps (Garmin's full_activity_data/full_workout_data) are large
 // (can include thousands of GPS points) and are meant to be fetched on demand for a
-// single entry, never inlined into a list/history response — see
-// activityDetailsRepository.getActivityDetailsSummaryForEntriesAndPresets, which this
-// mirrors for the hand-written queries in this file.
+// single entry, never inlined into a list/history response.
 const RAW_PROVIDER_DUMP_DETAIL_TYPES = [
   'full_activity_data',
   'full_workout_data',
@@ -133,7 +132,7 @@ const SETS_SUBQUERY = `COALESCE(
             ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side,
             to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at,
             to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at,
-            ees.is_pr, ees.distance
+            ees.is_pr, ees.distance, ees.planned
      FROM exercise_entry_sets ees
      WHERE ees.exercise_entry_id = ee.id
    ) AS set_data
@@ -155,6 +154,22 @@ const HEALTH_ACTIVITY_TYPE_SUBQUERY = `CASE
    END AS resolved_health_activity_type`;
 
 /**
+ * The library exercise's own distance unit (#4307). Read live, not copied onto
+ * the entry: it only decides how the stored km are shown.
+ */
+const DISTANCE_UNIT_SUBQUERY = `(SELECT ex.distance_unit FROM exercises ex
+     WHERE ex.id = ee.exercise_id) AS distance_unit`;
+
+/** The same test as plannedEntrySql: an edited plan row counts as done. */
+function _rowWasEdited(row: Record<string, unknown>): boolean {
+  return (
+    !!row.updated_at &&
+    !!row.created_at &&
+    new Date(row.updated_at as string) > new Date(row.created_at as string)
+  );
+}
+
+/**
  * Transform a raw exercise_entries row (with snapshot columns and inline sets)
  * into the shape expected by exerciseEntryResponseSchema.
  */
@@ -169,6 +184,7 @@ function _buildExerciseEntryWithSnapshot(
     // client offers left and right sides. Kept out of the entry fields so it
     // travels in the snapshot with the rest of the exercise's settings.
     load_convention,
+    distance_unit,
     source,
     images,
     primary_muscles,
@@ -204,6 +220,7 @@ function _buildExerciseEntryWithSnapshot(
   return {
     id: entryData.id as string,
     exercise_id: entryData.exercise_id as string,
+    edited: _rowWasEdited(row),
     duration_minutes: (entryData.duration_minutes as number) ?? 0,
     calories_burned: (entryData.calories_burned as number) ?? 0,
     calories_applied:
@@ -217,8 +234,10 @@ function _buildExerciseEntryWithSnapshot(
       null,
     calorie_link_role:
       (entryData.calorie_link_role as CalorieLinkRole | null) ?? null,
+    link_supplies: (entryData.link_supplies as string[] | null) ?? null,
     entry_date: _dateToString(entryData.entry_date),
     entry_time: (entryData.entry_time as string) ?? null,
+    record_timezone: (entryData.record_timezone as string | null) ?? null,
     notes: (entryData.notes as string) ?? null,
     distance: (entryData.distance as number) ?? null,
     avg_heart_rate: (entryData.avg_heart_rate as number) ?? null,
@@ -243,23 +262,33 @@ function _buildExerciseEntryWithSnapshot(
     ...telemetryText,
     // Not a telemetry column; a missing value (older row) means included.
     exclude_from_vo2_estimate: entryData.exclude_from_vo2_estimate === true,
-    exercise_snapshot: {
-      id: entryData.exercise_id as string,
-      name: exercise_name as string,
-      category: (category as string) ?? null,
-      modality: (modality as ExerciseModality) ?? null,
-      ...(isExerciseLoadConvention(load_convention) ? { load_convention } : {}),
-      images: _parseJsonArray(images),
-      primary_muscles: _parseJsonArray(primary_muscles),
-      secondary_muscles: _parseJsonArray(secondary_muscles),
-      equipment: _parseJsonArray(equipment),
-      instructions: _parseJsonArray(instructions),
-      force: (force as string) ?? null,
-      level: (level as string) ?? null,
-      mechanic: (mechanic as string) ?? null,
-      health_activity_type:
-        (resolved_health_activity_type as string | null) ?? null,
-    },
+    // Some diary rows have no exercise name. A snapshot needs a name, but
+    // the entry and its sets still belong in the day's sessions.
+    exercise_snapshot:
+      typeof exercise_name === 'string'
+        ? {
+            id: entryData.exercise_id as string | null,
+            name: exercise_name,
+            category: (category as string) ?? null,
+            modality: (modality as ExerciseModality) ?? null,
+            distance_unit: isExerciseDistanceUnit(distance_unit)
+              ? distance_unit
+              : null,
+            ...(isExerciseLoadConvention(load_convention)
+              ? { load_convention }
+              : {}),
+            images: _parseJsonArray(images),
+            primary_muscles: _parseJsonArray(primary_muscles),
+            secondary_muscles: _parseJsonArray(secondary_muscles),
+            equipment: _parseJsonArray(equipment),
+            instructions: _parseJsonArray(instructions),
+            force: (force as string) ?? null,
+            level: (level as string) ?? null,
+            mechanic: (mechanic as string) ?? null,
+            health_activity_type:
+              (resolved_health_activity_type as string | null) ?? null,
+          }
+        : null,
     activity_details: [] as ActivityDetailResponse[],
   } satisfies ExerciseEntryResponse;
 }
@@ -443,7 +472,7 @@ async function getExerciseEntryHistorySessions(
       client
         .query(
           `SELECT id, workout_preset_id, name, description, notes, source, location,
-                  finished_at, revision
+                  finished_at, revision, created_at, updated_at
            FROM exercise_preset_entries WHERE id = ANY($1::uuid[])`,
           [presetIds]
         )
@@ -458,7 +487,7 @@ async function getExerciseEntryHistorySessions(
     batchQueries.push(
       client
         .query(
-          `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}
+          `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}, ${DISTANCE_UNIT_SUBQUERY}
            FROM exercise_entries ee
            WHERE ee.exercise_preset_entry_id = ANY($1::uuid[])
            ORDER BY ee.sort_order ASC, ee.created_at ASC`,
@@ -504,7 +533,7 @@ async function getExerciseEntryHistorySessions(
     batchQueries.push(
       client
         .query(
-          `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}
+          `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}, ${DISTANCE_UNIT_SUBQUERY}
            FROM exercise_entries ee
            WHERE ee.id = ANY($1::uuid[])`,
           [individualIds]
@@ -609,6 +638,7 @@ async function getExerciseEntryHistorySessions(
         notes: (meta.notes as string) ?? null,
         location: (meta.location as string) ?? null,
         source: meta.source as string,
+        edited: _rowWasEdited(meta),
         status: lifecycle.status,
         finished_at: lifecycle.finished_at,
         revision: Number(meta.revision ?? 1),
@@ -674,7 +704,6 @@ export async function getExerciseEntryHistory(
 
 /**
  * Get exercise sessions for a specific date, with properly parsed snapshots.
- * V2 replacement for the legacy getExerciseEntriesByDate in exerciseEntry.js.
  */
 export async function getExerciseEntriesByDateV2(
   targetUserId: string,
@@ -705,14 +734,14 @@ async function _getExerciseEntriesByDateWithClient(
   const [presetResult, entriesResult] = await Promise.all([
     client.query(
       `SELECT id, workout_preset_id, name, description, notes, source, location, created_at,
-             finished_at, revision
+             updated_at, finished_at, revision
        FROM exercise_preset_entries
        WHERE user_id = $1 AND entry_date = $2
        ORDER BY created_at ASC`,
       [userId, selectedDate]
     ),
     client.query(
-      `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}
+      `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}, ${DISTANCE_UNIT_SUBQUERY}
        FROM exercise_entries ee
        WHERE ee.user_id = $1 AND ee.entry_date = $2
        ORDER BY ee.sort_order ASC, ee.created_at ASC`,
@@ -915,6 +944,7 @@ async function _getExerciseEntriesByDateWithClient(
         notes: (presetRow.notes as string) ?? null,
         location: (presetRow.location as string) ?? null,
         source: presetRow.source as string,
+        edited: _rowWasEdited(presetRow),
         status: lifecycle.status,
         finished_at: lifecycle.finished_at,
         revision: Number(presetRow.revision ?? 1),
@@ -966,7 +996,7 @@ export async function getGroupedExerciseSessionByIdWithClient(
   // exercises first deadlocks against them.
   const metaResult = await client.query(
     `SELECT id, workout_preset_id, name, description, notes, source, entry_date, location,
-           finished_at, revision
+           finished_at, revision, created_at, updated_at
      FROM exercise_preset_entries
      WHERE user_id = $1 AND id = $2
      ${lockExerciseEntries ? 'FOR NO KEY UPDATE' : ''}`,
@@ -982,7 +1012,7 @@ export async function getGroupedExerciseSessionByIdWithClient(
   // logging out of order would otherwise reorder the workout on every save.
   const [childEntriesResult, presetActivityResult] = await Promise.all([
     client.query(
-      `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}
+      `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}, ${DISTANCE_UNIT_SUBQUERY}
        FROM exercise_entries ee
        WHERE ee.user_id = $1 AND ee.exercise_preset_entry_id = $2
        ORDER BY ee.sort_order ASC, ee.created_at ASC
@@ -1058,6 +1088,7 @@ export async function getGroupedExerciseSessionByIdWithClient(
     notes: (meta.notes as string) ?? null,
     location: (meta.location as string) ?? null,
     source: meta.source as string,
+    edited: _rowWasEdited(meta),
     status: lifecycle.status,
     finished_at: lifecycle.finished_at,
     revision: Number(meta.revision ?? 1),

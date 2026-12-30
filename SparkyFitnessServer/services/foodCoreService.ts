@@ -8,6 +8,7 @@ import {
   type FoodPhotoLookupResponse,
 } from '@workspace/shared';
 import { signedInUserIdOr } from '../db/poolManager.js';
+import type { LibraryDeleteMode } from '../utils/libraryDeleteMode.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import { describeError } from '../utils/errors.js';
 import {
@@ -741,19 +742,10 @@ async function updateFood(
  *
  * In every mode another user's diary is left alone.
  */
-type FoodDeleteMode = 'hide' | 'delete' | 'delete_with_history';
-const FOOD_DELETE_MODES: FoodDeleteMode[] = [
-  'hide',
-  'delete',
-  'delete_with_history',
-];
-function isFoodDeleteMode(value: unknown): value is FoodDeleteMode {
-  return FOOD_DELETE_MODES.includes(value as FoodDeleteMode);
-}
 async function deleteFood(
   authenticatedUserId: string,
   foodId: string,
-  mode: FoodDeleteMode = 'delete',
+  mode: LibraryDeleteMode = 'delete',
   currentClientDate?: string
 ) {
   log(
@@ -2057,8 +2049,7 @@ export { createFood };
 export { getFoodById };
 export { updateFood };
 export { deleteFood };
-export { isFoodDeleteMode };
-export type { FoodDeleteMode };
+export type { LibraryDeleteMode as FoodDeleteMode };
 export { getFoodsWithPagination };
 export { getFoodVariantById };
 export { createFoodVariant };
@@ -2084,7 +2075,6 @@ export default {
   getFoodById,
   updateFood,
   deleteFood,
-  isFoodDeleteMode,
   getFoodsWithPagination,
   getFoodVariantById,
   createFoodVariant,

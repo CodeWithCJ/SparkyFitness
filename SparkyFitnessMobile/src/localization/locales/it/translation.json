@@ -934,7 +934,6 @@
       "exercise": "Esercizio",
       "workoutPreset": "Preset allenamento",
       "exerciseRoutine": "Routine esercizio",
-      "browse": "Sfoglia",
       "foods": "Cibi",
       "meals": "Pasti",
       "mealPlans": "Piani pasto",
@@ -5406,26 +5405,6 @@
       "timestamp": "Timestamp"
     }
   },
-  "testQuickLog": {
-    "title": "Registra un Test",
-    "ovulation": "Ovulazione (OPK)",
-    "pregnancy": "Gravidanza (HPT)",
-    "recent": "Test Registrati Recentemente",
-    "testLogged": "Test registrato",
-    "logFailed": "Impossibile registrare il test",
-    "removeFailed": "Impossibile rimuovere il test",
-    "results": {
-      "negative": "Negativo",
-      "low": "Basso",
-      "high": "Alto",
-      "peak": "Picco",
-      "faint": "Debole",
-      "positive": "Positivo"
-    },
-    "ovulationShort": "Ovulazione",
-    "pregnancyShort": "Gravidanza",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "bumpPhotos": {
     "title": "Foto del pancione",
     "add": "Aggiungi foto",
@@ -5775,7 +5754,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Attività",
-      "duration": "Durata (min)",
       "distance": "Distanza ({{unit}})",
       "avgHeartRate": "Frequenza cardiaca media (bpm)",
       "notes": "Note",
@@ -5797,7 +5775,6 @@
       "useToday": "Usa oggi",
       "editActivityName": "Modifica nome dell'attività",
       "selectExercise": "Seleziona esercizio",
-      "duration": "Durata in minuti",
       "distance": "Distanza in {{unit}}",
       "calories": "Calorie",
       "avgHeartRate": "Frequenza cardiaca media (bpm)",
@@ -6360,9 +6337,7 @@
   },
   "cardioEffort": {
     "effort": "Sforzo {{name}}",
-    "duration": "Durata (min)",
     "distance": "Distanza ({{unit}})",
-    "durationHint": "Durata in minuti per {{name}}",
     "distanceHint": "Distanza in {{unit}} per {{name}}",
     "markIncomplete": "Segna {{name}} come incompleto",
     "complete": "Completa {{name}}",
@@ -6436,13 +6411,9 @@
     "numberOfBabies": "Numero di bambini"
   },
   "foodEntryCopy": {
-    "success": "Pasto copiato",
     "failed": "Impossibile copiare il pasto",
     "foodSuccess": "Alimento copiato",
-    "foodFailed": "Impossibile copiare l'alimento",
-    "successDays_one": "Pasto copiato in {{count}} giorno",
-    "successDays_other": "Pasto copiato in {{count}} giorni",
-    "failedDaysList": "Non copiato: {{days}}"
+    "foodFailed": "Impossibile copiare l'alimento"
   },
   "foodDelete": {
     "failed": "Impossibile eliminare l'alimento",
@@ -8239,7 +8210,6 @@
     "count_other": "{{count}} selezionati",
     "deleteConfirm_one": "Eliminare {{count}} voce selezionata?",
     "deleteConfirm_other": "Eliminare {{count}} voci selezionate?",
-    "deleteFailed": "Impossibile eliminare alcune voci",
     "move": "Sposta",
     "moveFailed": "Impossibile spostare le voci",
     "moveMeal": "Sposta pasto",
@@ -8287,7 +8257,6 @@
     "journalOptional": "Diario personale (facoltativo)",
     "journalPlaceholder": "Vuoi aggiungere qualche pensiero o emozione?",
     "reminderOfferTitle": "Vuoi un promemoria giornaliero?",
-    "reminderOfferBody": "Ricevi ogni sera un promemoria per fare il check-in. Puoi cambiare l'orario o aggiungerne altri in Impostazioni → Impostazioni app → Notifiche.",
     "reminderOfferAccept": "Ricordamelo",
     "ratingsUnsupported": "Il tuo server non salva ancora energia e concentrazione. Aggiorna SparkyFitness per conservarle.",
     "loggingForDate": "Registrazione per {{date}}",
@@ -9087,12 +9056,9 @@
         "lastNight": "ieri notte {{value}} {{unit}}"
       },
       "loadFailed": "Impossibile caricare il tuo livello di recupero.",
-      "outOf": "recupero su 100",
       "fitness": "Fitness",
       "fatigue": "Fatica",
-      "formLabel": "Forma",
-      "title": "Recupero e forma",
-      "subtitleRecovery": "Quanto sei recuperato oggi: HRV notturna e frequenza cardiaca a riposo delle ultime 7 notti rispetto al tuo solito, e sonno recente. La forma di allenamento è mostrata sotto ma non entra nel punteggio."
+      "formLabel": "Forma"
     },
     "paceByZone": {
       "title": "Passo per zona di frequenza cardiaca",
@@ -11320,11 +11286,7 @@
     "spike": "Molto sopra il tuo solito",
     "takeRest": "Prenditi un giorno di riposo o fai una sessione leggera.",
     "ready": "Sei riposato e pronto.",
-    "explain": "Somma quanto a lungo e quanto intensamente ti sei allenato. Il valore abituale è la tua media delle ultime 4 settimane. Le barre mostrano le ultime 4 settimane; il verde è questa settimana.",
-    "readiness": "Prontezza {{score}}",
-    "readinessHigh": "pronto per una sessione intensa",
-    "readinessModerate": "ok per una sessione normale",
-    "readinessLow": "vai piano oggi"
+    "explain": "Somma quanto a lungo e quanto intensamente ti sei allenato. Il valore abituale è la tua media delle ultime 4 settimane. Le barre mostrano le ultime 4 settimane; il verde è questa settimana."
   },
   "paceReference": {
     "title": "Il tuo passo gara",
@@ -13395,7 +13357,6 @@
       "nothingNew": "Non è stato salvato nulla di nuovo. Queste vaccinazioni erano già registrate.",
       "pickFailed": "Impossibile aprire quel file.",
       "reading": "Lettura del documento...",
-      "reviewHint": "Controlla i vaccini con il tuo documento. Quelli che hai già in quel giorno sono deselezionati.",
       "saveCount_one": "Salva {{count}} vaccinazione",
       "saveCount_other": "Salva {{count}} vaccinazioni",
       "saveFailed": "Impossibile confermare il salvataggio dei dati. Controlla l'elenco delle vaccinazioni prima di riprovare.",

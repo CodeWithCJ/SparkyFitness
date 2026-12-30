@@ -1,3 +1,7 @@
+import {
+  powerCurveResponseSchema,
+  type PowerCurveResponse,
+} from '@workspace/shared';
 import { apiCall } from '@/api/api';
 import type {
   BestEffortsResponse,
@@ -7,6 +11,7 @@ import type {
   MatchedCoursesResponse,
   ExerciseStatsInterval,
   ExerciseStatsActivityGroup,
+  Zone2TrendResponse,
 } from '@workspace/shared';
 
 export const loadExerciseStatsSummary = async (
@@ -98,4 +103,26 @@ export const loadBestEfforts = async (
     `/exercise-stats/best-efforts${query ? `?${query}` : ''}`,
     { method: 'GET' }
   );
+};
+
+/** Best average power per duration over the person's rides with power. */
+export const getPowerCurve = async (
+  days: number
+): Promise<PowerCurveResponse> =>
+  powerCurveResponseSchema.parse(
+    await apiCall(`/exercise-stats/power-curve?days=${days}`, {
+      method: 'GET',
+      suppressErrorToast: true,
+    })
+  );
+
+export const loadZone2Trend = async (
+  weekStartsOn: number,
+  userId?: string
+): Promise<Zone2TrendResponse> => {
+  const params = new URLSearchParams({ weekStartsOn: String(weekStartsOn) });
+  if (userId) params.append('userId', userId);
+  return await apiCall(`/exercise-stats/zone2-trend?${params.toString()}`, {
+    method: 'GET',
+  });
 };

@@ -4,6 +4,7 @@ import type { FeatureKey } from '@workspace/shared';
 export const DASHBOARD_CARD_KEYS = [
   'calorieRing',
   'dailyScores',
+  'bodyBatteryStress',
   'askSparky',
   'macros',
   'exercise',
@@ -23,6 +24,7 @@ export const DASHBOARD_CARD_KEYS = [
   'routines',
   'labResults',
   'challenges',
+  'achievements',
 ] as const;
 
 export type DashboardCardKey = (typeof DASHBOARD_CARD_KEYS)[number];
@@ -43,6 +45,7 @@ export const DASHBOARD_CARD_FEATURES: Partial<
   symptoms: 'symptoms',
   fasting: 'fasting',
   mindfulness: 'mindfulness',
+  achievements: 'achievements',
 };
 
 export const DASHBOARD_CARD_TITLES: Record<
@@ -92,8 +95,14 @@ export const DASHBOARD_CARD_TITLES: Record<
     t('dashboardSettings.labResults', { defaultValue: 'Lab Results' }),
   challenges: (t) =>
     t('dashboardSettings.challenges', { defaultValue: 'Challenges' }),
+  achievements: (t) =>
+    t('achievements.title', { defaultValue: 'Achievements' }),
   dailyScores: (t) =>
     t('dashboardSettings.dailyScores', { defaultValue: 'Daily Scores' }),
+  bodyBatteryStress: (t) =>
+    t('dashboardSettings.bodyBatteryStress', {
+      defaultValue: 'Body Battery & Stress',
+    }),
 };
 
 export const DASHBOARD_CARD_SUBTITLES: Record<
@@ -110,7 +119,7 @@ export const DASHBOARD_CARD_SUBTITLES: Record<
     }),
   macros: (t) =>
     t('dashboardSettings.macrosSubtitle', {
-      defaultValue: 'Show macronutrient goals and custom nutrient totals',
+      defaultValue: 'Show the nutrients you choose below, with their goals',
     }),
   exercise: (t) =>
     t('dashboardSettings.exerciseSubtitle', {
@@ -183,9 +192,17 @@ export const DASHBOARD_CARD_SUBTITLES: Record<
     t('dashboardSettings.challengesSubtitle', {
       defaultValue: 'Show your place in the challenges you are in',
     }),
+  achievements: (t) =>
+    t('dashboardSettings.achievementsSubtitle', {
+      defaultValue: "Show your level, today's XP and weekly quests",
+    }),
   dailyScores: (t) =>
     t('dashboardSettings.dailyScoresSubtitle', {
       defaultValue:
         'Show Recovery, Strain and Sleep scores against your own history',
+    }),
+  bodyBatteryStress: (t) =>
+    t('dashboardSettings.bodyBatteryStressSubtitle', {
+      defaultValue: "Show your watch's Body Battery over the day's stress",
     }),
 };

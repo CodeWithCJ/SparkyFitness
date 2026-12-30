@@ -17,6 +17,7 @@ import {
 
 import { createDefaultNutrientPreferencesForUser } from './nutrientDisplayPreferenceService.js';
 import { lockWaterAggregates } from '../models/measurementRepository.js';
+import { lockRecoveryV4Snapshots } from '../models/recoveryV4MorningRepository.js';
 import {
   DEFAULT_DEMO_SEED_DAYS,
   normalizeSeedDays,
@@ -253,6 +254,7 @@ export async function cleanDemoUserData(
   client: PoolClient,
   userId: string
 ): Promise<DeferredDemoFiles> {
+  await lockRecoveryV4Snapshots(client, userId);
   // Collect upload paths now; unlink them only after the transaction commits.
   const deferredFiles = await collectDemoUploadedFiles(client, userId);
 
@@ -316,6 +318,10 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM medications WHERE user_id = $1', [userId]);
   await client.query(
     'DELETE FROM user_medication_display_preferences WHERE user_id = $1',
+    [userId]
+  );
+  await client.query(
+    'DELETE FROM recovery_v4_morning_snapshots WHERE user_id = $1',
     [userId]
   );
   await client.query(
@@ -443,6 +449,18 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM workout_presets WHERE user_id = $1', [
     userId,
   ]);
+  // Achievements start again with the new data.
+  for (const table of [
+    'xp_daily',
+    'xp_weekly',
+    'xp_bests',
+    'user_badges',
+    'xp_leaderboard_members',
+    'xp_score_queue',
+    'xp_profile',
+  ]) {
+    await client.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
+  }
   return deferredFiles;
 }
 

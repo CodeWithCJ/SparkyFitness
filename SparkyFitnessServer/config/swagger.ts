@@ -17,6 +17,11 @@ import {
   NUTRI_SCORE_CATEGORIES,
   recipeImportSaveRequestSchema,
   recipeImportSuggestionRequestSchema,
+  mergeLabMarkersBodySchema,
+  mergeLabMarkersResponseSchema,
+  labMarkerAliasResponseSchema,
+  labMarkerNameResponseSchema,
+  setLabMarkerNameBodySchema,
   recipeImportSyncPreviewSchema,
   recipeImportSyncRequestSchema,
   recipeImportSavedMappingsResponseSchema,
@@ -346,6 +351,12 @@ const options = {
             ref_range_high: { type: 'number', nullable: true },
             lab_name: { type: 'string', nullable: true },
             notes: { type: 'string', nullable: true },
+            fasting: {
+              type: 'boolean',
+              nullable: true,
+              description:
+                'Whether the sample was taken fasting. Null when not recorded.',
+            },
             source: { type: 'string', enum: ['manual', 'report', 'fhir'] },
             created_at: { type: 'string', format: 'date-time' },
             updated_at: { type: 'string', format: 'date-time' },
@@ -418,6 +429,12 @@ const options = {
             ref_range_high: { type: 'number', nullable: true },
             lab_name: { type: 'string', nullable: true },
             notes: { type: 'string', nullable: true },
+            fasting: {
+              type: 'boolean',
+              nullable: true,
+              description:
+                'Whether the sample was taken fasting. Null when not recorded.',
+            },
             source: { type: 'string', enum: ['manual', 'report', 'fhir'] },
           },
         },
@@ -435,6 +452,12 @@ const options = {
             },
             lab_name: { type: 'string', nullable: true },
             entry_date: { type: 'string', format: 'date' },
+            fasting: {
+              type: 'boolean',
+              nullable: true,
+              description:
+                "Whether the report's samples were taken fasting. A result's own fasting overrides it.",
+            },
             results: {
               type: 'array',
               minItems: 1,
@@ -464,11 +487,29 @@ const options = {
                   unit: { type: 'string' },
                   ref_range_low: { type: 'number', nullable: true },
                   ref_range_high: { type: 'number', nullable: true },
+                  fasting: { type: 'boolean', nullable: true },
                 },
               },
             },
           },
         },
+        MergeLabMarkersInput: z.toJSONSchema(mergeLabMarkersBodySchema, {
+          target: 'openapi-3.0',
+          io: 'input',
+        }),
+        MergeLabMarkersResponse: z.toJSONSchema(mergeLabMarkersResponseSchema, {
+          target: 'openapi-3.0',
+        }),
+        LabMarkerAlias: z.toJSONSchema(labMarkerAliasResponseSchema, {
+          target: 'openapi-3.0',
+        }),
+        LabMarkerName: z.toJSONSchema(labMarkerNameResponseSchema, {
+          target: 'openapi-3.0',
+        }),
+        SetLabMarkerNameInput: z.toJSONSchema(setLabMarkerNameBodySchema, {
+          target: 'openapi-3.0',
+          io: 'input',
+        }),
         ImportLabReportResponse: {
           type: 'object',
           additionalProperties: false,
@@ -511,7 +552,11 @@ const options = {
         LabResultUpdate: {
           type: 'object',
           additionalProperties: false,
+          description:
+            'Send marker_key or custom_marker_id (not both) to move the result to another marker.',
           properties: {
+            marker_key: { type: 'string' },
+            custom_marker_id: { type: 'string', format: 'uuid' },
             entry_date: { type: 'string', format: 'date' },
             value_numeric: { type: 'number', nullable: true },
             value_text: {
@@ -1492,6 +1537,12 @@ const options = {
             start_date: { type: 'string', format: 'date-time' },
             end_date: { type: 'string', format: 'date-time', nullable: true },
             is_active: { type: 'boolean' },
+            training_days: {
+              type: 'array',
+              items: { type: 'integer', minimum: 0, maximum: 6 },
+              description:
+                'Weekdays a sequential plan is trained on, 0 = Sunday. Leave it out of an update to keep the stored days; an empty list clears them.',
+            },
             assignments: {
               type: 'array',
               items: {
@@ -1907,7 +1958,7 @@ const options = {
               type: 'boolean',
               default: false,
               description:
-                "Weekly calorie budget: each day's calorie goal moves by the week's earlier over- or under-eating (completed days only, from the day it was switched on), spread over the days left in the week, which starts on first_day_of_week. Exercise calories the adjustment mode credits count on their own day. Applies from today.",
+                "Weekly calorie budget: each day's calorie goal moves by the week's earlier over- or under-eating (completed days only, from the day it was switched on), shared over the days left in the week (which starts on first_day_of_week) in proportion to each day's own goal, so calorie cycling keeps its high and low days. Exercise calories the adjustment mode credits count on their own day. Applies from today.",
             },
             weekly_calorie_budget_max_shift_percent: {
               type: 'integer',
@@ -1963,6 +2014,18 @@ const options = {
               enum: [...CALORIE_BURN_DEDUP_MODES],
               description:
                 'Which source counts when a SparkyFitness-logged workout and a synced wearable workout overlap: off (default, both count), prefer_wearable or prefer_sparky.',
+            },
+            workout_refuel_percentage: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 100,
+              description:
+                "Percentage of a day's logged workouts added to an adaptive calorie goal, as carbs. 0 (default) is off. Does nothing while calorie cycling is on or when the goal mode already adds exercise back.",
+            },
+            use_garmin_step_goal: {
+              type: 'boolean',
+              description:
+                'Use the step goal Garmin set for each day instead of the fixed one, on days Garmin has synced one. Off by default.',
             },
             front_of_pack_region: {
               type: 'string',

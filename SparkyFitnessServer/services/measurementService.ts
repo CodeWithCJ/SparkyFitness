@@ -1,6 +1,7 @@
 import { log } from '../config/logging.js';
+import { restoreRememberedCalorieLinks } from './exerciseCalorieLinkService.js';
 import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
-import { withTransaction } from '../db/clientScope.js';
+import { withTransaction, type TransactionClient } from '../db/clientScope.js';
 import measurementRepository, {
   WATER_ENTRY_CLIENT_ID_INDEX,
   type CreateCustomCategoryData,
@@ -29,6 +30,7 @@ import {
   updateCustomCategoriesRequestSchema,
   routineScheduleIssue,
   type DatabaseCustomCategoriesMutator,
+  type DatabaseCheckInMeasurementsMutator,
 } from '@workspace/shared';
 import {
   recomputeSleepAggregatesFromStages,
@@ -86,6 +88,7 @@ import {
   invalidWorkoutReason,
 } from './healthDataHandlers.js';
 import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
+import { assertSleepStageCount } from '../utils/sleepStageLimits.js';
 import { isUserOriginatedSource } from '../models/syncedDataRepository.js';
 import type {
   HandleBatchFn,
@@ -355,7 +358,9 @@ async function processHealthData(
   await preCleanEntriesBySourceAndDate(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     healthDataArray.filter(
-      (d: any) => d.type === 'ExerciseSession' || d.type === 'Workout'
+      (d: any) =>
+        (d.type === 'ExerciseSession' || d.type === 'Workout') &&
+        d.source !== 'google_fit_takeout'
     ),
     tz,
     userId,
@@ -426,6 +431,10 @@ async function processHealthData(
       'ExerciseSession',
       'Workout',
       'Nutrition',
+      // Skin temperature from Health Connect can carry deviation-only deltas
+      // when the tracker does not supply an absolute baseline temperature.
+      'skin_temperature',
+      'SkinTemperature',
       // Imported medications and doses carry their own fields, never a
       // scalar `value` (see healthDataHandlers' synced medication handlers).
       'Medication',
@@ -581,6 +590,15 @@ async function processHealthData(
       'DEBUG',
       `[processHealthData] Timezone metadata present by type: ${details}`
     );
+  }
+  // The workouts were replaced above; link again those that came back.
+  if (
+    healthDataArray.some(
+      (d: { type?: string }) =>
+        d.type === 'ExerciseSession' || d.type === 'Workout'
+    )
+  ) {
+    await restoreRememberedCalorieLinks(userId);
   }
   // Per-record error contract: the request succeeded even if individual
   // records did not, so per-record failures are reported in the body rather
@@ -1407,87 +1425,42 @@ async function getLatestCheckInMeasurementsOnOrBeforeDate(
   }
 }
 async function updateCheckInMeasurements(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryDate: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  userId: string,
+  actingUserId: string,
+  entryDate: string,
+  updateData: DatabaseCheckInMeasurementsMutator,
+  id: string
 ) {
-  log(
-    'info',
-    `[measurementService] updateCheckInMeasurements called with: authenticatedUserId=${authenticatedUserId}, actingUserId=${actingUserId}, entryDate=${entryDate}, updateData=`,
-    updateData
+  const updated = await measurementRepository.updateCheckInMeasurements(
+    userId,
+    actingUserId,
+    entryDate,
+    updateData,
+    'manual',
+    id
   );
-  try {
-    // Verify ownership using entry_date and user_id
-    const existingMeasurement =
-      await measurementRepository.getCheckInMeasurementsByDate(
-        authenticatedUserId,
-        entryDate
-      );
-    if (!existingMeasurement) {
-      log(
-        'warn',
-        `[measurementService] Check-in measurement not found for user ${authenticatedUserId} on date: ${entryDate}`
-      );
-      throw new Error('Check-in measurement not found.');
-    }
-    const updatedMeasurement =
-      await measurementRepository.updateCheckInMeasurements(
-        authenticatedUserId,
-        actingUserId,
-        entryDate,
-        updateData,
-        'manual'
-      );
-    if (!updatedMeasurement) {
-      log(
-        'warn',
-        `[measurementService] Check-in measurement not found or not authorized to update after repository call for user ${authenticatedUserId} on date: ${entryDate}`
-      );
-      throw new Error(
-        'Check-in measurement not found or not authorized to update.'
-      );
-    }
-    log(
-      'info',
-      `[measurementService] Successfully updated check-in measurement for user ${authenticatedUserId} on date: ${entryDate}`
+  if (!updated) {
+    throw new Error(
+      'Check-in measurement not found or not authorized to update.'
     );
-    return updatedMeasurement;
-  } catch (error) {
-    log(
-      'error',
-      `[measurementService] Error updating check-in measurements for user ${authenticatedUserId} on date ${entryDate}:`,
-      error
-    );
-    throw error;
   }
+  return updated;
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCheckInMeasurements(authenticatedUserId: any, id: any) {
-  try {
-    // deleteCheckInMeasurements is scoped by user_id, so it already enforces
-    // both existence and ownership; no separate owner pre-check is needed.
-    const success = await measurementRepository.deleteCheckInMeasurements(
-      id,
-      authenticatedUserId
-    );
-    if (!success) {
-      throw new Error('Check-in measurement not found.');
-    }
-    return { message: 'Check-in measurement deleted successfully.' };
-  } catch (error) {
-    log(
-      'error',
-      `Error deleting check-in measurements ${id} by ${authenticatedUserId}:`,
-      error
-    );
-    throw error;
-  }
+
+async function deleteCheckInMeasurements(
+  userId: string,
+  id: string,
+  actingUserId: string
+) {
+  const deleted = await measurementRepository.deleteCheckInMeasurements(
+    id,
+    userId,
+    actingUserId
+  );
+  if (!deleted) throw new Error('Check-in measurement not found.');
+  return { message: 'Check-in measurement deleted successfully.' };
 }
+
 const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = new Set<string>(
   FEATURE_CUSTOM_CATEGORIES.cycle ?? []
 );
@@ -2064,14 +2037,16 @@ async function storeSleepAggregatesFromStages(
   userId: string,
   entryId: string,
   actingUserId: string,
-  stages: SleepStageEventInput[]
+  stages: SleepStageEventInput[],
+  db: TransactionClient
 ) {
   const aggregates = recomputeSleepAggregatesFromStages(stages);
   await sleepRepository.updateSleepEntryAggregates(
     userId,
     entryId,
     actingUserId,
-    aggregates
+    aggregates,
+    db
   );
   return aggregates;
 }
@@ -2090,6 +2065,7 @@ async function processSleepEntry(
   },
   options: SleepEntryUpsertOptions = {}
 ): Promise<{ id: string } & Record<string, unknown>> {
+  assertSleepStageCount(sleepEntryData.stage_events?.length ?? 0);
   log(
     'debug',
     `[processSleepEntry] Received sleepEntryData: ${JSON.stringify(sleepEntryData)}`
@@ -2163,106 +2139,108 @@ async function processSleepEntry(
       '[processSleepEntry] entryToUpsert before upsert:',
       entryToUpsert
     );
-    // Pass actingUserId to upsertSleepEntry
-    const { created, ...newSleepEntry } =
-      await sleepRepository.upsertSleepEntry(
-        userId,
-        actingUserId,
-        entryToUpsert,
-        // storeSleepAggregatesFromStages below rescores once, from the totals
-        // the stages settle on.
-        { ...options, rescore: false }
-      );
-    if (originalHadStages && stage_events && stage_events.length > 0) {
-      // Stages merge by natural key (entry_id, start_time, end_time) inside one
-      // repository transaction so partial-window cleanup and reinserts are atomic.
-      await sleepRepository.mergeSleepStageEvents(
-        userId,
-        newSleepEntry.id,
-        stage_events.map((stageEvent) => ({
-          ...stageEvent,
-          duration_in_seconds:
-            Math.round(Number(stageEvent.duration_in_seconds)) || 0,
-        })),
-        actingUserId
-      );
-    }
-    // Recompute sleep_entries aggregates from the stored stage rows so they reflect the
-    // durable merged state. For summary-only retries with no incoming stage data, preserve
-    // any previously stored detailed stages instead of layering a synthetic full-night
-    // fallback on top of them. If no stages exist at all, seed a single fallback stage.
-    let mergedStages = await sleepRepository.getSleepStageEventsByEntryId(
-      userId,
-      newSleepEntry.id
-    );
-    if (
-      !originalHadStages &&
-      mergedStages.length === 0 &&
-      stage_events.length > 0
-    ) {
-      await sleepRepository.mergeSleepStageEvents(
-        userId,
-        newSleepEntry.id,
-        stage_events.map((stageEvent) => ({
-          ...stageEvent,
-          duration_in_seconds:
-            Math.round(Number(stageEvent.duration_in_seconds)) || 0,
-        })),
-        actingUserId
-      );
-      mergedStages = await sleepRepository.getSleepStageEventsByEntryId(
-        userId,
-        newSleepEntry.id
-      );
-    } else if (!originalHadStages && mergedStages.length > 0) {
-      log(
-        'info',
-        `[processSleepEntry] Preserving ${mergedStages.length} existing stage events for entry ${newSleepEntry.id} because the payload had no authoritative stage data.`
-      );
-    }
-    const aggregates = await storeSleepAggregatesFromStages(
-      userId,
-      newSleepEntry.id,
-      actingUserId,
-      mergedStages
-    );
-    // A new session whose stages an earlier sync merged into another entry
-    // of this night (a nap stored inside the night before #3240): take them
-    // out of that entry so they are not stored twice.
-    if (created && originalHadStages) {
-      const siblingIds =
-        await sleepRepository.removeSessionStagesFromSiblingEntries(
+    // A fixed Recovery reading must only see a complete import. Hold the
+    // night lock through stage reconciliation, sibling repair and totals.
+    const rescoreIds: string[] = [];
+    const result = await withTransaction(
+      { targetUserId: userId },
+      async (db) => {
+        const { created, ...newSleepEntry } =
+          await sleepRepository.upsertSleepEntry(
+            userId,
+            actingUserId,
+            entryToUpsert,
+            // Rescore once after the merged totals commit.
+            { ...options, rescore: false, deferStageAggregates: true },
+            db
+          );
+        // A summary-only retry must never overwrite previously synced detail.
+        let mergedStages = originalHadStages
+          ? []
+          : await sleepRepository.getSleepStageEventsByEntryId(
+              userId,
+              newSleepEntry.id,
+              db
+            );
+        if (!mergedStages.length) {
+          await sleepRepository.mergeSleepStageEvents(
+            userId,
+            newSleepEntry.id,
+            stage_events.map((stage) => ({
+              ...stage,
+              duration_in_seconds:
+                Math.round(Number(stage.duration_in_seconds)) || 0,
+            })),
+            actingUserId,
+            db
+          );
+          mergedStages = await sleepRepository.getSleepStageEventsByEntryId(
+            userId,
+            newSleepEntry.id,
+            db
+          );
+        }
+        const aggregates = await storeSleepAggregatesFromStages(
           userId,
           newSleepEntry.id,
-          entry_date,
-          source,
-          bedtime,
-          wake_time
+          actingUserId,
+          mergedStages,
+          db
         );
-      for (const siblingId of siblingIds) {
-        const siblingStages =
-          await sleepRepository.getSleepStageEventsByEntryId(userId, siblingId);
-        if (siblingStages.length > 0) {
-          await storeSleepAggregatesFromStages(
-            userId,
-            siblingId,
-            actingUserId,
-            siblingStages
-          );
-        } else {
-          // Every stage it held was this session's, so it was a copy of the
-          // entry above. Recomputing would leave it with no bedtime, and an
-          // entry without times matches any later write of that night. Delete
-          // it only if it is still empty under a row lock, so a concurrent
-          // sync that added stages after the read above is not cascaded away.
-          await sleepRepository.deleteSleepEntryIfEmpty(userId, siblingId);
+        rescoreIds.push(newSleepEntry.id);
+        // A new session whose stages an earlier sync merged into another entry
+        // of this night (a nap stored inside the night before #3240): take them
+        // out of that entry so they are not stored twice.
+        if (created && originalHadStages) {
+          const siblingIds =
+            await sleepRepository.removeSessionStagesFromSiblingEntries(
+              userId,
+              newSleepEntry.id,
+              entry_date,
+              source,
+              bedtime,
+              wake_time,
+              db
+            );
+          for (const siblingId of siblingIds) {
+            const siblingStages =
+              await sleepRepository.getSleepStageEventsByEntryId(
+                userId,
+                siblingId,
+                db
+              );
+            if (siblingStages.length > 0) {
+              await storeSleepAggregatesFromStages(
+                userId,
+                siblingId,
+                actingUserId,
+                siblingStages,
+                db
+              );
+              rescoreIds.push(siblingId);
+            } else {
+              // Every stage it held was this session's, so it was a copy of the
+              // entry above. Recomputing would leave it with no bedtime, and an
+              // entry without times matches any later write of that night. Delete
+              // it only if it is still empty under a row lock, so a concurrent
+              // sync that added stages after the read above is not cascaded away.
+              await sleepRepository.deleteSleepEntryIfEmpty(
+                userId,
+                siblingId,
+                db
+              );
+            }
+          }
         }
+        return {
+          ...newSleepEntry,
+          ...aggregates,
+        };
       }
-    }
-    return {
-      ...newSleepEntry,
-      ...aggregates,
-    };
+    );
+    for (const id of rescoreIds)
+      await sleepRepository.rescoreSleepEntry(userId, id);
+    return result;
   } catch (error) {
     log('error', `Error in processSleepEntry for user ${userId}:`, error);
     throw error;
@@ -2288,6 +2266,7 @@ async function updateSleepEntry(
       entry_date,
       ...entryDetails
     } = updateData;
+    assertSleepStageCount(stage_events?.length ?? 0);
     // Web edit path: derive time asleep the same way as sync (excludes awake/in_bed/
     // unknown) so editing a synced entry never re-inflates it with the in-bed envelope.
     const timeAsleepInSeconds = sumAsleepSeconds(stage_events);
@@ -2298,37 +2277,16 @@ async function updateSleepEntry(
       wake_time: wake_time ? new Date(wake_time) : undefined,
       duration_in_seconds: duration_in_seconds,
       time_asleep_in_seconds: timeAsleepInSeconds, // Populate time_asleep_in_seconds
+      stage_events,
     };
-    log(
-      'debug',
-      '[updateSleepEntry] updatedEntryDetails before update:',
-      updatedEntryDetails
-    );
-    // Update the main sleep entry details
-    // Pass actingUserId provided in the arguments
-    const updatedEntry = await sleepRepository.updateSleepEntry(
+    // Replace stages and update the parent in one transaction. Scoring follows
+    // the committed update, and readers never see a partially edited entry.
+    return await sleepRepository.updateSleepEntry(
       userId,
       entryId,
       actingUserId,
       updatedEntryDetails
     );
-    // Handle stage events if provided
-    if (stage_events !== undefined) {
-      // First, delete all existing stage events for this sleep entry
-      await sleepRepository.deleteSleepStageEventsByEntryId(userId, entryId);
-      // Then, insert the new stage events
-      if (stage_events.length > 0) {
-        for (const stageEvent of stage_events) {
-          await sleepRepository.upsertSleepStageEvent(
-            userId,
-            entryId,
-            stageEvent,
-            actingUserId
-          );
-        }
-      }
-    }
-    return updatedEntry;
   } catch (error) {
     log(
       'error',

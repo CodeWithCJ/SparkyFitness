@@ -2,3 +2,5 @@ coverage/
 dist/
 node_modules/
 pnpm-lock.yaml
+fixtures/
+src/achievements/awardEvents.generated.ts

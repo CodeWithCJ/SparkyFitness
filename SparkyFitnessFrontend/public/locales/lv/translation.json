@@ -323,8 +323,6 @@
       "durationDistance": "Ilgums un attālums"
     },
     "importFit": {
-      "title": "Importēt FIT failus",
-      "description": "Augšupielādējiet FIT aktivitāšu failus, kas eksportēti no jūsu ierīces vai lietotnes (līdz 10 vienlaikus). Katrs fails kļūst par dienasgrāmatas ierakstu ar sirdsdarbības ātrumu, apļiem un citiem pārskatu datiem. Atkārtota faila augšupielāde atjaunina tā ierakstu.",
       "importButton": "Importēt {{count}} failu(s)",
       "importing": "Importēšana...",
       "successTitle": "Importēšana pabeigta",
@@ -814,7 +812,6 @@
       "addDialogTitle": "Pievienot ģimenes piekļuvi",
       "familyMemberEmail": "Ģimenes locekļa e-pasts",
       "emailPlaceholder": "Ievadiet ģimenes locekļa e-pastu",
-      "accountHint": "Viņi iegūs piekļuvi, kad izveidos SparkyFitness kontu (ja viņiem tāda vēl nav)",
       "accessPermissions": "Piekļuves atļaujas",
       "canManageDiary": "Var pārvaldīt dienasgrāmatu",
       "canManageDiaryHelp": "Atļauj deleģētajam reģistrēt ēdienreizes, treniņus, ūdens patēriņu un mērķus jūsu vārdā. Pašsajūtas žurnāli (miegs, noskaņojums, gavēnis) ir bloķēti. Nodrošina tikai lasīšanas režīma piekļuvi profilam.",
@@ -1343,10 +1340,6 @@
         "description": "Pievienojiet atkārtoti lietojamus pārtikas produktus (ar porcijām un uzturvērtību) savai pārtikas bibliotēkai.",
         "title": "Pārtikas datubāze (CSV)"
       },
-      "garminFit": {
-        "description": "Importējiet treniņus un aktivitātes datus no binārajiem .fit failiem.",
-        "title": "Treniņu aktivitātes (FIT)"
-      },
       "importButton": "Importēt",
       "title": "Datu imports"
     },
@@ -1452,19 +1445,14 @@
       "enable": "Iespējot",
       "enterCode": "Ievadiet 6 ciparu kodu",
       "enterPassword": "Ievadiet paroli",
-      "generateNewCodes": "Ģenerēt jaunus atkopšanas kodus",
       "passwordRequired": "Lūdzu, ievadiet sava konta paroli, lai modificētu drošības iestatījumus.",
-      "recoveryCodesInfo": "Atkopšanas kodus var izmantot, lai piekļūtu savam kontam, ja zaudējat piekļuvi saviem galvenajiem MFA līdzekļiem.",
-      "recoveryCodesTitle": "Atkopšanas kodi",
-      "saveCodesWarning": "SVARĪGI: Saglabājiet šos kodus drošā vietā. Tie vairs netiks rādīti.",
       "scanQr": "Skenējiet QR kodu ar savu autentifikatora lietotni un ievadiet ģenerēto kodu, lai verificētu.",
       "title": "Daudzfaktoru autentifikācija (MFA)",
       "totp": "Autentifikatora lietotne (TOTP)",
       "totpDisabled": "Autentifikatora lietotne pašlaik ir atspējota.",
       "totpEnabled": "Autentifikatora lietotne pašlaik ir iespējota.",
       "verificationCode": "Verifikācijas kods",
-      "verify": "Verificēt un iespējot",
-      "yourRecoveryCodes": "Jūsu atkopšanas kodi"
+      "verify": "Verificēt un iespējot"
     },
     "passkey": {
       "add": "Pievienot piekļuves atslēgu",
@@ -2116,7 +2104,6 @@
     "copyFamilyToSuccess": "Ieraksti veiksmīgi nokopēti uz ģimeni.",
     "copySourceTitleFamily": "Avots (Ģimene)",
     "copySourceTitleSelf": "Avots (Jūs)",
-    "copySuccess": "Ieraksti veiksmīgi nokopēti.",
     "copyTargetTitleFamily": "Mērķis (Ģimene)",
     "copyTargetTitleSelf": "Mērķis (Jūs)",
     "deleteError": "Neizdevās dzēst ierakstu.",
@@ -4946,28 +4933,21 @@
       "congratsTitle": "Apsveicam! 🎉",
       "dpo": "Dienas pēc ovulācijas (DPO)",
       "fertileWindowChart": "Auglības loga ieņemšanas iespēja",
-      "hptTestTitle": "Grūtniecības tests (HPT)",
       "implantationDesc": "Apaugļota ola parasti implantējas 6–12 dienas pēc ovulācijas. Šajā periodā ir normāli nejust nekādus simptomus, vai arī just vieglus krampjus un smērēšanos. Tie var būt identiski parastam PMS.",
       "implantationTitle": "Implantācijas logs",
       "irregularCaveatDesc": "Prognozes var būt mazāk precīzas cikla svārstību dēļ. Ikdienas BBT un OPK testu reģistrēšana nodrošinās visprecīzāko auglības logu.",
       "irregularCaveatTitle": "Noteikts neregulārs cikls",
       "logNegativeHpt": "Reģistrēt negatīvu HPT",
       "logPositiveHpt": "Reģistrēt pozitīvu HPT",
-      "logTestError": "Neizdevās reģistrēt jūsu testu. Lūdzu, mēģiniet vēlreiz.",
       "noOvulationEstimate": "Vēl nav pieejama ovulācijas prognoze. Turpiniet reģistrēt, lai prognozētu.",
-      "opkTestTitle": "Ovulācijas tests (OPK / LH pieaugums)",
       "ovulationEstimateBasis": " balstīts uz ",
       "ovulationEstimateDetail": "Ovulācija tiek prognozēta ",
       "pregnancyModeStubDesc": "Grūtniecības režīms būs pieejams drīzumā 4. fāzē! Mēs tad pārnesīsim jūsu statistiku.",
       "pregnancyModeStubTitle": "Grūtniecības režīms",
       "startPregnancyMode": "Sākt grūtniecības režīmu",
       "testCountdown": "Tests ir visprecīzākais, sākot no 10 DPO (pēc {{n}} dienām). Centieties pagaidīt, lai izvairītos no vilšanās vai neskaidras līnijas.",
-      "testDeleted": "Tests dzēsts",
-      "testDeletedDesc": "Noņemts testa ieraksts.",
       "testLogged": "Tests reģistrēts",
       "testLoggedDesc": "Veiksmīgi reģistrēts jūsu testa rezultāts.",
-      "testLoggingTitle": "Ovulācijas un grūtniecības testi",
-      "testLogsHistory": "Šis cikls",
       "testReady": "Jūs esat sasniedzis {{dpo}} DPO! Grūtniecības tests, kas reģistrēts tagad, ir ļoti precīzs. Izmantojiet rīta pirmo urīnu labākai koncentrācijai.",
       "twoWeekWaitTitle": "Divu nedēļu gaidīšana (TWW)"
     }

@@ -17,7 +17,8 @@
     "labs": "Wyniki badań",
     "challenges": "Wyzwania",
     "immunizations": "Szczepienia",
-    "journal": "Pamiętnik"
+    "journal": "Pamiętnik",
+    "social": "Społeczność"
   },
   "aboutDialog": {
     "title": "O SparkyFitness",
@@ -48,8 +49,8 @@
     "express": "Express",
     "postgreSQL": "PostgreSQL",
     "applicationVersion2": "Wersja aplikacji: <strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "Dołącz do naszej społeczności na Discordzie: <link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "Więcej informacji znajdziesz w <link>repozytorium GitHub</link>."
+    "joinOurCommunityOnDiscord2": "Dołącz do naszej społeczności na Discordzie: <site>discord.gg/vcnMT5cPEA</site>",
+    "forMoreInformationVisitThe2": "Więcej informacji znajdziesz w <site>repozytorium GitHub</site>."
   },
   "exercise": {
     "title": "Ćwiczenia",
@@ -391,8 +392,6 @@
       "stepCount": "Krok {{currentInstructionIndex}} z {{totalInstructions}}"
     },
     "importFit": {
-      "title": "Import plików FIT",
-      "description": "Prześlij pliki aktywności FIT wyeksportowane z urządzenia lub aplikacji (maksymalnie 10 naraz). Każdy plik utworzy wpis w dzienniku z tętnem, okrążeniami i innymi danymi raportowymi. Ponowne przesłanie pliku zaktualizuje jego wpis.",
       "importButton": "Importuj pliki ({{count}})",
       "importing": "Importowanie…",
       "successTitle": "Import zakończony",
@@ -407,7 +406,13 @@
       "detailsColumn": "Szczegóły",
       "statusCreated": "Zaimportowano",
       "statusUpdated": "Zaktualizowano",
-      "statusFailed": "Niepowodzenie"
+      "statusFailed": "Niepowodzenie",
+      "filesTitle": "Importuj pliki treningów",
+      "filesDescription": "Prześlij pliki treningów FIT, GPX lub TCX wyeksportowane z urządzenia lub aplikacji (do 10 naraz, po 10 MB). Każdy plik staje się wpisem w dzienniku z trasą, tętnem i okrążeniami. Ponowne przesłanie pliku aktualizuje wpis, a trening już obecny w Twoim dzienniku jest pomijany.",
+      "statusSkipped": "Pominięto",
+      "skippedDescription": "Zaimportowano {{imported}}, {{skipped}} już w Twoim dzienniku.",
+      "alreadyInDiary": "Już w Twoim dzienniku: {{name}}, {{date}} ({{source}}).",
+      "importAnyway": "Importuj mimo to"
     },
     "importHistoryCSV": {
       "fileTooLarge": "Wybrany plik jest zbyt duży. Prześlij plik mniejszy niż 25 MB.",
@@ -440,7 +445,7 @@
       "copyTooltip": "Kopiuj „{{value}}”",
       "customFieldsInfo": "Pole aktywności i wartość to pola niestandardowe, które możesz dodać do każdego wpisu ćwiczenia.",
       "dataCleared": "Wszystkie przeanalizowane dane wyczyszczono.",
-      "description": "Prześlij plik CSV zawierający historyczne wpisy ćwiczeń. System utworzy nowe ćwiczenia lub szablony, jeśli jeszcze nie istnieją, i zaimportuje wpisy, serie oraz szczegóły aktywności.",
+      "description": "Prześlij plik CSV zawierający historyczne wpisy ćwiczeń lub eksport z Hevy, FitNotes, Strong, StrongLifts 5x5, Fitbod, JEFIT lub Liftosaur. System automatycznie wykryje format, utworzy nowe ćwiczenia lub szablony, jeśli jeszcze nie istnieją, i zaimportuje Twoje wpisy, serie oraz szczegóły aktywności.",
       "downloadTemplate": "Pobierz szablon",
       "emptyEntryAdded": "Dodano pusty wpis. Uzupełnij szczegóły.",
       "emptyFile": "Wybrany plik jest pusty.",
@@ -452,7 +457,9 @@
       "parseError": "Nie udało się przeanalizować pliku CSV: {{error}}",
       "preview": "Podgląd wpisów do zaimportowania",
       "processFile": "Przetwórz plik",
-      "partialBatchesImported": "{{completed}} z {{total}} wpisów zostało już zaimportowanych we wcześniejszych partiach."
+      "partialBatchesImported": "{{completed}} z {{total}} wpisów zostało już zaimportowanych we wcześniejszych partiach.",
+      "rowsSkippedWarning": "Nie udało się przeanalizować wierszy: {{count}}. Zostały pominięte.",
+      "detectedAppHint": "Wykryto eksport z aplikacji {{app}}. Przed importem dostosuj poniżej jednostki ciężaru/dystansu lub format daty, jeśli to potrzebne."
     },
     "modality": {
       "duration": "Czas trwania",
@@ -537,7 +544,8 @@
       "viewImages": "Zobacz zdjęcia: {{name}}",
       "replaceExercise": "Zamień ćwiczenie",
       "replaceExerciseNamed": "Zamień: {{name}}",
-      "sets": "{{completedSets}}/{{totalSets}} serii"
+      "sets": "{{completedSets}}/{{totalSets}} serii",
+      "columnTimeDistance": "Czas i dystans"
     },
     "workoutFinishSummary": {
       "title": "Trening ukończony",
@@ -601,7 +609,8 @@
       "titleSynced": "Powiąż ten sam trening z innego źródła",
       "descriptionSynced": "Jeśli inna aplikacja lub urządzenie też zsynchronizowały ten trening, powiąż oba, aby jego kalorie liczyły się raz. Obie estymacje są zachowane.",
       "noneSynced": "Nie znaleziono treningów z innego źródła z tego dnia.",
-      "otherWorkout": "Inny trening ({{value}})"
+      "otherWorkout": "Inny trening ({{value}})",
+      "replaceWarning": "Spowoduje to zastąpienie bieżącego powiązania. Trening powiązany obecnie będzie znów wyświetlany i liczony osobno."
     },
     "vo2Estimate": {
       "include": "Uwzględnij w szacowaniu VO₂ max",
@@ -615,6 +624,58 @@
       "totalHint": "Wprowadzany ciężar to całe obciążenie.",
       "perHandHint": "Wprowadzany ciężar to jeden hantel, więc objętość liczy go podwójnie.",
       "perSideHint": "Powtórzenia dotyczą każdej strony. Seria bez oznaczonej strony liczy obie strony."
+    },
+    "distanceUnit": {
+      "label": "Jednostka dystansu",
+      "account": "Jak w moich ustawieniach",
+      "km": "Kilometry (km)",
+      "miles": "Mile (mi)",
+      "m": "Metry (m)",
+      "hint": "Dystans tego ćwiczenia jest wpisywany i wyświetlany w tej jednostce. Zapisane dystanse się nie zmieniają."
+    },
+    "linkedWorkout": {
+      "bpm": "{{value}} bpm",
+      "editLink": "Edytuj powiązanie",
+      "groupExercises": "Ćwiczenia i serie",
+      "groupRoute": "Czas, dystans i trasa",
+      "groupHeartRate": "Tętno",
+      "hasRoute": "trasa",
+      "thisWorkout": "Ten trening",
+      "noOverlap": "Te dwa treningi nie pokrywają się czasowo. Sprawdź, czy to ten sam trening.",
+      "takeFrom": "Weź z",
+      "added": "Dodano automatycznie",
+      "partSets": "Serie",
+      "partHeartRate": "Tętno",
+      "partCalories": "Kalorie",
+      "givesNothing": "Nieuwzględniane",
+      "showEntries": "Pokaż powiązane wpisy",
+      "hideEntries": "Ukryj powiązane wpisy",
+      "partExercises": "Ćwiczenia",
+      "partTime": "Czas",
+      "partDistance": "Dystans",
+      "chip_one": "{{count}} powiązany wpis",
+      "chip_other": "{{count}} linked entries",
+      "chip_few": "{{count}} powiązane wpisy",
+      "chip_many": "{{count}} powiązanych wpisów",
+      "avgHeartRate": "{{value}} śr. tętno",
+      "more": "Więcej",
+      "originals": "Oryginalne wpisy",
+      "shownAsOne": "Wyświetlane jako jeden trening",
+      "sets_one": "{{count}} seria",
+      "sets_other": "{{count}} sets",
+      "sets_few": "{{count}} serie",
+      "sets_many": "{{count}} serii",
+      "editEntry": "Edytuj {{name}}",
+      "deleteEntry": "Usuń {{name}}"
+    },
+    "addToSynced": {
+      "title": "Dodaj ćwiczenia",
+      "description": "Zapisane jako Twój własny trening i powiązane z treningiem zsynchronizowanym. Kalorie pozostają takie, jak zmierzył zegarek.",
+      "template": "Zacznij od szablonu",
+      "noTemplate": "Bez szablonu",
+      "save": "Dodaj do treningu",
+      "success": "Dodano ćwiczenia.",
+      "error": "Nie udało się dodać ćwiczeń."
     }
   },
   "documentationViewer": {
@@ -922,7 +983,32 @@
       "avgSpeed": "Śr. prędkość",
       "minHrValue": "Min. {{bpm}} bpm",
       "avgHrValue": "Śr. {{bpm}} bpm",
-      "maxHrValue": "Maks. {{bpm}} bpm"
+      "maxHrValue": "Maks. {{bpm}} bpm",
+      "runningPace": "Tempo biegu",
+      "ridePower": {
+        "test": {
+          "title": "Test 20-minutowy",
+          "result": "Najlepsze 20 minut tej jazdy: {{best}} W, co sugeruje moc progową {{watts}} W.",
+          "current": "To Twoja bieżąca moc progowa.",
+          "use": "Użyj {{watts}} W",
+          "how": "Jak wykonać test",
+          "needs": "Ta aplikacja nie potrafi sama odczytać miernika mocy. Nagraj jazdę na zegarku lub liczniku rowerowym, który to potrafi, a potem zsynchronizuj ją.",
+          "warmUp": "Rozgrzewka: 15–20 minut łatwej jazdy z kilkoma krótkimi przyspieszeniami.",
+          "effort": "Jedź 20 minut tak mocno, jak potrafisz utrzymać równym tempem, bez przerwy.",
+          "coolDown": "Schłodzenie: 10 minut lub więcej łatwej jazdy."
+        },
+        "title": "Moc kolarska",
+        "intensity": "Intensywność",
+        "wattsPerKg": "Średnie W/kg",
+        "threshold": "Moc progowa (FTP)",
+        "setThreshold": "Ustaw moją moc progową",
+        "changeThreshold": "Zmień moc progową",
+        "zonesBasisSet": "Strefy na podstawie Twojej mocy progowej {{watts}} W.",
+        "zonesBasis": "Strefy na podstawie mocy progowej {{watts}} W, oszacowanej jako 95% Twoich najlepszych 20 minut z ostatnich 90 dni (jazda {{date}}).",
+        "noThreshold": "Strefy mocy wymagają mocy progowej. Ustaw ją lub zapisz jazdę z 20 minutami danych mocy."
+      },
+      "zone2Share": "Podczas biegu: {{inZone}}% w strefie 2 ({{lower}}–{{upper}} bpm), {{above}}% powyżej i {{below}}% poniżej.",
+      "rideCadenceRpm": "Kadencja (rpm)"
     },
     "errorToastTitle": "Błąd",
     "signInMessage": "Zaloguj się, aby zobaczyć raporty.",
@@ -1039,7 +1125,16 @@
       "avgHRBpm": "Śr. tętno (bpm)",
       "maxHRBpm": "Maks. tętno (bpm)",
       "avgCadenceSpm": "Śr. kadencja (kroki/min)",
-      "maxCadenceSpm": "Maks. kadencja (kroki/min)"
+      "maxCadenceSpm": "Maks. kadencja (kroki/min)",
+      "type": {
+        "warmup": "Rozgrzewka",
+        "active": "Aktywne",
+        "recovery": "Regeneracja",
+        "rest": "Odpoczynek",
+        "cooldown": "Wyciszenie"
+      },
+      "avgCadenceRpm": "Śr. kadencja (rpm)",
+      "maxCadenceRpm": "Maks. kadencja (rpm)"
     },
     "noMapDataAvailable": "Brak danych mapy.",
     "bodyBattery": "Rezerwy energii organizmu",
@@ -1343,7 +1438,8 @@
         "peakSymptomSeverity": "Szczytowe nasilenie objawów",
         "symptomCount": "Epizody objawów",
         "oralCareSessions": "Sesje higieny jamy ustnej",
-        "brushingMinutes": "Czas szczotkowania"
+        "brushingMinutes": "Czas szczotkowania",
+        "cuffPulse": "Tętno (ciśnieniomierz)"
       },
       "showTrend": "Narysuj prostą linię trendu dla tej serii",
       "daysUnit": "dni",
@@ -1358,7 +1454,8 @@
         "perDay": "{{value}} na dzień",
         "perWeek": "{{value}} na tydzień",
         "perMonth": "{{value}} na miesiąc",
-        "needsMore": "Wymaga co najmniej 3 punktów"
+        "needsMore": "Wymaga co najmniej 3 punktów",
+        "latest": "Najnowsza"
       },
       "bucket": {
         "day": "Dzień",
@@ -1484,7 +1581,16 @@
       "markersAuto": "Automatycznie (≤ 40 punktów)",
       "markersAlways": "Zawsze pokazuj",
       "markersHide": "Ukryj",
-      "alsoShowIn": "Pokaż także w kartach raportów"
+      "alsoShowIn": "Pokaż także w kartach raportów",
+      "ownMeasurements": "Twoje pomiary",
+      "markMedications": "Oznaczaj zmiany leków",
+      "markMedicationsHint": "Rysuje linię w dniu rozpoczęcia leku, zmiany dawki lub zakończenia przyjmowania. Maksymalnie {{max}}.",
+      "medicationChanges": "Zmiany leków",
+      "medStarted": "Rozpoczęto",
+      "medStartedAt": "Rozpoczęto {{dose}}",
+      "medChanged": "Zmieniono",
+      "medChangedTo": "Zmieniono na {{dose}}",
+      "medStopped": "Zakończono"
     },
     "expenditure": {
       "title": "Wydatek energetyczny",
@@ -1554,8 +1660,10 @@
     "waistToHeightRatio": "Stosunek talii do wzrostu",
     "waistToHipRatio": "Stosunek talii do bioder",
     "relativeFatMass": "Względna masa tłuszczowa (szacunek)",
-    "bodyFatEstimatePercentage": "Tkanka tłuszczowa % (szacunek)",
-    "referenceLine": "Wartość referencyjna"
+    "referenceLine": "Wartość referencyjna",
+    "appleHealthNight": {
+      "title": "Apple Health · Noc"
+    }
   },
   "exerciseReportsDashboard": {
     "compareTo": "Porównaj z",
@@ -1697,7 +1805,8 @@
     "boneMass2": "Masa kostna ({{weightUnit}})",
     "bmr2": "BMR ({{energyUnitString}})",
     "value": "Wartość ({{value}})",
-    "rawSeriesValue": "Wartość"
+    "rawSeriesValue": "Wartość",
+    "actualRestS": "Faktyczny odpoczynek (s)"
   },
   "moodReports": {
     "loading": "Ładowanie...",
@@ -2200,7 +2309,6 @@
       "addDialogTitle": "Dodaj dostęp rodzinny",
       "familyMemberEmail": "Adres e-mail członka rodziny",
       "emailPlaceholder": "Wprowadź adres e-mail członka rodziny",
-      "accountHint": "Dostęp uzyska po utworzeniu konta SparkyFitness (jeśli jeszcze go nie ma)",
       "accessPermissions": "Uprawnienia dostępu",
       "canManageDiary": "Może zarządzać dziennikiem",
       "canManageDiaryHelp": "Umożliwia pełnomocnikowi rejestrowanie posiłków, treningów, wody i celów w Twoim imieniu. Wpisy dotyczące wellness (sen, nastrój, post) są zablokowane. Daje dostęp do profilu tylko do odczytu.",
@@ -2239,7 +2347,13 @@
       "deleteRule": "Usuń regułę dostępu",
       "canManageSymptoms": "Może zarządzać objawami",
       "canManageSymptomsHelp": "Umożliwia pełnomocnikowi rejestrowanie i edycję objawów, epizodów, wyzwalaczy, terapii i zdjęć w Twoim imieniu. Objawy cyklu miesiączkowego i ciąży nigdy nie są udostępniane. Wpisy dziennika są zablokowane.",
-      "managesSymptoms": "Zarządza objawami"
+      "managesSymptoms": "Zarządza objawami",
+      "statusAccepted": "Czeka na Ciebie",
+      "acceptHint": "Dostęp zaczyna się dopiero po zaakceptowaniu. Zobaczą prośbę po zalogowaniu.",
+      "coachPreset": "Ustawienie trenera: tylko raporty, 3 miesiące",
+      "confirm": "Potwierdź {{email}}",
+      "canViewSocial": "Może widzieć moje wpisy w Społeczności oznaczone jako Rodzina",
+      "seesSocial": "Widzi wpisy rodzinne"
     },
     "customCategories": {
       "title": "Własne kategorie",
@@ -2276,7 +2390,7 @@
         "adminTitle": "Zgłoszenia do Open Food Facts",
         "serverGateLabel": "Zezwól na zgłoszenia do Open Food Facts na tym serwerze",
         "serverGateHelp": "Ten przełącznik serwera udostępnia ręczne zgłoszenia. Każdy użytkownik musi przed publikacją zobaczyć podgląd i potwierdzić produkt oraz własne zdjęcie. Wspólne dane logowania są opcjonalnym rozwiązaniem zastępczym dla użytkowników bez konta osobistego.",
-        "onlyDataYouEnteredFrom": "Uprawnione są wyłącznie dane wprowadzone przez Ciebie z fizycznego opakowania. Open Food Facts publikuje dane ustrukturyzowane na licencji ODbL i Database Contents License, a własne zdjęcia na licencji CC BY-SA. Każdy wkład wymaga osobnego potwierdzenia praw do danych i zdjęć. <link>Regulamin współtworzenia</link>"
+        "onlyDataYouEnteredFrom2": "Kwalifikują się wyłącznie dane wprowadzone przez Ciebie z fizycznego opakowania. Open Food Facts publikuje dane strukturalne na licencji ODbL i Database Contents License, a Twoje zdjęcia na licencji CC BY-SA. Każdy wkład wymaga osobnego potwierdzenia praw do danych i zdjęć. <site>Warunki dla współtwórców</site>"
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ Nieoficjalne API — korzystasz na własne ryzyko",
@@ -2307,7 +2421,9 @@
         "fitbit": "Fitbit Developer Dashboard",
         "oura": "Oura Developer Portal",
         "googlehealth": "Google Cloud Console",
-        "polar": "Polar AccessLink Admin"
+        "polar": "Polar AccessLink Admin",
+        "huawei": "Konsola HUAWEI Developers",
+        "dexcom": "Dexcom Developer Portal"
       }
     },
     "aiService": {
@@ -2496,7 +2612,9 @@
         "systemVoiceFree": "Rozpoznawanie systemowe (bezpłatne)",
         "loadModels": "Wczytaj modele",
         "loadingModels": "Wczytywanie modeli…",
-        "openCodeGoModelsLoadFailed": "Nie udało się wczytać modeli OpenCode Go. Sprawdź klucz API i spróbuj ponownie."
+        "openCodeGoModelsLoadFailed": "Nie udało się wczytać modeli OpenCode Go. Sprawdź klucz API i spróbuj ponownie.",
+        "showMessageTimestamps": "Pokazuj znaczniki czasu wiadomości",
+        "showMessageTimestampsDescription": "Pokazuj datę i godzinę w wiadomościach czatu Sparky i trenera."
       },
       "serviceTypes": {
         "openai": "OpenAI",
@@ -2797,16 +2915,12 @@
         "title": "Baza ćwiczeń (CSV)"
       },
       "exerciseHistory": {
-        "description": "Importuj wcześniejsze treningi, serie, powtórzenia i ciężary.",
+        "description": "Importuj wcześniejsze treningi, serie, powtórzenia i ciężary (obsługa formatów SparkyFitness CSV, Hevy, FitNotes, Strong, StrongLifts 5×5, Fitbod, JEFIT i Liftosaur).",
         "title": "Historia treningów (CSV)"
       },
       "food": {
         "description": "Dodawaj wielokrotnego użytku produkty spożywcze wraz z porcjami i wartościami odżywczymi do swojej biblioteki produktów.",
         "title": "Baza produktów spożywczych (CSV)"
-      },
-      "garminFit": {
-        "description": "Importuj treningi i dane aktywności z binarnych plików .fit.",
-        "title": "Aktywności treningowe (FIT)"
       },
       "importButton": "Importuj",
       "title": "Import danych",
@@ -2852,6 +2966,62 @@
       "cycle": {
         "title": "Historia miesiączki (Flo lub CSV)",
         "description": "Przenieś historię miesiączek, objawów, nastrojów i testów z eksportu danych Flo lub pliku CSV."
+      },
+      "googleTakeout": {
+        "categories": {
+          "calories": "Łączne kalorie dzienne",
+          "heartRate": "Tętno, ciśnienie krwi i temperatura",
+          "hydration": "Nawodnienie / woda",
+          "measurements": "Pomiary ciała (masa ciała, tkanka tłuszczowa, wzrost, BMR)",
+          "sleep": "Sesje i fazy snu",
+          "steps": "Dzienne kroki",
+          "workouts": "Treningi i aktywności TCX"
+        },
+        "categoryResultCounts": "Zaimportowano: {{imported}}, pominięto: {{skipped}}",
+        "chunkFailedError": "Partia {{current}} z {{total}} nie powiodła się: {{message}}",
+        "conflictLabel": "Jeśli dzień ma już dane",
+        "dialogDescription": "Prześlij archiwum .zip z Google Takeout lub wyodrębnione pliki Fit / Google Health. Archiwum jest wyodrębniane lokalnie w przeglądarce przed przesłaniem.",
+        "dialogTitle": "Importuj Google Takeout (Google Fit / Google Health)",
+        "endDate": "Do daty",
+        "filesSummary": "Rozpoznane pliki: {{recognized}} ({{minDate}} – {{maxDate}})",
+        "importErrorTitle": "Import nie powiódł się",
+        "importPartialTitle": "Import Google Takeout zakończony z błędami",
+        "importSuccessDescription": "Zaimportowano Twoje historyczne dane Google Fit / Google Health.",
+        "importSuccessTitle": "Import Google Takeout zakończony",
+        "launcherDescription": "Importuj wszystkie minione kroki, masę ciała, skład ciała, sen, treningi, podsumowania aktywności TCX, tętno i nawodnienie z archiwum .zip Google Takeout.",
+        "launcherTitle": "Google Takeout (Google Fit / Google Health)",
+        "moreWarnings": "Dodatkowe ostrzeżenia: +{{count}}",
+        "noFilesDescription": "Wybierz archiwum .zip Google Takeout lub wyodrębnione pliki .json, .csv lub .tcx.",
+        "noFilesTitle": "Nie znaleziono obsługiwanych plików",
+        "oversizedRequestEntry": "Pominięto {{file}}, ponieważ przekracza limit 7,5 MB na partię przesyłania.",
+        "oversizedZipEntry": "Pominięto {{file}} ({{size}} MB przekracza limit 15 MB na plik).",
+        "overwriteTakeout": "Aktualizuj poprzednie importy Google Takeout",
+        "parseErrorTitle": "Nie udało się odczytać archiwum Takeout",
+        "readingArchive": "Odczyt archiwum...",
+        "resultsTitle": "Wyniki importu",
+        "skipExisting": "Pomiń istniejące dni (chroni Twoje ręczne i zsynchronizowane wpisy)",
+        "startDate": "Od daty",
+        "startImport": "Importuj dane"
+      },
+      "workoutApps": {
+        "description": "Prześlij eksport CSV z Hevy, FitNotes (Android lub iOS), Strong, StrongLifts 5×5, Fitbod, JEFIT lub Liftosaur. Format aplikacji jest wykrywany automatycznie.",
+        "done": "Pomyślnie zaimportowano wpisy: {{count}}.",
+        "importButton": "Importuj wpisy ({{count}})",
+        "importErrorTitle": "Import nie powiódł się",
+        "importSuccessDescription": "Zaimportowano wpisy ćwiczeń: {{count}} z aplikacji {{app}}.",
+        "importSuccessTitle": "Historia treningów zaimportowana",
+        "launcherDescription": "Automatycznie wykrywaj i importuj eksporty CSV historii treningów z Hevy, FitNotes, Strong, StrongLifts 5×5, Fitbod, JEFIT lub Liftosaur.",
+        "sourceDistanceUnit": "Jednostka dystansu w pliku źródłowym",
+        "sourceExercise": "Ćwiczenie źródłowe",
+        "sourceWeightUnit": "Jednostka ciężaru w pliku źródłowym",
+        "summary": "Wpisy ćwiczeń: {{entries}}, serie: {{sets}}, unikalne ćwiczenia: {{exercises}}",
+        "targetExercise": "Nazwa ćwiczenia w SparkyFitness (można edytować)",
+        "title": "Aplikacje treningowe (Hevy, FitNotes, Strong, Liftosaur...)",
+        "unrecognized": "Nie rozpoznano obsługiwanego formatu CSV aplikacji treningowej. Dla własnych kolumn wypróbuj ogólny importer Historia treningów (CSV)."
+      },
+      "workoutFiles": {
+        "description": "Importuj treningi z trasą, tętnem i okrążeniami z plików .fit, .gpx i .tcx.",
+        "title": "Aktywności treningowe (FIT, GPX, TCX)"
       }
     },
     "developerResources": {
@@ -2994,7 +3164,8 @@
       "adaptivePlausibilityBandHint": "💡 W trybie adaptacyjnym ustawia to bazę wzorcową oraz pasmo wiarygodności ±{{band}} {{unit}} dla każdego kompletnego oszacowania. Wyświetlane oszacowanie zmienia się stopniowo i wraca w stronę bazy wzorcowej, gdy dane się starzeją, więc zaniżony poziom aktywności może je utrzymywać w dół.",
       "dynamicGoalAdaptiveMethod": "<span>Cel dynamiczny:</span> Przy metodzie obliczania adaptacyjnej Twój cel jest wyuczony z Twoich dzienników żywności i trendu masy ciała, więc już obejmuje Twoją zwykłą aktywność, a „Pozostało” to cel minus zjedzone. Włącz poniżej <span>Licz kalorie aktywności osobno</span>, aby dodawać kroki i treningi każdego dnia do bazy, która ich nie obejmuje.",
       "adaptiveFallbackActivityLevel": "Dopóki Adaptacyjny nie zbierze {{days}} dni dzienników żywności, Twoja baza to BMR × ten poziom, przed zastosowaniem Trybu celu, a Twoje treningi nie są do niej doliczane. Wybierz poziom, który obejmuje Twoje treningi.",
-      "adaptiveFallbackActivitySeparated": "Dopóki Adaptacyjny nie zbierze {{days}} dni dzienników żywności, Twoja baza to BMR × ten poziom, przed zastosowaniem Trybu celu. Opisz swoją aktywność poza krokami i treningami, które są liczone osobno."
+      "adaptiveFallbackActivitySeparated": "Dopóki Adaptacyjny nie zbierze {{days}} dni dzienników żywności, Twoja baza to BMR × ten poziom, przed zastosowaniem Trybu celu. Opisz swoją aktywność poza krokami i treningami, które są liczone osobno.",
+      "safetyFloorChild": "Konta dzieci zawsze zachowują standardowe bezpieczne minimum."
     },
     "mfa": {
       "confirmPassword": "Potwierdź hasło, aby kontynuować",
@@ -3005,11 +3176,7 @@
       "enable": "Włącz",
       "enterCode": "Wprowadź 6-cyfrowy kod",
       "enterPassword": "Wprowadź hasło",
-      "generateNewCodes": "Wygeneruj nowe kody odzyskiwania",
       "passwordRequired": "Wprowadź hasło do konta, aby zmienić ustawienia zabezpieczeń.",
-      "recoveryCodesInfo": "Kodów odzyskiwania można użyć do uzyskania dostępu do konta w przypadku utraty dostępu do głównych metod MFA.",
-      "recoveryCodesTitle": "Kody odzyskiwania",
-      "saveCodesWarning": "WAŻNE: Zapisz te kody w bezpiecznym miejscu. Nie zostaną wyświetlone ponownie.",
       "scanQr": "Zeskanuj kod QR za pomocą aplikacji uwierzytelniającej i wprowadź wygenerowany kod, aby go zweryfikować.",
       "title": "Uwierzytelnianie wieloskładnikowe (MFA)",
       "totp": "Aplikacja uwierzytelniająca (TOTP)",
@@ -3017,9 +3184,9 @@
       "totpEnabled": "Aplikacja uwierzytelniająca jest obecnie włączona.",
       "verificationCode": "Kod weryfikacyjny",
       "verify": "Zweryfikuj i włącz",
-      "yourRecoveryCodes": "Twoje kody odzyskiwania",
       "passwordSsoHint": "Pozostaw puste, jeśli logujesz się przez SSO.",
-      "emailUnavailable": "Kody e-mail są niedostępne: ten serwer nie może wysyłać wiadomości. Jego administrator musi ustawić host, użytkownika i hasło poczty e-mail."
+      "emailUnavailable": "Kody e-mail są niedostępne: ten serwer nie może wysyłać wiadomości. Jego administrator musi ustawić host, użytkownika i hasło poczty e-mail.",
+      "recoveryCodesMoved": "Utwórz kody odzyskiwania w sekcji Zabezpieczenia konta, aby nadal móc się zalogować, jeśli zgubisz aplikację uwierzytelniającą."
     },
     "passkey": {
       "add": "Dodaj klucz dostępu",
@@ -3298,26 +3465,12 @@
       "daily": "Codziennie",
       "selectRegion": "Wybierz region",
       "activateThisProvider": "Aktywuj tego dostawcę",
-      "openFoodFactsIsA2": "Open Food Facts to baza tworzona przez społeczność, obsługująca lokalizację. Sparky automatycznie odpytuje produkty w języku ustawionym jako aktywny w SparkyFitness. Więcej informacji znajdziesz w <link>portalu Open Food Facts</link> lub w <link2>wiki tłumaczeń Open Food Facts</link2>.",
       "noteForFatsecretYouNeed2": "Uwaga: dla Fatsecret musisz skonfigurować umieszczenie <strong>Twojego publicznego adresu IP</strong> na białej liście na koncie dewelopera Fatsecret. Ten proces może potrwać do 24 godzin.",
       "yazioIntegrationUsesAnUnofficial": "Integracja YAZIO korzysta z <strong>nieoficjalnego, nieudokumentowanego API</strong>, które nie jest udostępniane ani wspierane przez YAZIO. Jego użycie może <strong2>grozić zablokowaniem Twojego konta YAZIO</strong2>. API może też <strong3>przestać działać w każdej chwili</strong3> bez ostrzeżenia, jeśli YAZIO zmieni swoją warstwę serwerową.",
       "forMoreInformationClientCredentials2": "Więcej informacji i dane uwierzytelniające klienta znajdziesz w <link>saganos/yazio_public_api</link>.",
-      "getYourAppIDAnd2": "Pobierz App ID i App Key z <link>portalu deweloperskiego Nutritionix</link>.",
-      "getYourClientIDAnd2": "Pobierz Client ID i Client Secret z <link>panelu Fatsecret Platform Dashboard</link>, w sekcji <strong>REST API OAuth 2.0 Credentials</strong> (nie OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Pobierz swój klucz API z <link>przewodnika USDA FoodData Central API</link>.",
-      "withingsIntegrationUsesOAuth2You2": "Integracja Withings korzysta z OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Withings w celu autoryzacji.<br/>W <link>panelu deweloperskim Withings</link> musisz ustawić adres URL wywołania zwrotnego na:",
       "noteGarminConnectIntegrationIs2": "Uwaga: integracja Garmin Connect była testowana tylko z kilkoma metrykami. Upewnij się, że Twój Docker Compose jest zaktualizowany o sekcję Garmin.<br/>Sparky Fitness nie przechowuje Twojego e-maila ani hasła Garmin. Są używane wyłącznie podczas logowania w celu uzyskania bezpiecznych tokenów.",
-      "fitbitIntegrationUsesOAuth2You2": "Integracja Fitbit korzysta z OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Fitbit w celu autoryzacji.<br/>W <link>panelu deweloperskim Fitbit</link> musisz ustawić adres URL wywołania zwrotnego na:",
-      "ouraIntegrationUsesOAuth2You2": "Integracja Oura korzysta z OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Oura w celu autoryzacji.<br/>W <link>portalu deweloperskim Oura</link> musisz ustawić adres URL wywołania zwrotnego na:",
-      "stravaIntegrationUsesOAuth2You2": "Integracja Strava korzysta z OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do Strava w celu autoryzacji.<br/>W <link>panelu Strava API</link> musisz ustawić „Authorization Callback Domain” na:",
-      "googleHealthIntegrationUsesOAuth22": "Integracja Google Health korzysta z OAuth2. Po zapisaniu kliknij <strong>Połącz</strong> na karcie dostawcy, aby autoryzować.<br/>W <link>Google Cloud Console</link> Twój klient OAuth 2.0 Web Application musi mieć następujący adres URL wywołania zwrotnego:",
       "generateAnAPIKeyIn2": "Wygeneruj klucz API w aplikacji Liftosaur: Ustawienia > Klucze API (zaczyna się od <span>lftsk_</span>). Korzystanie z API Liftosaur wymaga subskrypcji Liftosaur Pro.",
       "theSwissFoodCompositionDatabase2": "API Szwajcarskiej Bazy Składu Żywności jest darmowe, publiczne i nie wymaga danych uwierzytelniających. Obsługiwane języki wyszukiwania i etykiet wartości odżywczych to <strong>angielski (en)</strong>, <strong2>niemiecki (de)</strong2>, <strong3>francuski (fr)</strong3> i <strong4>włoski (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Jeśli Twój aktywny język w SparkyFitness nie jest obsługiwany, zapytania API domyślnie użyją angielskiego. Szczegóły znajdziesz w oficjalnym portalu <link>Szwajcarska Baza Składu Żywności</link>.",
-      "theCanadianNutrientFileCNF2": "Kanadyjski Plik Składników Odżywczych (CNF) zawiera informacje opublikowane przez Health Canada na licencji <link>Open Government Licence – Canada</link>. Jest darmowy, publiczny i nie wymaga danych uwierzytelniających. Obsługiwane języki to <strong>angielski (en)</strong> i <strong2>francuski (fr)</strong2>.",
-      "forMoreDetailsSeeThe2": "Szczegóły znajdziesz w oficjalnym portalu <link>Kanadyjski Plik Składników Odżywczych (Health Canada)</link>.",
-      "theFreeExerciseDBProvider2": "Dostawca Free Exercise DB jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności <link>yuhonas/free-exercise-db na GitHubie</link>.",
-      "theWgerProviderIsPublic2": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <link>strony projektu wger</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(jeszcze nietestowane)</span>",
       "mainlandChinaMcpcnCorosCom": "Chiny kontynentalne (mcpcn.coros.com) <span>(jeszcze nietestowane)</span>",
       "ensureLocalUrl": "Upewnij się też, że lokalny adres URL jest poprawny, jeśli testujesz lokalnie.",
@@ -3325,7 +3478,32 @@
       "garminServiceUnreachable": "Usługa Garmin niedostępna",
       "garminServiceUnreachableDescription": "SparkyFitness nie może połączyć się z usługą Garmin, więc dane Garmina nie mogą być synchronizowane. Sprawdź, czy mikrousługa Garmin działa.",
       "hevyDaily": "Codziennie o 21:00",
-      "hevyDailyHelp": "Codzienna synchronizacja Hevy odbywa się o 21:00 lub później według Twojej strefy czasowej SparkyFitness. Za ten wieczór liczy się tylko udana synchronizacja o 21:00 lub później. Synchronizacja automatyczna wymaga aktywnego dostawcy."
+      "hevyDailyHelp": "Codzienna synchronizacja Hevy odbywa się o 21:00 lub później według Twojej strefy czasowej SparkyFitness. Za ten wieczór liczy się tylko udana synchronizacja o 21:00 lub później. Synchronizacja automatyczna wymaga aktywnego dostawcy.",
+      "enterHuaweiClientID": "Wprowadź Client ID Huawei",
+      "enterHuaweiClientSecret": "Wprowadź Client Secret Huawei",
+      "copyCallbackUrl": "Kopiuj adres URL wywołania zwrotnego",
+      "openFoodFactsIsA3": "Open Food Facts to tworzona przez społeczność baza danych obsługująca lokalizację. Sparky automatycznie wyszukuje produkty w aktywnym języku ustawionym w SparkyFitness. Więcej informacji znajdziesz w <site>portalu Open Food Facts</site> lub w <link2>wiki tłumaczeń Open Food Facts</link2>.",
+      "getYourAppIDAnd3": "Pobierz swój App ID i App Key z <site>portalu deweloperskiego Nutritionix</site>.",
+      "getYourClientIDAnd3": "Pobierz swój Client ID i Client Secret z <site>panelu platformy Fatsecret</site> w sekcji <strong>REST API OAuth 2.0 Credentials</strong> (nie OAuth 1.0 Consumer Key/Secret).",
+      "getYourAPIKeyFrom4": "Pobierz swój klucz API z <site>przewodnika API USDA FoodData Central</site>.",
+      "withingsIntegrationUsesOAuth2You3": "Integracja Withings używa OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Withings, aby autoryzować dostęp.<br/>W swoim <site>panelu deweloperskim Withings</site> musisz ustawić adres URL wywołania zwrotnego na:",
+      "fitbitIntegrationUsesOAuth2You3": "Integracja Fitbit używa OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Fitbit, aby autoryzować dostęp.<br/>W swoim <site>panelu deweloperskim Fitbit</site> musisz ustawić adres URL wywołania zwrotnego na:",
+      "ouraIntegrationUsesOAuth2You3": "Integracja Oura używa OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Oura, aby autoryzować dostęp.<br/>W swoim <site>portalu deweloperskim Oura</site> musisz ustawić adres URL wywołania zwrotnego na:",
+      "huaweiIntegrationUsesOAuth2You": "Huawei Health korzysta z własnej aplikacji Huawei. Po dodaniu dostawcy zostaniesz przekierowany do Huawei, aby autoryzować dostęp.<br/>W <site>konsoli HUAWEI Developers</site> musisz ustawić adres URL wywołania zwrotnego aplikacji dokładnie na:",
+      "stravaIntegrationUsesOAuth2You3": "Integracja Strava używa OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do Strava, aby autoryzować dostęp.<br/>W swoim <site>panelu API Strava</site> musisz ustawić pole „Authorization Callback Domain” na:",
+      "googleHealthIntegrationUsesOAuth23": "Integracja Google Health używa OAuth2. Po zapisaniu kliknij <strong>Połącz</strong> na karcie dostawcy, aby autoryzować dostęp.<br/>W Twojej <site>konsoli Google Cloud</site> aplikacja kliencka OAuth 2.0 Web Application musi mieć ten adres URL wywołania zwrotnego:",
+      "ifYourActiveLanguageIn3": "Jeśli aktywny język w SparkyFitness nie jest obsługiwany, zapytania API będą domyślnie używać angielskiego. Więcej szczegółów znajdziesz na oficjalnym portalu <site>Szwajcarskiej Bazy Składu Żywności</site>.",
+      "theCanadianNutrientFileCNF3": "Kanadyjski plik wartości odżywczych (Canadian Nutrient File, CNF) zawiera informacje opublikowane przez Health Canada na licencji <site>Open Government Licence – Canada</site>. Jest darmowy, publiczny i nie wymaga danych uwierzytelniających. Obsługiwane języki to <strong>angielski (en)</strong> i <strong2>francuski (fr)</strong2>.",
+      "forMoreDetailsSeeThe3": "Więcej szczegółów znajdziesz na oficjalnym portalu <site>Kanadyjski plik wartości odżywczych (Health Canada)</site>.",
+      "theFreeExerciseDBProvider3": "Dostawca Free Exercise DB jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności pod adresem <site>yuhonas/free-exercise-db na GitHub</site>.",
+      "theWgerProviderIsPublic3": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <site>strony projektu wger</site>.",
+      "enterDexcomClientID": "Wprowadź Client ID Dexcom",
+      "enterDexcomClientSecret": "Wprowadź Client Secret Dexcom",
+      "dexcomIntegrationUsesOAuth2You2": "Integracja Dexcom używa OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Dexcom, aby autoryzować dostęp.<br/>W swoim <link>portalu deweloperskim Dexcom</link> musisz ustawić adres URL wywołania zwrotnego na:",
+      "garminPersonalApiKeyRefused": "Garmin nie przyjmuje już tego klucza",
+      "garminPersonalApiStatusUnavailable": "Status połączenia z Garminem jest teraz niedostępny",
+      "connectedToGarminWithApiKey": "Połączono z Garminem za pomocą osobistego klucza API",
+      "garminPersonalApiKeyReplace": "Klucz jest przechowywany zaszyfrowany i nigdy więcej nie zostanie wyświetlony. Aby użyć nowego klucza, najpierw rozłącz Garmina i dodaj go ponownie."
     },
     "externalProviderList": {
       "dragToReorderProvider": "Przeciągnij, aby zmienić kolejność dostawców",
@@ -3364,7 +3542,6 @@
       "passwordIsRequired": "Hasło jest wymagane.",
       "scanQRCodeToVerify": "Zeskanuj kod QR, aby zweryfikować.",
       "totpDisabled": "TOTP wyłączone.",
-      "backupCodesGenerated": "Wygenerowano kody zapasowe.",
       "failedToPerformAction": "Nie udało się wykonać działania",
       "totpVerifiedAndEnabled": "TOTP zweryfikowane i włączone!",
       "failedToVerifyTOTP": "Nie udało się zweryfikować TOTP: {{message}}",
@@ -3403,11 +3580,7 @@
       "updated": "Zaktualizowano: {{updated}}",
       "howToImproveThis": "Jak to poprawić?",
       "helpImproveThisIntegrationBy": "Pomóż ulepszyć tę integrację, udostępniając zanonimizowane dane próbkowe!",
-      "supportedLanguagesEnglishEnGerman": "Obsługiwane języki: <strong>angielski (en)</strong>, <strong2>niemiecki (de)</strong2>, <strong3>francuski (fr)</strong3> i <strong4>włoski (it)</strong4>. Domyślnie angielski, jeśli Twój aktywny język nie jest obsługiwany. <link>Szwajcarska Baza Składu Żywności</link>",
       "importingCatalogFoods": "Importowanie katalogu: {{processed}} / {{total}} produktów",
-      "fetchesExerciseDataDirectlyFrom2": "Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności <link>yuhonas/free-exercise-db na GitHubie</link>.",
-      "theWgerProviderIsPublic2": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <link>strony projektu wger</link>.",
-      "forMoreDetailsOrTo2": "Więcej szczegółów oraz zarządzanie integracją znajdziesz na <link>{{label}}</link>.",
       "lastSync2": "Ostatnia synchronizacja: {{value}}",
       "tokenExpires2": "Token wygasa: {{value}}",
       "noteFromCodewithCJIDon": "<strong>Uwaga od CodewithCJ:</strong> nie posiadam urządzenia/subskrypcji {{provider_name}}.",
@@ -3424,7 +3597,12 @@
       "mcpServerToolCount_many": "Czat może użyć {{count}} narzędzi",
       "mcpServerSendsUserId": "Mówi serwerowi, kto czatuje",
       "importingCatalogFoodsUnknownTotal": "Importowanie katalogu: przetworzono produktów: {{processed}}",
-      "mcpServerTrustsResults": "Dodaje produkty z wyników bez pytania"
+      "mcpServerTrustsResults": "Dodaje produkty z wyników bez pytania",
+      "supportedLanguagesEnglishEnGerman2": "Obsługiwane języki: <strong>angielski (en)</strong>, <strong2>niemiecki (de)</strong2>, <strong3>francuski (fr)</strong3> i <strong4>włoski (it)</strong4>. Domyślnie używa angielskiego, jeśli aktywny język nie jest obsługiwany. <site>Szwajcarska Baza Składu Żywności</site>",
+      "fetchesExerciseDataDirectlyFrom3": "Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności pod adresem <site>yuhonas/free-exercise-db na GitHub</site>.",
+      "theWgerProviderIsPublic3": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <site>strony projektu wger</site>.",
+      "forMoreDetailsOrTo3": "Więcej szczegółów lub zarządzanie integracją znajdziesz pod adresem <site>{{label}}</site>.",
+      "garminPersonalApiKeyRefused": "Garmin nie przyjmuje już tego osobistego klucza API. Rozłącz, utwórz nowy klucz w Garmin Connect i dodaj Garmina ponownie."
     },
     "providerSpecificFields": {
       "appURL": "Adres URL aplikacji",
@@ -3449,22 +3627,25 @@
       "getYourAPIKeyFrom": "Pobierz swój klucz API z Hevy: Ustawienia > Klucz API.",
       "syncEntireHistoryOnConnect": "Synchronizuj całą historię przy łączeniu",
       "selectRegion": "Wybierz region",
-      "openFoodFactsIsA2": "Open Food Facts to baza tworzona przez społeczność, obsługująca lokalizację. Sparky automatycznie odpytuje produkty w języku ustawionym jako aktywny w SparkyFitness. Więcej informacji znajdziesz w <link>portalu Open Food Facts</link> lub w <link2>wiki tłumaczeń Open Food Facts</link2>.",
-      "thisIntegrationUsesOAuth2You2": "Ta integracja korzysta z OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do niego w celu autoryzacji.<br/>W <link>{{dashboard}}</link> musisz ustawić adres URL wywołania zwrotnego na:",
-      "stravaIntegrationUsesOAuth2You2": "Integracja Strava korzysta z OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do Strava w celu autoryzacji.<br/>W <link>panelu Strava API</link> musisz ustawić „Authorization Callback Domain” na:",
       "noteGarminConnectIntegrationIs2": "Uwaga: integracja Garmin Connect była testowana tylko z kilkoma metrykami. Upewnij się, że Twój Docker Compose jest zaktualizowany o sekcję Garmin.<br/>Sparky Fitness nie przechowuje Twojego e-maila ani hasła Garmin. Są używane wyłącznie podczas logowania w celu uzyskania bezpiecznych tokenów.",
       "generateAnAPIKeyIn2": "Wygeneruj klucz API w aplikacji Liftosaur: Ustawienia > Klucze API (zaczyna się od <span>lftsk_</span>). Korzystanie z API Liftosaur wymaga subskrypcji Liftosaur Pro.",
-      "getYourAppIDAnd2": "Pobierz App ID i App Key z <link>portalu deweloperskiego Nutritionix</link>.",
-      "noteForFatsecretYouNeed2": "Uwaga: dla Fatsecret musisz skonfigurować umieszczenie <strong>Twojego publicznego adresu IP</strong> na białej liście na koncie dewelopera Fatsecret. Ten proces może potrwać do 24 godzin.<br/>Pobierz Client ID i Client Secret z <link>Fatsecret Platform Dashboard</link>, w sekcji <strong2>REST API OAuth 2.0 Credentials</strong2> (nie OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Pobierz swój klucz API z <link>przewodnika USDA FoodData Central API</link>.",
       "theSwissFoodCompositionDatabase2": "API Szwajcarskiej Bazy Składu Żywności jest darmowe, publiczne i nie wymaga danych uwierzytelniających. Obsługiwane języki wyszukiwania i etykiet wartości odżywczych to <strong>angielski (en)</strong>, <strong2>niemiecki (de)</strong2>, <strong3>francuski (fr)</strong3> i <strong4>włoski (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Jeśli Twój aktywny język w SparkyFitness nie jest obsługiwany, zapytania API domyślnie użyją angielskiego. Szczegóły znajdziesz w oficjalnym portalu <link>Szwajcarska Baza Składu Żywności</link>.",
-      "theFreeExerciseDBProvider2": "Dostawca Free Exercise DB jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności <link>yuhonas/free-exercise-db na GitHubie</link>.",
-      "theWgerProviderIsPublic2": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <link>strony projektu wger</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(nieprzetestowane)</span>",
       "mainlandChinaMcpcnCorosCom": "Chiny kontynentalne (mcpcn.coros.com) <span>(nieprzetestowane)</span>",
       "ensureLocalUrl": "Upewnij się też, że lokalny adres URL jest poprawny, jeśli testujesz lokalnie.",
-      "stravaCallbackNote": "Uwaga: adres URL wywołania zwrotnego Strava na serwerze jest skonfigurowany na: <strong>{{value}}</strong>"
+      "stravaCallbackNote": "Uwaga: adres URL wywołania zwrotnego Strava na serwerze jest skonfigurowany na: <strong>{{value}}</strong>",
+      "openFoodFactsIsA3": "Open Food Facts to tworzona przez społeczność baza danych obsługująca lokalizację. Sparky automatycznie wyszukuje produkty w aktywnym języku ustawionym w SparkyFitness. Więcej informacji znajdziesz w <site>portalu Open Food Facts</site> lub w <link2>wiki tłumaczeń Open Food Facts</link2>.",
+      "thisIntegrationUsesOAuth2You3": "Ta integracja używa OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do dostawcy, aby autoryzować dostęp.<br/>W swoim <site>{{dashboard}}</site> musisz ustawić adres URL wywołania zwrotnego na:",
+      "stravaIntegrationUsesOAuth2You3": "Integracja Strava używa OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do Strava, aby autoryzować dostęp.<br/>W swoim <site>panelu API Strava</site> musisz ustawić pole „Authorization Callback Domain” na:",
+      "getYourAppIDAnd3": "Pobierz swój App ID i App Key z <site>portalu deweloperskiego Nutritionix</site>.",
+      "noteForFatsecretYouNeed3": "Uwaga: w przypadku Fatsecret musisz skonfigurować whitelistę <strong>swojego publicznego adresu IP</strong> w swoim koncie deweloperskim Fatsecret. Ten proces może potrwać do 24 godzin.<br/>Pobierz swój Client ID i Client Secret z <site>panelu platformy Fatsecret</site> w sekcji <strong2>REST API OAuth 2.0 Credentials</strong2> (nie OAuth 1.0 Consumer Key/Secret).",
+      "getYourAPIKeyFrom4": "Pobierz swój klucz API z <site>przewodnika API USDA FoodData Central</site>.",
+      "ifYourActiveLanguageIn3": "Jeśli aktywny język w SparkyFitness nie jest obsługiwany, zapytania API będą domyślnie używać angielskiego. Więcej szczegółów znajdziesz na oficjalnym portalu <site>Szwajcarskiej Bazy Składu Żywności</site>.",
+      "theFreeExerciseDBProvider3": "Dostawca Free Exercise DB jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności pod adresem <site>yuhonas/free-exercise-db na GitHub</site>.",
+      "theWgerProviderIsPublic3": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <site>strony projektu wger</site>.",
+      "garminPersonalApiKey": "Osobisty klucz API",
+      "enterGarminPersonalApiKey": "Wklej swój osobisty klucz API Garmin",
+      "garminPersonalApiKeyHelp": "Utwórz klucz w Garmin Connect w sekcji <link>Ustawienia, Osobisty token API</link>. Oficjalne API Garmina jest tylko do odczytu i ma mniej wskaźników niż Garmin Connect (nieoficjalne): wysyłanie treningów do zegarka nie jest dostępne."
     },
     "waterContainerManager": {
       "food": "Produkt",
@@ -3726,6 +3907,23 @@
       },
       "recipesTab": {
         "label": "Karta Przepisy"
+      },
+      "seasonal": {
+        "title": "Efekty sezonowe",
+        "description": "Śnieg w okresie Bożego Narodzenia, fajerwerki w okolicach Nowego Roku i Twoje Podsumowanie roku w Dzienniku."
+      },
+      "recipeBook": {
+        "label": "Książka przepisów",
+        "discardChanges": "Odrzuć zmiany w przepisie",
+        "paused": "Książka przepisów jest wyłączona. Włącz ją ponownie, aby kontynuować szkic.",
+        "description": "Pokazuj szczegóły przepisów, filtry, instrukcje gotowania oraz import z linku, tekstu lub zdjęcia. Zapisane posiłki pozostają dostępne po wyłączeniu."
+      },
+      "social": {
+        "description": "Tablica, na której udostępniasz wpisy, posiłki i treningi obserwującym, rodzinie lub wszystkim na tym serwerze. Wyłączenie ukrywa ją; Twoje wpisy pozostają."
+      },
+      "repCounting": {
+        "description": "Naucz aplikację własnego ruchu z filmu, aby liczyła powtórzenia. Funkcja w wersji beta.",
+        "title": "Liczenie powtórzeń"
       }
     },
     "foodProviders": {
@@ -3802,8 +4000,8 @@
       "testFailed": "Test webhooka nie powiódł się."
     },
     "bls": {
-      "dialogTitle": "Import masowy niemieckiego federalnego kodu żywności (Bundeslebensmittelschlüssel)",
-      "dialogDescription": "Zaimportuj lub zaktualizuj katalog żywności niemieckiego federalnego kodu żywności (Bundeslebensmittelschlüssel) na tej instancji, aby można było przeszukiwać go jak każdego innego dostawcę produktów.",
+      "dialogTitle": "Import masowy niemieckiej bazy danych żywności (BLS)",
+      "dialogDescription": "Zaimportuj lub zaktualizuj katalog żywności Bundeslebensmittelschlüssel (BLS) na tej instancji, aby można było przeszukiwać go jak każdego innego dostawcę produktów.",
       "importingProgress": "Trwa importowanie katalogu...",
       "processed2": "Przetworzono: <processed>{{processed}}</processed> / <total>{{total}}</total>",
       "processedOnly": "Przetworzono: <processed>{{processed}}</processed>",
@@ -3817,22 +4015,21 @@
       "sourceLabel": "Źródło",
       "officialSource": "Pobierz z oficjalnego źródła (domyślnie)",
       "uploadZip": "Prześlij lokalne archiwum ZIP",
-      "customUrl": "Pobierz z linku",
-      "urlLabel": "Link do archiwum ZIP z BLS",
-      "urlHelp": "Link https do publicznego archiwum ZIP z BLS. W logach i przy wersji zapisywany jest tylko jego host.",
-      "urlInvalid": "Wprowadź pełny link rozpoczynający się od https://.",
-      "urlNotAllowed": "Link nie może zawierać nazwy użytkownika, hasła ani fragmentu #.",
       "zipFileLabel": "Archiwum ZIP z BLS",
       "uploadHelp": "Wybierz archiwum ZIP z BLS pobrane ze strony blsdb.de.",
       "catalogBusy": "Katalog jest właśnie finalizowany. Przyciski Rozpocznij import i Usuń będą znów dostępne za chwilę.",
       "licenceNotice": "Dane żywnościowe pochodzą z Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS) na licencji <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>.",
-      "providerCardLicence": "Zawiera informacje opublikowane przez Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS) na licencji <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Obsługiwane języki: <3>niemiecki (de)</3> i <5>angielski (en)</5>. <7>Bundeslebensmittelschlüssel (BLS)</7>",
+      "providerCardLicence": "Bundeslebensmittelschlüssel (BLS), opublikowany przez Max Rubner-Institut na licencji <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Obsługiwane języki: <3>niemiecki (de)</3> i <5>angielski (en)</5>.",
       "clearCatalog": "Usuń katalog BLS",
       "startImport": "Rozpocznij import",
       "confirmDeleteTitle": "Usunąć katalog BLS?",
       "confirmDeleteDesc": "Spowoduje to usunięcie zaimportowanej wersji BLS z tej instancji. Produkty zapisane już w dziennikach zostaną zachowane jako migawki.",
       "importFailedToStart": "Nie udało się rozpocząć importu.",
-      "deleteFailed": "Nie udało się usunąć katalogu."
+      "deleteFailed": "Nie udało się usunąć katalogu.",
+      "needArchive": "Nie masz pliku?",
+      "downloadArchiveLink": "Pobierz oficjalne archiwum ZIP BLS (14 MB)",
+      "providerSpecificDescription": "Niemiecka baza danych żywności (Bundeslebensmittelschlüssel, BLS) jest publikowana przez Max Rubner-Institut i wydana na licencji <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Jest darmowa, publiczna i nie wymaga danych uwierzytelniających. Obsługiwane języki to <3>niemiecki (de)</3> i <5>angielski (en)</5>.",
+      "providerSpecificPortal": "Więcej szczegółów znajdziesz na oficjalnej stronie <1>Max Rubner-Institut BLS</1>."
     },
     "chatWrite": {
       "title": "Gdy Sparky chce zmienić Twoje dane",
@@ -3856,6 +4053,139 @@
       },
       "loadError": "Nie udało się wczytać tego ustawienia czatu.",
       "saveError": "Nie udało się zapisać tego ustawienia czatu."
+    },
+    "measurementSources": {
+      "title": "Źródła pomiarów",
+      "description": "Gdy ranking jest włączony i dwa źródła zapiszą ten sam pomiar ciała lub dzienne kalorie aktywne, zostaje wyższa wartość, a Twoje własne wpisy zawsze mają pierwszeństwo. Kroki zawsze zachowują najwyższą sumę.",
+      "rank": "Uszereguj źródła",
+      "unranked": "jeszcze nie uszeregowano",
+      "off": "Wyłączone: zostaje ostatnie zsynchronizowane źródło.",
+      "moveUp": "Przenieś {{source}} w górę",
+      "moveDown": "Przenieś {{source}} w dół",
+      "saved": "Zapisano kolejność źródeł.",
+      "failedToLoad": "Nie udało się wczytać źródeł pomiarów.",
+      "failedToSave": "Nie udało się zapisać kolejności źródeł."
+    },
+    "dexcomRegion": {
+      "label": "Region",
+      "us": "Stany Zjednoczone",
+      "eu": "Europa",
+      "jp": "Japonia",
+      "sandbox": "Piaskownica (dane testowe)",
+      "help": "Wybierz region, do którego należy Twoje konto Dexcom. Dane Dexcom docierają z godzinnym opóźnieniem w Stanach Zjednoczonych i z trzygodzinnym opóźnieniem w pozostałych regionach."
+    },
+    "search": {
+      "avatar": "Zdjęcie profilowe",
+      "keywords": {
+        "dateOfBirth": "wiek, data urodzenia",
+        "language": "tłumaczenie, język",
+        "weightUnit": "kg, lbs, funty, system metryczny",
+        "measurementUnit": "cm, cale, system metryczny",
+        "distanceUnit": "km, mile",
+        "glucoseUnit": "mg/dL, mmol/L, cukier",
+        "temperatureUnit": "celsjusz, fahrenheit",
+        "energyUnit": "kcal, kJ, kalorie",
+        "alcohol": "alkohol",
+        "bedtime": "sen",
+        "features": "wyłącz, ukryj, włącz, post, leki, cykl, uważność, higiena jamy ustnej",
+        "tabs": "nawigacja, menu",
+        "familyAccess": "udostępnianie, pełnomocnik, uprawnienia",
+        "accountHistory": "aktywność, audyt, logowania",
+        "recovery": "zaufane kontakty, nie pamiętam hasła",
+        "dataExport": "pobieranie, kopia zapasowa, CSV",
+        "email": "zmiana e-maila",
+        "mfa": "2FA, dwuetapowe, aplikacja uwierzytelniająca, kody odzyskiwania",
+        "customMeals": "kategorie posiłków, typy posiłków",
+        "calorieAdjustment": "kalorie z treningu",
+        "goalMode": "redukcja, masa, utrzymanie, utrata masy ciała",
+        "water": "nawodnienie, napój",
+        "customCategories": "pomiary, nawyki, rutyny",
+        "providers": "integracje, synchronizacja, Garmin, Fitbit, Withings, Oura, Open Food Facts, USDA",
+        "aiService": "OpenAI, Gemini, Claude, model",
+        "apiKeys": "token",
+        "developer": "dokumentacja API, Swagger",
+        "negativeAdjustment": "ujemny, deficyt",
+        "externalBmr": "inteligentna waga, BMR urządzenia",
+        "weighInMacros": "białko na kg, masa ciała",
+        "calorieThreshold": "przerwanie postu, kawa, przekąska",
+        "preEndAlert": "przypomnienie, powiadomienie",
+        "mealDuration": "czas jedzenia",
+        "fertileWindow": "owulacja",
+        "variation": "zamiana ćwiczenia",
+        "chatModel": "aktywna usługa AI",
+        "visionModel": "zdjęcie, skan etykiety",
+        "zoneDisplay": "bpm, procent",
+        "dataImport": "CSV, FIT, Flo, dziennik, ćwiczenia",
+        "allergens": "alergia, Open Food Facts",
+        "calculationMethod": "adaptacyjne TDEE, wzór",
+        "customPercentage": "deficyt, nadwyżka",
+        "weeklyWeight": "utrata, przyrost, tygodniowo",
+        "calorieCycling": "dzień treningowy, dzień odpoczynku",
+        "exerciseSplit": "białko, węglowodany, tłuszcz",
+        "breastfeeding": "karmienie piersią, laktacja",
+        "conditions": "PCOS, endometrioza",
+        "coachTone": "osobowość, styl",
+        "checkInTimes": "harmonogram, godzina, powiadomienie",
+        "pauseCoaches": "choroba, podróż, wyciszenie",
+        "coachList": "regeneracja, odżywianie, sen, trening, nawyki",
+        "offContributions": "współtworzenie",
+        "chatWrite": "potwierdzanie zmian, uprawnienia",
+        "voiceInput": "mikrofon, mowa",
+        "voiceRecognition": "transkrypcja",
+        "clearHistory": "usuwanie wiadomości",
+        "tokenStats": "koszt",
+        "sourceRanking": "priorytet pomiarów, duplikaty, preferowane źródło",
+        "messageTimestamps": "data, czas, zegar, trener"
+      },
+      "placeholder": "Szukaj w ustawieniach",
+      "clear": "Wyczyść wyszukiwanie",
+      "noResults": "Nie znaleziono ustawień",
+      "calorieThreshold": "Próg kalorii",
+      "zoneDisplay": "Wyświetlanie stref",
+      "customAllergen": "Własny alergen",
+      "energyUnit": "Jednostka energii",
+      "customPercentage": "Własny procent celu",
+      "weeklyWeightGoal": "Tygodniowy cel masy ciała",
+      "calorieCycling": "Cyklowanie kalorii",
+      "activitySeparate": "Licz kalorie aktywności osobno",
+      "exerciseSplit": "Podział makroskładników z kalorii treningu",
+      "breastfeeding": "Kalorie z karmienia piersią",
+      "barcodeFallback": "Zastępcze wyszukiwanie po kodzie kreskowym w Open Food Facts",
+      "offLanguage": "Język produktów Open Food Facts",
+      "chatWriteMode": "Zapis w czacie",
+      "voiceInput": "Wprowadzanie głosowe",
+      "voiceRecognition": "Rozpoznawanie mowy",
+      "voiceModel": "Model głosowy",
+      "autoClearHistory": "Automatycznie czyść historię czatu",
+      "aiConversions": "Przeliczanie jednostek z pomocą AI",
+      "tokenStats": "Pokazuj wykorzystanie tokenów",
+      "messageTimestamps": "Pokazuj znaczniki czasu wiadomości"
+    },
+    "fineli": {
+      "dialogTitle": "Import fińskiej bazy żywności (Fineli)",
+      "dialogDescription": "Zaimportuj lub zaktualizuj katalog żywności Fineli w tej instancji, aby można było go przeszukiwać jak każdego innego dostawcę żywności.",
+      "noCatalog": "W tej instancji nie zaimportowano jeszcze żadnego wydania Fineli.",
+      "stepOpen": "Otwórz stronę otwartych danych Fineli.",
+      "stepDownload": "Pobierz pakiet podstawowy 2 (ZIP, 1,9 MB). Nie rozpakowuj go.",
+      "stepUpload": "Prześlij tutaj plik ZIP.",
+      "openWebsite": "Otwórz stronę Fineli",
+      "zipFileLabel": "Archiwum ZIP Fineli",
+      "uploadHelp": "Pakiet podstawowy 1 też działa, ale ma 19 mniej składników odżywczych: zaimportowanie go zamiast pakietu 2 usuwa je z katalogu.",
+      "clearCatalog": "Usuń katalog Fineli",
+      "confirmDeleteTitle": "Usunąć katalog Fineli?",
+      "confirmDeleteDesc": "Usuwa zaimportowane wydanie Fineli z tej instancji. Produkty już zapisane w dziennikach są zachowywane jako migawki.",
+      "release": "Wydanie {{version}}.",
+      "credit": "Dane żywnościowe: Fiński Instytut Zdrowia i Opieki Społecznej (THL), <site>Fineli</site>. Licencja <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Dostosowano do SparkyFitness: jednostki energii, węglowodany i format nazw. THL nie odpowiada za błędy w danych."
+    },
+    "matvaretabellen": {
+      "dialogTitle": "Import norweskiej bazy żywności (Matvaretabellen)",
+      "dialogDescription": "Zaimportuj lub zaktualizuj katalog żywności Matvaretabellen w tej instancji, aby można było go przeszukiwać jak każdego innego dostawcę żywności.",
+      "noCatalog": "W tej instancji nie zaimportowano jeszcze żadnego wydania Matvaretabellen. Rozpoczęcie importu pobiera bieżące wydanie z matvaretabellen.no.",
+      "clearCatalog": "Usuń katalog",
+      "confirmDeleteTitle": "Usunąć katalog Matvaretabellen?",
+      "confirmDeleteDesc": "Usuwa zaimportowane wydanie Matvaretabellen z tej instancji. Produkty już zapisane w dziennikach są zachowywane jako migawki.",
+      "release": "Wydanie {{version}}.",
+      "credit": "Dane żywnościowe: <site>Matvaretabellen</site>, Norweski Urząd ds. Bezpieczeństwa Żywności. Licencja <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Dostosowano do SparkyFitness: błonnik dodano do węglowodanów."
     }
   },
   "admin": {
@@ -4076,7 +4406,13 @@
       "bulkDeleteConfirm": "Usunąć {{count}} użytkowników i wszystkie ich dane? Tej operacji nie można cofnąć. Twoje własne konto nie zostanie objęte.",
       "disable": "Wyłącz",
       "enable": "Włącz",
-      "unknownUser": "Użytkownik"
+      "unknownUser": "Użytkownik",
+      "inviteLabel": "Zaproś kogoś e-mailem",
+      "invite": "Zaproś",
+      "inviteLink": "Poczta e-mail nie jest skonfigurowana, więc wyślij ten link samodzielnie. Działa jednorazowo przez 7 dni.",
+      "inviteExpires": "wygasa {{date}}",
+      "revokeInvite": "Odbierz zaproszenie",
+      "childAccount": "Konto dziecka"
     },
     "globalProviderSettings": {
       "globalDataProviders": "Globalni dostawcy danych",
@@ -4101,7 +4437,8 @@
     "challenges": {
       "title": "Wyzwania",
       "label": "Zezwalaj na wyzwania i rankingi grupowe na tym serwerze",
-      "help": "Użytkownicy mogą rozpoczynać wyzwania, zapraszać innych kodem i widzieć nawzajem swoje wyniki, nigdy swoje dzienniki. Po wyłączeniu wyzwania są ukryte, a punktacja się zatrzymuje; nic nie jest usuwane."
+      "help": "Użytkownicy mogą rozpoczynać wyzwania, zapraszać innych kodem i widzieć nawzajem swoje wyniki, nigdy swoje dzienniki. Po wyłączeniu wyzwania są ukryte, a punktacja się zatrzymuje; nic nie jest usuwane.",
+      "description": "Włączaj lub wyłączaj wyzwania i rankingi grupowe."
     },
     "customFoodSource": {
       "title": "Własne źródło produktów",
@@ -4156,6 +4493,29 @@
       "saveError": "Nie udało się zapisać własnego źródła produktów.",
       "deleteSuccess": "Własne źródło produktów usunięte.",
       "deleteError": "Nie udało się usunąć własnego źródła produktów."
+    },
+    "childAccounts": {
+      "title": "Konta dzieci",
+      "label": "Zezwalaj na nowe konta dzieci",
+      "help": "Domyślnie wyłączone. Wyłączenie tej opcji zatrzymuje tworzenie nowych kont dzieci i nowych rodziców. Istniejące konta dzieci i ich rodzice nadal działają. Akceptowanie kont dzieci może nakładać obowiązki prawne, takie jak COPPA lub RODO, na osobę prowadzącą serwer."
+    },
+    "social": {
+      "enable": "Zezwól na Społeczność na tym serwerze",
+      "contact": "Kontakt w sprawie zgłoszeń",
+      "words": "Zablokowane słowa, jedno w wierszu",
+      "reports": "Otwarte zgłoszenia",
+      "reportedPhoto": "Zgłoszone zdjęcie",
+      "noReports": "Brak otwartych zgłoszeń.",
+      "hide": "Ukryj treść",
+      "resolve": "Oznacz jako rozwiązane",
+      "dismiss": "Odrzuć",
+      "title": "Społeczność",
+      "contactHelp": "Adres e-mail lub imię. Ludzie widzą go razem z zasadami społeczności, gdy dołączają do Społeczności, aby wiedzieć, z kim się skontaktować w razie problemu.",
+      "description": "Włączaj lub wyłączaj Społeczność, blokuj słowa i odpowiadaj na zgłoszenia.",
+      "openReports_one": "{{count}} otwarte zgłoszenie",
+      "openReports_other": "{{count}} open reports",
+      "openReports_few": "{{count}} otwarte zgłoszenia",
+      "openReports_many": "{{count}} otwartych zgłoszeń"
     }
   },
   "goals": {
@@ -4489,7 +4849,8 @@
     "servingUnit_one": "porcja",
     "servingUnit_other": "servings",
     "servingUnit_few": "porcje",
-    "servingUnit_many": "porcji"
+    "servingUnit_many": "porcji",
+    "done": "Gotowe"
   },
   "diary": {
     "nutritionSummary": "Podsumowanie odżywiania",
@@ -4702,7 +5063,6 @@
     "copyFamilyToSuccess": "Wpisy skopiowano do rodziny.",
     "copySourceTitleFamily": "Źródło (rodzina)",
     "copySourceTitleSelf": "Źródło (Ty)",
-    "copySuccess": "Wpisy skopiowano pomyślnie.",
     "deleteError": "Nie udało się usunąć wpisu.",
     "deleteSuccess": "Wpis usunięto.",
     "exerciseEntry": {
@@ -4981,7 +5341,14 @@
     "copyFuture": "Zmiany dotyczą tylko przyszłych kopiowań.",
     "askAgain": "Pytaj ponownie przy kopiowaniu z wczoraj",
     "copiedYesterday": "Skopiowano z wczoraj: {{meal}}",
-    "copyAtCurrentTime": "Ustaw czas zjedzenia na bieżącą porę dnia"
+    "copyAtCurrentTime": "Ustaw czas zjedzenia na bieżącą porę dnia",
+    "customReport": {
+      "days": "Wyświetlane dni",
+      "dayCount_one": "{{count}} dzień",
+      "dayCount_other": "{{count}} days",
+      "dayCount_few": "{{count}} dni",
+      "dayCount_many": "{{count}} dni"
+    }
   },
   "foodDiary": {
     "title": "Dziennik posiłków",
@@ -5083,7 +5450,7 @@
     "enterHeight": "Wzrost w",
     "bodyFatPercentage": "% tkanki tłuszczowej",
     "useRecent": "Użyj ostatnich",
-    "useMostRecentForCalculation": "Użyj najnowszych wymiarów do obliczenia tkanki tłuszczowej",
+    "useMostRecentForCalculation": "Wypełnij puste pola masy ciała, wzrostu, talii, szyi i bioder Twoimi ostatnio zapisanymi wartościami do obliczenia tkanki tłuszczowej",
     "enterBodyFatPercentage": "Wpisz procent tkanki tłuszczowej",
     "calculate": "Oblicz",
     "notesOptional": "Notatki (opcjonalnie)",
@@ -5248,7 +5615,77 @@
         "obesity_1": "Otyłość stopnia I",
         "obesity_2": "Otyłość stopnia II",
         "obesity_3": "Otyłość stopnia III"
-      }
+      },
+      "recordedBodyFat": "Ten dzień ma już zapisaną wartość tkanki tłuszczowej, więc nie pokazujemy szacunku. Obliczenia korzystają z zapisanej wartości."
+    },
+    "bodyFatProfileRequired": "Ustaw płeć w profilu, aby skorzystać z tego obliczenia.",
+    "bodyFatUncomputable": "Te pomiary nie dają prawidłowego procentu tkanki tłuszczowej. Sprawdź wartości talii, szyi, wzrostu i bioder.",
+    "bodyScan": {
+      "dayFailed": "Nie udało się sprawdzić, co ten dzień już zawiera.",
+      "photoTooLarge": "To zdjęcie jest zbyt duże do odczytania (limit 6 MB). Spróbuj mniejszego zdjęcia lub zrzutu ekranu.",
+      "fileTooLarge": "Ten plik jest zbyt duży do odczytania (limit 14 MB).",
+      "scanFailed": "Nie udało się odczytać tego wyniku.",
+      "saved": "Dodano do {{date}}",
+      "bodyFat": "Tkanka tłuszczowa",
+      "bodyFatMass": "Masa tkanki tłuszczowej",
+      "skeletalMuscleMass": "Masa mięśni szkieletowych",
+      "totalBodyWater": "Całkowita woda w organizmie",
+      "visceralFatLevel": "Poziom tłuszczu trzewnego",
+      "visceralFatArea": "Powierzchnia tłuszczu trzewnego",
+      "bmr": "BMR",
+      "fills": "Wypełnia {{name}}",
+      "categoryUnit": "Twój pomiar „{{name}}” nie może przyjąć tej wartości. Wybierz inną.",
+      "outOfRange": "Ta liczba jest poza możliwym zakresem. Sprawdź ją i jednostkę.",
+      "notANumber": "Wpisz liczbę, aby to zapisać.",
+      "aboveWeight": "To nie jest mniejsze od masy ciała. Sprawdź tę liczbę.",
+      "fatMismatch": "{{value}} {{unit}} to {{percent}}% Twojej masy ciała, ale wynik podaje {{printed}}%. Sprawdź tę liczbę.",
+      "reviewTitle": "Sprawdź wartości",
+      "cta": "Zeskanuj wynik badania",
+      "reviewHint": "Porównaj je ze swoim wynikiem. Nic nie zostanie zapisane, dopóki nie wybierzesz Zapisz.",
+      "intro": "Wybierz wynik InBody, Tanita lub podobny, jako PDF, zdjęcie lub zrzut ekranu. Wynik jest wysyłany do Twojego dostawcy AI, wraz z wszelkimi wydrukowanymi na nim danymi osobowymi, wiekiem lub identyfikatorem. Sparky nie przechowuje pliku.",
+      "reading": "Odczytuję Twój wynik...",
+      "chooseFile": "Wybierz PDF lub zdjęcie",
+      "aiSettings": "Otwórz ustawienia AI",
+      "zoom": "Powiększ wynik",
+      "sheetAlt": "Twój wynik badania",
+      "date": "Data badania",
+      "sheetUnit": "Jednostka wyniku",
+      "noDate": "Na wyniku nie znaleziono daty. Sprawdź datę powyżej.",
+      "ambiguousDate": "Datę na wyniku można odczytać na dwa sposoby. Która to?",
+      "dateInvalid": "Podaj datę badania.",
+      "dateFuture": "Data badania nie może być w przyszłości.",
+      "include": "Uwzględnij {{name}}",
+      "valueFor": "Wartość dla {{name}}",
+      "existing": "Zapisałeś już {{value}} {{unit}} tego dnia. Włącz, aby to zastąpić.",
+      "alreadySaved": "Już zapisano tego dnia.",
+      "segmental": "Wyniki segmentalne nie są importowane.",
+      "chooseAnother": "Wybierz inny wynik",
+      "saveFailed": "Nie udało się zapisać tych pomiarów.",
+      "saveCount_one": "Zapisz {{count}} pomiar",
+      "saveCount_other": "Save {{count}} measurements",
+      "saveCount_few": "Zapisz {{count}} pomiary",
+      "saveCount_many": "Zapisz {{count}} pomiarów",
+      "keptNote_one": "Zachowano {{count}} wartość już zapisaną tego dnia.",
+      "keptNote_other": "{{count}} values already logged that day were kept.",
+      "keptNote_few": "Zachowano {{count}} wartości już zapisane tego dnia.",
+      "keptNote_many": "Zachowano {{count}} wartości już zapisanych tego dnia.",
+      "leanBodyMass": "Beztłuszczowa masa ciała",
+      "dryLeanMass": "Sucha masa beztłuszczowa",
+      "intracellularWater": "Woda wewnątrzkomórkowa",
+      "extracellularWater": "Woda zewnątrzkomórkowa",
+      "ecwTbwRatio": "Stosunek ECW/TBW",
+      "smi": "Indeks mięśni szkieletowych (SMI)",
+      "sameDestination": "Inna wartość już trafia do „{{name}}”. Wybierz inną.",
+      "number": "Liczbowy",
+      "daily": "Dzienny",
+      "saveTo": "Zapisz {{name}} do",
+      "createNamed": "Nowy: {{name}}",
+      "toNamed": "Zapisuje do {{name}}",
+      "search": "Szukaj lub wpisz nową nazwę",
+      "createOption": "Utwórz „{{name}}”",
+      "selectAll": "Zaznacz wszystkie",
+      "selectNone": "Odznacz wszystkie",
+      "resetSelection": "Resetuj"
     }
   },
   "sleepTimelineEditor": {
@@ -5601,7 +6038,12 @@
     "quantityConsumed": "Spożyta ilość ({{servingUnit}})",
     "loadingIngredients": "Wczytywanie składników posiłku…",
     "retryLoad": "Ponów wczytywanie posiłku",
-    "macroGrams": "{{value}} g"
+    "macroGrams": "{{value}} g",
+    "templateYieldLoadError": "Nie udało się wczytać wydajności przepisu. Ponów próbę przed aktualizacją tego wpisu.",
+    "useIngredientSum": "Użyj sumy składników ({{weight}} {{unit}})",
+    "useRecipeWeight": "Użyj masy przepisu ({{weight}} {{unit}})",
+    "estimatedWeightTotal": "Szacowana masa: ~{{total}} {{unit}} łącznie",
+    "estimatedWeightPerServing": "Szacowana masa: ~{{total}} {{unit}} łącznie · ~{{perServing}} {{unit}} / porcja"
   },
   "mealPlanCalendar": {
     "title": "Plany posiłków",
@@ -5826,7 +6268,8 @@
     "showAll": "Pokaż wszystkie ({{count}})",
     "sleepDebtDisclaimerPersonalized": "*Dług snu jest obliczany na podstawie Twojego spersonalizowanego zapotrzebowania na sen wynoszącego {{time}}.",
     "total2": "Suma:",
-    "asleep": "Sen (nieokreślony)"
+    "asleep": "Sen (nieokreślony)",
+    "restless": "Niepokój"
   },
   "sleepAnalyticsTable": {
     "exportToCSV": "Eksportuj do CSV",
@@ -6151,7 +6594,8 @@
     "waterContent": "Zawartość wody",
     "alcohol": "Alkohol",
     "abv": "Alkohol (% obj.)",
-    "addedSugars": "Dodane cukry"
+    "addedSugars": "Dodane cukry",
+    "salt": "Sól"
   },
   "calculationSettings": {
     "showNetCarbs": "Pokaż wartość netto węglowodanów (węglowodany minus błonnik)",
@@ -6385,7 +6829,14 @@
     "debtSurplusDesc": "Masz nadwyżkę snu. Dzisiejsze zapotrzebowanie jest nieco niższe.",
     "trainingLoad": "Obciążenie treningowe",
     "recovery": "Regeneracja",
-    "recoveryScore": "{{score}}/100"
+    "recoveryScore": "{{score}}/100",
+    "bedtimeTonight": "Pora snu dziś w nocy",
+    "bedtimeReasonWeekday": "Aby obudzić się o {{wake}}, o Twojej zwykłej porze tego dnia, przy {{hours}} godz. {{minutes}} min snu i {{settling}} min na zaśnięcie.",
+    "bedtimeReasonOverall": "Aby obudzić się o {{wake}}, o Twojej zwykłej porze, przy {{hours}} godz. {{minutes}} min snu i {{settling}} min na zaśnięcie.",
+    "bedtimeNotEnough": "Za mało nocy: tylko {{nightsUsed}} z {{nightsNeeded}} ostatnich nocy ma porę snu i pobudki.",
+    "bedtimeSmallStep": "Nieduży krok wcześniej niż zwykle.",
+    "bedtimeInSettings": "Pora snu w Twoich ustawieniach: {{time}}",
+    "bedtimeChange": "Zmień"
   },
   "medications": {
     "tabs": {
@@ -7371,32 +7822,25 @@
       "conceptionProbability": "Prawdopodobieństwo poczęcia",
       "congratsDesc": "W tym cyklu zapisano pozytywny test ciążowy. Życzymy zdrowej i szczęśliwej ciąży!",
       "noOvulationEstimate": "Nie ma jeszcze dostępnej prognozy owulacji. Kontynuuj rejestrowanie danych, aby ją przewidzieć.",
-      "opkTestTitle": "Test owulacyjny (OPK / wyrzut LH)",
       "ovulationEstimateBasis": " na podstawie ",
       "ovulationEstimateDetail": "Owulacja jest przewidywana na ",
       "pregnancyModeStubDesc": "Tryb ciąży pojawi się wkrótce w fazie 4! Wtedy przeniesiemy Twoje statystyki.",
       "pregnancyModeStubTitle": "Tryb ciąży",
       "startPregnancyMode": "Uruchom tryb ciąży",
       "testCountdown": "Testowanie jest najdokładniejsze od 10. dnia po owulacji (za {{n}} dni). Spróbuj poczekać, aby uniknąć rozczarowania lub pomyłki z bladą kreską.",
-      "testDeleted": "Test usunięto",
-      "testDeletedDesc": "Usunięto wpis testu.",
       "testLogged": "Test zapisano",
       "testLoggedDesc": "Wynik testu został pomyślnie zapisany.",
-      "testLoggingTitle": "Testy owulacyjne i ciążowe",
-      "testLogsHistory": "Wpisy testów w tym cyklu",
       "testReady": "Osiągnięto {{dpo}}. dzień po owulacji! Zapisany teraz test ciążowy jest bardzo dokładny. Użyj pierwszego porannego moczu, aby uzyskać najwyższe stężenie.",
       "twoWeekWaitTitle": "Dwutygodniowe oczekiwanie (TWW)",
       "congratsTitle": "Gratulacje! 🎉",
       "dpo": "Dni po owulacji (DPO)",
       "fertileWindowChart": "Szansa na poczęcie w oknie płodności",
-      "hptTestTitle": "Test ciążowy (HPT)",
       "implantationDesc": "Zapłodniona komórka jajowa zwykle zagnieżdża się 6–12 dni po owulacji. W tym okresie często nie odczuwa się żadnych objawów albo pojawiają się łagodne skurcze i plamienie. Mogą one być nie do odróżnienia od typowych objawów PMS.",
       "implantationTitle": "Okno implantacji",
       "irregularCaveatDesc": "Prognozy mogą być mniej dokładne z powodu zmienności cyklu. Codzienne rejestrowanie podstawowej temperatury ciała (BBT) i testów owulacyjnych (OPK) zapewni najdokładniejsze określenie okna płodności.",
       "irregularCaveatTitle": "Wykryto nieregularny cykl",
       "logNegativeHpt": "Zarejestruj negatywny wynik testu ciążowego",
       "logPositiveHpt": "Zarejestruj pozytywny wynik testu ciążowego",
-      "logTestError": "Nie udało się zarejestrować testu. Spróbuj ponownie.",
       "ovulationIsEstimatedOnBased": "Owulację oszacowano na <strong>{{ovulationDate}}</strong> na podstawie <span>{{basis}}</span>."
     },
     "hormone": {
@@ -7449,7 +7893,42 @@
       "displayNameCapacityMlml": "{{displayName}} (<span>{{capacityMl}}</span> ml)",
       "energy": "Energia: {{energy}}"
     },
-    "ownerOnly": "Tylko właściciel konta może to widzieć i zmieniać."
+    "ownerOnly": "Tylko właściciel konta może to widzieć i zmieniać.",
+    "tests": {
+      "title": "Testy",
+      "addTitle": "Dodaj test",
+      "editTitle": "Edytuj test",
+      "empty": "Brak zapisanych testów.",
+      "earlierCycle": "Wcześniej w tym cyklu ({{total}})",
+      "earlier": "Wcześniejsze testy ({{total}})",
+      "ovulation": "Owulacja",
+      "ovulationLh": "Owulacja (LH)",
+      "pregnancy": "Ciąża",
+      "resultLabel": "Wynik",
+      "result": {
+        "negative": "Negatywny",
+        "low": "Niski",
+        "high": "Wysoki",
+        "peak": "Szczyt",
+        "invalid": "Nieprawidłowy",
+        "faint": "Ledwo widoczna",
+        "positive": "Pozytywny"
+      },
+      "peakHint": "Szczyt = pozytywny (wzrost LH)",
+      "date": "Data",
+      "time": "Czas",
+      "ratio": "Stosunek T/C (opcjonalnie)",
+      "ratioError": "Wpisz liczbę od 0 do 10.",
+      "ratioValue": "T/C {{ratio}}",
+      "note": "Notatka",
+      "disclaimer": "Wyłącznie do śledzenia. Wyniki i szacunki mogą nie być dokładne. To nie jest diagnoza ani metoda antykoncepcji. Porozmawiaj ze swoim lekarzem.",
+      "positiveTitle": "Zapisano pozytywny test ciążowy",
+      "positiveConfirm": "Potwierdź wynik u swojego lekarza.",
+      "startPregnancy": "Rozpocznij śledzenie ciąży",
+      "notNow": "Nie teraz",
+      "loadError": "Nie udało się wczytać testów.",
+      "switchMode": "Przełącz na tryb ciąży"
+    }
   },
   "onboarding": {
     "completeSetup": "Zakończ konfigurację",
@@ -7749,7 +8228,9 @@
       "mindfulness": "Oddychanie i medytacja",
       "offInMobileApp": "Obecnie wyłączone w aplikacji mobilnej",
       "offOnWebsite": "Obecnie wyłączone na stronie",
-      "skip": "Pomiń ten krok"
+      "skip": "Pomiń ten krok",
+      "recipeBook": "Przepisy i kroki gotowania",
+      "social": "Udostępniaj posiłki i treningi osobom na tym serwerze"
     }
   },
   "chat": {
@@ -7868,7 +8349,9 @@
       "exercise": "Ćwiczenie",
       "checkin": "Wpis dnia",
       "goals": "Cele",
-      "lookedUp": "Wyszukano {{name}}"
+      "lookedUp": "Wyszukano {{name}}",
+      "trainingWeek": "Tydzień treningowy",
+      "season": "Plan sezonu"
     },
     "outsideError": {
       "unavailable": "{{server}} nie odpowiedział. Spróbuj ponownie później.",
@@ -8450,7 +8933,7 @@
       "description": "Twój serwer wymaga logowania dwuetapowego dla każdego konta. Skonfiguruj poniżej aplikację uwierzytelniającą lub kody e-mail, aby kontynuować.",
       "signOut": "Wyloguj się",
       "continue": "Kontynuuj",
-      "done": "Logowanie dwuetapowe jest włączone. Zapisz poniżej kody odzyskiwania, a następnie kontynuuj."
+      "doneCreateCodes": "Logowanie dwuetapowe jest włączone. Naciśnij „Kontynuuj”, a następnie utwórz kody odzyskiwania w Ustawieniach w sekcji Zabezpieczenia konta."
     }
   },
   "pregnancy": {
@@ -8651,7 +9134,10 @@
       "leftShort": "L",
       "rightShort": "P",
       "bothShort": "LP"
-    }
+    },
+    "durationClock": "Czas trwania (m:ss)",
+    "durationClockPlaceholder": "m:ss",
+    "distanceSet": "Dystans serii {{setNumber}} ({{distanceUnit}})"
   },
   "success": "Sukces",
   "mood": {
@@ -8854,7 +9340,7 @@
   "error": "Błąd",
   "familyAccess": {
     "createError": "Nie udało się przyznać dostępu rodzinnego.",
-    "createSuccess": "Dostęp rodzinny przyznano pomyślnie.",
+    "createSuccess": "Prośba wysłana. Dostęp zacznie się, gdy ją zaakceptują.",
     "deleteError": "Nie udało się usunąć dostępu rodzinnego.",
     "deleteSuccess": "Dostęp rodzinny usunięto pomyślnie.",
     "toggleError": "Nie udało się zaktualizować stanu dostępu.",
@@ -8975,7 +9461,23 @@
     "garminWaterPushNow": "Wyślij wodę teraz",
     "garminWaterPushResult": "Wysłano {{count}} dzień/dni",
     "garminWaterPushRunError": "Nie udało się wysłać wody do Garmina.",
-    "garminWaterPushToggleError": "Nie udało się zapisać ustawienia wysyłania wody do Garmina."
+    "garminWaterPushToggleError": "Nie udało się zapisać ustawienia wysyłania wody do Garmina.",
+    "huaweiLinkError": "Nie udało się połączyć konta Huawei Health.",
+    "huaweiLinkSuccess": "Konto Huawei Health połączono pomyślnie!",
+    "huaweiCallback": {
+      "processing": "Przetwarzanie autoryzacji Huawei Health...",
+      "cancelled": "Autoryzacja Huawei została anulowana.",
+      "missingAuthorizationCodeInCallback": "Huawei nie autoryzował aplikacji. Sprawdź, czy Twoja aplikacja w HUAWEI Developers ma zatwierdzone wszystkie uprawnienia wymienione w przewodniku.",
+      "huaweiOAuthError": "Błąd OAuth Huawei Health"
+    },
+    "dexcomLinkError": "Nie udało się połączyć konta Dexcom.",
+    "dexcomLinkSuccess": "Pomyślnie połączono konto Dexcom!",
+    "dexcomCallback": {
+      "cancelled": "Autoryzacja Dexcom została anulowana.",
+      "dexcomOAuthError": "Błąd OAuth Dexcom",
+      "missingAuthorizationCodeInCallback": "Brak kodu autoryzacji w wywołaniu zwrotnym."
+    },
+    "garminPersonalApiConnectError": "Garmin nie zaakceptował tego osobistego klucza API."
   },
   "mealCreation": {
     "convertToMeal": "Utwórz posiłek z dziennika",
@@ -9128,7 +9630,26 @@
       "ready": "Gotowość",
       "begin": "Zacznij oddychać",
       "complete": "Zakończono",
-      "complete2": "Zakończ ({{breathElapsed}})"
+      "complete2": "Zakończ ({{breathElapsed}})",
+      "extendedExhaleName": "Wydłużony wydech",
+      "extendedExhaleDesc": "Dłuższy wydech, bez wstrzymań",
+      "customName": "Własny",
+      "customDesc": "Twoje własne sekundy dla każdego kroku",
+      "savedDesc": "Zapisany wzorzec",
+      "holdAfterInhale": "Wstrzymanie po wdechu",
+      "holdAfterExhale": "Wstrzymanie po wydechu",
+      "stepSeconds": "{{step}} (sek.)",
+      "customHint": "Pełne sekundy: od 1 do {{max}} na wdech i wydech, od 0 do {{max}} na wstrzymanie.",
+      "patternName": "Nazwa wzorca",
+      "patternNamePlaceholder": "np. Wieczorny oddech",
+      "savePattern": "Zapisz wzorzec",
+      "saveHint": "Zapisanie pod już używaną nazwą zastępuje ten wzorzec.",
+      "editPattern": "Edytuj wzorzec",
+      "deletePattern": "Usuń wzorzec",
+      "deletePatternTitle": "Usunąć „{{name}}”?",
+      "deletePatternDescription": "Sesje już zapisane z tym wzorcem pozostają bez zmian.",
+      "saveError": "Nie udało się zapisać wzorca.",
+      "deleteError": "Nie udało się usunąć wzorca."
     },
     "timer": {
       "title": "Minutnik medytacji",
@@ -9706,6 +10227,24 @@
         "dHalf": "Półmaraton",
         "perKm": "/km",
         "perMile": "/mi"
+      },
+      "paceByZone": {
+        "title": "Tempo według strefy tętna",
+        "subtitle": "Twoje średnie tempo w każdym miesiącu przy tym samym wysiłku. Oznaczone okrążenia rozgrzewkowe, regeneracyjne i schładzające są pomijane.",
+        "zone2": "Strefa 2 (łatwe tlenowe)",
+        "zone3": "Strefa 3 (tempo)",
+        "faster_one": "Szybsze tempo przy tym samym wysiłku ({{change}} w ciągu {{count}} miesiąca)",
+        "faster_other": "Getting faster at the same effort ({{change}} over {{count}} months)",
+        "faster_few": "Szybsze tempo przy tym samym wysiłku ({{change}} w ciągu {{count}} miesięcy)",
+        "faster_many": "Szybsze tempo przy tym samym wysiłku ({{change}} w ciągu {{count}} miesięcy)",
+        "slower_one": "Wolniejsze tempo przy tym samym wysiłku ({{change}} w ciągu {{count}} miesiąca)",
+        "slower_other": "Slower at the same effort ({{change}} over {{count}} months)",
+        "slower_few": "Wolniejsze tempo przy tym samym wysiłku ({{change}} w ciągu {{count}} miesięcy)",
+        "slower_many": "Wolniejsze tempo przy tym samym wysiłku ({{change}} w ciągu {{count}} miesięcy)",
+        "steady_one": "Stałe tempo przez {{count}} miesiąc",
+        "steady_other": "Steady over {{count}} months",
+        "steady_few": "Stałe tempo przez {{count}} miesiące",
+        "steady_many": "Stałe tempo przez {{count}} miesięcy"
       }
     },
     "matchedCourses": {
@@ -9775,7 +10314,8 @@
     "activityLogs": {
       "strength": "Dzienniki treningów siłowych",
       "cardio": "Mapy aktywności cardio i GPS",
-      "all": "Historia aktywności i mapy treningów"
+      "all": "Historia aktywności i mapy treningów",
+      "showMore": "Pokaż więcej treningów (pozostało: {{count}})"
     },
     "mobility": {
       "noSessions": "Brak sesji mobilności w tym zakresie dat.",
@@ -9892,7 +10432,8 @@
       "rest_many": "Odpocznij. {{count}} sek.",
       "intervalRest": "Odpocznij.",
       "nextUp": "Następne: {{name}}.",
-      "workoutComplete": "Trening ukończony."
+      "workoutComplete": "Trening ukończony.",
+      "watchCounts": "Twój zegarek zasugeruje liczbę powtórzeń."
     },
     "card": {
       "badge": "PROWADZONY",
@@ -10609,7 +11150,8 @@
       "failedToLoadCorrelations": "Nie udało się wczytać korelacji.",
       "couldNotExportYourData": "Nie udało się wyeksportować Twoich danych.",
       "failedToLoadDisplayPreferences": "Nie udało się wczytać preferencji wyświetlania.",
-      "couldNotSaveDisplayPreferences": "Nie udało się zapisać preferencji wyświetlania."
+      "couldNotSaveDisplayPreferences": "Nie udało się zapisać preferencji wyświetlania.",
+      "couldNotSaveTestEntry": "Nie udało się zapisać wpisu testu."
     },
     "useGenericHealth": {
       "failedToLoadHealthMetric": "Nie udało się wczytać próbek metryki zdrowotnej.",
@@ -10724,11 +11266,21 @@
     },
     "useBls": {
       "blsImport": "Import BLS",
-      "importStartedSuccessfully": "Import rozpoczęty pomyślnie.",
+      "importStartedSuccessfully": "Import działa w tle. Poczekaj, aż zostanie oznaczony jako zakończony.",
       "importError": "Błąd importu",
       "blsCatalogDeleted": "Katalog BLS usunięty",
       "catalogRemovedSuccessfully": "Katalog BLS został usunięty z tej instancji.",
       "deletionError": "Błąd usuwania"
+    },
+    "useFineli": {
+      "fineliImport": "Import Fineli",
+      "catalogDeleted": "Usunięto katalog Fineli",
+      "catalogRemoved": "Katalog Fineli został usunięty z tej instancji."
+    },
+    "useMatvaretabellen": {
+      "import": "Import Matvaretabellen",
+      "catalogDeleted": "Usunięto katalog Matvaretabellen",
+      "catalogRemoved": "Katalog Matvaretabellen został usunięty z tej instancji."
     }
   },
   "allergenBadges": {
@@ -11044,7 +11596,7 @@
     "published2": "Opublikowano: {{value}}",
     "iAcknowledgeThatThisRelease2": "Potwierdzam, że ta wersja zawiera <span>ZMIANĘ NIEZGODNĄ Z POPRZEDNIMI</span> i przeczytałem zmiany.",
     "toConfirmYouUnderstandPlease2": "Aby potwierdzić, że rozumiesz, wpisz poniżej <strong>BREAKING</strong>:",
-    "viewOnGitHub2": "Zobacz na GitHubie: <link>{{htmlUrl}}</link>"
+    "viewOnGitHub3": "Zobacz na GitHub: <site>{{htmlUrl}}</site>"
   },
   "oidcCallback": {
     "completingSecureLogin": "Kończenie bezpiecznego logowania…",
@@ -11108,6 +11660,11 @@
       "uncached": "{{value}} bez cache",
       "input": "{{value}} wej.",
       "output": "{{value}} wyj."
+    },
+    "timestamp": {
+      "today": "Dzisiaj, {{time}}",
+      "yesterday": "Wczoraj, {{time}}",
+      "date": "{{date}}, {{time}}"
     }
   },
   "toolfallback": {
@@ -11144,18 +11701,6 @@
   },
   "mainLayout": {
     "sparkyFitnessLogo": "Logo SparkyFitness"
-  },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "Test owulacyjny (LH)",
-      "pregnancyHPT": "Ciąża (test ciążowy)",
-      "negative": "Negatywny",
-      "lowLH": "Niskie LH",
-      "highLH": "Wysokie LH",
-      "peakSurge": "Szczytowy wzrost",
-      "faintLine": "Słaba kreska",
-      "positive": "Pozytywny ✓"
-    }
   },
   "errors": {
     "chartErrorFallback": {
@@ -11311,7 +11856,15 @@
       "showAll_many": "Pokaż wszystkie ({{count}})",
       "sendAllToGarmin": "Wyślij wszystkie do Garmina",
       "sentThrough": "Wysłano do Garmina do {{date}}. Ponowne wysłanie zastąpi te treningi.",
-      "sendAllToGarminTreadmill": "Wyślij wszystkie biegi w pomieszczeniu do Garmina"
+      "sendAllToGarminTreadmill": "Wyślij wszystkie biegi w pomieszczeniu do Garmina",
+      "noDaysRide_one": "Pozostał {{count}} trening. Wybierz dni jazdy, aby zobaczyć, kiedy wypada każdy z nich; do tego czasu Dziennik codziennie proponuje następny.",
+      "noDaysRide_other": "{{count}} workouts left. Pick your ride days to see when each one falls; until then the Diary offers the next one every day.",
+      "noDaysRide_few": "Pozostały {{count}} treningi. Wybierz dni jazdy, aby zobaczyć, kiedy wypada każdy z nich; do tego czasu Dziennik codziennie proponuje następny.",
+      "noDaysRide_many": "Pozostało {{count}} treningów. Wybierz dni jazdy, aby zobaczyć, kiedy wypada każdy z nich; do tego czasu Dziennik codziennie proponuje następny.",
+      "tooFarRide_one": "Jesteś zbyt daleko w tyle, aby nadrobić pomijaniem: {{count}} trening się nie zmieści. Dodaj dni jazdy lub przesuń docelową datę.",
+      "tooFarRide_other": "You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add ride days or move your goal date.",
+      "tooFarRide_few": "Jesteś zbyt daleko w tyle, aby nadrobić pomijaniem: {{count}} treningi się nie zmieszczą. Dodaj dni jazdy lub przesuń docelową datę.",
+      "tooFarRide_many": "Jesteś zbyt daleko w tyle, aby nadrobić pomijaniem: {{count}} treningów się nie zmieści. Dodaj dni jazdy lub przesuń docelową datę."
     },
     "card": {
       "actionsHint": "Pomiń przechodzi dalej bez wykonywania tego treningu. Zacznij od nowa wraca do pierwszego treningu.",
@@ -11347,7 +11900,16 @@
       "switchHint": "Podążaj za planem, który stopniowo narasta z tygodnia na tydzień.",
       "title": "Program treningowy",
       "use": "Użyj programu treningowego",
-      "week": "Tydzień {{week}}"
+      "week": "Tydzień {{week}}",
+      "pickRide": "Jazda {{number}}",
+      "stepTargetWatts": "Strefa tętna {{zone}} · {{min}}–{{max}} W",
+      "stepTarget": "Strefa tętna {{zone}}",
+      "rideDays": "Dni jazdy",
+      "stepWarmup": "Rozgrzewka",
+      "stepCooldown": "Schłodzenie",
+      "stepEasy": "Łatwy",
+      "stepTempo": "Tempo",
+      "stepHard": "Trudny"
     },
     "custom": {
       "intro": "Plany, które napisałeś lub stworzyłeś w aplikacji mobilnej. Uruchom jeden, aby podążać za nim jak za każdym innym programem.",
@@ -11388,7 +11950,9 @@
       "hideWeeks": "Ukryj tygodnie",
       "week": "Tydzień {{week}}",
       "workoutRun": "Bieg {{number}} · {{total}} min, {{effort}} min wysiłku",
-      "workoutWalk": "Spacer {{number}} · {{total}} min, {{effort}} min szybkiego marszu"
+      "workoutWalk": "Spacer {{number}} · {{total}} min, {{effort}} min szybkiego marszu",
+      "outlineRide": "Tydzień 1: główne odcinki po {{weekOne}} minut. Buduje do głównego odcinka {{peak}} minut, z rozgrzewką i schłodzeniem dodatkowo.",
+      "workoutRide": "Jazda {{number}} · {{total}} min"
     },
     "programs": {
       "advancedMarathon": {
@@ -11495,6 +12059,16 @@
         "description": "Baza Zone 2: dziesięć tygodni, cztery łatwe biegi tygodniowo w Twoim tętnie strefy 2 (lub według testu mowy), budujące czas w strefie, z długim biegiem do 70 minut. Dla tych, którzy potrafią biec 30 minut.",
         "name": "Baza Zone 2 (4 biegi tygodniowo)",
         "structure": "Każdy tydzień ma dwa krótkie biegi, środkowy bieg i długi bieg, wszystkie łatwe i utrzymane w strefie 2. Czas w strefie rośnie od 130 do 190 minut tygodniowo, długi bieg od 40 do 70 minut, a tygodnie 4 i 8 są lżejsze. W tygodniach 6, 7 i 9 pierwszy bieg kończy się czterema rozluźnionymi przebieżkami. Środkowy bieg tygodni 4, 8 i 10 to kontrola strefy."
+      },
+      "startRiding": {
+        "name": "Zacznij jeździć",
+        "description": "Zacznij jeździć: osiem tygodni, trzy jazdy w tygodniu, na start z rowerem. Głównie łatwa jazda z jednym trudniejszym dniem, budująca do jazd godzinnych. Nie potrzebujesz miernika mocy.",
+        "structure": "Każdy tydzień ma krótką łatwą jazdę, jazdę z kilkoma odcinkami tempo i dłuższą łatwą jazdę. Najdłuższa jazda rośnie z 35 do 60 minut, a 4. tydzień jest lżejszy."
+      },
+      "buildEndurance": {
+        "name": "Buduj wytrzymałość",
+        "description": "Buduj wytrzymałość: osiem tygodni, trzy jazdy w tygodniu, dla osób, które potrafią jeździć godzinę. Głównie łatwa jazda z jednym trudniejszym dniem i długa jazda wydłużająca się do dwóch godzin. Nie potrzebujesz miernika mocy.",
+        "structure": "Każdy tydzień ma łatwą jazdę, jazdę z odcinkami tempo lub trudniejszymi oraz długą łatwą jazdę. Długa jazda rośnie z 70 minut do dwóch godzin, 4. i 8. tydzień są lżejsze, a w tygodniach 5–7 są trudniejsze wysiłki."
       }
     },
     "start": {
@@ -11513,7 +12087,90 @@
       "label": "{{name}} · {{workout}}",
       "number": "Trening {{number}}",
       "titleRun": "Tydzień {{week}}, bieg {{run}}",
-      "titleWalk": "Tydzień {{week}}, marsz {{walk}}"
+      "titleWalk": "Tydzień {{week}}, marsz {{walk}}",
+      "titleRide": "Tydzień {{week}}, jazda {{ride}}"
+    },
+    "season": {
+      "heading": "Plan sezonu: {{race}} · {{date}}",
+      "title": "Plan sezonu",
+      "intro": "Trenujesz do startu? Sparky cofa się od dnia startu i układa programy, które doprowadzą Cię do celu, jeden po drugim.",
+      "plan": "Zaplanuj sezon",
+      "titles": {
+        "plan": "Plan startu na {{label}}",
+        "easy": "Łatwy bieg",
+        "long": "Długi bieg",
+        "tempo": "Bieg tempowy",
+        "intervals": "Interwały",
+        "shakeout": "Bieg rozluźniający",
+        "race": "Dzień startu: {{label}}"
+      },
+      "status": {
+        "current": "Teraz",
+        "done": "Gotowe",
+        "skipped": "Pominięto",
+        "next": "Następny"
+      },
+      "over": "Dzień startu minął. Zaplanuj nowy sezon, gdy będziesz gotowy.",
+      "lastBlock": "To ostatni blok. Powodzenia w dniu startu!",
+      "ready": "Czas na następny blok: {{name}}.",
+      "upcoming": "Następny blok zaplanowano na {{date}}. Możesz rozpocząć go wcześniej.",
+      "liftingFailed": "Blok się rozpoczął, ale nie udało się zmienić Twoich dni siłowych. Ustaw je w planie treningowym.",
+      "dates": "{{start}} – {{end}}",
+      "running": "Bieganie: {{days}}",
+      "lifting": "Siłownia: {{days}}",
+      "runDays": "Dni biegowe",
+      "liftingDays": "Dni siłowe",
+      "start": "Rozpocznij {{name}}",
+      "skip": "Pomiń ten blok",
+      "planAgain": "Zaplanuj ponownie",
+      "remove": "Usuń",
+      "startTitle": "Rozpocząć {{name}}?",
+      "startReplaces": "Rozpoczyna się dzisiaj i zajmuje miejsce programu, który realizujesz. Postęp w tamtym programie nie zostanie zachowany.",
+      "startMessage": "Rozpoczyna się dzisiaj i staje się programem, który realizujesz.",
+      "startConfirm": "Start",
+      "removeTitle": "Usunąć plan sezonu?",
+      "removeMessage": "Nadchodzące bloki zostały usunięte. Program, który realizujesz, działa dalej.",
+      "form": {
+        "distance": "Zawody",
+        "raceDay": "Dzień startu",
+        "level": "Ile teraz biegasz?",
+        "runDaysHint": "Dzień tygodnia Twojego startu jest zawsze dodawany, więc długie biegi wypadają w ten dzień.",
+        "liftingDaysHint": "Ustawiane w {{plan}} przy rozpoczęciu bloku. Po zapisaniu możesz wybrać inne dni dla każdego bloku.",
+        "noDay": "Wybierz dzień startu.",
+        "tooFewDays": "Wybierz co najmniej dwa dni biegowe.",
+        "tooShort": "Nie ma wystarczająco dużo czasu na przygotowanie: ten start wymaga co najmniej {{weeks}} tyg. od Twojego poziomu. Najwcześniejszy dzień startu to {{date}}.",
+        "block": "{{start}} – {{end}} · {{weeks}} tyg. · {{days}}",
+        "replaces": "Zapisanie zastępuje Twój plan sezonu. Program, który realizujesz, działa dalej, dopóki nie rozpoczniesz bloku.",
+        "save": "Zapisz plan sezonu",
+        "suggested": "Wróć do sugerowanego planu"
+      },
+      "distance": {
+        "5k": "5 km",
+        "10k": "10 km",
+        "half": "Półmaraton",
+        "marathon": "Maraton"
+      },
+      "level": {
+        "new": "Nowy w bieganiu",
+        "some": "Trochę: po 30 minut",
+        "regular": "Regularnie: co tydzień, do 10 km",
+        "experienced": "Dużo: także na dłuższe dystanse"
+      },
+      "loadError": "Nie udało się wczytać planu sezonu.",
+      "saveError": "Nie udało się zmienić planu sezonu. Spróbuj ponownie.",
+      "programOption": "{{name}} · {{days}} dni w tygodniu · {{weeks}} tyg.",
+      "addProgram": "Dodaj program",
+      "gap": "Nic nie zaplanowano od {{start}} · {{weeks}} tyg.",
+      "change": "Zmień",
+      "changeBlock": "Zmień {{name}}",
+      "closeBlock": "Zamknij {{name}}",
+      "program": "Program",
+      "firstDay": "Pierwszy dzień",
+      "doesNotFit": "To nie pasuje. Każdy blok wymaga co najmniej dwóch dni biegowych i wystarczającej liczby tygodni przed biegiem.",
+      "removeBlock": "Usuń ten blok",
+      "editBlocks": "Zmień bloki",
+      "runDaysOf": "Dni biegowe w {{name}}",
+      "liftingDaysOf": "Dni siłowe w {{name}}"
     }
   },
   "barcodeLookup": {
@@ -11541,17 +12198,12 @@
     "invalidExpression": "Wprowadź poprawne obliczenie w dozwolonym zakresie."
   },
   "fitnessFatigue": {
-    "title": "Gotowość i forma",
     "loadFailed": "Nie udało się wczytać gotowości i formy.",
-    "outOf": "gotowość ze 100",
     "fitness": "Wydolność",
     "fatigue": "Zmęczenie",
     "form": "Forma",
     "chartLabel": "Forma w ostatnich czterech tygodniach",
     "level": {
-      "high": "Gotowy/Gotowa na mocną sesję.",
-      "moderate": "W sam raz na normalną sesję, ale nie na najcięższą.",
-      "low": "Brak regeneracji. Łatwy dzień lub odpoczynek to lepszy wybór.",
       "noVitals": "Regeneracja wymaga nocnego HRV lub tętna spoczynkowego z zegarka albo pierścienia. Zsynchronizuj jedno urządzenie, aby zobaczyć wynik.",
       "learningUsual": "Poznajemy Twoją zwykłą normę. Noś zegarek lub pierścień w nocy: wynik pojawi się po 14 nocach, z czego co najmniej 3 z ostatnich 7."
     },
@@ -11567,11 +12219,6 @@
       "restingHeartRate": "Spoczynkowe tętno",
       "hrv": "HRV"
     },
-    "subtitleRecovery": "Jak wygląda dziś Twoja regeneracja: nocne HRV i tętno spoczynkowe z ostatnich 7 nocy na tle Twojej normy oraz niedawny sen. Forma treningowa jest pokazana poniżej, ale nie jest oceniana.",
-    "warning": {
-      "respiration": "Twoje tempo oddechu ostatniej nocy było znacznie powyżej normy. To ogranicza dzisiejszy wynik; nie jest diagnozą.",
-      "skinTemperature": "Temperatura skóry była znacznie powyżej Twojej normy przez dwie noce z rzędu. To ogranicza dzisiejszy wynik; nie jest diagnozą."
-    },
     "overreaching": "HRV jest powyżej, a tętno spoczynkowe poniżej Twojej normy, podczas gdy trening jest ciężki. To może też oznaczać przetrenowanie, więc wysoki wynik nie jest pełnym zielonym światłem.",
     "learningShort": "Uczenie się",
     "disclaimer": "Wskazówka na podstawie Twoich danych, a nie pomiar medyczny. Jeśli samopoczucie się nie zgadza, kieruj się samopoczuciem.",
@@ -11579,7 +12226,19 @@
       "weekRange": "{{current}} {{unit}} przez ostatnie {{recent}} nocy; Twoja norma to {{low}}–{{high}} {{unit}} (z {{count}} nocy)",
       "weekLearning": "{{current}} {{unit}} przez ostatnie {{recent}} nocy; Twoja dotychczasowa norma to {{baseline}} {{unit}} (z {{count}} nocy)",
       "lastNight": "ostatniej nocy {{value}} {{unit}}"
-    }
+    },
+    "trendTitle": "Trend regeneracji z 7 nocy i forma treningowa",
+    "trendDescription": "Porównuje nocne HRV, tętno spoczynkowe i sen z ostatnich 7 nocy z Twoim zwykłym zakresem.",
+    "trendLevel": {
+      "high": "Wysoki wynik z 7 nocy",
+      "moderate": "Umiarkowany wynik z 7 nocy",
+      "low": "Niski wynik z 7 nocy"
+    },
+    "trendWarning": {
+      "respiration": "Twoja częstość oddechów ostatniej nocy była znacznie powyżej normy. To ogranicza wynik z 7 nocy.",
+      "skinTemperature": "Twoja temperatura skóry była znacznie powyżej normy przez dwie noce z rzędu. To ogranicza wynik z 7 nocy."
+    },
+    "trendWarningDisclaimer": "To nie jest diagnoza."
   },
   "runEstimates": {
     "title": "Estymacje biegowe",
@@ -11607,7 +12266,8 @@
       "meditation": "Medytacja",
       "food": "Jedzenie",
       "training": "Trening",
-      "body": "Ciało"
+      "body": "Ciało",
+      "bloodPressure": "Ciśnienie krwi"
     },
     "metrics": {
       "mood": "Nastrój",
@@ -11807,7 +12467,13 @@
         "usual": "Zwykle między",
         "atOrAbove": "Równe lub powyżej {{line}}",
         "stretch": "Okres"
-      }
+      },
+      "changedDetailLastYearDate": "W ostatnim roku Twoje {{outcome}} wynosiło średnio {{since}} wobec {{before}} w roku przed {{start}} ({{diff}}).",
+      "noChangeDetailLastYearDate": "W ostatnim roku Twoje {{outcome}} wynosiło średnio {{since}} wobec {{before}} w roku przed {{start}}, różnica jest zbyt mała, by wykluczyć przypadek.",
+      "alreadyChangingDate": "⚠ {{metric}} już wcześniej zmieniało się w tym kierunku przed tą datą.",
+      "medicationCaveat": "To pokazuje zmianę od tej daty, a nie że {{medication}} ją spowodował. Nie zmieniaj leków z tego powodu; skonsultuj się z lekarzem.",
+      "noMedications": "Dodaj lek i zapisuj jego dawki, aby z tego skorzystać.",
+      "otherChanges": "Porównywane dni obejmują także: {{changes}}. Średnie mieszają więcej niż jedną dawkę."
     },
     "stats": {
       "pTiny": "p < 0.001"
@@ -11888,7 +12554,12 @@
       "regularlyHas": "regularnie, czy",
       "changed": "zmieniło się?",
       "sinceHabit": "Od rozpoczęcia nawyku",
-      "beforeVsSince": "Przed vs. od"
+      "beforeVsSince": "Przed vs. od",
+      "sinceMedication": "Od rozpoczęcia leku",
+      "medicationChanged": "Rozpoczęto, zmieniono lub zakończono",
+      "medicationTitle": "Lek",
+      "aMedication": "lek",
+      "medicationChangedHas": "rozpoczęto lub zmieniono, czy"
     },
     "span": {
       "30d": "30 dni",
@@ -11919,6 +12590,76 @@
       "daysDeviation": "{{amount}} dni",
       "minutesDeviation": "{{amount}} min",
       "metricWhen": "{{metric}} ({{timing}})"
+    },
+    "insights": {
+      "title": "Co na mnie wpływa",
+      "back": "Wróć do: Co na mnie wpływa",
+      "caveat": "Te rzeczy występują razem. To nie znaczy, że jedna powoduje drugą.",
+      "nothing": "Nic się nie wyróżnia w ostatnich 90 dniach.",
+      "keepLogging": "Zapisuj dalej swój sen, nastrój i dni. Wzorce pojawią się tutaj.",
+      "daysWith": "Dni, w których to robiłeś",
+      "daysWithout": "Dni, w których tego nie robiłeś",
+      "sentence": "{{when}}, {{change}}.",
+      "sentenceNight": "{{when}}, {{change}} tej nocy.",
+      "when": {
+        "routine": "W dni, gdy wykonywałeś {{name}}",
+        "meditated": "W dni, gdy medytowałeś",
+        "caffeine": "W dni z większą ilością kofeiny",
+        "alcohol": "W dni z większą ilością alkoholu",
+        "trainingLoad": "W dni z większym obciążeniem treningowym",
+        "workoutMinutes": "W dni z dłuższym czasem treningu",
+        "steps": "W dni z większą liczbą kroków",
+        "protein": "W dni z większą ilością białka",
+        "bedtime": "Po późniejszej porze snu"
+      },
+      "change": {
+        "longer": "spałeś o {{amount}} min dłużej",
+        "shorter": "spałeś o {{amount}} min krócej",
+        "sleepScoreHigher": "Twój wynik snu był wyższy o {{amount}} pkt",
+        "sleepScoreLower": "Twój wynik snu był niższy o {{amount}} pkt",
+        "hrvHigher": "Twoje nocne HRV było wyższe o {{amount}} ms",
+        "hrvLower": "Twoje nocne HRV było niższe o {{amount}} ms",
+        "heartRateHigher": "Twoje tętno spoczynkowe było wyższe o {{amount}} bpm",
+        "heartRateLower": "Twoje tętno spoczynkowe było niższe o {{amount}} bpm",
+        "moodHigher": "Twój nastrój był wyższy o {{amount}} pkt",
+        "moodLower": "Twój nastrój był niższy o {{amount}} pkt",
+        "energyHigher": "Twoja energia była wyższa o {{amount}} pkt",
+        "energyLower": "Twoja energia była niższa o {{amount}} pkt"
+      },
+      "counts": {
+        "yesNo": "{{withCount}} dni z, {{withoutCount}} dni bez.",
+        "bedtime": "{{withCount}} późniejszych nocy, {{withoutCount}} wcześniejszych.",
+        "halves": "{{withCount}} dni wyższych, {{withoutCount}} niższych."
+      },
+      "value": {
+        "asleep": "{{hours}} godz. {{minutes}} min",
+        "ms": "{{value}} ms",
+        "bpm": "{{value}} bpm"
+      },
+      "needed": {
+        "with_other": "{{name}} needs {{count}} more days with it.",
+        "with_one": "{{name}} potrzebuje jeszcze {{count}} dnia z tym.",
+        "with_few": "{{name}} potrzebuje jeszcze {{count}} dni z tym.",
+        "with_many": "{{name}} potrzebuje jeszcze {{count}} dni z tym.",
+        "without_other": "{{name}} needs {{count}} more days without it.",
+        "without_one": "{{name}} potrzebuje jeszcze {{count}} dnia bez tego.",
+        "without_few": "{{name}} potrzebuje jeszcze {{count}} dni bez tego.",
+        "without_many": "{{name}} potrzebuje jeszcze {{count}} dni bez tego.",
+        "days_other": "{{name}} needs {{count}} more days of data.",
+        "days_one": "{{name}} potrzebuje jeszcze {{count}} dnia danych.",
+        "days_few": "{{name}} potrzebuje jeszcze {{count}} dni danych.",
+        "days_many": "{{name}} potrzebuje jeszcze {{count}} dni danych."
+      },
+      "quickLog": {
+        "title": "Szybki zapis",
+        "today": "Dzisiaj",
+        "yesterday": "Wczoraj",
+        "lateMeal": "Późny posiłek",
+        "screenInBed": "Ekran w łóżku",
+        "nap": "Drzemka",
+        "name": "Coś do śledzenia",
+        "add": "Śledź"
+      }
     }
   },
   "plates": {
@@ -12183,7 +12924,9 @@
     "rangeFromReport": "Użyj zakresu wydrukowanego na wyniku. Zostanie zapisany z tym wynikiem.",
     "import": {
       "blocked": {
-        "duplicate": "Już uwzględniono z tego badania."
+        "duplicate": "Już uwzględniono z tego badania.",
+        "nameTooLong": "Ta nazwa jest zbyt długa dla wskaźnika. Wybierz wskaźnik lub wyszukaj krótszą nazwę i dodaj ją.",
+        "unitTooLong": "Ta jednostka jest zbyt długa. Skróć ją do maksymalnie 40 znaków."
       },
       "chooseAnother": "Wybierz inne badanie",
       "cta": "Importuj z wyniku badania",
@@ -12210,7 +12953,7 @@
       },
       "chooseFile": "Wybierz plik PDF lub zdjęcie",
       "introWeb": "Wybierz PDF wyniku badania albo jego zdjęcie lub zrzut ekranu. Twój dostawca AI go odczyta, a Ty przejrzysz wyniki, zanim cokolwiek zostanie zapisane. Samo badanie nie jest przechowywane.",
-      "editHintWeb": "Sprawdź wartości względem wyniku badania. Każdy wynik zapisywany jest z jednostką i zakresem referencyjnym pokazanym tutaj: tym, co wydrukowano na wyniku, albo domyślnym wskaźnika, gdy wynik nie podaje żadnego.",
+      "editHintWeb": "Sprawdź wartości względem wyniku badania. Kliknij nazwę, aby zmienić jej wskaźnik, jednostkę lub zakres. Każdy wynik zapisywany jest z jednostką i zakresem referencyjnym pokazanym tutaj: tym, co wydrukowano na wyniku, albo domyślnym dla wskaźnika, gdy wynik nie podaje żadnego.",
       "tooLarge": "Ten plik jest za duży, aby go odczytać (limit 14 MB).",
       "nothingFound": "W tym badaniu nie znaleziono wyników.",
       "readFailed": "Nie udało się otworzyć tego pliku.",
@@ -12220,7 +12963,13 @@
       "dataCta": "Importuj dane",
       "fromReport": "Z wyniku badania (PDF / zdjęcie)",
       "clinicalRecord": "Z pliku C-CDA (XML / zip)",
-      "scanTookTooLong": "Skanowanie trwało zbyt długo. Spróbuj ponownie."
+      "scanTookTooLong": "Skanowanie trwało zbyt długo. Spróbuj ponownie.",
+      "builtInMarker": "Wbudowane",
+      "ownMarker": "Twój wskaźnik",
+      "editRow": "Edytuj {{name}}",
+      "marker": "Wskaźnik",
+      "readAs": "Na wyniku: {{text}}",
+      "valueInvalid": "Wpisz wynik jako liczbę."
     },
     "moreActions": "Więcej działań",
     "deleteMarker": "Usuń wskaźnik i wszystkie wyniki",
@@ -13083,7 +13832,8 @@
       "daily_outlook": "Prognoza dnia",
       "weekly_review": "Podsumowanie tygodnia",
       "training": "Trening",
-      "habits": "Nawyki"
+      "habits": "Nawyki",
+      "patterns": "Wzorce"
     },
     "descriptions": {
       "recovery": "Obserwuje trening i jedzenie razem, abyś jadł wystarczająco dużo białka i węglowodanów po ciężkich sesjach.",
@@ -13093,7 +13843,8 @@
       "daily_outlook": "Każdego ranka: docisnąć, normalnie czy spokojniej dzisiaj — na podstawie snu i niedawnego treningu.",
       "weekly_review": "Raz w tygodniu: jak minął tydzień oraz, jeśli wskazuje na to trend masy ciała, nowy cel kalorii do zastosowania.",
       "training": "Analizuje Twoje ciężary i proponuje zmiany w planie, gdy warto zwiększyć lub zmniejszyć obciążenie.",
-      "habits": "Pomaga z jednym drobnym nawykiem naraz, z łagodnym wieczornym sprawdzeniem."
+      "habits": "Pomaga z jednym drobnym nawykiem naraz, z łagodnym wieczornym sprawdzeniem.",
+      "patterns": "Raz w tygodniu: sprawdza kilka pytań, takich jak kroki i sen, na tle Twoich ostatnich 90 dni, i odzywa się tylko wtedy, gdy odpowiedź jest jednoznaczna."
     },
     "when": {
       "morning": "Rano",
@@ -13194,6 +13945,15 @@
       "habits": {
         "not_done_evening": "Nawyk jeszcze niewykonany dzisiaj",
         "streak_win": "Seria nawyku"
+      },
+      "patterns": {
+        "sleep_energy": "Sen a Twoja energia",
+        "sleep_mood": "Sen a nastrój",
+        "meditation_mood": "Medytacja a nastrój",
+        "caffeine_sleep": "Kofeina a sen tej samej nocy",
+        "steps_sleep": "Kroki a sen tej samej nocy",
+        "training_hrv": "Obciążenie treningowe a nocne HRV",
+        "training_calories": "Czas treningu a spożyte kalorie"
       }
     },
     "templates": {
@@ -13237,6 +13997,36 @@
       },
       "habits": {
         "streak_win": "{{focus_habit_streak_days}} dni z rzędu w Twoim głównym nawyku. Tak trzymaj."
+      },
+      "patterns": {
+        "sleep_energy": {
+          "positive": "Po nocach, gdy spałeś/spałaś dłużej niż zwykle, Twoja energia była zwykle wyższa. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie.",
+          "negative": "Po nocach, gdy spałeś/spałaś dłużej niż zwykle, Twoja energia była zwykle niższa. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie."
+        },
+        "sleep_mood": {
+          "positive": "Po nocach, gdy spałeś/spałaś dłużej niż zwykle, Twój nastrój był zwykle lepszy. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie.",
+          "negative": "Po nocach, gdy spałeś/spałaś dłużej niż zwykle, Twój nastrój był zwykle gorszy. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie."
+        },
+        "meditation_mood": {
+          "positive": "W dni, w które medytowałeś/medytowałaś, Twój nastrój był zwykle lepszy. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie.",
+          "negative": "W dni, w które medytowałeś/medytowałaś, Twój nastrój był zwykle gorszy. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie."
+        },
+        "caffeine_sleep": {
+          "positive": "W dni, gdy przyjąłeś/przyjęłaś więcej kofeiny niż zwykle, spałeś/spałaś dłużej tej nocy. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie.",
+          "negative": "W dni, gdy przyjąłeś/przyjęłaś więcej kofeiny niż zwykle, spałeś/spałaś krócej tej nocy. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie."
+        },
+        "steps_sleep": {
+          "positive": "W dni, gdy zrobiłeś/zrobiłaś więcej kroków niż zwykle, spałeś/spałaś dłużej tej nocy. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie.",
+          "negative": "W dni, gdy zrobiłeś/zrobiłaś więcej kroków niż zwykle, spałeś/spałaś krócej tej nocy. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie."
+        },
+        "training_hrv": {
+          "positive": "Po dniach z większym obciążeniem treningowym niż zwykle Twoje nocne HRV było zwykle wyższe. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie.",
+          "negative": "Po dniach z większym obciążeniem treningowym niż zwykle Twoje nocne HRV było zwykle niższe. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie."
+        },
+        "training_calories": {
+          "positive": "W dni, gdy trenowałeś/trenowałaś dłużej niż zwykle, jadłeś/jadłaś więcej. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie.",
+          "negative": "W dni, gdy trenowałeś/trenowałaś dłużej niż zwykle, jadłeś/jadłaś mniej. Porównano w ciągu {{days_compared}} dni. To powiązanie, a nie dowód, że jedno powoduje drugie."
+        }
       }
     },
     "answerFailed": "Nie udało się zapisać odpowiedzi.",
@@ -13490,7 +14280,6 @@
       "photoTooLarge": "To zdjęcie jest za duże do odczytania (limit 6 MB). Spróbuj mniejszego zdjęcia lub zrzutu ekranu.",
       "readFailed": "Nie udało się otworzyć tego pliku.",
       "reading": "Odczytywanie zapisu...",
-      "reviewHint": "Porównaj szczepienia z zapisem. Te, które masz już zapisane na ten dzień, są na początku odznaczone.",
       "save_one": "Zapisz {{count}} szczepienie",
       "save_few": "Zapisz {{count}} szczepienia",
       "save_many": "Zapisz {{count}} szczepień",
@@ -13499,7 +14288,17 @@
       "saved_few": "Zapisano {{count}} szczepienia",
       "saved_many": "Zapisano {{count}} szczepień",
       "scanFailed": "Nie udało się odczytać tego zapisu.",
-      "tooLarge": "Ten plik jest za duży do odczytania (limit 14 MB)."
+      "tooLarge": "Ten plik jest za duży do odczytania (limit 14 MB).",
+      "editHint": "Porównaj nazwy i daty z dokumentacją i popraw je tutaj. Szczepionki, które już masz, oraz te oznaczone do sprawdzenia, są początkowo niezaznaczone.",
+      "nameFor": "Nazwa szczepionki dla {{name}}",
+      "dateFor": "Data podania dla {{name}}",
+      "include": "Uwzględnij {{name}}",
+      "reason": {
+        "noDate": "Nie udało się odczytać daty.",
+        "hardToRead": "Trudne do odczytania. Sprawdź nazwę i datę.",
+        "outOfOrder": "Ta data nie pasuje do kolejności sąsiednich wpisów."
+      },
+      "textOnly": "Odczytano tylko tekst z tego PDF. Szczepionki pokazane na jego obrazach mogą być pominięte."
     },
     "loadFailed": "Nie udało się wczytać szczepień.",
     "lot": "Numer serii",
@@ -13636,7 +14435,106 @@
       "thirtyDays": "30 dni",
       "loadFailed": "Nie udało się wczytać historii wyników.",
       "empty": "Brak wyników dla tego okresu."
-    }
+    },
+    "scoreStages": {
+      "recovery": {
+        "stage1": "Wypocznij",
+        "stage2": "Na luzie",
+        "stage3": "Stabilnie",
+        "stage4": "Dobrze zregenerowany",
+        "stage5": "Gotowy do działania"
+      },
+      "sleep": {
+        "stage1": "Bardzo słaby",
+        "stage2": "Słaby",
+        "stage3": "Przeciętny",
+        "stage4": "Solidna noc",
+        "stage5": "Regenerujący"
+      }
+    },
+    "stageOutOfFive": "Poziom {{stage}} z 5",
+    "detailsShort": "Szczegóły",
+    "vitalsTitle": "Parametry życiowe",
+    "overviewSleepMinutes": "{{value}} min",
+    "summaryCardio": "Cardio",
+    "summaryStrength": "Siłowe",
+    "summaryDaily": "Aktywność dzienna",
+    "summaryDuration": "Czas trwania",
+    "summaryRhythm": "Rytm",
+    "summaryAwake": "Czuwanie",
+    "summaryPoints": "{{value}} pkt",
+    "morningRecovery": {
+      "title": "Poranna regeneracja",
+      "provisional": "Wstępny",
+      "unavailable": "Poranny wynik oczekuje",
+      "learningShort": "Budowanie wartości bazowej",
+      "loadFailed": "Nie udało się wczytać porannej regeneracji",
+      "details": "Szczegóły porannej regeneracji",
+      "scaleExplanation": "Wartość około 50 jest dla Ciebie normalna. Wyższe wyniki oznaczają lepszą regenerację niż zwykle, a niższe – gorszą regenerację niż zwykle.",
+      "saved": "Zapisano poranny wynik",
+      "savedAt": "Poranny wynik zapisany o {{time}}",
+      "fromLatestData": "Obliczono na podstawie najnowszych danych",
+      "sleepSource": "Źródło snu",
+      "sleepEnd": "Koniec snu",
+      "measurements": "Nocne pomiary",
+      "vitals": "Parametry życiowe regeneracji",
+      "restingPulseShort": "Tętno spoczynkowe",
+      "sleepDurationCompact": "{{hours}} godz. {{minutes}} min",
+      "wristShort": "Temp. nadgarstka",
+      "respiration": "Częstość oddechów",
+      "respirationShort": "Oddech",
+      "oxygen": "Natlenienie krwi",
+      "rangeIn": "W zakresie",
+      "rangeBelow": "Poniżej zakresu",
+      "rangeAbove": "Powyżej zakresu",
+      "rangeUnavailable": "Brak porównania",
+      "vsUsual": "Porównanie z Twoją zwykłą normą",
+      "vsUsualShort": "vs zwykła norma",
+      "dailyAverage": "Średnia dnia · {{date}}",
+      "dailyAverageShort": "Śr. dnia",
+      "lateAverage": "Pokazane osobno od zapisanych porannych danych.",
+      "currentReference": "Bieżący zakres referencyjny",
+      "laterSync": "Późniejsze aktualizacje snu dałyby {{score}}. Twój poranny wynik jest zapisany."
+    },
+    "recoveryV4": {
+      "days": "{{count}} dni",
+      "provisional": "Wstępna poranna regeneracja. Może się zmienić po synchronizacji danych snu.",
+      "chart": "Historia porannej regeneracji, 0 do 100",
+      "heart": "Wynik serca",
+      "sleepDeduction": "Odliczenie za sen",
+      "vitalDeduction": "Odliczenie za parametry życiowe",
+      "checkIn": "Wkład wpisu dnia",
+      "learning": "Budujemy Twoją osobistą normę ({{count}} nocy).",
+      "missing": "Brakujące dane: {{metrics}}",
+      "fields": {
+        "sleep": "Sen",
+        "hrv": "Zmienność tętna (HRV)",
+        "rhr": "Tętno spoczynkowe",
+        "reference": "Noce odniesienia",
+        "recentNights": "Ostatnie noce",
+        "wrist": "Temperatura nadgarstka",
+        "resp": "Częstość oddechów",
+        "spo2": "Natlenienie krwi",
+        "sleepGoal": "Cel snu",
+        "checkIn": "Wpis dnia"
+      }
+    },
+    "weeklyRecovery": {
+      "level": {
+        "high": "Wysoki",
+        "moderate": "Umiarkowany",
+        "low": "Niski"
+      },
+      "title": "Regeneracja z ostatnich 7 nocy",
+      "description": "Porównuje ostatnie siedem nocy z Twoim zwykłym zakresem. Daje kontekst dla porannego wyniku.",
+      "outOf100": "Wynik z 7 nocy · na 100",
+      "shortTitle": "Wynik z 7 nocy"
+    },
+    "breakdownDescription": "Przejrzyj pomiary i czynniki stojące za każdym dziennym wynikiem.",
+    "componentScore": "{{score}} / 100",
+    "accessibleScore": "{{score}} na 100. {{status}}",
+    "sparkySleepContributors": "Rozkład snu wg Sparky",
+    "sleepDeviceShort": "Wynik urządzenia"
   },
   "machines": {
     "title": "Maszyny",
@@ -13959,7 +14857,7 @@
       "flow": "spotting, light, medium lub heavy. yes oznacza medium.",
       "symptoms": "Nazwy, np. skurcze lub ból głowy, oddzielone znakiem ;",
       "moods": "Nazwy, np. szczęście lub smutek, oddzielone znakiem ;",
-      "ovulation_test": "negative, low, high lub peak.",
+      "ovulation_test": "negative, low, high, peak lub invalid.",
       "pregnancy_test": "negative, faint lub positive.",
       "intercourse": "protected, unprotected lub yes.",
       "notes": "Dowolny tekst."
@@ -14205,7 +15103,6 @@
   },
   "routines": {
     "title": "Rutyny",
-    "empty": "Nie masz jeszcze rutyn. Oznacz kategorię tak/nie jako rutynę w <link>Ustawienia → Własne kategorie</link>.",
     "noneDue": "Na ten dzień nie zaplanowano żadnych rutyn.",
     "ungrouped": "Pozostałe rutyny",
     "notDueToday": "Niezaplanowane na dziś ({{count}})",
@@ -14446,16 +15343,18 @@
     "now": "Użyj bieżącej godziny",
     "times": "Zachowaj oryginalne godziny",
     "warning": "Pierwotna kopia mogła już zostać zapisana. Ponów ją bezpiecznie lub rozpocznij nową kopię z bieżącym wyborem. Nowa kopia może dodać kolejną porcję.",
-    "legacyTitle": "Wykryto starszy serwer",
-    "legacy": "Ten serwer może skopiować tylko część wyboru. Ponowienie może dodać duplikaty. Sprawdź dziennik przed ponownym skopiowaniem.",
     "all": "Wszystkie posiłki",
     "retry": "Ponów pierwotną kopię",
     "new": "Rozpocznij nową kopię",
-    "continue": "Kontynuuj",
     "refreshDiary": "Odśwież dziennik przed ponownym skopiowaniem.",
     "replayed": "Już zapisano. Nie dodano żadnych dodatkowych wpisów.",
     "result": "Skopiowane posiłki: {{copied}} · Pominięte puste posiłki: {{skipped}}",
-    "uncertain": "Kopia niepotwierdzona. Sprawdź dziennik lub ponów pierwotną kopię."
+    "uncertain": "Kopia niepotwierdzona. Sprawdź dziennik lub ponów pierwotną kopię.",
+    "updateTitle": "Wymagana aktualizacja serwera",
+    "updateServer": "Zaktualizuj serwer do wersji v1.14.1 lub nowszej, aby kopiować posiłki.",
+    "selectedEntries": "Zaznaczone wpisy",
+    "entriesResult": "Skopiowano wpisy: {{copied}}",
+    "updateEntries": "Zaktualizuj serwer, aby kopiować zaznaczone wpisy dziennika."
   },
   "mealTypes": {
     "defaultLabel": "{{name}} (Domyślny)",
@@ -14484,5 +15383,944 @@
       "unavailable": "Nie można odczytać jednego ze składników tego przepisu.",
       "generic": "Nie udało się zmienić listy zakupów."
     }
+  },
+  "seasonal": {
+    "posterLabel": "Wesołych Świąt i szczęśliwego Nowego Roku od SparkyFitness"
+  },
+  "yearInReview": {
+    "summarySleep": "Średni sen",
+    "volume": "Podniesiono {{amount}}",
+    "distance": "Pokonano {{amount}}",
+    "bestMonth": "Najlepszy miesiąc: {{month}}",
+    "favouriteWeekday": "Ulubiony dzień: {{day}}",
+    "topFoods": "Najczęściej zapisywane",
+    "summary": "Twój rok w liczbach",
+    "summaryVolume": "Podniesiony ciężar",
+    "summaryDistance": "Dystans",
+    "summaryStreak": "Najdłuższa seria",
+    "summaryFoodDays": "Dni z zapisanym jedzeniem",
+    "summarySteps": "Kroki",
+    "previousYear": "Poprzedni rok",
+    "nextYear": "Następny rok",
+    "open": "Podsumowanie roku",
+    "title": "Twój rok {{year}}",
+    "titleSoFar": "Twój rok {{year}} do tej pory",
+    "description": "Twoje treningi, serie, jedzenie, kroki i sen w tym roku",
+    "loadError": "Nie udało się wczytać Twojego roku.",
+    "empty": "Za mało zapisanych danych w tym roku.",
+    "previous": "Poprzedni slajd",
+    "next": "Następny slajd",
+    "cardTitle": "Twój rok {{year}} w podsumowaniu",
+    "view": "Zobacz",
+    "dismiss": "Zamknij",
+    "workouts": "Treningi",
+    "workoutsLabel_one": "zapisany trening",
+    "workoutsLabel_other": "workouts logged",
+    "workoutsLabel_few": "zapisane treningi",
+    "workoutsLabel_many": "zapisanych treningów",
+    "activeHours_one": "{{hours}} aktywna godzina",
+    "activeHours_other": "{{hours}} active hours",
+    "activeHours_few": "{{hours}} aktywne godziny",
+    "activeHours_many": "{{hours}} aktywnych godzin",
+    "consistency": "Regularność",
+    "streakLabel_one": "dzień z rzędu, Twoja najdłuższa seria",
+    "streakLabel_other": "days in a row, your longest streak",
+    "streakLabel_few": "dni z rzędu, Twoja najdłuższa seria",
+    "streakLabel_many": "dni z rzędu, Twoja najdłuższa seria",
+    "trainedDays_one": "Trenowałeś przez {{count}} dzień",
+    "trainedDays_other": "You trained on {{count}} days",
+    "trainedDays_few": "Trenowałeś przez {{count}} dni",
+    "trainedDays_many": "Trenowałeś przez {{count}} dni",
+    "favourites": "Ulubione ćwiczenia",
+    "onDays_one": "w {{count}} dzień",
+    "onDays_other": "on {{count}} days",
+    "onDays_few": "w {{count}} dni",
+    "onDays_many": "w {{count}} dni",
+    "food": "Dziennik posiłków",
+    "foodLabel_one": "dzień z zapisanym jedzeniem",
+    "foodLabel_other": "days with food logged",
+    "foodLabel_few": "dni z zapisanym jedzeniem",
+    "foodLabel_many": "dni z zapisanym jedzeniem",
+    "stepsAndSleep": "Kroki i sen",
+    "stepsLabel_one": "krok",
+    "stepsLabel_other": "steps",
+    "stepsLabel_few": "kroki",
+    "stepsLabel_many": "kroków",
+    "hoursMinutes": "{{hours}} godz. {{minutes}} min",
+    "sleepLabel": "średni sen"
+  },
+  "account": {
+    "recovery": {
+      "requestSent": "Prośba wysłana.",
+      "started": "Rozpoczęto. Osoba została poinformowana.",
+      "codesTitle": "Kody odzyskiwania",
+      "codesHelp": "Każdy kod działa jednorazowo: przy weryfikacji dwuetapowej albo do zresetowania zapomnianego hasła. Zresetowanie hasła kodem anuluje pozostałe kody. Nowe kody zastępują stare.",
+      "remaining": "Niewykorzystane kody: {{count}}",
+      "shownOnce": "Skopiuj je teraz. Nie zostaną ponownie wyświetlone.",
+      "copy": "Kopiuj",
+      "newCodes": "Utwórz nowe kody",
+      "contactTitle": "Zaufane kontakty",
+      "contactHelp": "Do trzech osób. Każda z nich może rozpocząć resetowanie Twojego hasła; po okresie oczekiwania otrzyma link, o ile go nie anulujesz. Mogą przejąć Twoje konto, więc wybieraj osoby, którym całkowicie ufasz; trener to zły wybór. W ten sposób nigdy nie zobaczą Twoich danych.",
+      "pending": "Oczekujące",
+      "remove": "Usuń",
+      "email": "Ich e-mail",
+      "waitLabel": "Okres oczekiwania",
+      "days": "{{count}} dni",
+      "ask": "Poproś ich",
+      "trustedBy": "Osoby, które Ci ufają",
+      "startConfirm": "Rozpocząć resetowanie hasła dla {{name}}? Rób to tylko wtedy, gdy Cię o to poprosili.",
+      "start": "Rozpocznij reset",
+      "availableAt": "Link dostępny {{date}}",
+      "getLink": "Pobierz link",
+      "linkHelp": "Wyślij im ten link. Działa jednorazowo przez 24 godziny.",
+      "cancelled": "Resetowanie zostało anulowane.",
+      "code": "Kod odzyskiwania",
+      "useCode": "Zresetuj tym kodem",
+      "useEmail": "Wyślij mi link e-mailem",
+      "haveCode": "Mam kod odzyskiwania",
+      "waitSaved": "Zapisano okres oczekiwania.",
+      "waitFor": "Okres oczekiwania dla {{email}}"
+    },
+    "confirm": {
+      "title": "Potwierdź swoją tożsamość",
+      "description": "Wprowadź hasło. Jeśli logujesz się przez logowanie jednokrotne, pozostaw pole puste; musisz być zalogowany w ciągu ostatnich 15 minut.",
+      "password": "Hasło",
+      "continue": "Kontynuuj"
+    },
+    "banner": {
+      "reset": "{{name}} rozpoczął resetowanie hasła do Twojego konta. Link otrzyma {{date}}, o ile nie anulujesz.",
+      "cancelReset": "Anuluj resetowanie",
+      "requests": "Prośby czekające na Twoją odpowiedź: {{count}}",
+      "review": "Przegląd"
+    },
+    "requests": {
+      "share": "{{name}} ({{email}}) chce udostępnić Ci dane.",
+      "parent": "Gdybyś został rodzicem konta {{name}} ({{email}}), mógłbyś przeglądać i zarządzać danymi tej osoby do 18. urodzin.",
+      "recoveryContact": "{{name}} ({{email}}) prosi Cię, abyś był zaufanym kontaktem i pomógł odzyskać dostęp, jeśli zostanie zablokowany.",
+      "title": "Czeka na Twoją odpowiedź",
+      "accept": "Zaakceptuj",
+      "decline": "Odrzuć",
+      "needsConfirmation": "Zaakceptowano. Zacznie działać, gdy druga strona potwierdzi Twoją tożsamość.",
+      "permissions": "Otrzymasz: {{list}}",
+      "until": "Kończy się {{date}}",
+      "noEnd": "Bez daty końca"
+    },
+    "child": {
+      "verifyNotice": "Wysłano e-mail weryfikacyjny. Dostęp otrzymasz po potwierdzeniu.",
+      "addTitle": "Dodaj konto dziecka",
+      "addHelp": "Dla osoby poniżej 18. roku życia. Widzisz i zarządzasz jej danymi do 18. urodzin; może korzystać z Twoich bibliotek produktów i ćwiczeń. Cele kaloryczne są tworzone dla dorosłych, więc skonsultuj cele dla dziecka z lekarzem.",
+      "name": "Imię",
+      "email": "E-mail",
+      "password": "Hasło",
+      "dob": "Data urodzenia",
+      "fasting": "Włącz post",
+      "coaches": "Włącz trenerów AI",
+      "create": "Utwórz konto",
+      "parentAsked": "Prośba wysłana.",
+      "addingOff": "Dodawanie rodziców jest wyłączone na tym serwerze.",
+      "dobSaved": "Zapisano datę urodzenia.",
+      "passwordSaved": "Hasło zostało zmienione.",
+      "shareAsked": "Prośba wysłana.",
+      "until": "dostęp rodzica kończy się {{date}}",
+      "leaveLast": "Jesteś ostatnim rodzicem. Jeśli opuścisz konto, stanie się ono zwykłym kontem i żaden rodzic nie będzie go widział. Kontynuować?",
+      "leaveConfirm": "Przestać być rodzicem tego konta?",
+      "leave": "Opuść",
+      "parents": "Rodzice",
+      "pending": "Oczekujące",
+      "secondParent": "E-mail drugiego rodzica",
+      "addParent": "Dodaj",
+      "shares": "Udostępniane także dla",
+      "removeShare": "Usuń",
+      "shareEmail": "E-mail, na który udostępnić raporty",
+      "addShare": "Udostępnij",
+      "newPassword": "Nowe hasło dla tej osoby",
+      "setPassword": "Ustaw hasło",
+      "title": "Konta dzieci",
+      "youAreChild": "To konto dziecka. Twoi rodzice mogą je widzieć i nim zarządzać do 18. urodzin, a tylko oni mogą dodawać udostępnianie.",
+      "parentName": "Rodzic: {{name}}",
+      "add": "Dodaj dziecko",
+      "requestParent": "Czy to Twoje własne konto i masz mniej niż 18 lat? Poproś rodzica o zarządzanie nim",
+      "ask": "Poproś",
+      "toConfirm": "Czeka na Twoje potwierdzenie",
+      "confirm": "Potwierdź"
+    },
+    "history": {
+      "opened": "Otworzono Twoje konto",
+      "adminSignedIn": "Administrator zalogował się jako Ty",
+      "status": "Włączono lub wyłączono Twoje konto",
+      "role": "Zmieniono Twoją rolę",
+      "name": "Zmieniono Twoje imię i nazwisko",
+      "passwordEmail": "Wysłano Ci e-mail z linkiem do resetowania hasła",
+      "mfa": "Zresetowano Twoje logowanie dwuetapowe",
+      "shareRequested": "Poproszono o udostępnienie danych",
+      "shareUpdated": "Zmieniono regułę udostępniania",
+      "shareRemoved": "Usunięto regułę udostępniania",
+      "shareAccepted": "Zaakceptowano prośbę o udostępnienie",
+      "shareDeclined": "Odrzucono prośbę o udostępnienie",
+      "shareConfirmed": "Potwierdzono tożsamość osoby",
+      "childCreated": "Utworzono to konto",
+      "parentInvited": "Zaproszono rodzica",
+      "parentAccepted": "Został Twoim rodzicem",
+      "parentDeclined": "Odrzucono bycie Twoim rodzicem",
+      "parentLeft": "Przestał być Twoim rodzicem",
+      "dob": "Zmieniono Twoją datę urodzenia",
+      "password": "Ustawiono nowe hasło",
+      "codes": "Utworzono kody odzyskiwania",
+      "codeUsed": "Użyto kodu odzyskiwania",
+      "contactChosen": "Wybrano zaufany kontakt",
+      "contactRemoved": "Usunięto zaufany kontakt",
+      "contactAccepted": "Zgodzono się być Twoim zaufanym kontaktem",
+      "contactDeclined": "Odrzucono bycie Twoim zaufanym kontaktem",
+      "resetStarted": "Rozpoczęto resetowanie",
+      "resetCancelled": "Anulowano resetowanie",
+      "resetLink": "Wykorzystano link do resetowania",
+      "empty": "Nic jeszcze nie ma.",
+      "other": "Zmieniono Twoje konto",
+      "by": "przez {{name}}",
+      "description": "Kto i co zrobił z Twoim kontem",
+      "title": "Historia konta",
+      "sampleDataAdded": "Zastąpiono Twoje dane danymi przykładowymi",
+      "sampleDataRemoved": "Usunięto Twoje dane",
+      "parentConfirmed": "Potwierdzono rodzica",
+      "contactConfirmed": "Potwierdzono zaufany kontakt",
+      "contactWaitChanged": "Zmieniono okres oczekiwania"
+    },
+    "invite": {
+      "title": "Skonfiguruj swoje konto",
+      "invalid": "Ten link zaproszenia nie jest już ważny. Poproś o nowy.",
+      "verify": "Konto utworzone. Sprawdź pocztę, aby zweryfikować adres, a następnie się zaloguj.",
+      "done": "Konto utworzone. Możesz się zalogować."
+    }
+  },
+  "foodUnit": {
+    "loggedAs": "Zostanie to zapisane jako {{amount}} {{unit}}. Tylko właściciel produktu może dodać do niego jednostkę."
+  },
+  "social": {
+    "errors": {
+      "handleTaken": "Ta nazwa użytkownika jest już zajęta.",
+      "blockedWord": "Ten tekst zawiera słowo niedozwolone na tym serwerze.",
+      "rateLimited": "To dużo w krótkim czasie. Spróbuj ponownie później.",
+      "childAudience": "To konto może udostępniać wpisy rodzinie lub zachować je jako prywatne.",
+      "childFollow": "Konta dzieci nie mają obserwujących.",
+      "cannotRepost": "Tego wpisu nie można udostępnić ponownie.",
+      "photoTimeout": "Przetwarzanie zdjęcia trwało zbyt długo. Spróbuj ponownie.",
+      "invalidPhoto": "Użyj maksymalnie 10 zdjęć JPEG, PNG, GIF lub WebP o rozmiarze do 10 MB.",
+      "emptyPost": "Wpis jest pusty.",
+      "notFound": "To nie jest już dostępne.",
+      "generic": "Coś poszło nie tak. Spróbuj ponownie.",
+      "postChanged": "Ten wpis zmienił się od chwili otwarcia. Zamknij to okno i edytuj go ponownie.",
+      "tooMany": "Wpis może zawierać maksymalnie 10 zdjęć i 4 wpisy dziennika.",
+      "threadFull": "Ten wpis osiągnął limit komentarzy."
+    },
+    "card": {
+      "protein": "Białko",
+      "carbs": "Węglowodany",
+      "fat": "Tłuszcz",
+      "distance": "Dystans",
+      "time": "Czas",
+      "pace": "Tempo",
+      "volume": "Objętość",
+      "exercises": "Ćwiczenia",
+      "record": "Rekord osobisty",
+      "heartRate": "Średnie tętno {{bpm}} bpm",
+      "exercise": "Ćwiczenie",
+      "bodyWeight": "Masa ciała",
+      "route": "Trasa",
+      "records_one": "{{count}} rekord osobisty",
+      "records_other": "{{count}} personal records",
+      "records_few": "{{count}} rekordy osobiste",
+      "records_many": "{{count}} rekordów osobistych",
+      "hoursMinutes": "{{hours}} godz. {{minutes}} min",
+      "minutes": "{{minutes}} min"
+    },
+    "edited": "edytowano",
+    "hidden": "Ukryte przez administratora",
+    "like": "Polub",
+    "reply": "Odpowiedz",
+    "report": {
+      "title": "Zgłoś",
+      "spam": "Spam",
+      "harassment": "Nękanie lub prześladowanie",
+      "hate": "Mowa nienawiści",
+      "violence": "Przemoc lub groźby",
+      "sexual": "Treści seksualne",
+      "selfHarm": "Samookaleczanie lub zaburzenia odżywiania",
+      "other": "Coś innego",
+      "sent": "Zgłoszenie wysłane do administratora.",
+      "description": "Administrator serwera sprawdza zgłoszenia. Osoba nie dowie się, kto ją zgłosił.",
+      "details": "Szczegóły (opcjonalnie)",
+      "send": "Wyślij zgłoszenie"
+    },
+    "cancelEdit": "Anuluj edycję",
+    "cancelReply": "Anuluj odpowiedź",
+    "writeComment": "Napisz komentarz",
+    "send": "Wyślij",
+    "share": {
+      "nutrition": "Kalorie i makroskładniki",
+      "photo": "Zdjęcie",
+      "items": "Co było w posiłku",
+      "sets": "Ćwiczenia i najlepsze serie",
+      "route": "Trasa (przycięte końce)",
+      "calories": "Kalorie",
+      "heartRate": "Tętno",
+      "notes": "Notatki do treningu",
+      "macros": "Makroskładniki",
+      "exercise": "Czas ćwiczeń",
+      "bodyWeight": "Masa ciała",
+      "title": "Co widzą inni"
+    },
+    "composer": {
+      "editTitle": "Edytuj wpis",
+      "repostTitle": "Udostępnij ponownie",
+      "title": "Nowy wpis",
+      "description": "Napisz wpis i wybierz, kto go zobaczy.",
+      "audience": "Kto może to zobaczyć",
+      "text": "Treść wpisu",
+      "placeholder": "Jak Ci poszło? Wpisz @, aby kogoś oznaczyć.",
+      "place": "Miejsce",
+      "placeHint": "Gdzie to było?",
+      "removePlace": "Usuń miejsce",
+      "removePhoto": "Usuń zdjęcie",
+      "altText": "Opis zdjęcia",
+      "removeCard": "Usuń",
+      "emoji": "Emoji",
+      "photo": "Zdjęcie",
+      "diary": "Z dziennika",
+      "checkIn": "Wpis dnia",
+      "post": "Opublikuj",
+      "code": "Kod",
+      "link": "Link",
+      "linkAddress": "Adres URL",
+      "addLink": "Dodaj link",
+      "pictureMissing": "Opublikowano bez zdjęcia z dziennika, którego nie udało się skopiować.",
+      "pictureType": "Zdjęcia muszą być w formacie JPEG, PNG, GIF lub WebP.",
+      "pictureSize": "Każde zdjęcie może mieć maksymalnie 10 MB.",
+      "pictureCount": "Wpis może zawierać maksymalnie {{max}} zdjęć.",
+      "pictureHint": "Możesz też wkleić zdjęcia lub przeciągnąć je tutaj."
+    },
+    "picker": {
+      "title": "Dodaj z dziennika",
+      "description": "Wpis zachowuje kopię. Późniejsze zmiany w dzienniku nie modyfikują go.",
+      "date": "Dzień",
+      "failed": "Nie udało się wczytać dziennika.",
+      "empty": "Tego dnia nic nie zapisano.",
+      "day": "Mój dzień",
+      "shareDay": "Udostępnij podsumowanie dnia"
+    },
+    "empty": {
+      "following": "Jeszcze nic tu nie ma. Napisz wpis lub znajdź osoby do obserwowania.",
+      "everyone": "Pojawiają się tu tylko wpisy udostępnione wszystkim. Gdy piszesz wpis, wybierasz, kto go zobaczy pod Twoim nazwiskiem.",
+      "saved": "Pojawiają się tu zapisane wpisy.",
+      "author": "Brak wpisów do wyświetlenia.",
+      "liked": "Pojawiają się tu polubione wpisy.",
+      "commented": "Pojawiają się tu wpisy z Twoimi komentarzami."
+    },
+    "feedFailed": "Nie udało się wczytać wpisów.",
+    "loadMore": "Pokaż więcej",
+    "noNotifications": "Nic nowego.",
+    "accept": "Zaakceptuj",
+    "decline": "Odrzuć",
+    "remove": "Usuń",
+    "follow": "Obserwuj",
+    "requested": "Wysłano prośbę",
+    "unfollow": "Przestań obserwować",
+    "unblock": "Odblokuj",
+    "unmute": "Wyłącz wyciszenie",
+    "search": "Szukaj osób po nazwie lub nazwie użytkownika",
+    "noPeople": "Nikogo nie znaleziono.",
+    "requests": "Prośby o obserwację",
+    "following": "Obserwowani",
+    "followers": "Obserwujący",
+    "muted": "Wyciszeni",
+    "blocked": "Zablokowani",
+    "openPhoto": "Otwórz zdjęcie",
+    "photo": "Zdjęcie",
+    "seeLess": "Pokaż mniej",
+    "seeMore": "Pokaż więcej",
+    "postMenu": "Opcje wpisu",
+    "mute": "Wycisz {{name}}",
+    "block": "Zablokuj {{name}}",
+    "unavailable": "Ten wpis nie jest dostępny.",
+    "comments": "Komentarze",
+    "repost": "Udostępnij ponownie",
+    "save": "Zapisz wpis",
+    "deleteTitle": "Usunąć ten wpis?",
+    "blockDescription": "Żadne z Was nie będzie widziało drugiego w Społeczności.",
+    "deleteDescription": "Jego komentarze, polubienia i zdjęcia zostaną usunięte razem z nim.",
+    "blockConfirm": "Zablokuj",
+    "profile": {
+      "edit": "Edytuj profil",
+      "name": "Nazwa wyświetlana",
+      "handle": "Nazwa użytkownika",
+      "handleHint": "Od 3 do 30 liter, cyfr lub podkreśleń.",
+      "bio": "O mnie",
+      "openFollow": "Pozwalaj obserwować się bez pytania",
+      "hideNutrition": "Ukrywaj kalorie i makroskładniki w wpisach innych osób",
+      "posts": "Wpisy",
+      "liked": "Polubione",
+      "commented": "Skomentowane",
+      "onlyYou": "Tylko Ty widzisz tę listę."
+    },
+    "leave": "Opuść Społeczność",
+    "leaveTitle": "Opuścić Społeczność?",
+    "leaveDescription": "Twój profil, wpisy, zdjęcia, komentarze i polubienia zostaną usunięte. Tej operacji nie można cofnąć.",
+    "rules": {
+      "title": "Zasady społeczności",
+      "respect": "Traktuj innych z życzliwością. Bez nękania i mowy nienawiści.",
+      "content": "Bez treści seksualnych, przemocy i nielegalnych treści oraz bez spamu.",
+      "health": "Nie promuj niebezpiecznych diet ani samookaleczania.",
+      "privacy": "Publikuj zdjęcia tylko osób, które wyraziły na to zgodę.",
+      "contact": "Kontakt w sprawie zgłoszeń: {{contact}}",
+      "accept": "Akceptuję te zasady"
+    },
+    "join": {
+      "button": "Dołącz do Społeczności",
+      "title": "Dołącz do Społeczności",
+      "description": "Udostępniaj treningi i posiłki osobom na tym serwerze. Dopóki nie dołączysz, nikt nie może Cię znaleźć, a Twój dziennik pozostaje prywatny."
+    },
+    "shareToSocial": "Udostępnij w Społeczności",
+    "ownOnly": "Społeczność jest dostępna tylko dla Twojego konta.",
+    "disabled": "Społeczność jest wyłączona na tym serwerze.",
+    "people": "Osoby",
+    "notifications": "Powiadomienia",
+    "yourProfile": "Twój profil",
+    "prompt": "Udostępnij trening, posiłek lub myśl",
+    "audience": {
+      "public": "Wszyscy",
+      "followers": "Obserwujący",
+      "family": "Rodzina",
+      "private": "Tylko ja",
+      "publicHint": "Każdy na tym serwerze",
+      "followersHint": "Zaakceptowane przez Ciebie osoby",
+      "familyHint": "Osoby z dostępem rodzinnym do Twoich wpisów",
+      "privateHint": "Nikt inny"
+    },
+    "saved": "Zapisane",
+    "findPeople": "Znajdź osoby",
+    "notification": {
+      "followRequest": "poprosił(a) o możliwość obserwowania Cię",
+      "follow": "zaczął/zaczęła Cię obserwować",
+      "followAccepted": "zaakceptował(a) Twoją prośbę o obserwację",
+      "postLike": "polubił(a) Twój wpis",
+      "commentLike": "polubił(a) Twój komentarz",
+      "comment": "skomentował(a) Twój wpis",
+      "reply": "odpowiedział(a) na Twój komentarz",
+      "mention": "wspomniał(a) o Tobie",
+      "repost": "udostępnił(a) ponownie Twój wpis"
+    },
+    "postCount_one": "wpis",
+    "postCount_other": "Posts",
+    "postCount_few": "wpisy",
+    "postCount_many": "wpisów",
+    "followerCount_one": "obserwujący",
+    "followerCount_other": "Followers",
+    "followerCount_few": "obserwujących",
+    "followerCount_many": "obserwujących",
+    "loadFailed": "Nie udało się tego wczytać.",
+    "emoji": {
+      "search": "Szukaj emoji",
+      "none": "Nie znaleziono emoji.",
+      "smileys": "Emotikony",
+      "gestures": "Dłonie i serca",
+      "activity": "Sport",
+      "food": "Jedzenie i napoje",
+      "nature": "Przyroda",
+      "objects": "Przedmioty"
+    },
+    "feedEnd": "To wszystko, co tu jest.",
+    "suggestions": "Osoby na tym serwerze",
+    "nobodyElse": "Nikt jeszcze nie dołączył. Osoby pojawią się tutaj, gdy dołączą do Społeczności."
+  },
+  "repCounting": {
+    "video": {
+      "tooBig": "Wybierz film mniejszy niż 500 MB.",
+      "noPerson": "Nie znaleziono osoby na tym filmie.",
+      "tooLong": "Przytnij film do 2 minut.",
+      "cannotOpen": "Ta przeglądarka nie może otworzyć tego filmu. Użyj aplikacji lub pliku MP4.",
+      "failed": "Nie udało się odczytać tego filmu w tej przeglądarce.",
+      "choose": "Film z około 10 powtórzeniami",
+      "reading": "Odczytywanie filmu… {{percent}}%"
+    },
+    "review": {
+      "tooFew": "Potrzebne jest co najmniej 5 wyraźnych powtórzeń",
+      "tooSmall": "Ten staw ledwo się poruszył",
+      "saveFailed": "Nie udało się zapisać wzorca",
+      "position": "Pozycja na filmie",
+      "add": "Dodaj powtórzenie",
+      "remove": "Usuń powtórzenie",
+      "joint": "Staw",
+      "side": "Strona",
+      "angle": "Ujęcie",
+      "trueCount": "Wykonane powtórzenia",
+      "mismatch": "Wykonano {{done}}, ale zaznaczono {{marked}}. Dodaj lub usuń oznaczenia.",
+      "save": "Zapisz jako mój wzorzec",
+      "counted": "Liczba policzonych powtórzeń: {{count}}. Czy to się zgadza?",
+      "adjust": "Dostosuj"
+    },
+    "guide": {
+      "titleFor": "Wzorzec ruchu dla {{name}}",
+      "privacyWeb": "Twój film pozostaje w tej przeglądarce. Nie jest przesyłany ani przechowywany. Używaj tylko filmów, do których masz prawo.",
+      "saved": "Używany jest zapisany wzorzec.",
+      "reset": "Przywróć domyślny",
+      "title": "Wzorzec ruchu",
+      "summary": "Liczba powtórzeń do nauki: {{count}}. Staw: {{joint}}. Ujęcie: {{view}}."
+    },
+    "joint": {
+      "knee": "Kolano",
+      "hip": "Biodro",
+      "elbow": "Łokieć",
+      "shoulder": "Bark"
+    },
+    "side": {
+      "clearer": "Wyraźniejsza strona",
+      "left": "Lewa",
+      "right": "Prawa"
+    },
+    "view": {
+      "front": "Przód",
+      "diagonal": "Ukośnie",
+      "side": "Bok"
+    },
+    "export": {
+      "title": "Eksportuj nagranie"
+    }
+  },
+  "diarySelection": {
+    "select": "Wybierz",
+    "selectEntry": "Wybierz {{name}}",
+    "count": "Zaznaczono: {{count}}",
+    "copyTitle": "Kopiuj zaznaczone wpisy",
+    "move": "Przenieś",
+    "moveTitle": "Przenieś zaznaczone wpisy",
+    "moveDescription": "Wybierz datę i posiłek. Godziny spożycia pozostaną takie same.",
+    "moveTo": "Przenieś do",
+    "moved": "Przeniesiono wpisy",
+    "deleteTitle": "Usunąć zaznaczone wpisy?",
+    "deleteDescription": "Zaznaczono: {{count}}. Tej operacji nie można cofnąć."
+  },
+  "runnerRoutines": {
+    "add": "Dodaj",
+    "added": "Dodano. Znajdziesz ją w swoich szablonach.",
+    "after_run": {
+      "description": "Rozciąganie łydek, ścięgien podkolanowych, czworogłowych ud i zginaczy biodra, 30 sekund na stronę, po każdym biegu.",
+      "name": "Po biegu"
+    },
+    "before_run": {
+      "description": "Wymachy nóg, wykroki w marszu, krążenia kostek i wysokie kolana, aby rozruszać się przed każdym biegiem.",
+      "name": "Przed biegiem"
+    },
+    "inPresets": "W Twoich szablonach",
+    "intro": "Krótkie rutyny mobilności i siły. Każda jest zapisywana jako szablon, który możesz zmienić.",
+    "minutes": "{{minutes}} min",
+    "notes": {
+      "alternate": "Naprzemiennie strony: jedna seria lewą, następna prawą.",
+      "ankles": "Po jednej serii na każdą kostkę.",
+      "calfRaise": "Hantle są opcjonalne. Unoś się i opuszczaj powoli.",
+      "legSwings": "Po jednej serii na każdą nogę. Trzymaj się czegoś i wykonuj wymachy nogą w przód i w tył.",
+      "lunges": "Łącznie 20 kroków, po 10 na każdą nogę.",
+      "stepUp": "Po 10 na każdą nogę. Zatrzymaj się na jednej nodze na górze, aby popracować nad równowagą."
+    },
+    "strength_balance": {
+      "description": "Mostki, deski boczne, wspięcia na palce i wchodzenie na stopień. Dwa dni w tygodniu, nie przed ciężkim biegiem.",
+      "name": "Siła i równowaga biegacza"
+    },
+    "title": "Dla biegaczy"
+  },
+  "doctorReport": {
+    "open": "Raport dla lekarza",
+    "title": "Raport zdrowia na wizytę u lekarza",
+    "description": "Wydrukuj na wizytę lub wybierz „Zapisz jako PDF” w oknie drukowania.",
+    "days": "Objęte dni",
+    "dayCount_one": "{{count}} dzień",
+    "dayCount_other": "{{count}} days",
+    "dayCount_few": "{{count}} dni",
+    "dayCount_many": "{{count}} dni",
+    "print": "Drukuj lub zapisz jako PDF",
+    "sections": {
+      "bloodPressure": "Ciśnienie krwi",
+      "medications": "Leki",
+      "associations": "Przed i po każdej zmianie"
+    },
+    "latestWeek": "Ostatnie 7 dni",
+    "wholeRange": "Wszystkie dni",
+    "averages": "Średnia, mmHg",
+    "all": "Wszystkie pomiary",
+    "morning": "Rano",
+    "evening": "Wieczorem",
+    "readings": "Pomiary",
+    "highestLowest": "Najwyższe {{highest}}, najniższe {{lowest}}.",
+    "averagesNote": "Rano to pomiary przed 12:00, a wieczorem od 17:00. Pomiary to wartości zapisane w aplikacji lub zsynchronizowane z nią.",
+    "tooFew": "Za mało pomiarów",
+    "noClearChange": "brak wyraźnej zmiany",
+    "alreadyMoving": "już wcześniej zmieniało się w tym kierunku",
+    "associationNotice": "Ta tabela pokazuje średnie ciśnienie krwi przed i po każdej zmianie. Nie dowodzi, że różnicę spowodował lek: sen, jedzenie, aktywność fizyczna, inne leki i przypadek mogą mieć znaczenie.",
+    "noComparisons": "W tych dniach nie ma zmian leków do porównania.",
+    "change": "Zmiana",
+    "systolic": "Skurczowe, przed → po",
+    "diastolic": "Rozkurczowe, przed → po",
+    "readingDays": "Dni z pomiarami, przed / po",
+    "associationMethod": "Średnie wartości dzienne w mmHg. Dni przed zmianą jest tyle, ile dni po zmianie, maksymalnie rok, i mogą sięgać przed początek tego raportu; może się wśród nich znaleźć inna zmiana. Każda strona wymaga {{values}} dni z pomiarem w ciągu co najmniej {{days}} dni.",
+    "notCompared": "Porównywane są tylko najnowsze zmiany ({{shown}}).",
+    "takingNow": "Przyjmowany obecnie",
+    "strength": "Moc",
+    "dose": "Dawka",
+    "noChanges": "W tych dniach nie rozpoczęto, nie zmieniono dawki ani nie zakończono przyjmowania leków.",
+    "date": "Data",
+    "medication": "Lek",
+    "whatChanged": "Co się zmieniło",
+    "medicationsNote": "Zmiany wynikają z dawek zapisanych w aplikacji, więc niezapisanej dawki tutaj brakuje.",
+    "loadFailed": "Nie udało się wczytać wszystkich danych do tego raportu. Zamknij go i spróbuj ponownie.",
+    "noReadings": "Brak pomiarów ciśnienia krwi w tych dniach.",
+    "footer": "Dane zgłoszone samodzielnie w SparkyFitness. To nie jest diagnoza.",
+    "chartCaption": "Średnia dzienna w mmHg.",
+    "chartMarks": "Linia z numerem oznacza zmianę leku, opisaną poniżej pod tym numerem."
+  },
+  "mealPlanner": {
+    "title": "Planer posiłków",
+    "tabPlanner": "Planer",
+    "tabRepeating": "Cykliczne",
+    "previousWeek": "Poprzedni tydzień",
+    "nextWeek": "Następny tydzień",
+    "thisWeek": "Ten tydzień",
+    "jumpTo": "Przejdź do daty",
+    "weekOf": "{{start}} – {{end}}",
+    "copyLastWeek": "Kopiuj poprzedni tydzień",
+    "fillFrom": "Wypełnij z planu cyklicznego",
+    "fill": "Wypełnij tydzień",
+    "shopWeek": "Dodaj tydzień do listy zakupów",
+    "plannedOfGoal": "{{planned}} z {{goal}} {{unit}}",
+    "planned": "Zaplanowano: {{planned}} {{unit}}",
+    "addTo": "Dodaj do dnia: {{day}}",
+    "addMealToPlan": "Zaplanuj {{name}}",
+    "addToPlan": "Dodaj do planu",
+    "addDescription": "Zaplanowane posiłki nie są zapisywane w dzienniku, dopóki ich nie zapiszesz.",
+    "day": "Dzień",
+    "mealType": "Posiłek",
+    "pickFood": "Wybierz przepis lub produkt",
+    "chooseAmount": "Wybierz ilość",
+    "orNote": "Lub dodaj notatkę",
+    "notePlaceholder": "np. Jedzenie na mieście",
+    "addNote": "Dodaj notatkę",
+    "unavailable": "Niedostępne",
+    "isLogged": "Zapisane",
+    "log": "Zapisz",
+    "logDay": "Zapisz dzień",
+    "remove": "Usuń {{name}}",
+    "logged": "Zapisano w Twoim dzienniku",
+    "loggedDay": "Zapisano w Twoim dzienniku: {{number}}",
+    "loadError": "Nie udało się wczytać planera posiłków.",
+    "errors": {
+      "alreadyLogged": "Już zapisano.",
+      "targetNotFound": "Ten posiłek lub produkt nie jest już dostępny.",
+      "templateNotFound": "Nie znaleziono tego planu cyklicznego.",
+      "generic": "Nie udało się zmienić planera posiłków."
+    }
+  },
+  "planTrainingDays": {
+    "label": "Dni treningowe (opcjonalnie)",
+    "set": "Nadchodzące sesje pokazują się w te dni w kalendarzu treningów. Pominięta sesja pozostaje następna.",
+    "hint": "Wybierz dni, w które planujesz trenować, aby zobaczyć nadchodzące sesje w kalendarzu treningów."
+  },
+  "bodyBatteryStress": {
+    "title": "Bateria organizmu i stres",
+    "chart": "Bateria organizmu i stres w ciągu dnia",
+    "hoursMinutes": "{{hours}} godz. {{minutes}} min",
+    "minutes": "{{minutes}} min",
+    "bodyBattery": "Bateria organizmu",
+    "stress": "Stres",
+    "asOf": "O {{time}}",
+    "dayPeak": "Szczyt dnia",
+    "chargedDrained": "+{{charged}} / -{{drained}}",
+    "dayAverage": "Średnia z dnia",
+    "max": "Maks. {{value}}",
+    "factors": "Co na to wpłynęło",
+    "event": {
+      "sleep": "Sen",
+      "nap": "Drzemka",
+      "workout": "Trening"
+    },
+    "level": {
+      "low": "Niski",
+      "moderate": "Umiarkowany",
+      "good": "Dobry",
+      "excellent": "Świetny"
+    },
+    "band": {
+      "rest": "Odpoczynek",
+      "low": "Niski",
+      "medium": "Średni",
+      "high": "Wysoki"
+    }
+  },
+  "trainingCalendar": {
+    "title": "Kalendarz treningów",
+    "back": "Ćwiczenia",
+    "intro": "Twój program treningowy i plany treningów w jednym kalendarzu, obok tego, co wykonałeś.",
+    "entry": {
+      "description": "Zobacz swoje biegi i sesje siłowe razem, co wykonałeś i które dni ze sobą kolidują.",
+      "open": "Otwórz kalendarz treningów"
+    },
+    "loadFailed": "Nie udało się wczytać kalendarza treningów.",
+    "retry": "Spróbuj ponownie",
+    "nothing": "Nic nie zaplanowano ani nie zapisano.",
+    "completed": "Ukończono",
+    "minutes": "{{minutes}} min",
+    "km": "km",
+    "miles": "mi",
+    "programWorkout": "{{name}} · trening {{number}}",
+    "workoutPlanFallback": "Plan treningu",
+    "status": {
+      "done": "Gotowe",
+      "partial": "Częściowo wykonany",
+      "missed": "Przepuszczony",
+      "upcoming": "Nadchodzący",
+      "extra": "Nieplanowany"
+    },
+    "sport": {
+      "running": "Bieganie",
+      "cycling": "Kolarstwo",
+      "walking": "Chodzenie",
+      "cardio": "Cardio",
+      "strength": "Trening siłowy",
+      "other": "Inne"
+    },
+    "tips": {
+      "legsOnLongRun": {
+        "title": "Ciężkie nogi w dniu długiego biegu",
+        "detail": "{{first}} ma zarówno ciężki dzień nóg, jak i Twój długi bieg. Przeniesienie dnia nóg zostawia świeższe nogi na bieg."
+      },
+      "legsBeforeLongRun": {
+        "title": "Ciężkie nogi przed długim biegiem",
+        "detail": "{{first}} to ciężki dzień nóg, a {{last}} to Twój długi bieg. Przeniesienie dnia nóg zostawia świeższe nogi na bieg."
+      },
+      "legsBeforeHardRun": {
+        "title": "Ciężkie nogi tuż przed trudnym biegiem",
+        "detail": "{{first}} to ciężki dzień nóg, a {{last}} to trudny bieg. Więcej odstępu pomaga, podobnie jak zrobienie obu w tym samym dniu."
+      },
+      "demandingDays": {
+        "title": "Wymagające dni pod rząd",
+        "detail": "Każdy dzień od {{first}} do {{last}} ma długi bieg, trudny bieg lub ciężki dzień nóg. Lżejszy dzień pomiędzy pomaga w regeneracji."
+      },
+      "noRestDay": {
+        "title": "Brak dnia odpoczynku w tym tygodniu",
+        "detail": "Każdy dzień od {{first}} do {{last}} ma zaplanowaną sesję. Dzień wolny pomaga w regeneracji."
+      },
+      "dismiss": "Ukryj podobne wskazówki",
+      "restore": "Pokazuj ukryte wskazówki"
+    },
+    "betterWeek": {
+      "title": "Niektóre dni ze sobą kolidują",
+      "intro": "Sparky może poszukać lepszych dni siłowych w ciągu najbliższych czterech tygodni. Twoje biegi pozostają tam, gdzie są.",
+      "suggest": "Zaproponuj lepszy tydzień",
+      "loading": "Szukam innych dni siłowych...",
+      "previewTitle": "Lepszy tydzień dla {{plan}}",
+      "fewerTitle": "Albo trenuj siłowo o jeden dzień mniej w tygodniu",
+      "fewerOnlyTitle": "Trenuj siłowo o jeden dzień mniej w tygodniu w {{plan}}",
+      "clashes": "Kolizje w kolejnych czterech tygodniach: teraz {{before}}, po zmianie {{after}}.",
+      "day": "Dzień",
+      "now": "Teraz",
+      "after": "Po",
+      "nothing": "Odpoczynek",
+      "run": {
+        "longRun": "Długi bieg",
+        "hardRun": "Trudny bieg",
+        "run": "Bieg"
+      },
+      "change": {
+        "move": "Przenieś {{from}} na {{to}}",
+        "drop": "Bez siłowni w {{from}}"
+      },
+      "reason": {
+        "legsOnLongRun": "Trzyma ciężkie nogi z dala od dnia długiego biegu.",
+        "legsBeforeLongRun": "Trzyma ciężkie nogi z dala od dnia przed długim biegiem.",
+        "legsBeforeHardRun": "Daje więcej czasu między ciężkimi nogami a trudnym biegiem.",
+        "demandingDays": "Rozbija następujące po sobie wymagające dni.",
+        "noRestDay": "Zostawia dzień odpoczynku w tygodniu.",
+        "room": "Robią miejsce na pozostałe zmiany."
+      },
+      "keeps": "Ćwiczenia, serie i ciężary pozostają bez zmian.",
+      "pastWeeks": "Minione tygodnie w tym kalendarzu też pokażą nowe dni.",
+      "rotates": "Ten plan realizuje sesje po kolei, więc z czasem każda wypada w inne dni tygodnia.",
+      "apply": "Zastosuj",
+      "notNow": "Nie teraz",
+      "applied": "Twoje dni siłowe się zmieniły.",
+      "undone": "Twoje dni siłowe wróciły do poprzedniego stanu.",
+      "regenerationFailed": "Nie udało się zaktualizować niektórych zaplanowanych wpisów w Dzienniku. Zapisz plan ponownie, aby to naprawić.",
+      "undo": "Cofnij",
+      "done": "Gotowe",
+      "noPlan": "Nie masz aktywnego planu treningowego, więc nie ma dni siłowych do przeniesienia.",
+      "clear": "Brak kolizji w kolejnych czterech tygodniach.",
+      "noBetter": "Żadne inne dni siłowe nie byłyby lepsze.",
+      "tryRunDays": "Żadne inne dni siłowe nie byłyby lepsze. Pomóc mogą inne dni biegowe: możesz zmienić je w programie treningowym.",
+      "noTrainingDays": "Najpierw wybierz dni treningowe w {{plan}}, aby było co przenosić.",
+      "changed": "Twój trening od tego czasu się zmienił. Poszukaj ponownie lepszego tygodnia.",
+      "failed": "To nie zadziałało. Spróbuj ponownie."
+    }
+  },
+  "share": {
+    "gradientStart": "Kolor początku gradientu",
+    "gradientEnd": "Kolor końca gradientu",
+    "period": {
+      "30": "30 dni",
+      "90": "90 dni",
+      "all": "Cały okres",
+      "label": "Okres"
+    },
+    "menu": {
+      "day": "Ten dzień",
+      "streak": "Seria dni z wpisami",
+      "progress": "Moje postępy",
+      "week": "Ostatnie 7 dni"
+    },
+    "title": "Udostępnij",
+    "field": {
+      "percent": "Pokazuj jako procent",
+      "trend": "Linia trendu",
+      "streak": "Seria dni z wpisami",
+      "weight": "Rzeczywista masa ciała",
+      "medication": "Nazwa leku",
+      "dose": "Bieżąca dawka",
+      "sets": "Ćwiczenia i serie",
+      "volume": "Objętość całkowita",
+      "records": "Rekordy osobiste",
+      "calories": "Kalorie",
+      "heartRate": "Tętno",
+      "notes": "Notatki",
+      "route": "Trasa",
+      "trimRoute": "Ukryj początek i koniec",
+      "pace": "Tempo",
+      "elevation": "Przewyższenie",
+      "previous": "Poprzedni najlepszy",
+      "oneRepMax": "Szacowany 1RM",
+      "bodyWeightRatio": "Stosunek do masy ciała",
+      "macros": "Makroskładniki",
+      "items": "Co było w posiłku",
+      "steps": "Kroki",
+      "exercise": "Czas ćwiczeń",
+      "scores": "Regeneracja, sen i obciążenie",
+      "chart": "Wykres dzienny",
+      "workouts": "Treningi",
+      "protein": "Średnie białko",
+      "weightChange": "Zmiana masy ciała",
+      "calendar": "Kropki w kalendarzu",
+      "best": "Najlepsza seria",
+      "dates": "Daty",
+      "weights": "Rzeczywiste masy ciała",
+      "distance": "Dystans",
+      "topExercise": "Główne ćwiczenie",
+      "cycleLength": "Średnia długość cyklu",
+      "periodLength": "Średnia długość miesiączki",
+      "cycleDay": "Bieżący dzień cyklu",
+      "nextPeriod": "Szacowana następna miesiączka",
+      "ring": "Pierścień cyklu (wymaga długości cyklu)",
+      "phase": "Bieżąca faza"
+    },
+    "size": {
+      "story": "Relacja",
+      "post": "Post",
+      "square": "Kwadrat",
+      "wide": "Szeroki",
+      "label": "Rozmiar"
+    },
+    "background": {
+      "dark": "Ciemny",
+      "light": "Jasny",
+      "photo": "Moje zdjęcie",
+      "transparent": "Przezroczysty",
+      "label": "Tło",
+      "color": "Kolor",
+      "gradient": "Gradient"
+    },
+    "failed": "Nie udało się udostępnić",
+    "textCopied": "Skopiowano tekst",
+    "description": "Obraz jest tworzony w Twojej przeglądarce. Nic nie zostanie wysłane, dopóki go nie udostępnisz.",
+    "loading": "Ładowanie…",
+    "nothing": "Nie ma jeszcze nic do udostępnienia.",
+    "loadFailed": "Nie udało się wczytać karty.",
+    "retry": "Spróbuj ponownie",
+    "choosePhoto": "Wybierz zdjęcie",
+    "private": "Prywatny szczegół",
+    "shareImage": "Udostępnij obraz",
+    "download": "Pobierz",
+    "imageCopied": "Skopiowano obraz",
+    "copyImage": "Kopiuj obraz",
+    "copyText": "Kopiuj tekst",
+    "postToSocial": "Opublikuj w Społeczności",
+    "card": {
+      "time": "Czas",
+      "volume": "Objętość",
+      "records": "Rekordy",
+      "calories": "Kalorie",
+      "heartRate": "Śr. tętno",
+      "distance": "Dystans",
+      "pace": "Tempo",
+      "climb": "Przewyższenie",
+      "protein": "Białko",
+      "carbs": "Węglowodany",
+      "fat": "Tłuszcz",
+      "steps": "Kroki",
+      "exercise": "Ćwiczenia",
+      "recovery": "Regeneracja",
+      "sleep": "Sen",
+      "strain": "Obciążenie",
+      "workouts": "Treningi",
+      "avgProtein": "Śr. białko",
+      "weight": "Masa ciała",
+      "weightChange": "Zmiana masy ciała",
+      "currentWeight": "Bieżąca masa ciała",
+      "medication": "Lek",
+      "dose": "Dawka",
+      "daysLogged": "Seria dni z wpisami",
+      "daysInARow": "dni z rzędu z wpisami",
+      "bestStreak": "Najlepsza seria",
+      "streakTitle": "Dobra passa",
+      "progressTitle": "Moje postępy",
+      "sinceStart": "zmiana w tym okresie",
+      "dayTitle": "Mój dzień",
+      "weekTitle": "Mój tydzień",
+      "recordTitle": "Rekord osobisty",
+      "previousBest": "Przed",
+      "oneRepMax": "Szac. 1RM",
+      "bodyWeightRatio": "Masa ciała",
+      "yearSubtitle": "Podsumowanie roku",
+      "lifted": "Podniesiony ciężar",
+      "covered": "Przebyty dystans",
+      "topExercise": "Główne ćwiczenie",
+      "minutes": "{{minutes}} min",
+      "weekNumber": "Tydzień {{week}}",
+      "yearTitle": "Mój {{year}}",
+      "photosTitle_one": "{{count}} tydzień",
+      "photosTitle_other": "{{count}} weeks",
+      "photosTitle_few": "{{count}} tygodnie",
+      "photosTitle_many": "{{count}} tygodni",
+      "setsCount_one": "{{count}} seria",
+      "setsCount_other": "{{count}} sets",
+      "setsCount_few": "{{count}} serie",
+      "setsCount_many": "{{count}} serii",
+      "cycleTitle": "Mój cykl",
+      "avgCycle": "Średni cykl",
+      "avgPeriod": "Średnia miesiączka",
+      "cycleDay": "Dzień cyklu",
+      "nextPeriod": "Następna miesiączka (szacunek)",
+      "discreetTitle": "Moje samopoczucie",
+      "discreetAvgPeriod": "Średnia faza",
+      "discreetNextPeriod": "Następny oczekiwany",
+      "days_one": "{{count}} dzień",
+      "days_other": "{{count}} days",
+      "days_few": "{{count}} dni",
+      "days_many": "{{count}} dni",
+      "phase": "Faza",
+      "phaseMenstrual": "Miesiączka",
+      "phaseFollicular": "Folikularna",
+      "phaseFertile": "Okno płodności (szacunkowo)",
+      "phaseOvulation": "Owulacja (szacunek)",
+      "phaseLuteal": "Lutealna",
+      "discreetAvgCycle": "Średnia długość",
+      "discreetCycleDay": "Dzień"
+    },
+    "customColor": "Kolor niestandardowy",
+    "chooseDetail": "Włącz to, co chcesz udostępnić.",
+    "showAll": "Pokaż wszystkie",
+    "postDetails": "Opublikuj szczegóły dziennika"
   }
 }

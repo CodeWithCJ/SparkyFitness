@@ -17,6 +17,10 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   }),
 }));
 
+jest.mock('@/pages/Goals/GarminStepGoalSetting', () => ({
+  GarminStepGoalSetting: () => null,
+}));
+
 jest.mock('@/hooks/Foods/useCustomNutrients', () => ({
   useCustomNutrients: () => ({ data: [] }),
 }));

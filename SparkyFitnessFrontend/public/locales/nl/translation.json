@@ -45,9 +45,7 @@
     "nodeJs": "Node.js",
     "express": "Express",
     "postgreSQL": "PostgreSQL",
-    "applicationVersion2": "Applicatieversie: <strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "Word lid van onze community op Discord: <link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "Ga voor meer informatie naar de <link>GitHub-repository</link>."
+    "applicationVersion2": "Applicatieversie: <strong>{{version}}</strong>"
   },
   "exercise": {
     "title": "Oefeningen",
@@ -365,8 +363,6 @@
       "stepCount": "Stap {{currentInstructionIndex}} van {{totalInstructions}}"
     },
     "importFit": {
-      "title": "FIT bestand importeren",
-      "description": "Upload FIT-bestanden die u vanuit uw apparaat of app hebt geëxporteerd (maximaal 10 tegelijk). Elk bestand wordt een dagboekvermelding met hartslag, ronden en andere rapportgegevens. Als u een bestand opnieuw uploadt, wordt de bijbehorende vermelding bijgewerkt.",
       "importButton": "{{count}} bestand(en) importeren",
       "importing": "Bezig met importeren...",
       "successTitle": "Import voltooid",
@@ -1710,7 +1706,6 @@
       "addDialogTitle": "Gezinstoegang Toevoegen",
       "familyMemberEmail": "E-mailadres Gezinslid",
       "emailPlaceholder": "Voer het e-mailadres van het gezinslid in",
-      "accountHint": "Zij krijgen toegang zodra ze een SparkyFitness-account aanmaken (als ze er nog geen hebben)",
       "accessPermissions": "Toegangsmachtigingen",
       "canManageDiary": "Kan Dagboek Beheren",
       "canManageDiaryHelp": "Staat de gemachtigde toe om namens u maaltijden, trainingen, water en doelen te registreren. Welzijnsregistraties (slaap, stemming, vasten) zijn geblokkeerd. Geeft alleen-lezen toegang tot het profiel.",
@@ -1785,8 +1780,7 @@
         "saveError": "Controleer de serverinstelling en accountverbinding, en probeer het opnieuw.",
         "adminTitle": "Open Food Facts-bijdragen",
         "serverGateLabel": "Open Food Facts-bijdragen toestaan op deze server",
-        "serverGateHelp": "Deze serverschakelaar maakt handmatige bijdragen beschikbaar. Elke gebruiker moet één product en zijn eigen foto bekijken en bevestigen voordat wordt gepubliceerd. Algemene inloggegevens zijn een optionele terugval voor gebruikers zonder persoonlijk account.",
-        "onlyDataYouEnteredFrom": "alleen gegevens je entered van physical packaging is eligible. Open voeding Facts publishes structured gegevens under de ODbL en Database Contents License en je own photos under CC BY-SA. elke contribution vereist separate gegevens en foto rights confirmations. <link>Contributor terms</link>"
+        "serverGateHelp": "Deze serverschakelaar maakt handmatige bijdragen beschikbaar. Elke gebruiker moet één product en zijn eigen foto bekijken en bevestigen voordat wordt gepubliceerd. Algemene inloggegevens zijn een optionele terugval voor gebruikers zonder persoonlijk account."
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ Onofficiële API — Gebruik op eigen risico",
@@ -2305,10 +2299,6 @@
         "description": "Voeg herbruikbare voedingsmiddelen (met porties en voedingswaarden) toe aan uw voedingsbibliotheek.",
         "title": "Voedingsdatabase (CSV)"
       },
-      "garminFit": {
-        "description": "Importeer trainingen en activiteitsgegevens uit binaire .fit-bestanden.",
-        "title": "Trainingsactiviteiten (FIT)"
-      },
       "importButton": "Importeren",
       "title": "Data importeren"
     },
@@ -2460,11 +2450,7 @@
       "enable": "Inschakelen",
       "enterCode": "Voer de 6-cijferige code in",
       "enterPassword": "Voer wachtwoord in",
-      "generateNewCodes": "Nieuwe herstelcodes genereren",
       "passwordRequired": "Voer het wachtwoord van uw account in om de beveiligingsinstellingen aan te passen.",
-      "recoveryCodesInfo": "Herstelcodes kunnen worden gebruikt om toegang te krijgen tot uw account als u geen toegang meer hebt tot uw primaire MFA-methoden.",
-      "recoveryCodesTitle": "Herstelcodes",
-      "saveCodesWarning": "BELANGRIJK: Bewaar deze codes op een veilige plek. Ze worden niet nogmaals weergegeven.",
       "scanQr": "Scan de QR-code met uw authenticator-app en voer de gegenereerde code in om u te verifiëren.",
       "title": "Meervoudige authenticatie (MFA)",
       "totp": "Authenticator-app (TOTP)",
@@ -2472,7 +2458,6 @@
       "totpEnabled": "De authenticator-app is ingeschakeld.",
       "verificationCode": "Verificatiecode",
       "verify": "Verifiëren en inschakelen",
-      "yourRecoveryCodes": "Uw herstelcodes",
       "passwordSsoHint": "Laat leeg als u zich aanmeldt met SSO."
     },
     "passkey": {
@@ -2768,26 +2753,12 @@
       "hevyDailyHelp": "Dagelijkse Hevy sync runs at or after 21:00 in your SparkyFitness timezone. Only a successful sync at or after 21:00 counts for that evening. Automatisch sync requires an active provider.",
       "selectRegion": "Selecteren region",
       "activateThisProvider": "Deze provider activeren",
-      "openFoodFactsIsA2": "Open Food Facts is een database die door de gemeenschap wordt bijgehouden en meerdere talen ondersteunt. Sparky zoekt producten automatisch op in de taal die u in SparkyFitness hebt ingesteld. Ga voor meer informatie naar het <link>Open Food Facts-portaal</link> of lees over taalondersteuning in de <link2>Open Food Facts Translations Wiki</link2>.",
       "noteForFatsecretYouNeed2": "Neete: For Vetsecret, you need to set up <strong>your public IP</strong> whitelisting in your Vetsecret developer account. This process can take up to 24 hours.",
       "yazioIntegrationUsesAnUnofficial": "De YAZIO-integratie gebruikt een <strong>onofficiële, ongedocumenteerde API</strong> die niet door YAZIO wordt aangeboden of ondersteund. Bij gebruik <strong2>loopt u het risico dat uw YAZIO-account wordt geblokkeerd</strong2>. De API kan ook <strong3>op elk moment ophouden met werken</strong3>, zonder aankondiging, als YAZIO zijn backend wijzigt.",
       "forMoreInformationClientCredentials2": "Voor meer informatie en inloggegevens, zie <1>saganos/yazio_public_api</1>.",
-      "getYourAppIDAnd2": "Get je App ID en App sleutel van de <link>Nutritionix Developer portaal</link>.",
-      "getYourClientIDAnd2": "Get your Client ID and Client Secret from the <link>Vetsecret Platform Dashboard</link>, under <strong>REST API OAuth 2.0 Credentials</strong> (not the OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Get your API-sleutel from the <link>USDA VoedingData Central API Guide</link>.",
-      "withingsIntegrationUsesOAuth2You2": "Withings integratie uses OAuth2. je zal be redirected to Withings to toestemming geven toegang na toevoegen de provider.<br/>In je <link>Withings Developer Dashboard</link>, je moet set je terugkoppel URL to:",
       "noteGarminConnectIntegrationIs2": "Let op: de Garmin Connect-integratie is maar met een beperkt aantal meetwaarden getest. Zorg dat uw Docker Compose is bijgewerkt met het Garmin-gedeelte.<br/>Sparky Fitness slaat uw Garmin-e-mailadres en -wachtwoord niet op. Ze worden alleen tijdens het inloggen gebruikt om beveiligde tokens op te halen.",
-      "fitbitIntegrationUsesOAuth2You2": "Fitbit integratie uses OAuth2. je zal be redirected to Fitbit to toestemming geven toegang na toevoegen de provider.<br/>In je <link>Fitbit Developer Dashboard</link>, je moet set je terugkoppel URL to:",
-      "ouraIntegrationUsesOAuth2You2": "Oura integratie uses OAuth2. je zal be redirected to Oura to toestemming geven toegang na toevoegen de provider.<br/>In je <link>Oura Developer portaal</link>, je moet set je terugkoppel URL to:",
-      "stravaIntegrationUsesOAuth2You2": "Strava integratie uses OAuth2. je zal be redirected to Strava to toestemming geven toegang na toevoegen of bijwerken de provider.<br/>In je <link>Strava API Dashboard</link>, je moet set je \"Authorization terugkoppel Domain\" to:",
-      "googleHealthIntegrationUsesOAuth22": "Google Health integration uses OAuth2. After opslaan, click <strong>Connect</strong> on the provider card to authorize access.<br/>In your <link>Google Cloud Console</link>, your OAuth 2.0 Web Application client must have this callback URL:",
       "generateAnAPIKeyIn2": "Maak een API-sleutel aan in de Liftosaur-app: Instellingen > API Keys (begint met <span>lftsk_</span>). Voor de Liftosaur-API is een Liftosaur Pro-abonnement nodig.",
       "theSwissFoodCompositionDatabase2": "De API van de Swiss Food Composition Database is gratis, openbaar en vereist geen inloggegevens. Ondersteunde talen voor zoekopdrachten en voedingswaardelabels zijn <strong>Engels (en)</strong>, <strong2>Duits (de)</strong2>, <strong3>Frans (fr)</strong3> en <strong4>Italiaans (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Als uw ingestelde taal in SparkyFitness niet wordt ondersteund, gebruikt de API standaard Engels. Zie voor meer informatie het officiële portaal op <link>Swiss Food Composition Database</link>.",
-      "theCanadianNutrientFileCNF2": "de Canadian Nutrient File (CNF) contains information gepubliceerd by gezondheid Canada under de <link>Open Government Licence – Canada</link>. It is free, openbaar, en vereist geen inloggegevens. ondersteund talen zijn <strong>Engels (en)</strong> en <strong2>Frans (fr)</strong2>.",
-      "forMoreDetailsSeeThe2": "Voor meer informatie, see de officiële portaal at <link>Canadian Nutrient File (gezondheid Canada)</link>.",
-      "theFreeExerciseDBProvider2": "De Free Exercise DB-provider is openbaar, gratis en vereist geen inloggegevens. Oefeningsgegevens worden rechtstreeks opgehaald uit de communityrepository <link>yuhonas/free-exercise-db op GitHub</link>.",
-      "theWgerProviderIsPublic2": "De wger-provider is openbaar, gratis en vereist geen inloggegevens. Trainings- en oefeningsgegevens worden rechtstreeks opgehaald van de officiële <link>wger-projectwebsite</link>.",
       "europeMcpeuCorosComNot": "Europe (mcpeu.coros.com) <span>(nog niet getest)</span>",
       "mainlandChinaMcpcnCorosCom": "Mainland China (mcpcn.coros.com) <span>(nog niet getest)</span>",
       "ensureLocalUrl": "Also ensure je lokale URL is juist if testen locally.",
@@ -2830,7 +2801,6 @@
       "passwordIsRequired": "Wachtwoord is verplicht.",
       "scanQRCodeToVerify": "Scan QR code to verify.",
       "totpDisabled": "TOTP uitgeschakeld.",
-      "backupCodesGenerated": "Backup codes generated.",
       "failedToPerformAction": "Mislukt to perform action",
       "totpVerifiedAndEnabled": "TOTP geverifieerd en ingeschakeld!",
       "failedToVerifyTOTP": "Mislukt to verify TOTP: {{message}}",
@@ -2869,11 +2839,7 @@
       "updated": "{{updated}} updated",
       "howToImproveThis": "Hoe kan dit worden verbeterd?",
       "helpImproveThisIntegrationBy": "Help verbeteren deze integratie by delen geanonimiseerde voorbeeld gegevens!",
-      "supportedLanguagesEnglishEnGerman": "Ondersteunde talen: <strong>Engels (en)</strong>, <strong2>Duits (de)</strong2>, <strong3>Frans (fr)</strong3> en <strong4>Italiaans (it)</strong4>. Valt terug op Engels als uw ingestelde taal niet wordt ondersteund. <link>Swiss Food Composition Database</link>",
       "importingCatalogFoods": "Importing catalog: {{processed}} / {{total}} voedings",
-      "fetchesExerciseDataDirectlyFrom2": "Fetches training data directly from the community repository at <link>yuhonas/free-training-db on GitHub</link>.",
-      "theWgerProviderIsPublic2": "De wger-provider is openbaar, gratis en vereist geen inloggegevens. Trainings- en oefeningsgegevens worden rechtstreeks opgehaald van de officiële <link>wger-projectwebsite</link>.",
-      "forMoreDetailsOrTo2": "Voor meer informatie of to beheren je integratie, bezoek de <link>{{label}}</link>.",
       "lastSync2": "Laatste synchronisatie: {{value}}",
       "neverSynced": "Laatste synchronisatie: nooit",
       "garminServiceUnreachable": "Garmin service niet haalbaar. Syncing is not possible.",
@@ -2971,18 +2937,9 @@
       "getYourAPIKeyFrom": "Get your API-sleutel from Hevy Instellingen > API-sleutel.",
       "syncEntireHistoryOnConnect": "Volledige geschiedenis synchroniseren bij koppelen",
       "selectRegion": "Selecteren region",
-      "openFoodFactsIsA2": "Open Food Facts is een database die door de gemeenschap wordt bijgehouden en meerdere talen ondersteunt. Sparky zoekt producten automatisch op in de taal die u in SparkyFitness hebt ingesteld. Ga voor meer informatie naar het <link>Open Food Facts-portaal</link> of lees over taalondersteuning in de <link2>Open Food Facts Translations Wiki</link2>.",
-      "thisIntegrationUsesOAuth2You2": "deze integratie uses OAuth2. je zal be redirected to de provider to toestemming geven toegang na toevoegen of bijwerken de provider.<br/>In je <link>{{dashboard}}</link>, je moet set je terugkoppel URL to:",
-      "stravaIntegrationUsesOAuth2You2": "Strava integratie uses OAuth2. je zal be redirected to Strava to toestemming geven toegang na toevoegen of bijwerken de provider.<br/>In je <link>Strava API Dashboard</link>, je moet set je \"Authorization terugkoppel Domain\" to:",
       "noteGarminConnectIntegrationIs2": "Let op: de Garmin Connect-integratie is maar met een beperkt aantal meetwaarden getest. Zorg dat uw Docker Compose is bijgewerkt met het Garmin-gedeelte.<br/>Sparky Fitness slaat uw Garmin-e-mailadres en -wachtwoord niet op. Ze worden alleen tijdens het inloggen gebruikt om beveiligde tokens op te halen.",
       "generateAnAPIKeyIn2": "Maak een API-sleutel aan in de Liftosaur-app: Instellingen > API Keys (begint met <span>lftsk_</span>). Voor de Liftosaur-API is een Liftosaur Pro-abonnement nodig.",
-      "getYourAppIDAnd2": "Get je App ID en App sleutel van de <link>Nutritionix Developer portaal</link>.",
-      "noteForFatsecretYouNeed2": "Neete: For Vetsecret, you need to set up <strong>your public IP</strong> whitelisting in your Vetsecret developer account. This process can take up to 24 hours.<br/>Get your Client ID and Client Secret from the <link>Vetsecret Platform Dashboard</link>, under <strong2>REST API OAuth 2.0 Credentials</strong2> (not the OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Get your API-sleutel from the <link>USDA VoedingData Central API Guide</link>.",
       "theSwissFoodCompositionDatabase2": "De API van de Swiss Food Composition Database is gratis, openbaar en vereist geen inloggegevens. Ondersteunde talen voor zoekopdrachten en voedingswaardelabels zijn <strong>Engels (en)</strong>, <strong2>Duits (de)</strong2>, <strong3>Frans (fr)</strong3> en <strong4>Italiaans (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Als uw ingestelde taal in SparkyFitness niet wordt ondersteund, gebruikt de API standaard Engels. Zie voor meer informatie het officiële portaal op <link>Swiss Food Composition Database</link>.",
-      "theFreeExerciseDBProvider2": "De Free Exercise DB-provider is openbaar, gratis en vereist geen inloggegevens. Oefeningsgegevens worden rechtstreeks opgehaald uit de communityrepository <link>yuhonas/free-exercise-db op GitHub</link>.",
-      "theWgerProviderIsPublic2": "De wger-provider is openbaar, gratis en vereist geen inloggegevens. Trainings- en oefeningsgegevens worden rechtstreeks opgehaald van de officiële <link>wger-projectwebsite</link>.",
       "europeMcpeuCorosComNot": "Europe (mcpeu.coros.com) <span>(nog niet getest)</span>",
       "mainlandChinaMcpcnCorosCom": "Mainland China (mcpcn.coros.com) <span>(nog niet getest)</span>",
       "ensureLocalUrl": "Also ensure je lokale URL is juist if testen locally.",
@@ -3551,7 +3508,6 @@
     "copyFamilyToSuccess": "Het kopiëren van de gegevens naar het gezin is gelukt.",
     "copySourceTitleFamily": "Bron (gezin)",
     "copySourceTitleSelf": "Bron (u)",
-    "copySuccess": "De gegevens zijn succesvol gekopieerd.",
     "copyTargetTitleFamily": "Doel (gezin)",
     "copyTargetTitleSelf": "Doel (u)",
     "deleteError": "Het is niet gelukt om het item te verwijderen.",
@@ -6881,28 +6837,21 @@
       "congratsTitle": "Gefeliciteerd! 🎉",
       "dpo": "Dagen na de eisprong (DPO)",
       "fertileWindowChart": "Vruchtbare periode – kans op bevruchting",
-      "hptTestTitle": "Zwangerschapstest",
       "implantationDesc": "Een bevruchte eicel nestelt zich doorgaans 6 tot 12 dagen na de eisprong in de baarmoeder. Tijdens deze periode is het gebruikelijk dat u helemaal geen symptomen ervaart, of juist lichte krampen en licht bloedverlies. Deze symptomen kunnen precies hetzelfde aanvoelen als gewone klachten na menstruatie.",
       "implantationTitle": "Implantatieperiode",
       "irregularCaveatDesc": "Voorspellingen kunnen minder nauwkeurig zijn als gevolg van cyclusvariaties. Door dagelijks de basale lichaamstemperatuur en ovulatietesten bij te houden, krijg u het meest nauwkeurige vruchtbaarheidsvenster.",
       "irregularCaveatTitle": "Onregelmatige cyclus gedetecteerd",
       "logNegativeHpt": "Negatieve zwangerschapstest registeren",
       "logPositiveHpt": "Positieve zwangerschapstest registeren",
-      "logTestError": "Het is niet gelukt om uw test te registreren. Probeer het nog eens.",
       "noOvulationEstimate": "Er is nog geen schatting van de eisprong beschikbaar. Blijf uw cyclus bijhouden om een voorspelling te kunnen doen.",
-      "opkTestTitle": "Ovulatietest",
       "ovulationEstimateBasis": " gebaseerd op ",
       "ovulationEstimateDetail": "De eisprong wordt geschat op ",
       "pregnancyModeStubDesc": "De zwangerschapsmodus komt binnenkort beschikbaar in fase 4! We zullen uw statistieken dan aanpassen.",
       "pregnancyModeStubTitle": "Zwangerschapsmodus",
       "startPregnancyMode": "Start de zwangerschapsmodus",
       "testCountdown": "De test is het meest nauwkeurig vanaf 10 dagen na ovulatie (over {{n}} dagen). Probeer nog even te wachten om teleurstelling of verwarring door een vage streep te voorkomen.",
-      "testDeleted": "Test verwijderd",
-      "testDeletedDesc": "Test verwijderd.",
       "testLogged": "Test geregistreerd",
       "testLoggedDesc": "Uw testresultaat is succesvol geregistreerd.",
-      "testLoggingTitle": "Ovulatie- en zwangerschapstests",
-      "testLogsHistory": "Deze cyclus",
       "testReady": "U bent nu {{dpo}} dagen na ovulatie! Een zwangerschapstest die u nu uitvoert, is zeer nauwkeurig. Gebruik de eerste ochtendurine voor de hoogste concentratie.",
       "twoWeekWaitTitle": "Twee weken wachten",
       "ovulationIsEstimatedOnBased": "Ovulation is schattingd on <strong>{{ovulationDate}}</strong> based on <span>{{basis}}</span>."
@@ -9904,8 +9853,7 @@
     "donTShowAgainFor": "Niet meer tonen voor deze versie",
     "published2": "Gepubliceerd: {{value}}",
     "iAcknowledgeThatThisRelease2": "Ik erken dat deze release een <span>INGRIJPENDE WIJZIGING</span> bevat en ik heb de wijzigingen gelezen.",
-    "toConfirmYouUnderstandPlease2": "To confirm u understand, please type <strong>BREAKING</strong> below:",
-    "viewOnGitHub2": "Bekijken on GitHub: <link>{{htmlUrl}}</link>"
+    "toConfirmYouUnderstandPlease2": "To confirm u understand, please type <strong>BREAKING</strong> below:"
   },
   "oidcCallback": {
     "completingSecureLogin": "Completing Secure Login...",
@@ -10002,18 +9950,6 @@
   "mainLayout": {
     "sparkyFitnessLogo": "SparkyFitness Logo"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "OPK (LH)",
-      "pregnancyHPT": "Pregnancy (HPT)",
-      "negative": "Negative",
-      "lowLH": "Laag LH",
-      "highLH": "Hoog LH",
-      "peakSurge": "Peak Surge",
-      "faintLine": "Faint Line",
-      "positive": "Positive ✓"
-    }
-  },
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "Laden mislukt: component",
@@ -10057,18 +9993,11 @@
     }
   },
   "fitnessFatigue": {
-    "title": "Readiness en Form",
     "loadFailed": "Laden mislukt: readiness en form.",
-    "outOf": "readiness out of 100",
     "fitness": "Fitness",
     "fatigue": "Vermoeidheid",
     "form": "Doseringsvorm",
     "chartLabel": "Form over the last four weken",
-    "level": {
-      "high": "Ready voor a hard session.",
-      "moderate": "Fine voor a normal session, but not uw hardest.",
-      "low": "Niet hersteld. Een rustige dag of rust is de betere keuze."
-    },
     "status": {
       "fresh": "Fris: uw recente training is licht vergeleken met wat u hebt opgebouwd.",
       "tired": "Moe: uw recente training is zwaar vergeleken met wat u hebt opgebouwd.",

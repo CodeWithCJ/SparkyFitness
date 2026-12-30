@@ -37,6 +37,8 @@ import {
   type WodScoreDetailData,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
+import { createLoggedWorkoutForEntry } from '../../services/loggedWorkoutForEntryService.js';
+import { CalorieLinkError } from '../../services/exerciseCalorieLinkService.js';
 import exerciseService from '../../services/exerciseService.js';
 import workoutPresetService from '../../services/workoutPresetService.js';
 import { getExerciseAlternatives } from '../../services/exerciseAlternativesService.js';
@@ -169,6 +171,8 @@ type WorkoutPresetSetRow = {
   weight?: number | null;
   duration?: number | null;
   distance?: number | null;
+  target_pace?: number | null;
+  target_rpe?: number | null;
   rest_time?: number | null;
   notes?: string | null;
   set_type?: string | null;
@@ -319,6 +323,8 @@ interface ExerciseCopySource {
   modality?: ExerciseModality | null;
   /** Health activity type override (#1750); a copy keeps it. */
   health_activity_type?: string | null;
+  /** Own distance unit (#4307); a copy keeps it. */
+  distance_unit?: string | null;
   calories_per_hour?: number | null;
   description?: string | null;
   level?: string | null;
@@ -359,6 +365,9 @@ interface ExerciseSetInput {
   weight?: number;
   duration?: number;
   distance?: number;
+  /** Preset sets only. */
+  target_pace?: number;
+  target_rpe?: number;
   rest_time?: number;
   set_type?: string;
   rpe?: number;
@@ -383,6 +392,8 @@ function toRepoSets(sets: ExerciseSetInput[]) {
     // round here to keep the integer-seconds duration column safe.
     duration: typeof s.duration === 'number' ? Math.round(s.duration) : null,
     distance: setValue(s.distance),
+    target_pace: setValue(s.target_pace),
+    target_rpe: setValue(s.target_rpe),
     rest_time: setValue(s.rest_time),
     rpe: setValue(s.rpe),
     // JSON-string sets skip the schema, so clamp to the column's range here.
@@ -797,7 +808,7 @@ type PresetProgressionSettings = Pick<
 
 // Maps create/update_workout_preset's exercise input into the shape
 // workoutPresetRepository expects: sort_order from array position, sets run
-// through toRepoSets (rpe is silently dropped — presets have no rpe column).
+// through toRepoSets (rpe is silently dropped — a preset has target_rpe instead).
 // `existing` (update only) is the preset's current exercise list: a
 // progression or ramp field the model left out is carried over from the
 // first not-yet-used existing exercise with the same exercise_id, so an edit
@@ -1853,13 +1864,13 @@ Actions:
 - merge_exercises(keep_exercise_id, remove_exercise_ids) — folds duplicates (e.g. "Deadlift" and "Deadlift (Barbell)") into keep_exercise_id: their diary entries with sets, workout preset items and workout plan items move to it, the moved entries take its name so progress and personal records show one series, and the duplicates are deleted. keep_exercise_id may be the user's own or a library exercise; only the user's own, non-public exercises can be removed, and not one a family member used in their own account. Up to 20 ids. Not in a family member's account. No undo: show the user what will be merged and get a yes first.
 - duplicate_exercise(exercise_id?|exercise_name?, name?) — copies any visible exercise (own, System or public) into a new private custom exercise, e.g. to make a variation; name defaults to "<original> (copy)"
 - log_exercise(entry_date, exercise_id?|exercise_name?, duration_minutes?, calories_burned?, notes?, distance?, avg_heart_rate?, steps?, sets?:JSON string or array of [{reps,weight,duration,distance,rest_time,set_type,rpe,rir,notes}]) — distance/avg_heart_rate/steps are for cardio; rpe is effort 0-10, rir is reps in reserve (0 = failure). Returns the new entry_id
-- log_workout(exercises, entry_date?, entry_time?, name?, notes?, location?, create_if_missing?) — logs a whole session in one call; prefer it over several log_exercise calls. The session is logged whole or not at all: an exercise_name needs a matching name (case, punctuation and English plural -s ignored), otherwise nothing is logged and the reply names each problem item, with close matches when there are any (create_if_missing=true creates it as a custom exercise instead, except when logging for a family member). name defaults to "Workout", notes is the session note. Returns the session ID and each exercise's entry_id in input order.
+- log_workout(exercises, entry_date?, entry_time?, name?, notes?, location?, create_if_missing?, synced_entry_id?) — synced_entry_id adds the exercises to a workout a watch or app synced (its entry_id from sparky_get_exercise_diary): they are saved on that workout's day as a linked session and the synced calories count once; never log them separately then. Logs a whole session in one call; prefer it over several log_exercise calls. The session is logged whole or not at all: an exercise_name needs a matching name (case, punctuation and English plural -s ignored), otherwise nothing is logged and the reply names each problem item, with close matches when there are any (create_if_missing=true creates it as a custom exercise instead, except when logging for a family member). name defaults to "Workout", notes is the session note. Returns the session ID and each exercise's entry_id in input order.
 - get_workout_presets() — lists saved workout presets with format and exercise counts
 - get_workout_preset(preset_id?|preset_name?) — full detail for one preset: format, time cap, every exercise's ID, its sets, its superset_group, and its progression and ramp_increment settings. Call this BEFORE update_workout_preset so you know the current exercise list. preset_name resolves own or family-shared presets only; public presets must use preset_id.
 - log_workout_preset(entry_date, preset_id?|preset_name?, location?, wod_score?:{score_type:time|rounds_reps|total_reps|completion, rounds_completed?, reps_completed?, elapsed_seconds?, status?:rx|scaled, scaling_notes?}) — location is an optional gym name for the session. preset_name is own or family-shared only; public presets must use preset_id. wod_score is only for non-standard formats; the preset's format and time cap are copied onto the score. Typical score_type: AMRAP → rounds_reps; For Time → time (rounds_reps if the cap was hit); EMOM/Tabata/Interval → completion or total_reps.
 - update_exercise_entry(entry_id, entry_date?, duration_minutes?, calories_burned?, notes?, distance?, avg_heart_rate?, steps?, sets?) — only the provided fields change; sets, when provided, replace all existing sets
 - delete_exercise_entry(entry_id)
-- create_workout_preset(name, exercises, description?, is_public?, workout_format?, time_cap_seconds?) — exercises: array or JSON string of [{exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}]; items sharing the same superset_group are grouped as a superset; progression_mode/rep_goal/increment_type/increment_value (kg for weight) are between-session overload; ramp_increment (kg, may be negative) pre-fills each successive working set that much heavier within one session — e.g. "+10 lb per set" is 4.54 — distinct from between-session progression
+- create_workout_preset(name, exercises, description?, is_public?, workout_format?, time_cap_seconds?) — exercises: array or JSON string of [{exercise_id, sets?:[{reps,weight,duration,distance,target_pace?,target_rpe?,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}]; items sharing the same superset_group are grouped as a superset; progression_mode/rep_goal/increment_type/increment_value (kg for weight) are between-session overload; ramp_increment (kg, may be negative) pre-fills each successive working set that much heavier within one session — e.g. "+10 lb per set" is 4.54 — distinct from between-session progression
 - update_workout_preset(preset_id, confirmed, name?, description?, is_public?, workout_format?, time_cap_seconds?, exercises?) — only the provided fields change; exercises, when provided, REPLACES the entire exercise list (same shape as create_workout_preset), so call get_workout_preset first and include every exercise that should remain, not just the ones being changed. Progression and ramp fields left out on an exercise keep their current values; send null to clear one. confirmed=true is required to apply; without it the tool returns a prompt and does not change anything. Get the user's go-ahead first, especially if YOU decided what to change (e.g. "review my workouts and improve them").
 - delete_workout_preset(preset_id, confirmed) — permanently deletes the preset. confirmed=true is required; without it the tool returns a prompt and does not delete. Confirm with the user first.
 - rate_workout(entry_id, scope?:session|exercise, difficulty?:too_easy|just_right|too_hard, pain?, pain_note?) — records how a logged workout felt; entry_id is any exercise entry ID from sparky_get_exercise_diary (scope=session rates its whole workout, scope=exercise just that exercise). Only the fields given change: omitted fields keep what is already recorded (difficulty=null clears it, pain=false clears pain and its note). Adaptive suggestions learn from it: pain makes that exercise lighter next time, never heavier. Only workouts logged as sessions (log_workout, presets, live workouts) can be rated.
@@ -1884,6 +1895,9 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
           (args) => {
             if (args.searchTerm) {
               return 'search_exercises';
+            }
+            if (args.synced_entry_id) {
+              return 'log_workout';
             }
             if (args.exercises && args.preset_id) {
               return 'update_workout_preset';
@@ -2407,6 +2421,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                 category: original.category ?? 'general',
                 modality: original.modality ?? undefined,
                 health_activity_type: original.health_activity_type ?? null,
+                distance_unit: original.distance_unit ?? null,
                 calories_per_hour: original.calories_per_hour ?? 0,
                 description: original.description ?? null,
                 level: original.level ?? null,
@@ -2620,6 +2635,10 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                       if (isSet(s.weight)) details.push(`${s.weight}kg`);
                       if (isSet(s.duration)) details.push(`${s.duration}s`);
                       if (isSet(s.distance)) details.push(`${s.distance}km`);
+                      if (isSet(s.target_pace))
+                        details.push(`target pace ${s.target_pace}s/km`);
+                      if (isSet(s.target_rpe))
+                        details.push(`target RPE ${s.target_rpe}`);
                       if (isSet(s.rest_time))
                         details.push(`rest ${s.rest_time}s`);
                       if (s.notes) details.push(s.notes);
@@ -2779,7 +2798,9 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
               const entryTime = args.entry_time ?? null;
               const created: Array<{ id: string; name: string; key: string }> =
                 [];
-              let session;
+              let session: Awaited<
+                ReturnType<typeof exerciseService.createGroupedWorkoutSession>
+              >;
               try {
                 await createMissingExercises(
                   userId,
@@ -2796,44 +2817,69 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                       nameKey(exercisesResult.data[i].exercise_name ?? '')
                     ) as string)
                 );
-                session = await exerciseService.createGroupedWorkoutSession(
-                  userId,
-                  actorUserIdFor(userId),
-                  {
-                    entry_date: args.entry_date,
-                    name: args.name || 'Workout',
-                    notes: args.notes?.trim() || null,
-                    location: args.location ?? null,
-                    source: 'manual',
-                    // No finished_at: a 'manual' session with no checked-off
-                    // sets derives as completed without it, and the current
-                    // time would be wrong for a past day.
-                    exercises: exercisesResult.data.map((exercise, i) => ({
-                      exercise_id: exerciseIds[i],
-                      sort_order: i,
-                      notes: exercise.notes ?? null,
-                      superset_group: exercise.superset_group ?? null,
-                      entry_time: entryTime,
-                      ...(exercise.duration_minutes !== undefined
-                        ? { duration_minutes: exercise.duration_minutes }
-                        : {}),
-                      ...(exercise.calories_burned !== undefined
-                        ? { calories_burned: exercise.calories_burned }
-                        : {}),
-                      ...(exercise.distance !== undefined
-                        ? { distance: exercise.distance }
-                        : {}),
-                      ...(exercise.avg_heart_rate !== undefined
-                        ? { avg_heart_rate: exercise.avg_heart_rate }
-                        : {}),
-                      sets: toRepoSets(exercise.sets ?? []),
-                    })),
-                  }
-                );
+                const sessionData = {
+                  entry_date: args.entry_date,
+                  name: args.name || 'Workout',
+                  notes: args.notes?.trim() || null,
+                  location: args.location ?? null,
+                  source: 'manual',
+                  // No finished_at: a 'manual' session with no checked-off
+                  // sets derives as completed without it, and the current
+                  // time would be wrong for a past day.
+                  exercises: exercisesResult.data.map((exercise, i) => ({
+                    exercise_id: exerciseIds[i],
+                    sort_order: i,
+                    notes: exercise.notes ?? null,
+                    superset_group: exercise.superset_group ?? null,
+                    entry_time: entryTime,
+                    ...(exercise.duration_minutes !== undefined
+                      ? { duration_minutes: exercise.duration_minutes }
+                      : {}),
+                    ...(exercise.calories_burned !== undefined
+                      ? { calories_burned: exercise.calories_burned }
+                      : {}),
+                    ...(exercise.distance !== undefined
+                      ? { distance: exercise.distance }
+                      : {}),
+                    ...(exercise.avg_heart_rate !== undefined
+                      ? { avg_heart_rate: exercise.avg_heart_rate }
+                      : {}),
+                    sets: toRepoSets(exercise.sets ?? []),
+                  })),
+                };
+                // Without its own time the synced workout's is used.
+                session = args.synced_entry_id
+                  ? (
+                      await createLoggedWorkoutForEntry(
+                        userId,
+                        actorUserIdFor(userId),
+                        args.synced_entry_id,
+                        // Passed as built, not re-parsed: an omitted duration
+                        // must stay omitted so the sets supply it.
+                        {
+                          name: args.name,
+                          notes: sessionData.notes,
+                          location: sessionData.location,
+                          exercises: sessionData.exercises,
+                        }
+                      )
+                    ).session
+                  : await exerciseService.createGroupedWorkoutSession(
+                      userId,
+                      actorUserIdFor(userId),
+                      sessionData
+                    );
               } catch (error) {
                 // Nothing of the session was kept; take back the exercises
                 // this call created.
                 await removeCreatedExercises(userId, created);
+                if (error instanceof CalorieLinkError) {
+                  return toolError(
+                    'VALIDATION',
+                    `Nothing was logged. ${error.message}`,
+                    'Use the entry_id of a synced, unlinked workout from sparky_get_exercise_diary.'
+                  );
+                }
                 // A rule the insert checks per exercise, such as a negative
                 // weight on an exercise that is not bodyweight.
                 if (error instanceof ValidationError) {
@@ -2845,7 +2891,13 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                 }
                 throw error;
               }
-              return formatLoggedWorkout(session, args.entry_date, created);
+              return formatLoggedWorkout(
+                session,
+                args.synced_entry_id
+                  ? (session?.entry_date ?? args.entry_date)
+                  : args.entry_date,
+                created
+              );
             }
 
             case 'update_exercise_entry': {
@@ -3298,7 +3350,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
     }),
 
     sparky_get_exercise_diary: tool({
-      description: `Returns exercise diary entries for a date or date range (default today), oldest first, or the newest entries first with latest: true (days ahead, such as planned workouts, count too unless end_date is given). Weights are kg, distances km, set duration and rest_time seconds. sets lists their sets, each with exercise_entry_id, unless one entry's many sets are cut to fit. Exercises logged as one workout share a session_id; session, on the first of them, has its name, notes and location. score is a WOD result. Paged: limit (default ${DEFAULT_PAGE_SIZE}, at most ${MAX_PAGE_SIZE}) and offset; next_offset starts the next page. A device's daily "Active Calories" summary is left out unless include_daily_energy is true; its calories still count in sparky_get_daily_exercise_totals.`,
+      description: `Returns exercise diary entries for a date or date range (default today), oldest first, or the newest entries first with latest: true (days ahead, such as planned workouts, count too unless end_date is given). Weights are kg, distances km, set duration and rest_time seconds. sets lists their sets, each with exercise_entry_id, unless one entry's many sets are cut to fit. Entries with the same calorie_link_id are two copies of one workout that the user linked: describe and count it once (link_supplies says which copy gives the exercises, route or heart_rate; calories_applied is what counts). Exercises logged as one workout share a session_id; session, on the first of them, has its name, notes and location. score is a WOD result. Paged: limit (default ${DEFAULT_PAGE_SIZE}, at most ${MAX_PAGE_SIZE}) and offset; next_offset starts the next page. A device's daily "Active Calories" summary is left out unless include_daily_energy is true; its calories still count in sparky_get_daily_exercise_totals.`,
       inputSchema: exerciseDiarySchema,
       execute: async (rawArgs) => {
         const parsed = exerciseDiarySchema.safeParse(

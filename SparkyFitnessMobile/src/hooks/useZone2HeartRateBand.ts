@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { zone2HeartRateBand, type HeartRateBand } from '@workspace/shared';
+import { zone2TargetBand, type HeartRateBand } from '@workspace/shared';
 import { useHeartRateZones } from './useHeartRateZones';
 
 /**
@@ -12,15 +12,9 @@ export function useZone2HeartRateBand(enabled = true): HeartRateBand | null {
   const resolved = zones?.resolved;
   return useMemo(() => {
     if (!resolved) return null;
-    // A typical fallback figure is not worth holding a run to, unless the
-    // person's own custom or heart-rate-reserve zones do not depend on it.
-    if (
-      resolved.max_hr_source === 'fallback' &&
-      resolved.effective_method === 'percent_max'
-    ) {
-      return null;
-    }
-    return zone2HeartRateBand({
+    return zone2TargetBand({
+      maxHrSource: resolved.max_hr_source,
+      effectiveMethod: resolved.effective_method,
       maxHr: resolved.max_hr,
       zones: resolved.zones.map((zone) => ({
         zone: zone.zone,

@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
-import { WORKOUT_SPLITS } from '@workspace/shared';
+import { WORKOUT_SPLITS, type RunnerScheduleResponse } from '@workspace/shared';
 import WorkoutSplits from '@/pages/Exercises/WorkoutSplits/WorkoutSplits';
 import { useImportWorkoutSplitMutation } from '@/hooks/Exercises/useWorkoutSplits';
+import { useRunnerSchedule } from '@/hooks/Exercises/useRunnerStrength';
 
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
@@ -12,6 +13,24 @@ jest.mock('react-i18next', () =>
 jest.mock('@/hooks/Exercises/useWorkoutSplits', () => ({
   useImportWorkoutSplitMutation: jest.fn(),
 }));
+
+jest.mock('@/pages/Exercises/WorkoutSplits/RunnerRoutines', () => () => null);
+jest.mock('@/hooks/Exercises/useRunnerStrength', () => ({
+  useRunnerSchedule: jest.fn(),
+}));
+
+const schedule: RunnerScheduleResponse = {
+  hasRunDays: true,
+  trainingDays: [2, 4],
+  raceDay: '2027-03-14',
+  start: '2027-01-04',
+  afterRace: false,
+  phases: [
+    { kind: 'learn', start: '2027-01-04', end: '2027-01-24' },
+    { kind: 'build', start: '2027-01-25', end: '2027-02-21' },
+    { kind: 'taper', start: '2027-02-22', end: '2027-03-07' },
+  ],
+};
 
 let mockActingOnBehalf = false;
 jest.mock('@/contexts/ActiveUserContext', () => ({
@@ -26,9 +45,9 @@ jest.mock('react-router-dom', () => ({
 
 const mutate = jest.fn();
 
-const renderPage = () =>
+const renderPage = (path = '/exercises/workout-splits') =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <WorkoutSplits />
     </MemoryRouter>
   );
@@ -53,6 +72,10 @@ describe('WorkoutSplits', () => {
       mutate,
       isPending: false,
     });
+    (useRunnerSchedule as jest.Mock).mockReturnValue({
+      data: schedule,
+      isError: false,
+    });
   });
 
   it('lists every program', () => {
@@ -68,6 +91,7 @@ describe('WorkoutSplits', () => {
       'workout-split-full_body_3_home',
       'workout-split-upper_lower_4_home',
       'workout-split-push_pull_legs_3_home',
+      'workout-split-runner_strength_2_home',
     ]);
 
     pick('Where I train', 'Garage gym');
@@ -106,6 +130,8 @@ describe('WorkoutSplits', () => {
     expect(add).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox'));
     expect(add).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Fri' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mon' }));
     fireEvent.click(add);
 
     expect(mutate).toHaveBeenCalledWith(
@@ -115,6 +141,7 @@ describe('WorkoutSplits', () => {
           planName: 'Linear 5x5 (Garage gym)',
           sessionNames: { workout_a: 'Workout A', workout_b: 'Workout B' },
           activate: true,
+          trainingDays: [1, 5],
         },
       },
       expect.any(Object)
@@ -133,6 +160,91 @@ describe('WorkoutSplits', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith('/exercises');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  describe('strength for runners', () => {
+    const openAdd = () => {
+      renderPage('/exercises/workout-splits?goal=running');
+      fireEvent.click(
+        within(screen.getByTestId('workout-split-runner_strength_2')).getByRole(
+          'button',
+          { name: 'Add to my workouts' }
+        )
+      );
+      return screen.getByRole('dialog');
+    };
+
+    it('opens on the running programs from the run program page', () => {
+      renderPage('/exercises/workout-splits?goal=running');
+      expect(cardIds()).toEqual([
+        'workout-split-runner_strength_2',
+        'workout-split-runner_strength_2_garage',
+        'workout-split-runner_strength_2_home',
+      ]);
+    });
+
+    it('shows the suggested days and the dates, and leaves the days to the server', () => {
+      const dialog = openAdd();
+      for (const day of ['Tue', 'Thu']) {
+        expect(
+          within(dialog).getByRole('button', { name: day })
+        ).toHaveAttribute('aria-pressed', 'true');
+      }
+      const dates = within(within(dialog).getByTestId('runner-schedule'));
+      expect(
+        dates.getByText(/Before the race: Mon, Feb 22 to Sun, Mar 7/)
+      ).toBeInTheDocument();
+      expect(dates.getByText(/No strength in race week/)).toBeInTheDocument();
+
+      fireEvent.click(within(dialog).getByRole('checkbox'));
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Add program' })
+      );
+      expect(mutate).toHaveBeenCalledWith(
+        {
+          splitId: 'runner_strength_2',
+          body: {
+            planName: 'Strength for runners, 2 days (Gym)',
+            sessionNames: { runner_a: 'Strength A', runner_b: 'Strength B' },
+            activate: true,
+            runner: {
+              newToLifting: true,
+              phases: {
+                learn: { name: 'First weeks', note: expect.any(String) },
+                build: { name: 'Full program', note: expect.any(String) },
+                taper: { name: 'Before the race', note: expect.any(String) },
+              },
+            },
+          },
+        },
+        expect.any(Object)
+      );
+    });
+
+    it('sends picked days and earlier lifting experience', () => {
+      const dialog = openAdd();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Tue' }));
+      fireEvent.click(
+        within(dialog).getByRole('switch', { name: 'I am new to lifting' })
+      );
+      fireEvent.click(within(dialog).getByRole('checkbox'));
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Add program' })
+      );
+      const { body } = mutate.mock.calls[0]?.[0] ?? {};
+      expect(body.trainingDays).toEqual([4]);
+      expect(body.runner.newToLifting).toBe(false);
+    });
+
+    it('says when only one session fits beside the runs', () => {
+      (useRunnerSchedule as jest.Mock).mockReturnValue({
+        data: { ...schedule, trainingDays: [2] },
+        isError: false,
+      });
+      expect(
+        within(openAdd()).getByText(/Only one session fits/)
+      ).toBeInTheDocument();
+    });
   });
 
   it('does not offer programs while acting on behalf of someone', () => {

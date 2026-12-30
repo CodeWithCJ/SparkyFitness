@@ -1,4 +1,3 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   SettingsTarget,
   SettingsTargetScrollView,
@@ -9,14 +8,11 @@ import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
+import DashboardNutrientPicker from '../components/DashboardNutrientPicker';
 import FeaturesOffNotice from '../components/FeaturesOffNotice';
 import { ReorderSwitchRow } from '../components/ReorderSwitchRow';
-import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
-import StatusView from '../components/StatusView';
-import Switch from '../components/ui/Switch';
 import {
   computeReorderTargetIndex,
   resetReorderDragPreview,
@@ -29,42 +25,19 @@ import {
   DASHBOARD_CARD_TITLES,
   type DashboardCardKey,
 } from '../constants/dashboardCards';
-import {
-  useCustomNutrients,
-  useNutrientDisplayPreferences,
-  useServerConnection,
-} from '../hooks';
-import { nutrientDisplayPreferencesQueryKey } from '../hooks/queryKeys';
+import { useServerConnection } from '../hooks';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useDiscreetMode } from '../hooks/useDiscreetMode';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
-import {
-  updateNutrientDisplayPreference,
-  type NutrientDisplayPreference,
-} from '../services/api/preferencesApi';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { RootStackScreenProps } from '../types/navigation';
 import { resolveDashboardCardOrder } from '../utils/dashboardCardPreferences';
-import { toggleNutrientVisibility } from '../utils/nutrientUtils';
 import { mergeSubsetOrder, moveItem } from '../utils/reorderUtils';
 
 type DashboardSettingsScreenProps = RootStackScreenProps<'DashboardSettings'>;
 
-const SUMMARY_VIEW_GROUP = 'summary';
-const MOBILE_PLATFORM = 'mobile';
 const DASHBOARD_CARD_ROW_HEIGHT = 72;
-
-// Matches what the server synthesizes for the summary/mobile row when the user
-// has never customized it. Only used defensively if the row is somehow absent
-// after the preferences query has resolved — the real row is the merge base.
-const SERVER_DEFAULT_SUMMARY_NUTRIENTS = [
-  'calories',
-  'protein',
-  'carbs',
-  'fat',
-  'dietary_fiber',
-];
 
 const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   navigation,
@@ -176,6 +149,12 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   const setLabResultsCardVisible = useAppPreferencesStore(
     (s) => s.setLabResultsCardVisible
   );
+  const achievementsCardVisible = useAppPreferencesStore(
+    (s) => s.achievementsCardVisible
+  );
+  const setAchievementsCardVisible = useAppPreferencesStore(
+    (s) => s.setAchievementsCardVisible
+  );
   const challengesCardVisible = useAppPreferencesStore(
     (s) => s.challengesCardVisible
   );
@@ -193,6 +172,12 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   );
   const setDailyScoresCardVisible = useAppPreferencesStore(
     (s) => s.setDailyScoresCardVisible
+  );
+  const bodyBatteryStressCardVisible = useAppPreferencesStore(
+    (s) => s.bodyBatteryStressCardVisible
+  );
+  const setBodyBatteryStressCardVisible = useAppPreferencesStore(
+    (s) => s.setBodyBatteryStressCardVisible
   );
 
   const dashboardCardOrder = useAppPreferencesStore(
@@ -237,8 +222,10 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     routines: routinesCardVisible,
     labResults: labResultsCardVisible,
     challenges: challengesCardVisible,
+    achievements: achievementsCardVisible,
     trainingLoad: trainingLoadCardVisible,
     dailyScores: dailyScoresCardVisible,
+    bodyBatteryStress: bodyBatteryStressCardVisible,
   };
 
   const setCardVisibility = useCallback(
@@ -298,6 +285,9 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
         case 'labResults':
           setLabResultsCardVisible(isVisible);
           break;
+        case 'achievements':
+          setAchievementsCardVisible(isVisible);
+          break;
         case 'challenges':
           setChallengesCardVisible(isVisible);
           break;
@@ -306,6 +296,9 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
           break;
         case 'dailyScores':
           setDailyScoresCardVisible(isVisible);
+          break;
+        case 'bodyBatteryStress':
+          setBodyBatteryStressCardVisible(isVisible);
           break;
       }
     },
@@ -329,8 +322,10 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
       setRoutinesCardVisible,
       setLabResultsCardVisible,
       setChallengesCardVisible,
+      setAchievementsCardVisible,
       setTrainingLoadCardVisible,
       setDailyScoresCardVisible,
+      setBodyBatteryStressCardVisible,
     ]
   );
 
@@ -376,138 +371,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     resetReorderDragPreview(activeDragIndex, panY, committingTranslate);
   }, [visibleCards, committingTranslate, activeDragIndex, panY]);
 
-  const queryClient = useQueryClient();
   const { isConnected } = useServerConnection();
-  const { customNutrients, isLoading: isCustomLoading } = useCustomNutrients({
-    enabled: isConnected,
-  });
-  const { preferences, isLoading: isPrefsLoading } =
-    useNutrientDisplayPreferences({ enabled: isConnected });
-
-  const isLoading = isConnected && (isCustomLoading || isPrefsLoading);
-
-  // Base array is the raw summary/mobile row (NOT the summaryNutrients getter,
-  // which strips 'calories' — using it as the merge base would silently drop
-  // calories from the stored row on every PUT). The server guarantees this row
-  // exists once preferences resolve; the default is defensive only.
-  const summaryRow = preferences.find(
-    (p) => p.view_group === SUMMARY_VIEW_GROUP && p.platform === MOBILE_PLATFORM
-  );
-  const base =
-    summaryRow?.visible_nutrients ?? SERVER_DEFAULT_SUMMARY_NUTRIENTS;
-
-  const mutation = useMutation({
-    mutationFn: (visibleNutrients: string[]) =>
-      updateNutrientDisplayPreference(
-        SUMMARY_VIEW_GROUP,
-        MOBILE_PLATFORM,
-        visibleNutrients
-      ),
-    onMutate: async (visibleNutrients) => {
-      await queryClient.cancelQueries({
-        queryKey: nutrientDisplayPreferencesQueryKey,
-      });
-      const previous = queryClient.getQueryData<NutrientDisplayPreference[]>(
-        nutrientDisplayPreferencesQueryKey
-      );
-      queryClient.setQueryData<NutrientDisplayPreference[]>(
-        nutrientDisplayPreferencesQueryKey,
-        (old = []) => {
-          const idx = old.findIndex(
-            (p) =>
-              p.view_group === SUMMARY_VIEW_GROUP &&
-              p.platform === MOBILE_PLATFORM
-          );
-          if (idx >= 0) {
-            return old.map((p, i) =>
-              i === idx ? { ...p, visible_nutrients: visibleNutrients } : p
-            );
-          }
-          return [
-            ...old,
-            {
-              view_group: SUMMARY_VIEW_GROUP,
-              platform: MOBILE_PLATFORM,
-              visible_nutrients: visibleNutrients,
-            },
-          ];
-        }
-      );
-      return { previous };
-    },
-    onError: (_err, _vars, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(
-          nutrientDisplayPreferencesQueryKey,
-          context.previous
-        );
-      }
-      Toast.show({
-        type: 'error',
-        text1: t('common.error', { defaultValue: 'Error' }),
-        text2: t('dashboardSettings.updateFailed', {
-          defaultValue: 'Failed to update setting.',
-        }),
-      });
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({
-        queryKey: nutrientDisplayPreferencesQueryKey,
-      });
-    },
-  });
-
-  const handleToggle = useCallback(
-    (name: string, value: boolean) => {
-      mutation.mutate(toggleNutrientVisibility(base, name, value));
-    },
-    [base, mutation]
-  );
-
-  const renderContent = () => {
-    if (isLoading) {
-      return <StatusView inline loading />;
-    }
-
-    if (customNutrients.length === 0) {
-      return (
-        <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
-          <Text className="text-base font-semibold text-text-primary mb-2">
-            {t('dashboardSettings.noCustomNutrients', {
-              defaultValue: 'No custom nutrients',
-            })}
-          </Text>
-          <Text className="text-text-secondary text-sm">
-            {t('dashboardSettings.customNutrientsDescription', {
-              defaultValue:
-                'Add custom nutrients in Settings > Food Settings > Custom Nutrients. Once you add some, they will appear here so you can choose which show on your Dashboard.',
-            })}
-          </Text>
-        </View>
-      );
-    }
-
-    return (
-      <NotSearchable reason="your own nutrients">
-        <SettingsRowGroup>
-          {customNutrients.map((cn) => (
-            <SettingsRow
-              key={cn.id}
-              title={cn.name}
-              subtitle={cn.unit}
-              rightAccessory={
-                <Switch
-                  accessibilityLabel={cn.name}
-                  value={base.includes(cn.name)}
-                  onValueChange={(value) => handleToggle(cn.name, value)}
-                />
-              }
-            />
-          ))}
-        </SettingsRowGroup>
-      </NotSearchable>
-    );
-  };
 
   const header = useScreenHeader({
     title: t('dashboardSettings.title', { defaultValue: 'Dashboard Settings' }),
@@ -599,14 +463,20 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
         )}
 
         <SettingsTarget id="dashboardNutrients" spaced>
-          <Text className="text-base font-semibold text-text-primary mb-4">
-            {t('dashboardSettings.customNutrientDisplay', {
-              defaultValue: 'Custom Nutrient Display',
+          <Text className="text-base font-semibold text-text-primary mb-1">
+            {t('dashboardSettings.nutrientsHeading', {
+              defaultValue: 'Dashboard Nutrients',
+            })}
+          </Text>
+          <Text className="text-text-secondary text-sm mb-4">
+            {t('dashboardSettings.nutrientsDescription', {
+              defaultValue:
+                'Choose which nutrients show on the Nutrients card. Tap one on the Dashboard to see where the day’s amount came from.',
             })}
           </Text>
         </SettingsTarget>
 
-        {renderContent()}
+        <DashboardNutrientPicker />
       </SettingsTargetScrollView>
     </View>
   );

@@ -45,6 +45,13 @@ vi.mock('../models/foodEntry.js', () => ({
     getFoodEntriesByDateAndMealType: vi.fn(),
   },
 }));
+vi.mock('../models/mealPlannerRepository.js', () => ({
+  plannerLineLoggedOn: vi.fn().mockResolvedValue(false),
+  getPlannerRow: vi.fn().mockResolvedValue(null),
+}));
+vi.mock('../services/foodEntryService.js', () => ({
+  default: { createFoodEntryMeal: vi.fn() },
+}));
 vi.mock('../models/mealPlanTemplateRepository.js', () => ({
   default: {
     getMealPlanTemplatesByMealId: vi.fn().mockResolvedValue([]),
@@ -58,10 +65,13 @@ vi.mock('../models/mealType.js', () => ({
   default: { getAllMealTypes: vi.fn().mockResolvedValue([]) },
 }));
 
-import mealService from '../services/mealService.js';
+import mealService, {
+  flattenMealFoodsForPlan,
+} from '../services/mealService.js';
 import mealRepository from '../models/mealRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import foodEntryRepository from '../models/foodEntry.js';
+import foodEntryService from '../services/foodEntryService.js';
 import mealPlanTemplateRepository from '../models/mealPlanTemplateRepository.js';
 import mealPlanTemplateService from '../services/mealPlanTemplateService.js';
 
@@ -735,73 +745,85 @@ describe('mealService validation', () => {
     });
   });
 
-  describe('logMealPlanEntryToDiary with a linked sub-meal', () => {
-    it('recursively flattens the meal-plan meal to leaf food entries', async () => {
-      const mockedFoodRepository = foodRepository as unknown as {
-        createFoodEntry: ReturnType<typeof vi.fn>;
-      };
-      const mockedMealRepositoryPlan = mealRepository as unknown as {
-        getMealPlanEntryById: ReturnType<typeof vi.fn>;
-        getMealById: ReturnType<typeof vi.fn>;
-      };
+  describe('logMealPlanEntryToDiary', () => {
+    it.each([
+      ['serving', 1, 4, 4],
+      ['g', 250, 4, 1000],
+    ])(
+      'logs the whole recipe of a meal measured in %s',
+      async (unit, servingSize, totalServings, quantity) => {
+        vi.mocked(mealRepository.getMealPlanEntryById).mockResolvedValue({
+          id: 'plan-1',
+          meal_id: 'meal-1',
+          meal_type_id: 'lunch-id',
+          plan_date: '2026-07-01',
+        });
+        vi.mocked(mealRepository.getMealById).mockResolvedValue({
+          id: 'meal-1',
+          serving_size: servingSize,
+          serving_unit: unit,
+          total_servings: totalServings,
+          foods: [],
+        });
+        await mealService.logMealPlanEntryToDiary(
+          'user-1',
+          'plan-1',
+          '2026-07-02',
+          'delegate'
+        );
+        expect(foodEntryService.createFoodEntryMeal).toHaveBeenCalledWith(
+          'user-1',
+          'delegate',
+          expect.objectContaining({
+            meal_template_id: 'meal-1',
+            meal_type_id: 'lunch-id',
+            entry_date: '2026-07-02',
+            quantity,
+            unit,
+            _clientMealModelVersion: 2,
+          }),
+          expect.anything()
+        );
+      }
+    );
+  });
 
-      mockedMealRepositoryPlan.getMealPlanEntryById.mockResolvedValue({
-        id: 'plan-1',
-        meal_id: 'parent-meal',
-        meal_type_id: 'lunch-id',
-        plan_date: '2026-07-01',
-      });
-      mockedMealRepositoryPlan.getMealById.mockImplementation((id: string) => {
-        if (id === 'parent-meal') {
-          return Promise.resolve({
-            id: 'parent-meal',
-            serving_size: 1,
-            total_servings: 1,
-            foods: [
-              {
-                item_type: 'meal',
-                child_meal_id: 'sub-meal',
-                quantity: 1,
-                unit: 'serving',
-              },
-            ],
-          });
+  describe('flattenMealFoodsForPlan limits', () => {
+    const foodsOf = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        food_id: `f${i}`,
+        variant_id: 'v',
+        quantity: 1,
+        unit: 'g',
+      }));
+    const parentWith = (child: string) => [
+      { item_type: 'meal', child_meal_id: child, quantity: 1, unit: 'serving' },
+    ];
+
+    it.each([
+      [500, true],
+      [501, false],
+    ])(
+      'a linked meal holding %i foods is accepted: %s',
+      async (count, accepted) => {
+        vi.mocked(mealRepository.getMealById).mockResolvedValue({
+          id: 'child',
+          serving_size: 1,
+          total_servings: 1,
+          foods: foodsOf(count),
+        });
+        const result = flattenMealFoodsForPlan(
+          'user-1',
+          parentWith('child'),
+          1
+        );
+        if (accepted) {
+          await expect(result).resolves.toHaveLength(count);
+        } else {
+          await expect(result).rejects.toThrow('maximum of 500');
         }
-        if (id === 'sub-meal') {
-          return Promise.resolve({
-            id: 'sub-meal',
-            serving_size: 1,
-            total_servings: 1,
-            foods: [
-              {
-                food_id: 'rice',
-                variant_id: 'rice-variant',
-                quantity: 100,
-                unit: 'g',
-              },
-            ],
-          });
-        }
-        return Promise.resolve(null);
-      });
-      mockedFoodRepository.createFoodEntry.mockImplementation(
-        (data: any) => data
-      );
-
-      const result = await mealService.logMealPlanEntryToDiary(
-        'user-1',
-        'plan-1',
-        null
-      );
-
-      expect(result).toEqual([
-        expect.objectContaining({
-          food_id: 'rice',
-          variant_id: 'rice-variant',
-          quantity: 100,
-        }),
-      ]);
-    });
+      }
+    );
   });
 
   describe('linked sub-meal added sugars', () => {

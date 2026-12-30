@@ -47,9 +47,7 @@
     "nodeJs": "Node.js",
     "express": "Express",
     "postgreSQL": "PostgreSQL",
-    "applicationVersion2": "Versione dell'applicazione: <strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "Unisciti alla nostra community su Discord: <link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "Per maggiori informazioni, visita il <link>repository GitHub</link>."
+    "applicationVersion2": "Versione dell'applicazione: <strong>{{version}}</strong>"
   },
   "exercise": {
     "title": "Esercizi",
@@ -417,8 +415,6 @@
       "otherWorkout": "L'altro allenamento ({{value}})"
     },
     "importFit": {
-      "title": "Importa file FIT",
-      "description": "Carica i file di attività FIT esportati dal tuo dispositivo o dalla tua app (fino a 10 alla volta). Ogni file diventa una voce del diario con frequenza cardiaca, giri e altri dati del report. Ricaricare un file aggiorna la sua voce.",
       "importButton": "Importa {{count}} file",
       "importing": "Importazione...",
       "successTitle": "Importazione completata",
@@ -1104,7 +1100,6 @@
       "addDialogTitle": "Aggiungi Accesso famiglia",
       "familyMemberEmail": "Email del membro della famiglia",
       "emailPlaceholder": "Inserisci l'email del membro della famiglia",
-      "accountHint": "Riceverà l'accesso non appena avrà creato un account SparkyFitness (se non ne ha già uno)",
       "accessPermissions": "Permessi di accesso",
       "canManageDiary": "Può gestire il diario",
       "canManageDiaryHelp": "Consente al delegato di registrare pasti, allenamenti, acqua e obiettivi a tuo nome. I registri del benessere (sonno, umore, digiuno) sono bloccati. Fornisce l'accesso al profilo in sola lettura.",
@@ -1179,8 +1174,7 @@
         "saveError": "Controlla l'impostazione del server e la connessione dell'account, poi riprova.",
         "adminTitle": "Contributi a Open Food Facts",
         "serverGateLabel": "Consenti i contributi a Open Food Facts su questo server",
-        "serverGateHelp": "Questo interruttore del server abilita i contributi manuali. Ogni utente deve controllare l'anteprima e confermare un prodotto e la propria foto prima della pubblicazione. Le credenziali globali sono un'alternativa facoltativa per gli utenti senza un account personale.",
-        "onlyDataYouEnteredFrom": "Sono ammessi solo i dati che hai inserito da confezioni fisiche. Open Food Facts pubblica dati strutturati con licenza ODbL e Database Contents License e le tue foto con licenza CC BY-SA. Ogni contributo richiede conferme separate dei diritti su dati e foto. <link>Termini per i contributori</link>"
+        "serverGateHelp": "Questo interruttore del server abilita i contributi manuali. Ogni utente deve controllare l'anteprima e confermare un prodotto e la propria foto prima della pubblicazione. Le credenziali globali sono un'alternativa facoltativa per gli utenti senza un account personale."
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ API non ufficiale — Usala a tuo rischio",
@@ -1805,10 +1799,6 @@
         "description": "Aggiungi alimenti riutilizzabili (con porzioni e valori nutrizionali) alla tua libreria degli alimenti.",
         "title": "Database degli alimenti (CSV)"
       },
-      "garminFit": {
-        "description": "Importa allenamenti e dati di attività da file binari .fit.",
-        "title": "Attività di allenamento (FIT)"
-      },
       "importButton": "Importa",
       "title": "Importazione dati",
       "clinical": {
@@ -2006,20 +1996,15 @@
       "enable": "Attiva",
       "enterCode": "Inserisci il codice a 6 cifre",
       "enterPassword": "Inserisci la password",
-      "generateNewCodes": "Genera nuovi codici di recupero",
       "passwordRequired": "Inserisci la password del tuo account per modificare le impostazioni di sicurezza.",
       "passwordSsoHint": "Lascia vuoto se accedi con SSO.",
-      "recoveryCodesInfo": "I codici di recupero possono essere usati per accedere al tuo account se perdi l'accesso ai tuoi metodi MFA principali.",
-      "recoveryCodesTitle": "Codici di recupero",
-      "saveCodesWarning": "IMPORTANTE: salva questi codici in un posto sicuro. Non verranno mostrati di nuovo.",
       "scanQr": "Scansiona il codice QR con la tua app di autenticazione e inserisci il codice generato per verificare.",
       "title": "Autenticazione a più fattori (MFA)",
       "totp": "App di autenticazione (TOTP)",
       "totpDisabled": "L'app di autenticazione è attualmente disattivata.",
       "totpEnabled": "L'app di autenticazione è attualmente attiva.",
       "verificationCode": "Codice di verifica",
-      "verify": "Verifica e attiva",
-      "yourRecoveryCodes": "I tuoi codici di recupero"
+      "verify": "Verifica e attiva"
     },
     "passkey": {
       "add": "Aggiungi passkey",
@@ -2249,26 +2234,12 @@
       "hevyDailyHelp": "La sincronizzazione giornaliera di Hevy viene eseguita alle 21:00 o dopo, nel fuso orario di SparkyFitness. Per quella sera conta solo una sincronizzazione riuscita alle 21:00 o dopo. La sincronizzazione automatica richiede un provider attivo.",
       "selectRegion": "Seleziona la regione",
       "activateThisProvider": "Attiva questo provider",
-      "openFoodFactsIsA2": "Open Food Facts è un database creato dalla community che supporta la localizzazione. Sparky cerca automaticamente i prodotti nella lingua attiva in SparkyFitness. Per maggiori informazioni, visita il <link>portale di Open Food Facts</link> o scopri il supporto linguistico nella <link2>wiki delle traduzioni di Open Food Facts</link2>.",
       "noteForFatsecretYouNeed2": "Nota: per Fatsecret devi inserire <strong>il tuo IP pubblico</strong> nella whitelist del tuo account sviluppatore Fatsecret. Questa procedura può richiedere fino a 24 ore.",
       "yazioIntegrationUsesAnUnofficial": "L'integrazione con YAZIO usa un'<strong>API non ufficiale e non documentata</strong>, non fornita né approvata da YAZIO. Usarla potrebbe <strong2>comportare il rischio di far bannare il tuo account YAZIO</strong2>. Inoltre, l'API potrebbe <strong3>smettere di funzionare in qualsiasi momento</strong3> senza preavviso se YAZIO modifica il proprio backend.",
       "forMoreInformationClientCredentials2": "Per maggiori informazioni e per le credenziali client, consulta <1>saganos/yazio_public_api</1>.",
-      "getYourAppIDAnd2": "Ottieni il tuo App ID e la tua App Key dal <link>portale sviluppatori di Nutritionix</link>.",
-      "getYourClientIDAnd2": "Ottieni il tuo Client ID e il tuo Client Secret dalla <link>dashboard della piattaforma Fatsecret</link>, in <strong>REST API OAuth 2.0 Credentials</strong> (non la Consumer Key/Secret di OAuth 1.0).",
-      "getYourAPIKeyFrom3": "Ottieni la tua chiave API dalla <link>guida all'API di USDA FoodData Central</link>.",
-      "withingsIntegrationUsesOAuth2You2": "L'integrazione con Withings usa OAuth2. Dopo aver aggiunto il provider, verrai reindirizzato a Withings per autorizzare l'accesso.<br/>Nella tua <link>dashboard sviluppatori di Withings</link>, devi impostare come URL di callback:",
       "noteGarminConnectIntegrationIs2": "Nota: l'integrazione con Garmin Connect è stata testata solo con poche metriche. Assicurati che il tuo Docker Compose sia aggiornato e includa la sezione Garmin.<br/>Sparky Fitness non memorizza l'email o la password di Garmin. Vengono usate solo durante l'accesso per ottenere token sicuri.",
-      "fitbitIntegrationUsesOAuth2You2": "L'integrazione con Fitbit usa OAuth2. Dopo aver aggiunto il provider, verrai reindirizzato a Fitbit per autorizzare l'accesso.<br/>Nella tua <link>dashboard sviluppatori di Fitbit</link>, devi impostare come URL di callback:",
-      "ouraIntegrationUsesOAuth2You2": "L'integrazione con Oura usa OAuth2. Dopo aver aggiunto il provider, verrai reindirizzato a Oura per autorizzare l'accesso.<br/>Nel tuo <link>portale sviluppatori di Oura</link>, devi impostare come URL di callback:",
-      "stravaIntegrationUsesOAuth2You2": "L'integrazione con Strava usa OAuth2. Dopo aver aggiunto o aggiornato il provider, verrai reindirizzato a Strava per autorizzare l'accesso.<br/>Nella tua <link>dashboard API di Strava</link>, devi impostare come \"Authorization Callback Domain\":",
-      "googleHealthIntegrationUsesOAuth22": "L'integrazione con Google Health usa OAuth2. Dopo il salvataggio, clicca su <strong>Connetti</strong> sulla scheda del provider per autorizzare l'accesso.<br/>Nella tua <link>Google Cloud Console</link>, il client OAuth 2.0 Web Application deve avere questo URL di callback:",
       "generateAnAPIKeyIn2": "Genera una chiave API nell'app Liftosaur: Impostazioni > Chiavi API (inizia con <span>lftsk_</span>). Per usare l'API di Liftosaur è necessario un abbonamento Liftosaur Pro.",
       "theSwissFoodCompositionDatabase2": "L'API del database svizzero di composizione degli alimenti è gratuita, pubblica e non richiede credenziali. Le lingue supportate per le ricerche e le etichette dei valori nutrizionali sono <strong>inglese (en)</strong>, <strong2>tedesco (de)</strong2>, <strong3>francese (fr)</strong3> e <strong4>italiano (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Se la lingua attiva in SparkyFitness non è supportata, le richieste all'API useranno l'inglese. Per maggiori dettagli, consulta il portale ufficiale <link>Swiss Food Composition Database</link>.",
-      "theCanadianNutrientFileCNF2": "Il Canadian Nutrient File (CNF) contiene informazioni pubblicate da Health Canada con la licenza <link>Open Government Licence – Canada</link>. È gratuito, pubblico e non richiede credenziali. Le lingue supportate sono <strong>inglese (en)</strong> e <strong2>francese (fr)</strong2>.",
-      "forMoreDetailsSeeThe2": "Per maggiori dettagli, consulta il portale ufficiale <link>Canadian Nutrient File (Health Canada)</link>.",
-      "theFreeExerciseDBProvider2": "Il provider Free Exercise DB è pubblico, gratuito e non richiede credenziali. Recupera i dati degli esercizi direttamente dal repository della community su <link>yuhonas/free-exercise-db su GitHub</link>.",
-      "theWgerProviderIsPublic2": "Il provider wger è pubblico, gratuito e non richiede credenziali. Recupera i dati di allenamenti ed esercizi direttamente dal <link>sito ufficiale del progetto wger</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(non ancora testato)</span>",
       "mainlandChinaMcpcnCorosCom": "Cina continentale (mcpcn.coros.com) <span>(non ancora testato)</span>",
       "ensureLocalUrl": "Assicurati anche che il tuo URL locale sia corretto se stai testando in locale.",
@@ -2311,7 +2282,6 @@
       "passwordIsRequired": "La password è obbligatoria.",
       "scanQRCodeToVerify": "Scansiona il codice QR per verificare.",
       "totpDisabled": "TOTP disattivato.",
-      "backupCodesGenerated": "Codici di backup generati.",
       "failedToPerformAction": "Impossibile eseguire l'azione",
       "totpVerifiedAndEnabled": "TOTP verificato e attivato!",
       "failedToVerifyTOTP": "Impossibile verificare il TOTP: {{message}}",
@@ -2350,11 +2320,7 @@
       "updated": "{{updated}} aggiornati",
       "howToImproveThis": "Come migliorarla?",
       "helpImproveThisIntegrationBy": "Aiutaci a migliorare questa integrazione condividendo dati di prova anonimizzati!",
-      "supportedLanguagesEnglishEnGerman": "Lingue supportate: <strong>inglese (en)</strong>, <strong2>tedesco (de)</strong2>, <strong3>francese (fr)</strong3> e <strong4>italiano (it)</strong4>. Se la tua lingua attiva non è supportata, viene usato l'inglese. <link>Swiss Food Composition Database</link>",
       "importingCatalogFoods": "Importazione del catalogo: {{processed}} / {{total}} alimenti",
-      "fetchesExerciseDataDirectlyFrom2": "Recupera i dati degli esercizi direttamente dal repository della community <link>yuhonas/free-exercise-db su GitHub</link>.",
-      "theWgerProviderIsPublic2": "Il provider wger è pubblico, gratuito e non richiede credenziali. Recupera i dati di allenamenti ed esercizi direttamente dal <link>sito ufficiale del progetto wger</link>.",
-      "forMoreDetailsOrTo2": "Per maggiori dettagli o per gestire la tua integrazione, visita <link>{{label}}</link>.",
       "lastSync2": "Ultima sincronizzazione: {{value}}",
       "neverSynced": "Ultima sincronizzazione: mai",
       "garminServiceUnreachable": "Servizio Garmin non raggiungibile. La sincronizzazione non è possibile.",
@@ -2464,18 +2430,9 @@
       "getYourAPIKeyFrom": "Ottieni la tua chiave API da Hevy Impostazioni > Chiave API.",
       "syncEntireHistoryOnConnect": "Sincronizza tutto lo storico alla connessione",
       "selectRegion": "Seleziona la regione",
-      "openFoodFactsIsA2": "Open Food Facts è un database creato dalla community che supporta la localizzazione. Sparky cerca automaticamente i prodotti nella lingua attiva in SparkyFitness. Per maggiori informazioni, visita il <link>portale di Open Food Facts</link> oppure scopri il supporto linguistico nel <link2>wiki delle traduzioni di Open Food Facts</link2>.",
-      "thisIntegrationUsesOAuth2You2": "Questa integrazione usa OAuth2. Dopo aver aggiunto o aggiornato il provider, verrai reindirizzato a quest'ultimo per autorizzare l'accesso.<br/>Nel tuo <link>{{dashboard}}</link> devi impostare l'URL di callback su:",
-      "stravaIntegrationUsesOAuth2You2": "L'integrazione con Strava usa OAuth2. Dopo aver aggiunto o aggiornato il provider, verrai reindirizzato a Strava per autorizzare l'accesso.<br/>Nella tua <link>Dashboard API di Strava</link> devi impostare il \"Authorization Callback Domain\" su:",
       "noteGarminConnectIntegrationIs2": "Nota: l'integrazione con Garmin Connect è stata testata solo con poche metriche. Assicurati che il tuo Docker Compose sia aggiornato e includa la sezione Garmin.<br/>Sparky Fitness non memorizza l'email o la password di Garmin. Vengono usate solo durante l'accesso per ottenere token sicuri.",
       "generateAnAPIKeyIn2": "Genera una chiave API nell'app Liftosaur: Impostazioni > Chiavi API (inizia con <span>lftsk_</span>). Per usare l'API di Liftosaur serve un abbonamento Liftosaur Pro.",
-      "getYourAppIDAnd2": "Ottieni il tuo App ID e la tua App Key dal <link>Nutritionix Developer Portal</link>.",
-      "noteForFatsecretYouNeed2": "Nota: per Fatsecret devi inserire <strong>il tuo IP pubblico</strong> nella whitelist del tuo account sviluppatore Fatsecret. Questa operazione può richiedere fino a 24 ore.<br/>Ottieni il tuo Client ID e il tuo Client Secret dalla <link>Fatsecret Platform Dashboard</link>, in <strong2>REST API OAuth 2.0 Credentials</strong2> (non il Consumer Key/Secret di OAuth 1.0).",
-      "getYourAPIKeyFrom3": "Ottieni la tua chiave API dalla <link>guida all'API USDA FoodData Central</link>.",
       "theSwissFoodCompositionDatabase2": "L'API del Swiss Food Composition Database è gratuita, pubblica e non richiede credenziali. Le lingue supportate per le ricerche e le etichette dei valori nutrizionali sono <strong>inglese (en)</strong>, <strong2>tedesco (de)</strong2>, <strong3>francese (fr)</strong3> e <strong4>italiano (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Se la lingua attiva in SparkyFitness non è supportata, le query all'API useranno l'inglese. Per maggiori dettagli, consulta il portale ufficiale <link>Swiss Food Composition Database</link>.",
-      "theFreeExerciseDBProvider2": "Il provider Free Exercise DB è pubblico, gratuito e non richiede credenziali. Recupera i dati degli esercizi direttamente dal repository della community su <link>yuhonas/free-exercise-db su GitHub</link>.",
-      "theWgerProviderIsPublic2": "Il provider wger è pubblico, gratuito e non richiede credenziali. Recupera i dati di allenamenti ed esercizi direttamente dal <link>sito ufficiale del progetto wger</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(non ancora testato)</span>",
       "mainlandChinaMcpcnCorosCom": "Cina continentale (mcpcn.coros.com) <span>(non ancora testato)</span>",
       "ensureLocalUrl": "Assicurati anche che l'URL locale sia corretto se stai testando in locale.",
@@ -3575,7 +3532,6 @@
     "copyFamilyToSuccess": "Voci copiate alla famiglia.",
     "copySourceTitleFamily": "Origine (famiglia)",
     "copySourceTitleSelf": "Origine (tu)",
-    "copySuccess": "Voci copiate.",
     "copyTargetTitleFamily": "Destinazione (famiglia)",
     "copyTargetTitleSelf": "Destinazione (tu)",
     "deleteError": "Impossibile eliminare la voce.",
@@ -10384,7 +10340,6 @@
       "clinicalCta": "Da C-CDA (XML / zip)",
       "photoTooLarge": "La foto è troppo grande per essere letta (limite 6 MB). Prova con una foto più piccola o con uno screenshot.",
       "readFailed": "Impossibile aprire il file.",
-      "reviewHint": "Controlla i vaccini con il tuo libretto. Quelli che hai già in quella data partono deselezionati.",
       "save_one": "Salva {{count}} vaccinazione",
       "save_other": "Salva {{count}} vaccinazioni",
       "saveFailed": "Impossibile salvare i dati. Non è stato salvato nulla.",
@@ -11446,28 +11401,21 @@
       "congratsTitle": "Congratulazioni! 🎉",
       "dpo": "Giorni dopo l'ovulazione (DPO)",
       "fertileWindowChart": "Probabilità di concepimento nella finestra fertile",
-      "hptTestTitle": "Test di gravidanza (HPT)",
       "implantationDesc": "Di solito l'ovulo fecondato si impianta 6–12 giorni dopo l'ovulazione. In questa fase è normale non avere alcun sintomo, oppure avere lievi crampi e piccole perdite. Possono essere identici ai normali sintomi della sindrome premestruale.",
       "implantationTitle": "Finestra di impianto",
       "irregularCaveatDesc": "Le previsioni potrebbero essere meno precise a causa della variabilità del ciclo. Registrare ogni giorno BBT e test OPK permette di individuare la finestra fertile con maggiore precisione.",
       "irregularCaveatTitle": "Ciclo irregolare rilevato",
       "logNegativeHpt": "Registra HPT negativo",
       "logPositiveHpt": "Registra HPT positivo",
-      "logTestError": "Impossibile registrare il test. Riprova.",
       "noOvulationEstimate": "Nessuna stima dell'ovulazione disponibile. Continua a registrare per ottenere una previsione.",
-      "opkTestTitle": "Test di ovulazione (OPK / picco di LH)",
       "ovulationEstimateBasis": " in base a ",
       "ovulationEstimateDetail": "L'ovulazione è stimata il ",
       "pregnancyModeStubDesc": "La modalità gravidanza arriverà presto nella Fase 4! Allora passeremo alle tue statistiche.",
       "pregnancyModeStubTitle": "Modalità gravidanza",
       "startPregnancyMode": "Attiva la modalità gravidanza",
       "testCountdown": "Il test è più affidabile a partire dal 10° DPO (tra {{n}} giorni). Prova ad aspettare per evitare delusioni o dubbi su linee deboli.",
-      "testDeleted": "Test eliminato",
-      "testDeletedDesc": "Test rimosso.",
       "testLogged": "Test registrato",
       "testLoggedDesc": "Risultato del test registrato.",
-      "testLoggingTitle": "Test di ovulazione e gravidanza",
-      "testLogsHistory": "Test registrati in questo ciclo",
       "testReady": "Hai raggiunto {{dpo}} DPO! Un test di gravidanza fatto ora è molto affidabile. Usa la prima urina del mattino per la massima concentrazione.",
       "twoWeekWaitTitle": "Attesa di due settimane (TWW)",
       "ovulationIsEstimatedOnBased": "L'ovulazione è stimata il <strong>{{ovulationDate}}</strong> in base a <span>{{basis}}</span>."
@@ -13143,8 +13091,7 @@
     "donTShowAgainFor": "Non mostrare più per questa versione",
     "published2": "Pubblicata: {{value}}",
     "iAcknowledgeThatThisRelease2": "Riconosco che questa versione contiene una <span>MODIFICA INCOMPATIBILE</span> e ho letto le modifiche.",
-    "toConfirmYouUnderstandPlease2": "Per confermare di aver capito, scrivi <strong>BREAKING</strong> qui sotto:",
-    "viewOnGitHub2": "Visualizza su GitHub: <link>{{htmlUrl}}</link>"
+    "toConfirmYouUnderstandPlease2": "Per confermare di aver capito, scrivi <strong>BREAKING</strong> qui sotto:"
   },
   "oidcCallback": {
     "completingSecureLogin": "Completamento dell'accesso sicuro...",
@@ -13238,18 +13185,6 @@
   "mainLayout": {
     "sparkyFitnessLogo": "Logo SparkyFitness"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "Test ovulazione (LH)",
-      "pregnancyHPT": "Gravidanza (HPT)",
-      "negative": "Negativo",
-      "lowLH": "LH bassa",
-      "highLH": "LH alta",
-      "peakSurge": "Picco di LH",
-      "faintLine": "Linea debole",
-      "positive": "Positivo ✓"
-    }
-  },
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "Impossibile caricare il componente",
@@ -13293,17 +13228,12 @@
     }
   },
   "fitnessFatigue": {
-    "title": "Prontezza e forma",
     "loadFailed": "Impossibile caricare prontezza e forma.",
-    "outOf": "prontezza su 100",
     "fitness": "Fitness",
     "fatigue": "Affaticamento",
     "form": "Forma",
     "chartLabel": "Forma nelle ultime quattro settimane",
     "level": {
-      "high": "Sei pronto per una sessione intensa.",
-      "moderate": "Va bene per una sessione normale, ma non per la più dura.",
-      "low": "Non sei recuperato. Meglio un giorno leggero o di riposo.",
       "noVitals": "Il recupero richiede HRV notturna o frequenza cardiaca a riposo da uno smartwatch o un anello. Sincronizzane uno per vedere il tuo punteggio.",
       "learningUsual": "Sto imparando il tuo intervallo abituale. Continua a indossare lo smartwatch o l'anello di notte: il punteggio appare dopo 14 notti, con almeno 3 delle ultime 7."
     },
@@ -13318,11 +13248,6 @@
       "sleep": "Sonno",
       "restingHeartRate": "Frequenza cardiaca a riposo",
       "hrv": "HRV"
-    },
-    "subtitleRecovery": "Quanto sei recuperato oggi: HRV notturna e frequenza cardiaca a riposo delle ultime 7 notti rispetto al tuo solito, e sonno recente. La forma di allenamento è mostrata sotto ma non entra nel punteggio.",
-    "warning": {
-      "respiration": "Ieri notte la tua frequenza respiratoria era molto sopra il solito. Questo limita il punteggio di oggi; non è una diagnosi.",
-      "skinTemperature": "La temperatura della tua pelle è stata molto sopra il solito per due notti di fila. Questo limita il punteggio di oggi; non è una diagnosi."
     },
     "overreaching": "HRV sopra e frequenza cardiaca a riposo sotto il tuo solito, mentre l'allenamento è intenso. Può essere anche un segno di sovrallenamento, quindi un punteggio alto non significa via libera.",
     "learningShort": "Apprendimento",

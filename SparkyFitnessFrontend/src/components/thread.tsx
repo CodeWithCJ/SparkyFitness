@@ -5,7 +5,11 @@ import {
 } from '@/components/attachment';
 import { MarkdownText } from '@/components/markdown-text';
 import { Reasoning } from '@/components/reasoning';
-import { ASK_USER_TOOL_NAME, readChatCoachMessage } from '@workspace/shared';
+import {
+  ASK_USER_TOOL_NAME,
+  chatCallApproval,
+  readChatCoachMessage,
+} from '@workspace/shared';
 import { AskUserToolUI } from '@/components/ai/AskUserToolUI';
 import { FoodPhotoEstimateToolUI } from '@/components/ai/FoodPhotoEstimateToolUI';
 import { ToolFallback } from '@/components/tool-fallback';
@@ -13,6 +17,7 @@ import { ApprovalCard } from '@/components/ai/ApprovalCard';
 import { OutsideSourceLine } from '@/components/ai/OutsideSourceLine';
 import { CoachMessageHeader } from '@/components/ai/CoachMessageHeader';
 import { CoachMessageFooter } from '@/components/ai/CoachMessageFooter';
+import { MessageTimestamp } from '@/components/ai/MessageTimestamp';
 import { useCoachTemplateText } from '@/hooks/Coaches/useCoachTemplateText';
 import { TooltipIconButton } from '@/components/tooltip-icon-button';
 import { Button } from '@/components/ui/button';
@@ -515,18 +520,28 @@ const FoodResearchSource: FC<SourceMessagePartProps> = ({ url, title }) => {
   );
 };
 
-const ApprovalToolFallback: ToolCallMessagePartComponent = (props) =>
-  props.approval ? <ApprovalCard {...props} /> : <ToolFallback {...props} />;
+export const ApprovalToolFallback: ToolCallMessagePartComponent = (props) => {
+  const messageId = useAuiState((s) => s.message.id);
+  const approval = chatCallApproval(messageId, props);
+  return approval ? (
+    <ApprovalCard {...props} approval={approval} />
+  ) : (
+    <ToolFallback {...props} />
+  );
+};
 
 // Declared here, not inline in the parts map: an inline one is a new component
 // on every render of the message, which remounts the card and drops what the
 // person chose on it.
-const FoodPhotoToolPart: ToolCallMessagePartComponent = (props) =>
-  props.approval ? (
-    <ApprovalCard {...props} />
+const FoodPhotoToolPart: ToolCallMessagePartComponent = (props) => {
+  const messageId = useAuiState((s) => s.message.id);
+  const approval = chatCallApproval(messageId, props);
+  return approval ? (
+    <ApprovalCard {...props} approval={approval} />
   ) : (
     <FoodPhotoEstimateToolUI {...props} />
   );
+};
 
 // The tools that render their own card in the thread. A meal described in
 // words uses the same review card as a photo estimate (#1703).
@@ -544,6 +559,9 @@ const AssistantMessage: FC<{ onClearChat?: () => void }> = ({
   onClearChat,
 }) => {
   const templateText = useCoachTemplateText();
+  const isCoachMessage = useAuiState(
+    (s) => readChatCoachMessage(s.message.metadata) !== null
+  );
   return (
     <MessagePrimitive.Root
       data-slot="aui_assistant-message-root"
@@ -554,7 +572,11 @@ const AssistantMessage: FC<{ onClearChat?: () => void }> = ({
         data-slot="aui_assistant-message-content"
         className="text-foreground px-2 leading-relaxed wrap-break-word"
       >
-        <CoachMessageHeader />
+        {isCoachMessage ? (
+          <CoachMessageHeader />
+        ) : (
+          <MessageTimestamp className="mb-1 block" />
+        )}
         {templateText ? (
           <p>{templateText}</p>
         ) : (
@@ -649,6 +671,7 @@ const UserMessage: FC = () => {
       className="fade-in slide-in-from-bottom-1 animate-in grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 duration-150 [contain-intrinsic-size:auto_60px] [content-visibility:auto] [&:where(>*)]:col-start-2"
       data-role="user"
     >
+      <MessageTimestamp className="col-span-full -mb-1 justify-self-end text-right" />
       <UserMessageAttachments />
 
       <div className="aui-user-message-content-wrapper relative col-start-2 min-w-0">
@@ -662,7 +685,7 @@ const UserMessage: FC = () => {
 
       <BranchPicker
         data-slot="aui_user-branch-picker"
-        className="col-span-full col-start-1 row-start-3 -me-1 justify-end"
+        className="col-span-full col-start-1 -me-1 justify-end"
       />
     </MessagePrimitive.Root>
   );

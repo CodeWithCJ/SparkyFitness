@@ -2,7 +2,7 @@ import {
   COMPARE_METRICS,
   type CompareMetricKey,
   type CompareQuestion,
-  type CompareSinceResponse,
+  type CompareAnySinceResponse,
   sinceAlreadyChanging,
   sinceVerdictCase,
   type SinceVerdictCase,
@@ -33,8 +33,16 @@ function sinceParts(
   return { habit: a ?? '', outcome: b ?? '' };
 }
 
-function responseKeys(response: CompareSinceResponse): SinceKeys {
-  return { a: response.habit.key, b: response.outcome.key };
+/** The outcome as the since sentence names it. */
+function outcomeText(response: CompareAnySinceResponse, t: Translator): string {
+  return (
+    questionParts({ b: response.outcome.key, choice: 'sinceHabit' }, t).b ?? ''
+  );
+}
+
+/** The medication a since answer is about; null when it is about a habit. */
+function medicationName(response: CompareAnySinceResponse): string | null {
+  return 'medication' in response ? response.medication.name : null;
 }
 
 function isYesNo(key: CompareMetricKey): boolean {
@@ -166,19 +174,22 @@ function notEnoughCopy(
 }
 
 export function sinceVerdictCopy(
-  response: CompareSinceResponse,
+  response: CompareAnySinceResponse,
   t: Translator,
   energyUnit: EnergyUnit = 'kcal'
 ): { headline: string; detail: string } {
   const key = response.outcome.key;
-  const { outcome } = sinceParts(responseKeys(response), t);
+  const outcome = outcomeText(response, t);
+  const isMedication = medicationName(response) !== null;
   const verdict = sinceVerdictCase(response.result);
 
   if (verdict.kind === 'noStart') {
     return {
-      headline: t('compareReport.since.noStartHeadline', {
-        defaultValue: 'Pick the day you started',
-      }),
+      headline: isMedication
+        ? t('compareReport.since.pickDate', { defaultValue: 'Pick a date' })
+        : t('compareReport.since.noStartHeadline', {
+            defaultValue: 'Pick the day you started',
+          }),
       detail: t('compareReport.since.noStartDetail', {
         defaultValue:
           'Then this compares your {{outcome}} before and since that day.',
@@ -205,11 +216,17 @@ export function sinceVerdictCopy(
         defaultValue: 'Yes, it changed',
       }),
       detail: verdict.lastYear
-        ? t('compareReport.since.changedDetailLastYear', {
-            defaultValue:
-              'Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before you started ({{diff}}).',
-            ...change,
-          })
+        ? isMedication
+          ? t('compareReport.since.changedDetailLastYearDate', {
+              defaultValue:
+                'Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before {{start}} ({{diff}}).',
+              ...change,
+            })
+          : t('compareReport.since.changedDetailLastYear', {
+              defaultValue:
+                'Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before you started ({{diff}}).',
+              ...change,
+            })
         : t('compareReport.since.changedDetail', {
             defaultValue:
               'Since {{start}}, your {{outcome}} averaged {{since}} vs {{before}} before ({{diff}}).',
@@ -226,11 +243,17 @@ export function sinceVerdictCopy(
       before: averageText(key, verdict.averages.before, energyUnit),
     };
     detail = verdict.lastYear
-      ? t('compareReport.since.noChangeDetailLastYear', {
-          defaultValue:
-            'Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before you started, not different enough to rule out chance.',
-          ...averages,
-        })
+      ? isMedication
+        ? t('compareReport.since.noChangeDetailLastYearDate', {
+            defaultValue:
+              'Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before {{start}}, not different enough to rule out chance.',
+            ...averages,
+          })
+        : t('compareReport.since.noChangeDetailLastYear', {
+            defaultValue:
+              'Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before you started, not different enough to rule out chance.',
+            ...averages,
+          })
       : t('compareReport.since.noChangeDetail', {
           defaultValue:
             'Since {{start}}, your {{outcome}} averaged {{since}} vs {{before}} before, not different enough to rule out chance.',
@@ -262,9 +285,17 @@ export interface SinceDetails {
 function alreadyChangingText(
   key: CompareMetricKey,
   up: boolean,
+  fromDate: boolean,
   t: Translator
 ): string {
   const metric = metricName(key, t);
+  if (fromDate) {
+    return t('compareReport.since.alreadyChangingDate', {
+      defaultValue:
+        '⚠ {{metric}} was already moving this way before that date.',
+      metric,
+    });
+  }
   if (key === 'bedtime') {
     return up
       ? t('compareReport.since.alreadyLater', {
@@ -290,7 +321,7 @@ function alreadyChangingText(
 }
 
 function statsText(
-  response: CompareSinceResponse,
+  response: CompareAnySinceResponse,
   t: Translator,
   energyUnit: EnergyUnit
 ): string | null {
@@ -337,7 +368,7 @@ function statsText(
  * outcome has no typical range or line to speak of. Nothing until an answer.
  */
 export function sinceDetails(
-  response: CompareSinceResponse,
+  response: CompareAnySinceResponse,
   t: Translator,
   energyUnit: EnergyUnit = 'kcal'
 ): SinceDetails {
@@ -398,16 +429,37 @@ export function sinceDetails(
           })
         : null,
     alreadyChanging:
-      changing === null ? null : alreadyChangingText(key, changing === 'up', t),
+      changing === null
+        ? null
+        : alreadyChangingText(
+            key,
+            changing === 'up',
+            medicationName(response) !== null,
+            t
+          ),
     stats: statsText(response, t, energyUnit),
   };
 }
 
-/** Always shown under a since answer: a change since, not proof the habit caused it. */
-export function sinceCaveat(q: SinceKeys, t: Translator): string {
+/** Always shown under a since answer: a change since, not proof of what caused it. */
+export function sinceCaveat(
+  response: CompareAnySinceResponse,
+  t: Translator
+): string {
+  if ('medication' in response) {
+    return t('compareReport.since.medicationCaveat', {
+      defaultValue:
+        "This shows a change since that date, not that {{medication}} caused it. Don't change a medication because of it; ask your doctor.",
+      medication: response.medication.name,
+    });
+  }
+  const { habit } = sinceParts(
+    { a: response.habit.key, b: response.outcome.key },
+    t
+  );
   return t('compareReport.since.caveat', {
     defaultValue:
       'A lot can change over months; this shows a change since you started, not that {{habit}} caused it.',
-    habit: sinceParts(q, t).habit,
+    habit,
   });
 }

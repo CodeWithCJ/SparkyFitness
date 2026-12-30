@@ -155,6 +155,20 @@ Eight balanced hues for things that need a distinct color but no fixed meaning. 
 | Progress Rail  | `bg-progress-rail`                    | #EFF1F6   | #18243A  | Subtler rail, closer to the card than Progress Track in every theme; 2 uses (`CorrelationCards`, `CycleBarGlyph`)           |
 | Overfill       | `--color-progress-overfill` (JS only) | #1F2937   | #E16B71  | Over-goal indicator (read on the Dashboard but not drawn; see section 8)                                                    |
 
+### Daily Scores
+
+The Recovery and Sleep rings use Category Green and Category Violet as their base colors. All three rings use a highlight at the end of the gradient. The dashboard tiles use tinted surfaces with the standard subtle border.
+
+| Role                    | Token class                                        | Light hex | Dark hex | AMOLED hex |
+| ----------------------- | -------------------------------------------------- | --------- | -------- | ---------- |
+| Strain ring base        | `--color-daily-score-strain` (JS only)             | #CC6124   | #D18A61  | #D18A61    |
+| Recovery ring highlight | `--color-daily-score-recovery-highlight` (JS only) | #229974   | #59C4A4  | #59C4A4    |
+| Strain ring highlight   | `--color-daily-score-strain-highlight` (JS only)   | #CB6B28   | #ECA574  | #ECA574    |
+| Sleep ring highlight    | `--color-daily-score-sleep-highlight` (JS only)    | #8872D1   | #AC9CE6  | #AC9CE6    |
+| Recovery tile           | `bg-daily-score-recovery-surface`                  | #ECFDF5   | #102723  | #091B17    |
+| Strain tile             | `bg-daily-score-strain-surface`                    | #FFF7ED   | #2A1D16  | #20130D    |
+| Sleep tile              | `bg-daily-score-sleep-surface`                     | #EEF2FF   | #1F2040  | #15162D    |
+
 ### Status
 
 | Role            | Token class                      | Light hex | Dark hex | Usage                                                                                                                                            |
@@ -395,7 +409,7 @@ Radius classes in sections 1–5 use the app's remapped scale, not web Tailwind'
 
 ### Data visualization
 
-- Progress ring: drawn with Skia. Starts at 12 o'clock and runs clockwise with a round cap over a full Progress Track circle. It fills from 0 over 500ms (ease-out cubic) each time the screen gains focus. The calorie ring is 160pt with a 12pt stroke in Calorie Indigo, with "remaining" in `text-2xl font-bold` at the center and `text-xl font-bold` side stats for consumed and burned.
+- Progress ring: drawn with Skia. Starts at 12 o'clock and runs clockwise with a round cap over a full Progress Track circle. It fills from 0 over 500ms (ease-out cubic) each time the screen gains focus. The calorie ring is 160pt with a 12pt stroke in Calorie Indigo, with "remaining" in `text-2xl font-bold` at the center and `text-xl font-bold` side stats for consumed and burned. When the measured card is too narrow for the scaled side stats, or the system font scale exceeds 1.25, the card uses a 60pt ring with a 5pt stroke. The remaining value sits beside the compact ring, with consumed and burned below in wrapping rows.
 - Macro composition ring: three flat-capped arcs (protein, carbs, fat) sized by calorie share, animating over 600ms. In `NutritionMacroCard` (its only consumer) it is 130pt with a 12pt stroke in the no-goal layout, with a 10px color-dot legend; in the goal-progress layout it shrinks to 100pt with an 8pt stroke and appears only when there is no calorie goal (otherwise that slot is a 100pt accent `ProgressRing`).
 - Macro bars: 8px-tall rounded bars (6px compact) on Progress Track. In the Dashboard Nutrients grid (`MacroCard`) the caption is `text-[10px] text-text-muted` ("N% · Xg left"), and over goal the solid fill stops at the goal mark, then a 2px gap, then the same color at 65% opacity. `NutritionMacroCard` bars clamp at 100% and caption in `text-xs text-text-muted`.
 - Hydration gauge: a 70x130 water-bottle shape with a 2px Strong Outline. The Hydration Steel Blue fill rises over 800ms. The minus and plus controls are 28px circle icons in the hydration color.

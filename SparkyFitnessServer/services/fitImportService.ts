@@ -1,6 +1,22 @@
-import { instantToDay } from '@workspace/shared';
-import type { ImportFitFileResult, ImportFitResponse } from '@workspace/shared';
+import {
+  computeTimeInZones,
+  instantHourMinute,
+  instantToDay,
+  observedMaxBpm,
+  WORKOUT_FILE_SOURCE,
+} from '@workspace/shared';
+import type {
+  HrSample,
+  ImportFitFileResult,
+  ImportFitResponse,
+  ResolvedHeartRateZones,
+} from '@workspace/shared';
 import { log } from '../config/logging.js';
+import {
+  clearCalorieLinksOfEntriesWithClient,
+  restoreRememberedCalorieLinks,
+  lockCalorieLinkParticipantsWithClient,
+} from './exerciseCalorieLinkService.js';
 import { getClient } from '../db/poolManager.js';
 import { decodeFitBuffer } from '../integrations/garminfit/fitDecoder.js';
 import { transformFitActivity } from '../integrations/garminfit/fitActivityTransform.js';
@@ -9,13 +25,22 @@ import type {
   FitEntryData,
   FitTransformResult,
 } from '../integrations/garminfit/fitActivityTransform.js';
+import { parseGpxActivity } from '../integrations/workoutfiles/gpxActivityParser.js';
+import { parseTcxActivity } from '../integrations/workoutfiles/tcxActivityParser.js';
+import { MAX_TRACK_FILE_ELEMENTS } from '../integrations/workoutfiles/trackFile.js';
+import { transformTrackActivity } from '../integrations/workoutfiles/trackActivityTransform.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import exercisePresetEntryRepository from '../models/exercisePresetEntryRepository.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import activityDetailsRepository from '../models/activityDetailsRepository.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import { getOrCreateGarminExercise } from './garminService.js';
+import calorieCalculationService from './CalorieCalculationService.js';
+import heartRateZoneService from './heartRateZoneService.js';
+import { findImportDuplicate } from './importedWorkoutMatchService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { parseXml } from '../utils/xmlParser.js';
+import { mapGarminExerciseCategory } from './garmin/garminExerciseMapper.js';
 import {
   calibrateIndoorTelemetry,
   extractGarminLaps,
@@ -43,7 +68,14 @@ export interface FitBufferImportOptions {
   source?: string; // 'garmin_fit' (default) | 'coros_mcp'
   sourceIdOverride?: string; // COROS: the labelId
   notesLabel?: string; // COROS: 'Logged from COROS'
+  /** Skip a workout the diary already has under another source. */
+  skipDuplicates?: boolean;
 }
+
+/** Time in each heart rate zone, ready for `exercise_entry_hr_zones`. */
+type HrZoneRow = ReturnType<typeof extractGarminHrZones>[number] & {
+  zone_method: 'device' | ResolvedHeartRateZones['effectiveMethod'];
+};
 
 /**
  * Writes the exercise entry and its activity detail in one transaction so a
@@ -52,10 +84,16 @@ export interface FitBufferImportOptions {
 async function persistFitEntry(
   targetUserId: string,
   actingUserId: string,
-  entryData: FitEntryData & { exercise_id: string; entry_date: string },
+  entryData: FitEntryData & {
+    exercise_id: string;
+    entry_date: string;
+    entry_time?: string;
+    record_timezone?: string;
+  },
   detailData: FitDetailData,
   entryDate: string,
-  source = FIT_SOURCE
+  source = FIT_SOURCE,
+  computedHrZones?: HrZoneRow[]
 ): Promise<PersistedFitEntry> {
   const client = await getClient(targetUserId, actingUserId);
   try {
@@ -124,17 +162,24 @@ async function persistFitEntry(
         }))
       );
     }
-    const hrZones = extractGarminHrZones(detailRecord);
-    if (hrZones.length > 0) {
-      await workoutTelemetryRepo._bulkInsertExerciseEntryHrZonesWithClient(
+    const hrZones: HrZoneRow[] =
+      computedHrZones ??
+      extractGarminHrZones(detailRecord).map((zone) => ({
+        ...zone,
+        zone_method: 'device',
+      }));
+    // Replaced, not added to: zones worked out again after the person changed
+    // theirs would otherwise count next to the old ones.
+    if (computedHrZones || hrZones.length > 0) {
+      await workoutTelemetryRepo._replaceExerciseEntryHrZonesWithClient(
         client,
         targetUserId,
+        entry.id,
         hrZones.map((zone) => ({
           user_id: targetUserId,
           exercise_entry_id: entry.id,
           entry_date: entryDate,
           ...zone,
-          zone_method: 'device',
         }))
       );
     }
@@ -228,7 +273,37 @@ async function persistFitStrengthWorkout(
       }
     }
 
-    // Clean up previous preset entries or loose entries for this file
+    // Clean up previous preset entries or loose entries for this file. Release
+    // any calorie link first, or the linked workout keeps counting nothing.
+    const removedResult = await client.query(
+      `SELECT id FROM exercise_entries
+       WHERE user_id = $1 AND calorie_link_id IS NOT NULL
+         AND ((source = $2 AND (source_id = $3 OR source_id LIKE $4))
+           OR exercise_preset_entry_id = ANY($5::uuid[]))`,
+      [
+        targetUserId,
+        source,
+        sourceId,
+        `${sourceId}_%`,
+        Array.from(existingPresetIds),
+      ]
+    );
+    const linkedIds: string[] = removedResult.rows.map(
+      (row: { id: string }) => row.id
+    );
+    if (linkedIds.length > 0) {
+      await lockCalorieLinkParticipantsWithClient(
+        client,
+        targetUserId,
+        linkedIds
+      );
+      await clearCalorieLinksOfEntriesWithClient(
+        client,
+        targetUserId,
+        linkedIds,
+        { rememberForResync: true }
+      );
+    }
     if (existingPresetIds.size > 0) {
       await client.query(
         'DELETE FROM exercise_preset_entries WHERE id = ANY($1::uuid[]) AND user_id = $2',
@@ -555,6 +630,30 @@ export async function importFitBuffer(
     const source = options?.source || FIT_SOURCE;
     const sourceId = options?.sourceIdOverride || transformed.sourceId;
 
+    if (options?.skipDuplicates) {
+      const duplicateOf = await findImportDuplicate(
+        targetUserId,
+        actingUserId,
+        {
+          source,
+          sourceId,
+          startTime: transformed.startTime,
+          sport: transformed.sport,
+          durationsSeconds: durationsOf(transformed.detailData),
+        }
+      );
+      if (duplicateOf) {
+        return {
+          fileName,
+          status: 'skipped',
+          entryDate,
+          activityName: transformed.activityName,
+          sport: transformed.sport,
+          duplicateOf,
+        };
+      }
+    }
+
     let entry: { id: string; [key: string]: unknown };
     let operation: 'created' | 'updated';
 
@@ -599,6 +698,9 @@ export async function importFitBuffer(
       operation = persisted.operation;
     }
 
+    // A re-import replaces rows, which can drop a link to this workout.
+    await restoreRememberedCalorieLinks(targetUserId);
+
     const result: ImportFitFileResult = {
       fileName,
       status: operation,
@@ -629,43 +731,211 @@ export async function importFitBuffer(
   }
 }
 
-async function importSingleFitFile(
+/** The payload's timer and elapsed time (stored in minutes), in seconds. */
+function durationsOf(detailData: FitDetailData): number[] {
+  const { duration, elapsedDuration } = detailData.activity;
+  return [duration, elapsedDuration].flatMap((minutes) =>
+    typeof minutes === 'number' && minutes > 0 ? [minutes * 60] : []
+  );
+}
+
+/** Time in the person's own zones, since GPX and TCX files carry none. */
+async function computeHrZones(
+  userId: string,
+  samples: HrSample[]
+): Promise<HrZoneRow[]> {
+  if (samples.length < 2) return [];
+  const { floors, effectiveMethod } =
+    await heartRateZoneService.resolveZonesForUser(
+      userId,
+      observedMaxBpm(samples)
+    );
+  return computeTimeInZones(samples, floors).map((zone) => ({
+    ...zone,
+    zone_method: effectiveMethod,
+  }));
+}
+
+/** UTF-8 unless the file opens with a UTF-16 mark, as some Windows apps write. */
+function decodeXmlText(buffer: Buffer): string {
+  const utf16 = buffer[0] === 0xff && buffer[1] === 0xfe;
+  return new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(buffer);
+}
+
+/** Imports one GPX or TCX file as a diary entry with its route and readings. */
+async function importTrackBuffer(
   targetUserId: string,
   actingUserId: string,
-  file: UploadedFitFile
+  buffer: Buffer,
+  fileName: string,
+  format: 'gpx' | 'tcx',
+  skipDuplicates: boolean
 ): Promise<ImportFitFileResult> {
-  const fileName = file.originalname;
-  if (!fileName.toLowerCase().endsWith('.fit')) {
+  try {
+    const root = parseXml(
+      decodeXmlText(buffer),
+      undefined,
+      MAX_TRACK_FILE_ELEMENTS
+    );
+    const parsed =
+      format === 'gpx' ? parseGpxActivity(root) : parseTcxActivity(root);
+    if (!parsed.ok) {
+      return { fileName, status: 'failed', reason: parsed.reason };
+    }
+    const workout = transformTrackActivity(parsed.activity);
+    if (!workout.ok) {
+      return { fileName, status: 'failed', reason: workout.reason };
+    }
+
+    // Both formats write UTC, so the day is the person's own.
+    const timezone = await loadUserTimezone(targetUserId);
+    const entryDate = instantToDay(workout.startTime, timezone);
+    const described = {
+      fileName,
+      entryDate,
+      activityName: workout.activityName,
+      sport: workout.sport,
+    };
+    if (skipDuplicates) {
+      const duplicateOf = await findImportDuplicate(
+        targetUserId,
+        actingUserId,
+        {
+          source: WORKOUT_FILE_SOURCE,
+          sourceId: workout.sourceId,
+          startTime: workout.startTime,
+          sport: workout.sport,
+          durationsSeconds: durationsOf(workout.detailData),
+        }
+      );
+      if (duplicateOf) return { ...described, status: 'skipped', duplicateOf };
+    }
+
+    const exercise = await getOrCreateGarminExercise(
+      targetUserId,
+      workout.sport,
+      mapGarminExerciseCategory(workout.sport) === 'general' && workout.covered
+        ? 'cardio'
+        : workout.sport,
+      WORKOUT_FILE_SOURCE
+    );
+    const warnings = [...workout.warnings];
+    let calories = workout.entryData.calories_burned;
+    if (workout.caloriesMissing) {
+      const perHour =
+        Number(exercise.calories_per_hour) ||
+        (await calorieCalculationService.estimateCaloriesBurnedPerHour(
+          exercise,
+          targetUserId
+        ));
+      calories = Math.round(
+        (perHour * workout.entryData.duration_minutes) / 60
+      );
+      warnings.push('The file has no calories, so they were estimated.');
+    }
+    const { hour, minute } = instantHourMinute(workout.startTime, timezone);
+    const { entry, operation } = await persistFitEntry(
+      targetUserId,
+      actingUserId,
+      {
+        ...workout.entryData,
+        calories_burned: calories,
+        exercise_id: exercise.id,
+        entry_date: entryDate,
+        entry_time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+        record_timezone: timezone,
+      },
+      workout.detailData,
+      entryDate,
+      WORKOUT_FILE_SOURCE,
+      await computeHrZones(targetUserId, workout.heartRateSamples)
+    );
+    await restoreRememberedCalorieLinks(targetUserId);
+    return {
+      ...described,
+      status: operation,
+      exerciseEntryId: entry.id,
+      ...(warnings.length > 0 && { warning: warnings.join(' ') }),
+    };
+  } catch (error) {
+    log(
+      'error',
+      `[fitImportService] Failed to import ${format.toUpperCase()} file "${fileName}" for user ${targetUserId}:`,
+      error
+    );
     return {
       fileName,
       status: 'failed',
-      reason: 'Only .fit files are supported.',
+      reason:
+        error instanceof Error
+          ? error.message
+          : 'Unexpected error importing file.',
     };
   }
-  return importFitBuffer(targetUserId, actingUserId, file.buffer, fileName);
+}
+
+async function importSingleFile(
+  targetUserId: string,
+  actingUserId: string,
+  file: UploadedFitFile,
+  skipDuplicates: boolean
+): Promise<ImportFitFileResult> {
+  const fileName = file.originalname;
+  const extension = fileName.toLowerCase().split('.').pop();
+  if (extension === 'fit') {
+    return importFitBuffer(targetUserId, actingUserId, file.buffer, fileName, {
+      skipDuplicates,
+    });
+  }
+  if (extension === 'gpx' || extension === 'tcx') {
+    return importTrackBuffer(
+      targetUserId,
+      actingUserId,
+      file.buffer,
+      fileName,
+      extension,
+      skipDuplicates
+    );
+  }
+  return {
+    fileName,
+    status: 'failed',
+    reason: 'Only .fit, .gpx and .tcx files are supported.',
+  };
 }
 
 /**
- * Imports a batch of uploaded FIT files as exercise diary entries. One bad
+ * Imports a batch of uploaded FIT, GPX or TCX files as exercise diary entries.
+ * A workout the diary already has is skipped unless `allowDuplicates`. One bad
  * file never aborts the batch: per-file failures come back as `failed` rows
  * and the response is always a full per-file result list.
  */
 async function importFitFiles(
   targetUserId: string,
   actingUserId: string,
-  files: UploadedFitFile[]
+  files: UploadedFitFile[],
+  options: { allowDuplicates?: boolean } = {}
 ): Promise<ImportFitResponse> {
   const results: ImportFitFileResult[] = [];
   for (const file of files) {
-    results.push(await importSingleFitFile(targetUserId, actingUserId, file));
+    results.push(
+      await importSingleFile(
+        targetUserId,
+        actingUserId,
+        file,
+        !options.allowDuplicates
+      )
+    );
   }
   const created = results.filter((r) => r.status === 'created').length;
   const updated = results.filter((r) => r.status === 'updated').length;
+  const skipped = results.filter((r) => r.status === 'skipped').length;
   const failed = results.filter((r) => r.status === 'failed').length;
   return {
-    message: `Imported ${created + updated} of ${results.length} FIT file(s).`,
+    message: `Imported ${created + updated} of ${results.length} file(s).`,
     created,
     updated,
+    skipped,
     failed,
     results,
   };

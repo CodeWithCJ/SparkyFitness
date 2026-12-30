@@ -13,6 +13,10 @@ import {
   type DashboardLayouts,
   type MeasureGuard,
   type WidgetLayout,
+  GRID_COLS,
+  customReportWidgetKey,
+  isCustomReportWidgetKey,
+  withCustomReportTiles,
 } from '@/utils/dashboardLayout';
 
 describe('buildWidgetKeys', () => {
@@ -21,14 +25,17 @@ describe('buildWidgetKeys', () => {
       'energy',
       'nutrition',
       'water',
-      'healthMetrics',
       'dailyScores',
+      'healthMetrics',
+      'bodyBatteryStress',
       'weight',
       'meal:a',
       'meal:b',
       'exercise',
       'challenges',
+      'achievements',
       'routines',
+      'injuries',
       'caffeine',
       'bloodAlcohol',
     ]);
@@ -36,6 +43,15 @@ describe('buildWidgetKeys', () => {
 });
 
 describe('generateDefaultLayouts', () => {
+  it('places compact scores directly below energy in the default phone layout', () => {
+    const { xs } = generateDefaultLayouts([]);
+    expect(xs.slice(0, 3).map((widget) => widget.i)).toEqual([
+      'energy',
+      'dailyScores',
+      'nutrition',
+    ]);
+  });
+
   it('includes every widget key on every breakpoint', () => {
     const keys = buildWidgetKeys(['a', 'b']);
     const layouts = generateDefaultLayouts([
@@ -310,5 +326,49 @@ describe('effectiveHiddenKeys', () => {
     expect(effectiveHiddenKeys(saved, undefined, ['weight'], [])).toEqual([
       'weight',
     ]);
+  });
+});
+
+describe('custom reports on the Diary', () => {
+  const report = customReportWidgetKey('r1');
+
+  it('get a full-width tile below everything else on every breakpoint', () => {
+    const base = generateDefaultLayouts([mealWidgetKey('a')]);
+    const layouts = withCustomReportTiles(base, [
+      report,
+      customReportWidgetKey('r2'),
+    ]);
+    (['lg', 'md', 'sm', 'xs'] as const).forEach((bp) => {
+      const bottom = Math.max(...base[bp].map((it) => it.y + it.h));
+      const [first, second] = layouts[bp].slice(-2);
+      expect(first).toMatchObject({ i: report, x: 0, y: bottom });
+      expect(first!.w).toBe(GRID_COLS[bp]);
+      expect(second!.y).toBe(first!.y + first!.h);
+      expect(base[bp].some((it) => isCustomReportWidgetKey(it.i))).toBe(false);
+    });
+  });
+
+  it('stay hidden until shown, in a new layout and in one saved before the report', () => {
+    const defaults = generateDefaultLayouts([]);
+    expect(effectiveHiddenKeys(null, [report], ['weight', report], [])).toEqual(
+      [report]
+    );
+    expect(
+      effectiveHiddenKeys(
+        { layout: defaults, hidden: ['water'] },
+        [report],
+        ['weight', report],
+        []
+      )
+    ).toEqual(['water', report]);
+    // Restoring saves the layout with its tile and takes it off the list.
+    expect(
+      effectiveHiddenKeys(
+        { layout: withCustomReportTiles(defaults, [report]), hidden: [] },
+        [report],
+        ['weight', report],
+        []
+      )
+    ).toEqual([]);
   });
 });

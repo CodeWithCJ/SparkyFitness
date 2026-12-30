@@ -165,6 +165,61 @@ async function resolveUpdatedMachineIds(
   return resolved;
 }
 
+interface StoredSetTargets {
+  pace: number | null;
+  rpe: number | null;
+}
+
+/**
+ * The pace and RPE targets the sets of each exercise had before a preset save,
+ * one map per incoming exercise, by set number. The save replaces every set,
+ * and apps from before the targets existed leave them out, so an omitted
+ * target keeps the one the same set had: the n-th occurrence of an exercise
+ * takes the n-th earlier exercise's sets. null clears it.
+ */
+async function loadStoredSetTargets(
+  client: PoolClient,
+  presetId: number | string,
+  exercises: readonly { exercise_id: string }[]
+): Promise<Map<number, StoredSetTargets>[]> {
+  const previous = await client.query<{
+    preset_exercise_id: string;
+    exercise_id: string;
+    set_number: number;
+    target_pace: string | number | null;
+    target_rpe: string | number | null;
+  }>(
+    `SELECT pe.id AS preset_exercise_id, pe.exercise_id, ps.set_number,
+            ps.target_pace, ps.target_rpe
+     FROM workout_preset_exercises pe
+     JOIN workout_preset_exercise_sets ps
+       ON ps.workout_preset_exercise_id = pe.id
+     WHERE pe.workout_preset_id = $1
+     ORDER BY pe.sort_order ASC, pe.id ASC`,
+    [presetId]
+  );
+  const byExercise = new Map<string, Map<number, StoredSetTargets>>();
+  const earlier = new Map<string, Map<number, StoredSetTargets>[]>();
+  for (const row of previous.rows) {
+    const id = String(row.preset_exercise_id);
+    let sets = byExercise.get(id);
+    if (!sets) {
+      sets = new Map();
+      byExercise.set(id, sets);
+      const key = String(row.exercise_id).toLowerCase();
+      earlier.set(key, [...(earlier.get(key) ?? []), sets]);
+    }
+    sets.set(row.set_number, {
+      pace: row.target_pace === null ? null : Number(row.target_pace),
+      rpe: row.target_rpe === null ? null : Number(row.target_rpe),
+    });
+  }
+  return exercises.map(
+    (exercise) =>
+      earlier.get(String(exercise.exercise_id).toLowerCase())?.shift() ??
+      new Map()
+  );
+}
 type CreateWorkoutPresetData = Omit<
   WorkoutPresetCreateRequest,
   'exercises' | 'workout_format'
@@ -264,11 +319,13 @@ async function createWorkoutPreset(
             set.weight,
             set.duration,
             set.distance,
+            set.target_pace ?? null,
+            set.target_rpe ?? null,
             set.rest_time,
             set.notes,
           ]);
           const setsQuery = format(
-            'INSERT INTO workout_preset_exercise_sets (workout_preset_exercise_id, set_number, set_type, reps, weight, duration, distance, rest_time, notes) VALUES %L',
+            'INSERT INTO workout_preset_exercise_sets (workout_preset_exercise_id, set_number, set_type, reps, weight, duration, distance, target_pace, target_rpe, rest_time, notes) VALUES %L',
             setsValues
           );
           await client.query(setsQuery);
@@ -345,12 +402,13 @@ async function getWorkoutPresetByName(
                e.category as category,
                e.modality as modality,
                e.load_convention as load_convention,
+               e.distance_unit as distance_unit,
                e.equipment as equipment,
                COALESCE(
                  (SELECT json_agg(set_data ORDER BY set_data.set_number)
                   FROM (
                     SELECT
-                      wpes.id, wpes.set_number, wpes.set_type, wpes.reps, wpes.weight, wpes.duration, wpes.distance, wpes.rest_time, wpes.notes
+                      wpes.id, wpes.set_number, wpes.set_type, wpes.reps, wpes.weight, wpes.duration, wpes.distance, wpes.target_pace, wpes.target_rpe, wpes.rest_time, wpes.notes
                     FROM workout_preset_exercise_sets wpes
                     WHERE wpes.workout_preset_exercise_id = wpe.id
                   ) AS set_data
@@ -426,12 +484,13 @@ async function getWorkoutPresets(userId: any, page = 1, limit = 10) {
                 e.category as category,
                 e.modality as modality,
                 e.load_convention as load_convention,
+                e.distance_unit as distance_unit,
                 e.equipment as equipment,
                 COALESCE(
                   (SELECT json_agg(set_data ORDER BY set_data.set_number)
                    FROM (
                      SELECT
-                       wpes.id, wpes.set_number, wpes.set_type, wpes.reps, wpes.weight, wpes.duration, wpes.distance, wpes.rest_time, wpes.notes
+                       wpes.id, wpes.set_number, wpes.set_type, wpes.reps, wpes.weight, wpes.duration, wpes.distance, wpes.target_pace, wpes.target_rpe, wpes.rest_time, wpes.notes
                      FROM workout_preset_exercise_sets wpes
                      WHERE wpes.workout_preset_exercise_id = wpe.id
                    ) AS set_data
@@ -500,12 +559,13 @@ async function getWorkoutPresetById(
                 e.category as category,
                 e.modality as modality,
                 e.load_convention as load_convention,
+                e.distance_unit as distance_unit,
                 e.equipment as equipment,
                 COALESCE(
                   (SELECT json_agg(set_data ORDER BY set_data.set_number)
                    FROM (
                      SELECT
-                       wpes.id, wpes.set_number, wpes.set_type, wpes.reps, wpes.weight, wpes.duration, wpes.distance, wpes.rest_time, wpes.notes
+                       wpes.id, wpes.set_number, wpes.set_type, wpes.reps, wpes.weight, wpes.duration, wpes.distance, wpes.target_pace, wpes.target_rpe, wpes.rest_time, wpes.notes
                      FROM workout_preset_exercise_sets wpes
                      WHERE wpes.workout_preset_exercise_id = wpe.id
                    ) AS set_data
@@ -574,6 +634,11 @@ async function updateWorkoutPreset(
         userId,
         updateData.exercises
       );
+      const storedTargets = await loadStoredSetTargets(
+        client,
+        presetId,
+        updateData.exercises
+      );
       // Delete old exercises and sets (cascade will handle sets)
       await client.query(
         'DELETE FROM workout_preset_exercises WHERE workout_preset_id = $1',
@@ -633,19 +698,35 @@ async function updateWorkoutPreset(
               exercise.sets
             );
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const setsValues = exercise.sets.map((set: any) => [
-              newExerciseId,
-              set.set_number,
-              set.set_type,
-              set.reps,
-              set.weight,
-              set.duration,
-              set.distance,
-              set.rest_time,
-              set.notes,
-            ]);
+            const setsValues = exercise.sets.map((set: any) => {
+              // An omitted target is kept only when the sets are the ones that
+              // were stored. After sets were added or removed, set numbers no
+              // longer say which stored set is which, so none is carried over.
+              const keepTargets =
+                storedTargets[index]?.size === exercise.sets.length;
+              const kept = keepTargets
+                ? storedTargets[index]?.get(set.set_number)
+                : undefined;
+              return [
+                newExerciseId,
+                set.set_number,
+                set.set_type,
+                set.reps,
+                set.weight,
+                set.duration,
+                set.distance,
+                set.target_pace === undefined
+                  ? (kept?.pace ?? null)
+                  : set.target_pace,
+                set.target_rpe === undefined
+                  ? (kept?.rpe ?? null)
+                  : set.target_rpe,
+                set.rest_time,
+                set.notes,
+              ];
+            });
             const setsQuery = format(
-              'INSERT INTO workout_preset_exercise_sets (workout_preset_exercise_id, set_number, set_type, reps, weight, duration, distance, rest_time, notes) VALUES %L',
+              'INSERT INTO workout_preset_exercise_sets (workout_preset_exercise_id, set_number, set_type, reps, weight, duration, distance, target_pace, target_rpe, rest_time, notes) VALUES %L',
               setsValues
             );
             await client.query(setsQuery);
@@ -838,11 +919,13 @@ async function addExerciseToWorkoutPreset(
         set.weight,
         set.duration,
         set.distance,
+        set.target_pace ?? null,
+        set.target_rpe ?? null,
         set.rest_time,
         set.notes,
       ]);
       const setsQuery = format(
-        'INSERT INTO workout_preset_exercise_sets (workout_preset_exercise_id, set_number, set_type, reps, weight, duration, distance, rest_time, notes) VALUES %L',
+        'INSERT INTO workout_preset_exercise_sets (workout_preset_exercise_id, set_number, set_type, reps, weight, duration, distance, target_pace, target_rpe, rest_time, notes) VALUES %L',
         setsValues
       );
       await client.query(setsQuery);
@@ -934,12 +1017,13 @@ async function searchWorkoutPresets(
                e.category as category,
                e.modality as modality,
                e.load_convention as load_convention,
+               e.distance_unit as distance_unit,
                e.equipment as equipment,
                COALESCE(
                  (SELECT json_agg(set_data ORDER BY set_data.set_number)
                   FROM (
                     SELECT
-                      wpes.id, wpes.set_number, wpes.set_type, wpes.reps, wpes.weight, wpes.duration, wpes.distance, wpes.rest_time, wpes.notes
+                      wpes.id, wpes.set_number, wpes.set_type, wpes.reps, wpes.weight, wpes.duration, wpes.distance, wpes.target_pace, wpes.target_rpe, wpes.rest_time, wpes.notes
                     FROM workout_preset_exercise_sets wpes
                     WHERE wpes.workout_preset_exercise_id = wpe.id
                   ) AS set_data
@@ -979,7 +1063,35 @@ export { getAccessibleWorkoutPresetIds };
 export { searchWorkoutPresets };
 export { getWorkoutPresetByName };
 export { addExerciseToWorkoutPreset };
+/**
+ * The person's own presets as the source ids of their exercises, oldest first.
+ * An exercise from another source reads as null.
+ */
+async function getOwnPresetSourceIds(
+  userId: string,
+  source: string
+): Promise<{ id: number; sourceIds: (string | null)[] }[]> {
+  const client: PoolClient = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT wp.id,
+              array_agg(CASE WHEN e.source = $2 THEN e.source_id END) AS "sourceIds"
+         FROM workout_presets wp
+         JOIN workout_preset_exercises wpe ON wpe.workout_preset_id = wp.id
+         LEFT JOIN exercises e ON e.id = wpe.exercise_id
+        WHERE wp.user_id = $1
+        GROUP BY wp.id
+        ORDER BY wp.id`,
+      [userId, source]
+    );
+    return result.rows;
+  } finally {
+    client.release();
+  }
+}
+
 export default {
+  getOwnPresetSourceIds,
   createWorkoutPreset,
   getWorkoutPresets,
   getWorkoutPresetById,

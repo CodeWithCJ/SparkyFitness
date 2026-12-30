@@ -84,6 +84,28 @@ describe('swissFoodService - mapSwissFood', () => {
     expect(result.default_variant.water_ml).toBe(90.6);
   });
 
+  it('stores available carbohydrate as total carbohydrate (#4721)', () => {
+    const result = mapSwissFood({
+      id: 1,
+      name: 'Almond',
+      foodid: 1,
+      values: [
+        {
+          value: 7.8,
+          component: { code: 'CHO', name: 'Carbohydrates, available' },
+          unit: { code: 'g' },
+        },
+        {
+          value: 10.6,
+          component: { code: 'FIBT', name: 'Dietary fibres' },
+          unit: { code: 'g' },
+        },
+      ],
+    });
+    expect(result.default_variant.carbs).toBe(18.4);
+    expect(result.default_variant.dietary_fiber).toBe(10.6);
+  });
+
   it('should map alcohol from the ALC component', () => {
     const mockDetail: SwissFoodDetail = {
       id: 350100,

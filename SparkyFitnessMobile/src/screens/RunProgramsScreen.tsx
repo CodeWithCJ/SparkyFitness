@@ -22,6 +22,8 @@ import RunProgramRealignCard, {
   realignOutcomeFor,
 } from '../components/recording/RunProgramRealignCard';
 import RunProgramGuide from '../components/recording/RunProgramGuide';
+import SeasonPlanEntryCard from '../components/recording/SeasonPlanEntryCard';
+import RunnerStrengthHint from '../components/recording/RunnerStrengthHint';
 import Button from '../components/ui/Button';
 import CalendarSheet, {
   type CalendarSheetRef,
@@ -45,7 +47,7 @@ import { addLog } from '../services/LogService';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { formatLocalizedNumber } from '../localization';
 import type { RootStackScreenProps } from '../types/navigation';
-import { isValidTimeZone, todayInZone } from '@workspace/shared';
+import { useAccountToday } from '../hooks/useAccountToday';
 import { usePreferences } from '../hooks/usePreferences';
 import { addDays, toLocalDateString } from '../utils/dateUtils';
 
@@ -72,11 +74,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
   const today = toLocalDateString(new Date(now));
   // The race day is compared in the account timezone, like the goals service.
   const { preferences } = usePreferences();
-  const accountToday = todayInZone(
-    preferences?.timezone && isValidTimeZone(preferences.timezone)
-      ? preferences.timezone
-      : 'UTC'
-  );
+  const accountToday = useAccountToday();
   const [chosenId, setChosenId] = useState('beginner5k');
   const storedId = status?.program.id;
   const startCalendarRef = useRef<CalendarSheetRef>(null);
@@ -311,7 +309,9 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
     </View>
   );
 
-  const fitnessPanel = (
+  // Fitness tests, running goals and race paces are about running.
+  const riding = status?.program.activity === 'ride';
+  const fitnessPanel = riding ? null : (
     <FitnessTestPanel
       compact={Boolean(status)}
       today={today}
@@ -329,26 +329,36 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
     enabled &&
     realignIsOffered(realignOutcomeFor(program, today));
 
-  const goalsCard = goals.data ? (
-    <RunGoalsCard
-      data={goals.data}
-      distanceUnit={goals.distanceUnit}
-      today={accountToday}
-      saving={goals.isSaving}
-      onSave={goals.save}
-    />
-  ) : null;
+  const goalsCard =
+    goals.data && !riding ? (
+      <RunGoalsCard
+        data={goals.data}
+        distanceUnit={goals.distanceUnit}
+        today={accountToday}
+        saving={goals.isSaving}
+        onSave={goals.save}
+      />
+    ) : null;
 
-  const goalTiles = goals.data ? (
-    <RunGoalsCard
-      data={goals.data}
-      distanceUnit={goals.distanceUnit}
+  const goalTiles =
+    goals.data && !riding ? (
+      <RunGoalsCard
+        data={goals.data}
+        distanceUnit={goals.distanceUnit}
+        today={accountToday}
+        saving={goals.isSaving}
+        onSave={goals.save}
+        layout="tiles"
+      />
+    ) : null;
+
+  const seasonEntry = (
+    <SeasonPlanEntryCard
+      program={program ?? null}
       today={accountToday}
-      saving={goals.isSaving}
-      onSave={goals.save}
-      layout="tiles"
+      onOpen={() => navigation.navigate('SeasonPlan')}
     />
-  ) : null;
+  );
 
   let body: React.ReactNode = null;
   if (loaded && status) {
@@ -381,6 +391,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
             defaultValue: "Start today's workout",
           })}
           onRestart={() => change(restartProgram)}
+          onMobility={() => navigation.navigate('RunnerRoutines')}
         />
         {program && enabled ? (
           <RunProgramRealignCard
@@ -395,6 +406,14 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
                 distance,
                 raceDay: schedule.endDay ?? undefined,
               })
+            }
+          />
+        ) : null}
+        {seasonEntry}
+        {active && status.program.activity === 'run' ? (
+          <RunnerStrengthHint
+            onOpen={() =>
+              navigation.navigate('WorkoutSplits', { goal: 'running' })
             }
           />
         ) : null}
@@ -418,14 +437,16 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
             onOpenCalendar={() => navigation.navigate('TrainingCalendar')}
             onBrowse={() => navigation.navigate('RunProgramBrowse')}
             onCustomize={
-              status.program.custom
+              status.program.custom || status.program.activity === 'ride'
                 ? undefined
                 : () =>
                     navigation.navigate('RunProgramEdit', {
                       fromProgramId: status.program.id,
                     })
             }
-            onOpenPaces={() => navigation.navigate('FitnessTest')}
+            onOpenPaces={
+              riding ? undefined : () => navigation.navigate('FitnessTest')
+            }
             onChooseProgram={chooseProgram}
             onPickWorkout={(index) => change(() => setProgramPosition(index))}
             onSkip={() => change(skipProgramWorkout)}
@@ -439,20 +460,22 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
         <RunProgramGuide
           programId={status.program.custom ? undefined : storedId}
         />
-        <PaceReferenceCard
-          collapsible
-          race={paceReferenceRace}
-          overriddenByTest={latestTest !== null}
-          onSave={setPaceReferenceRace}
-          watch={
-            Platform.OS === 'ios' || Platform.OS === 'android'
-              ? {
-                  value: paceReferenceOnWatch,
-                  onChange: setPaceReferenceOnWatch,
-                }
-              : undefined
-          }
-        />
+        {riding ? null : (
+          <PaceReferenceCard
+            collapsible
+            race={paceReferenceRace}
+            overriddenByTest={latestTest !== null}
+            onSave={setPaceReferenceRace}
+            watch={
+              Platform.OS === 'ios' || Platform.OS === 'android'
+                ? {
+                    value: paceReferenceOnWatch,
+                    onChange: setPaceReferenceOnWatch,
+                  }
+                : undefined
+            }
+          />
+        )}
         {yourPlans}
       </>
     );
@@ -460,6 +483,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
     body = (
       <>
         {fitnessPanel}
+        {seasonEntry}
         <Text className="text-text-secondary text-sm">
           {t('runPrograms.intro', {
             defaultValue:
@@ -485,21 +509,23 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
                     {t('runPrograms.start', { defaultValue: 'Start program' })}
                   </Button>
                 </View>
-                <View className="mt-2">
-                  <Button
-                    variant="ghost"
-                    onPress={() =>
-                      navigation.navigate('RunProgramEdit', {
-                        fromProgramId: program.id,
-                      })
-                    }
-                    testID={`customize-${program.id}`}
-                  >
-                    {t('runPrograms.custom.customize', {
-                      defaultValue: 'Customize this program',
-                    })}
-                  </Button>
-                </View>
+                {program.activity === 'ride' ? null : (
+                  <View className="mt-2">
+                    <Button
+                      variant="ghost"
+                      onPress={() =>
+                        navigation.navigate('RunProgramEdit', {
+                          fromProgramId: program.id,
+                        })
+                      }
+                      testID={`customize-${program.id}`}
+                    >
+                      {t('runPrograms.custom.customize', {
+                        defaultValue: 'Customize this program',
+                      })}
+                    </Button>
+                  </View>
+                )}
               </>
             )}
           />

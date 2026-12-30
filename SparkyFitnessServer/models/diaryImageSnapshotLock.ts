@@ -1,3 +1,4 @@
+import type { TransactionClient } from '../db/clientScope.js';
 import type { PoolClient } from 'pg';
 
 /**
@@ -27,7 +28,7 @@ function lockKey(source: ImageSnapshotSource, id: string): string {
 
 /** Taken by a diary write, inside its transaction, before it reads the pictures. */
 export async function holdImageSnapshotSource(
-  client: PoolClient,
+  client: TransactionClient,
   source: ImageSnapshotSource,
   id: string
 ): Promise<void> {

@@ -442,9 +442,7 @@
     "swissFoodApi": "API Cơ sở dữ liệu thành phần thực phẩm Thụy Sĩ",
     "usdaApi": "API Cơ sở dữ liệu thực phẩm USDA",
     "canadianNutrientFileApi": "Cơ sở dữ liệu dinh dưỡng Canada (Bộ Y tế Canada)",
-    "applicationVersion2": "Phiên bản ứng dụng: <strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "Tham gia cộng đồng của chúng tôi trên Discord: <link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "Để biết thêm thông tin, hãy truy cập <link>kho mã nguồn GitHub</link>."
+    "applicationVersion2": "Phiên bản ứng dụng: <strong>{{version}}</strong>"
   },
   "exercise": {
     "calorieLink": {
@@ -3443,18 +3441,11 @@
       "form": "Phong độ tập luyện",
       "restingHeartRate": "Nhịp tim lúc nghỉ"
     },
-    "title": "Mức sẵn sàng và phong độ",
     "loadFailed": "Không tải được dữ liệu về mức sẵn sàng và phong độ.",
-    "outOf": "điểm sẵn sàng trên 100",
     "fitness": "Thể lực",
     "fatigue": "Mức mệt mỏi",
     "form": "Phong độ",
     "chartLabel": "Phong độ trong bốn tuần qua",
-    "level": {
-      "high": "Sẵn sàng cho một buổi tập nặng.",
-      "moderate": "Có thể tập như thường lệ, nhưng nên tránh gắng sức tối đa.",
-      "low": "Bạn chưa hồi phục. Nên tập nhẹ hoặc nghỉ ngơi."
-    },
     "status": {
       "fresh": "Sung sức: tải tập gần đây nhẹ so với mức thể lực bạn đã tích lũy.",
       "tired": "Mệt mỏi: tải tập gần đây cao so với mức thể lực bạn đã tích lũy.",
@@ -6022,8 +6013,7 @@
     "donTShowAgainFor": "Không hiện lại cho phiên bản này",
     "published2": "Ngày phát hành: {{value}}",
     "iAcknowledgeThatThisRelease2": "Tôi xác nhận bản phát hành này có <span>THAY ĐỔI KHÔNG TƯƠNG THÍCH NGƯỢC</span> và tôi đã đọc các thay đổi.",
-    "toConfirmYouUnderstandPlease2": "Để xác nhận đã hiểu, vui lòng nhập <strong>BREAKING</strong> bên dưới:",
-    "viewOnGitHub2": "Xem trên GitHub: <link>{{htmlUrl}}</link>"
+    "toConfirmYouUnderstandPlease2": "Để xác nhận đã hiểu, vui lòng nhập <strong>BREAKING</strong> bên dưới:"
   },
   "ui": {
     "confirmationDialog": {
@@ -6088,18 +6078,6 @@
     "stepsMin": "bước/phút",
     "seconds": "giây",
     "level": "mức"
-  },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "Que thử rụng trứng (LH)",
-      "pregnancyHPT": "Que thử thai (HPT)",
-      "negative": "Âm tính",
-      "lowLH": "LH thấp",
-      "highLH": "LH cao",
-      "peakSurge": "Đỉnh LH",
-      "faintLine": "Vạch mờ",
-      "positive": "Dương tính ✓"
-    }
   },
   "dietTemplates": {
     "wellRoundedNutritionForGeneral": "Dinh dưỡng cân đối cho sức khỏe tổng thể",

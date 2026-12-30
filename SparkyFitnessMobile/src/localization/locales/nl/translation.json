@@ -1598,7 +1598,6 @@
       "exercise": "Oefening",
       "workoutPreset": "Trainingsvoorinstelling",
       "exerciseRoutine": "Oefeningsschema",
-      "browse": "Bladeren",
       "foods": "Voedingsmiddelen",
       "meals": "Maaltijden",
       "exercises": "Oefeningen",
@@ -4865,26 +4864,6 @@
       "timestamp": "Tijdstempel"
     }
   },
-  "testQuickLog": {
-    "title": "Een Test Registreren",
-    "ovulation": "Ovulatie (OPK)",
-    "pregnancy": "Zwangerschap (HPT)",
-    "recent": "Recent Geregistreerde Tests",
-    "testLogged": "Test geregistreerd",
-    "logFailed": "Kon test niet registreren",
-    "removeFailed": "Kon test niet verwijderen",
-    "results": {
-      "negative": "Negatief",
-      "low": "Laag",
-      "high": "Hoog",
-      "peak": "Piek",
-      "faint": "Zwak",
-      "positive": "Positief"
-    },
-    "ovulationShort": "Ovulatie",
-    "pregnancyShort": "Zwangerschap",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "bumpPhotos": {
     "title": "Buikfoto's",
     "add": "Foto Toevoegen",
@@ -5231,7 +5210,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Activiteit",
-      "duration": "Duur (min)",
       "distance": "Afstand ({{unit}})",
       "avgHeartRate": "Gem. Hartslag (bpm)",
       "notes": "Notities",
@@ -5252,7 +5230,6 @@
       "useToday": "Gebruik vandaag",
       "editActivityName": "Naam van activiteit bewerken",
       "selectExercise": "Selecteer oefening",
-      "duration": "Duur in minuten",
       "distance": "Afstand in {{unit}}",
       "calories": "Calorieën",
       "avgHeartRate": "Gemiddelde hartslag in slagen per minuut",
@@ -5726,9 +5703,7 @@
   },
   "cardioEffort": {
     "effort": "{{name}} inspanning",
-    "duration": "Duur (min)",
     "distance": "Afstand ({{unit}})",
-    "durationHint": "Duur in minuten voor {{name}}",
     "distanceHint": "Afstand in {{unit}} voor {{name}}",
     "markIncomplete": "{{name}} als niet voltooid markeren",
     "complete": "{{name}} voltooien"
@@ -5799,13 +5774,9 @@
     "numberOfBabies": "Aantal baby's"
   },
   "foodEntryCopy": {
-    "success": "Maaltijd gekopieerd",
     "failed": "Kopiëren van maaltijd mislukt",
     "foodSuccess": "Voeding gekopieerd",
-    "foodFailed": "Voeding kopiëren mislukt",
-    "successDays_one": "Maaltijd gekopieerd naar {{count}} dag",
-    "successDays_other": "Maaltijd gekopieerd naar {{count}} dagen",
-    "failedDaysList": "Niet gekopieerd: {{days}}"
+    "foodFailed": "Voeding kopiëren mislukt"
   },
   "foodDelete": {
     "failed": "Verwijderen van voedingsmiddel mislukt",
@@ -7577,12 +7548,9 @@
         "lastNight": "afgelopen nacht {{value}} {{unit}}"
       },
       "loadFailed": "Kon uw paraatheid niet laden.",
-      "outOf": "paraatheid van de 100",
       "fitness": "Fitheid",
       "fatigue": "Vermoeidheid",
-      "formLabel": "Vorm",
-      "title": "Paraatheid en vorm",
-      "subtitleRecovery": "Hoe hersteld u er vandaag uitziet: HRV en rusthartslag 's nachts over de afgelopen 7 nachten ten opzichte van uw gebruikelijke waarde, en recente slaap. Trainingsvorm wordt hieronder getoond maar telt niet mee in de score."
+      "formLabel": "Vorm"
     },
     "paceByZone": {
       "title": "Tempo per hartslagzone",
@@ -8733,7 +8701,6 @@
     "count_other": "{{count}} geselecteerd",
     "deleteConfirm_one": "{{count}} geselecteerde registratie verwijderen?",
     "deleteConfirm_other": "{{count}} geselecteerde registraties verwijderen?",
-    "deleteFailed": "Sommige registraties konden niet worden verwijderd",
     "move": "Verplaatsen",
     "moveFailed": "Kon registraties niet verplaatsen",
     "moveMeal": "Maaltijd verplaatsen",
@@ -9602,11 +9569,7 @@
     "spike": "Ruim boven uw gebruikelijke niveau",
     "takeRest": "Neem een rustdag of een rustige sessie.",
     "ready": "U bent uitgerust en klaar.",
-    "explain": "Telt op hoe lang en hoe zwaar uw trainingen waren. Gebruikelijk is uw gemiddelde over 4 weken. De balken tonen de afgelopen 4 weken; groen is deze week.",
-    "readiness": "Paraatheid {{score}}",
-    "readinessHigh": "klaar voor een zware sessie",
-    "readinessModerate": "prima voor een normale sessie",
-    "readinessLow": "doe het vandaag rustig aan"
+    "explain": "Telt op hoe lang en hoe zwaar uw trainingen waren. Gebruikelijk is uw gemiddelde over 4 weken. De balken tonen de afgelopen 4 weken; groen is deze week."
   },
   "trainingCalendar": {
     "load": {
@@ -9703,7 +9666,6 @@
     "journalOptional": "Dagboek (optioneel)",
     "journalPlaceholder": "Gedachten of gevoelens die u wilt toevoegen?",
     "reminderOfferTitle": "Dagelijks herinneren?",
-    "reminderOfferBody": "Krijg elke avond een herinnering om in te checken. U kunt de tijd wijzigen of meer toevoegen via Instellingen → App-instellingen → Meldingen.",
     "reminderOfferAccept": "Herinner mij",
     "ratingsUnsupported": "Uw server slaat energie en focus nog niet op. Werk SparkyFitness bij om ze te bewaren.",
     "loggingForDate": "Registreren voor {{date}}",

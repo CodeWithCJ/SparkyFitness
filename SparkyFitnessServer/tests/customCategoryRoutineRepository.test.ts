@@ -179,8 +179,9 @@ describe('habitRepository.getRoutinesForDay', () => {
         { category_id: 'r-brush', entry_date: '2026-06-24', value: 'true' },
         { category_id: 'r-brush', entry_date: '2026-06-25', value: 'true' },
         { category_id: 'r-brush', entry_date: '2026-06-26', value: 'true' },
-        // A false row on the target day is not a tick.
+        // A false row is not a tick; on the target day it is a No.
         { category_id: 'r-shave', entry_date: '2026-06-22', value: 'false' },
+        { category_id: 'r-shave', entry_date: '2026-06-26', value: 'false' },
       ],
     });
 
@@ -201,10 +202,10 @@ describe('habitRepository.getRoutinesForDay', () => {
     expect(routines[1]).toMatchObject({
       id: 'r-shave',
       due: true, // 2026-06-26 is a Friday
-      done: null,
+      done: false,
       streak: 0,
     });
-    // The measurement query has no lower bound: only true rows up to the day.
+    // No lower bound: true rows up to the day, and the day's own rows.
     const measurementCall = mockClient.query.mock.calls[1];
     const measurementParams = measurementCall[1] as unknown[];
     expect(measurementParams).toHaveLength(3);
@@ -304,7 +305,10 @@ describe('habitRepository.getRoutineForDay', () => {
         ],
       })
       .mockResolvedValueOnce({
-        rows: [{ entry_date: '2026-06-25' }, { entry_date: '2026-06-26' }],
+        rows: [
+          { entry_date: '2026-06-25', value: 'true' },
+          { entry_date: '2026-06-26', value: 'true' },
+        ],
       });
 
     const routine = await habitRepository.getRoutineForDay(

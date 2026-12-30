@@ -111,6 +111,12 @@ export function WeeklyCalorieBudgetSummary({
         data-testid="weekly-budget-reason"
       >
         {reason}
+        {budget.followsCycling &&
+          budget.shift !== 0 &&
+          ` ${t(
+            'diary.weeklyBudget.cyclingShare',
+            'High days take a bigger share and low days a smaller one.'
+          )}`}
         {budget.limitedBy === 'cap' &&
           ` ${t(
             'diary.weeklyBudget.limitedByCap',
@@ -130,11 +136,16 @@ export function WeeklyCalorieBudgetSummary({
           )}`}
       </p>
       <p className="text-xs text-muted-foreground">
-        {t(
-          'diary.weeklyBudget.estimateNote',
-          'The week total is an estimate: the days left use today’s base target ({{base}} {{unit}}).',
-          { base: show(budget.baseTarget), unit }
-        )}
+        {budget.followsCycling
+          ? t(
+              'diary.weeklyBudget.estimateNoteCycling',
+              'The week total is an estimate: the days left use your calorie cycling plan.'
+            )
+          : t(
+              'diary.weeklyBudget.estimateNote',
+              'The week total is an estimate: the days left use today’s base target ({{base}} {{unit}}).',
+              { base: show(budget.baseTarget), unit }
+            )}
       </p>
     </div>
   );

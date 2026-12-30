@@ -358,6 +358,90 @@ describe('weekly budget day target', () => {
   });
 });
 
+describe('weekly budget with calorie cycling', () => {
+  // Friday to Sunday left: a high day and two low days.
+  const FRI = '2026-11-20';
+  const cycled = {
+    ...base,
+    date: FRI,
+    today: FRI,
+    baseTarget: 2400,
+    laterTargets: [1800, 1800],
+  };
+
+  it('shares the carryover in proportion to each day', () => {
+    const result = weeklyBudgetDayTarget({
+      ...cycled,
+      ledger: [day(MON, 2600)],
+    });
+    expect(result).toMatchObject({
+      shift: -240,
+      target: 2160,
+      limitedBy: 'none',
+      followsCycling: true,
+      weekBudget: 2000 + 6000,
+    });
+    // The high day followed, each low day comes down by the same 10%.
+    const saturday = weeklyBudgetDayTarget({
+      ...cycled,
+      date: '2026-11-21',
+      today: '2026-11-21',
+      baseTarget: 1800,
+      laterTargets: [1800],
+      ledger: [day(MON, 2600), day(FRI, 2160, 2400)],
+    });
+    expect(saturday.shift).toBe(-180);
+  });
+
+  it('gives a high day what low days at the floor cannot take', () => {
+    const result = weeklyBudgetDayTarget({
+      ...cycled,
+      floor: 1750,
+      ledger: [day(MON, 2500)],
+    });
+    // The low days give 50 each, so the high day takes 400, not 200.
+    expect(result).toMatchObject({
+      uncappedShift: -200,
+      shift: -400,
+      limitedBy: 'none',
+    });
+  });
+
+  it('still keeps the high day within its own cap', () => {
+    const result = weeklyBudgetDayTarget({
+      ...cycled,
+      floor: 1800,
+      ledger: [day(MON, 4000)],
+    });
+    expect(result).toMatchObject({ shift: -480, limitedBy: 'cap' });
+  });
+
+  it('looks ahead without sharing out what today already takes', () => {
+    // From Friday, 600 over: Friday takes 240, which leaves 180 for Saturday.
+    const saturday = weeklyBudgetDayTarget({
+      ...cycled,
+      date: '2026-11-21',
+      baseTarget: 1800,
+      laterTargets: [1800],
+      ledger: [day(MON, 2600), { ...day(FRI, 300, 2400), shift: -240 }],
+    });
+    expect(saturday).toMatchObject({
+      shift: -180,
+      countedDays: 1,
+      // The open Friday is still part of the week.
+      weekBudget: 2000 + 2400 + 3600,
+    });
+  });
+
+  it('does not treat a planned high day as overeating', () => {
+    const result = weeklyBudgetDayTarget({
+      ...cycled,
+      ledger: [day(MON, 2400, 2400), day(TUE, 1800, 1800)],
+    });
+    expect(result).toMatchObject({ carryover: 0, shift: 0, target: 2400 });
+  });
+});
+
 describe('weekly budget cap setting', () => {
   it('keeps the cap within range', () => {
     expect(normalizeWeeklyBudgetShiftPercent(20)).toBe(20);

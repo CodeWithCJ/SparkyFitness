@@ -63,6 +63,7 @@ describe('compareMetricSections', () => {
       'Meditation',
       'Food',
       'Training',
+      'Blood pressure',
       'Body',
     ]);
   });

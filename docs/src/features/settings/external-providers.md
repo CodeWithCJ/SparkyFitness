@@ -13,7 +13,8 @@ SparkyFitness supports integration with the following health and fitness data pr
 - Apple Health (iOS)
 - Google Health Connect (Android)
 - Fitbit
-- [Garmin Connect](/features/settings/garmin-weight-push) (also sends your weight and [water](/features/settings/garmin-water-push) to Garmin, on request)
+- [Garmin](/features/settings/garmin) (Personal API key)
+- [Garmin Connect (unofficial)](/features/settings/garmin-weight-push) (email and password; also sends your weight and [water](/features/settings/garmin-water-push) to Garmin, on request)
 - Oura Ring
 - Withings
 - Polar Flow (partially tested)
@@ -26,6 +27,8 @@ SparkyFitness supports integration with the following health and fitness data pr
 - [Canadian Nutrient File (Health Canada)](/features/settings/canadian-nutrient-file)
 - [Swedish Food Agency (Livsmedelsverket)](/features/settings/livsmedelsverket)
 - German Nutrient Database (BLS) — section below
+- [Finnish Food Database (Fineli)](/features/settings/fineli)
+- [Norwegian Food Database (Matvaretabellen)](/features/settings/matvaretabellen)
 - [CookTool](/features/settings/cooktool)
 - [NutrientGraph](/features/settings/nutrientgraph)
 - [Food Info](/features/settings/food-info)
@@ -140,6 +143,18 @@ Unlike the live-searched providers, the BLS works as an **imported catalog** (#3
 For the import dialog, its controls and deleting the catalog, see the [German Nutrient Database guide](/features/settings/bls).
 
 _Contains data from: Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 — Deutsche Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Imported and reformatted by SparkyFitness (values kept as published per 100 g, except carbohydrate, where the published fibre value is added back to give total carbohydrate; float artifacts rounded). The Max Rubner-Institut does not endorse SparkyFitness._
+
+## Finnish Food Database (Fineli)
+
+Fineli is Finland's national food composition database, published by the Finnish Institute for Health and Welfare (THL). Like the BLS it is an **imported catalog**: an admin downloads the ZIP from Fineli's website and uploads it, and everyone then searches it like any other provider. It is free open data licensed under CC BY 4.0.
+
+For the steps, the dialog's controls and the credit, see the [Fineli guide](/features/settings/fineli).
+
+## Norwegian Food Database (Matvaretabellen)
+
+Matvaretabellen is Norway's national food composition table, published by the Norwegian Food Safety Authority (Mattilsynet). Like the BLS it is an **imported catalog**: an admin starts the import once, the server downloads the table, and everyone then searches it like any other provider. It is free open data licensed under CC BY 4.0.
+
+For the dialog's controls and the credit, see the [Matvaretabellen guide](/features/settings/matvaretabellen).
 
 ## Open Food Facts Accounts and Contributions
 

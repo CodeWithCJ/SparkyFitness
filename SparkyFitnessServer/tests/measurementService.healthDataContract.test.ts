@@ -86,6 +86,75 @@ describe('processHealthData per-record error contract', () => {
     ]);
   });
 
+  it.each([
+    ['step', 1050.5, 1050],
+    ['steps', '8234.61', 8234],
+    ['steps', 2_147_483_647.9, 2_147_483_647],
+    ['step', '-2147483648.9', -2_147_483_648],
+  ] as const)(
+    'truncates %s totals (%s) before checking the integer range',
+    async (type, value, expected) => {
+      const day = { date: '2025-02-01', source: 'HealthKit' };
+      const result = await measurementService.processHealthData(
+        [
+          { ...day, type, value },
+          { ...day, type: 'step', value: 200, source: 'Garmin' },
+        ],
+        userId,
+        actingUserId
+      );
+
+      expect(result.errors).toHaveLength(0);
+      expect(result.processed).toHaveLength(2);
+      expect(
+        measurementRepository.bulkUpsertCheckInMeasurements
+      ).toHaveBeenCalledWith(userId, actingUserId, [
+        expect.objectContaining({
+          measurements: { steps: expected },
+          source: 'HealthKit',
+        }),
+        expect.objectContaining({
+          measurements: { steps: 200 },
+          source: 'Garmin',
+        }),
+      ]);
+    }
+  );
+
+  it.each([
+    2_147_483_648,
+    '-2147483649',
+    1e22,
+    '12abc',
+    '1,234',
+    ' ',
+    'Infinity',
+  ])(
+    'rejects invalid steps (%s) before merging valid readings for the same day',
+    async (value) => {
+      const day = { date: '2025-02-01', source: 'HealthKit' };
+      const invalid = { ...day, type: 'steps', value };
+      const result = await measurementService.processHealthData(
+        [
+          invalid,
+          { ...day, type: 'step', value: '5000' },
+          { ...day, type: 'weight', value: 70.5 },
+        ],
+        userId,
+        actingUserId
+      );
+
+      expect(result.errors).toMatchObject([{ entry: invalid }]);
+      expect(result.processed).toHaveLength(2);
+      expect(
+        measurementRepository.bulkUpsertCheckInMeasurements
+      ).toHaveBeenCalledWith(userId, actingUserId, [
+        expect.objectContaining({ measurements: { steps: 5000 } }),
+        expect.objectContaining({ measurements: { weight: 70.5 } }),
+      ]);
+    }
+  );
+
   it('routes neck/waist/hips body measurements to their check_in_measurements columns', async () => {
     const result = await measurementService.processHealthData(
       [

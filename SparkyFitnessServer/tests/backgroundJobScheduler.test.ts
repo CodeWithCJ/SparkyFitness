@@ -12,6 +12,13 @@ const mocks = vi.hoisted(() => ({
   log: vi.fn(),
 }));
 
+vi.mock('../services/awardEventService.js', () => ({
+  refreshAwardEvents: vi.fn(),
+}));
+vi.mock('../services/achievementService.js', () => ({
+  processXpQueue: vi.fn(),
+  queueRecentDays: vi.fn(),
+}));
 vi.mock('node-cron', () => ({ default: { schedule: mocks.schedule } }));
 vi.mock('../config/logging.js', () => ({ log: mocks.log }));
 vi.mock('../auth.js', () => ({ cleanupSessions: mocks.cleanupSessions }));
@@ -124,6 +131,23 @@ describe('scheduleBackgroundJobs', () => {
     expect(mocks.schedule).toHaveBeenCalledWith(
       '* * * * *',
       expect.any(Function),
+      expect.objectContaining({
+        name: 'achievement-score-queue',
+        distributed: true,
+        noOverlap: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '50 2 * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'achievement-catch-up',
+        distributed: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '* * * * *',
+      expect.any(Function),
       expect.objectContaining({ name: 'ai-coach-checkins', distributed: true })
     );
     expect(mocks.schedule).toHaveBeenCalledWith(
@@ -152,7 +176,16 @@ describe('scheduleBackgroundJobs', () => {
         distributed: true,
       })
     );
-    expect(mocks.schedule).toHaveBeenCalledTimes(13);
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '*/5 * * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'recovery-v4-morning',
+        distributed: true,
+        noOverlap: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledTimes(16);
   });
 
   it('waits for Open Food Facts setup before starting the remaining jobs', async () => {

@@ -2,6 +2,7 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import type {
   CompareQuery,
   CompareQuestion,
+  CompareSinceMedicationQuery,
   CompareSinceQuery,
 } from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +12,7 @@ import {
   compareSinceQueryFor,
   getCompare,
   getCompareSince,
+  getCompareSinceMedication,
 } from '@/api/Reports/compareApi';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -93,6 +95,29 @@ export const useCompareSince = (query: CompareSinceQuery | null) => {
       ? reportKeys.compareSince(query, userId)
       : (['reports', 'compareSince', 'idle'] as const),
     queryFn: () => getCompareSince(query!),
+    enabled: query !== null,
+    staleTime: COMPARE_STALE_MS,
+    meta: {
+      errorMessage: t(
+        'compareReport.loadFailed',
+        "Couldn't load this comparison"
+      ),
+    },
+  });
+};
+
+/** `query` is null until the medication and the outcome are picked. */
+export const useCompareSinceMedication = (
+  query: CompareSinceMedicationQuery | null
+) => {
+  const { t } = useTranslation();
+  const { user } = useAuth();
+  const userId = user?.activeUserId;
+  return useQuery({
+    queryKey: query
+      ? reportKeys.compareSinceMedication(query, userId)
+      : (['reports', 'compareSinceMedication', 'idle'] as const),
+    queryFn: () => getCompareSinceMedication(query!),
     enabled: query !== null,
     staleTime: COMPARE_STALE_MS,
     meta: {

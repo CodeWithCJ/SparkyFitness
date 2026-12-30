@@ -86,6 +86,11 @@ import {
   type CustomRow,
   type CustomOp,
 } from '../utils/customMeasurementsForm';
+import {
+  customEntriesInShownUnit,
+  customOpsInStoredUnit,
+  isKgCategoryShownInLbs,
+} from '../utils/customWeightUnits';
 import { isAutoHealthSyncCustomCategoryName } from '../utils/autoHealthSyncCategories';
 import type { RootStackScreenProps } from '../types/navigation';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
@@ -172,6 +177,17 @@ function isDailyCustomCategory(category: {
   return category.frequency === 'Daily' && !isRawSeriesCategory(category);
 }
 
+// Compound measurements (such as stones and pounds) are one edit.
+function fieldDiffers(
+  key: FieldKey,
+  form: FormState,
+  baseline: Partial<FormState>
+): boolean {
+  return FIELD_FORM_KEYS[key].some(
+    (part) => form[part].trim() !== (baseline[part] ?? '').trim()
+  );
+}
+
 const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const fieldLabel = React.useCallback(
@@ -235,8 +251,11 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const [prefilledKeys, setPrefilledKeys] = useState<Set<FieldKey>>(
     () => new Set()
   );
-  // Once the user starts editing we stop syncing the form from refetched
-  // measurements for that field, so a background refresh can't clobber their input.
+  // Let a refresh compare against the latest input without syncing on each keystroke.
+  const formRef = useRef(form);
+  useEffect(() => {
+    formRef.current = form;
+  }, [form]);
   const dirtyFieldsRef = useRef<Set<FieldKey>>(new Set());
   const lastDateRef = useRef<string | null>(null);
 
@@ -300,7 +319,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     refetch: refetchCustomCategories,
   } = useCustomCategories();
   const {
-    data: customMeasurements,
+    data: storedCustomMeasurements,
     isLoading: isCustomMeasurementsLoading,
     isError: isCustomMeasurementsError,
     refetch: refetchCustomEntries,
@@ -309,7 +328,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   // eligible category so an account without custom measurements pays nothing.
   // The failure flag is surfaced in the UI because a failed lookup and "this
   // category has no earlier value" otherwise look identical on screen.
-  const { data: latestManualCustomEntries, isError: isCustomHintError } =
+  const { data: storedLatestManualCustomEntries, isError: isCustomHintError } =
     useLatestManualCustomEntriesOnOrBefore(selectedDate, {
       enabled: (customCategories ?? []).some(isDailyCustomCategory),
     });
@@ -358,6 +377,25 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const selectedDayValues = useMemo(
     () => selectedDayDisplayValues(measurements, units),
     [measurements, units]
+  );
+  // Kg categories are shown in the account's weight unit; saves convert back.
+  const customMeasurements = useMemo(
+    () =>
+      customEntriesInShownUnit(
+        storedCustomMeasurements,
+        dailyCustomCategories,
+        weightMode
+      ),
+    [storedCustomMeasurements, dailyCustomCategories, weightMode]
+  );
+  const latestManualCustomEntries = useMemo(
+    () =>
+      customEntriesInShownUnit(
+        storedLatestManualCustomEntries,
+        dailyCustomCategories,
+        weightMode
+      ),
+    [storedLatestManualCustomEntries, dailyCustomCategories, weightMode]
   );
   const customHints = useMemo(
     () =>
@@ -425,16 +463,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }
 
-  // Sync the form to the latest measurements snapshot. Re-runs on every
-  // measurements change (including background refetches) so cached-then-fresh
-  // updates land in the form, but bails out once the user has touched it.
+  // Preserve outstanding edits when a background refresh updates the form.
   useEffect(() => {
     if (lastDateRef.current !== selectedDate) {
       lastDateRef.current = selectedDate;
       dirtyFieldsRef.current = new Set();
     }
-
-    const dirtyFields = new Set(dirtyFieldsRef.current);
 
     if (isLoading || isPreferencesLoading) return;
 
@@ -443,6 +477,13 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       units
     );
     const next: FormState = { ...EMPTY_FORM, ...values };
+    // Once the server matches an edit, later readings must be free to replace it.
+    for (const key of dirtyFieldsRef.current) {
+      if (!fieldDiffers(key, formRef.current, next)) {
+        dirtyFieldsRef.current.delete(key);
+      }
+    }
+    const dirtyFields = new Set(dirtyFieldsRef.current);
     setForm((current) => {
       if (dirtyFields.size === 0) return next;
 
@@ -477,24 +518,32 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     setCustomForm(synced.form);
   }, [selectedDate, dailyCustomCategories, customMeasurements]);
 
-  const updateField = useCallback((key: keyof FormState, value: string) => {
-    dirtyFieldsRef.current.add(FORM_FIELD_KEYS[key]);
-    setForm((prev) => ({ ...prev, [key]: value }));
-  }, []);
-
-  /**
-   * Adopts a previous-value suggestion. This is the only path by which a hint
-   * becomes form state, and it deliberately runs through `updateField`, so the
-   * adopted value is dirty and behaves exactly like typed input from here on.
-   */
-  const adoptStandardHint = useCallback(
-    (field: FieldKey, hint: StandardFieldHint) => {
-      for (const formKey of FIELD_FORM_KEYS[field]) {
-        const nextValue = hint.adopt[formKey];
-        if (nextValue != null) updateField(formKey, nextValue);
-      }
+  // A reverted edit must let the next scale refresh populate the field again.
+  // Compare both parts together for compound units and adopted suggestions.
+  const updateStandardField = useCallback(
+    (field: FieldKey, patch: Partial<FormState>) => {
+      const changed = fieldDiffers(
+        field,
+        { ...form, ...patch },
+        selectedDayValues
+      );
+      if (changed) dirtyFieldsRef.current.add(field);
+      else dirtyFieldsRef.current.delete(field);
+      setForm((prev) => ({ ...prev, ...patch }));
     },
-    [updateField]
+    [form, selectedDayValues]
+  );
+
+  const updateField = useCallback(
+    (key: keyof FormState, value: string) =>
+      updateStandardField(FORM_FIELD_KEYS[key], { [key]: value }),
+    [updateStandardField]
+  );
+
+  const adoptStandardHint = useCallback(
+    (field: FieldKey, hint: StandardFieldHint) =>
+      updateStandardField(field, hint.adopt),
+    [updateStandardField]
   );
 
   /** The suggestion currently offered for a standard field, if any. */
@@ -747,6 +796,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       | { kind: 'clear' }
       | { kind: 'value'; value: number };
 
+    // A displayed value may have been rounded or converted. Re-sending it
+    // could change its precision or overwrite a more recent device reading.
+    const hasEdit = (key: FieldKey) =>
+      dirtyFieldsRef.current.has(key) &&
+      fieldDiffers(key, form, selectedDayValues);
+
     const evaluateField = (
       key: FieldKey,
       label: string,
@@ -758,6 +813,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
         maxMessage?: string;
       }
     ): FieldResult => {
+      if (!hasEdit(key)) return { kind: 'omit' };
       const trimmed = form[key].trim();
       if (trimmed === '') {
         return prefilledKeys.has(key) ? { kind: 'clear' } : { kind: 'omit' };
@@ -843,35 +899,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     };
     const cleared: FieldKey[] = [];
 
-    // A field still holding what was loaded for the day is saved from the stored
-    // metric value, so saving does not round it to the text shown in the form.
-    const storedIfUntouched = (
-      key: 'weight' | 'height' | 'waist' | 'neck' | 'hips'
-    ): number | null =>
-      prefilledKeys.has(key) && !dirtyFieldsRef.current.has(key)
-        ? (measurements?.[key] ?? null)
-        : null;
-
     const apply = (
       key: FieldKey,
       result: FieldResult,
       toStorage: (n: number) => number
     ): boolean => {
       if (result.kind === 'invalid') return false;
-      if (result.kind === 'value') {
-        const stored =
-          key === 'weight' ||
-          key === 'height' ||
-          key === 'waist' ||
-          key === 'neck' ||
-          key === 'hips'
-            ? storedIfUntouched(key)
-            : null;
-        if (stored != null) {
-          payload[key] = stored;
-          return true;
-        }
-      }
       if (result.kind === 'omit') return true;
       if (result.kind === 'clear') {
         payload[key] = null;
@@ -882,7 +915,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       return true;
     };
 
-    if (weightMode === 'st_lbs') {
+    if (weightMode === 'st_lbs' && hasEdit('weight')) {
       const stRaw = form.weightStones.trim();
       const lbRaw = form.weight.trim();
       if (stRaw === '' && lbRaw === '') {
@@ -917,19 +950,17 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
           });
           return;
         }
-        payload.weight =
-          storedIfUntouched('weight') ?? stonesLbsToKg(stones, lbs);
+        payload.weight = stonesLbsToKg(stones, lbs);
       }
-    } else {
-      if (
-        !apply(
-          'weight',
-          evaluateField('weight', fieldLabel('weight', 'Weight')),
-          (v) => weightToKg(v, weightMode)
-        )
+    } else if (
+      weightMode !== 'st_lbs' &&
+      !apply(
+        'weight',
+        evaluateField('weight', fieldLabel('weight', 'Weight')),
+        (v) => weightToKg(v, weightMode)
       )
-        return;
-    }
+    )
+      return;
     if (
       !apply('neck', evaluateField('neck', fieldLabel('neck', 'Neck')), (v) =>
         lengthToCm(v, bodyUnit)
@@ -950,7 +981,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       )
     )
       return;
-    if (heightMode === 'ft_in') {
+    if (heightMode === 'ft_in' && hasEdit('height')) {
       const feetRaw = form.heightFeet.trim();
       const inchesRaw = form.height.trim();
       if (feetRaw === '' && inchesRaw === '') {
@@ -985,19 +1016,17 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
           });
           return;
         }
-        payload.height =
-          storedIfUntouched('height') ?? feetInchesToCm(feet, inches);
+        payload.height = feetInchesToCm(feet, inches);
       }
-    } else {
-      if (
-        !apply(
-          'height',
-          evaluateField('height', fieldLabel('height', 'Height')),
-          (v) => lengthToCm(v, heightMode)
-        )
+    } else if (
+      heightMode !== 'ft_in' &&
+      !apply(
+        'height',
+        evaluateField('height', fieldLabel('height', 'Height')),
+        (v) => lengthToCm(v, heightMode)
       )
-        return;
-    }
+    )
+      return;
     if (
       !apply(
         'steps',
@@ -1119,7 +1148,11 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       },
     });
     if (!customResult.ok) return;
-    const customOps = customResult.operations;
+    const customOps = customOpsInStoredUnit(
+      customResult.operations,
+      shownCustomCategories,
+      weightMode
+    );
 
     if (!hasAnyField && customOps.length === 0) {
       // With nothing to send, the check-in moves on rather than stopping on
@@ -1294,7 +1327,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     doSave();
   }, [
     form,
-    measurements,
+    selectedDayValues,
     prefilledKeys,
     selectedDate,
     weightMode,
@@ -1438,7 +1471,10 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     cat: NonNullable<typeof customCategories>[number]
   ) => {
     const label = cat.display_name ?? cat.name;
-    const suffix = cat.measurement_type ? ` (${cat.measurement_type})` : '';
+    const unit = isKgCategoryShownInLbs(cat, weightMode)
+      ? 'lbs'
+      : cat.measurement_type;
+    const suffix = unit ? ` (${unit})` : '';
     const isBoolean = cat.data_type === 'boolean';
     const isNumeric = cat.data_type === 'numeric' || cat.data_type == null;
     const catForm = customForm[cat.id] ?? { rows: [], deleted: [] };
@@ -1610,6 +1646,33 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
               color={accentPrimary}
               weight="medium"
             />
+          </TouchableOpacity>
+        )}
+
+        {!guidedCheckIn && (
+          <TouchableOpacity
+            onPress={() =>
+              navigation.navigate('BodyCompositionScan', { date: selectedDate })
+            }
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            className="bg-surface rounded-xl px-4 py-3 mb-4 flex-row items-center gap-3"
+          >
+            <Icon name="document-text" size={24} color={accentPrimary} />
+            <View className="flex-1">
+              <Text className="text-accent-primary text-base font-medium">
+                {t('measurements.bodyScan.cta', {
+                  defaultValue: 'Scan a result sheet',
+                })}
+              </Text>
+              <Text className="text-text-muted text-xs mt-0.5">
+                {t('measurements.bodyScan.ctaHint', {
+                  defaultValue:
+                    'Fill these fields from an InBody, Tanita or similar printout',
+                })}
+              </Text>
+            </View>
+            <Icon name="chevron-forward" size={14} color={accentPrimary} />
           </TouchableOpacity>
         )}
 

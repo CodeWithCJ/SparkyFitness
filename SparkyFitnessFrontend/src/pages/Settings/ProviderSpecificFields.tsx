@@ -18,11 +18,20 @@ import { RoutingProviderFields } from './RoutingProviderFields';
 import { ZeppBridgeFields } from './ZeppBridgeFields';
 import { McpServerFields } from './McpServerFields';
 import {
+  GARMIN_PERSONAL_API_KEY_URL,
+  GARMIN_PERSONAL_PROVIDER_TYPE,
   MCP_SERVER_PROVIDER_TYPE,
   getFoodProviderMetadata,
 } from '@workspace/shared';
 import { WeatherProviderFields } from './WeatherProviderFields';
 import { getProviderBaseUrlExample } from '@/utils/settings';
+import { FineliCredit } from './FineliCredit';
+import { MatvaretabellenCredit } from './MatvaretabellenCredit';
+import { CofidCredit } from './CofidCredit';
+import { FridaCredit } from './FridaCredit';
+import { AusnutCredit } from './AusnutCredit';
+import { CiqualCredit } from './CiqualCredit';
+import { OpenNutritionCredit } from './OpenNutritionCredit';
 
 // Developer dashboards where each OAuth provider's Client ID/Secret and callback
 // URL are configured. Kept in sync with the per-provider text in EditProviderForm.
@@ -622,6 +631,48 @@ export const ProviderSpecificFields = ({
         </>
       )}
 
+      {provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE && (
+        <>
+          <div className="col-span-2">
+            <Label htmlFor="add-garmin-personal-api-key">
+              {t(
+                'settings.providerSpecificFields.garminPersonalApiKey',
+                'Personal API key'
+              )}
+            </Label>
+            <Input
+              id="add-garmin-personal-api-key"
+              type="password"
+              value={provider.app_key || ''}
+              onChange={(e) =>
+                setProvider((prev) => ({ ...prev, app_key: e.target.value }))
+              }
+              placeholder={t(
+                'settings.providerSpecificFields.enterGarminPersonalApiKey',
+                'Paste your Garmin Personal API key'
+              )}
+              autoComplete="off"
+            />
+          </div>
+          <p className="text-sm text-muted-foreground col-span-2">
+            <Trans
+              i18nKey="settings.providerSpecificFields.garminPersonalApiKeyHelp"
+              defaults="Create a key in Garmin Connect under <link>Settings, Personal API Token</link>. Garmin's official API is read-only and has fewer metrics than Garmin Connect (unofficial): sending workouts to the watch is not available."
+              components={{
+                link: (
+                  <a
+                    href={GARMIN_PERSONAL_API_KEY_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  />
+                ),
+              }}
+            />
+          </p>
+        </>
+      )}
+
       {[
         'withings',
         'fitbit',
@@ -1001,6 +1052,62 @@ export const ProviderSpecificFields = ({
                 ),
               }}
             />
+          </p>
+        </div>
+      )}
+
+      {provider.provider_type === 'fineli' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <FineliCredit />
+          </p>
+        </div>
+      )}
+
+      {provider.provider_type === 'matvaretabellen' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <MatvaretabellenCredit />
+          </p>
+        </div>
+      )}
+
+      {provider.provider_type === 'cofid' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <CofidCredit />
+          </p>
+        </div>
+      )}
+
+      {provider.provider_type === 'frida' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <FridaCredit />
+          </p>
+        </div>
+      )}
+
+      {provider.provider_type === 'ausnut' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <AusnutCredit />
+          </p>
+        </div>
+      )}
+
+      {provider.provider_type === 'ciqual' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <CiqualCredit />
+          </p>
+        </div>
+      )}
+
+      {provider.provider_type === 'opennutrition' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <OpenNutritionCredit />
           </p>
         </div>
       )}

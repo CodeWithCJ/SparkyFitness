@@ -5,6 +5,8 @@ import {
   compareWindow,
   DEFAULT_COMPARE_SPAN,
   isAskable,
+  offeredInMode,
+  questionForMode,
   timingOf,
   todayInZone,
   type CompareMetricKey,
@@ -27,11 +29,13 @@ import { CompareChecks } from './CompareChecks';
 import { CompareDaysTable } from './CompareDaysTable';
 import { CompareDotsChart } from './CompareDotsChart';
 import { CompareHowSure } from './CompareHowSure';
+import { CompareInsights } from './CompareInsights';
 import { CompareOverTimeChart } from './CompareOverTimeChart';
 import { CompareSentence } from './CompareSentence';
 import { CompareSinceAnswer } from './CompareSinceAnswer';
 import { CompareSinceChart } from './CompareSinceChart';
 import { CompareSinceControls } from './CompareSinceControls';
+import { CompareSinceMedication } from './CompareSinceMedication';
 import { CompareSinceMonthTable } from './CompareSinceMonthTable';
 import { CompareSpanControl } from './CompareSpanControl';
 import { CompareStartState } from './CompareStartState';
@@ -68,6 +72,8 @@ export const CompareReport = () => {
     line: number;
   } | null>(null);
   const savedKey = useRef<string | null>(null);
+  // "Since a medication" is its own question: one side is not a metric.
+  const [asksMedication, setAsksMedication] = useState(false);
 
   const mode = modeOf(question);
   const isSince = mode === 'since';
@@ -87,7 +93,9 @@ export const CompareReport = () => {
 
   const { answer, timings } = useCompareQuestion(
     question,
-    isActingOnBehalf ? null : compareWindow(span, spanMode, today, custom)
+    isActingOnBehalf || asksMedication
+      ? null
+      : compareWindow(span, spanMode, today, custom)
   );
 
   const habitStart =
@@ -97,7 +105,7 @@ export const CompareReport = () => {
   const line = linePick && linePick.b === question.b ? linePick.line : null;
   const since = useCompareSinceQuestion(
     question,
-    isActingOnBehalf ? null : { habitStart, line }
+    isActingOnBehalf || asksMedication ? null : { habitStart, line }
   );
 
   // The controls keep the last answer for this pair while a new start or line
@@ -132,6 +140,26 @@ export const CompareReport = () => {
     );
   }
 
+  if (asksMedication) {
+    return (
+      <CompareSinceMedication
+        initialOutcome={
+          question.b && offeredInMode(question.b, 'since')
+            ? question.b
+            : undefined
+        }
+        today={today}
+        onChangeTiming={(choice, b) => {
+          setAsksMedication(false);
+          const a = question.a === b ? undefined : question.a;
+          applyQuestion(
+            questionForMode({ a, b, choice }, timingOf(choice).mode)
+          );
+        }}
+      />
+    );
+  }
+
   const rows =
     askable && !isSince
       ? timingRows(
@@ -154,10 +182,34 @@ export const CompareReport = () => {
         )
       : [];
 
+  // An opened finding reads the same days the finding did, so it says the same.
+  const openFinding = (next: CompareQuestion) => {
+    setSpanMode('day');
+    setSpan(DEFAULT_COMPARE_SPAN.day);
+    setCustom(null);
+    setQuestion(next);
+  };
+
   return (
     <div className="space-y-6">
+      {askable ? (
+        <Button
+          variant="link"
+          className="h-auto p-0"
+          onClick={() => setQuestion({})}
+        >
+          {t('compareReport.insights.back', 'Back to What affects me')}
+        </Button>
+      ) : (
+        <CompareInsights onPick={openFinding} />
+      )}
+
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <CompareSentence question={question} onChange={applyQuestion} />
+        <CompareSentence
+          question={question}
+          onChange={applyQuestion}
+          onPickMedication={() => setAsksMedication(true)}
+        />
         {askable && isSince && (
           <CompareSinceControls
             response={keptSince}

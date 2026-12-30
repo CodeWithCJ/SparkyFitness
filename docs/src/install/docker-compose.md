@@ -96,6 +96,20 @@ to the exact URL used by clients, preferably an HTTPS hostname with an AAAA reco
 when using a reverse proxy. Adding a listener does not configure Docker IPv6
 networking or change the backend's bind address.
 
+## First upgrade to Morning Recovery
+
+Back up the database, then stop all old server instances before starting the version that saves Morning Recovery. For this upgrade, use a stop-and-start rollout (for Helm, set `server.strategy.type: Recreate`). Old instances do not include saved mornings in provider-data cleanup, and an old instance starting against the upgraded database can replace the newer database access policies.
+
+To roll back **this release to the immediately preceding version**, keep the current database so acknowledged deletions and later writes are preserved. This rollback permanently discards all saved morning readings across every account. If you need to retain those readings, keep the current database and repair the upgrade instead.
+
+Stop all server instances and use a database administrator connection to clear the saved readings:
+
+```sql
+TRUNCATE TABLE public.recovery_v4_morning_snapshots;
+```
+
+Confirm the table is empty before starting the older server. This leaves sleep records and the migration in place. The older server ignores the empty table. After upgrading again, a current server restores its access policies and shows historical recalculations where the saved readings were discarded.
+
 ## Stopping and Removing Services
 
 To stop the running services without removing their data volumes:

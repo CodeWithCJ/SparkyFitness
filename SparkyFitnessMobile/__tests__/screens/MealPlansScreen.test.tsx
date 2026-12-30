@@ -22,6 +22,11 @@ jest.mock('../../src/hooks/useServerConnection', () => ({
   useServerConnection: jest.fn(),
 }));
 
+jest.mock(
+  '../../src/components/mealPlanner/MealPlannerWeekView',
+  () => () => null
+);
+
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   useActiveWorkoutBarPadding: jest.fn(() => 0),
 }));
@@ -80,12 +85,15 @@ const plan = {
   ],
 };
 
+// The screen opens on the dated planner; these tests cover the repeating plans.
 function renderScreen() {
-  return render(
+  const screen = render(
     <SafeAreaProvider initialMetrics={{ insets, frame }}>
       <MealPlansScreen navigation={mockNavigation} route={route} />
     </SafeAreaProvider>
   );
+  fireEvent.press(screen.getByText('Repeating'));
+  return screen;
 }
 
 describe('MealPlansScreen', () => {

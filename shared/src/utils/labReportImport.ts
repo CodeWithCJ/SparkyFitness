@@ -1,20 +1,32 @@
 import {
   LAB_MARKER_PRESETS,
+  labNameFasting,
   labPresetRange,
   type LabMarkerPreset,
   type LabSex,
 } from '../constants/labMarkers.ts';
-import type { ImportLabReportBody } from '../schemas/api/LabResults.api.zod.ts';
+import {
+  LAB_MARKER_NAME_MAX_LENGTH,
+  LAB_UNIT_MAX_LENGTH,
+  type ImportLabReportBody,
+} from '../schemas/api/LabResults.api.zod.ts';
 import type { LabReportScanResult } from '../schemas/api/LabReportScan.api.zod.ts';
 import {
+  buildLabPickerOptions,
   labPresetName,
+  parseRangeBound,
+  resolveLabMarkerAlias,
   sameLabUnit,
   type LabMarker,
+  type LabMarkerAliasLookup,
   type LabMarkerLabels,
 } from './labResults.ts';
 
-/** Why a scanned result cannot be imported. */
-export type LabImportBlock = 'duplicate';
+/**
+ * Why a scanned result cannot be imported: its marker is already in the
+ * report, or it would make a marker with a name too long to save.
+ */
+export type LabImportBlock = 'duplicate' | 'name_too_long' | 'unit_too_long';
 
 /** Something to check before saving, which does not stop the import. */
 export type LabImportWarning = 'unit_differs';
@@ -22,6 +34,20 @@ export type LabImportWarning = 'unit_differs';
 export interface RangeBounds {
   low: number | null;
   high: number | null;
+}
+
+/** A marker picked in the review in place of the one the scan matched. */
+export type LabImportMarkerChoice =
+  { kind: 'builtin'; key: string } | { kind: 'custom'; name: string };
+
+/**
+ * The corrections made to one scanned result in the review. A field left out
+ * keeps what the scan and the marker give.
+ */
+export interface LabImportEdit {
+  marker?: LabImportMarkerChoice;
+  unit?: string;
+  range?: RangeBounds;
 }
 
 export interface LabImportRow {
@@ -44,104 +70,270 @@ export interface LabImportRow {
   reportRange: RangeBounds | null;
   blocked: LabImportBlock | null;
   warning: LabImportWarning | null;
+  /** Set when the person picked the marker in the review. */
+  explicit?: boolean;
+  /**
+   * Whether the report marks this result as fasting or not (the AI read it, or
+   * the printed name says so); null when it does not say.
+   */
+  fasting: boolean | null;
 }
+
+/** Built-in markers that are fasting by definition. */
+const FASTING_PRESET_KEYS = new Set(['fasting_glucose', 'fasting_insulin']);
 
 const presetByKey = (key: string | null): LabMarkerPreset | undefined =>
   key ? LAB_MARKER_PRESETS.find((p) => p.key === key) : undefined;
 
+/** One row, before results for the same marker are compared. */
+const planRow = (
+  key: string,
+  result: LabReportScanResult,
+  markers: LabMarker[],
+  labels: LabMarkerLabels,
+  sex: LabSex | null,
+  edit: LabImportEdit,
+  aliases: readonly LabMarkerAliasLookup[] = []
+): LabImportRow & { identity: string } => {
+  const reportRange: RangeBounds | null =
+    result.ref_low !== null || result.ref_high !== null
+      ? { low: result.ref_low, high: result.ref_high }
+      : null;
+  const printedUnit = result.unit?.trim() ?? '';
+
+  const choice = edit.marker;
+  // A marker picked in the review wins over a name the user merged elsewhere.
+  const alias = choice
+    ? undefined
+    : resolveLabMarkerAlias(aliases, result.name.trim(), result.marker_key);
+  const aliasCustom = alias?.custom_marker_id
+    ? markers.find((m) => m.markerId === alias.custom_marker_id)
+    : undefined;
+  const preset = choice
+    ? choice.kind === 'builtin'
+      ? presetByKey(choice.key)
+      : undefined
+    : alias
+      ? presetByKey(alias.marker_key ?? null)
+      : presetByKey(result.marker_key);
+  const name = (choice?.kind === 'custom' ? choice.name : result.name).trim();
+  const custom = preset
+    ? undefined
+    : (aliasCustom ??
+      markers.find(
+        (m) =>
+          m.markerId !== null && m.name.toLowerCase() === name.toLowerCase()
+      ));
+
+  let title: string;
+  let target: LabImportRow['target'];
+  let identity: string;
+  let earlierUnit: string | null;
+  let defaultRange: RangeBounds;
+  let defaultRangeUnit: string;
+  if (preset) {
+    const earlier = markers.find((m) => m.markerKey === preset.key);
+    title = labPresetName(preset, labels);
+    target = { kind: 'builtin', preset };
+    identity = `key:${preset.key}`;
+    earlierUnit = earlier?.latest ? earlier.unit : null;
+    const range = labPresetRange(preset, sex);
+    defaultRange = { low: range.low, high: range.high };
+    defaultRangeUnit = preset.unit;
+  } else {
+    title = custom?.name ?? name;
+    target = {
+      kind: 'custom',
+      name: custom?.name ?? name,
+      existing: !!custom,
+    };
+    identity = `name:${(custom?.name ?? name).toLowerCase()}`;
+    earlierUnit = custom?.latest ? custom.unit : null;
+    defaultRange = {
+      low: custom?.ref_range_low ?? null,
+      high: custom?.ref_range_high ?? null,
+    };
+    defaultRangeUnit = custom?.ref_range_unit ?? '';
+  }
+
+  const unit =
+    edit.unit?.trim() ?? (printedUnit || (preset?.unit ?? custom?.unit ?? ''));
+  // The marker's own range is in the marker's unit, so a result in another
+  // unit, or with its unit cleared, takes none rather than a range that may
+  // not fit it.
+  const fallbackRange =
+    defaultRangeUnit !== '' &&
+    (unit === '' || !sameLabUnit(unit, defaultRangeUnit, preset?.key))
+      ? { low: null, high: null }
+      : defaultRange;
+
+  return {
+    key,
+    identity,
+    ...(choice ? { explicit: true } : {}),
+    result,
+    title,
+    target,
+    unit,
+    earlierUnit,
+    range: edit.range ?? reportRange ?? fallbackRange,
+    reportRange,
+    fasting:
+      result.fasting ??
+      labNameFasting(result.name) ??
+      // From the marker the report named, so merging that marker elsewhere
+      // keeps the hint; a marker picked in the review counts as well.
+      (FASTING_PRESET_KEYS.has(result.marker_key ?? '') ||
+      (choice !== undefined &&
+        preset !== undefined &&
+        FASTING_PRESET_KEYS.has(preset.key))
+        ? true
+        : null),
+    blocked:
+      target.kind === 'custom' &&
+      !target.existing &&
+      target.name.length > LAB_MARKER_NAME_MAX_LENGTH
+        ? 'name_too_long'
+        : labImportUnitTooLong(unit)
+          ? 'unit_too_long'
+          : null,
+    warning:
+      earlierUnit !== null &&
+      unit !== '' &&
+      !sameLabUnit(unit, earlierUnit, preset?.key)
+        ? 'unit_differs'
+        : null,
+  };
+};
+
 /**
  * Turns scanned results into import rows. Each is matched to a built-in marker
  * (when the server recognised the name), to one of the user's own markers by
- * name, or to a new marker of that name. It keeps the unit and the reference
- * range the report printed; with no printed range it takes the marker's own.
- * A second result for a marker already in the report is blocked, and a unit
- * that differs from the marker's earlier results is flagged, not converted.
+ * name, or to a new marker of that name; a marker picked in the review
+ * replaces that match. It keeps the unit and the reference range the report
+ * printed, unless they were corrected; with no printed range it takes the
+ * marker's own. A second result for a marker already in the report is
+ * blocked, and a unit that differs from the marker's earlier results is
+ * flagged, not converted. A name or built-in marker the user merged into
+ * another marker (`aliases`) goes to that marker instead; pass
+ * `labMarkerAliasLookups` to include the names the user gave built-in
+ * markers.
  */
 export function planLabImport(
   results: LabReportScanResult[],
   markers: LabMarker[],
   labels: LabMarkerLabels,
-  sex: LabSex | null
+  sex: LabSex | null,
+  edits: Readonly<Record<string, LabImportEdit>> = {},
+  aliases: readonly LabMarkerAliasLookup[] = []
 ): LabImportRow[] {
   const seen = new Set<string>();
 
   return results.map((result, index): LabImportRow => {
-    const reportRange: RangeBounds | null =
-      result.ref_low !== null || result.ref_high !== null
-        ? { low: result.ref_low, high: result.ref_high }
-        : null;
-    const printedUnit = result.unit?.trim() ?? '';
-
-    const preset = presetByKey(result.marker_key);
-    const name = result.name.trim();
-    const custom = preset
-      ? undefined
-      : markers.find(
-          (m) =>
-            m.markerId !== null && m.name.toLowerCase() === name.toLowerCase()
-        );
-
-    let title: string;
-    let target: LabImportRow['target'];
-    let identity: string;
-    let earlierUnit: string | null;
-    let defaultRange: RangeBounds;
-    let defaultRangeUnit: string;
-    if (preset) {
-      const earlier = markers.find((m) => m.markerKey === preset.key);
-      title = labPresetName(preset, labels);
-      target = { kind: 'builtin', preset };
-      identity = `key:${preset.key}`;
-      earlierUnit = earlier?.latest ? earlier.unit : null;
-      const range = labPresetRange(preset, sex);
-      defaultRange = { low: range.low, high: range.high };
-      defaultRangeUnit = preset.unit;
-    } else {
-      title = custom?.name ?? name;
-      target = {
-        kind: 'custom',
-        name: custom?.name ?? name,
-        existing: !!custom,
-      };
-      identity = `name:${(custom?.name ?? name).toLowerCase()}`;
-      earlierUnit = custom?.latest ? custom.unit : null;
-      defaultRange = {
-        low: custom?.ref_range_low ?? null,
-        high: custom?.ref_range_high ?? null,
-      };
-      defaultRangeUnit = custom?.ref_range_unit ?? '';
-    }
-
+    const key = String(index);
+    const { identity, ...row } = planRow(
+      key,
+      result,
+      markers,
+      labels,
+      sex,
+      edits[key] ?? {},
+      aliases
+    );
     const duplicate = seen.has(identity);
     seen.add(identity);
-    const unit = printedUnit || (preset?.unit ?? custom?.unit ?? '');
-    // The marker's own range is in the marker's unit, so a result printed in
-    // another unit takes none rather than a range that does not fit it.
-    const fallbackRange =
-      unit !== '' &&
-      defaultRangeUnit !== '' &&
-      !sameLabUnit(unit, defaultRangeUnit, preset?.key)
-        ? { low: null, high: null }
-        : defaultRange;
-
-    return {
-      key: String(index),
-      result,
-      title,
-      target,
-      unit,
-      earlierUnit,
-      range: reportRange ?? fallbackRange,
-      reportRange,
-      blocked: duplicate ? 'duplicate' : null,
-      warning:
-        earlierUnit !== null &&
-        unit !== '' &&
-        !sameLabUnit(unit, earlierUnit, preset?.key)
-          ? 'unit_differs'
-          : null,
-    };
+    return duplicate && row.blocked === null
+      ? { ...row, blocked: 'duplicate' }
+      : row;
   });
+}
+
+/**
+ * One row as it would be planned with these corrections, for a form that
+ * shows the unit and range a marker choice brings before it is applied. It is
+ * not compared with the report's other rows.
+ */
+export function previewLabImportRow(
+  row: LabImportRow,
+  markers: LabMarker[],
+  labels: LabMarkerLabels,
+  sex: LabSex | null,
+  edit: LabImportEdit,
+  aliases: readonly LabMarkerAliasLookup[] = []
+): LabImportRow {
+  const { identity: _identity, ...preview } = planRow(
+    row.key,
+    row.result,
+    markers,
+    labels,
+    sex,
+    edit,
+    aliases
+  );
+  return preview;
+}
+
+/**
+ * Whether a row's unit is too long to save. The row forms check it on its
+ * own, since a row blocked for its name is not also marked for its unit.
+ */
+export const labImportUnitTooLong = (unit: string): boolean =>
+  unit.length > LAB_UNIT_MAX_LENGTH;
+
+/**
+ * What the marker search of a row starts with: the printed name when it finds
+ * a marker, else nothing, so the whole list shows instead of only "Add as a
+ * new marker" (a name like "Fasting Glucose (飯前血糖)" matches no marker as a
+ * whole).
+ */
+export const labImportSearchStart = (
+  name: string,
+  markers: LabMarker[],
+  labels: LabMarkerLabels = {}
+): string =>
+  buildLabPickerOptions(markers, name, labels).length > 0 ? name : '';
+
+/** Where a row's result is saved, for the label on the row. */
+export const labImportMarkerSource = (
+  target: LabImportRow['target']
+): 'builtin' | 'own' | 'new' =>
+  target.kind === 'builtin' ? 'builtin' : target.existing ? 'own' : 'new';
+
+/**
+ * The corrections a row's form applies, or null while its range is not two
+ * numbers with the low one not above the high one. The unit and range texts
+ * are passed only once the person changed them: a field left alone keeps an
+ * earlier correction or follows the marker, so a range filled in for one
+ * unit is not saved under another.
+ */
+export function labImportEditFromForm(
+  current: LabImportEdit,
+  form: {
+    marker?: LabImportMarkerChoice;
+    unit?: string;
+    range?: { low: string; high: string };
+  }
+): LabImportEdit | null {
+  let range = current.range;
+  if (form.range) {
+    const low = parseRangeBound(form.range.low);
+    const high = parseRangeBound(form.range.high);
+    if (
+      !low.ok ||
+      !high.ok ||
+      (low.value !== null && high.value !== null && low.value > high.value)
+    ) {
+      return null;
+    }
+    range = { low: low.value, high: high.value };
+  }
+  const marker = form.marker ?? current.marker;
+  const unit = form.unit ?? current.unit;
+  return {
+    ...(marker ? { marker } : {}),
+    ...(unit !== undefined ? { unit: unit.trim() } : {}),
+    ...(range ? { range } : {}),
+  };
 }
 
 /** The body for saving the included rows as one report. */
@@ -151,6 +343,12 @@ export function labImportBody(
     labName: string | null;
     date: string;
     values: Record<string, number>;
+    /**
+     * Whether the report's samples were taken fasting; null when not recorded.
+     * A choice made here applies to every row; when it is null or left out,
+     * a row the report marks as fasting is saved as fasting.
+     */
+    fasting?: boolean | null;
     /**
      * Made once per reviewed report and sent with every try to save it, so a
      * retry after a lost answer gets the saved report back, not a second copy.
@@ -164,14 +362,19 @@ export function labImportBody(
       : {}),
     lab_name: options.labName,
     entry_date: options.date,
+    ...(options.fasting !== undefined ? { fasting: options.fasting } : {}),
     results: rows.map((row) => ({
       ...(row.target.kind === 'builtin'
         ? { marker_key: row.target.preset.key }
         : { marker_name: row.target.name }),
+      ...(row.explicit ? { explicit_marker: true } : {}),
       value_numeric: options.values[row.key] ?? row.result.value,
       unit: row.unit,
       ref_range_low: row.range.low,
       ref_range_high: row.range.high,
+      ...(options.fasting == null && row.fasting !== null
+        ? { fasting: row.fasting }
+        : {}),
     })),
   };
 }

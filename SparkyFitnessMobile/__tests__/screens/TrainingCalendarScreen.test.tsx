@@ -8,6 +8,7 @@ import {
 import type { TrainingCalendarResponse } from '@workspace/shared';
 import TrainingCalendarScreen from '../../src/screens/TrainingCalendarScreen';
 import { useTrainingCalendar } from '../../src/hooks/useTrainingCalendar';
+import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 import { initializeI18n } from '../../src/localization/i18n';
 
 jest.mock('../../src/hooks/useTrainingCalendarColors', () => ({
@@ -29,6 +30,15 @@ jest.mock('../../src/hooks/useScreenHeader', () => ({
 jest.mock('../../src/hooks/useTrainingCalendar', () => ({
   useTrainingCalendar: jest.fn(),
 }));
+jest.mock('../../src/components/trainingCalendar/BetterWeek', () => {
+  const { Text } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: ({ hasTips }: { hasTips: boolean }) => (
+      <Text testID="better-week">{String(hasTips)}</Text>
+    ),
+  };
+});
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { first_day_of_week: 1 } }),
 }));
@@ -132,7 +142,10 @@ const renderScreen = () =>
 beforeAll(async () => {
   await initializeI18n('en');
 });
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  useAppPreferencesStore.getState().showAllTrainingTips();
+});
 
 test('asks for the month grid from the first day of the week', () => {
   state();
@@ -488,4 +501,57 @@ test('a completion keeps the colour of its planned item when that item is on ano
   expect(
     screen.getByTestId('completed-bar-e2').props.style.backgroundColor
   ).toBe('#extra');
+});
+
+describe('clashes', () => {
+  const clash = {
+    kind: 'legsBeforeLongRun' as const,
+    level: 'warning' as const,
+    day: '2026-10-16',
+    days: ['2026-10-16', '2026-10-17'],
+    itemIds: ['Core'],
+  };
+  const withClash = {
+    data: {
+      ...data,
+      planned: [...data.planned, planned('Long', '2026-10-17', 'upcoming')],
+      conflicts: [clash],
+    },
+  };
+
+  test('marks the day and explains it on both days', () => {
+    state(withClash);
+    renderScreen();
+    expect(screen.getByTestId('calendar-tip-2026-10-16')).toBeTruthy();
+    expect(screen.getByTestId('better-week')).toHaveTextContent('true');
+    expect(screen.queryByTestId('calendar-tip-2026-10-17')).toBeNull();
+    expect(
+      screen.getByLabelText(/Strength, Upcoming; Heavy legs before a long run/)
+    ).toBeTruthy();
+    expect(screen.queryByTestId('training-tip-legsBeforeLongRun')).toBeNull();
+    for (const day of ['2026-10-16', '2026-10-17']) {
+      fireEvent.press(screen.getByTestId(`calendar-day-${day}`));
+      expect(
+        screen.getByText(/Oct 16 is a heavy leg day and Sat, Oct 17/)
+      ).toBeTruthy();
+    }
+  });
+
+  test('hides tips of a kind and brings them back', () => {
+    state(withClash);
+    renderScreen();
+    expect(screen.queryByTestId('restore-tips')).toBeNull();
+    fireEvent.press(screen.getByTestId('calendar-day-2026-10-16'));
+    fireEvent.press(screen.getByText('Hide tips like this'));
+    expect(screen.queryByTestId('calendar-tip-2026-10-16')).toBeNull();
+    expect(screen.queryByTestId('training-tip-legsBeforeLongRun')).toBeNull();
+    fireEvent.press(screen.getByTestId('restore-tips'));
+    expect(screen.getByTestId('calendar-tip-2026-10-16')).toBeTruthy();
+  });
+
+  test('shows no tip for a copy saved before clashes existed', () => {
+    state();
+    renderScreen();
+    expect(screen.queryByTestId('restore-tips')).toBeNull();
+  });
 });

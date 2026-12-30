@@ -4,10 +4,12 @@ import goalRepository from '../models/goalRepository.js';
 import weeklyGoalPlanRepository from '../models/weeklyGoalPlanRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import userRepository from '../models/userRepository.js';
+import exerciseEntryRepository from '../models/exerciseEntry.js';
 import measurementRepository from '../models/measurementRepository.js';
 import bmrService from '../services/bmrService.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
+import adaptiveTdeeService from '../services/AdaptiveTdeeService.js';
 import { getDailyActivity } from '../services/adaptiveActivityService.js';
 import { workoutsByDay } from './helpers/dailyActivity.js';
 import { getDailyNutritionTotalsRange } from '../models/reportRepository.js';
@@ -222,27 +224,103 @@ describe('weekly calorie budget in the daily goal', () => {
     expect(goals[THU].calories).toBe(2000);
   });
 
-  it('keeps the calorie cycling pattern and spreads the carryover evenly', async () => {
-    const offsets = trainingRestOffsets([1, 3, 5], 15);
-    usePreferences({
+  it('settles against the cycled plan and keeps its high and low days', async () => {
+    // Mon, Wed and Fri are high days: 2198 against 1909 on 2000 kcal.
+    const cyclingOn = {
       calorie_cycling_mode: 'training_rest',
-      calorie_cycling_offsets: offsets,
-    });
-    useEaten({ [MON]: 2000, [TUE]: 1500, [WED]: 2000 });
-    const withBudget = await goalsFor(THU, THU);
+      calorie_cycling_offsets: trainingRestOffsets([1, 3, 5], 15),
+    };
+    usePreferences({ ...cyclingOn, weekly_calorie_budget_enabled: false });
+    const plan = await goalsFor(MON, SUN);
+    const planned = Object.values(plan).map((goal) => goal.calories);
+    const [mon, tue, wed, thu, fri] = planned as [
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    expect(mon).toBeGreaterThan(tue);
 
-    usePreferences({
-      calorie_cycling_mode: 'training_rest',
-      calorie_cycling_offsets: offsets,
-      weekly_calorie_budget_enabled: false,
+    // Eating the plan, high days included, moves nothing.
+    usePreferences(cyclingOn);
+    useEaten({ [MON]: mon, [TUE]: tue, [WED]: wed });
+    const onPlan = (await goalsFor(THU, THU))[THU];
+    expect(onPlan.calories).toBe(thu);
+    expect(onPlan.weekly_calorie_budget).toMatchObject({
+      carryover: 0,
+      followsCycling: true,
+      weekBudget: planned.reduce((sum, target) => sum + target, 0),
     });
-    const cycledOnly = await goalsFor(THU, THU);
-    const budget = withBudget[THU].weekly_calorie_budget;
-    // The budget starts from the cycled day and adds its share on top.
-    expect(budget?.baseTarget).toBe(cycledOnly[THU].calories);
-    expect(withBudget[THU].calories).toBe(
-      cycledOnly[THU].calories + (budget?.shift ?? 0)
+
+    // 400 over: every day left comes down by the same share of its target.
+    useEaten({ [MON]: mon + 400, [TUE]: tue, [WED]: wed });
+    const over = await goalsFor(THU, '2026-11-20');
+    const share =
+      400 / planned.slice(3).reduce((sum, target) => sum + target, 0);
+    expect(over[THU].calories).toBe(Math.round(thu - thu * share));
+    // Friday, seen from Thursday, expects Thursday to take its own share.
+    expect(
+      Math.abs(over['2026-11-20'].calories - (fri - fri * share))
+    ).toBeLessThanOrEqual(1);
+  });
+
+  it('counts watch active calories the diary credits as allowed', async () => {
+    usePreferences({ calorie_goal_adjustment_mode: 'dynamic' });
+    vi.mocked(getDailyActivity).mockResolvedValue(
+      new Map([
+        [
+          WED,
+          {
+            exercise: {
+              activeCalories: 400,
+              otherCalories: 0,
+              activitySteps: 0,
+            },
+            backgroundStepCalories: 0,
+          },
+        ],
+      ])
     );
+    useEaten({ [WED]: 2400 });
+    const goals = await goalsFor(THU, THU);
+    expect(goals[THU].weekly_calorie_budget).toMatchObject({
+      allowanceSoFar: 2400,
+      carryover: 0,
+    });
+  });
+
+  it('keeps workout refuel on the day it was earned', async () => {
+    usePreferences({
+      calorie_goal_adjustment_mode: 'adaptive',
+      workout_refuel_percentage: 50,
+    });
+    vi.mocked(adaptiveTdeeService.calculateAdaptiveTdeeRange).mockResolvedValue(
+      {}
+    );
+    vi.mocked(
+      exerciseEntryRepository.getStartedExerciseCaloriesByDay
+    ).mockResolvedValue({ [WED]: 400, [THU]: 400 });
+    vi.mocked(getDailyActivity).mockResolvedValue(
+      workoutsByDay([
+        [WED, 400],
+        [THU, 400],
+      ])
+    );
+    // Wednesday ate its target and its refuel: on target.
+    useEaten({ [WED]: 2200 });
+    const goals = await goalsFor(THU, THU);
+    expect(goals[THU].calories).toBe(2200);
+    expect(goals[THU].weekly_calorie_budget).toMatchObject({
+      carryover: 0,
+      shift: 0,
+      target: 2200,
+    });
+  });
+
+  it('allows a full year, although it reads from the days before', async () => {
+    const goals = await goalsFor('2025-11-19', THU);
+    expect(Object.keys(goals)).toHaveLength(366);
   });
 
   it('does not count today while it is still open', async () => {

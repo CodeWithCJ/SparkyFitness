@@ -1121,8 +1121,6 @@
       "stepCount": "{{totalInstructions}} adımının {{currentInstructionIndex}}. adımı"
     },
     "importFit": {
-      "title": "FIT Dosyalarını İçe Aktar",
-      "description": "Cihazınızdan veya uygulamanızdan dışa aktarılan FIT aktivite dosyalarını yükleyin (tek seferde en fazla 10). Her dosya nabız, tur ve diğer rapor verileriyle birlikte bir günlük kaydına dönüşür. Bir dosyayı yeniden yüklemek kaydını günceller.",
       "importButton": "{{count}} dosyayı içe aktar",
       "importing": "İçe aktarılıyor...",
       "successTitle": "İçe aktarma tamamlandı",
@@ -1729,7 +1727,6 @@
       "addDialogTitle": "Aile Erişimi Ekle",
       "familyMemberEmail": "Aile Üyesinin E-postası",
       "emailPlaceholder": "Aile üyesinin e-postasını girin",
-      "accountHint": "Bir SparkyFitness hesabı oluşturduklarında erişim kazanırlar (henüz hesapları yoksa)",
       "accessPermissions": "Erişim İzinleri",
       "canManageDiary": "Günlüğü Yönetebilir",
       "canManageDiaryHelp": "Yetkilinin sizin adınıza öğün, antrenman, su ve hedef kaydetmesine izin verir. Sağlıklı yaşam kayıtları (uyku, ruh hali, oruç) engellenir. Profile salt okunur erişim verir.",
@@ -2267,10 +2264,6 @@
         "description": "Besin kütüphanenize yeniden kullanılabilir besinler (porsiyonları ve besin değerleriyle) ekleyin.",
         "title": "Besin Veritabanı (CSV)"
       },
-      "garminFit": {
-        "description": "İkili .fit dosyalarından antrenman ve aktivite verilerini içe aktarın.",
-        "title": "Antrenman Aktiviteleri (FIT)"
-      },
       "importButton": "İçe Aktar",
       "title": "Veri İçe Aktarma"
     },
@@ -2376,19 +2369,14 @@
       "enable": "Etkinleştir",
       "enterCode": "6 haneli kodu girin",
       "enterPassword": "Şifreyi girin",
-      "generateNewCodes": "Yeni Kurtarma Kodları Oluştur",
       "passwordRequired": "Güvenlik ayarlarını değiştirmek için lütfen hesap şifrenizi girin.",
-      "recoveryCodesInfo": "Birincil MFA yöntemlerinize erişiminizi kaybederseniz hesabınıza kurtarma kodlarıyla erişebilirsiniz.",
-      "recoveryCodesTitle": "Kurtarma Kodları",
-      "saveCodesWarning": "ÖNEMLİ: Bu kodları güvenli bir yerde saklayın. Bir daha gösterilmeyecekler.",
       "scanQr": "QR kodunu kimlik doğrulama uygulamanızla tarayın ve doğrulamak için oluşturulan kodu girin.",
       "title": "Çok Faktörlü Kimlik Doğrulama (MFA)",
       "totp": "Kimlik Doğrulama Uygulaması (TOTP)",
       "totpDisabled": "Kimlik Doğrulama Uygulaması şu anda devre dışı.",
       "totpEnabled": "Kimlik Doğrulama Uygulaması şu anda etkin.",
       "verificationCode": "Doğrulama Kodu",
-      "verify": "Doğrula ve Etkinleştir",
-      "yourRecoveryCodes": "Kurtarma Kodlarınız"
+      "verify": "Doğrula ve Etkinleştir"
     },
     "passkey": {
       "add": "Geçiş Anahtarı Ekle",
@@ -3080,7 +3068,6 @@
     "copyFamilyToSuccess": "Kayıtlar aileye başarıyla kopyalandı.",
     "copySourceTitleFamily": "Kaynak (Aile)",
     "copySourceTitleSelf": "Kaynak (Siz)",
-    "copySuccess": "Kayıtlar başarıyla kopyalandı.",
     "copyTargetTitleFamily": "Hedef (Aile)",
     "copyTargetTitleSelf": "Hedef (Siz)",
     "deleteError": "Kayıt silinemedi.",
@@ -5314,28 +5301,21 @@
       "congratsTitle": "Tebrikler! 🎉",
       "dpo": "Yumurtlamadan Sonraki Gün (DPO)",
       "fertileWindowChart": "Doğurgan Dönem Gebelik Şansı",
-      "hptTestTitle": "Gebelik Testi",
       "implantationDesc": "Döllenmiş bir yumurta genellikle yumurtlamadan 6–12 gün sonra yerleşir. Bu dönemde hiç belirti hissetmemek veya hafif kramp ve lekelenme yaşamak yaygındır. Bunlar normal adet öncesi belirtilerle aynı hissettirebilir.",
       "implantationTitle": "Yerleşme Dönemi",
       "irregularCaveatDesc": "Döngü farklılıkları nedeniyle tahminler daha az doğru olabilir. Günlük BVS ve ovulasyon testi kaydetmek en kesin doğurgan dönemi verir.",
       "irregularCaveatTitle": "Düzensiz Döngü Algılandı",
       "logNegativeHpt": "Negatif Test Kaydet",
       "logPositiveHpt": "Pozitif Test Kaydet",
-      "logTestError": "Testiniz kaydedilemedi. Lütfen tekrar deneyin.",
       "noOvulationEstimate": "Henüz yumurtlama tahmini yok. Tahmin için kayıt yapmaya devam edin.",
-      "opkTestTitle": "Ovulasyon Testi (LH Artışı)",
       "ovulationEstimateBasis": " dayanarak: ",
       "ovulationEstimateDetail": "Tahmini yumurtlama tarihi: ",
       "pregnancyModeStubDesc": "Hamilelik Modu 4. Aşamada geliyor! İstatistiklerinizi o zaman aktaracağız.",
       "pregnancyModeStubTitle": "Hamilelik Modu",
       "startPregnancyMode": "Hamilelik Modunu Başlat",
       "testCountdown": "Test en doğru sonucu 10. DPO'dan itibaren verir ({{n}} gün sonra). Hayal kırıklığı veya soluk çizgi karışıklığını önlemek için beklemeye çalışın.",
-      "testDeleted": "Test Silindi",
-      "testDeletedDesc": "Test kaydı kaldırıldı.",
       "testLogged": "Test Kaydedildi",
       "testLoggedDesc": "Test sonucunuz başarıyla kaydedildi.",
-      "testLoggingTitle": "Ovulasyon ve Gebelik Testleri",
-      "testLogsHistory": "Bu Döngünün Test Kayıtları",
       "testReady": "{{dpo}}. DPO'ya ulaştınız! Şimdi yapılan bir gebelik testi oldukça doğrudur. En iyi yoğunluk için sabahın ilk idrarını kullanın.",
       "twoWeekWaitTitle": "İki Haftalık Bekleme"
     }

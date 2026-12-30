@@ -44,6 +44,7 @@ export const CHAT_APPROVAL_EXEMPT_TOOLS = new Set([
 export const DESTRUCTIVE_ACTIONS: Readonly<Record<string, readonly string[]>> =
   {
     sparky_manage_allergens: ['remove_allergen'],
+    sparky_manage_checkin: ['delete_fasting'],
     sparky_manage_custom_nutrients: ['delete_custom_nutrient'],
     sparky_manage_exercise: [
       'delete_exercise_entry',
@@ -63,6 +64,13 @@ export const DESTRUCTIVE_ACTIONS: Readonly<Record<string, readonly string[]>> =
     sparky_manage_run_program: ['start_run_program', 'realign_run_program'],
     sparky_manage_symptoms: ['delete_definition'],
     sparky_manage_water_containers: ['delete_water_container'],
+    sparky_plan_training_week: ['apply_training_week'],
+    sparky_plan_season: [
+      'create_season_plan',
+      'change_season_blocks',
+      'start_season_block',
+      'skip_season_block',
+    ],
     sparky_manage_workout_plans: ['delete_workout_plan'],
   };
 
@@ -70,6 +78,10 @@ export function isDestructiveToolCall(name: string, input: unknown): boolean {
   if (resetsGoalDirection(name, input)) return true;
   if (!Object.hasOwn(DESTRUCTIVE_ACTIONS, name)) return false;
   if (!input || typeof input !== 'object') return false;
+  // A check-in call without an action is never read as a delete, so only one
+  // that names it asks.
+  if (name === 'sparky_manage_checkin')
+    return namesAction(input, DESTRUCTIVE_ACTIONS[name]);
   const args: Record<string, unknown> = { ...input };
   if (rewritesEntries(name, args)) return true;
   // Only action wrappers are lifted by the handlers. Ordinary nested data must
@@ -198,6 +210,7 @@ export function isEntryRewrite(
 // write action that is in neither list only adds, and
 // tests/chatToolApproval.test.ts fails until a new one is sorted.
 export const OVERRIDE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
+  sparky_manage_checkin: ['update_fasting'],
   sparky_manage_custom_nutrients: ['update_custom_nutrient'],
   sparky_manage_exercise: [
     'update_exercise',
@@ -247,6 +260,11 @@ export function isOverrideToolCall(name: string, input: unknown): boolean {
     Object.keys(args).some((key) => !READ_ONLY_ARGS.has(key))
   )
     return true;
+  return namesAction(args, actions);
+}
+
+/** Whether a call names one of `actions` at any depth, wrappers included. */
+function namesAction(input: unknown, actions: readonly string[]): boolean {
   let found = false;
   let tooDeep = false;
   const seen = new Set<object>();
@@ -271,7 +289,7 @@ export function isOverrideToolCall(name: string, input: unknown): boolean {
     }
     Object.values(obj).forEach((v) => walk(v, depth + 1));
   };
-  walk(args);
+  walk(input);
   return found || tooDeep;
 }
 
@@ -290,6 +308,11 @@ const CONFIRMED_ACTIONS = new Set([
   'set_run_program_schedule',
   'realign_run_program',
   'import_workout_split',
+  'apply_training_week',
+  'create_season_plan',
+  'change_season_blocks',
+  'start_season_block',
+  'skip_season_block',
 ]);
 
 function withConfirmed(input: unknown): unknown {

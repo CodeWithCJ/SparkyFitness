@@ -1,3 +1,4 @@
+import { ReportsShareMenu } from '@/components/share/ScreenShares';
 import { useNutritionAverages } from '@/hooks/Reports/useNutritionAverages';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +19,7 @@ import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useIsMobile } from '@/hooks/use-mobile';
 import ZoomableChart from '@/components/ZoomableChart';
 import ReportsControls from '@/pages/Reports/ReportsControls';
+import { DoctorReportButton } from '@/pages/Reports/DoctorReport/DoctorReportButton';
 import { YearInReviewButton } from '@/pages/Reports/YearInReview/YearInReviewButton';
 import WidgetGrid from '@/components/widgets/WidgetGrid';
 import {
@@ -37,6 +39,7 @@ import ReportsTables, {
 import ExerciseReportsDashboard from '@/pages/Reports/ExerciseReportsDashboard';
 import SleepReport from '@/pages/Reports/SleepReport';
 import BodyBatteryCard from '@/pages/Reports/BodyBatteryCard';
+import AppleHealthNightCard from '@/pages/Reports/AppleHealthNightCard';
 import { WeightPlateauCard } from '@/pages/Reports/WeightPlateauCard';
 import RespirationCard from '@/pages/Reports/RespirationCard';
 import HeartRateAnalyticsCard from '@/pages/Reports/HeartRateAnalyticsCard';
@@ -74,6 +77,7 @@ import { useDailyGoalsRange } from '@/hooks/Goals/useGoals';
 import { useSearchParams } from 'react-router-dom';
 import { CompareReport } from '@/pages/Reports/Compare/CompareReport';
 import CustomReportsTab from '@/pages/Reports/CustomReports/CustomReportsTab';
+import { customReportWidgetKey } from '@/utils/dashboardLayout';
 import { CustomReportWidget } from '@/pages/Reports/CustomReports/CustomReportWidget';
 import { useCustomReportList } from '@/hooks/Reports/useCustomReports';
 
@@ -321,7 +325,7 @@ const Reports = () => {
     const pinned = customReports
       .filter((r) => r.config.placements?.includes('measurements'))
       .map((report) => ({
-        key: `custom-report:${report.id}`,
+        key: customReportWidgetKey(report.id),
         title: report.name,
         icon: BarChart3,
         render: () => (
@@ -348,7 +352,7 @@ const Reports = () => {
     const pinned = customReports
       .filter((r) => r.config.placements?.includes('nutrition'))
       .map((report) => ({
-        key: `custom-report:${report.id}`,
+        key: customReportWidgetKey(report.id),
         title: report.name,
         icon: BarChart3,
         render: () => (
@@ -553,6 +557,15 @@ const Reports = () => {
                 measurementsData={customMeasurementsData}
               />
             </ChartErrorBoundary>
+            {!isActingOnBehalf && (
+              <ChartErrorBoundary>
+                <AppleHealthNightCard
+                  start={startDate}
+                  end={endDate}
+                  userId={activeUserId}
+                />
+              </ChartErrorBoundary>
+            )}
             <ChartErrorBoundary>
               <RespirationCard
                 categories={customCategories}
@@ -796,7 +809,13 @@ const Reports = () => {
           activeTab={activeTab}
           onTabChange={handleTabChange}
           showDateRange={activeTab !== 'compare'}
-          action={<YearInReviewButton />}
+          action={
+            <>
+              <DoctorReportButton />
+              <YearInReviewButton />
+              <ReportsShareMenu />
+            </>
+          }
           allTimeStart={
             activeTab === 'measurements' ? firstMeasurementDay : null
           }

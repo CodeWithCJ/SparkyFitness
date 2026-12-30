@@ -1,3 +1,4 @@
+import { ownDistanceUnit } from '@workspace/shared';
 import { useCallback, useReducer, useRef } from 'react';
 import type { PresetSessionResponse, WorkoutFormat } from '@workspace/shared';
 import { storedWeightInUnit } from '../utils/unitConversions';
@@ -89,6 +90,7 @@ export function presetFormReducer(
           exerciseModality: exercise.modality ?? null,
           images: exercise.image_url ? [exercise.image_url] : [],
           exerciseEquipment: exercise.equipment ?? null,
+          ownDistanceUnit: ownDistanceUnit(exercise),
           supersetGroup: exercise.superset_group ?? null,
           // Progression & Equipment Fields
           progressionMode: exercise.progression_mode ?? 'rep_goal',
@@ -119,7 +121,7 @@ export function presetFormReducer(
                     parseFloat(
                       setDistanceFromKm(
                         set.distance,
-                        action.distanceUnit,
+                        ownDistanceUnit(exercise) ?? action.distanceUnit,
                         resolveSnapshotModality({
                           modality: exercise.modality,
                           category: exercise.category,
@@ -130,6 +132,8 @@ export function presetFormReducer(
                 : '',
             setType: (set.set_type as DraftSetType) ?? undefined,
             duration: set.duration,
+            targetPace: set.target_pace,
+            targetRpe: set.target_rpe,
             notes: set.notes,
           })),
         })),
@@ -154,12 +158,16 @@ export function presetFormReducer(
           images: exercise.exercise_snapshot?.images ?? [],
           exerciseEquipment: exercise.exercise_snapshot?.equipment ?? null,
           snapshot: exercise.exercise_snapshot ?? null,
+          ownDistanceUnit: ownDistanceUnit(exercise.exercise_snapshot),
           supersetGroup: exercise.superset_group ?? null,
           sets: exercise.sets.map((set, setIdx) => ({
             clientId: action.clientIds[exerciseIdx].setClientIds[setIdx],
             restTime: set.rest_time,
             setType: (set.set_type as DraftSetType) ?? undefined,
             duration: set.duration,
+            // The pace and RPE it was planned at stay the targets (#4344).
+            targetPace: set.planned?.pace,
+            targetRpe: set.planned?.rpe,
             notes: set.notes,
             weight:
               set.weight != null
@@ -172,7 +180,8 @@ export function presetFormReducer(
                     parseFloat(
                       setDistanceFromKm(
                         set.distance,
-                        action.distanceUnit,
+                        ownDistanceUnit(exercise.exercise_snapshot) ??
+                          action.distanceUnit,
                         resolveSnapshotModality(exercise.exercise_snapshot)
                       ).toFixed(2)
                     )

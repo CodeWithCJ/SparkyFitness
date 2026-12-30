@@ -121,3 +121,17 @@ describe('exercise split and breastfeeding persistence', () => {
     ]);
   });
 });
+
+it('saves the workout refuel percentage and keeps an omitted one', async () => {
+  await preferenceRepository.updateUserPreferences('user-1', {
+    workout_refuel_percentage: 50,
+  });
+  await preferenceRepository.upsertUserPreferences({ user_id: 'user-1' });
+  const [update, upsert] = query.mock.calls;
+  for (const [sql, params] of [update, upsert]) {
+    expect(sql).toContain('workout_refuel_percentage = COALESCE($91,');
+    expect(params).toHaveLength(94);
+  }
+  expect(update[1][90]).toBe(50);
+  expect(upsert[1][90]).toBeUndefined();
+});

@@ -101,6 +101,11 @@
       "regionMexico": "Méjico",
       "saveFailed": "No se pudo guardar los ajustes de la etiqueta.",
       "loadFailed": "No se pudo cargar la preferencia. Pulsa para reintentar."
+    },
+    "screenOrientation": {
+      "auto": "Auto",
+      "portrait": "Vertical",
+      "landscape": "Horizontal"
     }
   },
   "common": {
@@ -634,7 +639,9 @@
     "lunch": "Almuerzo",
     "snacks": "Tentempiés",
     "dinner": "Cena",
-    "other": "Otro"
+    "other": "Otro",
+    "defaultLabel": "{{name}} (por defecto)",
+    "customLabel": "{{name}} (personalizado)"
   },
   "mealTypeSettings": {
     "reorder": "Reordenar {{name}}",
@@ -846,7 +853,6 @@
       "exercise": "Ejercicio",
       "workoutPreset": "Plantilla de entrenamiento",
       "exerciseRoutine": "Rutina de ejercicio",
-      "browse": "Explorar",
       "foods": "Alimentos",
       "meals": "Comidas",
       "exercises": "Ejercicios",
@@ -978,7 +984,8 @@
     "saturatedFatCompact": "Grasa sat",
     "alcohol": "Alcohol",
     "caffeine": "Cafeína",
-    "waterContent": "Contenido de agua"
+    "waterContent": "Contenido de agua",
+    "addedSugars": "Azúcares añadidos"
   },
   "nutrition": {
     "protein": "proteínas",
@@ -1588,7 +1595,6 @@
     }
   },
   "foodEntryCopy": {
-    "success": "Comida copiada",
     "failed": "No se pudo copiar la comida",
     "foodSuccess": "Alimento copiado",
     "foodFailed": "No se pudo copiar el alimento"
@@ -2023,9 +2029,7 @@
   },
   "cardioEffort": {
     "effort": "Esfuerzo de {{name}}",
-    "duration": "Duración (min)",
     "distance": "Distancia ({{unit}})",
-    "durationHint": "Duración en minutos para {{name}}",
     "distanceHint": "Distancia en {{unit}} para {{name}}",
     "markIncomplete": "Marcar {{name}} como incompleto",
     "complete": "Completar {{name}}"
@@ -2316,7 +2320,7 @@
     "metricE1rmShort": "1RM",
     "metricTenrmShort": "10RM",
     "kg": "kg",
-    "lbs": "lbs",
+    "lbs": "lb",
     "prev": "Ant",
     "mi": "mi",
     "km": "km",
@@ -3558,6 +3562,10 @@
       "qid": "4 veces al día (QID)",
       "prn": "Según sea necesario",
       "custom": "Personalizado"
+    },
+    "stock": {
+      "servings": "porciones",
+      "units": "unidades"
     }
   },
   "pregnancy": {
@@ -4125,26 +4133,6 @@
     "daysPastOvulation_other": "{{count}} días tras la ovulación",
     "testAccuracy": "Las pruebas caseras suelen ser más precisas entre 12 y 14 días después de la ovulación.",
     "disclaimer": "Estimaciones a partir de tus datos registrados. No es consejo médico."
-  },
-  "testQuickLog": {
-    "title": "Registrar una prueba",
-    "ovulation": "Ovulación (test OPK)",
-    "pregnancy": "Embarazo (test HPT)",
-    "recent": "Pruebas registradas recientes",
-    "testLogged": "Prueba registrada",
-    "logFailed": "No se pudo registrar la prueba",
-    "removeFailed": "No se pudo quitar la prueba",
-    "results": {
-      "negative": "Negativo",
-      "low": "Bajo",
-      "high": "Alto",
-      "peak": "Pico",
-      "faint": "Tenue",
-      "positive": "Positivo"
-    },
-    "ovulationShort": "Ovulación",
-    "pregnancyShort": "Embarazo",
-    "entryTitle": "{{type}} · {{result}}"
   },
   "symptoms": {
     "saveFailed": "No se pudo guardar el síntoma",
@@ -5091,7 +5079,7 @@
       "dailyAdjustment": "Ajuste diario estimado: {{sign}}{{amount}} {{unit}}",
       "estimateHint": "Tu objetivo semanal se convierte en un ajuste diario de calorías. Esto es una estimación; tu límite de seguridad configurado puede limitar la pérdida de peso."
     },
-    "adjustMacrosWithExercise": "Ajustar objetivos porcentuales de macronutrientes con calorías de ejercicio",
+    "adjustMacrosWithExercise": "Ajustar objetivos de macronutrientes con calorías de ejercicio",
     "adjustMacrosWithExerciseHint": "Incrementa las metas de proteínas, carbohidratos y grasas usando tus porcentajes guardados cuando el ejercicio añade calorías a tu presupuesto diario. Respeta la configuración de compensación de ejercicio. Los objetivos introducidos en gramos no cambian. Se aplica desde hoy; los días anteriores mantienen su configuración.",
     "useMoveRingActiveCalories": "Usar anillo Mover para calorías activas",
     "useMoveRingActiveCaloriesHint": "Desactivado por defecto, las calorías activas provienen del total de Energía Activa de Apple Health. Cuando se activa, provienen de tu anillo Mover para coincidir con la aplicación Fitness. El anillo cuenta lo medido por tu Apple Watch e iPhone, e incluye entrenamientos guardados por otras apps en Apple Health. Los días sin anillo (como cuando el acceso a Actividad está desactivado) usan el total de Energía Activa. Se aplica a los días sincronizados tras el cambio.",
@@ -5154,7 +5142,7 @@
       "mg": "mg",
       "oz": "oz",
       "lb": "lb",
-      "lbs": "lb",
+      "lbs": "lbs",
       "ml": "ml",
       "l": "l",
       "liter": "l",
@@ -5461,7 +5449,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Actividad",
-      "duration": "Duración (min)",
       "distance": "Distancia ({{unit}})",
       "avgHeartRate": "Frecuencia cardíaca media (ppm)",
       "notes": "Notas",
@@ -5483,7 +5470,6 @@
       "useToday": "Usar hoy",
       "editActivityName": "Editar el nombre de la actividad",
       "selectExercise": "Seleccionar ejercicio",
-      "duration": "Duración en minutos",
       "distance": "Distancia en {{unit}}",
       "calories": "Calorías",
       "avgHeartRate": "Frecuencia cardíaca media en pulsaciones por minuto",
@@ -7818,11 +7804,9 @@
         "hrv": "VFC"
       },
       "loadFailed": "No se pudo cargar tu estado de preparación.",
-      "outOf": "preparación sobre 100",
       "fitness": "Aptitud física",
       "fatigue": "Fatiga",
-      "formLabel": "Forma",
-      "title": "Preparación y Forma"
+      "formLabel": "Forma"
     }
   },
   "aiSettings": {
@@ -8084,7 +8068,6 @@
     "energyOutOfFive": "Energía {{value}}/5",
     "focusOutOfFive": "Concentración {{value}}/5",
     "reminderOfferTitle": "¿Recordarme a diario?",
-    "reminderOfferBody": "Recibe un recordatorio cada noche para hacer tu registro. Puedes cambiar la hora o añadir más en Ajustes → Ajustes de la aplicación → Notificaciones.",
     "reminderOfferAccept": "Recordarme"
   },
   "customNutrients": {
@@ -8158,7 +8141,8 @@
     "saved": "Ajustes de ayuno guardados",
     "saveFailed": "Error al guardar los ajustes de ayuno",
     "calorieThresholdWithUnit": "Umbral de calorías ({{unit}})",
-    "calorieThresholdRangeWithUnit": "Introduce un número entero de 0 a {{max}}."
+    "calorieThresholdRangeWithUnit": "Introduce un número entero de 0 a {{max}}.",
+    "mealDurationOff": "Desactivado"
   },
   "fastingReport": {
     "range": {
@@ -9652,11 +9636,7 @@
     "spike": "Gran incremento: baja el ritmo",
     "takeRest": "Tómate un día de descanso o haz una sesión suave.",
     "ready": "Estás descansado y listo para darlo todo.",
-    "explain": "Suma la duración y la exigencia de tus entrenamientos. Lo habitual es tu promedio de 4 semanas. Las barras muestran las últimas 4 semanas; el verde es esta semana.",
-    "readiness": "Nivel de preparación {{score}}",
-    "readinessHigh": "listo para una sesión exigente",
-    "readinessModerate": "apto para una sesión normal",
-    "readinessLow": "hoy entrena suave"
+    "explain": "Suma la duración y la exigencia de tus entrenamientos. Lo habitual es tu promedio de 4 semanas. Las barras muestran las últimas 4 semanas; el verde es esta semana."
   },
   "paceReference": {
     "title": "Tu ritmo de carrera",
@@ -10694,7 +10674,7 @@
       "choosePdf": "Seleccionar un PDF",
       "choosePhoto": "Seleccionar foto o captura de pantalla",
       "intro": "Elige un PDF de análisis o una foto/captura del mismo. Tu proveedor de IA lo leerá para que revises los resultados antes de guardar. El documento original no se almacena.",
-      "pickFailed": "No se pudo abrir el archivo.",
+      "pickFailed": "No se pudo abrir ese archivo.",
       "takePhoto": "Tomar foto",
       "tooLarge": "El archivo PDF es demasiado grande para leerse (límite de 14 MB).",
       "editHint": "Compara los datos con tu informe. Toca un valor para corregirlo. Cada resultado se guarda con la unidad y rango de referencia impresos.",
@@ -10896,7 +10876,7 @@
     "incompleteCoreNutrition": "La nutrición básica está incompleta. Elige una variante de alimento completa.",
     "sourceAmount": "Cantidad original para la receta completa: {{quantity}} {{unit}}",
     "notProvided": "no proporcionado",
-    "title": "Importar ingredientes de Mealie",
+    "title": "Importar ingredientes de la receta",
     "loadingRecipes": "Cargando recetas…",
     "noRecipes": "No se encontraron recetas.",
     "mealName": "Nombre de la comida",
@@ -10966,7 +10946,7 @@
     "recipeYield_many": "Esta receta produce {{servings}} porciones",
     "recipeYield_other": "Esta receta produce {{servings}} porciones",
     "removeIngredient": "Quitar {{name}}",
-    "confirmAllSuggested": "Confirmar todas las sugerencias",
+    "confirmAllSuggested": "Confirmar todo lo sugerido",
     "perServingPreview": "Por ración",
     "macroProteinShort": "P {{value}} g",
     "macroCarbsShort": "C {{value}} g",
@@ -10976,7 +10956,8 @@
     "macroFatVerbose": "{{value}} g grasa",
     "perServingSuffix": "per ración",
     "matchingProgress": "Coincidente {{done}}/{{total}}…",
-    "suggestingProgress": "Sugerido {{done}}/{{total}}…"
+    "suggestingProgress": "Sugerido {{done}}/{{total}}…",
+    "syncAddedSugars": "Azúcares añadidos"
   },
   "toolfallback": {
     "used": "Herramienta usada",
@@ -11237,7 +11218,10 @@
     "unreachableTitle": "Sin conexión con el servidor",
     "unreachableSubtitle": "Revisa tu conexión o inténtalo de nuevo.",
     "tryAgain": "Reintentar",
-    "offlineWorkouts": "Iniciar un entrenamiento guardado sin conexión"
+    "offlineWorkouts": "Iniciar un entrenamiento guardado sin conexión",
+    "updateApp": "Actualización de la app recomendada",
+    "updateServer": "Actualización del servidor recomendada",
+    "versionMismatch": "La app {{appVersion}} y el servidor {{serverVersion}} tienen versiones diferentes. Algunas funcionalidades pueden no comportarse como se espera."
   },
   "waterLog": {
     "title": "Bebidas",
@@ -12372,7 +12356,6 @@
     "importSkipped_other": "No se han podido utilizar las entradas {{count}}."
   },
   "diarySelection": {
-    "deleteFailed": "No se pudieron eliminar algunas entradas",
     "move": "Mover",
     "moveFailed": "No se pudieron mover las entradas",
     "moveMeal": "Mover comida",
@@ -12395,5 +12378,46 @@
     "include": "Usar en estimación de VO2 máx",
     "hint": "Desactiva esto para una carrera de competición, trail o con lectura errónea de frecuencia cardíaca. Se seguirá contando como carrera en todo lo demás.",
     "saveFailed": "Error al actualizar la estimación de VO2 máx"
+  },
+  "mealCopy": {
+    "retryTitle": "¿Reintentar la copia original?",
+    "now": "Usar la hora actual",
+    "times": "Mantener las horas originales",
+    "new": "Iniciar nueva copia",
+    "all": "Todas las comidas"
+  },
+  "mfaSetup": {
+    "continue": "Continuar"
+  },
+  "fuelingPlan": {
+    "drink": {
+      "summary": "{{ml}} ml cada {{interval}} minutos, {{perHour}} ml por hora.",
+      "high": "Esto es demasiado fluido por hora. Beber más de lo que pierdes puede ser peligroso.",
+      "running_one": "{{count}} recordatorio de hidratación de {{ml}} ml programado.",
+      "running_other": "{{count}} recordatorios de hidratación de {{ml}} ml programados.",
+      "running_many": "{{count}} recordatorios de hidratación de {{ml}} ml programados."
+    },
+    "startNow": "Ahora",
+    "startIn15": "15 min",
+    "startIn30": "30 min",
+    "startIn60": "1 hora",
+    "start": "Programar recordatorios",
+    "restart": "Reemplazar recordatorios"
+  },
+  "immunizations": {
+    "add": "Agregar vacuna",
+    "administeredBy": "Administrada por",
+    "code": "Código de vacuna (opcional)",
+    "deleteFailed": "No se pudo eliminar la vacuna",
+    "deleteMessage": "¿Eliminar este registro de vacunación? Esta acción es irreversible.",
+    "deleteTitle": "Eliminar vacuna",
+    "dose": "Número de dosis",
+    "doseInvalid": "El número de dosis debe estar entre 1 y 20.",
+    "doseShort": "Dosis {{n}}",
+    "import": {
+      "alreadyRecorded": "Ya registrada",
+      "intro": "Escoge un registro de vaccunación PDF, o una foto o captura de pantalla de uno. Tu proveedor de IA lo lee y tú examinas las vacuans antes de guardarlas. El archivo en sí no se guarda.",
+      "pickFailed": "No se pudo abrir ese archivo."
+    }
   }
 }

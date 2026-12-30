@@ -196,6 +196,28 @@ describe('coach routes', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('marks a thread read up to a message, and refuses a bad message id', async () => {
+    const coachId = '6f1f3b0e-1c5a-4a64-8f2e-2a8b9d1c0e11';
+    const messageId = '0b8c5d0a-52f4-4f0e-9d0e-6a4f1f1f2c22';
+    vi.mocked(coachService.markThreadRead).mockClear();
+    vi.mocked(coachService.markThreadRead).mockResolvedValue({
+      total: 1,
+      by_coach: [],
+    });
+    const ok = await request(app)
+      .post('/api/v2/coaches/read')
+      .send({ coach_id: coachId, up_to_message_id: messageId });
+    expect(ok.status).toBe(200);
+    expect(
+      vi.mocked(coachService.markThreadRead).mock.calls[0]?.slice(1)
+    ).toEqual([coachId, messageId]);
+    const bad = await request(app)
+      .post('/api/v2/coaches/read')
+      .send({ coach_id: coachId, up_to_message_id: 'history-0' });
+    expect(bad.status).toBe(400);
+    expect(coachService.markThreadRead).toHaveBeenCalledTimes(1);
+  });
+
   const customBody = {
     name: 'Race prep',
     tool_categories: ['exercise'],

@@ -13,6 +13,11 @@ export interface SleepStageEvent {
   duration_in_seconds: number;
 }
 
+export interface RestlessSegment {
+  t: string;
+  end: string;
+}
+
 export interface SleepEntry {
   id: string;
   user_id: string;
@@ -47,6 +52,8 @@ export interface SleepEntry {
   record_timezone?: string | null;
   record_utc_offset_minutes?: number | null;
   stage_events?: SleepStageEvent[];
+  /** Restless spans (Google Health); they overlap the stages. */
+  restless_segments?: RestlessSegment[] | null;
 }
 
 export interface SleepStageSummary {
@@ -88,6 +95,8 @@ export interface CombinedSleepData {
 export interface SleepChartData {
   date: string;
   segments: SleepStageEvent[];
+  /** Drawn in their own row, never counted as a stage. */
+  restless?: RestlessSegment[];
   record_timezone?: string | null;
   record_utc_offset_minutes?: number | null;
 }

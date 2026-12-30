@@ -296,6 +296,9 @@ describe('createEntry repeat-safe scheduled writes', () => {
       'user-1',
       '2026-12-21',
       'sched-1',
+      true,
+      null,
+      null,
     ]);
     expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
   });

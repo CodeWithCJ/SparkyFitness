@@ -106,7 +106,7 @@ SparkyFitness интегрируется с внешними платформа�
 
 ### Базы данных продуктов и питания
 
-В приложении доступны тринадцать провайдеров: базы данных ниже (кроме Nutritionix), а также Mealie и Tandoor из раздела менеджеров рецептов.
+В приложении доступны шестнадцать провайдеров: базы данных ниже (кроме Nutritionix), а также Mealie и Tandoor из раздела менеджеров рецептов.
 
 - **Open Food Facts**
 - **USDA FoodData Central**
@@ -114,10 +114,13 @@ SparkyFitness интегрируется с внешними платформа�
 - **NutrientGraph** (многоязычная графовая база данных с наборами данных USDA и французской CIQUAL)
 - **food-info.org** (панель состава продуктов)
 - **FatSecret**
-- **Nutritionix** (устаревший; поиск по нему работает там, где уже настроен активный провайдер Nutritionix; в число 13 не входит)
+- **Nutritionix** (устаревший; поиск по нему работает там, где уже настроен активный провайдер Nutritionix; в число 16 не входит)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
+- **German Nutrient Database (BLS)**
+- **Finnish Food Composition Database (Fineli)**
+- **Norwegian Food Composition Table (Matvaretabellen)**
 - **Norish**
 - **Yazio** (использует неофициальный API)
 

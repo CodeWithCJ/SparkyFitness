@@ -155,6 +155,30 @@ export function analyzeSince(input: {
     input.firstDayOfWeek,
     addDays(input.today, -SINCE_START_MAX_DAYS_AGO)
   );
+  const result = analyzeBeforeAndSince({ ...input, suggestedStart });
+  const { since } = result;
+  if (
+    result.status === 'ok' &&
+    since !== undefined &&
+    hasActiveDays(input.habit.key)
+  ) {
+    result.regularity = regularity(habit, since, input.firstDayOfWeek);
+  }
+  return result;
+}
+
+/**
+ * The comparison itself, whatever began on the start day: a habit (`analyzeSince`) or a
+ * medication (`suggestedStart` is then the day the caller offers).
+ */
+export function analyzeBeforeAndSince(input: {
+  outcome: { key: CompareMetricKey; values: DaySeries };
+  start: string | null;
+  suggestedStart: string | null;
+  line: number | null;
+  today: string;
+}): CompareSinceResult {
+  const { suggestedStart } = input;
   const start = input.start ?? suggestedStart;
   if (start === null) {
     return {
@@ -206,7 +230,7 @@ export function analyzeSince(input: {
     biasCorrectedEffectiveNForMean(since.values, MAX_LAG),
     biasCorrectedEffectiveNForMean(before.values, MAX_LAG)
   );
-  const result: CompareSinceResult = {
+  return {
     status: 'ok',
     start,
     suggestedStart,
@@ -220,10 +244,6 @@ export function analyzeSince(input: {
     changed: isSignificant(test),
     alreadyChanging: alreadyChanging(before, test.diff),
   };
-  if (hasActiveDays(input.habit.key)) {
-    result.regularity = regularity(habit, since, input.firstDayOfWeek);
-  }
-  return result;
 }
 
 /**
@@ -319,7 +339,7 @@ function alreadyChanging(before: Stretch, diff: number): boolean {
 /** The weeks wholly inside the since stretch, and how many had at least 4 active days. */
 function regularity(
   habit: DaySeries,
-  since: Stretch,
+  since: Pick<CompareSinceStretch, 'from' | 'to'>,
   firstDayOfWeek: number
 ): { weeksKept: number; weeks: number } {
   let week = weekStartOf(since.from, firstDayOfWeek);

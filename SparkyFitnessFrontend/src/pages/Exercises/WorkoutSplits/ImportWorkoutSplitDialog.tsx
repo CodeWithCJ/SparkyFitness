@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { WorkoutSplit } from '@workspace/shared';
+import type {
+  ImportWorkoutSplitRequest,
+  WorkoutSplit,
+} from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -14,35 +17,41 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { sessionName, splitName, venueLabel } from '@/utils/workoutSplits';
+import PlanTrainingDays from '../PlanTrainingDays';
+import RunnerProgramOptions from './RunnerProgramOptions';
+import {
+  runnerPhaseTexts,
+  sessionName,
+  splitName,
+  venueLabel,
+} from '@/utils/workoutSplits';
 
 interface ImportWorkoutSplitDialogProps {
   /** The split being added; the dialog is closed when null. */
   split: WorkoutSplit | null;
+  /** For a runner's program: how the switch starts. */
+  newToLifting?: boolean;
   busy: boolean;
   onCancel: () => void;
-  onImport: (
-    split: WorkoutSplit,
-    planName: string,
-    sessionNames: Record<string, string>,
-    activate: boolean
-  ) => void;
+  onImport: (split: WorkoutSplit, body: ImportWorkoutSplitRequest) => void;
 }
 
 /** Asks for the plan's name and the medical disclaimer before adding a split. */
 const ImportWorkoutSplitDialog = ({
   split,
+  newToLifting,
   busy,
   onCancel,
   onImport,
 }: ImportWorkoutSplitDialogProps) => (
   <Dialog open={split !== null} onOpenChange={(open) => !open && onCancel()}>
-    <DialogContent>
+    <DialogContent className="max-h-[90vh] overflow-y-auto">
       {split ? (
         // Keyed so the form starts fresh (name, switch, tick) for each split.
         <ImportForm
           key={split.id}
           split={split}
+          newToLifting={newToLifting}
           busy={busy}
           onCancel={onCancel}
           onImport={onImport}
@@ -56,8 +65,15 @@ interface ImportFormProps extends Omit<ImportWorkoutSplitDialogProps, 'split'> {
   split: WorkoutSplit;
 }
 
-const ImportForm = ({ split, busy, onCancel, onImport }: ImportFormProps) => {
+const ImportForm = ({
+  split,
+  newToLifting: startsNew = true,
+  busy,
+  onCancel,
+  onImport,
+}: ImportFormProps) => {
   const { t } = useTranslation();
+  const forRunners = split.goal === 'running';
   const defaultName = splitName(t, split.id);
   // The same program comes in a home, garage and gym version, so the plan
   // name says which one.
@@ -65,6 +81,8 @@ const ImportForm = ({ split, busy, onCancel, onImport }: ImportFormProps) => {
     `${defaultName} (${venueLabel(t, split.venue)})`
   );
   const [activate, setActivate] = useState(true);
+  const [trainingDays, setTrainingDays] = useState<number[] | null>(null);
+  const [newToLifting, setNewToLifting] = useState(startsNew);
   const [accepted, setAccepted] = useState(false);
   const trimmedName = planName.trim();
 
@@ -72,7 +90,18 @@ const ImportForm = ({ split, busy, onCancel, onImport }: ImportFormProps) => {
     const sessionNames = Object.fromEntries(
       split.sessions.map((session) => [session.id, sessionName(t, session.id)])
     );
-    onImport(split, trimmedName, sessionNames, activate);
+    onImport(split, {
+      planName: trimmedName,
+      sessionNames,
+      activate,
+      ...(forRunners
+        ? {
+            // Left out until picked, so the server suggests them.
+            ...(trainingDays ? { trainingDays } : {}),
+            runner: { newToLifting, phases: runnerPhaseTexts(t) },
+          }
+        : { trainingDays: trainingDays ?? [] }),
+    });
   };
 
   return (
@@ -84,10 +113,15 @@ const ImportForm = ({ split, busy, onCancel, onImport }: ImportFormProps) => {
           })}
         </DialogTitle>
         <DialogDescription>
-          {t(
-            'workoutSplits.import.message',
-            'This adds its exercises to your library, a preset for each session and a plan that runs them in order. You set your starting weights as you log your first workout.'
-          )}
+          {forRunners
+            ? t(
+                'workoutSplits.runner.message',
+                'This adds its exercises to your library and a dated plan for each part below, with its own presets. You set your starting weights as you log your first workout.'
+              )
+            : t(
+                'workoutSplits.import.message',
+                'This adds its exercises to your library, a preset for each session and a plan that runs them in order. You set your starting weights as you log your first workout.'
+              )}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
@@ -102,6 +136,19 @@ const ImportForm = ({ split, busy, onCancel, onImport }: ImportFormProps) => {
             onChange={(event) => setPlanName(event.target.value)}
           />
         </div>
+        {forRunners ? (
+          <RunnerProgramOptions
+            days={trainingDays}
+            onDays={setTrainingDays}
+            newToLifting={newToLifting}
+            onNewToLifting={setNewToLifting}
+          />
+        ) : (
+          <PlanTrainingDays
+            days={trainingDays ?? []}
+            onChange={setTrainingDays}
+          />
+        )}
         <div className="flex items-center justify-between gap-3">
           <Label htmlFor="workout-split-activate">
             {t('workoutSplits.import.activate', 'Make it my active plan')}

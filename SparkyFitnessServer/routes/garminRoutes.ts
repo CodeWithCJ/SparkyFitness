@@ -1,5 +1,6 @@
 import { resolveMockDataOptions } from '../utils/mockDataOptions.js';
 import express from 'express';
+import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import requireSelfActor from '../middleware/requireSelfMiddleware.js';
@@ -18,7 +19,11 @@ import {
   pushWorkoutPlanToGarmin,
   MAX_PLAN_WEEKS,
 } from '../services/garminWorkoutPushService.js';
-import { isDayString } from '@workspace/shared';
+import {
+  GARMIN_PERSONAL_PROVIDER_TYPE,
+  GARMIN_PROVIDER_TYPES,
+  isDayString,
+} from '@workspace/shared';
 import {
   getGarminSyncPhaseErrors,
   isGarminServiceUnreachable,
@@ -27,6 +32,7 @@ import {
 import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
+  syncClaimTarget,
 } from '../services/providerSyncClaim.js';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
@@ -43,6 +49,12 @@ const garminIpRateLimiter = rateLimit({
 router.use(garminIpRateLimiter);
 router.use(express.json());
 
+const getOwnGarminProvider = (userId: string) =>
+  externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes(
+    userId,
+    GARMIN_PROVIDER_TYPES
+  );
+
 interface GarminManualSyncResponse extends GarminSyncResult {
   failedPhases: string[];
   serviceUnreachable: boolean;
@@ -55,8 +67,21 @@ interface GarminStatusResponse {
   tokenExpiresAt?: Date | string | null;
   /** Only checked while a Garmin provider exists. */
   serviceReachable?: boolean;
+  /** `garmin` (sign-in) or `garmin_personal` (Personal API key). */
+  providerType?: string;
+  /**
+   * A Personal API key connection whose key Garmin refused (deleted, replaced
+   * or expired in Garmin Connect); syncing needs a new key.
+   */
+  keyRefused?: boolean;
   message: string;
 }
+
+/** Garmin Personal API keys are long opaque strings; this only bounds them. */
+const PERSONAL_API_KEY_MAX_LENGTH = 4096;
+const personalApiConnectSchema = z.object({
+  api_key: z.string().trim().min(1).max(PERSONAL_API_KEY_MAX_LENGTH),
+});
 /**
  * A sealed sign-in can be answered again after a wrong code until it expires,
  * so cap the codes a user can try in that window; Garmin's own throttling is
@@ -130,6 +155,57 @@ router.post(
       } else {
         res.status(200).json(result);
       }
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /integrations/garmin/personal/connect:
+ *   post:
+ *     summary: Connect Garmin with a Garmin Connect Personal API key
+ *     description: The key is checked with Garmin before it is saved. It replaces a Garmin sign-in connection if there is one. The Personal API is read-only, so sending workouts and courses still needs the sign-in.
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               api_key: { type: 'string' }
+ *             required: [api_key]
+ *     responses:
+ *       200:
+ *         description: Connected.
+ *       400:
+ *         description: No key was sent.
+ *       401:
+ *         description: Garmin refused the key (wrong, expired or deleted).
+ */
+router.post(
+  '/personal/connect',
+  authenticate,
+  // Linking is self-only, as for /login: a delegate must not attach their own
+  // Garmin account to the owner.
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      const userId = req.userId;
+      const input = personalApiConnectSchema.safeParse(req.body);
+      if (!input.success) {
+        return res
+          .status(400)
+          .json({ error: 'A Garmin Personal API key is required.' });
+      }
+      const provider = await garminConnectService.connectGarminPersonalApi(
+        userId,
+        input.data.api_key
+      );
+      res.status(200).json({ status: 'success', provider });
     } catch (error) {
       next(error);
     }
@@ -260,8 +336,15 @@ router.post(
       if (!dateValidation.valid) {
         return res.status(400).json({ error: dateValidation.error });
       }
+      // Claim the Garmin row itself, as the full sync does: it is either
+      // provider type, and a claim by type would miss a Personal API connection.
+      const connection = await getOwnGarminProvider(userId);
       const started = await startProviderSync(
-        { userId, providerType: 'garmin' },
+        syncClaimTarget(
+          userId,
+          'garmin',
+          connection?.user_id === userId ? connection.id : null
+        ),
         async () => {
           const healthWellnessData =
             await garminConnectService.syncGarminHealthAndWellness(
@@ -526,8 +609,15 @@ router.post(
         'info',
         `[garminRoutes] Manual full sync requested for user ${userId}${startDate ? ` from ${startDate}` : ''}${endDate ? ` to ${endDate}` : ''}`
       );
+      // Claim the Garmin row itself: it is either provider type, and a claim
+      // by type would miss a Personal API connection.
+      const connection = await getOwnGarminProvider(userId);
       const started = await startProviderSync(
-        { userId, providerType: 'garmin' },
+        syncClaimTarget(
+          userId,
+          'garmin',
+          connection?.user_id === userId ? connection.id : null
+        ),
         () =>
           garminService.syncGarminData(
             userId,
@@ -545,11 +635,7 @@ router.post(
       const result = await started.running;
       const failedPhases = getGarminSyncPhaseErrors(result);
       // Update the last sync timestamp
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          userId,
-          'garmin'
-        );
+      const provider = await getOwnGarminProvider(userId);
       if (provider && failedPhases.length === 0) {
         await externalProviderRepository.updateProviderLastSync(
           provider.id,
@@ -596,11 +682,7 @@ router.get(
     try {
       const userId = req.userId;
       log('debug', `Garmin /status endpoint called for user: ${userId}`);
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          userId,
-          'garmin'
-        );
+      const provider = await getOwnGarminProvider(userId);
       // log('debug', `Provider data from externalProviderRepository for user ${userId}:`, provider);
       if (provider) {
         // For security, do not send raw tokens to the frontend.
@@ -615,6 +697,11 @@ router.get(
           tokenExpiresAt: provider.token_expires_at,
           serviceReachable:
             await garminConnectService.checkGarminMicroserviceHealth(),
+          providerType: provider.provider_type,
+          // Connecting always stores a token, and a refused key clears it.
+          keyRefused:
+            provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE &&
+            !provider.token_expires_at,
           // externalUserId: provider.external_user_id ? `${provider.external_user_id.substring(0, 4)}...` : null, // Example masking
           message: 'Garmin Connect is linked.',
         };
@@ -650,18 +737,16 @@ router.post(
   async (req, res, next) => {
     try {
       const userId = req.userId;
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          userId,
-          'garmin'
-        );
+      const provider = await getOwnGarminProvider(userId);
       if (provider) {
         // Reset first: a failure leaves the link in place, so retrying the
         // unlink finds it and finishes the cleanup.
         await garminWaterPush.resetForNewAccount(userId);
-        await externalProviderRepository.deleteExternalDataProvider(
-          provider.id,
-          userId
+        // Remove all user-owned Garmin provider rows (active and dormant) so a
+        // legacy duplicate cannot immediately resurface as linked.
+        await externalProviderRepository.deleteExternalDataProvidersByUserIdAndProviderTypes(
+          userId,
+          GARMIN_PROVIDER_TYPES
         );
         res.status(200).json({
           success: true,
@@ -775,11 +860,7 @@ router.post(
       if (indoor !== undefined && typeof indoor !== 'boolean') {
         return res.status(400).json({ error: 'indoor must be a boolean.' });
       }
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          req.userId,
-          'garmin'
-        );
+      const provider = await getOwnGarminProvider(req.userId);
       if (!provider || provider.user_id !== req.userId) {
         return res
           .status(400)
@@ -908,11 +989,7 @@ router.post(
       ) {
         return res.status(400).json({ error: 'date must be YYYY-MM-DD.' });
       }
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          req.userId,
-          'garmin'
-        );
+      const provider = await getOwnGarminProvider(req.userId);
       if (!provider || provider.user_id !== req.userId) {
         return res
           .status(400)

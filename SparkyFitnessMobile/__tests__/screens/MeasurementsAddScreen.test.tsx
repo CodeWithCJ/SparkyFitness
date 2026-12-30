@@ -453,21 +453,84 @@ describe('MeasurementsAddScreen — omitted vs null save semantics', () => {
     expect(payload).toEqual({ entryDate: ENTRY_DATE, weight: null });
   });
 
-  test('untouched prefilled fields are re-sent as values, not omitted', async () => {
+  test('saving untouched prefilled fields sends nothing', async () => {
     setMeasurements({ weight: 80, steps: 7000 });
     const screen = renderScreen();
 
     await pressSave(screen);
 
     expect(Alert.alert).not.toHaveBeenCalled();
-    expect(savedPayload()).toEqual({
-      entryDate: ENTRY_DATE,
-      weight: 80,
-      steps: 7000,
-    });
+    expect(mutateAsync).not.toHaveBeenCalled();
   });
 
-  test('clear, keep, and add in one save produce null, value, and value', async () => {
+  test('a waist edit never writes rounded composition or stale weight back', async () => {
+    setMeasurements({
+      weight: 80.04,
+      body_water_percentage: 55.85,
+      body_fat_percentage: 21.17,
+      muscle_mass_kg: 32.16,
+      bone_mass_kg: 3.12,
+      bmr: 1601.4,
+    });
+    const screen = renderScreen();
+    expect(screen.getByDisplayValue('55.9')).toBeTruthy();
+    fireEvent.changeText(getInput(screen, 'waist'), '86');
+    await pressSave(screen);
+    expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, waist: 86 });
+  });
+
+  test('a matching refresh releases weight for subsequent scale readings', async () => {
+    setMeasurements({ weight: 80 });
+    const screen = renderScreen();
+    fireEvent.changeText(getInput(screen, 'weight'), '82');
+
+    setMeasurements({ weight: 82 });
+    rerenderScreen(screen);
+    setMeasurements({ weight: 83 });
+    rerenderScreen(screen);
+
+    expect(getInput(screen, 'weight').props.value).toBe('83');
+    fireEvent.changeText(getInput(screen, 'waist'), '85');
+    await pressSave(screen);
+    expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, waist: 85 });
+  });
+
+  test.each(['kg', 'st_lbs'] as const)(
+    'reverted %s edits follow refreshed scale readings',
+    async (unit) => {
+      setPreferences({
+        default_weight_unit: unit,
+        default_measurement_unit: 'cm',
+      });
+      setMeasurements({ weight: 80 });
+      const screen = renderScreen();
+      const input =
+        unit === 'kg'
+          ? getInput(screen, 'weight')
+          : screen.getByPlaceholderText('lb');
+      const original = input.props.value;
+      fireEvent.changeText(input, '9');
+      fireEvent.changeText(input, original);
+      setMeasurements({ weight: 82, steps: 1300 });
+      rerenderScreen(screen);
+      expect(input.props.value).not.toBe(original);
+      fireEvent.changeText(screen.getByDisplayValue('1300'), '1350');
+      await pressSave(screen);
+      expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, steps: 1350 });
+    }
+  );
+
+  test('restoring the displayed value leaves the underlying precision intact', async () => {
+    setMeasurements({ body_fat_percentage: 21.17 });
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByDisplayValue('21.2'), '20');
+    fireEvent.changeText(screen.getByDisplayValue('20'), '21.2');
+    fireEvent.changeText(getInput(screen, 'neck'), '40');
+    await pressSave(screen);
+    expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, neck: 40 });
+  });
+
+  test('clear, keep, and add in one save produce null, omission, and value', async () => {
     setMeasurements({ weight: 80, waist: 76.2 });
     const screen = renderScreen();
 
@@ -478,7 +541,6 @@ describe('MeasurementsAddScreen — omitted vs null save semantics', () => {
 
     expect(savedPayload()).toEqual({
       entryDate: ENTRY_DATE,
-      weight: 80,
       waist: null,
       neck: 40,
     });
@@ -581,6 +643,14 @@ describe('MeasurementsAddScreen — omitted vs null save semantics', () => {
         default_weight_unit: 'st_lbs',
         default_measurement_unit: 'cm',
       });
+    });
+
+    test('leaves a prefilled compound weight alone when another field changes', async () => {
+      setMeasurements({ weight: 80.04, steps: 1300 });
+      const screen = renderScreen();
+      fireEvent.changeText(screen.getByDisplayValue('1300'), '1350');
+      await pressSave(screen);
+      expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, steps: 1350 });
     });
 
     test('stones and lbs combine into a single kg value', async () => {
@@ -863,6 +933,21 @@ describe('MeasurementsAddScreen — custom measurements', () => {
     expect(no0?.props.accessibilityState?.selected).toBe(false);
     expect(yes1?.props.accessibilityState?.selected).toBe(false);
     expect(no1?.props.accessibilityState?.selected).toBe(true);
+  });
+
+  test('a custom-only save leaves populated standard fields alone', async () => {
+    setMeasurements({ weight: 80, body_water_percentage: 55.85 });
+    setCustomCategories([customCategory({ id: 'c1' })]);
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByTestId('custom-input-c1'), '82.5');
+    await pressSave(screen);
+    expect(savedCustomPayload()).toMatchObject({
+      category_id: 'c1',
+      value: 82.5,
+    });
+    expect(
+      mockUseUpsertCheckIn.mock.results.at(-1)?.value.mutateAsync
+    ).not.toHaveBeenCalled();
   });
 
   test('saves a new numeric custom value together with a standard field', async () => {
@@ -1520,16 +1605,37 @@ describe('MeasurementsAddScreen — custom measurements', () => {
       'Fat Free Mass',
       'Fat Mass Weight',
       'Blood Pressure',
+      'Temperature',
       'Body Temperature',
       'Blood Oxygen (SpO2)',
       'Skin Temperature',
       'Pulse Wave Velocity',
       'Heart Health',
+      'Atrial Fibrillation Result',
+      'Atrial Fibrillation PPG',
+      'ECG Atrial Fibrillation Result',
       'ECG Metrics',
+      'QRS Interval Duration',
+      'PR Interval Duration',
+      'QT Interval Duration',
+      'Corrected QT Interval Duration',
       'Body Water Breakdown',
+      'Extracellular Water',
+      'Intracellular Water',
       'Nerve Health',
+      'Nerve Health Score',
+      'Electrochemical Skin Conductance',
       'Segmental Body Comp',
+      'Fat Free Mass Segments',
+      'Fat Mass Segments',
+      'Muscle Mass Segments',
+      'Basal Metabolic Rate',
+      'Metabolic Age',
+      'Total Calories',
       'Sleep Metrics',
+      'Total Sleep Duration',
+      'Wake Up Count',
+      'Sleep Score',
       'Stress Metrics',
       'Visceral Fat',
       'Floors',
@@ -1902,8 +2008,7 @@ describe('MeasurementsAddScreen — previous-value hints', () => {
     expect(getField(screen, 'weight').props.placeholder).not.toBe('80');
 
     await pressSave(screen);
-    // The day's own value is re-sent unchanged.
-    expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, weight: 81 });
+    expect(mutateAsync).not.toHaveBeenCalled();
   });
 
   test('a value recorded on the selected date is not replaced by a suggestion when cleared', async () => {

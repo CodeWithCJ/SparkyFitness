@@ -1,3 +1,7 @@
+import {
+  coveredByLinkedSyncSql,
+  linkedCopySql,
+} from '../../utils/exerciseLoadSql.js';
 /**
  * Builds the frozen snapshot a post shows. The client names a diary entry and
  * what to reveal; every number comes from the database, read as the author and
@@ -10,12 +14,15 @@ import {
   type SocialAttachmentInput,
   type SocialAttachmentSnapshot,
   type SocialNutrition,
+  achievementLevelForXp,
   resolveExerciseModality,
   setVolumeKg,
 } from '@workspace/shared';
 import type { DatabaseClient } from '../../db/clientScope.js';
 import type { PictureOwner } from './photoService.js';
 import { notFound } from './socialError.js';
+import achievementRepository from '../../models/achievementRepository.js';
+import { badgeName } from '../achievementText.js';
 
 export interface BuiltAttachment {
   snapshot: SocialAttachmentSnapshot;
@@ -342,7 +349,12 @@ async function day(
   }
   if (request.show_exercise) {
     const { rows } = await db.query(
-      `SELECT COALESCE(SUM(duration_minutes), 0) AS minutes, COUNT(*)::int AS count
+      `SELECT COALESCE(SUM(duration_minutes) FILTER (
+                WHERE NOT ${coveredByLinkedSyncSql('exercise_entries', 'duration_minutes')}
+              ), 0) AS minutes,
+              COUNT(*) FILTER (
+                WHERE NOT ${linkedCopySql('exercise_entries')}
+              )::int AS count
          FROM public.exercise_entries
         WHERE user_id = $1 AND entry_date = $2
           AND exercise_name IS DISTINCT FROM 'Active Calories'`,
@@ -363,6 +375,61 @@ async function day(
   return { snapshot, images: null };
 }
 
+/** An award comes from what the server has given the author, never the client. */
+async function award(
+  db: DatabaseClient,
+  userId: string,
+  request: Of<'award'>
+): Promise<BuiltAttachment> {
+  // Read on the post's connection: taking a second one here can starve the pool.
+  const server = await db.query(
+    'SELECT enable_achievements FROM public.global_settings WHERE id = 1'
+  );
+  if (server.rows[0]?.enable_achievements !== true) throw notFound('Award');
+  const profile = await db.query(
+    `SELECT total_xp, TO_CHAR(updated_at, 'YYYY-MM-DD') AS date
+       FROM public.xp_profile WHERE user_id = $1`,
+    [userId]
+  );
+  const { level } = achievementLevelForXp(number(profile.rows[0]?.total_xp));
+  if (request.badge === undefined) {
+    if (!profile.rows[0]) throw notFound('Award');
+    return {
+      snapshot: {
+        version: 1,
+        kind: 'award',
+        date: profile.rows[0].date,
+        name: `Level ${level}`,
+        badge: null,
+        tier: 1,
+        year: null,
+        event: null,
+        level,
+      },
+      images: null,
+    };
+  }
+  const [badge] = await achievementRepository.getBadges(db, userId, {
+    badge: request.badge,
+    tier: request.tier,
+  });
+  if (!badge) throw notFound('Award');
+  return {
+    snapshot: {
+      version: 1,
+      kind: 'award',
+      date: badge.earned_on,
+      name: badgeName(badge),
+      badge: badge.badge,
+      tier: badge.tier,
+      year: badge.year,
+      event: badge.event,
+      level,
+    },
+    images: null,
+  };
+}
+
 export async function buildAttachment(
   db: DatabaseClient,
   userId: string,
@@ -375,7 +442,9 @@ export async function buildAttachment(
         ? await meal(db, userId, request)
         : request.kind === 'workout'
           ? await workout(db, userId, request)
-          : await day(db, userId, request);
+          : request.kind === 'award'
+            ? await award(db, userId, request)
+            : await day(db, userId, request);
   return {
     ...built,
     snapshot: socialAttachmentSnapshotSchema.parse(built.snapshot),
@@ -399,6 +468,7 @@ export function snapshotText(snapshot: SocialAttachmentSnapshot): string[] {
         snapshot.notes ?? '',
       ];
     case 'day':
+    case 'award':
       return [];
   }
 }

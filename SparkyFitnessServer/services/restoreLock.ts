@@ -94,11 +94,15 @@ let cached: {
 } | null = null;
 
 /**
- * Whether any instance holds the restore lock. The lock lives in the
- * maintenance database, but pg_locks lists every database's locks, so this
- * reads it through the live database's pool, or through `connection` when the
- * caller already holds one. A lock is freed with the session that holds it,
- * so a dead restore never leaves anything paused.
+ * Whether a restore is running or was left unfinished. Running: an instance
+ * holds the restore lock. The lock lives in the maintenance database, but
+ * pg_locks lists every database's locks, so this reads it through the live
+ * database's pool, or through `connection` when the caller already holds one.
+ * A lock is freed with the session that holds it, so a dead restore never
+ * leaves anything paused by the lock alone. Unfinished: the restored data is
+ * in, but the uploads or the upgrade are not (`unfinishedRestoreComment`);
+ * everything stays paused, and the first instance that can take the lock
+ * finishes the restore.
  */
 export async function restoreInProgress(
   connection?: Pick<pg.ClientBase, 'query'>
@@ -111,6 +115,9 @@ export async function restoreInProgress(
                       || coalesce(shobj_description(oid, 'pg_database'), '')
                  FROM pg_database
                 WHERE datname = current_database()) AS database_id,
+              (SELECT shobj_description(oid, 'pg_database')
+                 FROM pg_database
+                WHERE datname = current_database()) AS comment,
               EXISTS (
          SELECT 1 FROM pg_locks l
            JOIN pg_database d ON d.oid = l.database
@@ -121,9 +128,14 @@ export async function restoreInProgress(
        ) AS active`,
       [restoreLockKey(process.env.SPARKY_FITNESS_DB_NAME!)]
     );
+    const locked = rows[0].active === true;
+    const unfinished = unfinishedRestoreOf(rows[0].comment) !== null;
+    if (unfinished && !locked) void finishUnfinishedRestoreThrottled();
+    markSeen = unfinished;
+    if (unfinished) scheduleFinishCheck();
     cached = {
       checkedAt: now,
-      active: rows[0].active === true,
+      active: locked || unfinished,
       databaseId: rows[0].database_id ?? null,
     };
   } catch (error) {
@@ -193,6 +205,48 @@ export async function reopenAfterInterruptedRestore(): Promise<void> {
   }
 }
 
+const FINISH_INTERVAL_MS = 30_000;
+let lastFinishAttempt = 0;
+let finishCheck: ReturnType<typeof setTimeout> | undefined;
+// Whether the last check that got an answer saw the mark.
+let markSeen = false;
+
+/**
+ * While the mark stays, looks again every half minute on its own, so an idle
+ * server (no requests, no jobs) still finishes the restore once it can.
+ */
+function scheduleFinishCheck() {
+  if (finishCheck) return;
+  finishCheck = setTimeout(() => {
+    finishCheck = undefined;
+    cached = null;
+    // A check that fails leaves markSeen as it was, so looking goes on until
+    // one that gets an answer finds the mark gone.
+    void restoreInProgress().finally(() => {
+      if (markSeen) scheduleFinishCheck();
+    });
+  }, FINISH_INTERVAL_MS);
+  finishCheck.unref();
+}
+
+function finishUnfinishedRestoreThrottled() {
+  if (Date.now() - lastFinishAttempt < FINISH_INTERVAL_MS) return;
+  lastFinishAttempt = Date.now();
+  return finishUnfinishedRestore().catch((error) =>
+    log('warn', 'Could not finish the restore left unfinished:', error)
+  );
+}
+
+/**
+ * Finishes a restore that was left unfinished, if no restore holds the lock
+ * (backupService.finishInterruptedRestore). Run at startup and whenever a
+ * check sees the mark. Loaded on demand: the backup service imports this one.
+ */
+export async function finishUnfinishedRestore(): Promise<void> {
+  const { finishInterruptedRestore } = await import('./backupService.js');
+  await finishInterruptedRestore();
+}
+
 // The swap closes the live database to connections and ends its sessions, so
 // a readiness probe on the restoring instance would only fail and could get
 // the server restarted mid-restore. Probes leave the database alone while a
@@ -224,7 +278,35 @@ export function restoreGenerationComment(generation: string): string {
   return `SparkyFitness restore ${generation}`;
 }
 
+/**
+ * The comment a restore commits with, until its uploads are in and the data
+ * is upgraded; then it becomes `restoreGenerationComment(generation)`. Names
+ * the folder in `uploads/_staging` the restored uploads wait in, so whichever
+ * instance finishes the restore knows what to move.
+ */
+export function unfinishedRestoreComment(
+  generation: string,
+  stagedUploads: string
+): string {
+  return `${restoreGenerationComment(generation)}, unfinished: uploads in ${stagedUploads}`;
+}
+
+const UNFINISHED_RESTORE =
+  /^SparkyFitness restore ([0-9a-f]{16}), unfinished: uploads in (restored-\d{8}_\d{6})$/;
+
+/** The generation and staged uploads folder of an unfinished restore's comment. */
+export function unfinishedRestoreOf(
+  comment: string | null | undefined
+): { generation: string; stagedUploads: string } | null {
+  const match = comment ? UNFINISHED_RESTORE.exec(comment) : null;
+  return match ? { generation: match[1]!, stagedUploads: match[2]! } : null;
+}
+
 export function resetRestoreCheckForTests() {
   cached = null;
   lastReopenAttempt = 0;
+  lastFinishAttempt = 0;
+  clearTimeout(finishCheck);
+  finishCheck = undefined;
+  markSeen = false;
 }

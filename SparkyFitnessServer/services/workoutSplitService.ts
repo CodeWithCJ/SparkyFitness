@@ -1,25 +1,37 @@
 import {
   applyTrainerOptions,
   getWorkoutSplit,
+  countRunnerSessions,
+  runnerPhaseDays,
+  runnerPhaseSessions,
+  runnerPlanRanges,
   WORKOUT_PROGRAM_FILE_FORMAT,
   WORKOUT_PROGRAM_FILE_VERSION,
   WORKOUT_SPLIT_EXERCISE_SOURCE,
   splitFitsVenue,
   type ImportWorkoutSplitRequest,
   type ImportWorkoutSplitResponse,
+  type RunnerImportOptions,
+  type RunnerPhaseKind,
   type WorkoutProgramFile,
   type WorkoutProgramPreset,
   type WorkoutSplit,
   type WorkoutSplitExercise,
   workoutSplitExerciseIds,
 } from '@workspace/shared';
-import { ValidationError } from '../utils/errors.js';
+import { log } from '../config/logging.js';
+import { describeError, ValidationError } from '../utils/errors.js';
+import { loadRunnerSchedule } from './runnerStrengthService.js';
+import workoutPlanTemplateService from './workoutPlanTemplateService.js';
 import {
   importWorkoutProgram,
   WorkoutProgramExercisesUnavailableError,
 } from './workoutProgramService.js';
+import workoutPresetService from './workoutPresetService.js';
 
 const WORKING_SET = 'Working Set';
+/** The longest plan name a workout program file allows. */
+const PLAN_NAME_MAX = 120;
 
 export class UnknownWorkoutSplitError extends Error {
   constructor(splitId: string) {
@@ -45,7 +57,7 @@ function assertSessionNames(
   }
 }
 
-function presetExercise(
+export function presetExercise(
   exercise: WorkoutSplitExercise
 ): WorkoutProgramPreset['exercises'][number] {
   const timed = exercise.durationSeconds !== undefined;
@@ -76,6 +88,9 @@ function presetExercise(
       reps: timed ? null : exercise.reps,
       weight: null,
       duration: exercise.durationSeconds ?? null,
+      restTime: exercise.restSeconds ?? null,
+      // Each side is a hold or lift done on both sides, so say it on the set.
+      notes: exercise.eachSide ? 'Each side' : null,
     })),
   };
 }
@@ -120,6 +135,157 @@ function splitAsProgram(
   };
 }
 
+const ENGLISH_PHASES: NonNullable<RunnerImportOptions['phases']> = {
+  learn: {
+    name: 'first weeks',
+    note: 'Light sets of 8 to learn the lifts. Every set should feel easy.',
+  },
+  build: {
+    name: 'full program',
+    note: 'Heavy for few reps. Stop each set with about 2 reps left.',
+  },
+  taper: {
+    name: 'before the race',
+    note: 'One session a week with half the sets. None in race week.',
+  },
+};
+
+/** The plan name a phase gets, kept within what a plan file allows. */
+function phasePlanName(planName: string, phaseName: string, part = 1): string {
+  const suffix = `: ${phaseName}${part > 1 ? ` ${part}` : ''}`;
+  const base = planName.slice(0, PLAN_NAME_MAX - suffix.length).trimEnd();
+  return `${base}${suffix}`;
+}
+
+/** Takes back the phases already made when a later one fails. */
+async function removePhases(
+  userId: string,
+  phases: readonly { planId: number | null; presetIds: number[] }[]
+): Promise<void> {
+  for (const { planId, presetIds } of phases) {
+    try {
+      if (planId !== null) {
+        await workoutPlanTemplateService.deleteWorkoutPlanTemplate(
+          userId,
+          planId
+        );
+      }
+    } catch (error) {
+      log(
+        'error',
+        `Runner strength import: could not remove plan ${planId} after a failure: ${describeError(error)}`
+      );
+    }
+    // Each preset on its own, so one that cannot be removed does not leave the
+    // rest of the phase behind.
+    for (const presetId of presetIds) {
+      try {
+        await workoutPresetService.deleteWorkoutPreset(userId, presetId);
+      } catch (error) {
+        log(
+          'error',
+          `Runner strength import: could not remove preset ${presetId} after a failure: ${describeError(error)}`
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Adds a runner's program as one dated plan per phase, each with its own
+ * presets, so the lighter first weeks and the easing off before a race happen
+ * by themselves. The dates come from the person's race day and the days, unless
+ * they picked some, from their run program.
+ */
+async function importRunnerStrength(
+  userId: string,
+  split: WorkoutSplit,
+  request: ImportWorkoutSplitRequest
+): Promise<ImportWorkoutSplitResponse> {
+  const schedule = await loadRunnerSchedule(userId);
+  const trainingDays = request.trainingDays ?? schedule.trainingDays;
+  const text = request.runner?.phases ?? ENGLISH_PHASES;
+  // Every phase's file lists the whole program's exercises, so an exercise the
+  // database cannot supply fails the first phase, before anything is created.
+  const { exercises } = splitAsProgram(split, request);
+
+  const made: { planId: number | null; presetIds: number[] }[] = [];
+  const presetIds: Record<string, number> = {};
+  let addedExerciseCount = 0;
+  let createdPresetCount = 0;
+  // Sessions already planned in earlier parts of a phase, so the rotation of
+  // the split carries on instead of starting again at the first session.
+  const plannedInPhase = new Map<RunnerPhaseKind, number>();
+  try {
+    for (const { kind, start, end, part } of runnerPlanRanges(
+      schedule.phases
+    )) {
+      const phase: RunnerPhaseKind = kind;
+      const days = runnerPhaseDays(phase, trainingDays, schedule.week);
+      const sessions = runnerPhaseSessions(
+        split,
+        phase,
+        schedule.phases,
+        request.runner?.newToLifting ?? true,
+        runnerPhaseDays('build', trainingDays, schedule.week)
+      );
+      const turn = (plannedInPhase.get(phase) ?? 0) % sessions.length;
+      const program = splitAsProgram(
+        {
+          ...split,
+          sessions: [...sessions.slice(turn), ...sessions.slice(0, turn)],
+        },
+        {
+          ...request,
+          planName: phasePlanName(request.planName, text[phase].name, part),
+        }
+      );
+      const result = await importWorkoutProgram(
+        userId,
+        {
+          ...program,
+          exercises,
+          plan: program.plan && {
+            ...program.plan,
+            description: text[phase].note ?? null,
+          },
+        },
+        {
+          activate: request.activate,
+          allowCustomExercises: false,
+          trainingDays: days,
+          startDate: start,
+          endDate: end,
+        }
+      );
+      made.push({
+        planId: result.planId,
+        presetIds: Object.values(result.presetIds),
+      });
+      addedExerciseCount += result.addedExerciseCount;
+      createdPresetCount += Object.keys(result.presetIds).length;
+      if (end !== null) {
+        const planned = countRunnerSessions(start, end, days);
+        plannedInPhase.set(phase, (plannedInPhase.get(phase) ?? 0) + planned);
+      }
+      for (const [session, id] of Object.entries(result.presetIds)) {
+        // The first plan of a phase that was cut into several.
+        presetIds[`${phase}:${session}`] ??= id;
+      }
+    }
+  } catch (error) {
+    await removePhases(userId, made);
+    throw error;
+  }
+  return {
+    planId: made[0]?.planId as number,
+    presetIds,
+    addedExerciseCount,
+    createdPlanCount: made.length,
+    createdPresetCount,
+  };
+}
+
 /**
  * Makes the person's own copy of a built-in split: its exercises are added to
  * the library from free-exercise-db, each session becomes a preset and the
@@ -144,11 +310,18 @@ export async function importWorkoutSplit(
     ? applyTrainerOptions(catalogSplit, request.trainer)
     : catalogSplit;
   assertSessionNames(split, request.sessionNames);
+  if (split.goal === 'running') {
+    return importRunnerStrength(userId, split, request);
+  }
 
   const result = await importWorkoutProgram(
     userId,
     splitAsProgram(split, request),
-    { activate: request.activate, allowCustomExercises: false }
+    {
+      activate: request.activate,
+      allowCustomExercises: false,
+      ...(request.trainingDays ? { trainingDays: request.trainingDays } : {}),
+    }
   );
   return {
     planId: result.planId as number,

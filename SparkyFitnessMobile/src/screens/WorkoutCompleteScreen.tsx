@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ShareRow from '../components/share/ShareRow';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
 
+import InjuryCheckinSection from '../components/InjuryCheckinSection';
 import Icon, { type IconName } from '../components/Icon';
 import Button from '../components/ui/Button';
 import WorkoutCompleteHero from '../components/WorkoutCompleteHero';
@@ -380,11 +382,17 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
             weightUnit={weightUnit}
           />
 
+          <ShareRow request={{ kind: 'strength', session: sessionForDetail }} />
+
           <WorkoutFeedbackCard
             presetEntryId={session.id}
             exercises={feedbackExercises}
             effort={effort}
           />
+
+          {session.entry_date != null ? (
+            <InjuryCheckinSection date={session.entry_date.slice(0, 10)} />
+          ) : null}
         </View>
 
         <WorkoutCompleteExerciseList

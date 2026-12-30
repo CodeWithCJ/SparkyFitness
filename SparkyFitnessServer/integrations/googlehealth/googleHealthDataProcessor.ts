@@ -5,6 +5,16 @@ import sleepRepository from '../../models/sleepRepository.js';
 import { log } from '../../config/logging.js';
 import { saveDailyVo2Max } from '../../utils/vo2MaxDailySummary.js';
 import {
+  mergeSleepDeviceDetails,
+  saveSleepRestlessness,
+} from '../../models/sleepNightRepository.js';
+import {
+  upsertSamplesByDay,
+  type FlatHealthSample,
+} from '../../services/healthMetricSampleWriter.js';
+import { GOOGLE_HEALTH_SAMPLE_SOURCE } from './googleHealthAllDayHeartRate.js';
+import {
+  dayToUtcRange,
   todayInZone,
   instantToDay,
   utcOffsetMinutesFromIsoString,
@@ -319,30 +329,273 @@ async function processGoogleWeight(
 
 // ──────────────────────────────────────────────────────────────────────────────
 // SpO2
-// Google data type: oxygen-saturation
-// Response: dataPoints[].oxygenSaturation.percentage
+// Google data types:
+//   - daily-oxygen-saturation (overnight sleep summary: average/lower/upper %)
+//   - oxygen-saturation (instantaneous samples: percentage)
 // ──────────────────────────────────────────────────────────────────────────────
+interface DailySpO2Summary {
+  average: number;
+  lowest?: number;
+  highest?: number;
+}
+
+function parseFiniteNumber(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(num) ? num : null;
+}
+
+function readSpO2Percentage(raw: unknown): number | null {
+  const num = parseFiniteNumber(raw);
+  if (num === null || num <= 0 || num > 100) return null;
+  return num;
+}
+
+interface SpO2Sample {
+  ms: number;
+  value: number;
+}
+
+function readDailySpO2(
+  point: Record<string, unknown>
+): DailySpO2Summary | null {
+  const payload = point.dailyOxygenSaturation as
+    | {
+        averagePercentage?: unknown;
+      }
+    | undefined;
+  if (!payload) return null;
+  const average = readSpO2Percentage(payload.averagePercentage);
+  if (average === null) return null;
+  // Google Health v4 lowerBoundPercentage / upperBoundPercentage are
+  // confidence-interval bounds rather than observed min/max readings, so only
+  // the daily average is extracted here.
+  return {
+    average: Math.round(average * 10) / 10,
+  };
+}
+
+/**
+ * Extracts timestamped instantaneous `oxygen-saturation` samples so sleep
+ * enrichment can aggregate strictly within each session's [bedtime, wake_time]
+ * interval without midnight-splitting or next-night bleed.
+ */
+function extractSpO2Samples(
+  sampleData: GoogleDataResult | null | undefined
+): SpO2Sample[] {
+  const out: SpO2Sample[] = [];
+  for (const point of sampleData?.dataPoints ?? []) {
+    const o2 = point.oxygenSaturation as
+      | {
+          percentage?: unknown;
+          sampleTime?: string | Record<string, unknown>;
+          interval?: { startTime?: string | Record<string, unknown> };
+        }
+      | undefined;
+    const pct = readSpO2Percentage(o2?.percentage);
+    if (pct === null) continue;
+    const rawSampleTime =
+      o2?.sampleTime ??
+      o2?.interval?.startTime ??
+      (point.sampleTime as string | Record<string, unknown> | undefined) ??
+      (
+        point.interval as
+          { startTime?: string | Record<string, unknown> } | undefined
+      )?.startTime;
+    const physicalTime =
+      typeof rawSampleTime === 'object' &&
+      rawSampleTime !== null &&
+      typeof (rawSampleTime as { physicalTime?: unknown }).physicalTime ===
+        'string'
+        ? (rawSampleTime as { physicalTime: string }).physicalTime
+        : rawSampleTime;
+    const iso = googleTimeToIso(physicalTime);
+    if (!iso) continue;
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms)) {
+      out.push({ ms, value: pct });
+    }
+  }
+  return out;
+}
+
+/**
+ * Daily overnight SpO2 summaries from Google Health's `daily-oxygen-saturation`
+ * endpoint only, keyed by their payload date (which Google documents as the
+ * UTC date of the sleep session's `endTime`).
+ */
+function dailySpO2SummariesByDate(
+  dailyData: GoogleDataResult | null | undefined,
+  tz: string
+): Map<string, DailySpO2Summary> {
+  const byDate = new Map<string, DailySpO2Summary>();
+  for (const point of dailyData?.dataPoints ?? []) {
+    const entryDate = extractDate(point as Record<string, unknown>, tz);
+    if (!entryDate) continue;
+    const summary = readDailySpO2(point as Record<string, unknown>);
+    if (summary) byDate.set(entryDate, summary);
+  }
+  return byDate;
+}
+
+function summarizeSpO2SamplesForInterval(
+  samples: readonly SpO2Sample[] | undefined,
+  startIso: string | null,
+  endIso: string | null
+): DailySpO2Summary | undefined {
+  if (!samples?.length || !startIso || !endIso) return undefined;
+  const startMs = Date.parse(startIso);
+  const endMs = Date.parse(endIso);
+  if (
+    !Number.isFinite(startMs) ||
+    !Number.isFinite(endMs) ||
+    endMs <= startMs
+  ) {
+    return undefined;
+  }
+  const values = samples
+    .filter((s) => s.ms >= startMs && s.ms <= endMs)
+    .map((s) => s.value);
+  if (values.length === 0) return undefined;
+  const average =
+    Math.round((values.reduce((sum, v) => sum + v, 0) / values.length) * 10) /
+    10;
+  const summary: DailySpO2Summary = { average };
+  if (values.length > 1) {
+    summary.lowest = Math.round(Math.min(...values) * 10) / 10;
+    summary.highest = Math.round(Math.max(...values) * 10) / 10;
+  }
+  return summary;
+}
+
+/**
+ * Maps each Google Health sleep session's UTC wake date (the key Google uses
+ * for `daily-oxygen-saturation`) to its local wake date in `tz`, so daily SpO2
+ * summaries merge onto the same calendar day as local-dated intraday samples.
+ */
+interface UtcWakeMapping {
+  localDate: string;
+  minutesAsleep: number;
+}
+
+function sleepLocalWakeDateByUtcWakeDate(
+  sleepData: GoogleDataResult | null | undefined,
+  tz: string
+): Map<string, UtcWakeMapping> {
+  const best = new Map<string, UtcWakeMapping>();
+  for (const point of sleepData?.dataPoints ?? []) {
+    const sleep = point.sleep as Record<string, unknown> | undefined;
+    if (!sleep) continue;
+    const interval = (sleep.interval as Record<string, unknown>) || {};
+    const summary = (sleep.summary as Record<string, unknown>) || {};
+    const startIso = googleTimeToIso(
+      (interval.startTime ?? point.startTime) as
+        string | Record<string, unknown> | undefined
+    );
+    const endIso = googleTimeToIso(
+      (interval.endTime ?? point.endTime) as
+        string | Record<string, unknown> | undefined
+    );
+    const wakeIso = endIso ?? startIso;
+    if (!wakeIso) continue;
+    const wakeMs = Date.parse(wakeIso);
+    if (!Number.isFinite(wakeMs)) continue;
+    const utcWakeDate = new Date(wakeMs).toISOString().slice(0, 10);
+    const localDate = instantToDay(wakeIso, tz);
+    const minutesAsleep = parseInt(summary.minutesAsleep as string, 10) || 0;
+    const existing = best.get(utcWakeDate);
+    if (!existing || minutesAsleep > existing.minutesAsleep) {
+      best.set(utcWakeDate, { localDate, minutesAsleep });
+    }
+  }
+  return best;
+}
+
+/**
+ * Daily calendar-day SpO2 keyed by the same date `processGoogleSpO2` stores.
+ * Prefers Google Health's `daily-oxygen-saturation` summary when present
+ * (remapped from its UTC wake date to the local wake date when sleep sessions
+ * are supplied) and falls back to aggregating instantaneous `oxygen-saturation`
+ * samples by local day.
+ */
+function dailySpO2ByDate(
+  dailyData: GoogleDataResult | null | undefined,
+  sampleData: GoogleDataResult | null | undefined,
+  tz: string,
+  utcToLocalWakeDate?: Map<string, UtcWakeMapping>
+): Map<string, DailySpO2Summary> {
+  const byDate = new Map<string, DailySpO2Summary>();
+
+  const samplesByDate = new Map<string, number[]>();
+  for (const point of sampleData?.dataPoints ?? []) {
+    const entryDate = extractDate(point as Record<string, unknown>, tz);
+    if (!entryDate) continue;
+    const pct = readSpO2Percentage(
+      (point.oxygenSaturation as { percentage?: unknown } | undefined)
+        ?.percentage
+    );
+    if (pct === null) continue;
+    const list = samplesByDate.get(entryDate);
+    if (list) list.push(pct);
+    else samplesByDate.set(entryDate, [pct]);
+  }
+  for (const [entryDate, values] of samplesByDate) {
+    const avg =
+      Math.round((values.reduce((sum, v) => sum + v, 0) / values.length) * 10) /
+      10;
+    const summary: DailySpO2Summary = { average: avg };
+    if (values.length > 1) {
+      summary.lowest = Math.round(Math.min(...values) * 10) / 10;
+      summary.highest = Math.round(Math.max(...values) * 10) / 10;
+    }
+    byDate.set(entryDate, summary);
+  }
+
+  const dailyBest = new Map<
+    string,
+    { summary: DailySpO2Summary; mapped: boolean; minutesAsleep: number }
+  >();
+  for (const [utcDate, summary] of dailySpO2SummariesByDate(dailyData, tz)) {
+    const mapping = utcToLocalWakeDate?.get(utcDate);
+    const localDate = mapping?.localDate ?? utcDate;
+    const mapped = mapping !== undefined;
+    const minutesAsleep = mapping?.minutesAsleep ?? -1;
+    const existing = dailyBest.get(localDate);
+    if (
+      !existing ||
+      (mapped && !existing.mapped) ||
+      (mapped && existing.mapped && minutesAsleep > existing.minutesAsleep)
+    ) {
+      dailyBest.set(localDate, { summary, mapped, minutesAsleep });
+    }
+  }
+  for (const [localDate, { summary }] of dailyBest) {
+    byDate.set(localDate, summary);
+  }
+
+  return byDate;
+}
+
 async function processGoogleSpO2(
   userId: UserId,
   createdByUserId: UserId,
-  data: GoogleDataResult,
-  tz = 'UTC'
+  data: GoogleDataResult | null | undefined,
+  tz = 'UTC',
+  dailyData: GoogleDataResult | null | undefined = null,
+  sleepData: GoogleDataResult | null | undefined = null
 ) {
-  const points = data?.dataPoints;
-  if (!points || points.length === 0) {
+  const utcToLocalWakeDate = sleepData
+    ? sleepLocalWakeDateByUtcWakeDate(sleepData, tz)
+    : undefined;
+  const byDate = dailySpO2ByDate(dailyData, data, tz, utcToLocalWakeDate);
+  if (byDate.size === 0) {
     log('info', `No Google Health SpO2 data for user ${userId}.`);
     return;
   }
-  for (const point of points) {
-    const entryDate = extractDate(point as Record<string, unknown>, tz);
-    if (!entryDate) continue;
-    const pct = (point.oxygenSaturation as { percentage?: unknown } | undefined)
-      ?.percentage;
-    const pctVal = parseFloat(pct as string);
-    if (isNaN(pctVal)) continue;
+  for (const [entryDate, summary] of byDate) {
     await upsertCustomMeasurementLogic(userId, createdByUserId, {
       categoryName: 'SpO2',
-      value: pctVal,
+      value: summary.average,
       unit: '%',
       entryDate,
       entryHour: 0,
@@ -351,7 +604,7 @@ async function processGoogleSpO2(
     });
     log(
       'info',
-      `Upserted Google Health SpO2 for user ${userId} on ${entryDate}: ${pct}%.`
+      `Upserted Google Health SpO2 for user ${userId} on ${entryDate}: ${summary.average}%.`
     );
   }
 }
@@ -362,52 +615,113 @@ async function processGoogleSpO2(
 // Response: dataPoints[].dailySleepTemperatureDerivations.{nightlyTemperatureCelsius, baselineTemperatureCelsius}
 // Relative value = nightly - baseline (same metric as Fitbit's nightlyRelative)
 // ──────────────────────────────────────────────────────────────────────────────
+interface DailySkinTempSummary {
+  /** Absolute mean skin temperature during sleep (°C), when in a valid range. */
+  celsius?: number;
+  /** Signed nightly difference from the 30-day baseline (°C). */
+  deviation?: number;
+}
+
+const SKIN_TEMP_MIN_C = 20;
+const SKIN_TEMP_MAX_C = 45;
+const SKIN_TEMP_MAX_DEVIATION_C = 10;
+
+function readDailySkinTemperature(
+  point: Record<string, unknown>
+): DailySkinTempSummary | null {
+  const fields = point.dailySleepTemperatureDerivations as
+    | {
+        nightlyTemperatureCelsius?: unknown;
+        baselineTemperatureCelsius?: unknown;
+      }
+    | undefined;
+  if (!fields) return null;
+  const nightly = parseFiniteNumber(fields.nightlyTemperatureCelsius);
+  const baseline = parseFiniteNumber(fields.baselineTemperatureCelsius);
+
+  const celsius =
+    nightly !== null && nightly >= SKIN_TEMP_MIN_C && nightly <= SKIN_TEMP_MAX_C
+      ? Math.round(nightly * 100) / 100
+      : undefined;
+
+  let deviation: number | undefined;
+  if (nightly !== null && baseline !== null) {
+    const relative = Math.round((nightly - baseline) * 1000) / 1000;
+    if (Math.abs(relative) <= SKIN_TEMP_MAX_DEVIATION_C) {
+      deviation = relative;
+    }
+  }
+
+  if (celsius === undefined && deviation === undefined) return null;
+  return {
+    ...(celsius !== undefined && { celsius }),
+    ...(deviation !== undefined && { deviation }),
+  };
+}
+
+function dailySkinTemperatureByDate(
+  data: GoogleDataResult | null | undefined,
+  tz: string
+): Map<string, DailySkinTempSummary> {
+  const byDate = new Map<string, DailySkinTempSummary>();
+  for (const point of data?.dataPoints ?? []) {
+    const entryDate = extractDate(point as Record<string, unknown>, tz);
+    if (!entryDate) continue;
+    const summary = readDailySkinTemperature(point as Record<string, unknown>);
+    if (summary) byDate.set(entryDate, summary);
+  }
+  return byDate;
+}
+
 async function processGoogleTemperature(
   userId: UserId,
   createdByUserId: UserId,
   data: GoogleDataResult,
   tz = 'UTC'
 ) {
-  const points = data?.dataPoints;
-  if (!points || points.length === 0) {
+  const byDate = dailySkinTemperatureByDate(data, tz);
+  if (byDate.size === 0) {
     log('info', `No Google Health skin temperature data for user ${userId}.`);
     return;
   }
-  for (const point of points) {
-    const entryDate = extractDate(point as Record<string, unknown>, tz);
-    if (!entryDate) continue;
-    const fields = point.dailySleepTemperatureDerivations as
-      | {
-          nightlyTemperatureCelsius?: unknown;
-          baselineTemperatureCelsius?: unknown;
-        }
-      | undefined;
-    if (!fields) continue;
-    const nightly = fields.nightlyTemperatureCelsius;
-    const baseline = fields.baselineTemperatureCelsius;
-    if (
-      nightly === null ||
-      nightly === undefined ||
-      baseline === null ||
-      baseline === undefined
-    )
-      continue;
-    const relative =
-      Math.round(
-        (parseFloat(nightly as string) - parseFloat(baseline as string)) * 1000
-      ) / 1000;
-    await upsertCustomMeasurementLogic(userId, createdByUserId, {
-      categoryName: 'Skin Temperature Variation',
-      value: relative,
-      unit: 'C',
-      entryDate,
-      entryHour: 0,
-      entryTimestamp: new Date(entryDate).toISOString(),
-      frequency: 'Daily',
+  const skinSamples: FlatHealthSample[] = [];
+  for (const [entryDate, temp] of byDate) {
+    if (temp.deviation !== undefined) {
+      await upsertCustomMeasurementLogic(userId, createdByUserId, {
+        categoryName: 'Skin Temperature Variation',
+        value: temp.deviation,
+        unit: 'C',
+        entryDate,
+        entryHour: 0,
+        entryTimestamp: new Date(entryDate).toISOString(),
+        frequency: 'Daily',
+      });
+      log(
+        'info',
+        `Upserted Google Health skin temp variation for user ${userId} on ${entryDate}: ${temp.deviation} C.`
+      );
+    }
+    const { start } = dayToUtcRange(entryDate, tz);
+    skinSamples.push({
+      entry_date: entryDate,
+      timestamp: start,
+      ...(temp.celsius !== undefined && {
+        celsius: temp.celsius,
+        temperature_celsius: temp.celsius,
+      }),
+      ...(temp.deviation !== undefined && {
+        deviation_celsius: Math.round(temp.deviation * 100) / 100,
+      }),
+      device_name: GOOGLE_HEALTH_SAMPLE_SOURCE,
     });
-    log(
-      'info',
-      `Upserted Google Health skin temp variation for user ${userId} on ${entryDate}: ${relative} C.`
+  }
+  if (skinSamples.length > 0) {
+    await upsertSamplesByDay(
+      userId,
+      createdByUserId,
+      'skin_temperature',
+      GOOGLE_HEALTH_SAMPLE_SOURCE,
+      skinSamples
     );
   }
 }
@@ -521,6 +835,31 @@ async function processGoogleHRV(
 // Google data type: daily-respiratory-rate
 // Response: dataPoints[].dailyRespiratoryRate.breathsPerMinute
 // ──────────────────────────────────────────────────────────────────────────────
+function readDailyRespiratoryRate(
+  point: Record<string, unknown>
+): number | null {
+  const br = parseFiniteNumber(
+    (point.dailyRespiratoryRate as { breathsPerMinute?: unknown } | undefined)
+      ?.breathsPerMinute
+  );
+  if (br === null || br <= 0) return null;
+  return br;
+}
+
+// Daily respiratory rate keyed by the same date processGoogleRespiratoryRate stores.
+function dailyRespiratoryRateByDate(
+  data: GoogleDataResult | null | undefined,
+  tz: string
+): Map<string, number> {
+  const byDate = new Map<string, number>();
+  for (const point of data?.dataPoints ?? []) {
+    const entryDate = extractDate(point as Record<string, unknown>, tz);
+    const br = readDailyRespiratoryRate(point as Record<string, unknown>);
+    if (entryDate && br !== null) byDate.set(entryDate, br);
+  }
+  return byDate;
+}
+
 async function processGoogleRespiratoryRate(
   userId: UserId,
   createdByUserId: UserId,
@@ -535,13 +874,11 @@ async function processGoogleRespiratoryRate(
   for (const point of points) {
     const entryDate = extractDate(point as Record<string, unknown>, tz);
     if (!entryDate) continue;
-    const br = (
-      point.dailyRespiratoryRate as { breathsPerMinute?: unknown } | undefined
-    )?.breathsPerMinute;
-    if (br === null || br === undefined) continue;
+    const br = readDailyRespiratoryRate(point as Record<string, unknown>);
+    if (br === null) continue;
     await upsertCustomMeasurementLogic(userId, createdByUserId, {
       categoryName: 'Respiratory Rate',
-      value: parseFloat(br as string),
+      value: br,
       unit: 'brpm',
       entryDate,
       entryHour: 0,
@@ -614,12 +951,19 @@ async function processGoogleActiveZoneMinutes(
 // ──────────────────────────────────────────────────────────────────────────────
 // Sleep
 // Google data type: sleep
-// Response: dataPoints[].sleep.{summary, stages[], interval}
+// Response: dataPoints[].sleep.{summary, stages[], interval, shortAwakenings[]}
 // Stages: AWAKE, LIGHT, DEEP, REM
+// shortAwakenings is what the Google Health app shows as Restlessness. They
+// overlap the stages (their type is the stage they happened in), so they are
+// kept apart from the stages and never added to a sleep total.
 // ──────────────────────────────────────────────────────────────────────────────
 interface SleepBiometricsByDate {
   hrvByDate?: Map<string, number>;
   restingHrByDate?: Map<string, number>;
+  respiratoryRateByDate?: Map<string, number>;
+  spo2ByDate?: Map<string, DailySpO2Summary>;
+  spo2Samples?: SpO2Sample[];
+  skinTempByDate?: Map<string, DailySkinTempSummary>;
 }
 
 async function processGoogleSleep(
@@ -651,6 +995,7 @@ async function processGoogleSleep(
       awake_sleep_seconds: number;
     };
     stages: Record<string, unknown>[];
+    restless: { t: string; end: string }[];
     minutesAsleep: number;
   };
   const bestPerDate = new Map<string, SleepCandidate>();
@@ -661,6 +1006,7 @@ async function processGoogleSleep(
           summary?: Record<string, unknown>;
           interval?: Record<string, unknown>;
           stages?: Record<string, unknown>[];
+          shortAwakenings?: Record<string, unknown>[];
         }
       | undefined;
     if (!sleepPayload) continue;
@@ -668,6 +1014,15 @@ async function processGoogleSleep(
     const summary = sleepPayload.summary || {};
     const interval = sleepPayload.interval || {};
     const stages = sleepPayload.stages || [];
+    const restless = (sleepPayload.shortAwakenings || []).flatMap((span) => {
+      const t = googleTimeToIso(
+        span.startTime as string | Record<string, unknown> | undefined
+      );
+      const end = googleTimeToIso(
+        span.endTime as string | Record<string, unknown> | undefined
+      );
+      return t && end ? [{ t, end }] : [];
+    });
 
     const rawStartTime = (interval.startTime ?? point.startTime) as
       string | Record<string, unknown> | undefined;
@@ -752,11 +1107,31 @@ async function processGoogleSleep(
 
     const existing = bestPerDate.get(sleepDate);
     if (!existing || minutesAsleep > existing.minutesAsleep) {
-      bestPerDate.set(sleepDate, { entryData, stages, minutesAsleep });
+      bestPerDate.set(sleepDate, {
+        entryData,
+        stages,
+        restless,
+        minutesAsleep,
+      });
     }
   }
 
-  for (const [sleepDate, { entryData, stages }] of bestPerDate) {
+  for (const [sleepDate, { entryData, stages, restless }] of bestPerDate) {
+    // Google Health v4 keys `daily-oxygen-saturation` by the UTC date of the
+    // sleep session's endTime rather than the local wake date.
+    const wakeRaw = entryData.wake_time ?? entryData.bedtime;
+    const wakeInstantMs = wakeRaw ? Date.parse(wakeRaw) : Number.NaN;
+    const utcWakeDate = Number.isFinite(wakeInstantMs)
+      ? new Date(wakeInstantMs).toISOString().slice(0, 10)
+      : sleepDate;
+    const spo2 =
+      biometrics.spo2ByDate?.get(utcWakeDate) ??
+      summarizeSpO2SamplesForInterval(
+        biometrics.spo2Samples,
+        entryData.bedtime,
+        entryData.wake_time
+      );
+    const skinTemp = biometrics.skinTempByDate?.get(sleepDate);
     const result = await sleepRepository.upsertSleepEntry(
       userId,
       createdByUserId,
@@ -764,9 +1139,53 @@ async function processGoogleSleep(
         ...entryData,
         avg_overnight_hrv: biometrics.hrvByDate?.get(sleepDate),
         resting_heart_rate: biometrics.restingHrByDate?.get(sleepDate),
+        average_respiration_value:
+          biometrics.respiratoryRateByDate?.get(sleepDate),
+        average_spo2_value: spo2?.average,
+        lowest_spo2_value: spo2?.lowest,
+        highest_spo2_value: spo2?.highest,
       },
       { keepExistingBiometrics: true }
     );
+
+    if (result?.id && skinTemp?.deviation !== undefined) {
+      try {
+        await mergeSleepDeviceDetails(userId, createdByUserId, result.id, {
+          skin_temp_deviation_c: skinTemp.deviation,
+        });
+      } catch (error: unknown) {
+        log(
+          'error',
+          `Error storing Google Health skin temperature deviation for user ${userId} on ${sleepDate}:`,
+          error
+        );
+      }
+    }
+
+    if (result?.id) {
+      // Optional extra: the night is saved, so a failure here is only logged
+      // and the next sync writes it again.
+      try {
+        await saveSleepRestlessness(
+          userId,
+          createdByUserId,
+          result.id,
+          restless
+        );
+        if (restless.length > 0) {
+          log(
+            'info',
+            `Upserted ${restless.length} restless moments for entry ${result.id}.`
+          );
+        }
+      } catch (error: unknown) {
+        log(
+          'error',
+          `Error storing Google Health restlessness for user ${userId} on ${sleepDate}:`,
+          error
+        );
+      }
+    }
 
     if (result?.id && stages.length > 0) {
       await sleepRepository.deleteSleepStageEventsByEntryId(userId, result.id);
@@ -1370,8 +1789,21 @@ export { processGoogleHRV };
 export { processGoogleRespiratoryRate };
 export { processGoogleActiveZoneMinutes };
 export { processGoogleSleep };
-export { dailyHrvByDate, dailyRestingHeartRateByDate };
-export type { SleepBiometricsByDate };
+export {
+  dailyHrvByDate,
+  dailyRestingHeartRateByDate,
+  dailyRespiratoryRateByDate,
+  dailySpO2ByDate,
+  dailySpO2SummariesByDate,
+  extractSpO2Samples,
+  dailySkinTemperatureByDate,
+};
+export type {
+  DailySpO2Summary,
+  DailySkinTempSummary,
+  SleepBiometricsByDate,
+  SpO2Sample,
+};
 export { processGoogleActivities };
 export { processGoogleBodyFat };
 export { processGoogleWater };
@@ -1384,6 +1816,11 @@ export { processGoogleCalories };
 export default {
   dailyHrvByDate,
   dailyRestingHeartRateByDate,
+  dailyRespiratoryRateByDate,
+  dailySpO2ByDate,
+  dailySpO2SummariesByDate,
+  extractSpO2Samples,
+  dailySkinTemperatureByDate,
   processGoogleHeartRate,
   processGoogleSteps,
   processGoogleWeight,

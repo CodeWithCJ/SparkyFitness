@@ -1090,8 +1090,6 @@
       "stepCount": "Krok {{currentInstructionIndex}} z {{totalInstructions}}"
     },
     "importFit": {
-      "title": "Importovať súbory FIT",
-      "description": "Nahrajte súbory aktivít FIT exportované z vášho zariadenia alebo aplikácie (naraz najviac 10). Každý súbor sa stane záznamom v denníku so srdcovou frekvenciou, kolami a ďalšími údajmi o hláseniach. Opätovným nahraním súboru sa aktualizuje jeho záznam.",
       "importButton": "Importovať {{count}} súbor(ov)",
       "importing": "Importuje sa...",
       "successTitle": "Import dokončený",
@@ -1631,7 +1629,6 @@
       "addDialogTitle": "Pridať rodinný prístup",
       "familyMemberEmail": "E-mail člena rodiny",
       "emailPlaceholder": "Zadajte e-mail člena rodiny",
-      "accountHint": "Prístup získajú hneď, ako si vytvoria účet SparkyFitness (ak ho ešte nemajú)",
       "accessPermissions": "Prístupové oprávnenia",
       "canManageDiary": "Môže spravovať denník",
       "canManageDiaryHelp": "Umožňuje delegátovi zaznamenávať jedlá, tréningy, vodu a ciele vo vašom mene. Záznamy o zdraví (spánok, nálada, hladovka) sú zablokované. Poskytuje prístup k profilu len na čítanie.",
@@ -2096,10 +2093,6 @@
         "description": "Pridajte opakovane použiteľné jedlá (s porciami a výživou) do svojej knižnice jedál.",
         "title": "Databáza jedál (CSV)"
       },
-      "garminFit": {
-        "description": "Importujte tréningy a údaje o aktivitách z binárnych súborov .fit.",
-        "title": "Tréningové aktivity (FIT)"
-      },
       "importButton": "Importovať",
       "title": "Import údajov"
     },
@@ -2204,19 +2197,14 @@
       "enable": "Povoliť",
       "enterCode": "Zadajte 6-miestny kód",
       "enterPassword": "Zadajte heslo",
-      "generateNewCodes": "Vygenerovať nové kódy na obnovenie",
       "passwordRequired": "Na úpravu nastavení zabezpečenia zadajte heslo svojho účtu.",
-      "recoveryCodesInfo": "Kódy na obnovenie je možné použiť na prístup k vášmu účtu, ak stratíte prístup k primárnym metódam MFA.",
-      "recoveryCodesTitle": "Kódy na obnovenie",
-      "saveCodesWarning": "DÔLEŽITÉ: Uložte si tieto kódy na bezpečné miesto. Už sa nezobrazia.",
       "scanQr": "Naskenujte QR kód pomocou svojej aplikácie na overovanie totožnosti a zadajte vygenerovaný kód na overenie.",
       "title": "Dvojfaktorové overenie (MFA)",
       "totp": "Aplikácia na overovanie totožnosti (TOTP)",
       "totpDisabled": "Aplikácia na overovanie totožnosti je aktuálne zakázaná.",
       "totpEnabled": "Aplikácia na overovanie totožnosti je aktuálne povolená.",
       "verificationCode": "Overovací kód",
-      "verify": "Overiť a povoliť",
-      "yourRecoveryCodes": "Vaše kódy na obnovenie"
+      "verify": "Overiť a povoliť"
     },
     "passkey": {
       "add": "Pridať prístupový kľúč",

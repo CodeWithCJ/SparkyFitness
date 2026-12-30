@@ -1,4 +1,5 @@
 import React from 'react';
+import { Alert, type AlertButton } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import FoodPhotoEstimateReviewScreen from '../../src/screens/FoodPhotoEstimateReviewScreen';
@@ -131,6 +132,28 @@ describe('FoodPhotoEstimateReviewScreen', () => {
     navigation.getParent.mockReturnValue(parentNavigation);
   });
 
+  it('shows the size a scaled photo was judged from', () => {
+    const estimate = buildEstimate();
+    Object.assign(estimate.items[0], {
+      length_cm: 12.04,
+      width_cm: 8,
+      height_cm: 3.5,
+    });
+    const screen = renderScreen(estimate);
+    fireEvent.press(screen.getByLabelText('Edit Greek yogurt'));
+    expect(
+      screen.getByText(
+        'Size judged from the table scale: 12 × 8 cm, 3.5 cm high'
+      )
+    ).toBeTruthy();
+  });
+
+  it('shows no size for a photo without a table scale', () => {
+    const screen = renderScreen(buildEstimate());
+    fireEvent.press(screen.getByLabelText('Edit Greek yogurt'));
+    expect(screen.queryByText(/Size judged from/)).toBeNull();
+  });
+
   /**
    * The screen now opens on the editable ingredient list. These cases cover the
    * single-food path, so they switch to "One food" first.
@@ -158,6 +181,23 @@ describe('FoodPhotoEstimateReviewScreen', () => {
         />
       </SafeAreaProvider>
     );
+
+  /** Presses the row's × and returns the confirmation it opens. */
+  const pressRemove = (screen: ReturnType<typeof renderScreen>) => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    fireEvent.press(screen.getByLabelText('Remove Greek yogurt'));
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    const [, message, buttons] = alertSpy.mock.calls[0];
+    alertSpy.mockRestore();
+    return {
+      message,
+      button: (text: string): AlertButton => {
+        const found = buttons?.find((candidate) => candidate.text === text);
+        if (!found) throw new Error(`No ${text} button`);
+        return found;
+      },
+    };
+  };
 
   it('navigates to LogEntry with a saveFoodPayload reflecting the prefilled totals', () => {
     const screen = renderCombined();
@@ -392,10 +432,41 @@ describe('FoodPhotoEstimateReviewScreen', () => {
   it('blocks Next when every ingredient was removed', () => {
     const screen = renderScreen();
 
-    fireEvent.press(screen.getByLabelText('Remove Greek yogurt'));
+    const alert = pressRemove(screen);
+    act(() => alert.button('Remove').onPress?.());
     fireEvent.press(screen.getByText('Next'));
 
     expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+
+  it('asks before removing an ingredient and keeps it on Cancel', () => {
+    const screen = renderScreen();
+
+    const alert = pressRemove(screen);
+
+    expect(alert.message).toContain('Greek yogurt');
+    expect(screen.getByLabelText('Edit Greek yogurt')).toBeTruthy();
+    act(() => alert.button('Cancel').onPress?.());
+    expect(screen.getByLabelText('Edit Greek yogurt')).toBeTruthy();
+
+    act(() => alert.button('Remove').onPress?.());
+    expect(screen.queryByLabelText('Edit Greek yogurt')).toBeNull();
+  });
+
+  it('opens and closes an ingredient from its arrow', () => {
+    const screen = renderScreen();
+    const arrow = () =>
+      screen.getByTestId(/^ingredient-toggle-/, {
+        includeHiddenElements: true,
+      });
+    const row = () => screen.getByLabelText('Edit Greek yogurt');
+    expect(row().props.accessibilityState).toEqual({ expanded: false });
+
+    fireEvent.press(arrow());
+    expect(row().props.accessibilityState).toEqual({ expanded: true });
+
+    fireEvent.press(arrow());
+    expect(row().props.accessibilityState).toEqual({ expanded: false });
   });
 
   it('renders an old-server estimate that carries no item_id or match', () => {

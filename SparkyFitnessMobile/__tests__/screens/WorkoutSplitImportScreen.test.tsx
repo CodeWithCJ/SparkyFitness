@@ -1,9 +1,17 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import type { RunnerScheduleResponse } from '@workspace/shared';
 import WorkoutSplitImportScreen from '../../src/screens/WorkoutSplitImportScreen';
 import { useImportWorkoutSplit } from '../../src/hooks/useImportWorkoutSplit';
+import { useRunnerSchedule } from '../../src/hooks/useRunnerSchedule';
 
 const metrics = {
   insets: { top: 0, bottom: 0, left: 0, right: 0 },
@@ -16,6 +24,22 @@ jest.mock('../../src/hooks/useScreenHeader', () => ({
 jest.mock('../../src/hooks/useImportWorkoutSplit', () => ({
   useImportWorkoutSplit: jest.fn(),
 }));
+jest.mock('../../src/hooks/useRunnerSchedule', () => ({
+  useRunnerSchedule: jest.fn(),
+}));
+
+const schedule: RunnerScheduleResponse = {
+  hasRunDays: true,
+  trainingDays: [2, 4],
+  raceDay: '2027-03-14',
+  start: '2027-01-04',
+  afterRace: false,
+  phases: [
+    { kind: 'learn', start: '2027-01-04', end: '2027-01-24' },
+    { kind: 'build', start: '2027-01-25', end: '2027-02-21' },
+    { kind: 'taper', start: '2027-02-22', end: '2027-03-07' },
+  ],
+};
 
 const dispatch = jest.fn();
 const goBack = jest.fn();
@@ -54,6 +78,10 @@ describe('WorkoutSplitImportScreen', () => {
       importSplitAsync,
       isPending: false,
     });
+    jest.mocked(useRunnerSchedule).mockReturnValue({
+      data: schedule,
+      isError: false,
+    } as ReturnType<typeof useRunnerSchedule>);
     importSplitAsync.mockResolvedValue({
       planId: 7,
       presetIds: {},
@@ -70,6 +98,7 @@ describe('WorkoutSplitImportScreen', () => {
   it('adds with the shown names, then opens the workout plans', async () => {
     renderScreen('linear_5x5');
     accept();
+    fireEvent.press(screen.getByLabelText('Monday'));
     await act(async () => {
       fireEvent.press(screen.getByText('Add program'));
     });
@@ -80,6 +109,7 @@ describe('WorkoutSplitImportScreen', () => {
         planName: 'Linear 5x5 (Garage gym)',
         sessionNames: { workout_a: 'Workout A', workout_b: 'Workout B' },
         activate: true,
+        trainingDays: [1],
       },
     });
     expect(Toast.show).toHaveBeenCalledWith(
@@ -111,6 +141,54 @@ describe('WorkoutSplitImportScreen', () => {
       splitId: 'linear_5x5',
       body: expect.objectContaining({ planName: 'My 5x5', activate: false }),
     });
+  });
+
+  it('suggests days and dates for a runner and leaves the days to the server', async () => {
+    renderScreen('runner_strength_2_home');
+    const dates = within(screen.getByTestId('runner-schedule'));
+    expect(
+      dates.getByText('Before the race: Mon, Feb 22 to Sun, Mar 7')
+    ).toBeTruthy();
+    expect(dates.getByText(/No strength in race week/)).toBeTruthy();
+    accept();
+    await act(async () => {
+      fireEvent.press(screen.getByText('Add program'));
+    });
+
+    expect(importSplitAsync).toHaveBeenCalledWith({
+      splitId: 'runner_strength_2_home',
+      body: {
+        planName: 'Strength for runners, 2 days (At home)',
+        sessionNames: { runner_a: 'Strength A', runner_b: 'Strength B' },
+        activate: true,
+        runner: {
+          newToLifting: true,
+          phases: {
+            learn: { name: 'First weeks', note: expect.any(String) },
+            build: { name: 'Full program', note: expect.any(String) },
+            taper: { name: 'Before the race', note: expect.any(String) },
+          },
+        },
+      },
+    });
+  });
+
+  it('sends a runner’s picked days and lifting experience', async () => {
+    renderScreen('runner_strength_2');
+    fireEvent.press(screen.getByLabelText('Tuesday'));
+    fireEvent(
+      screen.getByLabelText('I am new to lifting'),
+      'valueChange',
+      false
+    );
+    accept();
+    await act(async () => {
+      fireEvent.press(screen.getByText('Add program'));
+    });
+
+    const { body } = importSplitAsync.mock.calls[0][0];
+    expect(body.trainingDays).toEqual([4]);
+    expect(body.runner.newToLifting).toBe(false);
   });
 
   it('stays on the screen when the import fails', async () => {

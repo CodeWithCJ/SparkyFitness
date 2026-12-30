@@ -38,6 +38,8 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'propose_plan_changes',
   ],
   sparky_manage_run_program: ['get_run_program', 'get_fitness_tests'],
+  sparky_plan_training_week: ['suggest_training_week'],
+  sparky_plan_season: ['get_season_plan', 'preview_season_plan'],
   sparky_manage_workout_splits: [
     'list_workout_splits',
     'get_workout_split',
@@ -78,6 +80,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'list_categories',
     'list_checkin_diary',
     'get_fasting_status',
+    'list_fasting',
     'get_biometrics_history',
     'get_custom_metrics_history',
     'get_oral_care_summary',
@@ -114,6 +117,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   sparky_review_calorie_target: 'read',
   sparky_check_engagement: 'read',
   sparky_get_logging_streak: 'read',
+  sparky_get_achievements: 'read',
   sparky_get_contextual_nudge: 'read',
   // vision: these only ask the user's AI provider, like POST /api/foods/scan-label
   sparky_analyze_food_image: 'read',

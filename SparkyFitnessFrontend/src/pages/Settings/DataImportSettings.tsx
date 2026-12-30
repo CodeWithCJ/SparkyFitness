@@ -17,9 +17,11 @@ import {
   Activity,
   FileSpreadsheet,
   CalendarHeart,
+  FileArchive,
   type LucideIcon,
 } from 'lucide-react';
 import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDialog';
+import { GoogleTakeoutImportDialog } from '@/pages/Settings/GoogleTakeoutImportDialog';
 import { useTranslation } from 'react-i18next';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { toast } from '@/hooks/use-toast';
@@ -115,6 +117,7 @@ export const DataImportSettings = () => {
   const queryClient = useQueryClient();
   const showLabs = isShown('labResults');
   const [clinicalImportOpen, setClinicalImportOpen] = useState(false);
+  const [googleTakeoutOpen, setGoogleTakeoutOpen] = useState(false);
   const { mutateAsync: importFoodsCsv } = useImportCsvMutation();
   const { mutateAsync: importFoodDiaryCsv } = useImportFoodDiaryCsvMutation();
   const { mutateAsync: importExercisesJson } = useImportExercisesJsonMutation();
@@ -257,7 +260,7 @@ export const DataImportSettings = () => {
           )}
           description={t(
             'settings.dataImport.exerciseHistory.description',
-            'Import past workouts, sets, reps, and weights.'
+            'Import past workouts, sets, reps, and weights (supports SparkyFitness CSV, Hevy, FitNotes, Strong, StrongLifts 5×5, Fitbod, JEFIT, and Liftosaur).'
           )}
         >
           {(close, onDirtyChange) => (
@@ -271,12 +274,12 @@ export const DataImportSettings = () => {
         <ImportLauncher
           icon={Activity}
           title={t(
-            'settings.dataImport.garminFit.title',
-            'Workout Activities (FIT)'
+            'settings.dataImport.workoutFiles.title',
+            'Workout Activities (FIT, GPX, TCX)'
           )}
           description={t(
-            'settings.dataImport.garminFit.description',
-            'Import workouts and activity data from binary .fit files.'
+            'settings.dataImport.workoutFiles.description',
+            'Import workouts with their route, heart rate and laps from .fit, .gpx and .tcx files.'
           )}
         >
           {(_, onDirtyChange) => (
@@ -341,6 +344,40 @@ export const DataImportSettings = () => {
             onImportComplete={() => {
               invalidateClinicalRecords(queryClient);
             }}
+          />
+        )}
+
+        <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+          <div className="flex items-start gap-3">
+            <FileArchive className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+            <div className="space-y-1">
+              <p className="font-medium">
+                {t(
+                  'settings.dataImport.googleTakeout.launcherTitle',
+                  'Google Takeout (Google Fit / Health)'
+                )}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'settings.dataImport.googleTakeout.launcherDescription',
+                  'Import all past steps, weight, body composition, sleep, workouts, TCX activity summaries, heart rate, and hydration from a Google Takeout .zip archive.'
+                )}
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            className="flex shrink-0 items-center gap-2"
+            onClick={() => setGoogleTakeoutOpen(true)}
+          >
+            <Upload className="h-4 w-4" />
+            {t('settings.dataImport.importButton', 'Import')}
+          </Button>
+        </div>
+        {googleTakeoutOpen && (
+          <GoogleTakeoutImportDialog
+            open={googleTakeoutOpen}
+            onOpenChange={setGoogleTakeoutOpen}
           />
         )}
       </div>

@@ -1,4 +1,5 @@
 import { useCopyTime } from '../hooks/useCopyTime';
+import ShareRow from '../components/share/ShareRow';
 import DiaryMealSections, {
   YesterdayChoiceModal,
 } from '../components/DiaryMealSections';
@@ -8,8 +9,10 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   hasSupplementNutrition,
+  normalizeEnergyUnit,
   isCardioModality,
   isRawSeriesCategory,
+  plannedTargetsFromTemplate,
   resolveExerciseModality,
   type ExerciseSessionResponse,
   type PresetSessionExerciseRequest,
@@ -240,26 +243,21 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     // what is waiting to upload.
     enabled: isConnected || isOffline,
   });
-  const moveSheetRef = useRef<CopyMealSheetRef>(null);
+  const destinationSheetRef = useRef<CopyMealSheetRef>(null);
   const timeSheetRef = useRef<TimeSheetRef>(null);
   const diarySelection = useDiaryEntrySelection({
     date: selectedDate,
     entries: summary?.foodEntries ?? [],
     enabled: isConnected,
-    moveSheetRef,
+    destinationSheetRef,
+    timeSheetRef,
   });
-  const {
-    cancelSelection,
-    confirmDelete,
-    isPending,
-    isSelecting,
-    openMove,
-    selectedCount,
-  } = diarySelection;
-  const selectionActions = useRef({ cancelSelection, confirmDelete, openMove });
+  const { cancelSelection, isPending, isSelecting, selectedCount } =
+    diarySelection;
+  const selectionActions = useRef(diarySelection);
   useLayoutEffect(() => {
-    selectionActions.current = { cancelSelection, confirmDelete, openMove };
-  }, [cancelSelection, confirmDelete, openMove]);
+    selectionActions.current = diarySelection;
+  }, [diarySelection]);
   useEffect(
     () => navigation.addListener('blur', cancelSelection),
     [navigation, cancelSelection]
@@ -275,7 +273,8 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         cancelSelection: () => selectionActions.current.cancelSelection(),
         confirmDelete: () => selectionActions.current.confirmDelete(),
         openMove: () => selectionActions.current.openMove(),
-        openSetTime: () => timeSheetRef.current?.present(),
+        openCopy: () => selectionActions.current.openCopy(),
+        openSetTime: () => selectionActions.current.openSetTime(),
       });
       setNativeHeaderItems(headerNavigation, {
         title: selection.title,
@@ -501,6 +500,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     return (
       measurements.weight != null ||
       measurements.body_fat_percentage != null ||
+      measurements.muscle_mass_kg != null ||
+      measurements.bone_mass_kg != null ||
+      measurements.body_water_percentage != null ||
+      measurements.bmr != null ||
       measurements.height != null ||
       measurements.neck != null ||
       measurements.waist != null ||
@@ -578,6 +581,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                           : (set.rest_time ?? null),
                         notes: set.notes ?? null,
                         rpe: null,
+                        planned: plannedTargetsFromTemplate(set, modality),
                         completed_at: null,
                       })),
               });
@@ -610,6 +614,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                       : (set.rest_time ?? null),
                     notes: set.notes ?? null,
                     rpe: null,
+                    planned: plannedTargetsFromTemplate(set, modality),
                     completed_at: null,
                   })),
           });
@@ -715,7 +720,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     activePlans,
   ]);
 
-  const openWorkout = (session: ExerciseSessionResponse) => {
+  const openWorkout = (
+    session: ExerciseSessionResponse,
+    recording?: ExerciseSessionResponse
+  ) => {
     if (session.type === 'preset') {
       // The live workout's surface is the active screen; detail is
       // for reviewing past or planned sessions.
@@ -738,6 +746,28 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           }),
         });
         return;
+      }
+      // A linked workout shows the map and charts of the copy that recorded
+      // them; Edit still opens the copy the row stands for.
+      if (
+        recording?.type === 'individual' &&
+        // Not for a logged strength exercise, which opens with its sets.
+        cardioSessionFromDiaryEntry(session, distanceUnit, {
+          allowInApp: true,
+        }) &&
+        ((recording.distance ?? 0) > 0 || recording.avg_heart_rate != null)
+      ) {
+        const recorded = cardioSessionFromDiaryEntry(recording, distanceUnit, {
+          allowInApp: true,
+        });
+        if (recorded) {
+          navigation.navigate('CardioSession', {
+            session: recorded,
+            distanceUnit,
+            diaryEntry: session,
+          });
+          return;
+        }
       }
       const synced = cardioSessionFromDiaryEntry(session, distanceUnit);
       if (synced) {
@@ -785,11 +815,13 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         offline || diarySelection.isSelecting ? undefined : openMealTypeDetail,
       getRowSelection: offline ? undefined : diarySelection.rowSelection,
     };
-    if (!mealTypes.length || diarySelection.isSelecting)
-      return <FoodSummary {...foodProps} />;
+    if (!mealTypes.length) return <FoodSummary {...foodProps} />;
+    // Keep the pressed row mounted through the long-press release. Replacing
+    // its parent here can swallow the first tap in selection mode on Android.
     return (
       <DiaryMealSections
         key={selectedDate}
+        selecting={diarySelection.isSelecting}
         onEditPreference={() => setEditingCopy(true)}
         {...foodProps}
         date={selectedDate}
@@ -887,6 +919,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             onPressWorkout={openWorkout}
           />
         )}
+        <ShareRow
+          request={{ kind: 'day', date: selectedDate }}
+          label={t('share.shareDay', { defaultValue: 'Share this day' })}
+        />
       </ScrollView>
     );
   };
@@ -1058,11 +1094,16 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
               day={selectedDate}
               navigation={navigation}
             />
-            <RoutinesCard variant="section" selectedDate={selectedDate} />
+            <RoutinesCard
+              variant="section"
+              selectedDate={selectedDate}
+              onEdit={() => navigation.navigate('CustomCategories')}
+            />
             <MeasurementsSummary
               measurements={measurements}
               customMeasurements={manualCustomMeasurements}
               weightMode={weightMode}
+              energyUnit={normalizeEnergyUnit(preferences?.energy_unit)}
               bodyUnit={bodyUnit}
               heightMode={heightMode}
               onPress={() =>
@@ -1081,6 +1122,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             />
           </>
         )}
+        <ShareRow
+          request={{ kind: 'day', date: selectedDate }}
+          label={t('share.shareDay', { defaultValue: 'Share this day' })}
+        />
       </ScrollView>
     );
   };
@@ -1092,10 +1137,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       onClose={() => setEditingCopy(false)}
     />
   );
-  const moveSheet = (
+  const destinationSheet = (
     <CopyMealSheet
-      ref={moveSheetRef}
-      move={diarySelection.move}
+      ref={destinationSheetRef}
+      entries={diarySelection.destination}
       isPending={isPending}
     />
   );
@@ -1108,7 +1153,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             {renderedContent ?? <View className="flex-1 bg-background" />}
           </View>
         </GestureDetector>
-        {moveSheet}
+        {destinationSheet}
         {preferenceEditor}
         <TimeSheet
           ref={timeSheetRef}
@@ -1135,10 +1180,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   const content = (
     <>
       {isSelecting ? (
-        <DiaryEntrySelectionBar
-          {...diarySelection}
-          openSetTime={() => timeSheetRef.current?.present()}
-        />
+        <DiaryEntrySelectionBar {...diarySelection} />
       ) : !isConnectionLoading && (isConnected || isOffline) ? (
         <HideableHeader>
           <DateNavigator
@@ -1170,7 +1212,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         )
       )}
       {renderedContent}
-      {moveSheet}
+      {destinationSheet}
       {preferenceEditor}
       <TimeSheet
         ref={timeSheetRef}

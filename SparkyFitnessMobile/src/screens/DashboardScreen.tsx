@@ -1,15 +1,12 @@
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import ShareRow from '../components/share/ShareRow';
 import { useCoachUnread } from '../hooks/useCoaches';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWaitingWaterSummary } from '../hooks/useWaitingWaterSummary';
-import {
-  hasSupplementNutrition,
-  isShownByFeature,
-  toDisplayCarbs,
-} from '@workspace/shared';
+import { hasSupplementNutrition, isShownByFeature } from '@workspace/shared';
 import React, {
   useCallback,
   useEffect,
@@ -67,11 +64,9 @@ import BloodAlcoholCard from '../components/BloodAlcoholCard';
 import { useBackgroundWaterSync } from '../hooks/useBackgroundWaterSync';
 import Icon from '../components/Icon';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
-import {
-  breastfeedingLabel,
-  fromExerciseNote,
-} from '../utils/breastfeedingLabel';
-import MacroCard from '../components/MacroCard';
+import { breastfeedingLabel } from '../utils/breastfeedingLabel';
+import { workoutRefuelLabel } from '../utils/workoutRefuelLabel';
+import DashboardNutrientsCard from '../components/DashboardNutrientsCard';
 import MedicationsCard from '../components/MedicationsCard';
 import { MindfulnessCard } from '../components/mindfulness/MindfulnessCard';
 import SymptomsCard from '../components/SymptomsCard';
@@ -82,10 +77,14 @@ import { oralCareQueryKeyRoot } from '../hooks/useOralCare';
 import RoutinesCard from '../components/RoutinesCard';
 import YearInReviewCard from '../components/YearInReviewCard';
 import { routinesQueryKeyRoot, useRoutinesForDay } from '../hooks/useRoutines';
+import AchievementsCard from '../components/achievements/AchievementsCard';
+import { achievementsQueryKeyRoot } from '../hooks/useAchievements';
 import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
 import TrainingLoadDashboardCard from '../components/TrainingLoadDashboardCard';
+import BodyBatteryStressCard from '../components/BodyBatteryStressCard';
+import { useBodyBatteryStress } from '../hooks/useBodyBatteryStress';
 import DailyScoresDashboardCard from '../components/DailyScoresDashboardCard';
 import { DASHBOARD_TWO_COLUMN_MIN_WIDTH } from '../components/ReadableWidthLayout';
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
@@ -96,7 +95,6 @@ import VersionWarningBanner from '../components/VersionWarningBanner';
 import AccountNoticeCard from '../components/AccountNoticeCard';
 import OfflineBanner from '../components/OfflineBanner';
 import type { DailySummary } from '../types/dailySummary';
-import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
 import {
   fastingRootQueryKey,
   medicationsRootQueryKey,
@@ -126,6 +124,7 @@ import {
   pregnancyCurrentQueryKey,
   pregnancyOverviewQueryKey,
   trainingLoadRootQueryKey,
+  bodyBatteryStressRootQueryKey,
   dailyScoresRootQueryKey,
   waterContainersQueryKey,
   customReportsQueryKey,
@@ -159,7 +158,6 @@ import type { RootStackParamList, TabParamList } from '../types/navigation';
 import { formatDateLabel, getDateRelationToToday } from '../utils/dateUtils';
 import { setNativeHeaderDatePickerOptions } from '../utils/nativeHeaderDatePicker';
 import type { NativeHeaderNavigation } from '../utils/nativeHeaderItems';
-import { getNetCarbsValue } from '../utils/nutrientUtils';
 import { weightFromKg } from '../utils/unitConversions';
 import { resolveWeightGoal } from '../utils/healthTrendGoals';
 
@@ -511,7 +509,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     () => selectPinnedCustomReports(savedCustomReports, pinnedCustomReportIds),
     [savedCustomReports, pinnedCustomReportIds]
   );
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const { isEnabled: isFeatureOn, isExplicitlyOn: isFeatureExplicitlyOn } =
+    useMobileFeatures();
   // A graph of a feature turned off in Settings → Features leaves the pager (and is not
   // fetched); its place and switch are kept for when the feature comes back.
   const visibleTrends = useMemo(
@@ -562,21 +561,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   }, [trends.weight, weightUnit]);
   const weightGoal = resolveWeightGoal(profile?.target_weight, weightUnit);
   const weightTrendOptions = useWeightTrendOptions();
-
-  // CSS variable macro colors are theme-aware (lower saturation than hardcoded hex)
-  const [
-    proteinColor,
-    carbsColor,
-    fatColor,
-    fiberColor,
-    progressTrackOverfillColor,
-  ] = useCSSVariable([
-    '--color-macro-protein',
-    '--color-macro-carbs',
-    '--color-macro-fat',
-    '--color-macro-fiber',
-    '--color-progress-overfill',
-  ]) as [string, string, string, string, string];
 
   const accentColor = useCSSVariable('--color-accent-primary') as string;
 
@@ -651,14 +635,22 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const routinesCardVisible = useAppPreferencesStore(
     (s) => s.routinesCardVisible
   );
-  // The same day query the card reads: with no routines the card draws
-  // nothing, so it is left out of the grid rather than leaving an empty cell.
+  // The same day query the card reads: with no routines the card is left out
+  // of the grid, unless the person turned Routines on themselves and so gets
+  // the setup note.
   const routinesCardShown = routinesCardVisible && isFeatureOn('routines');
   const { data: dashboardRoutines } = useRoutinesForDay(
     selectedDate,
     routinesCardShown
   );
   const hasDashboardRoutines = (dashboardRoutines?.routines.length ?? 0) > 0;
+  const achievementsCardVisible = useAppPreferencesStore(
+    (s) => s.achievementsCardVisible
+  );
+  const showRoutinesSetup =
+    !!dashboardRoutines &&
+    !hasDashboardRoutines &&
+    isFeatureExplicitlyOn('routines');
   const challengesCardVisible = useAppPreferencesStore(
     (s) => s.challengesCardVisible
   );
@@ -667,6 +659,14 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   );
   const dailyScoresCardVisible = useAppPreferencesStore(
     (s) => s.dailyScoresCardVisible
+  );
+  const bodyBatteryStressCardVisible = useAppPreferencesStore(
+    (s) => s.bodyBatteryStressCardVisible
+  );
+  // The card draws nothing for a day without readings, so it gets no grid cell.
+  const { day: bodyBatteryStressDay } = useBodyBatteryStress(
+    selectedDate,
+    bodyBatteryStressCardVisible
   );
 
   // The card's day is fetched only while the card can show.
@@ -764,6 +764,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       challengesCardVisible
         ? queryClient.invalidateQueries({ queryKey: challengesQueryKeyRoot })
         : Promise.resolve(),
+      // AchievementsCard owns its query.
+      achievementsCardVisible
+        ? queryClient.invalidateQueries({ queryKey: achievementsQueryKeyRoot })
+        : Promise.resolve(),
       // TrainingLoadDashboardCard owns its query, and a pull is not a focus.
       trainingLoadCardVisible
         ? queryClient.invalidateQueries({ queryKey: trainingLoadRootQueryKey })
@@ -771,6 +775,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       // DailyScoresDashboardCard owns its query too.
       dailyScoresCardVisible
         ? queryClient.invalidateQueries({ queryKey: dailyScoresRootQueryKey })
+        : Promise.resolve(),
+      bodyBatteryStressCardVisible
+        ? queryClient.invalidateQueries({
+            queryKey: bodyBatteryStressRootQueryKey,
+          })
         : Promise.resolve(),
     ]);
     setRefreshing(false);
@@ -782,13 +791,24 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     refetchCaffeine,
     trainingLoadCardVisible,
     dailyScoresCardVisible,
+    bodyBatteryStressCardVisible,
     challengesCardVisible,
+    achievementsCardVisible,
     queryClient,
   ]);
 
   // The hydration card, shared by the full Dashboard and the one shown with the
   // server away. The history screen reads the server, so it is not offered
   // offline.
+  // A short line under the calorie ring for what moved the day's goal.
+  const ringNote = (daySummary: DailySummary) =>
+    [
+      breastfeedingLabel(daySummary.breastfeeding, energyUnit, t),
+      workoutRefuelLabel(daySummary.workoutRefuel, energyUnit, t),
+    ]
+      .filter(Boolean)
+      .join(' · ') || null;
+
   const renderHydrationGauge = (daySummary: DailySummary) => (
     <HydrationGauge
       key="hydration"
@@ -863,7 +883,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
             calorieGoal={eaten + remaining}
             remainingCalories={remaining}
             progressPercent={progress / 100}
-            note={breastfeedingLabel(daySummary.breastfeeding, energyUnit, t)}
+            note={ringNote(daySummary)}
           />
         ) : null}
         {hydrationCardVisible ? renderHydrationGauge(daySummary) : null}
@@ -1032,11 +1052,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       calorieGoal={eaten + remaining}
                       remainingCalories={remaining}
                       progressPercent={progress / 100}
-                      note={breastfeedingLabel(
-                        summary.breastfeeding,
-                        energyUnit,
-                        t
-                      )}
+                      note={ringNote(summary)}
                     />
                     {summary.weeklyCalorieBudget && (
                       <WeeklyCalorieBudgetCard
@@ -1088,152 +1104,22 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     hasSupplementNutrition(summary.supplementTotals)) &&
                   summaryNutrients.length > 0
                 ) {
-                  const CORE_MACROS = new Set([
-                    'protein',
-                    'carbs',
-                    'fat',
-                    'dietary_fiber',
-                  ]);
-                  const customNutrientNames = new Set(
-                    customNutrients.map((cn) => cn.name)
-                  );
-                  const dashboardNutrients = summaryNutrients.filter(
-                    (key) =>
-                      CORE_MACROS.has(key) || customNutrientNames.has(key)
-                  );
-                  if (dashboardNutrients.length === 0) return null;
                   return (
-                    <View
+                    <DashboardNutrientsCard
                       key="macros"
-                      className="bg-surface rounded-xl p-3 mb-3 shadow-sm"
-                    >
-                      <Pressable
-                        onPress={() =>
-                          navigation.navigate('DailyNutritionDetails', {
-                            date: summary.date,
-                          })
-                        }
-                        className="flex-row justify-between items-center mb-2 px-1"
-                      >
-                        <Text className="text-md font-bold text-text-secondary">
-                          {t('dashboard.nutrients', {
-                            defaultValue: 'Nutrients',
-                          })}
-                        </Text>
-                        <View className="flex-row items-center">
-                          <Text className="text-xs font-semibold text-accent-primary mr-1">
-                            {t('common.details', { defaultValue: 'Details' })}
-                          </Text>
-                          <Icon
-                            name="chevron-forward"
-                            size={14}
-                            color={accentColor}
-                          />
-                        </View>
-                      </Pressable>
-                      <View className="flex-row flex-wrap justify-between">
-                        {dashboardNutrients.map((nutrientKey) => {
-                          // Resolve display label and unit.
-                          const meta = NUTRIENT_META[nutrientKey];
-                          const customDef = !meta
-                            ? customNutrients.find(
-                                (cn) => cn.name === nutrientKey
-                              )
-                            : undefined;
-                          const label = meta
-                            ? getNutrientLabel(t, nutrientKey)
-                            : (customDef?.name ?? nutrientKey);
-                          const unit = meta?.unit ?? customDef?.unit ?? 'g';
-
-                          // Use theme-aware CSS variable colors for the 4 core macros;
-                          // custom nutrients fall back to the app accent color.
-                          let color: string;
-                          if (nutrientKey === 'protein') color = proteinColor;
-                          else if (nutrientKey === 'carbs') color = carbsColor;
-                          else if (nutrientKey === 'fat') color = fatColor;
-                          else if (nutrientKey === 'dietary_fiber')
-                            color = fiberColor;
-                          else color = accentColor;
-
-                          // Resolve consumed value.
-                          let consumed: number;
-                          if (nutrientKey === 'carbs' && showNetCarbs) {
-                            consumed = getNetCarbsValue(
-                              summary.carbs.consumed,
-                              summary.fiber.consumed
-                            );
-                          } else if (nutrientKey === 'protein') {
-                            consumed = summary.protein.consumed;
-                          } else if (nutrientKey === 'carbs') {
-                            consumed = summary.carbs.consumed;
-                          } else if (nutrientKey === 'fat') {
-                            consumed = summary.fat.consumed;
-                          } else if (nutrientKey === 'dietary_fiber') {
-                            consumed = summary.fiber.consumed;
-                          } else {
-                            consumed =
-                              summary.customNutrientTotals[nutrientKey] ?? 0;
-                          }
-
-                          // Resolve goal. Core macros use their tracked goals; custom
-                          // nutrients use their per-nutrient goal when one is set. When a
-                          // custom nutrient has no goal, `goal` stays undefined and
-                          // MacroCard hides the "/0".
-                          let goal: number | undefined;
-                          if (nutrientKey === 'protein')
-                            goal = summary.protein.goal || undefined;
-                          else if (nutrientKey === 'carbs')
-                            goal =
-                              summary.carbs.goal > 0
-                                ? showNetCarbs
-                                  ? toDisplayCarbs(
-                                      summary.carbs.goal,
-                                      summary.fiber.goal ?? 0,
-                                      'excluding_fiber'
-                                    )
-                                  : summary.carbs.goal
-                                : undefined;
-                          else if (nutrientKey === 'fat')
-                            goal = summary.fat.goal || undefined;
-                          else if (nutrientKey === 'dietary_fiber')
-                            goal = summary.fiber.goal || undefined;
-                          else
-                            goal =
-                              summary.customNutrientGoals[nutrientKey] ||
-                              undefined;
-
-                          const displayLabel =
-                            nutrientKey === 'carbs' && showNetCarbs
-                              ? t('nutrients.netCarbs', {
-                                  context: 'short',
-                                  defaultValue: 'Net Carbs',
-                                })
-                              : label;
-
-                          return (
-                            <MacroCard
-                              key={nutrientKey}
-                              label={displayLabel}
-                              consumed={consumed}
-                              goal={goal}
-                              color={color}
-                              overfillColor={progressTrackOverfillColor}
-                              unit={unit}
-                              note={
-                                nutrientKey === 'protein' ||
-                                nutrientKey === 'carbs' ||
-                                nutrientKey === 'fat'
-                                  ? fromExerciseNote(
-                                      summary.exerciseMacroAdded?.[nutrientKey],
-                                      t
-                                    )
-                                  : undefined
-                              }
-                            />
-                          );
-                        })}
-                      </View>
-                    </View>
+                      summary={summary}
+                      nutrientKeys={summaryNutrients}
+                      customNutrients={customNutrients}
+                      showNetCarbs={showNetCarbs}
+                      onOpenDetails={() =>
+                        navigation.navigate('DailyNutritionDetails', {
+                          date: summary.date,
+                        })
+                      }
+                      onOpenNutrient={(params) =>
+                        navigation.navigate('NutrientTrends', params)
+                      }
+                    />
                   );
                 }
                 if (summary.foodEntries.length === 0) {
@@ -1434,6 +1320,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     navigation={navigation}
                   />
                 ) : null;
+              case 'bodyBatteryStress':
+                return bodyBatteryStressCardVisible && bodyBatteryStressDay ? (
+                  <BodyBatteryStressCard key="bodyBatteryStress" />
+                ) : null;
               case 'labResults':
                 return labResultsCardVisible ? (
                   <LabResultsCard key="labResults" navigation={navigation} />
@@ -1447,11 +1337,28 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                   />
                 ) : null;
               case 'routines':
-                return routinesCardShown && hasDashboardRoutines ? (
+                return routinesCardShown &&
+                  (hasDashboardRoutines || showRoutinesSetup) ? (
                   <RoutinesCard
                     key="routines"
                     variant="card"
                     selectedDate={selectedDate}
+                    onEdit={() => navigation.navigate('CustomCategories')}
+                    onSetUp={
+                      showRoutinesSetup
+                        ? () =>
+                            navigation.navigate('CustomCategoryEdit', {
+                              asRoutine: true,
+                            })
+                        : undefined
+                    }
+                  />
+                ) : null;
+              case 'achievements':
+                return achievementsCardVisible ? (
+                  <AchievementsCard
+                    key="achievements"
+                    navigation={navigation}
                   />
                 ) : null;
               case 'challenges':
@@ -1478,6 +1385,12 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           }),
           twoColumnCards
         )}
+        <ShareRow
+          request={{ kind: 'streak' }}
+          label={t('share.shareStreak', {
+            defaultValue: 'Share logging streak',
+          })}
+        />
       </ScrollView>
     );
   };

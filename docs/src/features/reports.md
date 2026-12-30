@@ -46,6 +46,7 @@ The below reports are available when using SparkyFitness in a web browser.
 | **[Oral care](#oral-care)** | Brushing against your goal, streaks and time | [Oral care](/features/oral-care) sessions |
 | **[Table View](#table-view)** | Raw food diary, exercise, body measurement, and custom measurement data, ready for export | Food diary, exercise entries, body measurements (including synced metrics), and custom measurement categories |
 | **[Compare](#compare)** | Whether one thing goes with another, such as sleep and energy | Everything you log |
+| **[Doctor report](#doctor-report)** | A printable summary of blood pressure and medications for a visit | Blood pressure readings and logged doses |
 
 > [!TIP]
 > Reports always show information from the **active profile**. If someone has given you **view reports** access in [Family & Friends Sharing](/features/family-friends-sharing), you can view their reports by selecting their profile from the top right corner.
@@ -131,7 +132,7 @@ The **All Workouts** view brings everything together: the **Exercise Volume & In
 - **Key stats:** a summary of the headline numbers for the range.
 - **Volume Trend:** total training volume over time.
 - **Max Weight Trend:** how your top weights progress.
-- **Estimated 1RM Trend:** your estimated one-rep max over time.
+- **Estimated 1RM Trend:** your estimated one-rep max over time, from sets of 12 reps or fewer.
 - **Best Set by Rep Range** and **Reps vs Weight:** how your strongest sets shift across rep ranges.
 - **Set Performance Analysis** and **Time Under Tension Trend:** per-set intensity metrics.
 - **PR Progression** and **Personal Records:** your bests and how they've evolved.
@@ -155,6 +156,7 @@ When data is available you get:
 
 - **Sleep charts:** sleep stage breakdown (hypnogram), heart rate during sleep, respiration rate, blood oxygen (SpO2), and HRV across the range.
 - **Sleep History & Analytics:** a table of every night in the range, with bedtime, wake time, duration, time asleep, sleep score, efficiency, sleep debt, awake periods, data source, and a plain-language insight for the night (**Good Sleep**, **Needs Improvement**, or **High Debt**).
+- **Restlessness:** nights synced from Google Health show the short restless moments in their own row of the hypnogram, with their total time. They happen during the other stages, so they do not change your sleep totals. Sync an older night again to see them.
 - **Sleep without stages is shown as Asleep (unspecified).** When a source says you slept but not in which stage (a phone's sleep estimate, an older band, Health Connect's "sleeping" or Apple Health's unspecified sleep), that time counts toward time asleep and appears as **Asleep (unspecified)** in a grey row of the hypnogram, never as light sleep. Nights recorded before this change keep the stages they were saved with.
 - **The same night from two sources counts once.** If two sources record one night (for example Google Health and Health Connect both carrying a Fitbit night, or two watches), the report, the charts, sleep debt, Compare, custom reports, the coaches, the sleep score and the mobile app's sleep screens use the more detailed record: the one with sleep stages, then the one with more measures such as HRV or resting heart rate. A record that covers only part of the night never replaces the whole night, and in the report a nap from another source that doesn't overlap the night still adds to the day.
 - **Export to CSV:** a button next to the table downloads the full history for your own analysis.
@@ -234,22 +236,38 @@ While Oral care is turned off on the website (**Settings → Features**), the **
 
 ![A custom report built from a formula](/screenshots/reports/custom.png)
 
-The **Custom** tab (web only) lets you build your own chart instead of waiting for one to be added. The mobile app shows the reports you saved here under **Reports → Custom charts**: pick a report and a range to see its chart and summary. Tap **New report** (or **Edit** on a chart) to create, change or delete a report in the app: give it a name, choose whether values are grouped by day, week or month, and add up to six metrics or formulas, each with its own axis, chart type, colour, smoothing and optional trend line. Tab placements and templates are set on the website; editing a report in the app keeps them as they were. Turn on **Show on Dashboard** for a chart (up to three) to add it to the Health Trends on your Dashboard; it follows the 7, 30 or 90 day choice there. You can also pin them in **Dashboard Settings → Health Trends**, where the up and down buttons set their order; pins are kept on that phone only.
+The **Custom** tab (web only) lets you build your own chart instead of waiting for one to be added. The mobile app shows the reports you saved here under **Reports → Custom charts**: pick a report and a range to see its chart and summary. Tap **New report** (or **Edit** on a chart) to create, change or delete a report in the app: give it a name, choose whether values are grouped by day, week or month, and add up to six metrics, measurements of your own or formulas, each with its own axis, chart type, colour, smoothing and optional trend line. Under **Mark medication changes**, switch on the medications to mark. Tab placements and templates are set on the website; editing a report in the app keeps them as they were. Turn on **Show on Dashboard** for a chart (up to three) to add it to the Health Trends on your Dashboard; it follows the 7, 30 or 90 day choice there. You can also pin them in **Dashboard Settings → Health Trends**, where the up and down buttons set their order; pins are kept on that phone only.
 
-- **Pick up to six series.** Each is either a tracked metric or a **formula** over them, for example `calories / steps` or `protein * 4 / calories * 100`. The metrics are the ones [Compare](/features/comparison) uses, plus:
+- **Pick up to six series.** Each is either a tracked metric or a **formula** over them, for example `calories / steps` or `protein * 4 / calories * 100`. The metrics are the ones [Compare](#compare) uses, **blood pressure** among them (top and bottom numbers and the **cuff's pulse**, the day's average of manual and synced readings), plus:
   - estimated **expenditure** and raw scale **weight**,
   - more food nutrients: **fibre, sugars, sodium, saturated fat, cholesterol, potassium, calcium, iron**,
-  - **water drunk**, **body fat** and **waist** (as entered in Check-In, waist in cm), and **blood pressure** (top and bottom numbers, the day's average of manual and synced readings).
+  - **water drunk**, **body fat** and **waist** (as entered in Check-In, waist in cm),
+  - **your measurements**: any [measurement category](/features/measurements) of your own that holds numbers, in the unit you gave it. A day, week or month shows the average of its entries. A category kept in pounds, stones, inches or feet is not offered, because entries made on the website and in the app are stored differently. A formula can use one once it is a series of the report.
 
-  Metrics of a feature turned off in **Settings → Features** (fasting hours, medication doses and adherence, oral care, and symptom severity and episodes) leave the metric list while it is off; a saved report that already plots one keeps it.
+  Metrics of a feature turned off in **Settings → Features** (fasting hours, blood pressure, medication doses and adherence, oral care, and symptom severity and episodes) leave the metric list while it is off; a saved report that already plots one keeps it.
 
   Estimated expenditure only includes days the app learned from your own weight and food (not the formula baseline), and over a range longer than about six months it has one value a week rather than one a day, so a formula that uses it has values only on those weeks. A nutrient on a day whose foods recorded none of it is left out, not drawn as zero, because a food with no data for a nutrient cannot be told apart from one that has none. A formula can name any of these metrics directly, such as `protein / weight`, whether or not it is also one of the report's series (start typing and matching fields are suggested, or use **Insert a metric** to browse them all), or the name of one of your series. A report can read up to 12 metrics.
+
 - **Choose how it looks:** a line, smooth line, step line, bar, area or dots per series, the left or right axis, a colour, an optional smoothing (none, a moving average, an exponential average or a fitted curve; a point is one day, week or month, whichever you group by), an optional **straight trend line** fitted through the series (a dashed line, with the change per day, week or month in the summary), and whether to group days into **days, weeks or months**.
-- **A summary under the chart** gives each series' average, lowest, highest and change from the first group to the last.
+- **Mark medication changes.** Tick up to six medications and the chart draws a dashed line on the day each one started, changed dose or stopped, with a list of those days below the chart.
+  - **Started** is the first dose you logged, or the start of its schedule if that is earlier.
+  - **Changed** is a logged dose that differs from the one before it. Two 10 mg tablets replaced by one of 20 mg are the same dose, so they are not marked.
+  - **Stopped** is the day its last schedule ended, or the last logged dose of a medication you turned off.
+  - A change of tablet strength is marked only for doses logged after your server was updated to keep it; older doses do not say which strength they were.
+  - A line shows what happened that day, not that the medication caused what the chart shows. The lines are not drawn while Medications is turned off in **Settings → Features**.
+
+  ![A blood pressure report with two medications marked](/screenshots/reports/cards/custom-medication-marks.png)
+
+  ![Choosing the medications to mark](/screenshots/reports/cards/custom-medication-picker.png)
+
+  ![Choosing one of your own measurements](/screenshots/reports/cards/custom-own-measurement.png)
+
+- **A summary under the chart** gives each series' latest value (its last day, week or month), average, lowest, highest and change from the first group to the last.
 - **A week or month combines its days** like this: minutes and training volume add up; levels, food, body measurements and blood pressure are averaged over the days that have a value, so a week with three food days is the average of those three, not the total divided by seven.
 - **Formulas are worked out per group.** A weekly ratio is computed from the week's totals (or averages for rate-style metrics), never by averaging seven daily ratios, so it is not skewed by days with little data. Formulas support `+ - * / ^`, parentheses and `abs round floor ceil sqrt ln exp pow min max`, and are evaluated in your browser only; they are never run on the server.
 - **Save it.** A saved report appears in the picker at the top of the tab and is private to you (up to 50). Start from a template, then edit or delete it.
 - **Export** the chart's computed rows, or the underlying daily rows, as CSV.
+- **Show it on the Diary.** Each saved report is also a card you can add to your [Diary](/features/diary/#charts-from-your-reports) on the website.
 
 - - -
 
@@ -261,6 +279,55 @@ The **Compare** tab answers one question: does one thing go with another? Build 
 
 The answer is a plain sentence, a chart over time and a table of the days behind it, with a note on how sure the answer is. A question about something that is turned off leaves both lists while it is off, and comes back with the feature.
 
+**What affects me** sits above the question. It checks the last 90 days of your own logs and lists up to five things that seem to go with better or worse time asleep, sleep score, overnight HRV, resting heart rate, mood or energy. It shows nothing rather than a weak finding, and these are links, not proof that one causes the other.
+
+![The What affects me card with four findings and the quick log](/screenshots/reports/cards/what-affects-me.png)
+
+| Control | What it does |
+|---|---|
+| A finding | Says what differed, with the days on each side. It opens the same question in Compare. |
+| A routine finding | Opens the average on the days you did it and the days you didn't. |
+| **needs … more days** | Shown when there is nothing to list: what the closest things still need before they can be checked. |
+| **Quick log**: **Today** / **Yesterday** | Picks the day you are answering for. |
+| **Yes** / **No** | Answers a routine due that day. A **No** counts as a day without it. |
+| **Something to track** and **Track** | Adds a daily yes/no [routine](/features/check-in), such as *Sauna*. |
+| **+ Late meal**, **+ Screen in bed**, **+ Nap** | Adds that routine in one tap. |
+| **Back to What affects me** | Shown while a question is open. |
+
+It checks your routines (the 10 you log most), caffeine, alcohol, protein, meditation, training load, workout minutes, steps and bedtime. A routine's due day counts as not done when you answered no, or logged any routine that day; other days are left out. Turned-off features are not checked, and cycle data never is. The quick log is shown only while Routines is on. The AI assistant answers pattern questions from these same findings.
+
+To see what changed around a medication, open the timing menu and choose **Started, changed or stopped** under **Since a medication**:
+
+![Blood pressure before and since a medication changed](/screenshots/reports/cards/compare-since-medication.png)
+
+| Control | What it does |
+| --- | --- |
+| Medication menu | Picks one of your medications |
+| The last menu | Picks what may have changed, such as blood pressure |
+| Date buttons | One for each day the medication started, changed dose or stopped. Press one to compare around it |
+| **Since** | Sets another start day yourself |
+| **Line** | The value the chart counts days against |
+
+Each side needs at least 14 days with a value over at least 28 days. If the days compared include another start, change or stop of that medication, the answer names it. The answer shows a change since that date, not that the medication caused it. The mobile app has the same question, and you can ask it in the [AI chat](/features/ai-assistant).
+
+### Doctor report
+
+![The doctor report, ready to print](/screenshots/reports/cards/doctor-report.png)
+
+**Doctor report** at the top right of Reports (website only) makes a page to print for a visit or save as a PDF.
+
+| Control | What it does |
+| --- | --- |
+| **30 days**, **90 days**, **180 days** | How far back the report goes, ending today |
+| **Blood pressure** | The average of the latest seven days and of all days, morning and evening apart, the highest and lowest reading, and a chart |
+| **Medications** | What you take now, and a numbered list of each start, dose change and stop. The same numbers mark the chart |
+| **Before and after each change** | Average blood pressure before and after each of the latest eight changes |
+| **Print or save as PDF** | Opens your browser's print window; choose **Save as PDF** there for a file |
+
+![The two printed pages](/screenshots/reports/cards/doctor-report-printed.png)
+
+The averages come first because one reading says little. The report prints that a difference after a change does not show the medication caused it. A dose you did not log is missing from the list. Sections of a feature turned off in **Settings → Features** are not offered, and people viewing your account do not see the button.
+
 ### Table View
 
 ![The Table View report: one table per kind of entry, with a CSV download](/screenshots/reports/table-view.png)
@@ -269,6 +336,7 @@ The **Table** tab gives you the raw data behind everything above:
 
 - **Table switcher:** select between **All**, **Food Diary**, **Exercise Entries**, **Body Measurements**, and any **custom measurement category** you've created.
 - **Filters:** the **Exercise Entries** table can be filtered by exercise name and by set type.
+- **Rest:** in the **Exercise Entries** table, **Rest (s)** is the planned rest after a set and **Actual rest (s)** is the rest you took before starting the next one. It needs a recorded start: tap **Start** on the next set in the mobile app. Otherwise it shows a dash.
 - **Download (CSV):** every table has a download button, so you can export your food diary, exercise entries, body measurements, or custom measurement data to use in a spreadsheet or any other tool. A cell that starts with a character a spreadsheet reads as a formula (`=`, `+`, `-` or `@`, among others) and is not a single number, such as a food name or a negative sleep debt, is written with an apostrophe in front, so it opens as text instead of running as a formula; some programs, such as LibreOffice, show that apostrophe. The Sleep download works the same way.
 - **Raw Stress Data:** the Garmin stress series is a whole day of readings, so its table shows how many readings each stored series has (for example *Data series, 412 readings*, or *Data series* alone when none can be read) instead of printing them. A copy saved by an older version of the check-in, or a row logged by hand, is listed as its own row. The CSV download keeps the full series.
 

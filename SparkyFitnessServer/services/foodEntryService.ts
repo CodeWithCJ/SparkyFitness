@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { StoredMealComponent } from '../models/foodEntry.js';
 import type { PoolClient } from 'pg';
+import type { DiaryWriteHooks } from '../models/diaryWriteHooks.js';
+import { deleteDiaryEntries } from '../models/foodEntryDelete.js';
 import foodRepository from '../models/foodRepository.js';
 import {
   moveDiaryEntries,
@@ -1410,7 +1412,8 @@ async function deleteFoodEntry(authenticatedUserId: string, entryId: string) {
 async function getFoodEntriesByDate(
   authenticatedUserId: string,
   targetUserId: string,
-  selectedDate: string
+  selectedDate: string,
+  options?: { includeStandaloneCaffeine?: boolean }
 ) {
   try {
     if (!targetUserId) {
@@ -1422,7 +1425,8 @@ async function getFoodEntriesByDate(
     }
     const entries = await foodRepository.getFoodEntriesByDate(
       targetUserId,
-      selectedDate
+      selectedDate,
+      options
     );
     return entries;
   } catch (error) {
@@ -2378,7 +2382,8 @@ async function resolveLoggedMealPortion(
 async function createFoodEntryMeal(
   authenticatedUserId: string,
   actingUserId: string,
-  mealData: LoggedMealInput
+  mealData: LoggedMealInput,
+  hooks: DiaryWriteHooks = {}
 ) {
   log(
     'info',
@@ -2477,13 +2482,33 @@ async function createFoodEntryMeal(
       authenticatedUserId
     );
 
+    // buildLeafFoodEntries recursively flattens any linked sub-meals so the
+    // diary only ever stores leaf foods (see MEAL_COMPOSITION_PLAN.md). It
+    // reads on its own connections, so it runs before the transaction takes
+    // one; the parent's own fields are filled in once the parent exists.
+    const leafEntries = await buildLeafFoodEntries(
+      foodsToProcess,
+      portion.multiplier,
+      {
+        authenticatedUserId,
+        actingUserId,
+        targetUserId,
+        mealTypeId: '',
+        entryDate: mealData.entry_date ?? '',
+        foodEntryMealId: '',
+      }
+    );
+
     // The parent and its components are one transaction: a request that dies
     // part-way leaves nothing behind, so a replayed key never meets a
     // half-written meal.
     const client = await getClient(targetUserId, actingUserId);
-    let newFoodEntryMeal;
+    let newFoodEntryMeal: Awaited<
+      ReturnType<typeof foodEntryMealRepository.createFoodEntryMealWithClient>
+    >;
     try {
       await client.query('BEGIN');
+      await hooks.beforeInsert?.(client);
       // 1. Create the parent food_entry_meals record with quantity, unit, name, description, and snapshotted yield.
       newFoodEntryMeal =
         await foodEntryMealRepository.createFoodEntryMealWithClient(
@@ -2513,21 +2538,13 @@ async function createFoodEntryMeal(
         `Portion multiplier: ${portion.multiplier} (consumed: ${Number(mealData.quantity) || 1.0}, total_servings: ${portion.totalServings}, has_template: ${!!mealData.meal_template_id}, legacy_client: ${isLegacyClient}, legacy_math: ${useLegacyServingMath})`
       );
       // 2. Create component food_entries records with scaled quantities.
-      // buildLeafFoodEntries recursively flattens any linked sub-meals so the
-      // diary only ever stores leaf foods (see MEAL_COMPOSITION_PLAN.md).
-      const entriesToCreate = await buildLeafFoodEntries(
-        foodsToProcess,
-        portion.multiplier,
-        {
-          authenticatedUserId,
-          actingUserId,
-          targetUserId: newFoodEntryMeal.user_id, // target user from the created meal
-          mealTypeId: newFoodEntryMeal.meal_type_id,
-          entryDate: mealData.entry_date ?? '',
-          entryTime: newFoodEntryMeal.entry_time ?? null,
-          foodEntryMealId: newFoodEntryMeal.id,
-        }
-      );
+      const entriesToCreate = leafEntries.map((entry) => ({
+        ...entry,
+        user_id: newFoodEntryMeal.user_id,
+        meal_type_id: newFoodEntryMeal.meal_type_id,
+        entry_time: newFoodEntryMeal.entry_time ?? null,
+        food_entry_meal_id: newFoodEntryMeal.id,
+      }));
       if (entriesToCreate.length > 0) {
         await foodRepository.bulkCreateFoodEntries(
           entriesToCreate,
@@ -2539,6 +2556,7 @@ async function createFoodEntryMeal(
           `Created ${entriesToCreate.length} component food entries for food_entry_meal ${newFoodEntryMeal.id}.`
         );
       }
+      await hooks.afterInsert?.(client, String(newFoodEntryMeal.id));
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -4469,6 +4487,7 @@ export { copySelectedFoodEntriesToUser };
 export { importFoodDiaryEntriesInBulk };
 export { getLastLoggedPortion };
 export default {
+  deleteDiaryEntries,
   moveDiaryEntries,
   getLastCookedFoodEntry,
   createFoodEntry,

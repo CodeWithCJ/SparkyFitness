@@ -25,7 +25,9 @@ import { fastingKeys } from '@/api/keys/fasting';
 import { runProgramKeys } from '@/api/keys/runPrograms';
 import { externalProviderKeys } from '@/api/keys/settings';
 import { garminKeys } from '@/api/keys/integrations';
+import { achievementKeys } from '@/api/keys/achievements';
 import { challengeKeys } from '@/api/keys/challenges';
+import { injuryKeys } from '@/api/keys/injuries';
 
 /**
  * After a Garmin sync: the provider list carries the Garmin status (last sync,
@@ -47,6 +49,7 @@ export const useDiaryInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
     queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     queryClient.invalidateQueries({ queryKey: exerciseKeys.all });
+    queryClient.invalidateQueries({ queryKey: injuryKeys.all });
     queryClient.invalidateQueries({ queryKey: presetKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyCompletenessKeys.all });
@@ -69,6 +72,7 @@ export const useDiaryInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: runProgramKeys.all });
     // Challenge scores come from workouts and steps.
     queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
+    queryClient.invalidateQueries({ queryKey: achievementKeys.scored() });
   }, [queryClient]);
 };
 
@@ -110,6 +114,7 @@ export const useFoodEntryInvalidation = () => {
     // Logging or updating foods directly shifts fasting windows, eating windows, and check-in state.
     queryClient.invalidateQueries({ queryKey: checkInKeys.all });
     queryClient.invalidateQueries({ queryKey: fastingKeys.all });
+    queryClient.invalidateQueries({ queryKey: achievementKeys.scored() });
   }, [queryClient]);
 };
 
@@ -120,6 +125,9 @@ export const useMealInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: mealKeys.all });
     queryClient.invalidateQueries({ queryKey: foodKeys.all });
     queryClient.invalidateQueries({ queryKey: foodEntryMealKeys.all });
+    // The dated meal planner caches recipe names and calculated nutrition.
+    // (Its key is spelled out: the planner hook imports this file.)
+    queryClient.invalidateQueries({ queryKey: ['mealPlanner'] });
     queryClient.invalidateQueries({ queryKey: diaryReportKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
     queryClient.invalidateQueries({ queryKey: reportKeys.all });
@@ -148,12 +156,14 @@ export const useExerciseInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: presetKeys.all });
     queryClient.invalidateQueries({ queryKey: ['workoutPlanTemplates'] });
     queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
+    queryClient.invalidateQueries({ queryKey: injuryKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
     queryClient.invalidateQueries({ queryKey: goalKeys.all });
     queryClient.invalidateQueries({ queryKey: diaryReportKeys.all });
     queryClient.invalidateQueries({ queryKey: reportKeys.all });
     queryClient.invalidateQueries({ queryKey: runProgramKeys.all });
     queryClient.invalidateQueries({ queryKey: challengeKeys.allStandings() });
+    queryClient.invalidateQueries({ queryKey: achievementKeys.scored() });
   }, [queryClient]);
 };
 
@@ -170,6 +180,7 @@ export const useRunProgramInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: ['workoutPlanTemplates'] });
     queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
+    queryClient.invalidateQueries({ queryKey: reportKeys.trainingCalendars });
   }, [queryClient]);
 };
 

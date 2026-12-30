@@ -1,5 +1,6 @@
 import type { ChatWriteMode } from '@workspace/shared';
 import { randomUUID } from 'node:crypto';
+import { withClient, withTransaction } from '../db/clientScope.js';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import type {
   CoachBecause,
@@ -314,6 +315,46 @@ async function getLastDayWithSignal(
   }
 }
 
+/** The "What affects me" findings a coach has already mentioned, by insight id. */
+async function listMentionedInsights(userId: string): Promise<Set<string>> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT DISTINCT template_params->>'insight' AS insight
+       FROM coach_nudges
+       WHERE user_id = $1 AND template_params->>'insight' IS NOT NULL`,
+      [userId]
+    );
+    return new Set(
+      (result.rows as { insight: string }[]).map((row) => row.insight)
+    );
+  } finally {
+    client.release();
+  }
+}
+
+/** The direction each of a coach's rules last reported after `afterDay`, for
+ * messages about a link between two things (`template_params.sign`). */
+async function getLastSignsByRule(
+  userId: string,
+  coachId: string,
+  afterDay: string
+): Promise<Map<string, string>> {
+  return withClient({ targetUserId: userId }, async (client) => {
+    // By send time: after a timezone change a newer message can have an
+    // earlier local day.
+    const result = await client.query<{ rule_key: string; sign: string }>(
+      `SELECT DISTINCT ON (rule_key) rule_key, template_params->>'sign' AS sign
+       FROM coach_nudges
+       WHERE user_id = $1 AND coach_id = $2 AND local_day > $3
+         AND template_params->>'sign' IS NOT NULL
+       ORDER BY rule_key, created_at DESC`,
+      [userId, coachId, afterDay]
+    );
+    return new Map(result.rows.map((row) => [row.rule_key, row.sign]));
+  });
+}
+
 /** Rules that already spoke on this local day, as `coachId:ruleKey`. */
 async function getNudgeKeysForDay(
   userId: string,
@@ -509,13 +550,22 @@ async function listOpenQuestions(userId: string, localDay: string) {
   }
 }
 
-async function markRead(userId: string, coachId: string): Promise<void> {
+/** Marks a coach's messages read, up to and including one chat message when it
+ * is given. A nudge and its chat row are saved with the same time. */
+async function markRead(
+  userId: string,
+  coachId: string,
+  upToMessageId: string | null = null
+): Promise<void> {
   const client = await getClient(userId);
   try {
     await client.query(
       `UPDATE coach_nudges SET read_at = now()
-       WHERE user_id = $1 AND coach_id = $2 AND read_at IS NULL`,
-      [userId, coachId]
+       WHERE user_id = $1 AND coach_id = $2 AND read_at IS NULL
+         AND ($3::uuid IS NULL
+              OR created_at <= (SELECT max(h.created_at) FROM sparky_chat_history h
+                                WHERE h.id = $3::uuid AND h.user_id = $1))`,
+      [userId, coachId, upToMessageId]
     );
   } finally {
     client.release();
@@ -622,6 +672,33 @@ async function updateCustomCoach(
   } finally {
     client.release();
   }
+}
+
+/** Changes only a coach's rules, from the rules stored right now: the row stays
+ * locked between reading and writing, so changes that overlap all survive.
+ * `change` returns null to leave the rules alone. False when nothing was
+ * written. */
+async function changeCoachRules(
+  userId: string,
+  coachId: string,
+  change: (coach: UserCoachRow) => CoachRules | CoachRuleOverrides | null
+): Promise<boolean> {
+  return withTransaction({ targetUserId: userId }, async (client) => {
+    const locked = await client.query<UserCoachRow>(
+      `SELECT ${COACH_COLUMNS} FROM user_coaches
+       WHERE user_id = $1 AND id = $2 FOR UPDATE`,
+      [userId, coachId]
+    );
+    const coach = locked.rows[0];
+    const rules = coach ? change(coach) : null;
+    if (!rules) return false;
+    await client.query(
+      `UPDATE user_coaches SET rules = $3::jsonb, updated_at = now()
+       WHERE user_id = $1 AND id = $2`,
+      [userId, coachId, JSON.stringify(rules)]
+    );
+    return true;
+  });
 }
 
 async function deleteCustomCoach(userId: string, id: string): Promise<boolean> {
@@ -979,7 +1056,9 @@ export default {
   countNudgesForDay,
   clearNudgesForDay,
   getNudgeKeysForDay,
+  getLastSignsByRule,
   getLastDayWithSignal,
+  listMentionedInsights,
   findNudgedExerciseEntryIds,
   getNudge,
   listNudgeStates,
@@ -1004,5 +1083,6 @@ export default {
   countCustomCoaches,
   createCustomCoach,
   updateCustomCoach,
+  changeCoachRules,
   deleteCustomCoach,
 };

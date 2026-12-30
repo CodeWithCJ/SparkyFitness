@@ -11,6 +11,7 @@ import {
   useHealthMetricSamples,
   useWorkoutGpsPoints,
   useWorkoutHrZones,
+  useWorkoutLaps,
 } from '@/hooks/useGenericHealth';
 import {
   useActivityDetailsQuery,
@@ -53,10 +54,14 @@ jest.mock('@/contexts/PreferencesContext', () => ({
 jest.mock('@/hooks/Exercises/useExercises', () => ({
   useExerciseEntryById: jest.fn(),
   useActivityDetailsQuery: jest.fn(),
+  useGroupedWorkoutSession: () => ({ data: undefined }),
+}));
+jest.mock('@/hooks/Exercises/useLinkedExercisesEntry', () => ({
+  useLinkedExercisesEntry: (entry: unknown) => ({ entry, name: null }),
 }));
 jest.mock('@/hooks/useGenericHealth', () => ({
   useWorkoutGpsPoints: jest.fn(),
-  useWorkoutLaps: () => ({ data: undefined }),
+  useWorkoutLaps: jest.fn(),
   useWorkoutHrZones: jest.fn(),
   useHealthMetricSamples: jest.fn(),
 }));
@@ -66,6 +71,10 @@ jest.mock('@/hooks/Settings/useHeartRateZones', () => ({
 jest.mock('@/components/ExerciseCharts/WorkoutSessionBreakdown', () => ({
   __esModule: true,
   default: () => null,
+}));
+jest.mock('@/components/ExerciseCharts/ActivityPowerDynamicsCards', () => ({
+  ActivityPowerCard: () => null,
+  ActivityDynamicsCard: () => null,
 }));
 jest.mock('@/pages/Reports/ActivityReportMap', () => ({
   __esModule: true,
@@ -218,7 +227,57 @@ describe('ActivityReportVisualizer', () => {
     (useHealthMetricSamples as jest.Mock).mockReturnValue({
       data: undefined,
     });
+    (useWorkoutLaps as jest.Mock).mockReturnValue({ data: undefined });
     mockResolvedZones();
+  });
+
+  describe('time in Zone 2 while running', () => {
+    const at = (seconds: number) => point(seconds, 0).t;
+    const lap = (lap_type: string | null, from: number, to: number) => ({
+      lap_index: from,
+      lap_type,
+      start_time: at(from),
+      end_time: at(to),
+      duration_seconds: to - from,
+      distance_meters: 100,
+    });
+    const renderRun = (laps: unknown[]) => {
+      (useExerciseEntryById as jest.Mock).mockReturnValue({
+        data: { ...baseEntry, activity_sport: 'running' },
+        isLoading: false,
+      });
+      (useWorkoutLaps as jest.Mock).mockReturnValue({ data: laps });
+      // A max heart rate of 200 puts zone 2 at 120 to 139 bpm.
+      mockResolvedZones({
+        resolved: resolveHeartRateZones({
+          settings: { maxHeartRate: 200 },
+          today: '2026-08-01',
+        }),
+      });
+      mockGps(
+        [125, 125, 125, 130, 130, 130, 150, 125].map((hr, i) =>
+          point(i * 10, i * 30, { hr })
+        )
+      );
+      render(
+        <ActivityReportVisualizer
+          exerciseEntryId="entry-1"
+          providerName="garmin"
+        />
+      );
+    };
+
+    it('leaves out the walking laps', () => {
+      renderRun([lap('warmup', 0, 30), lap('active', 30, 70)]);
+      expect(screen.getByTestId('zone2-share')).toHaveTextContent(
+        'While running: 75% in Zone 2 (120 to 139 bpm), 25% above it and 0% below it.'
+      );
+    });
+
+    it('is not shown when a lap has no kind', () => {
+      renderRun([lap(null, 0, 30), lap('active', 30, 70)]);
+      expect(screen.queryByTestId('zone2-share')).toBeNull();
+    });
   });
 
   describe('outdoor variant', () => {

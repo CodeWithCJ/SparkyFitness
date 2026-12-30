@@ -34,6 +34,15 @@ const pickerProps: {
   minDate?: unknown;
   maxDate?: unknown;
 } = {};
+const mockSheet: {
+  props: {
+    onAnimate?: (from: number, to: number) => void;
+    onChange?: (index: number) => void;
+    onDismiss?: () => void;
+  };
+  dismiss: jest.Mock;
+  back: { isOpen: boolean; onBack?: () => void };
+} = { props: {}, dismiss: jest.fn(), back: { isOpen: false } };
 let mockMountedInitialView: string | undefined;
 let mockMountCount = 0;
 let mockAppLocale = 'en';
@@ -43,10 +52,11 @@ jest.mock('@gorhom/bottom-sheet', () => {
   const { View } = require('react-native');
   return {
     BottomSheetModal: React.forwardRef(
-      (props: React.PropsWithChildren, ref) => {
+      (props: React.PropsWithChildren<typeof mockSheet.props>, ref) => {
+        mockSheet.props = props;
         React.useImperativeHandle(ref, () => ({
           present: jest.fn(),
-          dismiss: jest.fn(),
+          dismiss: mockSheet.dismiss,
         }));
         return <View>{props.children}</View>;
       }
@@ -115,6 +125,9 @@ jest.mock('../../src/components/Icon', () => () => null);
 jest.mock('../../src/components/ui/sheetChrome', () => ({
   sheetContainer: ({ children }: React.PropsWithChildren) => children,
   useSheetBackdrop: () => undefined,
+  useSheetHardwareBack: (isOpen: boolean, onBack: () => void) => {
+    mockSheet.back = { isOpen, onBack };
+  },
   SheetScrollBody: ({ children }: React.PropsWithChildren) => children,
   useSheetEdgeInsets: () => ({
     topInset: 0,
@@ -135,6 +148,25 @@ jest.mock('react-i18next', () => ({
 }));
 
 describe('CalendarSheet', () => {
+  it('takes Android Back while open, so the screen under it stays', () => {
+    render(
+      <CalendarSheet selectedDate="2026-03-15" onSelectDate={jest.fn()} />
+    );
+    expect(mockSheet.back.isOpen).toBe(false);
+
+    act(() => mockSheet.props.onAnimate?.(-1, 0));
+    expect(mockSheet.back.isOpen).toBe(true);
+    act(() => mockSheet.back.onBack?.());
+    expect(mockSheet.dismiss).toHaveBeenCalled();
+
+    act(() => mockSheet.props.onDismiss?.());
+    expect(mockSheet.back.isOpen).toBe(false);
+
+    // The library can skip onAnimate when the open finishes first.
+    act(() => mockSheet.props.onChange?.(0));
+    expect(mockSheet.back.isOpen).toBe(true);
+  });
+
   beforeEach(() => {
     pickerProps.month = undefined;
     pickerProps.year = undefined;

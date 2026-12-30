@@ -23,6 +23,7 @@ import { buildCheckinTools } from './checkinTools.js';
 import { buildCustomNutrientTools } from './customNutrientTools.js';
 import { buildWaterContainerTools } from './waterContainerTools.js';
 import { buildCaffeineKineticsTools } from './caffeineKineticsTools.js';
+import { buildAchievementTools } from './achievementTools.js';
 import { buildBloodAlcoholTools } from './bloodAlcoholTools.js';
 import { buildCoachTools } from './coachTools.js';
 import { buildCompareTools } from './compareTools.js';
@@ -52,6 +53,8 @@ import type { FoodPhotoEstimateSink } from './foodPhotoEstimateSink.js';
 import { buildWizardTools } from './wizardTools.js';
 import { buildWorkoutPlanTools } from './workoutPlanTools.js';
 import { buildRunProgramTools } from './runProgramTools.js';
+import { buildSeasonPlanTools } from './seasonPlanTools.js';
+import { buildTrainingPlannerTools } from './trainingPlannerTools.js';
 import { buildWorkoutSplitTools } from './workoutSplitTools.js';
 
 /**
@@ -126,6 +129,8 @@ const CATEGORY_BUILDERS: Record<
     (u, tz) => buildActivitySamplesTools(u, tz),
     (u, tz) => buildWorkoutPlanTools(u, tz),
     (u, tz) => buildRunProgramTools(u, tz),
+    (u, tz) => buildTrainingPlannerTools(u, tz),
+    (u, tz) => buildSeasonPlanTools(u, tz),
     (u, tz) => buildWorkoutSplitTools(u, tz),
   ],
   food: [
@@ -153,6 +158,7 @@ const CATEGORY_BUILDERS: Record<
   coaching: [
     (u, tz) => buildCoachTools(u, tz),
     (u, tz) => buildEngagementTools(u, tz),
+    (u) => buildAchievementTools(u),
     (u) => buildWizardTools(u),
   ],
   vision: [

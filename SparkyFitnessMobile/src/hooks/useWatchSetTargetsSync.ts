@@ -49,6 +49,7 @@ export function resolveWatchSetTargets(
   {
     weightKg: number | null;
     reps: number | null;
+    repsTyped: boolean;
     durationSec: number | null;
     previousDurationSec: number | null;
     /** A carry's distance in km; null on every other exercise. */
@@ -60,6 +61,7 @@ export function resolveWatchSetTargets(
     {
       weightKg: number | null;
       reps: number | null;
+      repsTyped: boolean;
       durationSec: number | null;
       previousDurationSec: number | null;
       distanceKm: number | null;
@@ -111,6 +113,7 @@ export function resolveWatchSetTargets(
           ? assumedDuration
           : null;
       targets.set(String(set.id), {
+        repsTyped: !durationLike && !carry && set.reps != null,
         weightKg:
           finiteNumberOrNull(set.weight) ??
           finiteNumberOrNull(assumedSet?.weight),
@@ -171,6 +174,7 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
           setId,
           ...(targetWeightKg !== undefined ? { targetWeightKg } : {}),
           ...(targetReps !== undefined ? { targetReps } : {}),
+          repsTyped: value.repsTyped,
           ...(targetDurationSec !== undefined ? { targetDurationSec } : {}),
           ...(previousDurationSec !== undefined ? { previousDurationSec } : {}),
           ...(targetDistanceKm !== undefined ? { targetDistanceKm } : {}),

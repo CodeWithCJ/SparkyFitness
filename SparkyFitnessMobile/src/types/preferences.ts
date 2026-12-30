@@ -39,6 +39,7 @@ export interface UserPreferences {
   /** The runner's own critical power in watts (50 to 600); null or absent
    *  means power zones are estimated from the run. */
   running_critical_power_watts?: number | null;
+  cycling_ftp_watts?: number | null;
   /** How the weight trend on charts is smoothed. Display only; absent from servers older
    *  than the setting, which read as the long-standing 7-day average. */
   weight_trend_smoothing?: WeightTrendMethod;
@@ -88,6 +89,10 @@ export interface UserPreferences {
   exercise_macro_split_mode?: ExerciseMacroSplitMode;
   /** Protein, carbs and fat percentages of the custom split. */
   exercise_macro_split?: number[];
+  /** Percentage of logged workouts added to an adaptive goal; 0 is off. */
+  workout_refuel_percentage?: number;
+  /** Garmin's step goal for each day replaces the fixed one. */
+  use_garmin_step_goal?: boolean;
   /** Extra calories while breastfeeding (#1929). */
   breastfeeding_mode?: BreastfeedingMode;
   breastfeeding_baby_birth_date?: string | null;
@@ -116,6 +121,8 @@ export interface UserPreferences {
   timezone?: string | null;
   /** Clock display preference: 'HH:mm' (24-hour), 'h:mm A'/'h:mm a' (12-hour). */
   time_format?: 'HH:mm' | 'h:mm A' | 'h:mm a';
+  /** `HH:MM` or `HH:MM:SS`; the database fills in 22:30. */
+  target_bedtime?: string;
   item_display_limit?: number;
   language?: string;
   first_day_of_week?: number;

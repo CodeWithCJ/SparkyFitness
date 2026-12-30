@@ -19,6 +19,7 @@ import { WeatherProviderFields } from './WeatherProviderFields';
 import { McpServerFields } from './McpServerFields';
 import { FoodProviderApiKeyField } from './FoodProviderApiKeyField';
 import {
+  GARMIN_PERSONAL_PROVIDER_TYPE,
   MCP_SERVER_PROVIDER_TYPE,
   getFoodProviderMetadata,
 } from '@workspace/shared';
@@ -30,6 +31,13 @@ import { Trans, useTranslation } from 'react-i18next';
 import type { ExternalDataProvider } from './ExternalProviderSettings';
 import { toast } from '@/hooks/use-toast';
 import { useExternalProviderTypesQuery } from '@/hooks/Settings/useExternalProviderSettings';
+import { FineliCredit } from './FineliCredit';
+import { MatvaretabellenCredit } from './MatvaretabellenCredit';
+import { CofidCredit } from './CofidCredit';
+import { FridaCredit } from './FridaCredit';
+import { AusnutCredit } from './AusnutCredit';
+import { CiqualCredit } from './CiqualCredit';
+import { OpenNutritionCredit } from './OpenNutritionCredit';
 
 interface EditProviderFormProps {
   provider: ExternalDataProvider;
@@ -75,6 +83,7 @@ export const EditProviderForm = ({
           </Label>
           <Input
             value={editData.provider_name || ''}
+            disabled={provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE}
             onChange={(e) =>
               setEditData((prev) => ({
                 ...prev,
@@ -88,7 +97,10 @@ export const EditProviderForm = ({
             {t('settings.editProviderForm.providerType', 'Provider Type')}
           </Label>
           <Select
-            disabled={isMcpServer}
+            disabled={
+              isMcpServer ||
+              provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE
+            }
             value={editData.provider_type || ''}
             onValueChange={(value) =>
               setEditData((prev) => ({
@@ -116,7 +128,11 @@ export const EditProviderForm = ({
                 .filter(
                   (type) =>
                     isProviderTypeOffered(type, isAdminMode) &&
-                    (type.id === MCP_SERVER_PROVIDER_TYPE) === isMcpServer
+                    (type.id === MCP_SERVER_PROVIDER_TYPE) === isMcpServer &&
+                    // A Personal API key is connected from its own form, so an
+                    // existing provider cannot be switched to it (or off it).
+                    (type.id !== GARMIN_PERSONAL_PROVIDER_TYPE ||
+                      provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE)
                 )
                 .map((type) => ({
                   value: type.id,
@@ -817,6 +833,40 @@ export const EditProviderForm = ({
             </div>
           )}
         </>
+      )}
+      {editData.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE && (
+        <div
+          role={provider.garmin_key_refused ? 'alert' : undefined}
+          className={
+            provider.garmin_key_refused
+              ? 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4'
+              : 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4'
+          }
+        >
+          <span className="font-medium">
+            {provider.garmin_key_refused
+              ? t(
+                  'settings.editProviderForm.garminPersonalApiKeyRefused',
+                  'Garmin no longer accepts this key'
+                )
+              : provider.garmin_connect_status !== 'connected' &&
+                  provider.garmin_connect_status !== 'linked'
+                ? t(
+                    'settings.editProviderForm.garminPersonalApiStatusUnavailable',
+                    'Garmin connection status is unavailable right now'
+                  )
+                : t(
+                    'settings.editProviderForm.connectedToGarminWithApiKey',
+                    'Connected to Garmin with a Personal API key'
+                  )}
+          </span>
+          <p className="text-sm text-muted-foreground mt-2">
+            {t(
+              'settings.editProviderForm.garminPersonalApiKeyReplace',
+              'The key is stored encrypted and is never shown again. To use a new key, disconnect first and add Garmin again.'
+            )}
+          </p>
+        </div>
       )}
       {editData.provider_type === 'fitbit' && (
         <>
@@ -1634,6 +1684,62 @@ export const EditProviderForm = ({
                 ),
               }}
             />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'fineli' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <FineliCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'matvaretabellen' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <MatvaretabellenCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'cofid' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <CofidCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'frida' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <FridaCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'ausnut' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <AusnutCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'ciqual' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <CiqualCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'opennutrition' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <OpenNutritionCredit />
           </p>
         </div>
       )}

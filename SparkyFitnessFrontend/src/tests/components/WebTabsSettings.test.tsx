@@ -64,6 +64,11 @@ jest.mock('@/hooks/Challenges/useChallenges', () => ({
   }),
 }));
 
+let mockAchievementsOn = false;
+jest.mock('@/hooks/Achievements/useAchievements', () => ({
+  useAchievementsStatus: () => ({ data: { enabled: mockAchievementsOn } }),
+}));
+
 const mockManageFeatures = jest.fn();
 
 function renderSettings() {
@@ -86,6 +91,7 @@ describe('WebTabsSettings', () => {
     mockCycleSettings = null;
     mockFeaturesOff = new Set();
     mockChallengesAvailable = false;
+    mockAchievementsOn = false;
   });
 
   it('leaves out the tab of a feature turned off in Features, and says so once', () => {
@@ -95,7 +101,7 @@ describe('WebTabsSettings', () => {
     expect(
       screen.queryByRole('switch', { name: 'Lab results' })
     ).not.toBeInTheDocument();
-    expect(screen.getAllByRole('switch')).toHaveLength(8);
+    expect(screen.getAllByRole('switch')).toHaveLength(9);
     expect(screen.getAllByText('Some features are turned off')).toHaveLength(1);
     expect(mockSetTabHidden).not.toHaveBeenCalled();
   });
@@ -107,7 +113,7 @@ describe('WebTabsSettings', () => {
     expect(
       screen.queryByRole('switch', { name: 'Medications' })
     ).not.toBeInTheDocument();
-    expect(screen.getAllByRole('switch')).toHaveLength(8);
+    expect(screen.getAllByRole('switch')).toHaveLength(9);
     expect(screen.getAllByText('Some features are turned off')).toHaveLength(1);
     expect(mockSetTabHidden).not.toHaveBeenCalled();
   });
@@ -154,7 +160,7 @@ describe('WebTabsSettings', () => {
     mockFeaturesOff = new Set<FeatureKey>(['medications']);
     renderSettings();
     expect(screen.getByRole('switch', { name: 'Medications' })).toBeDisabled();
-    expect(screen.getAllByRole('switch')).toHaveLength(9);
+    expect(screen.getAllByRole('switch')).toHaveLength(10);
     expect(
       screen.queryByText('Some features are turned off')
     ).not.toBeInTheDocument();
@@ -170,10 +176,18 @@ describe('WebTabsSettings', () => {
     expect(mockSetTabHidden).toHaveBeenCalledWith('challenges', true);
   });
 
+  it('offers Achievements only while the admin switch is on', () => {
+    renderSettings();
+    expect(screen.queryByLabelText('Achievements')).not.toBeInTheDocument();
+    mockAchievementsOn = true;
+    renderSettings();
+    expect(screen.getByLabelText('Achievements')).toBeChecked();
+  });
+
   it('shows a switch, on, for each tab that can be hidden', () => {
     renderSettings();
     const switches = screen.getAllByRole('switch');
-    expect(switches).toHaveLength(9);
+    expect(switches).toHaveLength(10);
     switches.forEach((toggle) => expect(toggle).toBeChecked());
     expect(screen.getByLabelText('Lab results')).toBeInTheDocument();
     expect(screen.queryByLabelText('Diary')).not.toBeInTheDocument();
@@ -233,7 +247,7 @@ describe('WebTabsSettings', () => {
     renderSettings();
     expect(screen.getByText('Cycle')).toBeInTheDocument();
     expect(screen.getByText('On')).toBeInTheDocument();
-    expect(screen.getAllByRole('switch')).toHaveLength(9);
+    expect(screen.getAllByRole('switch')).toHaveLength(10);
     expect(
       screen.getByText('Cycle is turned on or off in Features, above.')
     ).toBeInTheDocument();

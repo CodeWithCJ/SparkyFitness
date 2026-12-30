@@ -42,7 +42,7 @@ import {
   calculateRepsVsWeightScatterData,
   calculateTimeUnderTensionData,
   calculateVolumeTrendData,
-  extractTelemetryActivityEntries,
+  extractWorkoutActivityEntries,
 } from '@/utils/exerciseTrendUtils';
 import { ExerciseDashboardFilters } from '@/components/ExerciseCharts/ExerciseDashboardFilters';
 import { VolumeTrendChart } from '@/components/ExerciseCharts/VolumeTrendChart';
@@ -79,6 +79,10 @@ import {
 import { useRunningTrends } from '@/hooks/Reports/useRunningTrends';
 import { useVo2MaxReadings } from '@/hooks/Reports/useVo2MaxReadings';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
+import { useZone2Trend } from '@/hooks/Reports/useZone2Trend';
+import { Zone2TrendCard } from '@/components/ExerciseCharts/Zone2TrendCard';
+import { usePaceByZone } from '@/hooks/Reports/usePaceByZone';
+import { PaceByZoneCard } from '@/components/ExerciseCharts/PaceByZoneCard';
 import { RunningTrendsCard } from '@/components/ExerciseCharts/RunningTrendsCard';
 import { BestEffortsCard } from '@/components/ExerciseCharts/BestEffortsCard';
 import { FitnessTestsCard } from '@/components/ExerciseCharts/FitnessTestsCard';
@@ -232,6 +236,17 @@ const ExerciseReportsDashboard = ({
     heatmapToday,
     toWeekStart(firstDayOfWeek),
     activeUserId ?? undefined
+  );
+  const { data: zone2Trend } = useZone2Trend(
+    heatmapToday,
+    toWeekStart(firstDayOfWeek),
+    activeUserId ?? undefined
+  );
+  const paceByZone = usePaceByZone(
+    heatmapToday,
+    timezone,
+    activeUserId ?? undefined,
+    viewMode === 'cardio'
   );
   const raceTimes = useMemo(
     () =>
@@ -666,36 +681,16 @@ const ExerciseReportsDashboard = ({
     }
   };
 
-  // Collect all Garmin activity entries for the selected exercise(s)
-  const allTelemetryActivityEntries = extractTelemetryActivityEntries(
+  // One card per workout; the strength view keeps the ones with strength work.
+  const isStrengthEntry = (entry: ExerciseProgressResponse) =>
+    entry.sets.some((s) => (s.weight || 0) > 0 || (s.reps || 0) > 0) ||
+    (entry.category != null && STRENGTH_CATEGORIES.includes(entry.category));
+  const workoutActivityEntries = extractWorkoutActivityEntries(
     exerciseProgressData,
     selectedExercise,
-    parseISO
+    parseISO,
+    viewMode === 'strength' ? isStrengthEntry : undefined
   );
-
-  const filteredGarminActivityEntries = (() => {
-    if (viewMode === 'cardio') {
-      return allTelemetryActivityEntries.filter(
-        (entry) =>
-          (entry.distance && entry.distance > 0) ||
-          !entry.sets ||
-          entry.sets.length === 0
-      );
-    }
-    if (viewMode === 'strength') {
-      return allTelemetryActivityEntries.filter((entry) => {
-        const hasStrengthSets =
-          entry.sets &&
-          entry.sets.length > 0 &&
-          entry.sets.some((s) => (s.weight || 0) > 0 || (s.reps || 0) > 0);
-        const isStrengthCategory =
-          entry.category != null &&
-          STRENGTH_CATEGORIES.includes(entry.category);
-        return hasStrengthSets || isStrengthCategory;
-      });
-    }
-    return allTelemetryActivityEntries;
-  })();
 
   const chartTitle = (widgetId: string) => {
     switch (widgetId) {
@@ -1017,6 +1012,22 @@ const ExerciseReportsDashboard = ({
               }
             />
           )}
+          {zone2Trend && (
+            <Zone2TrendCard
+              trend={zone2Trend}
+              formatWeekLabel={(weekStart) =>
+                formatDateInUserTimezone(weekStart, 'MMM d')
+              }
+            />
+          )}
+          {paceByZone?.some((zone) =>
+            zone.months.some((month) => month.runs > 0)
+          ) && (
+            <PaceByZoneCard
+              zones={paceByZone}
+              distanceUnit={distanceUnit === 'miles' ? 'miles' : 'km'}
+            />
+          )}
           {bestEfforts && bestEfforts.efforts.length > 0 && (
             <BestEffortsCard
               efforts={bestEfforts.efforts}
@@ -1082,10 +1093,11 @@ const ExerciseReportsDashboard = ({
         </div>
       )}
 
-      {/* Tier 4: Synced Activity Logs (Filtered by domain) */}
+      {/* Tier 4: Workout history (filtered by domain) */}
       {(viewMode === 'all' || viewMode === 'strength') && (
         <ActivityTelemetryList
-          entries={filteredGarminActivityEntries}
+          key={`${viewMode}|${selectedExercise}|${startDate}|${endDate}`}
+          entries={workoutActivityEntries}
           formatDate={formatDateInUserTimezone}
           parseISO={parseISO}
           title={

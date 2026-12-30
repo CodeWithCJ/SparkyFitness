@@ -17,16 +17,21 @@ import Toast from 'react-native-toast-message';
 import { useCSSVariable } from 'uniwind';
 import {
   CALORIE_LINK_RESOLUTIONS,
+  defaultLinkSuppliesSeenFrom,
+  defaultLinkResolution,
+  isLoggedWorkoutSource,
   type CalorieLinkCandidate,
   type CalorieLinkResolution,
   type EnergyUnit,
 } from '@workspace/shared';
 import Button from './ui/Button';
 import Icon from './Icon';
+import LinkSuppliesPreview, { type LinkSupplies } from './LinkSuppliesPreview';
 import {
   sheetContainer,
   useSheetBackdrop,
   useSheetEdgeInsets,
+  useSheetHardwareBack,
 } from './ui/sheetChrome';
 import { parseDecimalInput } from '../utils/numericInput';
 import {
@@ -50,12 +55,20 @@ interface LinkSyncedWorkoutSheetProps {
   /**
    * Called after a link is saved (its resolution, and what each entry of the
    * workout now counts by entry id) or removed (null and no entries, so every
-   * entry counts its own estimate again).
+   * entry counts its own estimate again). `role` is the one stored on this
+   * workout when two synced workouts are linked, which keeps the link
+   * editable from here; null otherwise.
    */
   onLinkChange?: (
     resolution: CalorieLinkResolution | null,
-    applied: Record<string, number | null>
+    applied: Record<string, number | null>,
+    role: 'primary' | null
   ) => void;
+  /**
+   * True while a link is being saved or removed, false once `onLinkChange` has
+   * run or the save failed. The sheet can be swiped away in between.
+   */
+  onSavingChange?: (saving: boolean) => void;
 }
 
 const formatCalories = (value: number, energyUnit: EnergyUnit) =>
@@ -70,7 +83,7 @@ const formatCalories = (value: number, energyUnit: EnergyUnit) =>
 const LinkSyncedWorkoutSheet = forwardRef<
   LinkSyncedWorkoutSheetRef,
   LinkSyncedWorkoutSheetProps
->(({ entryId, entryDate, onLinkChange }, ref) => {
+>(({ entryId, entryDate, onLinkChange, onSavingChange }, ref) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
@@ -90,13 +103,12 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const [resolution, setResolution] =
     useState<CalorieLinkResolution>('sparkyfitness');
   const [customText, setCustomText] = useState('');
+  // Only what the person changed; the rest follows the defaults.
+  const [chosen, setChosen] = useState<LinkSupplies>({});
   const customInput = useEnergyInputText(customText, setCustomText);
 
   useImperativeHandle(ref, () => ({
-    present: () => {
-      setOpen(true);
-      bottomSheetRef.current?.present();
-    },
+    present: () => bottomSheetRef.current?.present(),
     dismiss: () => bottomSheetRef.current?.dismiss(),
   }));
 
@@ -107,10 +119,16 @@ const LinkSyncedWorkoutSheet = forwardRef<
     setSeededFrom(data);
     const best = data.candidates.find((c) => c.match !== null);
     setSelectedId(data.link?.synced_entry_id ?? best?.id ?? '');
+    // A new link counts the watch; between two synced copies, this one.
     setResolution(
       data.link?.resolution ??
-        (data.manual_total_calories === 0 ? 'synced' : 'sparkyfitness')
+        defaultLinkResolution(
+          data.anchor_synced === true,
+          data.manual_total_calories,
+          best?.calories_burned ?? 0
+        )
     );
+    setChosen({});
     setCustomText(
       data.link?.custom_calories === undefined
         ? ''
@@ -132,19 +150,42 @@ const LinkSyncedWorkoutSheet = forwardRef<
     }),
     [manual, synced, energyUnit]
   );
+  const supplies = useMemo((): LinkSupplies => {
+    if (!data?.details || !selected?.details) return {};
+    const defaults = defaultLinkSuppliesSeenFrom(
+      data.details,
+      selected.details,
+      data.anchor_synced === true && isLoggedWorkoutSource(selected.source)
+    );
+    const stored =
+      data.link?.synced_entry_id === selected.id
+        ? data.link.supplies
+        : undefined;
+    return {
+      ...defaults,
+      ...stored,
+      ...chosen,
+    };
+  }, [data, selected, chosen]);
   const customValue = parseDecimalInput(customText);
   const canLink =
     !!selected &&
     (resolution !== 'custom' || (!isNaN(customValue) && customValue >= 0));
   const busy = setLink.isPending || clearLink.isPending;
+  const replacesLink =
+    !!data?.link?.synced_entry_id &&
+    !!selected &&
+    selected.id !== data.link.synced_entry_id;
 
   const handleLink = useCallback(async () => {
     if (!selected) return;
+    onSavingChange?.(true);
     let result;
     try {
       result = await setLink.mutateAsync({
         synced_entry_id: selected.id,
         resolution,
+        ...(Object.keys(supplies).length > 0 ? { supplies } : {}),
         ...(resolution === 'custom' ? { custom_calories: customValue } : {}),
       });
     } catch {
@@ -154,18 +195,43 @@ const LinkSyncedWorkoutSheet = forwardRef<
           defaultValue: 'Failed to link the workouts.',
         }),
       });
+      onSavingChange?.(false);
       return;
     }
+    // Picked from the synced side, the link is stored from the logged one.
+    const mirrored =
+      data?.anchor_synced && isLoggedWorkoutSource(selected.source)
+        ? resolution === 'sparkyfitness'
+          ? 'synced'
+          : resolution === 'synced'
+            ? 'sparkyfitness'
+            : resolution
+        : resolution;
     onLinkChange?.(
-      resolution,
+      mirrored,
       Object.fromEntries(
         result.applied.map((row) => [row.entry_id, row.calories_applied])
-      )
+      ),
+      data?.anchor_synced && !isLoggedWorkoutSource(selected.source)
+        ? 'primary'
+        : null
     );
+    onSavingChange?.(false);
     bottomSheetRef.current?.dismiss();
-  }, [selected, setLink, resolution, customValue, onLinkChange, t]);
+  }, [
+    data,
+    selected,
+    setLink,
+    resolution,
+    supplies,
+    customValue,
+    onLinkChange,
+    onSavingChange,
+    t,
+  ]);
 
   const handleUnlink = useCallback(async () => {
+    onSavingChange?.(true);
     try {
       await clearLink.mutateAsync();
     } catch {
@@ -175,11 +241,13 @@ const LinkSyncedWorkoutSheet = forwardRef<
           defaultValue: 'Failed to unlink the workouts.',
         }),
       });
+      onSavingChange?.(false);
       return;
     }
-    onLinkChange?.(null, {});
+    onLinkChange?.(null, {}, null);
+    onSavingChange?.(false);
     bottomSheetRef.current?.dismiss();
-  }, [clearLink, onLinkChange, t]);
+  }, [clearLink, onLinkChange, onSavingChange, t]);
 
   const resolutionLabel = (option: CalorieLinkResolution) => {
     switch (option) {
@@ -239,7 +307,19 @@ const LinkSyncedWorkoutSheet = forwardRef<
       <TouchableOpacity
         key={candidate.id}
         className="flex-row items-center py-3 border-b border-border-subtle"
-        onPress={() => setSelectedId(candidate.id)}
+        onPress={() => {
+          setSelectedId(candidate.id);
+          setChosen({});
+          if (data && !data.link) {
+            setResolution(
+              defaultLinkResolution(
+                data.anchor_synced === true,
+                manual,
+                candidate.calories_burned
+              )
+            );
+          }
+        }}
         activeOpacity={0.7}
         accessibilityRole="radio"
         accessibilityState={{ selected: isSelected }}
@@ -278,6 +358,18 @@ const LinkSyncedWorkoutSheet = forwardRef<
     );
   };
 
+  // Open is set from both onAnimate and onChange (the library drops onAnimate
+  // when the open finishes before it reaches JS) and cleared only in
+  // onDismiss, so Android's hardware Back closes the sheet, not the screen.
+  const handleAnimate = useCallback((_fromIndex: number, toIndex: number) => {
+    if (toIndex >= 0) setOpen(true);
+  }, []);
+  const handleChange = useCallback((index: number) => {
+    if (index >= 0) setOpen(true);
+  }, []);
+  const handleBack = useCallback(() => bottomSheetRef.current?.dismiss(), []);
+  useSheetHardwareBack(open, handleBack);
+
   const renderBackdrop = useSheetBackdrop();
 
   return (
@@ -293,6 +385,8 @@ const LinkSyncedWorkoutSheet = forwardRef<
       backdropComponent={renderBackdrop}
       backgroundStyle={{ backgroundColor: surfaceBg }}
       handleIndicatorStyle={{ backgroundColor: textMuted }}
+      onAnimate={handleAnimate}
+      onChange={handleChange}
       onDismiss={() => setOpen(false)}
     >
       <BottomSheetScrollView contentContainerClassName="px-6 pb-safe-or-8">
@@ -346,6 +440,19 @@ const LinkSyncedWorkoutSheet = forwardRef<
           <>
             <View className="mb-4">{data.candidates.map(renderCandidate)}</View>
 
+            {data.details && selected?.details && (
+              <LinkSuppliesPreview
+                mine={data.details}
+                other={selected.details}
+                otherName={selected.source}
+                supplies={supplies}
+                overlaps={selected.match !== null}
+                onChange={(group, side) =>
+                  setChosen((current) => ({ ...current, [group]: side }))
+                }
+              />
+            )}
+
             <Text className="text-sm font-semibold text-text-secondary mb-1">
               {t('calorieLink.countHeading', {
                 defaultValue: 'Count in the daily total',
@@ -393,6 +500,18 @@ const LinkSyncedWorkoutSheet = forwardRef<
                   testID="link-custom-calories"
                 />
               </View>
+            )}
+
+            {replacesLink && (
+              <Text
+                className="text-sm text-icon-danger mt-3"
+                accessibilityRole="alert"
+              >
+                {t('calorieLink.replaceWarning', {
+                  defaultValue:
+                    'This replaces the current link. The workout linked now is shown and counted on its own again.',
+                })}
+              </Text>
             )}
 
             <View className="mt-4" style={{ gap: 8 }}>

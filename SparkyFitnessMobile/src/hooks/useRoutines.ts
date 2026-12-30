@@ -10,6 +10,7 @@ import {
 import {
   customMeasurementsRootQueryKey,
   dailySummaryRootQueryKey,
+  insightsQueryKeyRoot,
   routinesQueryKey,
   routinesQueryKeyRoot,
 } from './queryKeys';
@@ -107,6 +108,8 @@ export function useSetRoutineDone() {
         queryKey: customMeasurementsRootQueryKey,
       });
       queryClient.invalidateQueries({ queryKey: dailySummaryRootQueryKey });
+      // A tick is a yes/no day for "What affects me".
+      queryClient.invalidateQueries({ queryKey: insightsQueryKeyRoot });
     },
   });
 

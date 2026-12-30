@@ -17,8 +17,12 @@ import type {
   LiveAssumeSources,
   LiveExerciseConfig,
   PlannedSetValues,
+  PlannedSetTargets,
+  ExerciseDistanceUnit,
 } from '@workspace/shared';
 import {
+  mergeLinkedSessions,
+  averageSessionHeartRate,
   HEART_RATE_SOURCES,
   isWarmupOrDropSetType,
   setTypeKind,
@@ -45,6 +49,11 @@ import {
   resolveLiveAssumedSetValues,
   buildPresetStartExercises,
   makeDefaultStartSet as makeSharedDefaultStartSet,
+  exerciseDistanceDecimals,
+  exerciseDistanceFromKm,
+  exerciseDistanceToKm,
+  exerciseDistanceUnitLabel,
+  epleyOneRepMaxKg,
 } from '@workspace/shared';
 import type { IconName } from '../components/Icon';
 // Type-only, so the store's runtime import of this module stays acyclic.
@@ -272,7 +281,6 @@ export function calculateExerciseStats(
 
     if (session.type === 'preset') {
       otherExerciseCalories += sessionCals;
-      durationMinutes += session.total_duration_minutes;
     } else {
       const isActiveCals =
         session.exercise_snapshot?.name === 'Active Calories';
@@ -280,8 +288,18 @@ export function calculateExerciseStats(
         activeCalories += entryCaloriesCounted(session);
       } else {
         otherExerciseCalories += sessionCals;
-        durationMinutes += session.duration_minutes ?? 0;
       }
+    }
+  }
+
+  // A linked pair was one workout, so its time counts once.
+  for (const { session, linked } of mergeLinkedSessions(sessions)) {
+    if (linked) {
+      durationMinutes += linked.stats.duration_minutes;
+    } else if (session.type === 'preset') {
+      durationMinutes += session.total_duration_minutes;
+    } else if (session.exercise_snapshot?.name !== 'Active Calories') {
+      durationMinutes += session.duration_minutes ?? 0;
     }
   }
 
@@ -541,6 +559,18 @@ export function parseSetWeight(
     : parseDecimalInput(value);
 }
 
+/**
+ * The unit a form exercise's distance text is in: the exercise's own (#4307),
+ * else the one it was switched to on the form (#4049), else the account's.
+ */
+export function draftDistanceUnit(
+  exercise:
+    Pick<WorkoutDraftExercise, 'ownDistanceUnit' | 'distanceUnit'> | undefined,
+  preferred: 'km' | 'miles'
+): ExerciseDistanceUnit {
+  return exercise?.ownDistanceUnit ?? exercise?.distanceUnit ?? preferred;
+}
+
 export function buildExercisesPayload(
   exercises: WorkoutDraftExercise[],
   weightUnit: 'kg' | 'lbs',
@@ -564,7 +594,7 @@ export function buildExercisesPayload(
 
     // An exercise switched on the form (#4049) was typed in its own unit.
     const exerciseWeightUnit = exercise.weightUnit ?? weightUnit;
-    const exerciseDistanceUnit = exercise.distanceUnit ?? distanceUnit;
+    const exerciseDistanceUnit = draftDistanceUnit(exercise, distanceUnit);
     const sets = exercise.sets.map((set, setIndex) => {
       const weight = parseSetWeight(set.weight, modality);
       const reps = parseInt(set.reps, 10);
@@ -587,6 +617,7 @@ export function buildExercisesPayload(
         rpe: set.rpe ?? null,
         rir: set.rir ?? null,
         side: set.side ?? null,
+        ...(set.planned ? { planned: set.planned } : {}),
         completed_at: set.completedAt ?? null,
         is_pr: set.isPr ?? false,
       };
@@ -631,14 +662,17 @@ export function quantizeSetWeightKg(kg: number): number {
   return Math.round(kg * 100) / 100;
 }
 
-/** Epley estimated one-rep max. Returns 0 when weight or reps are missing/zero. */
+/**
+ * Epley estimated one-rep max. Returns 0 when weight or reps are missing/zero,
+ * or the set is too long to estimate from (#3544).
+ */
 export function epley1RmKg(
   weightKg: number | null,
   reps: number | null
 ): number {
   if (weightKg == null || reps == null || weightKg <= 0 || reps <= 0) return 0;
   if (reps === 1) return weightKg;
-  return weightKg * (1 + reps / 30);
+  return epleyOneRepMaxKg(weightKg, reps);
 }
 
 /** Estimated weight liftable for `targetReps`, derived from the Epley 1RM. */
@@ -834,13 +868,15 @@ export function modalityStoresDistance(modality: ExerciseModality): boolean {
 /**
  * A set's distance in the unit it is edited and shown in: metres (yards when
  * the app shows miles) for weight-and-distance carries, km or miles for
- * everything else. Storage is always km.
+ * everything else, or the exercise's own unit (#4307), which can be metres.
+ * Storage is always km.
  */
 export function setDistanceFromKm(
   km: number,
-  distanceUnit: 'km' | 'miles',
+  distanceUnit: ExerciseDistanceUnit,
   modality?: ExerciseModality | null
 ): number {
+  if (distanceUnit === 'm') return exerciseDistanceFromKm(km, 'm');
   return modality != null && isWeightDistanceModality(modality)
     ? carryDistanceFromKm(km, distanceUnit)
     : distanceFromKm(km, distanceUnit);
@@ -849,9 +885,10 @@ export function setDistanceFromKm(
 /** Inverse of `setDistanceFromKm`. */
 export function setDistanceToKm(
   value: number,
-  distanceUnit: 'km' | 'miles',
+  distanceUnit: ExerciseDistanceUnit,
   modality?: ExerciseModality | null
 ): number {
+  if (distanceUnit === 'm') return exerciseDistanceToKm(value, 'm');
   return modality != null && isWeightDistanceModality(modality)
     ? carryDistanceToKm(value, distanceUnit)
     : distanceToKm(value, distanceUnit);
@@ -859,14 +896,13 @@ export function setDistanceToKm(
 
 /** Short unit label matching `setDistanceFromKm`. */
 export function setDistanceUnitLabel(
-  distanceUnit: 'km' | 'miles',
+  distanceUnit: ExerciseDistanceUnit,
   modality?: ExerciseModality | null
 ): string {
+  if (distanceUnit === 'm') return 'm';
   return modality != null && isWeightDistanceModality(modality)
     ? carryDistanceUnitLabel(distanceUnit)
-    : distanceUnit === 'miles'
-      ? 'mi'
-      : 'km';
+    : exerciseDistanceUnitLabel(distanceUnit);
 }
 
 /**
@@ -950,6 +986,11 @@ export interface WorkoutCardSet {
   duration?: number | null;
   /** ALWAYS km — display conversion happens in the cardio form. */
   distance?: number | null;
+  /** What the preset or plan asked of this set (#4344). */
+  planned?: PlannedSetTargets | null;
+  /** Preset sets only: target pace in seconds per km, and target RPE. */
+  target_pace?: number | null;
+  target_rpe?: number | null;
   /** Raw draft strings backing the edit-mode controlled inputs (draft mapper only). */
   editWeightText?: string;
   editRepsText?: string;
@@ -1042,11 +1083,14 @@ export function draftExerciseToCardExercise(
     ...(exercise.bodyweightPercentage != null
       ? { bodyweight_percentage: exercise.bodyweightPercentage }
       : {}),
+    ...(exercise.ownDistanceUnit
+      ? { distance_unit: exercise.ownDistanceUnit }
+      : {}),
   };
   const modality = resolveSnapshotModality(snapshot);
   // An exercise switched on the form (#4049) was typed in its own unit.
   weightUnit = exercise.weightUnit ?? weightUnit;
-  distanceUnit = exercise.distanceUnit ?? distanceUnit;
+  const ownUnit = draftDistanceUnit(exercise, distanceUnit);
   return {
     id: exercise.clientId,
     exercise_id: exercise.exerciseId,
@@ -1086,7 +1130,10 @@ export function draftExerciseToCardExercise(
         duration: set.duration ?? null,
         distance: isNaN(distance)
           ? null
-          : setDistanceToKm(distance, distanceUnit, modality),
+          : setDistanceToKm(distance, ownUnit, modality),
+        planned: set.planned ?? null,
+        target_pace: set.targetPace ?? null,
+        target_rpe: set.targetRpe ?? null,
         editWeightText: set.weight,
         editRepsText: set.reps,
         editDistanceText: set.distance ?? '',
@@ -1134,6 +1181,8 @@ export function presetExerciseToCardExercise(
       notes: set.notes ?? null,
       duration: set.duration ?? null,
       distance: set.distance ?? null,
+      target_pace: set.target_pace ?? null,
+      target_rpe: set.target_rpe ?? null,
     })),
   };
 }
@@ -1150,7 +1199,7 @@ export function formatRecentSessionSet(
   weightUnit: 'kg' | 'lbs',
   t: TFunction,
   modality?: ExerciseModality,
-  distanceUnit: 'km' | 'miles' = 'km'
+  distanceUnit: ExerciseDistanceUnit = 'km'
 ): string {
   const prefix = isWarmupSetType(set.setType) ? 'W ' : '';
   if (modality != null && isDurationModality(modality)) {
@@ -1162,10 +1211,10 @@ export function formatRecentSessionSet(
     if (seconds != null) parts.push(formatDurationSeconds(seconds));
     if (isCardioModality(modality) && set.distance != null) {
       const dist = formatLocalizedNumber(
-        distanceFromKm(set.distance, distanceUnit),
-        { maximumFractionDigits: 2 }
+        setDistanceFromKm(set.distance, distanceUnit),
+        { maximumFractionDigits: exerciseDistanceDecimals(distanceUnit) }
       );
-      parts.push(`${dist} ${distanceUnit === 'miles' ? 'mi' : 'km'}`);
+      parts.push(`${dist} ${setDistanceUnitLabel(distanceUnit)}`);
     }
     return parts.length > 0 ? `${prefix}${parts.join(' · ')}` : '–';
   }
@@ -1536,6 +1585,7 @@ export function buildSessionExercisesPayload(
         notes: set.notes ?? null,
         rpe: set.rpe ?? null,
         rir: set.rir ?? null,
+        ...(set.planned ? { planned: set.planned } : {}),
         ...(storesSide || set.side != null ? { side: set.side ?? null } : {}),
         completed_at:
           completedMs != null ? new Date(completedMs).toISOString() : null,
@@ -2322,7 +2372,7 @@ export function buildPresetExercisesPayload(
         category: exercise.exerciseCategory,
       });
       const exerciseWeightUnit = exercise.weightUnit ?? weightUnit;
-      const exerciseDistanceUnit = exercise.distanceUnit ?? distanceUnit;
+      const exerciseDistanceUnit = draftDistanceUnit(exercise, distanceUnit);
       return {
         exercise_id: exercise.exerciseId,
         image_url: exercise.images[0] ?? null,
@@ -2364,6 +2414,13 @@ export function buildPresetExercisesPayload(
               modalityStoresDistance(modality) && !isNaN(distance)
                 ? setDistanceToKm(distance, exerciseDistanceUnit, modality)
                 : null,
+            // Left out when never set, for a server that has no targets yet.
+            ...(isCardioModality(modality) && set.targetPace !== undefined
+              ? { target_pace: set.targetPace }
+              : {}),
+            ...(isCardioModality(modality) && set.targetRpe !== undefined
+              ? { target_rpe: set.targetRpe }
+              : {}),
             rest_time: set.restTime ?? null,
             notes: set.notes ?? null,
           };
@@ -2381,6 +2438,9 @@ interface CanonicalPresetSet {
   distance: number | null;
   rest_time: number | null;
   notes: string | null;
+  /** Carried through, never compared: a workout cannot change them. */
+  target_pace?: number | null;
+  target_rpe?: number | null;
 }
 
 interface CanonicalPresetExercise {
@@ -2461,13 +2521,29 @@ function autoAppliedSetValues(
   });
 }
 
+/**
+ * A cardio set's target pace and RPE, so saving a workout back to its preset
+ * keeps them. Empty for a server that has no targets.
+ */
+function canonicalTargets(
+  modality: ExerciseModality,
+  set: Pick<WorkoutPresetSet, 'target_pace' | 'target_rpe'> | undefined
+): Pick<CanonicalPresetSet, 'target_pace' | 'target_rpe'> {
+  if (!isCardioModality(modality) || set?.target_pace === undefined) return {};
+  return {
+    target_pace: set.target_pace,
+    target_rpe: set.target_rpe ?? null,
+  };
+}
+
 function canonicalizeSessionSet(
   set: ExerciseEntrySetResponse,
   setNumber: number,
   modality: ExerciseModality,
   completed: boolean,
   plannedValues: AssumedSetValues | undefined,
-  autoApplied?: AutoAppliedSetValues
+  autoApplied?: AutoAppliedSetValues,
+  presetSet?: WorkoutPresetSet
 ): CanonicalPresetSet {
   const planned = completed ? undefined : plannedValues;
   // Logged exactly as the ramp or progression pre-filled it: not a change
@@ -2494,6 +2570,17 @@ function canonicalizeSessionSet(
       : null,
     rest_time: isCardioModality(modality) ? 0 : (set.rest_time ?? null),
     notes: set.notes ?? null,
+    // A set added during the workout has planned: null and no targets, whatever
+    // preset set shares its position. Only a set without the field (older data)
+    // falls back to its place in the preset.
+    ...canonicalTargets(
+      modality,
+      set.planned
+        ? { target_pace: set.planned.pace, target_rpe: set.planned.rpe }
+        : set.planned === null
+          ? { target_pace: null, target_rpe: null }
+          : presetSet
+    ),
   };
 }
 
@@ -2513,6 +2600,7 @@ function canonicalizePresetSet(
       : null,
     rest_time: isCardioModality(modality) ? 0 : (set.rest_time ?? null),
     notes: set.notes ?? null,
+    ...canonicalTargets(modality, set),
   };
 }
 
@@ -2821,7 +2909,8 @@ export function buildPresetUpdateExercises(
                   modality,
                   opts.completedSetIds[String(set.id)] != null,
                   opts.plannedSetValues[String(set.id)],
-                  autoApplied?.[setIndex]
+                  autoApplied?.[setIndex],
+                  matched?.sets[setIndex]
                 )
               ),
               opts
@@ -2946,21 +3035,7 @@ export function summarizeWorkoutHeartRate(
   );
   if (withHr.length === 0) return null;
 
-  const durations = withHr.map(
-    (exercise) => Number(exercise.duration_minutes) || 0
-  );
-  const totalDuration = durations.reduce((sum, value) => sum + value, 0);
-  const canWeightByDuration = durations.every((value) => value > 0);
-  const avgBpm = canWeightByDuration
-    ? withHr.reduce(
-        (sum, exercise, index) =>
-          sum + (exercise.avg_heart_rate as number) * durations[index],
-        0
-      ) / totalDuration
-    : withHr.reduce(
-        (sum, exercise) => sum + (exercise.avg_heart_rate as number),
-        0
-      ) / withHr.length;
+  const avgBpm = averageSessionHeartRate(withHr) as number;
 
   const maxValues = exercises
     .map((exercise) => exercise.max_heart_rate)

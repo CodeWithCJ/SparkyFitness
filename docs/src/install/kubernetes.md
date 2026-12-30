@@ -23,6 +23,8 @@ For all configuration options (external database, ingress, OIDC, email, etc.) se
 
 To run more than one server replica, read [Running Multiple Instances](./multiple-instances.md) first: replicas above 1 need `ReadWriteMany` volumes for uploads and backups.
 
+For the first upgrade to Morning Recovery, follow the [backup and rollback instructions](docker-compose.md#first-upgrade-to-morning-recovery). Set `server.strategy.type: Recreate` for this upgrade.
+
 ## Flux
 
 Flux can install the chart straight from its OCI registry, with no Helm repository to add. Create the `sparkyfitness` namespace first, then apply:

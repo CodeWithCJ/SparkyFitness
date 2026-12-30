@@ -47,6 +47,13 @@ describe('syncedDataRepository', () => {
       );
     });
 
+    it('includes fixed mornings in provider cleanup and source discovery', () => {
+      expect(SYNCED_TABLE_COLUMNS).toContainEqual([
+        'recovery_v4_morning_snapshots',
+        "(snapshot ->> 'source')",
+      ]);
+    });
+
     it('does not include exercise_entry_gps_points/laps/hr_zones, which cascade from exercise_entries and carry no provenance column', () => {
       const allTables = SYNCED_TABLE_COLUMNS.map(([table]) => table);
       expect(allTables).not.toContain('exercise_entry_gps_points');
@@ -64,8 +71,19 @@ describe('syncedDataRepository', () => {
       (getClient as ReturnType<typeof vi.fn>).mockResolvedValue(mockClient);
     });
 
+    it('reports missing snapshot policies as an error instead of omitting sources', async () => {
+      mockQuery.mockResolvedValue({ rows: [{ ready: false }] });
+      await expect(getSyncedSourceSummary('user-1')).rejects.toThrow(
+        'Morning Recovery database policies are not installed'
+      );
+      expect(mockQuery).toHaveBeenLastCalledWith('ROLLBACK');
+    });
+
     it('reports the latest write per source across tables, merging case variants', async () => {
       mockQuery.mockImplementation(async (sql: string) => {
+        if (sql === 'COMMIT') return { command: 'COMMIT' };
+        if (sql.includes('pg_catalog.pg_policy'))
+          return { rows: [{ ready: true }] };
         if (sql.includes('FROM sleep_entries')) {
           return {
             rows: [
@@ -104,7 +122,12 @@ describe('syncedDataRepository', () => {
     });
 
     it('reads created_at on tables without updated_at', async () => {
-      mockQuery.mockResolvedValue({ rows: [] });
+      mockQuery.mockImplementation(async (sql: string) => {
+        if (sql === 'COMMIT') return { command: 'COMMIT' };
+        return {
+          rows: sql.includes('pg_catalog.pg_policy') ? [{ ready: true }] : [],
+        };
+      });
 
       await getSyncedSourceSummary('user-1');
 
@@ -122,12 +145,19 @@ describe('syncedDataRepository', () => {
 
   describe('deleteSyncedDataBySource', () => {
     const mockQuery = vi.fn();
-    const mockClient = { query: mockQuery, release: vi.fn() };
+    const mockClient = {
+      query: mockQuery,
+      release: vi.fn(),
+      getTransactionStatus: () => 'T',
+    };
 
     beforeEach(() => {
       vi.clearAllMocks();
       (getClient as ReturnType<typeof vi.fn>).mockResolvedValue(mockClient);
-      mockQuery.mockResolvedValue({ rowCount: 0 });
+      mockQuery.mockImplementation(async (sql: string) => ({
+        rows: sql.includes('pg_catalog.pg_policy') ? [{ ready: true }] : [],
+        rowCount: 0,
+      }));
     });
 
     it('deletes from every synced table using the correct column per table', async () => {
@@ -139,6 +169,17 @@ describe('syncedDataRepository', () => {
           ['user-1', 'garmin']
         );
       }
+    });
+
+    it('rolls back before deleting provider data if snapshot policies are missing', async () => {
+      mockQuery.mockResolvedValue({ rows: [{ ready: false }] });
+      await expect(
+        deleteSyncedDataBySource('user-1', 'garmin')
+      ).rejects.toThrow('Morning Recovery database policies are not installed');
+      expect(mockQuery.mock.calls.map(([sql]) => sql)).not.toContainEqual(
+        expect.stringMatching(/^DELETE/)
+      );
+      expect(mockQuery).toHaveBeenLastCalledWith('ROLLBACK');
     });
 
     it('refuses to delete a user-originated source', async () => {
