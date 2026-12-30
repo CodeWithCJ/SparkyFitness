@@ -11,13 +11,28 @@ import {
 } from '../../../src/services/api/measurementsApi';
 import { apiFetch } from '../../../src/services/api/apiClient';
 import { ApiError } from '../../../src/services/api/errors';
+import {
+  getActiveServerConfig,
+  type ServerConfig,
+} from '../../../src/services/storage';
 import type { CheckInMeasurementRange } from '../../../src/types/measurements';
 
 jest.mock('../../../src/services/api/apiClient', () => ({
   apiFetch: jest.fn(),
 }));
+jest.mock('../../../src/services/storage', () => ({
+  getActiveServerConfig: jest.fn(),
+}));
 
 const mockApiFetch = apiFetch as jest.MockedFunction<typeof apiFetch>;
+const mockGetActiveServerConfig = getActiveServerConfig as jest.MockedFunction<
+  typeof getActiveServerConfig
+>;
+const defaultServerConfig: ServerConfig = {
+  id: 'server-a',
+  url: 'https://server-a.example',
+  authType: 'session',
+};
 
 const lastBody = (): Record<string, unknown> => {
   const call = mockApiFetch.mock.calls.at(-1)?.[0] as {
@@ -779,6 +794,8 @@ describe('fetchLatestManualCustomEntriesOnOrBefore — page provenance', () => {
 
 test('custom category deletion checks archive support before hiding and bypasses the check for delete_with_history', async () => {
   mockApiFetch.mockClear();
+  mockGetActiveServerConfig.mockClear();
+  mockGetActiveServerConfig.mockResolvedValue(defaultServerConfig);
   mockApiFetch.mockImplementation((options: unknown) => {
     const { endpoint, method } = options as {
       endpoint: string;
@@ -812,6 +829,7 @@ test('custom category deletion checks archive support before hiding and bypasses
 
 test('refuses to hide a custom category on a pre-archive server without issuing DELETE', async () => {
   mockApiFetch.mockClear();
+  mockGetActiveServerConfig.mockResolvedValue(defaultServerConfig);
   mockApiFetch.mockResolvedValue([{ id: 'cat-1', name: 'Waist' }]);
   await expect(deleteCustomCategory('cat-1')).rejects.toBeInstanceOf(
     CustomCategoryArchiveUnsupportedError
@@ -820,12 +838,14 @@ test('refuses to hide a custom category on a pre-archive server without issuing 
   expect(mockApiFetch).toHaveBeenCalledWith(
     expect.objectContaining({
       endpoint: '/api/measurements/custom-categories',
+      serverConfig: defaultServerConfig,
     })
   );
 });
 
 test('refuses to hide when the live category list is empty without issuing DELETE', async () => {
   mockApiFetch.mockClear();
+  mockGetActiveServerConfig.mockResolvedValue(defaultServerConfig);
   mockApiFetch.mockResolvedValue([]);
   await expect(deleteCustomCategory('cat-1')).rejects.toBeInstanceOf(
     CustomCategoryArchiveUnsupportedError
@@ -834,24 +854,77 @@ test('refuses to hide when the live category list is empty without issuing DELET
   expect(mockApiFetch).toHaveBeenCalledWith(
     expect.objectContaining({
       endpoint: '/api/measurements/custom-categories',
+      serverConfig: defaultServerConfig,
     })
   );
 });
 
 test('does not issue DELETE when the archive support check fails', async () => {
   mockApiFetch.mockClear();
+  mockGetActiveServerConfig.mockResolvedValue(defaultServerConfig);
   mockApiFetch.mockRejectedValue(new Error('offline'));
   await expect(deleteCustomCategory('cat-1')).rejects.toThrow('offline');
   expect(mockApiFetch).toHaveBeenCalledTimes(1);
   expect(mockApiFetch).toHaveBeenCalledWith(
     expect.objectContaining({
       endpoint: '/api/measurements/custom-categories',
+      serverConfig: defaultServerConfig,
     })
   );
 });
 
+test('pins the active server config across the archive check and hide DELETE', async () => {
+  const serverB: ServerConfig = {
+    id: 'server-b',
+    url: 'https://server-b.example',
+    authType: 'session',
+  };
+  mockApiFetch.mockClear();
+  mockGetActiveServerConfig.mockClear();
+  mockGetActiveServerConfig
+    .mockResolvedValueOnce(defaultServerConfig)
+    .mockResolvedValue(serverB);
+  mockApiFetch.mockImplementation((opts) => {
+    if (opts.endpoint === '/api/measurements/custom-categories') {
+      return Promise.resolve([
+        { id: 'cat-1', name: 'Waist', is_archived: false },
+      ]);
+    }
+    return Promise.resolve({});
+  });
+
+  await deleteCustomCategory('cat-1', 'hide');
+
+  expect(mockGetActiveServerConfig).toHaveBeenCalledTimes(1);
+  expect(mockApiFetch).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({
+      endpoint: '/api/measurements/custom-categories',
+      serverConfig: defaultServerConfig,
+    })
+  );
+  expect(mockApiFetch).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      endpoint: '/api/measurements/custom-categories/cat-1?mode=hide',
+      method: 'DELETE',
+      serverConfig: defaultServerConfig,
+    })
+  );
+});
+
+test('throws when no active server config is available before deleting a custom category', async () => {
+  mockApiFetch.mockClear();
+  mockGetActiveServerConfig.mockResolvedValue(null);
+  await expect(deleteCustomCategory('cat-1')).rejects.toThrow(
+    'Server configuration not found.'
+  );
+  expect(mockApiFetch).not.toHaveBeenCalled();
+});
+
 test('allows delete_with_history on a pre-archive server', async () => {
   mockApiFetch.mockClear();
+  mockGetActiveServerConfig.mockResolvedValue(defaultServerConfig);
   mockApiFetch.mockResolvedValue({});
   await deleteCustomCategory('cat-1', 'delete_with_history');
   expect(mockApiFetch).toHaveBeenCalledTimes(1);
@@ -860,6 +933,7 @@ test('allows delete_with_history on a pre-archive server', async () => {
       endpoint:
         '/api/measurements/custom-categories/cat-1?mode=delete_with_history',
       method: 'DELETE',
+      serverConfig: defaultServerConfig,
     })
   );
 });

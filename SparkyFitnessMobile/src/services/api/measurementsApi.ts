@@ -1,4 +1,4 @@
-import type { ServerConfig } from '../storage';
+import { getActiveServerConfig, type ServerConfig } from '../storage';
 import { apiFetch } from './apiClient';
 import { getCacheRow, putCacheRows } from '../../offline/cacheStore';
 import {
@@ -460,12 +460,17 @@ const serverSupportsCategoryArchive = (
 
 export const deleteCustomCategory = async (
   id: string,
-  mode: CustomCategoryDeleteMode = 'hide'
+  mode: CustomCategoryDeleteMode = 'hide',
+  serverConfig?: ServerConfig
 ): Promise<void> => {
+  const config = serverConfig ?? (await getActiveServerConfig());
+  if (!config) {
+    throw new Error('Server configuration not found.');
+  }
   // Pre-archive servers ignore ?mode=hide and permanently delete the category
   // and its history. Check the live category payload before sending DELETE.
   if (mode === 'hide') {
-    const categories = await fetchCustomCategories();
+    const categories = await fetchCustomCategories(config);
     if (!serverSupportsCategoryArchive(categories, id)) {
       throw new CustomCategoryArchiveUnsupportedError();
     }
@@ -475,6 +480,7 @@ export const deleteCustomCategory = async (
     serviceName: 'Measurements API',
     operation: 'delete custom category',
     method: 'DELETE',
+    serverConfig: config,
   });
 };
 
