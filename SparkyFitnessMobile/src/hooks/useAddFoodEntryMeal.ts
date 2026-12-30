@@ -59,7 +59,7 @@ async function createOrQueueMeal(
   if (isServerKnownUnreachable() && isQueueableFoodEntryMeal(payload)) {
     if (
       accountGeneration() === startedUnder &&
-      (await queueFoodEntryMeal(clientId, payload))
+      (await queueFoodEntryMeal(clientId, payload, startedUnder))
     ) {
       notifyOfflineFallbackUsed();
       return pendingMealFrom(clientId, payload);
@@ -75,7 +75,7 @@ async function createOrQueueMeal(
       isQueueableFoodEntryMeal(payload) &&
       (await queueAfterConnectionFailure(
         error,
-        () => queueFoodEntryMeal(clientId, payload),
+        () => queueFoodEntryMeal(clientId, payload, startedUnder),
         startedUnder
       ));
     if (queued) return pendingMealFrom(clientId, payload);

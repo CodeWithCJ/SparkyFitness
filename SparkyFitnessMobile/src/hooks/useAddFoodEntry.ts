@@ -130,7 +130,8 @@ async function createOrQueueFoodEntry(
         waiting.foodClientId,
         clientId,
         waiting.food,
-        entry
+        entry,
+        startedUnder
       ))
     ) {
       throw new Error('Could not keep the entry on the phone');
@@ -144,7 +145,7 @@ async function createOrQueueFoodEntry(
   if (isServerKnownUnreachable() && isQueueableFoodEntry(payload)) {
     if (
       accountGeneration() === startedUnder &&
-      (await queueFoodEntry(clientId, payload))
+      (await queueFoodEntry(clientId, payload, startedUnder))
     ) {
       notifyOfflineFallbackUsed();
       return pendingEntryFrom(clientId, payload);
@@ -160,7 +161,7 @@ async function createOrQueueFoodEntry(
       isQueueableFoodEntry(payload) &&
       (await queueAfterConnectionFailure(
         error,
-        () => queueFoodEntry(clientId, payload),
+        () => queueFoodEntry(clientId, payload, startedUnder),
         startedUnder
       ));
     if (queued) return pendingEntryFrom(clientId, payload);
@@ -378,7 +379,8 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
               foodClientId,
               entryClientId,
               saveFoodPayload,
-              input.createEntryPayload
+              input.createEntryPayload,
+              startedUnder
             ))
           ) {
             notifyOfflineFallbackUsed();
@@ -413,7 +415,8 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
                   foodClientId,
                   entryClientId,
                   saveFoodPayload,
-                  entry
+                  entry,
+                  startedUnder
                 ),
               startedUnder
             ));

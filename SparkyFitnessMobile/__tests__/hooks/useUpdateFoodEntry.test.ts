@@ -242,7 +242,8 @@ describe('useUpdateFoodEntry while the server is unreachable', () => {
       'e1',
       '2026-11-21',
       { quantity: 3 },
-      { quantity: 3 }
+      { quantity: 3 },
+      expect.any(Number)
     );
   });
 
@@ -280,7 +281,8 @@ describe('useUpdateFoodEntry while the server is unreachable', () => {
       'e1',
       '2026-11-21',
       { quantity: 3, meal_type_id: 'm2', entry_time: '19:30' },
-      expect.objectContaining({ meal_type: 'Dinner' })
+      expect.objectContaining({ meal_type: 'Dinner' }),
+      expect.any(Number)
     );
   });
 

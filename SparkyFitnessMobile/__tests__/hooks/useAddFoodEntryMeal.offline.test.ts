@@ -56,7 +56,11 @@ describe('useAddFoodEntryMeal while the server is unreachable', () => {
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
     const sentKey = mockCreate.mock.calls[0][0].client_id;
     expect(sentKey).toEqual(expect.any(String));
-    expect(mockQueue).toHaveBeenCalledWith(sentKey, savedMeal);
+    expect(mockQueue).toHaveBeenCalledWith(
+      sentKey,
+      savedMeal,
+      expect.any(Number)
+    );
     const meal = onSuccess.mock.calls[0][0];
     expect(isPendingEntryId(meal.id)).toBe(true);
     expect(meal.entry_date).toBe('2026-11-21');

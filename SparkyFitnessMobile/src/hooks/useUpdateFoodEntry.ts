@@ -107,7 +107,8 @@ export function useUpdateFoodEntry({
             entryId,
             entryDate,
             payload,
-            displayFromPatch(payload, preview)
+            displayFromPatch(payload, preview),
+            startedUnder
           ))
         ) {
           notifyOfflineFallbackUsed();
@@ -136,7 +137,8 @@ export function useUpdateFoodEntry({
             entryId,
             entryDate,
             payload,
-            displayFromPatch(payload, preview)
+            displayFromPatch(payload, preview),
+            startedUnder
           ))
         ) {
           return { keptOnPhone: displayFromPatch(payload, preview) };

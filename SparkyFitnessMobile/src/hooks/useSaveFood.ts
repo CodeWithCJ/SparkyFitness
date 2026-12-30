@@ -51,7 +51,7 @@ async function saveOrKeep({
   if (isServerKnownUnreachable()) {
     if (
       accountGeneration() === startedUnder &&
-      (await queueFoodCreate(clientId, null, payload, null))
+      (await queueFoodCreate(clientId, null, payload, null, startedUnder))
     ) {
       notifyOfflineFallbackUsed();
       return foodFromWaiting(clientId, payload);
@@ -65,7 +65,7 @@ async function saveOrKeep({
   } catch (error) {
     const queued = await queueAfterConnectionFailure(
       error,
-      () => queueFoodCreate(clientId, null, payload, null),
+      () => queueFoodCreate(clientId, null, payload, null, startedUnder),
       startedUnder
     );
     if (queued) return foodFromWaiting(clientId, payload);

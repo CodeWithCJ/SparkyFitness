@@ -57,7 +57,7 @@ export function useDeleteFoodEntry({
       if (isServerKnownUnreachable()) {
         if (
           accountGeneration() === startedUnder &&
-          (await queueFoodEntryDelete(entryId, entryDate))
+          (await queueFoodEntryDelete(entryId, entryDate, startedUnder))
         ) {
           notifyOfflineFallbackUsed();
           return;
@@ -74,7 +74,7 @@ export function useDeleteFoodEntry({
         if (
           accountGeneration() === startedUnder &&
           serverMayBeDown(error) &&
-          (await queueFoodEntryDelete(entryId, entryDate))
+          (await queueFoodEntryDelete(entryId, entryDate, startedUnder))
         ) {
           return;
         }

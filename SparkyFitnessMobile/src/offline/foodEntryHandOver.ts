@@ -2,6 +2,7 @@ import type { CreateFoodEntryPayload } from '../services/api/foodEntriesApi';
 import { addLog } from '../services/LogService';
 import { getActiveServerConfigId } from '../services/storage';
 import { newUuid } from '../utils/ids';
+import { accountGeneration } from './accountGeneration';
 import { getOfflineDb } from './db';
 import { notifyOutboxChanged } from './events';
 import { enqueueOutbox } from './outbox';
@@ -58,7 +59,8 @@ export function isQueueableFoodEntry(payload: CreateFoodEntryPayload): boolean {
  */
 export async function queueFoodEntry(
   clientId: string,
-  payload: FoodEntryCreatePayload
+  payload: FoodEntryCreatePayload,
+  startedUnder?: number
 ): Promise<boolean> {
   try {
     const serverConfigId = await getActiveServerConfigId();
@@ -68,6 +70,9 @@ export async function queueFoodEntry(
     // Whose it is must be known: a row nobody owns would be shown to, and
     // uploaded under, whichever account signs in next.
     if (userId == null) return false;
+    if (startedUnder !== undefined && accountGeneration() !== startedUnder) {
+      return false;
+    }
     await enqueueOutbox(db, {
       id: newUuid(),
       serverConfigId,

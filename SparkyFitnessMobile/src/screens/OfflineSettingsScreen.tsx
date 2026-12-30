@@ -188,6 +188,8 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
       // draining so polling, the offline banner, and reconnect drains stay in
       // sync, and tapping Upload now against a reverse proxy returning 404
       // cannot park creates as failed or let 404-tolerant deletes drop rows.
+      const wasConnected =
+        queryClient.getQueryData(serverConnectionQueryKey) === true;
       const connected = await queryClient
         .fetchQuery({
           queryKey: serverConnectionQueryKey,
@@ -208,7 +210,15 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
         });
         return;
       }
-      const summary = await drainOutbox('manual');
+      let summary = await drainOutbox('manual');
+      // If the connection check above transitioned from unreachable to
+      // connected, queryClient's subscriber starts drainOutbox('reconnect')
+      // before this await resumes, so the call above joins that run (which
+      // skips failed and needs_sign_in rows). Run a manual pass once it clears
+      // if rows are still waiting.
+      if (!wasConnected && summary.remaining > 0) {
+        summary = await drainOutbox('manual');
+      }
       // Runs the watch recorded alone wait in their own queue.
       // Not before the account cleanup has settled and the preferences are in,
       // as in the watch bridge: a run must not go out under another account

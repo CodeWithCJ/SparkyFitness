@@ -59,7 +59,13 @@ export function useUpdateFoodEntryMeal({
       if (isServerKnownUnreachable()) {
         if (
           accountGeneration() === startedUnder &&
-          (await queueFoodEntryMealUpdate(mealId, entryDate, payload, display))
+          (await queueFoodEntryMealUpdate(
+            mealId,
+            entryDate,
+            payload,
+            display,
+            startedUnder
+          ))
         ) {
           notifyOfflineFallbackUsed();
           return { keptOnPhone: true };
@@ -84,7 +90,13 @@ export function useUpdateFoodEntryMeal({
         if (
           accountGeneration() === startedUnder &&
           serverMayBeDown(error) &&
-          (await queueFoodEntryMealUpdate(mealId, entryDate, payload, display))
+          (await queueFoodEntryMealUpdate(
+            mealId,
+            entryDate,
+            payload,
+            display,
+            startedUnder
+          ))
         ) {
           return { keptOnPhone: true };
         }

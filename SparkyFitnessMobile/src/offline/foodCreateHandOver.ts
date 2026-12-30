@@ -4,6 +4,7 @@ import type { FoodItem } from '../types/foods';
 import { addLog } from '../services/LogService';
 import { getActiveServerConfigId } from '../services/storage';
 import { newUuid } from '../utils/ids';
+import { accountGeneration } from './accountGeneration';
 import { getOfflineDb } from './db';
 import { notifyOutboxChanged } from './events';
 import { enqueueOutbox, isOwnedBy, listUnconfirmedOutbox } from './outbox';
@@ -191,7 +192,8 @@ export async function queueFoodCreate(
   foodClientId: string,
   entryClientId: string | null,
   food: Omit<SaveFoodPayload, 'client_id'> | SaveFoodPayload,
-  entry: FoodCreateEntry | null
+  entry: FoodCreateEntry | null,
+  startedUnder?: number
 ): Promise<boolean> {
   try {
     const serverConfigId = await getActiveServerConfigId();
@@ -201,6 +203,9 @@ export async function queueFoodCreate(
     // Whose it is must be known: a row nobody owns would be shown to, and
     // uploaded under, whichever account signs in next.
     if (userId == null) return false;
+    if (startedUnder !== undefined && accountGeneration() !== startedUnder) {
+      return false;
+    }
     const plainFood: Omit<SaveFoodPayload, 'client_id'> & {
       client_id?: string;
     } = { ...food };

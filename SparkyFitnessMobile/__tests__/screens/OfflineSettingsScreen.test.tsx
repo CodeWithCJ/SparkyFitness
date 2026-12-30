@@ -9,11 +9,13 @@ import { enqueueOutbox, getOutboxRow } from '../../src/offline/outbox';
 import {
   IDENTITY_COLLECTION,
   IDENTITY_KEY,
+  drainOutbox,
 } from '../../src/offline/syncEngine';
 import {
   __clearOutboxHandlersForTests,
   registerOutboxHandler,
 } from '../../src/offline/handlers/registry';
+import { serverConnectionQueryKey } from '../../src/hooks/queryKeys';
 import type { OfflineDb } from '../../src/offline/types';
 import { createTestDb } from '../helpers/offlineTestDb';
 import Toast from 'react-native-toast-message';
@@ -83,6 +85,7 @@ describe('OfflineSettingsScreen', () => {
     jest.clearAllMocks();
     setServerKnownUnreachable(false);
     jest.mocked(checkServerConnection).mockResolvedValue(true);
+    jest.mocked(readWaitingWatchRuns).mockResolvedValue([]);
     db = await createTestDb();
     __setOfflineDbForTests(db);
   });
@@ -308,5 +311,69 @@ describe('OfflineSettingsScreen', () => {
     expect(send).not.toHaveBeenCalled();
     expect(processWatchRunQueue).not.toHaveBeenCalled();
     expect((await getOutboxRow(db, 'o1'))?.status).toBe('pending');
+  });
+
+  it('still runs a manual pass for failed rows when Upload now reconnects the server', async () => {
+    const send = jest.fn(async () => ({ outcome: 'synced' as const }));
+    registerOutboxHandler({
+      kind: 'workout_session.create',
+      payloadVersion: 1,
+      upgrade: (payload) => payload,
+      send,
+    });
+    await putCacheRows(db, 's1', IDENTITY_COLLECTION, [
+      { key: IDENTITY_KEY, payload: { id: 'u1' } },
+    ]);
+    await enqueueOutbox(db, {
+      id: 'o-failed',
+      serverConfigId: 's1',
+      userId: 'u1',
+      kind: 'workout_session.create',
+      entityId: 'session-failed',
+      entryDate: '2026-11-16',
+      payload: {},
+      payloadVersion: 1,
+    });
+    await db.run(`UPDATE outbox SET status = 'failed' WHERE id = ?`, [
+      'o-failed',
+    ]);
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    client.setQueryData(serverConnectionQueryKey, false);
+    // Simulate queryClient.ts starting drainOutbox('reconnect') synchronously
+    // when serverConnection flips from false to true.
+    client.getQueryCache().subscribe((event) => {
+      if (
+        event.type === 'updated' &&
+        event.action.type === 'success' &&
+        event.query.queryKey[0] === serverConnectionQueryKey[0] &&
+        event.query.state.data === true
+      ) {
+        void drainOutbox('reconnect');
+      }
+    });
+
+    const { findByTestId } = render(
+      <QueryClientProvider client={client}>
+        <OfflineSettingsScreen
+          navigation={mockNavigation}
+          route={{ params: undefined } as any}
+        />
+      </QueryClientProvider>
+    );
+    fireEvent.press(await findByTestId('offline-upload-now'));
+
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'success',
+          text1: 'Everything is uploaded',
+        })
+      )
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((await getOutboxRow(db, 'o-failed'))?.status).toBe('synced');
   });
 });

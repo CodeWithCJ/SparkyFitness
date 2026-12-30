@@ -4,6 +4,7 @@ import { addLog } from '../services/LogService';
 import { getActiveServerConfigId } from '../services/storage';
 import { normalizeDate } from '../utils/dateUtils';
 import { newUuid } from '../utils/ids';
+import { accountGeneration } from './accountGeneration';
 import { getCacheRow } from './cacheStore';
 import { CACHE_COLLECTIONS } from './collections';
 import { getOfflineDb } from './db';
@@ -144,7 +145,8 @@ export async function queueFoodEntryUpdate(
   entryId: string,
   entryDate: string,
   patch: UpdateFoodEntryPayload,
-  display: Partial<FoodEntry>
+  display: Partial<FoodEntry>,
+  startedUnder?: number
 ): Promise<boolean> {
   try {
     const serverConfigId = await getActiveServerConfigId();
@@ -154,6 +156,9 @@ export async function queueFoodEntryUpdate(
     // Whose it is must be known: a row nobody owns would be shown to, and
     // uploaded under, whichever account signs in next.
     if (userId == null) return false;
+    if (startedUnder !== undefined && accountGeneration() !== startedUnder) {
+      return false;
+    }
     const earlier = (await listUnconfirmedOutbox(db, serverConfigId)).find(
       (row) =>
         row.kind === FOOD_ENTRY_UPDATE &&
