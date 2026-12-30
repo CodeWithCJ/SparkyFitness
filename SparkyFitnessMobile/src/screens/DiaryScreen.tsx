@@ -1048,6 +1048,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         ) : (
           renderFoodSection(summary.foodEntries)
         )}
+        {/* A morning with nothing logged yet is when the best time to run
+            matters most, and the exercise section is left out then. */}
+        {isDayEmpty && selectedDate === toLocalDateString(new Date()) ? (
+          <RunWindowCard className="mt-2" />
+        ) : null}
         {!isDayEmpty && (
           <>
             <ExerciseSummary

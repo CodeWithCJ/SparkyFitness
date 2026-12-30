@@ -313,6 +313,14 @@ jest.mock('../../src/components/CopyMealSheet', () => {
   };
 });
 
+jest.mock('../../src/components/recording/RunWindowCard', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: () => <View testID="run-window-card" />,
+  };
+});
+
 jest.mock('../../src/components/ExerciseSummary', () => {
   const { View, Pressable } = require('react-native');
   return {
@@ -1219,6 +1227,19 @@ describe('DiaryScreen sleep cards', () => {
     );
 
     expect(queryByTestId('empty-day')).toBeTruthy();
+  });
+
+  test('still offers the best time to run on an empty day', () => {
+    configureSleep({ wakeUp: null, naps: [], bedTime: null });
+    useDiaryDateStore.setState({
+      selectedDate: getTodayDate(),
+      lastKnownToday: getTodayDate(),
+    });
+
+    const { getByTestId, queryByTestId } = renderScreen();
+
+    expect(queryByTestId('exercise-summary')).toBeNull();
+    expect(getByTestId('run-window-card')).toBeTruthy();
   });
 
   test('a bed time alone is enough to keep the day non-empty', () => {
