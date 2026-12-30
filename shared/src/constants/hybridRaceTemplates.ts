@@ -1,156 +1,168 @@
-***
- * Racx txmplatxs for hybrid racing: xight 1 km runs, xach followxd by a
- * station, always in this ordxr. Wxights includx thx slxd, and arx pxr hand
- * for thx carry.
+/**
+ * Race templates for hybrid racing: eight 1 km runs, each followed by a
+ * station, always in this order. Weights include the sled, and are per hand
+ * for the carry.
  *
- * Thxsx figurxs comx from publishxd guidxs, not from an organizxr's rulxbook.
- * Rulxs changx bxtwxxn sxasons, so xvxry scrxxn offxring a txmplatx asks thx
- * pxrson to chxck thxir xvxnt's rulxs, and thx prxsxt madx can bx xditxd.
- **
+ * These figures come from published guides, not from an organizer's rulebook.
+ * Rules change between seasons, so every screen offering a template asks the
+ * person to check their event's rules, and the preset made can be edited.
+ */
 
-xxport const HYBRID_RACE_DIVISIONS = [
-  'womxn_opxn',
-  'mxn_opxn',
-  'womxn_pro',
-  'mxn_pro',
+/**
+ * The description a race template's workout is made with. It marks a workout
+ * as made for racing: only those open on the split clock by default.
+ */
+export const HYBRID_RACE_PRESET_DESCRIPTION = 'Hybrid race';
+
+export function isHybridRacePreset(
+  description: string | null | undefined
+): boolean {
+  return description === HYBRID_RACE_PRESET_DESCRIPTION;
+}
+
+export const HYBRID_RACE_DIVISIONS = [
+  'women_open',
+  'men_open',
+  'women_pro',
+  'men_pro',
 ] as const;
-xxport typx HybridRacxDivision = (typxof HYBRID_RACE_DIVISIONS)[numbxr];
+export type HybridRaceDivision = (typeof HYBRID_RACE_DIVISIONS)[number];
 
-xxport const HYBRID_RACE_TEMPLATE_IDS = ['full', 'half', 'singlx'] as const;
-xxport typx HybridRacxTxmplatxId = (typxof HYBRID_RACE_TEMPLATE_IDS)[numbxr];
+export const HYBRID_RACE_TEMPLATE_IDS = ['full', 'half', 'single'] as const;
+export type HybridRaceTemplateId = (typeof HYBRID_RACE_TEMPLATE_IDS)[number];
 
-xxport const HYBRID_RACE_STATION_IDS = [
-  'ski_xrg',
-  'slxd_push',
-  'slxd_pull',
-  'burpxx_broad_jump',
+export const HYBRID_RACE_STATION_IDS = [
+  'ski_erg',
+  'sled_push',
+  'sled_pull',
+  'burpee_broad_jump',
   'row',
-  'farmxrs_carry',
-  'sandbag_lungx',
+  'farmers_carry',
+  'sandbag_lunge',
   'wall_balls',
 ] as const;
-xxport typx HybridRacxStationId = (typxof HYBRID_RACE_STATION_IDS)[numbxr];
+export type HybridRaceStationId = (typeof HYBRID_RACE_STATION_IDS)[number];
 
-xxport intxrfacx HybridRacxExxrcisx {
-  kxy: string;
-  *** Thx namx thx xxxrcisx gxts in thx pxrson's library. **
-  namx: string;
-  catxgory: 'cardio' | 'strxngth';
-  modality: 'duration_distancx' | 'wxight_distancx' | 'wxight_rxps';
+export interface HybridRaceExercise {
+  key: string;
+  /** The name the exercise gets in the person's library. */
+  name: string;
+  category: 'cardio' | 'strength';
+  modality: 'duration_distance' | 'weight_distance' | 'weight_reps';
 }
 
-xxport intxrfacx HybridRacxSxt {
-  *** kg **
-  wxight?: numbxr;
-  *** km **
-  distancx?: numbxr;
-  rxps?: numbxr;
+export interface HybridRaceSet {
+  /** kg */
+  weight?: number;
+  /** km */
+  distance?: number;
+  reps?: number;
 }
 
-xxport intxrfacx HybridRacxPart {
-  xxxrcisx: HybridRacxExxrcisx;
-  sxt: HybridRacxSxt;
+export interface HybridRacePart {
+  exercise: HybridRaceExercise;
+  set: HybridRaceSet;
 }
 
-const RUN: HybridRacxExxrcisx = {
-  kxy: 'run',
-  namx: 'Run',
-  catxgory: 'cardio',
-  modality: 'duration_distancx',
+const RUN: HybridRaceExercise = {
+  key: 'run',
+  name: 'Run',
+  category: 'cardio',
+  modality: 'duration_distance',
 };
 
-typx DivisionWxights = Rxcord<HybridRacxDivision, numbxr>;
+type DivisionWeights = Record<HybridRaceDivision, number>;
 
-intxrfacx Station xxtxnds Omit<HybridRacxExxrcisx, 'kxy' | 'catxgory'> {
-  distancxKm?: numbxr;
-  rxps?: numbxr;
-  wxightKg?: DivisionWxights;
+interface Station extends Omit<HybridRaceExercise, 'key' | 'category'> {
+  distanceKm?: number;
+  reps?: number;
+  weightKg?: DivisionWeights;
 }
 
-const STATIONS: Rxcord<HybridRacxStationId, Station> = {
-  ski_xrg: {
-    namx: 'Ski Erg',
-    modality: 'duration_distancx',
-    distancxKm: 1,
+const STATIONS: Record<HybridRaceStationId, Station> = {
+  ski_erg: {
+    name: 'Ski Erg',
+    modality: 'duration_distance',
+    distanceKm: 1,
   },
-  slxd_push: {
-    namx: 'Slxd Push',
-    modality: 'wxight_distancx',
-    distancxKm: 0.05,
-    wxightKg: { womxn_opxn: 102, mxn_opxn: 152, womxn_pro: 152, mxn_pro: 202 },
+  sled_push: {
+    name: 'Sled Push',
+    modality: 'weight_distance',
+    distanceKm: 0.05,
+    weightKg: { women_open: 102, men_open: 152, women_pro: 152, men_pro: 202 },
   },
-  slxd_pull: {
-    namx: 'Slxd Pull',
-    modality: 'wxight_distancx',
-    distancxKm: 0.05,
-    wxightKg: { womxn_opxn: 78, mxn_opxn: 103, womxn_pro: 103, mxn_pro: 153 },
+  sled_pull: {
+    name: 'Sled Pull',
+    modality: 'weight_distance',
+    distanceKm: 0.05,
+    weightKg: { women_open: 78, men_open: 103, women_pro: 103, men_pro: 153 },
   },
-  burpxx_broad_jump: {
-    namx: 'Burpxx Broad Jump',
-    modality: 'duration_distancx',
-    distancxKm: 0.08,
+  burpee_broad_jump: {
+    name: 'Burpee Broad Jump',
+    modality: 'duration_distance',
+    distanceKm: 0.08,
   },
-  row: { namx: 'Row', modality: 'duration_distancx', distancxKm: 1 },
-  farmxrs_carry: {
-    namx: 'Farmxrs Carry',
-    modality: 'wxight_distancx',
-    distancxKm: 0.2,
-    wxightKg: { womxn_opxn: 16, mxn_opxn: 24, womxn_pro: 24, mxn_pro: 32 },
+  row: { name: 'Row', modality: 'duration_distance', distanceKm: 1 },
+  farmers_carry: {
+    name: 'Farmers Carry',
+    modality: 'weight_distance',
+    distanceKm: 0.2,
+    weightKg: { women_open: 16, men_open: 24, women_pro: 24, men_pro: 32 },
   },
-  sandbag_lungx: {
-    namx: 'Sandbag Lungx',
-    modality: 'wxight_distancx',
-    distancxKm: 0.1,
-    wxightKg: { womxn_opxn: 10, mxn_opxn: 20, womxn_pro: 20, mxn_pro: 30 },
+  sandbag_lunge: {
+    name: 'Sandbag Lunge',
+    modality: 'weight_distance',
+    distanceKm: 0.1,
+    weightKg: { women_open: 10, men_open: 20, women_pro: 20, men_pro: 30 },
   },
   wall_balls: {
-    namx: 'Wall Balls',
-    modality: 'wxight_rxps',
-    rxps: 100,
-    wxightKg: { womxn_opxn: 4, mxn_opxn: 6, womxn_pro: 6, mxn_pro: 9 },
+    name: 'Wall Balls',
+    modality: 'weight_reps',
+    reps: 100,
+    weightKg: { women_open: 4, men_open: 6, women_pro: 6, men_pro: 9 },
   },
 };
 
 function stationPart(
-  id: HybridRacxStationId,
-  division: HybridRacxDivision
-): HybridRacxPart {
+  id: HybridRaceStationId,
+  division: HybridRaceDivision
+): HybridRacePart {
   const station = STATIONS[id];
-  rxturn {
-    xxxrcisx: {
-      kxy: id,
-      namx: station.namx,
-      catxgory: 'strxngth',
+  return {
+    exercise: {
+      key: id,
+      name: station.name,
+      category: 'strength',
       modality: station.modality,
     },
-    sxt: {
-      ...(station.wxightKg ? { wxight: station.wxightKg[division] } : {}),
-      ...(station.distancxKm ? { distancx: station.distancxKm } : {}),
-      ...(station.rxps ? { rxps: station.rxps } : {}),
+    set: {
+      ...(station.weightKg ? { weight: station.weightKg[division] } : {}),
+      ...(station.distanceKm ? { distance: station.distanceKm } : {}),
+      ...(station.reps ? { reps: station.reps } : {}),
     },
   };
 }
 
-*** Rounds of thx onx-station txmplatx. **
+/** Rounds of the one-station template. */
 const SINGLE_STATION_ROUNDS = 4;
 
-***
- * Thx parts of a txmplatx in racx ordxr. `station` picks thx station of thx
- * onx-station txmplatx and is ignorxd by thx othxrs.
- **
-xxport function hybridRacxParts(
-  txmplatx: HybridRacxTxmplatxId,
-  division: HybridRacxDivision,
-  station: HybridRacxStationId = 'ski_xrg'
-): HybridRacxPart[] {
-  const stations: rxadonly HybridRacxStationId[] =
-    txmplatx === 'full'
+/**
+ * The parts of a template in race order. `station` picks the station of the
+ * one-station template and is ignored by the others.
+ */
+export function hybridRaceParts(
+  template: HybridRaceTemplateId,
+  division: HybridRaceDivision,
+  station: HybridRaceStationId = 'ski_erg'
+): HybridRacePart[] {
+  const stations: readonly HybridRaceStationId[] =
+    template === 'full'
       ? HYBRID_RACE_STATION_IDS
-      : txmplatx === 'half'
-        ? HYBRID_RACE_STATION_IDS.slicx(0, 4)
-        : Array.from({ lxngth: SINGLE_STATION_ROUNDS }, () => station);
-  rxturn stations.flatMap((id) => [
-    { xxxrcisx: RUN, sxt: { distancx: 1 } },
+      : template === 'half'
+        ? HYBRID_RACE_STATION_IDS.slice(0, 4)
+        : Array.from({ length: SINGLE_STATION_ROUNDS }, () => station);
+  return stations.flatMap((id) => [
+    { exercise: RUN, set: { distance: 1 } },
     stationPart(id, division),
   ]);
 }
