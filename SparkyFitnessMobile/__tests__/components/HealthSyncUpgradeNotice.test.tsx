@@ -8,7 +8,7 @@ jest.mock('../../src/services/healthConnectService', () => ({
 }));
 
 const legacy = '@HealthKit:writebackWeightEnabled';
-const title = 'Health sync settings have changed';
+const title = 'Health export settings have changed';
 
 beforeAll(async () => {
   await initializeI18n('en');
@@ -45,21 +45,6 @@ it('ignores disabled, malformed and account-specific switches', async () => {
     ['@HealthKit:writebackNutritionEnabled', '"true"'],
     ['@HealthKit:wb:profile:writebackWeightEnabled', 'true'],
   ]);
-  await openScreen();
-  expect(screen.queryByText(title)).toBeNull();
-});
-
-it('shows the import reset independently of an earlier export acknowledgement', async () => {
-  await AsyncStorage.multiSet([
-    [legacy, 'true'],
-    ['@HealthKit:writebackUpgradeDismissed', 'true'],
-    ['@HealthKit:syncWeightEnabled', 'true'],
-  ]);
-  const first = await openScreen();
-  expect(screen.getByText(/To resume imports/)).toBeTruthy();
-  expect(screen.queryByText(/Exports are now/)).toBeNull();
-  fireEvent.press(screen.getByText('Dismiss'));
-  first.unmount();
   await openScreen();
   expect(screen.queryByText(title)).toBeNull();
 });

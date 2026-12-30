@@ -22,6 +22,7 @@ import {
   Alert,
   ActivityIndicator,
   AppState,
+  DeviceEventEmitter,
 } from 'react-native';
 import Button from '../components/ui/Button';
 import Icon from '../components/Icon';
@@ -392,6 +393,10 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   useFocusEffect(
     useCallback(() => {
       void initialize();
+      const restored = DeviceEventEmitter.addListener(
+        'healthImportsRestored',
+        initialize
+      );
       const unsubscribe = subscribeAccountChanged(() => {
         rangeOwner.current = null;
         dateRangeSheetRef.current?.dismiss();
@@ -406,6 +411,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       });
       return () => {
         initialization.current++;
+        restored.remove();
         unsubscribe();
       };
     }, [initialize])

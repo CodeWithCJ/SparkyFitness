@@ -1691,9 +1691,6 @@
       "writeRequired": "Please grant the permissions {{metric}} needs in {{settings}}."
     },
     "importSaveError": "Could not save your sync choices. Please try again.",
-    "healthUpgradeTitle": "Health sync settings have changed",
-    "importUpgradeMessage": "To resume imports, choose which health data to send to this account below. You’ll need to choose again if you change the server address.",
-    "exportUpgradeMessage": "Exports are now set up separately for each account. To resume, turn on the items you want to export below. Records written before the upgrade stay in your health app.",
     "writebackSaveError": "Could not save the writeback setting. Please try again.",
     "retrySyncAccount": "Unable to load sync settings for this account. Tap to retry.",
     "removal": {
@@ -1735,6 +1732,19 @@
       "quickDescription": "Sends all your health data. Workouts already synced keep the map and heart rate they have.",
       "all": "All Sync",
       "allDescription": "The same, and also re-reads the map and heart rate for workouts already synced. Slower."
+    },
+    "writebackUpgrade": {
+      "title": "Health export settings have changed",
+      "message": "Exports are now set up separately for each account. To resume, turn on the items you want to export below. Records written before the upgrade stay in your health app."
+    },
+    "importUpgrade": {
+      "title": "Restore health imports?",
+      "message": "Continue sending your previously enabled health data to this account?",
+      "detail": "Restoring keeps your last sync time and any saved history progress for this connection. You can change imports in Sync settings.",
+      "error": "Could not confirm your settings. Check your connection and try again.",
+      "restore": "Restore settings",
+      "fresh": "Start fresh",
+      "later": "Ask me next time"
     }
   },
   "syncFrequency": {

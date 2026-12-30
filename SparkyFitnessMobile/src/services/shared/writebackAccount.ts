@@ -40,7 +40,9 @@ export function subscribeHealthAccountVerified(listener: Listener) {
   };
 }
 
-async function verifyAccount(): Promise<HealthImport | null> {
+async function verifyAccount(): Promise<
+  (HealthImport & { profileName: string }) | null
+> {
   const generation = accountGeneration();
   const configGeneration = serverConfigGeneration();
   const current = () =>
@@ -56,7 +58,7 @@ async function verifyAccount(): Promise<HealthImport | null> {
         ? serverConfig.sessionToken
         : serverConfig.apiKey;
     if (!credential?.trim()) return null;
-    const profile = await apiFetch<{ id: string }>({
+    const profile = await apiFetch<{ id: string; full_name?: string | null }>({
       serverConfig,
       endpoint: '/api/identity/profiles',
       serviceName: 'HealthSync',
@@ -90,7 +92,11 @@ async function verifyAccount(): Promise<HealthImport | null> {
         // Observer setup is optional. It cannot invalidate a verified login.
       }
     }
-    return { ...account, serverConfig };
+    return {
+      ...account,
+      serverConfig,
+      profileName: profile.full_name?.trim() || profile.id,
+    };
   } catch {
     return null;
   }

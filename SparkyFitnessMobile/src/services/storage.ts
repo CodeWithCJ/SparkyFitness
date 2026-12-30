@@ -35,7 +35,7 @@ export const versionWarningStorageKey = (configId: string) =>
 const SERVER_CONFIGS_KEY = 'serverConfigs';
 const ACTIVE_SERVER_CONFIG_ID_KEY = 'activeServerConfigId';
 const TIME_RANGE_KEY = 'timeRange';
-const LAST_SYNCED_TIME_KEY = 'lastSyncedTime';
+export const LAST_SYNCED_TIME_KEY = 'lastSyncedTime';
 const LAST_WRITEBACK_TIME_KEY = 'lastWritebackTime';
 const BACKGROUND_SYNC_ENABLED_KEY = 'backgroundSyncEnabled';
 const SYNC_ON_OPEN_ENABLED_KEY = 'syncOnOpenEnabled';
