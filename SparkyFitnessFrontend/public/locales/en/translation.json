@@ -4441,6 +4441,17 @@
       "tokenStats": "Show token usage",
       "messageTimestamps": "Show message timestamps"
     },
+    "weeklyCalorieBudget": {
+      "title": "Weekly calorie budget",
+      "description": "Carry what you ate above or below your targets earlier in the week over the days left. Your week's budget is the sum of its daily targets.",
+      "maxShift": "Largest daily change",
+      "ruleCap": "A day's target never moves by more than this share of its own target, and never goes below your safety floor.",
+      "ruleCycling": "With calorie cycling on, planned high days do not count as going over, and high days take a bigger share of the change than low days.",
+      "ruleWeekStart": "The week starts on your first day of the week (Preferences). Nothing carries into the next week.",
+      "ruleCompleted": "Only finished days count. A day with nothing logged counts as on target, and today's eating moves tomorrow, not today.",
+      "ruleStartsToday": "Turning it on starts from today: earlier days of this week are not counted.",
+      "ruleExercise": "Exercise calories your adjustment mode adds back count on the day you logged them, so a workout is never counted twice."
+    },
     "fineli": {
       "dialogTitle": "Finnish Food Database (Fineli) Import",
       "dialogDescription": "Import or update the Fineli food catalog on this instance so it can be searched like any other food provider.",
@@ -5699,7 +5710,27 @@
       "added": "+{{amount}} {{unit}} from your workouts",
       "stepLabel": "Workout refuel ({{percentage}}% of {{workout}} {{unit}}):"
     },
-    "fromExercise": "+{{grams}} g from exercise"
+    "fromExercise": "+{{grams}} g from exercise",
+    "weeklyBudget": {
+      "title": "Weekly budget",
+      "used": "Used of {{total}}",
+      "remaining": "Remaining",
+      "todayTarget": "Target for this day",
+      "reasonNoDays": "No finished days counted yet this week, so this day keeps its own target.",
+      "reasonOnTrack": "You are on track for the week, so this day keeps its own target.",
+      "daysLeftOne": "1 day left",
+      "daysLeftMany": "{{count}} days left",
+      "reasonUnder": "{{amount}} {{unit}} under so far, spread over {{daysLeft}}: {{shift}} {{unit}} on this day.",
+      "reasonOver": "{{amount}} {{unit}} over so far, spread over {{daysLeft}}: {{shift}} {{unit}} on this day.",
+      "cyclingShare": "High days take a bigger share and low days a smaller one.",
+      "stepLabel": "Weekly budget:",
+      "estimateNoteCycling": "The week total is an estimate: the days left use your calorie cycling plan.",
+      "limitedByCap": "Limited to ±{{percent}}% of your daily target.",
+      "limitedByCapLater": "Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.",
+      "limitedByFloor": "A safety floor limited how the change was shared.",
+      "unloggedDays": "{{count}} day(s) with nothing logged count as on target.",
+      "estimateNote": "The week total is an estimate: the days left use this day’s base target ({{base}} {{unit}})."
+    }
   },
   "nutrientGoalDirection": {
     "min": "Min",
@@ -10041,7 +10072,7 @@
     "last90Days": "Last 90 Days",
     "corosWarning": "Note: Daily FIT file downloads are subject to COROS rate limits (up to 50/day; remaining activities are deferred to subsequent syncs). Activity workouts are synced; daily health/sleep metrics are not yet imported.",
     "capturePrivacyNote": "Warning: Raw diagnostic capture files contain your personal activity, GPS track, and health data. Review and redact any sensitive information before sharing.",
-    "polarWarning": "Note: Polar only allows syncing data recorded after you connected your account to SparkyFitness.",
+    "polarWarning": "Note: Polar gives up to 365 days of daily activity and heart rate, but only workouts uploaded after you connected your account to SparkyFitness.",
     "startDate": "Start Date",
     "syncNow": "Start Sync",
     "timeoutWarning": "For large date ranges, the browser may time out, but the server will continue syncing in the background.",
@@ -16809,5 +16840,51 @@
     "duration": "Time",
     "pace": "Pace",
     "rpe": "RPE"
+  },
+  "mealShare": {
+    "menu": "Share a copy…",
+    "title": "Share a copy of {{name}}",
+    "description": "Anyone signed in to this server who has the link can add their own copy of this meal, so send it only to people you want to have it. The copy includes its notes, photos, recipe steps and source link, with copies of the foods you made. They can change their copy freely; yours stays as it is. Later changes to your meal are not included.",
+    "active": "A link works until {{when}}.",
+    "none": "No link is active.",
+    "notShown": "This link was made before links could be shown again. Make a new link to get one you can copy.",
+    "replaces": "Making a new link stops this one, so anyone who has not used it yet needs the new link.",
+    "loadingStatus": "Checking for a live link…",
+    "statusFailed": "Could not check whether this meal has a live link.",
+    "retry": "Try again",
+    "link": "Share link",
+    "copyLink": "Copy link",
+    "copied": "Link copied",
+    "copyFailed": "Could not copy",
+    "stop": "Stop the link",
+    "stopped": "The link no longer works.",
+    "newLink": "Make a new link",
+    "create": "Make a link ({{days}} days)",
+    "errors": {
+      "invalid": "This link is not valid any more. Ask for a new one.",
+      "rateLimited": "Too many tries. Wait a few minutes and try again.",
+      "tooLarge": "This meal uses too many foods or meals to share.",
+      "notFound": "This meal was not found.",
+      "incomplete": "This meal uses a food or meal that can no longer be read, so it cannot be shared. Replace or remove that ingredient first.",
+      "notYours": "This meal uses meals or foods from another account that are not public, so it cannot be shared.",
+      "foodUnavailable": "A public food or meal this meal uses is no longer available, so the copy cannot be added. Ask for a new link.",
+      "changed": "A newer link was made for this meal, so this one was not stopped. Check the link shown now.",
+      "generic": "Something went wrong. Try again."
+    },
+    "open": {
+      "button": "Add a shared meal",
+      "title": "Add a shared meal",
+      "description": "You get your own copy, including the foods it uses, so you can change amounts, ingredients and nutrition without affecting the original.",
+      "linkLabel": "Link or code",
+      "placeholder": "Paste the link you were sent",
+      "loading": "Opening the meal…",
+      "servings": "Makes {{count}} servings",
+      "mealItem": "meal",
+      "energy": "{{value}} {{unit}}",
+      "copies": "Adds {{foods}} foods and {{meals}} meals used as ingredients to your library.",
+      "add": "Add to my meals",
+      "added": "{{name}} added to your meals",
+      "alreadyAdded": "You already have {{name}} from this link"
+    }
   }
 }

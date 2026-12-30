@@ -21,6 +21,7 @@ const { polarIntegration, processor, systemClient } = vi.hoisted(() => {
       fetchUserProfile: vi.fn(),
       fetchRecentSleepData: vi.fn(),
       fetchRecentNightlyRecharge: vi.fn(),
+      splitPolarRange: vi.fn(() => []),
     },
     processor: {
       processPolarExercises: vi.fn(),
@@ -35,6 +36,9 @@ const { polarIntegration, processor, systemClient } = vi.hoisted(() => {
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../utils/diagnosticLogger.js', () => ({ loadRawBundle: vi.fn() }));
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
+}));
 vi.mock('../db/poolManager.js', () => ({
   getSystemClient: vi.fn(async () => systemClient),
 }));
@@ -94,7 +98,10 @@ beforeEach(() => {
 
 describe('syncPolarData daily-activity dedup (issue #2471)', () => {
   it('keeps every day of the window instead of collapsing it to one', async () => {
-    polarIntegration.fetchDailyActivity.mockResolvedValue(activities());
+    polarIntegration.fetchDailyActivity.mockResolvedValue({
+      activities: activities(),
+      failed: [],
+    });
 
     await polarService.syncPolarData(UID, 'scheduled', 'provider-1');
 
@@ -107,11 +114,14 @@ describe('syncPolarData daily-activity dedup (issue #2471)', () => {
   });
 
   it('keeps the highest step count when a day reports several periods', async () => {
-    polarIntegration.fetchDailyActivity.mockResolvedValue([
-      { start_time: '2026-09-13T00:00', steps: 3000 },
-      { start_time: '2026-09-13T12:00', steps: 8154 },
-      { start_time: '2026-09-13T18:00', steps: 5000 },
-    ]);
+    polarIntegration.fetchDailyActivity.mockResolvedValue({
+      activities: [
+        { start_time: '2026-09-13T00:00', steps: 3000 },
+        { start_time: '2026-09-13T12:00', steps: 8154 },
+        { start_time: '2026-09-13T18:00', steps: 5000 },
+      ],
+      failed: [],
+    });
 
     await polarService.syncPolarData(UID, 'scheduled', 'provider-1');
 
@@ -121,10 +131,13 @@ describe('syncPolarData daily-activity dedup (issue #2471)', () => {
   });
 
   it('drops records with neither date nor start_time', async () => {
-    polarIntegration.fetchDailyActivity.mockResolvedValue([
-      { start_time: '2026-09-13T00:00', steps: 8154 },
-      { end_time: '2026-09-14T23:56', steps: 4762 },
-    ]);
+    polarIntegration.fetchDailyActivity.mockResolvedValue({
+      activities: [
+        { start_time: '2026-09-13T00:00', steps: 8154 },
+        { end_time: '2026-09-14T23:56', steps: 4762 },
+      ],
+      failed: [],
+    });
 
     await polarService.syncPolarData(UID, 'scheduled', 'provider-1');
 

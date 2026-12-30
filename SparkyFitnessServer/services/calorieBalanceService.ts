@@ -20,6 +20,7 @@ import {
   computeCaloriesRemaining,
   computeCalorieProgress,
   getGoalModeDailyAdjustment,
+  getClinicalCalorieMinimum,
   getRecommendedCalorieSafetyFloor,
   isUsableMeasuredBmr,
   resolveCalorieSafetyFloor,
@@ -127,6 +128,11 @@ export interface CalorieBalanceInputs {
    * to the Device Projection target; other modes already have it in the goal.
    */
   extraGoalKcal?: number;
+  /**
+   * The weekly calorie budget's change to the day's target. Device Projection
+   * replaces the target with its own, so it adds this back on top.
+   */
+  weeklyBudgetShiftKcal?: number;
   /** Settled Adaptive TDEE for the day, when the goal used it (#1992 estimate). */
   adaptiveTdeeKcal?: number | null;
   /**
@@ -183,6 +189,34 @@ export function adaptiveTdeeForEstimateOf(goals: unknown): number | null {
     }
   }
   return null;
+}
+
+const WEEKLY_BUDGET_SHIFT_KCAL = Symbol('weeklyBudgetShiftKcal');
+
+/**
+ * Attach the weekly calorie budget's change to a day's adjusted goals, so
+ * Device Projection, which replaces the target with its own, can keep it.
+ */
+export function attachWeeklyBudgetShiftKcal(
+  goals: object,
+  shiftKcal: number
+): void {
+  if (Number.isFinite(shiftKcal) && shiftKcal !== 0) {
+    (goals as Record<symbol, number>)[WEEKLY_BUDGET_SHIFT_KCAL] = shiftKcal;
+  }
+}
+
+/** The weekly budget change attached to adjusted goals, or 0. */
+export function weeklyBudgetShiftKcal(goals: unknown): number {
+  if (goals && typeof goals === 'object') {
+    const attached = (goals as Record<symbol, number | undefined>)[
+      WEEKLY_BUDGET_SHIFT_KCAL
+    ];
+    if (typeof attached === 'number' && Number.isFinite(attached)) {
+      return attached;
+    }
+  }
+  return 0;
 }
 
 export function projectionExtraKcal(goals: unknown): number {
@@ -624,6 +658,7 @@ export function computeCalorieBalance({
   usualActivityCalories,
   dayFraction,
   extraGoalKcal = 0,
+  weeklyBudgetShiftKcal: budgetShiftKcal = 0,
   adaptiveTdeeKcal = null,
   includeExtraGoalKcalInEstimate = true,
   includeAdaptiveTdeeInEstimate = true,
@@ -718,23 +753,38 @@ export function computeCalorieBalance({
       userPreferences?.goal_mode_weekly_change_kg ?? 0
     );
     let projectedTarget = Math.round(projectedBurn + goalModeAdjustment);
-    if (
+    // The safety floor in force. Adaptive and weekly goals hold the projection
+    // at it; a weekly budget reduction respects it in every goal mode.
+    const gender = userProfile?.gender === 'female' ? 'female' : 'male';
+    const holdsProjectionAtFloor =
       userPreferences?.goal_mode_calculation_method === 'adaptive' ||
-      userPreferences?.goal_mode === 'weekly'
-    ) {
+      userPreferences?.goal_mode === 'weekly';
+    let projectionFloor: number | null = null;
+    if (holdsProjectionAtFloor || budgetShiftKcal < 0) {
       const safetyFloor = resolveCalorieSafetyFloor(
-        userPreferences.calorie_safety_floor_mode,
-        userPreferences.calorie_safety_floor_value,
-        getRecommendedCalorieSafetyFloor(
-          bmr,
-          userProfile?.gender === 'female' ? 'female' : 'male'
-        )
+        userPreferences?.calorie_safety_floor_mode,
+        userPreferences?.calorie_safety_floor_value,
+        bmr > 0
+          ? getRecommendedCalorieSafetyFloor(bmr, gender)
+          : getClinicalCalorieMinimum(gender)
       );
       if (safetyFloor !== null) {
-        projectedTarget = Math.max(projectedTarget, Math.round(safetyFloor));
+        projectionFloor = Math.round(safetyFloor);
+        if (holdsProjectionAtFloor) {
+          projectedTarget = Math.max(projectedTarget, projectionFloor);
+        }
       }
     }
     projectedTarget += extraGoalKcal;
+    // A reduction stops at the floor, but never lifts a target already below it.
+    const shiftedTarget = projectedTarget + budgetShiftKcal;
+    projectedTarget =
+      budgetShiftKcal < 0 && projectionFloor !== null
+        ? Math.max(
+            shiftedTarget,
+            Math.min(projectedTarget, projectionFloor + extraGoalKcal)
+          )
+        : shiftedTarget;
     const projectedTargetAdjustment = projectedTarget - adjustedGoalCalories;
 
     // The device's own figures are the TDEE baseline Device Projection selects,

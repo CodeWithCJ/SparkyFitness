@@ -593,6 +593,16 @@ export function buildSettingsSearchIndex(
         ),
       ],
       [
+        'weekly-calorie-budget-enabled',
+        t('settings.weeklyCalorieBudget.title', 'Weekly calorie budget'),
+      ],
+      [
+        'weekly-calorie-budget-cap',
+        t('settings.weeklyCalorieBudget.maxShift', 'Largest daily change'),
+        undefined,
+        'weekly-calorie-budget-enabled',
+      ],
+      [
         'calorie-safety-floor-mode',
         t(
           'settings.goalMode.weeklySafetyFloorModeLabel',

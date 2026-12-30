@@ -1431,6 +1431,22 @@ $$;
 
 
 --
+-- Name: meal_share_link_by_hash(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.meal_share_link_by_hash(p_code_hash text) RETURNS TABLE(meal_id uuid, user_id uuid, snapshot jsonb, expires_at timestamp with time zone)
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT l.meal_id, l.user_id, l.snapshot, l.expires_at
+    FROM public.meal_share_links l
+   WHERE l.code_hash = p_code_hash
+     AND l.expires_at > NOW()
+     FOR SHARE;
+$$;
+
+
+--
 -- Name: normalize_openfoodfacts_gtin(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1852,6 +1868,7 @@ BEGIN
        AND NEW.breastfeeding_mode = 'off'
        AND NEW.calorie_burn_dedup_mode = 'off'
        AND NEW.workout_refuel_percentage = 0
+       AND NOT NEW.weekly_calorie_budget_enabled
        AND NOT EXISTS (
          SELECT 1 FROM public.user_calorie_rule_history WHERE user_id = NEW.user_id
        ) THEN
@@ -1866,6 +1883,7 @@ BEGIN
     prior_preferences.breastfeeding_mode := 'off';
     prior_preferences.calorie_burn_dedup_mode := 'off';
     prior_preferences.workout_refuel_percentage := 0;
+    prior_preferences.weekly_calorie_budget_enabled := FALSE;
   ELSE
     prior_preferences := OLD;
     EXECUTE format(
@@ -5508,6 +5526,36 @@ CREATE TABLE public.meal_plans (
 
 
 --
+-- Name: meal_share_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.meal_share_links (
+    meal_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    code_hash character varying(64) NOT NULL,
+    encrypted_code text,
+    code_iv text,
+    code_tag text,
+    snapshot jsonb NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_meal_share_links_snapshot_object CHECK ((jsonb_typeof(snapshot) = 'object'::text))
+);
+
+
+--
+-- Name: meal_share_redemptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.meal_share_redemptions (
+    user_id uuid NOT NULL,
+    code_hash character varying(64) NOT NULL,
+    meal_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: meal_types; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7389,6 +7437,9 @@ CREATE TABLE public.user_calorie_rule_history (
     breastfeeding_kcal_override smallint,
     calorie_burn_dedup_mode text DEFAULT 'off'::text NOT NULL,
     workout_refuel_percentage smallint DEFAULT 0 NOT NULL,
+    weekly_calorie_budget_enabled boolean DEFAULT false CONSTRAINT user_calorie_rule_history_weekly_calorie_budget_enable_not_null NOT NULL,
+    weekly_calorie_budget_max_shift_percent smallint DEFAULT 20 CONSTRAINT user_calorie_rule_history_weekly_calorie_budget_max_sh_not_null NOT NULL,
+    first_day_of_week smallint,
     CONSTRAINT user_calorie_rule_history_breastfeeding_birth_date_check CHECK (((breastfeeding_baby_birth_date IS NULL) OR (breastfeeding_baby_birth_date >= '2000-01-01'::date))),
     CONSTRAINT user_calorie_rule_history_breastfeeding_kcal_override_check CHECK (((breastfeeding_kcal_override IS NULL) OR ((breastfeeding_kcal_override >= 0) AND (breastfeeding_kcal_override <= 1500)))),
     CONSTRAINT user_calorie_rule_history_breastfeeding_mode_check CHECK ((breastfeeding_mode = ANY (ARRAY['off'::text, 'exclusive'::text, 'partial'::text]))),
@@ -7912,10 +7963,13 @@ CREATE TABLE public.user_preferences (
     cycling_ftp_watts integer,
     workout_refuel_percentage smallint DEFAULT 0 NOT NULL,
     use_garmin_step_goal boolean DEFAULT false NOT NULL,
+    weekly_calorie_budget_enabled boolean DEFAULT false NOT NULL,
+    weekly_calorie_budget_max_shift_percent smallint DEFAULT 20 CONSTRAINT user_preferences_weekly_calorie_budget_max_shift_perce_not_null NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
     CONSTRAINT chk_user_preferences_oral_care_target_seconds CHECK (((oral_care_target_seconds >= 30) AND (oral_care_target_seconds <= 600))),
+    CONSTRAINT chk_weekly_calorie_budget_max_shift_percent CHECK (((weekly_calorie_budget_max_shift_percent >= 5) AND (weekly_calorie_budget_max_shift_percent <= 50))),
     CONSTRAINT logging_level_check CHECK ((logging_level = ANY (ARRAY['DEBUG'::text, 'INFO'::text, 'WARN'::text, 'ERROR'::text, 'SILENT'::text]))),
     CONSTRAINT user_preferences_bac_display_unit_check CHECK ((bac_display_unit = ANY (ARRAY['permille'::text, 'percent'::text]))),
     CONSTRAINT user_preferences_bac_distribution_formula_check CHECK ((bac_distribution_formula = ANY (ARRAY['widmark'::text, 'watson'::text, 'seidl'::text, 'forrest'::text]))),
@@ -10319,6 +10373,22 @@ ALTER TABLE ONLY public.meal_plans
 
 
 --
+-- Name: meal_share_links meal_share_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_share_links
+    ADD CONSTRAINT meal_share_links_pkey PRIMARY KEY (meal_id);
+
+
+--
+-- Name: meal_share_redemptions meal_share_redemptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_share_redemptions
+    ADD CONSTRAINT meal_share_redemptions_pkey PRIMARY KEY (user_id, code_hash);
+
+
+--
 -- Name: meal_types meal_types_name_user_unique; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12634,6 +12704,41 @@ CREATE INDEX idx_meal_plans_logged_food_entry_meal_id ON public.meal_plans USING
 --
 
 CREATE INDEX idx_meal_plans_user_plan_date ON public.meal_plans USING btree (user_id, plan_date);
+
+
+--
+-- Name: idx_meal_share_links_code_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_meal_share_links_code_hash ON public.meal_share_links USING btree (code_hash);
+
+
+--
+-- Name: idx_meal_share_links_expires; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meal_share_links_expires ON public.meal_share_links USING btree (expires_at);
+
+
+--
+-- Name: idx_meal_share_links_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meal_share_links_user ON public.meal_share_links USING btree (user_id);
+
+
+--
+-- Name: idx_meal_share_redemptions_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meal_share_redemptions_created ON public.meal_share_redemptions USING btree (created_at);
+
+
+--
+-- Name: idx_meal_share_redemptions_meal; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meal_share_redemptions_meal ON public.meal_share_redemptions USING btree (meal_id);
 
 
 --
@@ -16139,6 +16244,38 @@ ALTER TABLE ONLY public.meal_plans
 
 
 --
+-- Name: meal_share_links meal_share_links_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_share_links
+    ADD CONSTRAINT meal_share_links_meal_id_fkey FOREIGN KEY (meal_id) REFERENCES public.meals(id) ON DELETE CASCADE;
+
+
+--
+-- Name: meal_share_links meal_share_links_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_share_links
+    ADD CONSTRAINT meal_share_links_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: meal_share_redemptions meal_share_redemptions_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_share_redemptions
+    ADD CONSTRAINT meal_share_redemptions_meal_id_fkey FOREIGN KEY (meal_id) REFERENCES public.meals(id) ON DELETE CASCADE;
+
+
+--
+-- Name: meal_share_redemptions meal_share_redemptions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_share_redemptions
+    ADD CONSTRAINT meal_share_redemptions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: meal_types meal_types_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -18638,6 +18775,18 @@ ALTER TABLE public.meal_plan_templates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meal_plans ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: meal_share_links; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.meal_share_links ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: meal_share_redemptions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.meal_share_redemptions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: meal_types; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -19651,6 +19800,20 @@ CREATE POLICY owner_policy ON public.meal_plan_template_assignments USING (((EXI
   WHERE (f.id = meal_plan_template_assignments.food_id)))) OR (((item_type)::text = 'meal'::text) AND (EXISTS ( SELECT 1
    FROM public.meals m
   WHERE (m.id = meal_plan_template_assignments.meal_id)))))));
+
+
+--
+-- Name: meal_share_links owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.meal_share_links USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: meal_share_redemptions owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.meal_share_redemptions USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -21649,6 +21812,13 @@ GRANT ALL ON FUNCTION public.mark_xp_rescore_on_disable() TO sparky_app;
 
 
 --
+-- Name: FUNCTION meal_share_link_by_hash(p_code_hash text); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.meal_share_link_by_hash(p_code_hash text) TO sparky_app;
+
+
+--
 -- Name: FUNCTION normalize_openfoodfacts_gtin(raw_code text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -22654,6 +22824,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.meal_plan_templates TO sparky_
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.meal_plans TO sparky_app;
+
+
+--
+-- Name: TABLE meal_share_links; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.meal_share_links TO sparky_app;
+
+
+--
+-- Name: TABLE meal_share_redemptions; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.meal_share_redemptions TO sparky_app;
 
 
 --

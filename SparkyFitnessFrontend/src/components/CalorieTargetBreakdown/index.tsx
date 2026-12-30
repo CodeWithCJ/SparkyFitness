@@ -53,6 +53,7 @@ export const CalorieTargetBreakdown: React.FC<CalorieTargetBreakdownProps> = ({
   bmrSource,
   adaptiveActivitySeparate = false,
   calorieCycling,
+  weeklyBudget,
   breastfeeding,
   workoutRefuel,
 }) => {
@@ -79,11 +80,11 @@ export const CalorieTargetBreakdown: React.FC<CalorieTargetBreakdownProps> = ({
   const energy = (kcal: number) =>
     `${Math.round(convertEnergy(kcal, 'kcal', energyUnit))} ${getEnergyUnitString(energyUnit)}`;
   const finalTarget =
-    calorieCycling?.status === 'active'
+    (calorieCycling?.status === 'active'
       ? calorieCycling.target
       : previewResult.finalTarget +
         (breastfeeding?.addedKcal ?? 0) +
-        (workoutRefuel?.addedKcal ?? 0);
+        (workoutRefuel?.addedKcal ?? 0)) + (weeklyBudget?.shift ?? 0);
   const goalStep = isAdaptiveMethod ? 4 : 3;
 
   const body = (
@@ -191,6 +192,7 @@ export const CalorieTargetBreakdown: React.FC<CalorieTargetBreakdownProps> = ({
             activitySeparated={activitySeparated}
             displayBmrVal={displayBmrVal}
             calorieCycling={calorieCycling}
+            weeklyBudget={weeklyBudget}
             breastfeeding={breastfeeding}
             workoutRefuel={workoutRefuel}
           />

@@ -1286,6 +1286,48 @@ describe('CalorieTargetBreakdown calorie cycling', () => {
     ).toHaveTextContent('1994');
   });
 
+  it('adds the weekly budget on top of the cycled target', () => {
+    render(
+      <CalorieTargetBreakdown
+        {...defaultProps}
+        calorieCycling={{
+          status: 'active',
+          baseTarget: 2194,
+          target: 2394,
+          delta: 200,
+          dayType: 'high',
+          floor: 1800,
+          clampedToFloor: false,
+        }}
+        weeklyBudget={{
+          weekStart: '2026-11-16',
+          weekEnd: '2026-11-22',
+          daysLeft: 5,
+          baseTarget: 2394,
+          target: 2244,
+          shift: -150,
+          uncappedShift: -150,
+          limitedBy: 'none',
+          maxShift: 479,
+          maxShiftPercent: 20,
+          floor: 1800,
+          carryover: -700,
+          allowanceSoFar: 4400,
+          eatenSoFar: 5100,
+          countedDays: 2,
+          unloggedDays: 0,
+          weekBudget: 15358,
+          followsCycling: true,
+        }}
+      />
+    );
+
+    expect(screen.getByTestId('weekly-budget-step')).toHaveTextContent('−150');
+    expect(
+      screen.getByText(/Final Energy Budget Target/).parentElement
+    ).toHaveTextContent('2244');
+  });
+
   it('says why cycling is paused', () => {
     render(
       <CalorieTargetBreakdown

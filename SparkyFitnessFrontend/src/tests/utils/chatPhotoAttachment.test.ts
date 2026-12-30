@@ -1,4 +1,4 @@
-import { lastUserImageSources } from '@/utils/chatPhotoAttachment';
+import { lastUserImageSources } from '@workspace/shared';
 
 describe('lastUserImageSources', () => {
   it('reads images from the latest user message that has any', () => {

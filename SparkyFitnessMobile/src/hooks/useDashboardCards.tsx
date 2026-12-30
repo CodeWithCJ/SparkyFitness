@@ -10,6 +10,7 @@ import { useCSSVariable } from 'uniwind';
 import { BodyBatteryStressView } from '../components/BodyBatteryStressCard';
 import { formatDateToTimeLabel } from '../utils/entryTimeDisplay';
 import CalorieRingCard from '../components/CalorieRingCard';
+import WeeklyCalorieBudgetCard from '../components/WeeklyCalorieBudgetCard';
 import CycleCard from '../components/CycleCard';
 import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
@@ -462,15 +463,22 @@ export function useDashboardCards({
           hasSupplementNutrition(summary.supplementTotals) ||
           summary.exerciseEntries.length > 0 ||
           goal > 0 ? (
-          <CalorieRingCard
-            key="calorieRing"
-            caloriesConsumed={eaten}
-            caloriesBurned={burned}
-            calorieGoal={eaten + remaining}
-            remainingCalories={remaining}
-            progressPercent={progress / 100}
-            note={calorieGoalNote(summary)}
-          />
+          <>
+            <CalorieRingCard
+              caloriesConsumed={eaten}
+              caloriesBurned={burned}
+              calorieGoal={eaten + remaining}
+              remainingCalories={remaining}
+              progressPercent={progress / 100}
+              note={calorieGoalNote(summary)}
+            />
+            {summary.weeklyCalorieBudget && (
+              <WeeklyCalorieBudgetCard
+                budget={summary.weeklyCalorieBudget}
+                eatenToday={eaten}
+              />
+            )}
+          </>
         ) : null;
       }
       case 'askSparky':

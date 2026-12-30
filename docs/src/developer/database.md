@@ -115,6 +115,8 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `meal_plan_templates`            | Reusable meal plan templates (supports multiple active plans per user)                    |
 | `meal_plan_template_assignments` | Scheduled meal templates to calendar                                                      |
 | `meal_plan_assignment_sets`      | Sets within assigned meal plans                                                           |
+| `meal_share_links`               | Share links for a copy of a meal: code hash, encrypted code, expiry and a frozen snapshot (owner-only) |
+| `meal_share_redemptions`         | The copy a person got from a meal share link, so opening the link again returns it (owner-only)        |
 
 ### Recipe Ingredient Imports (Tier 1: Owner-Only)
 

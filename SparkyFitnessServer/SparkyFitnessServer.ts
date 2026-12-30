@@ -151,6 +151,7 @@ import actionTagRoutesV2 from './routes/v2/actionTagRoutes.js';
 import routeRoutesV2 from './routes/v2/routeRoutes.js';
 import achievementRoutesV2 from './routes/v2/achievementRoutes.js';
 import challengeRoutesV2 from './routes/v2/challengeRoutes.js';
+import mealShareRoutesV2 from './routes/v2/mealShareRoutes.js';
 import dailyCompletenessRoutesV2 from './routes/v2/dailyCompletenessRoutes.js';
 import journalRoutesV2 from './routes/v2/journalRoutes.js';
 import socialRoutesV2 from './routes/v2/socialRoutes.js';
@@ -918,6 +919,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/workout-presets', workoutPresetRoutesV2);
   app.use('/api/food-entries', foodEntryRoutes);
   app.use('/api/v2/meal-copies', mealCopyRoutes);
+  app.use('/api/v2/meal-shares', mealShareRoutesV2);
   app.use('/api/food-entry-meals', foodEntryMealRoutes);
   app.use('/api/meals', mealRoutes);
   app.use('/api/daily-summary', dailySummaryRoutes);

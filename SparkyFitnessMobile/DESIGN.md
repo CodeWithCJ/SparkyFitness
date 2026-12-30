@@ -422,7 +422,9 @@ Radius classes in sections 1–5 use the app's remapped scale, not web Tailwind'
 
 ## 5. Layout Principles
 
-- Target viewport: portrait phone, about 390pt wide as the reference (358pt of content inside 16pt gutters). Small phones at 360–375pt leave 328–343pt of content. Two-column grids use percentage widths (`w-[48%]`, nutrient pills `w-[23%]`) so they shrink rather than wrap.
+- Target viewport: portrait phone, about 390pt wide as the reference (358pt of content inside 16pt gutters). Small phones at 360–375pt leave 328–343pt of content. Diary nutrient pills use four, two or one column based on the measured row width and system font scale. Both label and value can wrap.
+- Library creation tiles let both the title and subtitle wrap. Switch from two columns to one when the grid has less than 250pt of width at the current font scale.
+- In Add Food, the quantity field in `StepperInput` grows with the system font. When the unit no longer fits beside the stepper, it moves to the next line. If the field cannot fit five digits and a decimal separator between the buttons, the buttons move below it.
 - Screen gutter: 16pt on both sides (`px-4`, or `padding: 16` in scroll content); `ActiveWorkoutScreen` is the exception at 12pt (`px-3 pt-2`). Sheets do not use the screen gutter: list sheets (`BottomSheetPicker`, `ActionSheet`, unit and weekday pickers) are full-bleed with 16px row padding; date and time sheets use 8px (`px-2`); AddSheet uses 10px (`px-2.5`) with `mx-1.5` tiles; form sheets use a wider 20–24px (`px-5`/`px-6`). Centered empty states go through `StatusView` (`px-6`).
 - Vertical rhythm: margins, not `space-y`. Cards are 12pt apart on the Dashboard (`mb-3`) and 16pt in Settings (`mb-4`); diary meal cards are 8pt apart (`gap-2`). `FormScreenChrome` forms use `px-4 pt-4 pb-20 gap-4` (also `FoodForm` and `CustomNutrientFormScreen`; 3 files); other forms use `padding: 16` with `rowGap` 16–24 and a bottom of inset + 80 + the active-workout padding (`Glp1PenFormScreen`), or `px-4` bodies above a `FooterSaveBar` (`MeasurementsAddScreen`). Inside rows and cards, gaps are 6–12pt (`gap-1.5`, `gap-2`, `gap-3`).
 - Spacing scale: Tailwind's 4pt base. `global.css` defines four spacing tokens, `--spacing-1` to `--spacing-4` = 4, 8, 12 and 16px, which equal Tailwind's defaults. Half steps (`1.5`, `2.5`, `3.5` = 6, 10, 14pt) are common in controls. It also overrides the radius tokens `--radius-sm` 4, `--radius-md` 8, `--radius-lg` 12 and `--radius-xl` 16px (web Tailwind: 4, 6, 8, 12), which is why web radii must be translated by pixel value (section 4 intro).
@@ -523,7 +525,7 @@ Do:
 - Pair status washes with their ink (`bg-bg-warning` + `text-text-warning`); use `icon-*` tokens for standalone status text and glyphs.
 - Draw data in its metric token (calories, macros, hydration, exercise): the class form on Views (`bg-exercise`), and `useCSSVariable` only for Skia, SVG and icon color props.
 - Give every `Icon` an explicit token color.
-- Keep labels to one line with `numberOfLines={1}` in rows, tiles and buttons, and keep fixed-size controls stable when labels change.
+- Use `numberOfLines={1}` for labels in fixed-size rows, tiles and buttons. In responsive components that grow with the text, let labels wrap.
 - Use tabular figures for any number that ticks.
 - Give icon-only buttons an `accessibilityLabel` and an 8–10pt `hitSlop`.
 - Wire every new bottom sheet to `useSheetHardwareBack(isOpen, onBack)`: set `isOpen` to true from both `onAnimate` and `onChange` (index >= 0), and clear it only in `onDismiss`, not when the close starts, as `ActionSheet` does. Why Android Back needs this is explained in `AGENTS.md` (Styling And UI).
@@ -828,7 +830,7 @@ Variants:
 ### 9.5 Pre-PR checklist
 
 - [ ] Light, Dark and AMOLED all read correctly, on Android and on iOS (on iOS 26+, with Liquid Glass navigation on and off).
-- [ ] Nothing clips or scrolls sideways at 360pt width or with a large OS text size; labels in rows, tiles and buttons stay on one line.
+- [ ] At 360pt width and with large system text, check for clipping or unintended horizontal scrolling. Fixed-size labels stay on one line. Responsive tiles and controls show their full labels, wrapping as needed.
 - [ ] Content clears the home indicator, the keyboard and a live active-workout bar.
 - [ ] Offline, loading, error, not-found and empty states render, and pull to refresh works where offered.
 - [ ] On Android, hardware Back with any sheet open closes the sheet, not the screen.

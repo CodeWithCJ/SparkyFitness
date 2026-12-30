@@ -164,6 +164,8 @@ export const goalPresetsQueryKey = ['goalPresets'] as const;
 
 export const weeklyGoalPlansQueryKey = ['weeklyGoalPlans'] as const;
 
+export const goalsRangeRootQueryKey = ['goalsRange'] as const;
+
 export const goalsRangeQueryKey = (
   startDate: string,
   endDate: string,
