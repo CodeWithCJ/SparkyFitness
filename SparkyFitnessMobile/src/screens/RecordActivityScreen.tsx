@@ -147,6 +147,10 @@ import { useRecordingCaloriesPerHour } from '../hooks/useRecordingCaloriesPerHou
 import { estimateRecordingKcal } from '../utils/recordingCalories';
 import { saveRecordedActivity } from '../services/gpsRecordingSave';
 import { accountGeneration } from '../offline/accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
 import { queueRecordedRun } from '../offline/runHandOver';
 import { serverMayBeDown } from '../utils/serverErrors';
@@ -1252,27 +1256,11 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       const savedIndoorEstimate = session.indoor ? indoorEstimate : null;
       const acceptedIndoorEstimate =
         session.indoor === true && indoorDistanceText === null;
-      let saved: Awaited<ReturnType<typeof saveRecordedActivity>>;
-      try {
-        saved = await saveRecordedActivity(
-          session,
-          points,
-          distanceUnit,
-          savedIndoorDistanceKm,
-          savedIndoorEstimate,
-          acceptedIndoorEstimate
-        );
-      } catch (error) {
-        // The server could not be reached: keep the run in the upload queue
-        // and carry on, as the person's own Finish does for a workout. A
-        // recording made with an entry id of its own can be queued after any
-        // lost connection, a timeout included, because the server recognises
-        // the repeat; an older one never after a timeout, which may have
-        // created the entry already.
+      const queueRun = async () => {
         // The save may have created the entry before it failed, and that is
         // recorded on the stored session, not on this closure's copy.
         const latestSession = getGpsRecordingSnapshot().session;
-        const queueRun = async () =>
+        return (
           (await queueRecordedRun({
             session: latestSession?.id === session.id ? latestSession : session,
             askedUnder,
@@ -1309,8 +1297,32 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                     index: session.program.index,
                   }
                 : null,
-          })) != null;
-        const sameAccount = () => accountGeneration() === askedUnder;
+          })) != null
+        );
+      };
+      const sameAccount = () => accountGeneration() === askedUnder;
+      if (isServerKnownUnreachable() && sameAccount() && (await queueRun())) {
+        notifyOfflineFallbackUsed();
+        await finishQueuedRun();
+        return;
+      }
+      let saved: Awaited<ReturnType<typeof saveRecordedActivity>>;
+      try {
+        saved = await saveRecordedActivity(
+          session,
+          points,
+          distanceUnit,
+          savedIndoorDistanceKm,
+          savedIndoorEstimate,
+          acceptedIndoorEstimate
+        );
+      } catch (error) {
+        // The server could not be reached: keep the run in the upload queue
+        // and carry on, as the person's own Finish does for a workout. A
+        // recording made with an entry id of its own can be queued after any
+        // lost connection, a timeout included, because the server recognises
+        // the repeat; an older one never after a timeout, which may have
+        // created the entry already.
         const queued = session.entryClientId
           ? serverMayBeDown(error) && sameAccount() && (await queueRun())
           : await queueAfterConnectionFailure(

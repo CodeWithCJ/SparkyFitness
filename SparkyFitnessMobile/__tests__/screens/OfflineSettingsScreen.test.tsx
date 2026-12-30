@@ -16,6 +16,12 @@ import {
   processWatchRunQueue,
   readWaitingWatchRuns,
 } from '../../src/services/watchRunQueue';
+import { checkServerConnection } from '../../src/services/api/healthDataApi';
+import { setServerKnownUnreachable } from '../../src/offline/connection';
+
+jest.mock('../../src/services/api/healthDataApi', () => ({
+  checkServerConnection: jest.fn(async () => true),
+}));
 
 jest.mock('../../src/services/watchRunQueue', () => ({
   readWaitingWatchRuns: jest.fn(async () => []),
@@ -70,11 +76,14 @@ describe('OfflineSettingsScreen', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    setServerKnownUnreachable(false);
+    jest.mocked(checkServerConnection).mockResolvedValue(true);
     db = await createTestDb();
     __setOfflineDbForTests(db);
   });
 
   afterEach(() => {
+    setServerKnownUnreachable(false);
     __setOfflineDbForTests(null);
     db.close();
   });
@@ -250,5 +259,32 @@ describe('OfflineSettingsScreen', () => {
       /Food entry/
     );
     expect(queryByText(/Saved change/)).toBeNull();
+  });
+
+  it('does not drain when Upload now is tapped while the server check fails', async () => {
+    jest.mocked(checkServerConnection).mockResolvedValue(false);
+    jest
+      .mocked(readWaitingWatchRuns)
+      .mockResolvedValue([waitingWatchRun] as never);
+    await putCacheRows(db, 's1', IDENTITY_COLLECTION, [
+      { key: IDENTITY_KEY, payload: { id: 'u1' } },
+    ]);
+    await enqueueOutbox(db, {
+      id: 'o1',
+      serverConfigId: 's1',
+      userId: 'u1',
+      kind: 'workout_session.create',
+      entityId: 'session-1',
+      entryDate: '2026-11-16',
+      payload: {},
+      payloadVersion: 1,
+    });
+
+    const { findByTestId } = renderScreen();
+    fireEvent.press(await findByTestId('offline-upload-now'));
+
+    await waitFor(() => expect(checkServerConnection).toHaveBeenCalled());
+    expect(processWatchRunQueue).not.toHaveBeenCalled();
+    expect((await getOutboxRow(db, 'o1'))?.status).toBe('pending');
   });
 });

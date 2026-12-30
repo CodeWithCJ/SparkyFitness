@@ -1,5 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { accountGeneration } from '../offline/accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import Toast from 'react-native-toast-message';
 import i18n from '../localization/i18n';
 import {
@@ -96,6 +100,19 @@ export function useUpdateFoodEntry({
         throw new Error('A waiting entry can only change its amount');
       }
       const startedUnder = accountGeneration();
+      if (
+        isServerKnownUnreachable() &&
+        accountGeneration() === startedUnder &&
+        (await queueFoodEntryUpdate(
+          entryId,
+          entryDate,
+          payload,
+          displayFromPatch(payload, preview)
+        ))
+      ) {
+        notifyOfflineFallbackUsed();
+        return { keptOnPhone: displayFromPatch(payload, preview) };
+      }
       const requestStartedAt = Date.now();
       try {
         const saved = await updateFoodEntry(entryId, payload);

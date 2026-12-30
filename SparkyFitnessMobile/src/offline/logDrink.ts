@@ -6,6 +6,10 @@ import { ApiError } from '../services/api/errors';
 import type { WaterIntakeResponse } from '../types/measurements';
 import { newUuid } from '../utils/ids';
 import { accountGeneration } from './accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from './connection';
 import { queueAfterConnectionFailure } from './queueAfterFailure';
 import {
   queueWaterDrink,
@@ -42,6 +46,16 @@ export async function logDrinkOrQueue(
   const clientId =
     pressKey && UUID_PATTERN.test(pressKey) ? pressKey : newUuid();
   const startedUnder = accountGeneration();
+  if (isServerKnownUnreachable()) {
+    if (
+      await queueWaterDrink(clientId, { entryDate, containerId }, startedUnder)
+    ) {
+      notifyOfflineFallbackUsed();
+      return pressKey !== undefined
+        ? { queued: true, replayKey: clientId }
+        : { queued: true };
+    }
+  }
   try {
     const response = await changeWaterIntake({
       entryDate,
@@ -82,6 +96,13 @@ export async function removeDrinkOrQueue(
   containerId: number
 ): Promise<DrinkRemoval> {
   const startedUnder = accountGeneration();
+  if (isServerKnownUnreachable()) {
+    const result = await removeLatestDrinkOffline(entryDate, startedUnder);
+    if (result !== 'none' && result !== 'busy') {
+      notifyOfflineFallbackUsed();
+      return { kept: true, result };
+    }
+  }
   try {
     const response = await changeWaterIntake({
       entryDate,
@@ -128,6 +149,18 @@ export async function logCustomAmountOrQueue(
 ): Promise<DrinkResult> {
   const clientId = newUuid();
   const startedUnder = accountGeneration();
+  if (isServerKnownUnreachable()) {
+    if (
+      await queueWaterCustomAmount(
+        clientId,
+        { entryDate, waterMl },
+        startedUnder
+      )
+    ) {
+      notifyOfflineFallbackUsed();
+      return { queued: true };
+    }
+  }
   try {
     const response = await logCustomWaterAmount({
       entryDate,

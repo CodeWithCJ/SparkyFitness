@@ -30,6 +30,10 @@ import {
 } from '../services/api/exerciseApi';
 import { TimeoutError } from '../utils/concurrency';
 import { normalizeDate } from '../utils/dateUtils';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { queueWorkoutSessionDelete } from '../offline/workoutHandOver';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
@@ -423,6 +427,24 @@ async function deleteWorkoutOrQueue(
   sessionId: string,
   entryDate: string
 ): Promise<void> {
+  const showDeletedOnPhone = () =>
+    Toast.show({
+      type: 'info',
+      text1: i18n.t('offline.deleteSavedTitle', {
+        defaultValue: 'Deleted on this phone',
+      }),
+      text2: i18n.t('offline.deleteSavedMessage', {
+        defaultValue: 'It is removed from your server once it can be reached.',
+      }),
+    });
+  if (
+    isServerKnownUnreachable() &&
+    (await queueWorkoutSessionDelete(sessionId, entryDate))
+  ) {
+    notifyOfflineFallbackUsed();
+    showDeletedOnPhone();
+    return;
+  }
   try {
     await deleteWorkoutApi(sessionId);
   } catch (error) {
@@ -430,16 +452,7 @@ async function deleteWorkoutOrQueue(
       serverMayBeDown(error) &&
       (await queueWorkoutSessionDelete(sessionId, entryDate))
     ) {
-      Toast.show({
-        type: 'info',
-        text1: i18n.t('offline.deleteSavedTitle', {
-          defaultValue: 'Deleted on this phone',
-        }),
-        text2: i18n.t('offline.deleteSavedMessage', {
-          defaultValue:
-            'It is removed from your server once it can be reached.',
-        }),
-      });
+      showDeletedOnPhone();
       return;
     }
     throw error;

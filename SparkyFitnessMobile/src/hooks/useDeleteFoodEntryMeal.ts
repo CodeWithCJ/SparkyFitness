@@ -1,5 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { accountGeneration } from '../offline/accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import { Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
 import i18n from '../localization/i18n';
@@ -28,6 +32,14 @@ export function useDeleteFoodEntryMeal({
   const mutation = useMutation({
     mutationFn: async () => {
       const startedUnder = accountGeneration();
+      if (
+        isServerKnownUnreachable() &&
+        accountGeneration() === startedUnder &&
+        (await queueFoodEntryMealDelete(mealId, entryDate))
+      ) {
+        notifyOfflineFallbackUsed();
+        return;
+      }
       try {
         await deleteFoodEntryMeal(mealId);
       } catch (error) {

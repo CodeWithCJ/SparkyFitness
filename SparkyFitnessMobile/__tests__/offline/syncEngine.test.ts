@@ -1,5 +1,6 @@
 import { ApiError } from '../../src/services/api/errors';
 import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
+import { setServerKnownUnreachable } from '../../src/offline/connection';
 import { putCacheRows } from '../../src/offline/cacheStore';
 import { __setOfflineDbForTests } from '../../src/offline/db';
 import { subscribeUploadsConfirmed } from '../../src/offline/events';
@@ -53,6 +54,7 @@ describe('offline sync engine', () => {
     });
 
   beforeEach(async () => {
+    setServerKnownUnreachable(false);
     db = await createTestDb();
     __setOfflineDbForTests(db);
     __clearOutboxHandlersForTests();
@@ -71,6 +73,7 @@ describe('offline sync engine', () => {
   });
 
   afterEach(() => {
+    setServerKnownUnreachable(false);
     __setOfflineDbForTests(null);
     db.close();
   });
@@ -536,5 +539,18 @@ describe('offline sync engine', () => {
     );
     expect(sendResultFromError(refused).outcome).toBe('retry');
     expect(sendResultFromError(new ApiError('x', 403)).outcome).toBe('failed');
+  });
+
+  it('skips foreground and saved drains while the server is known unreachable', async () => {
+    await queue('a');
+    setServerKnownUnreachable(true);
+
+    expect(await drainOutbox('foreground')).toEqual({
+      synced: 0,
+      remaining: 1,
+    });
+    expect(await drainOutbox('saved')).toEqual({ synced: 0, remaining: 1 });
+    expect(send).not.toHaveBeenCalled();
+    expect((await getOutboxRow(db, 'a'))?.status).toBe('pending');
   });
 });

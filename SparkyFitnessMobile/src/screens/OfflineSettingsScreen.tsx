@@ -42,7 +42,9 @@ import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { formatLocalizedNumber, getAppLocale } from '../localization';
 import { clearCache } from '../offline/cacheStore';
+import { setServerKnownUnreachable } from '../offline/connection';
 import { getOfflineDb } from '../offline/db';
+import { checkServerConnection } from '../services/api/healthDataApi';
 import { notifyOutboxChanged } from '../offline/events';
 import {
   resolveWorkoutConflict,
@@ -180,6 +182,23 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
   const uploadNow = useCallback(async () => {
     setUploading(true);
     try {
+      // Check reachability before draining so tapping Upload now against a
+      // reverse proxy returning 404 does not mark queued creates as failed or
+      // let 404-tolerant delete handlers drop queued removals.
+      if (!(await checkServerConnection())) {
+        setServerKnownUnreachable(true);
+        Toast.show({
+          type: 'info',
+          text1: t('offline.uploadStillWaiting', {
+            defaultValue: 'Some items are still waiting',
+          }),
+          text2: t('offline.uploadStillWaitingDetail', {
+            defaultValue:
+              'They stay on this phone and upload when your server can be reached.',
+          }),
+        });
+        return;
+      }
       const summary = await drainOutbox('manual');
       // Runs the watch recorded alone wait in their own queue.
       // Not before the account cleanup has settled and the preferences are in,

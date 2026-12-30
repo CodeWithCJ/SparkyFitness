@@ -1,5 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { accountGeneration } from '../offline/accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import Toast from 'react-native-toast-message';
 import i18n from '../localization/i18n';
 import { updateFoodEntryMeal } from '../services/api/foodEntryMealsApi';
@@ -52,6 +56,14 @@ export function useUpdateFoodEntryMeal({
       display,
     }: MealChange): Promise<FoodEntryMeal | KeptOnPhone> => {
       const startedUnder = accountGeneration();
+      if (
+        isServerKnownUnreachable() &&
+        accountGeneration() === startedUnder &&
+        (await queueFoodEntryMealUpdate(mealId, entryDate, payload, display))
+      ) {
+        notifyOfflineFallbackUsed();
+        return { keptOnPhone: true };
+      }
       const requestStartedAt = Date.now();
       try {
         const saved = await updateFoodEntryMeal(mealId, payload);

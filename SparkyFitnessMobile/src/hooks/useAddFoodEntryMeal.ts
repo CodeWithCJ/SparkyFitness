@@ -7,6 +7,10 @@ import type {
   FoodEntryMealCreateData,
 } from '../types/foodEntryMeals';
 import { accountGeneration } from '../offline/accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
 import {
   isQueueableFoodEntryMeal,
@@ -52,6 +56,15 @@ async function createOrQueueMeal(
 ): Promise<FoodEntryMeal> {
   const clientId = newUuid();
   const startedUnder = accountGeneration();
+  if (
+    isServerKnownUnreachable() &&
+    isQueueableFoodEntryMeal(payload) &&
+    accountGeneration() === startedUnder &&
+    (await queueFoodEntryMeal(clientId, payload))
+  ) {
+    notifyOfflineFallbackUsed();
+    return pendingMealFrom(clientId, payload);
+  }
   try {
     return await createFoodEntryMeal({ ...payload, client_id: clientId });
   } catch (error) {

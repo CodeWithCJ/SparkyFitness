@@ -4,6 +4,10 @@ import {
   logCustomAmountOrQueue,
 } from '../../src/offline/logDrink';
 import {
+  setServerKnownUnreachable,
+  subscribeOfflineFallbackUsed,
+} from '../../src/offline/connection';
+import {
   changeWaterIntake,
   logCustomWaterAmount,
 } from '../../src/services/api/measurementsApi';
@@ -220,5 +224,57 @@ describe('logCustomAmountOrQueue', () => {
       logCustomAmountOrQueue('2026-11-21', 180)
     ).rejects.toBeInstanceOf(ApiError);
     expect(mockQueueCustom).not.toHaveBeenCalled();
+  });
+});
+
+describe('when the server is already known unreachable', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQueue.mockReset();
+    mockRemoveOffline.mockReset();
+    mockQueueCustom.mockReset();
+    setServerKnownUnreachable(true);
+  });
+
+  afterEach(() => {
+    setServerKnownUnreachable(false);
+  });
+
+  it('queues a drink without hitting the server', async () => {
+    mockChange.mockRejectedValue(new ApiError('404 page not found', 404));
+    mockQueue.mockResolvedValue(true);
+    const fallbackUsed = jest.fn();
+    const unsubscribe = subscribeOfflineFallbackUsed(fallbackUsed);
+    try {
+      expect(await logDrinkOrQueue('2026-11-21', 4)).toEqual({ queued: true });
+      expect(mockChange).not.toHaveBeenCalled();
+      expect(mockQueue).toHaveBeenCalledTimes(1);
+      expect(fallbackUsed).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('removes a drink on the phone without hitting the server', async () => {
+    mockChange.mockRejectedValue(new ApiError('404 page not found', 404));
+    mockRemoveOffline.mockResolvedValue('queued');
+
+    expect(await removeDrinkOrQueue('2026-11-21', 4)).toEqual({
+      kept: true,
+      result: 'queued',
+    });
+    expect(mockChange).not.toHaveBeenCalled();
+    expect(mockRemoveOffline).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues a custom amount without hitting the server', async () => {
+    mockLogCustom.mockRejectedValue(new ApiError('404 page not found', 404));
+    mockQueueCustom.mockResolvedValue(true);
+
+    expect(await logCustomAmountOrQueue('2026-11-21', 180)).toEqual({
+      queued: true,
+    });
+    expect(mockLogCustom).not.toHaveBeenCalled();
+    expect(mockQueueCustom).toHaveBeenCalledTimes(1);
   });
 });

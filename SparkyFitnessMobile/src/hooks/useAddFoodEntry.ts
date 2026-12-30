@@ -37,6 +37,10 @@ import {
 } from '../utils/foodDetails';
 import { persistExternalVariants } from '../utils/persistExternalVariants';
 import { accountGeneration } from '../offline/accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
 import {
   isPendingEntryId,
@@ -136,6 +140,15 @@ async function createOrQueueFoodEntry(
       food_name: waiting.food.name,
       calories: waiting.food.calories,
     });
+  }
+  if (
+    isServerKnownUnreachable() &&
+    isQueueableFoodEntry(payload) &&
+    accountGeneration() === startedUnder &&
+    (await queueFoodEntry(clientId, payload))
+  ) {
+    notifyOfflineFallbackUsed();
+    return pendingEntryFrom(clientId, payload);
   }
   try {
     return await createFoodEntry({ ...payload, client_id: clientId });
@@ -355,6 +368,27 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
       if (input.savedFood) {
         saved = input.savedFood;
       } else {
+        if (
+          isServerKnownUnreachable() &&
+          queueable &&
+          accountGeneration() === startedUnder &&
+          (await queueFoodCreate(
+            foodClientId,
+            entryClientId,
+            saveFoodPayload,
+            input.createEntryPayload
+          ))
+        ) {
+          notifyOfflineFallbackUsed();
+          return pendingEntryFrom(entryClientId, {
+            ...input.createEntryPayload,
+            food_name: saveFoodPayload.name,
+            brand_name: saveFoodPayload.brand ?? undefined,
+            serving_size: saveFoodPayload.serving_size,
+            serving_unit: saveFoodPayload.serving_unit,
+            calories: saveFoodPayload.calories,
+          });
+        }
         try {
           saved = await saveFood(
             queueable

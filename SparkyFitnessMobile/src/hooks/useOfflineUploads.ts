@@ -39,17 +39,24 @@ export function useOfflineUploads(): void {
 
   useEffect(() => {
     registerAllOutboxHandlers();
-    const uploadThenRemind = async () => {
-      await drainOutbox('foreground');
-      // Whatever is still waiting a week on is mentioned once.
-      await remindAboutLongWaitingUploads().catch(() => undefined);
-    };
-    void uploadThenRemind();
+    void remindAboutLongWaitingUploads().catch(() => undefined);
     const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void uploadThenRemind();
+      if (next !== 'active') return;
+      void (async () => {
+        // Re-check reachability before draining on resume so a reverse proxy
+        // that started returning 404 while backgrounded cannot turn queued
+        // items into failures or silently drop 404-tolerant deletes.
+        const result = await refetch();
+        if (result.data === true) {
+          await refreshOfflinePack();
+          await drainOutbox('foreground');
+          await refreshOfflineImages();
+        }
+        await remindAboutLongWaitingUploads().catch(() => undefined);
+      })();
     });
     return () => subscription.remove();
-  }, []);
+  }, [refetch]);
 
   useEffect(() => {
     // The saved pictures of the active server, so images show offline.
@@ -61,17 +68,14 @@ export function useOfflineUploads(): void {
   useEffect(() => {
     if (!isConnected) return;
     const refresh = async () => {
-      const refreshed = await refreshOfflinePack();
-      // The refresh is what records who is signed in. Uploads that were held
-      // because that was unknown (just after an account switch) can go now.
-      if (refreshed) await drainOutbox('foreground');
+      await refreshOfflinePack();
+      // Draining once connected avoids racing cold-start uploads ahead of the
+      // initial connection check, and lets rows held for an unknown identity go
+      // out right after the offline pack records who is signed in.
+      await drainOutbox('foreground');
       // Pictures follow the data they belong to (Wi-Fi only by default).
       await refreshOfflineImages();
     };
     void refresh();
-    const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void refresh();
-    });
-    return () => subscription.remove();
   }, [isConnected]);
 }

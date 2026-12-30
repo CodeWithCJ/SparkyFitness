@@ -48,6 +48,10 @@ import { newUuid } from '../utils/ids';
 import { getCacheRow, listCacheRows, putCacheRows } from './cacheStore';
 import { CACHE_COLLECTIONS } from './collections';
 import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from './connection';
+import {
   isPendingEntryId,
   pendingEntryClientId,
   pendingEntryId,
@@ -427,6 +431,10 @@ export async function readSerumCurve(
       await readInjections(medicationId)
     );
   if ((await waitingRows(INJECTION_LOG)).length > 0) return local();
+  if (isServerKnownUnreachable()) {
+    notifyOfflineFallbackUsed();
+    return local();
+  }
   try {
     return await getSerumCurve(medicationId);
   } catch (error) {

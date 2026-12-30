@@ -8,6 +8,7 @@ import {
 } from '../services/storage';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { accountGeneration } from './accountGeneration';
+import { isServerKnownUnreachable } from './connection';
 import { CACHE_COLLECTIONS, FOOD_PACK_COMPLETED_KEY } from './collections';
 import { getCacheRow } from './cacheStore';
 import { getOfflineDb } from './db';
@@ -141,6 +142,17 @@ async function drainOnce(trigger: DrainTrigger): Promise<DrainSummary> {
   // goes out, which after an account switch is another account's. Send
   // nothing; the rows stay queued for the next run.
   if (!runServerConfig) {
+    const waiting = await listUnconfirmedOutbox(db, serverConfigId);
+    return { synced: 0, remaining: waiting.length };
+  }
+  // Do not send automatic drains while the connection check already found the
+  // server unreachable (e.g. offline or a reverse proxy returning 404, which
+  // would park creates as failed and make 404-tolerant delete handlers drop
+  // queued removals). Reconnect drains run once checkServerConnection passes.
+  if (
+    (trigger === 'foreground' || trigger === 'saved') &&
+    isServerKnownUnreachable()
+  ) {
     const waiting = await listUnconfirmedOutbox(db, serverConfigId);
     return { synced: 0, remaining: waiting.length };
   }

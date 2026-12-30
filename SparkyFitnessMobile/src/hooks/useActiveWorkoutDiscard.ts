@@ -1,3 +1,7 @@
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import { queueWorkoutSessionDelete } from '../offline/workoutHandOver';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { useCallback } from 'react';
@@ -69,12 +73,19 @@ export function useActiveWorkoutDiscard({
                 .clearWorkout({ discarded: true });
               safeGoBack();
               if (neverSent) return;
-              deleteWorkout(idToDelete)
-                .then(() => {
+              void (async () => {
+                if (
+                  isServerKnownUnreachable() &&
+                  (await queueWorkoutSessionDelete(idToDelete))
+                ) {
+                  notifyOfflineFallbackUsed();
+                  return;
+                }
+                try {
+                  await deleteWorkout(idToDelete);
                   if (entryDate != null)
                     invalidateExerciseCache(queryClient, entryDate);
-                })
-                .catch(async (error: unknown) => {
+                } catch (error: unknown) {
                   // The server is away: queue the removal so the workout does
                   // not stay in the diary once it is back.
                   if (
@@ -96,7 +107,8 @@ export function useActiveWorkoutDiscard({
                       defaultValue: 'It remains in your diary.',
                     }),
                   });
-                });
+                }
+              })();
             },
           },
         ]
