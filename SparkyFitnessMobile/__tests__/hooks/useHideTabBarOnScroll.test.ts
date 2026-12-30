@@ -71,6 +71,19 @@ describe('useHideTabBarOnScroll', () => {
     expect(await scrollTo(15)).toBe(false);
     expect(await scrollTo(25)).toBe(true);
   });
+
+  it('keeps the bar hidden when clamping at the end lands below topRevealOffset', async () => {
+    const scrollTo = await setup(160);
+    for (let y = 4; y <= 160; y += 4) {
+      expect(await scrollTo(y, 905)).toBe(false);
+    }
+    // Pre-hide maxY = 905 - 700 = 205 > MIN_SCROLLABLE, so crossing 160 hides the bar.
+    expect(await scrollTo(164, 905)).toBe(true);
+    // Hiding the bottom bar shrinks maxY to 125 (<= topRevealOffset 136); the clamped
+    // offset must stay hidden until the user scrolls upward away from the end.
+    expect(await scrollTo(125, 825)).toBe(true);
+    expect(await scrollTo(120, 825)).toBe(false);
+  });
 });
 
 describe('useShowTabBarOnChange', () => {

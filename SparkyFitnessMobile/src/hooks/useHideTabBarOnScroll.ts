@@ -30,16 +30,22 @@ export function useHideTabBarOnScroll(minHideOffset = 0) {
       const safeMinHideOffset = Math.max(0, minHideOffset);
       const topRevealOffset = Math.max(0, safeMinHideOffset - TRAVEL);
 
-      if (y <= 0 || (hidden && y <= topRevealOffset)) {
+      if (y <= 0) {
         travel.current = 0;
         if (hidden) setHidden(false);
         return;
       }
       const maxY = contentSize.height - layoutMeasurement.height;
       // At the end the offset moves by itself: the bounce, and the page growing
-      // as the bar goes away.
+      // as the bar goes away. Check this before topRevealOffset so a clamped
+      // offset under a tall header does not immediately reveal the bar again.
       if (y >= maxY - 1) {
         travel.current = 0;
+        return;
+      }
+      if (hidden && y <= topRevealOffset) {
+        travel.current = 0;
+        setHidden(false);
         return;
       }
       if (dy === 0) return;
