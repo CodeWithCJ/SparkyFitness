@@ -288,6 +288,25 @@ describe('refuseRepeatedAdds', () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [
+      'another metric',
+      { action: 'log_custom_metric', category_name: 'Grip', value: 5 },
+      { action: 'log_custom_metric', category_name: 'Pushups', value: 9 },
+    ],
+    [
+      'a mood',
+      { action: 'log_mood', mood_value: 80 },
+      { action: 'log_biometrics', weight: 80 },
+    ],
+  ])('still saves %s once after an unrelated value', async (_n, a, b) => {
+    const { execute, run } = setup('Saved.', 'sparky_manage_checkin');
+    await run(a, 1);
+    await run(b, 3);
+    expect(await run(a, 5)).toContain('Already saved');
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
   it('remembers what was added when a delete is refused', async () => {
     const { execute, run } = setup();
     await run(log, 1);
@@ -313,6 +332,10 @@ describe('refuseRepeatedAdds', () => {
       '❌ No recent food photo analysis to log. Call sparky_analyze_food_image with the photo or sparky_estimate_meal_description with a description first, then log its result.',
     ],
     ['sparky_manage_checkin', 'No active fasting session.'],
+    [
+      'sparky_manage_checkin',
+      'Account: "Sam \\"S\\" Lee"\n\nNo active fasting session.',
+    ],
     [
       'sparky_plan_season',
       'Skipping a block cannot be undone. Confirm with the user first. If they agree, call this action again with confirmed=true. Nothing was changed.',

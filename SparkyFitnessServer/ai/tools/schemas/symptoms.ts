@@ -350,7 +350,7 @@ export const manageSymptomsInput = z.object({
   at: flatDateTime()
     .optional()
     .describe(
-      'update_severity: ISO timestamp with offset of the measurement (e.g. 2026-11-25T08:00:00+01:00), defaults to now'
+      "update_severity: when it was measured, in the user's local time without an offset (e.g. 2026-11-25T08:00:00), defaults to now"
     ),
   entry_date: z
     .string()
@@ -360,10 +360,14 @@ export const manageSymptomsInput = z.object({
   date: z.string().optional().describe(withDayNote('Same as entry_date')),
   started_at: flatDateTime()
     .optional()
-    .describe('ISO timestamp when symptom/episode started'),
+    .describe(
+      "When the symptom/episode started, in the user's local time without an offset"
+    ),
   ended_at: flatDateTime()
     .optional()
-    .describe('ISO timestamp when symptom/episode ended'),
+    .describe(
+      "When the symptom/episode ended, in the user's local time without an offset"
+    ),
   body_locations: z
     .array(z.string())
     .optional()
@@ -394,7 +398,7 @@ export const manageSymptomsInput = z.object({
         taken_at: flatDateTime()
           .optional()
           .describe(
-            'ISO timestamp with offset when it was taken, e.g. 2026-11-25T08:00:00+01:00'
+            "When it was taken, in the user's local time without an offset, e.g. 2026-11-25T08:00:00"
           ),
         notes: z.string().max(500).optional(),
       })

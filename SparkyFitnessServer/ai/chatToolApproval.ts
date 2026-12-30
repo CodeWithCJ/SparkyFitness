@@ -380,31 +380,64 @@ const callKey = (name: string, input: unknown): string =>
       : value
   )}`;
 
-// Adds that record the current value of something. Sending the same value again
-// is a repeat, unless another value was saved in between: then it sets it back.
-const VALUE_SETTING_ACTIONS: Readonly<Record<string, readonly string[]>> = {
-  sparky_manage_habits: ['log_habit'],
-  sparky_manage_checkin: ['log_biometrics', 'log_custom_metric', 'log_sleep'],
-  sparky_manage_symptoms: [
-    'update_severity',
-    'end_episode',
-    'mark_symptom_free',
-  ],
-  sparky_manage_water_containers: ['set_primary_water_container'],
+// Adds that record the current value of something, with the fields that name
+// what the value belongs to (none: there is only one). Sending the same value
+// again is a repeat, unless another value was saved for it in between: then it
+// sets it back.
+const VALUE_SETTING_ACTIONS: Readonly<
+  Record<string, Readonly<Record<string, readonly string[]>>>
+> = {
+  sparky_manage_habits: { log_habit: ['habit_id', 'entry_date'] },
+  sparky_manage_checkin: {
+    log_biometrics: ['action', 'entry_date'],
+    log_custom_metric: ['action', 'category_name', 'entry_date'],
+    log_sleep: ['action', 'entry_date'],
+  },
+  sparky_manage_symptoms: {
+    update_severity: ['id'],
+    end_episode: ['id'],
+    mark_symptom_free: ['entry_date'],
+  },
+  sparky_manage_water_containers: { set_primary_water_container: [] },
 };
 
-const setsAValue = (name: string, input: unknown): boolean => {
-  const actions = VALUE_SETTING_ACTIONS[name];
-  return !!actions && callRunsOnly(input, actions);
+/** The fields naming what a value-setting call sets, else undefined. */
+const valueFields = (
+  name: string,
+  input: unknown
+): readonly string[] | undefined =>
+  Object.entries(VALUE_SETTING_ACTIONS[name] ?? {}).find(([action]) =>
+    callRunsOnly(input, [action])
+  )?.[1];
+
+const fieldText = (input: unknown, field: string): string => {
+  const args = (input ?? {}) as Record<string, unknown>;
+  const value =
+    field === 'entry_date' ? (args[field] ?? args.date) : args[field];
+  return String(value ?? '').toLowerCase();
 };
+
+/** Whether two calls name the same thing, for the same person. */
+const sameTarget = (
+  fields: readonly string[],
+  one: unknown,
+  other: unknown
+): boolean =>
+  ['family_member_id', ...fields].every(
+    (field) => fieldText(one, field) === fieldText(other, field)
+  );
 
 // Tools report a failure in a few ways: an error, a warning, a request to
 // confirm first, or a copy that found nothing. None of these saved anything.
 const NOTHING_SAVED =
   /^(?:Error \[|❌|⚠️|No |Not possible|Not enough)|Nothing was (?:changed|deleted|saved)|Confirm with the user first|No entries found to copy|The original copy found no entries/;
 
+// A reply about a family member starts with a line naming the account.
+const ACCOUNT_LINE = /^Account: "(?:[^"\\]|\\.)*"\s*/;
+
 const addedNothing = (output: unknown): boolean =>
-  typeof output === 'string' && NOTHING_SAVED.test(output);
+  typeof output === 'string' &&
+  NOTHING_SAVED.test(output.replace(ACCOUNT_LINE, ''));
 
 /**
  * One request never adds the same thing twice: a model that doubts its own
@@ -414,7 +447,10 @@ const addedNothing = (output: unknown): boolean =>
  * `tools` must belong to a single request.
  */
 export function refuseRepeatedAdds(tools: ToolSet): void {
-  const added = new Map<string, { step: number; setsValue: boolean }>();
+  const added = new Map<
+    string,
+    { step: number; name: string; input: unknown; fields?: readonly string[] }
+  >();
   for (const [name, current] of Object.entries(tools)) {
     if (!current.execute || !name.startsWith('sparky_')) continue;
     const execute = current.execute;
@@ -439,11 +475,21 @@ export function refuseRepeatedAdds(tools: ToolSet): void {
             return 'Already saved earlier in this reply with exactly these values, so it was not saved again. Tell the user it is saved. If they want it twice, change the quantity of the saved entry.';
           const output: unknown = await execute(input, options);
           if (addedNothing(output)) return output;
-          // Anything else this tool saved may have changed the value.
-          for (const [earlier, { setsValue }] of added)
-            if (setsValue && earlier !== key && earlier.startsWith(`${name}:`))
+          // Another save for the same thing may have changed its value.
+          for (const [earlier, call] of added)
+            if (
+              call.fields &&
+              earlier !== key &&
+              call.name === name &&
+              sameTarget(call.fields, call.input, input)
+            )
               added.delete(earlier);
-          added.set(key, { step, setsValue: setsAValue(name, input) });
+          added.set(key, {
+            step,
+            name,
+            input,
+            fields: valueFields(name, input),
+          });
           return output;
         }
         return execute(input, options);

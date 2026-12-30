@@ -702,6 +702,7 @@ describe('followUpCategories', () => {
     ['How was my squat workout?', 'should I add weight?', 'exercise'],
     ['I ran 5 km', 'move it to before breakfast', 'exercise'],
     ['I ran 5 km', 'delete the last one', 'exercise'],
+    ['I ran 5 km', 'delete this', 'exercise'],
   ])('keeps the topic of "%s" for "%s"', (first, next, category) => {
     expect(followUpCategories(chat(first, next))).toContain(category);
   });
@@ -711,6 +712,7 @@ describe('followUpCategories', () => {
     ['I ate two bananas', 'I ran 5 km this morning'],
     ['how is my workout?', 'what medications did i miss in the last week'],
     ['how is my workout?', 'my weight over the last 30 days'],
+    ['how is my workout?', 'change this week to rest'],
     [
       'I ate two bananas',
       'I did it all today, a long run and then squats, lunges and planks',
@@ -765,12 +767,16 @@ describe('questions about how things are going', () => {
     expect(mealListCategories(message, matched)).toEqual([]);
   });
 
-  it.each(['eggs, toast and coffee', 'I had rice, dal and curd'])(
-    'still reads "%s" as a meal',
-    (message) => {
-      expect(looksLikeMealList(message)).toBe(true);
-    }
-  );
+  it.each([
+    'eggs, toast and coffee',
+    'I had rice, dal and curd',
+    'What are the calories in rice, dal and curd?',
+    'Tell me the calories of eggs, toast and coffee',
+    'I had what I usually have: eggs, toast and coffee',
+    'Can you log what I ate: eggs, toast and coffee',
+  ])('still reads "%s" as a meal', (message) => {
+    expect(looksLikeMealList(message)).toBe(true);
+  });
 });
 
 describe('everyday wording', () => {

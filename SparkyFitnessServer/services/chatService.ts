@@ -2820,9 +2820,10 @@ export function toolOutputSize(output: unknown): number {
   }
 }
 
-// A question, up to the end of its sentence.
+// A question, up to the end of its sentence, or up to the foods it is about:
+// after a colon ("what I ate: eggs, toast") or after "the calories in".
 const QUESTION_PART =
-  /\b(?:tell\s+me|show\s+me|explain|improv\w*|(?:what|how|why)\s+(?:am|do|did|does|is|are|was|were|should|can|could|would|i|my|to))\b[^.!?\n]*/gi;
+  /\b(?:tell\s+me|show\s+me|explain|improv\w*|(?:what|how|why)\s+(?:am|do|did|does|is|are|was|were|should|can|could|would|i|my|to))\b(?:(?!\b(?:calories|kcal|macros?|protein|carbs|fat|fib(?:er|re)|sugar|nutrition\w*|nutrients)\s+(?:in|of|for|from)\b)[^.!?\n:])*/gi;
 
 // A meal described as a list of foods ("half a chicken breast, a handful of
 // greens, a slice of cheddar"), exported for unit testing. Three or more
@@ -2879,7 +2880,7 @@ const FOLLOW_UP =
 export const SMALL_TALK =
   /^\W*(?:hi|hello|hey|hiya|good\s+(?:morning|evening|night)|thanks?(?:\s+(?:a\s+lot|you|so\s+much))?|thank\s+you(?:\s+so\s+much)?|thx|ty|great|nice|cool|awesome|perfect|bye|what\s+can\s+you\s+do)(?:\s+(?:there|sparky))?\W*$/i;
 const EDITS_THE_LAST_THING =
-  /^\W*(?:please\s+)?(?:change|delete|remove|move|make|undo|update|edit|fix)\s+(?:it|that|this|those|them|these)\b/i;
+  /^\W*(?:please\s+)?(?:change|delete|remove|move|make|undo|update|edit|fix)\s+(?:it|that|this(?!\s+(?:morning|afternoon|evening|week|weekend|month|year)\b)|those|them|these)\b/i;
 
 /**
  * The topic of the message before a short follow-up. The follow-up's own words
@@ -2896,7 +2897,9 @@ export function followUpCategories(
     .map((m) => extractMessageText(m).trim());
   if (!latest || !previous) return [];
   if (latest.split(/\s+/).length > FOLLOW_UP_MAX_WORDS) return [];
-  return FOLLOW_UP.test(latest) ? classifyByKeywords(previous) : [];
+  return FOLLOW_UP.test(latest) || EDITS_THE_LAST_THING.test(latest)
+    ? classifyByKeywords(previous)
+    : [];
 }
 
 /**

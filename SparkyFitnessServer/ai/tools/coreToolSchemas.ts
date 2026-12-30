@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ToolSet } from 'ai';
 import { manageFoodInput } from './schemas/food.js';
 import { manageExerciseInput } from './schemas/exercise.js';
+import { setTypeEnum } from './schemas/common.js';
 
 /**
  * Short published versions of the two largest tools, which alone were most of
@@ -172,8 +173,7 @@ const EXERCISE_FIELDS = {
   entry_id: 'Exercise diary entry UUID',
 } as const;
 
-const SET_SHAPE =
-  '{reps, weight (kg), duration (s), distance (km), rest_time (s), set_type, rpe (0-10), rir, notes}';
+const SET_SHAPE = `{reps, weight (kg), duration (s), distance (km), rest_time (s), set_type (${setTypeEnum.options.join('|')}), rpe (0-10), rir, notes}`;
 
 const coreExerciseInput = redescribe(
   manageExerciseInput
@@ -274,7 +274,7 @@ This tool can also edit saved foods (rename, servings, nutrients, notes, barcode
   sparky_manage_exercise: {
     description: `${EXERCISE_DESCRIPTION}
 
-This tool can also edit, copy or merge exercises, create or change saved workouts, rate how a workout felt, explain its suggestions, suggest alternative exercises and import from the exercise library. For those, first call sparky_enable_tools with ["exercise"]; its other actions appear in the next step.`,
+This tool can also create an exercise with a description, instructions, secondary muscles or calories per hour, edit, copy or merge exercises, create or change saved workouts, rate how a workout felt, explain its suggestions, suggest alternative exercises and import from the exercise library. For those, first call sparky_enable_tools with ["exercise"]; its other actions appear in the next step.`,
     inputSchema: coreExerciseInput,
   },
 };
