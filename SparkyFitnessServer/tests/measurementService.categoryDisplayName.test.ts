@@ -273,8 +273,52 @@ describe('hidden custom categories', () => {
         schedule_interval_days: null,
         schedule_start_date: null,
         reminder_times: null,
-      }
+      },
+      { requireArchived: true }
     );
+  });
+
+  it('throws CustomCategoryExistsError if a concurrent request already restored the hidden category', async () => {
+    vi.mocked(measurementRepository.updateCustomCategory).mockResolvedValue(
+      undefined
+    );
+    await expect(
+      measurementService.createCustomCategory('owner', 'actor', {
+        name: 'Waist',
+        measurement_type: 'cm',
+        frequency: 'Daily',
+        data_type: 'numeric',
+      })
+    ).rejects.toBeInstanceOf(CustomCategoryExistsError);
+  });
+
+  it('retries creation if a concurrent permanent delete removes the hidden category before restore', async () => {
+    vi.mocked(measurementRepository.createCustomCategory)
+      .mockResolvedValueOnce({
+        id: category.id,
+        created: false,
+        category,
+      })
+      .mockResolvedValueOnce({
+        id: 'new-cat-id',
+        created: true,
+        category: { ...category, id: 'new-cat-id', is_archived: false },
+      });
+    vi.mocked(measurementRepository.getCustomCategoryOwnerId)
+      .mockResolvedValueOnce('owner')
+      .mockResolvedValueOnce(undefined);
+    vi.mocked(measurementRepository.updateCustomCategory).mockResolvedValue(
+      undefined
+    );
+
+    await expect(
+      measurementService.createCustomCategory('owner', 'actor', {
+        name: 'Waist',
+        measurement_type: 'cm',
+        frequency: 'Daily',
+        data_type: 'numeric',
+      })
+    ).resolves.toEqual({ id: 'new-cat-id' });
   });
 
   it.each([

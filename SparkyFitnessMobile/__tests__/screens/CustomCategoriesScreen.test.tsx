@@ -1,6 +1,12 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react-native';
+import Toast from 'react-native-toast-message';
 import CustomCategoriesScreen from '../../src/screens/CustomCategoriesScreen';
 import {
   useCustomCategories,
@@ -9,7 +15,10 @@ import {
 } from '../../src/hooks/useCustomMeasurements';
 import { useMobileFeatures } from '../../src/hooks/useMobileFeatures';
 import { usePreferences } from '../../src/hooks/usePreferences';
+import { CustomCategoryArchiveUnsupportedError } from '../../src/services/api/measurementsApi';
 import type { CustomCategory } from '../../src/types/customMeasurements';
+
+jest.mock('react-native-toast-message', () => ({ show: jest.fn() }));
 
 jest.mock('../../src/components/ServerGate', () => ({
   __esModule: true,
@@ -134,6 +143,14 @@ describe('CustomCategoriesScreen', () => {
     renderScreen([category({ is_archived: true })]);
     expect(screen.getByText('Hidden')).toBeTruthy();
     expect(screen.queryByLabelText('Edit Brush Teeth')).toBeNull();
+    expect(screen.getByText('Brush Teeth').props.numberOfLines).toBe(1);
+    expect(screen.getByText('Show again').props.numberOfLines).toBe(1);
+    expect(screen.getByLabelText('Delete Brush Teeth').props.hitSlop).toEqual({
+      top: 8,
+      bottom: 8,
+      left: 10,
+      right: 10,
+    });
     fireEvent.press(screen.getByLabelText('Delete Brush Teeth'));
     expect(alert.mock.calls[0]?.[2]?.[1]?.text).toBe('Delete permanently');
     expect(remove).not.toHaveBeenCalled();
@@ -142,6 +159,22 @@ describe('CustomCategoriesScreen', () => {
       id: 'c1',
       payload: { is_archived: false },
     });
+  });
+
+  it('shows a server update error toast when hiding is unsupported by the server', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    remove.mockRejectedValueOnce(new CustomCategoryArchiveUnsupportedError());
+    renderScreen([category()]);
+    fireEvent.press(screen.getByLabelText('Delete Brush Teeth'));
+    alert.mock.calls[0]?.[2]?.[1]?.onPress?.();
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith({
+        type: 'error',
+        text1: 'Server update required',
+        text2:
+          'Update your server before hiding categories so logged history is kept.',
+      })
+    );
   });
 
   it('shows the routine group, schedule and reminder times in the list', () => {

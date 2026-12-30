@@ -439,10 +439,37 @@ export const updateCustomCategory = async (
   });
 };
 
+export class CustomCategoryArchiveUnsupportedError extends Error {
+  constructor() {
+    super(
+      'Update the server before hiding custom categories so logged history is kept.'
+    );
+    this.name = 'CustomCategoryArchiveUnsupportedError';
+  }
+}
+
+const serverSupportsCategoryArchive = (
+  categories: CustomCategory[] | undefined,
+  id: string
+): boolean => {
+  if (!Array.isArray(categories) || categories.length === 0) return false;
+  const target = categories.find((cat) => cat?.id === id);
+  if (target) return typeof target.is_archived === 'boolean';
+  return categories.every((cat) => typeof cat?.is_archived === 'boolean');
+};
+
 export const deleteCustomCategory = async (
   id: string,
   mode: CustomCategoryDeleteMode = 'hide'
 ): Promise<void> => {
+  // Pre-archive servers ignore ?mode=hide and permanently delete the category
+  // and its history. Check the live category payload before sending DELETE.
+  if (mode === 'hide') {
+    const categories = await fetchCustomCategories();
+    if (!serverSupportsCategoryArchive(categories, id)) {
+      throw new CustomCategoryArchiveUnsupportedError();
+    }
+  }
   return apiFetch<void>({
     endpoint: `/api/measurements/custom-categories/${encodeURIComponent(id)}?mode=${mode}`,
     serviceName: 'Measurements API',

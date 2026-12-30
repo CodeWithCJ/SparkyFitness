@@ -131,8 +131,21 @@ describe('custom category routine columns in the repository', () => {
       'actor',
       { display_name: null, is_archived: false }
     );
-    expect(calls[2].sql).toContain('display_name = NULL');
+    expect(calls[2].sql).toContain('display_name = $2::text');
+    expect(calls[2].params?.[1]).toBeNull();
     expect(calls[2].params?.[8]).toBe(false);
+    expect(calls[2].sql).not.toContain('AND is_archived = true');
+
+    await measurementRepository.updateCustomCategory(
+      'cat-1',
+      'owner',
+      'actor',
+      { display_name: null, is_archived: false },
+      { requireArchived: true }
+    );
+    expect(calls[3].sql).toContain('display_name = $2::text');
+    expect(calls[3].params?.[1]).toBeNull();
+    expect(calls[3].sql).toContain('AND is_archived = true');
   });
 
   it('sets is_routine when the update carries it', async () => {

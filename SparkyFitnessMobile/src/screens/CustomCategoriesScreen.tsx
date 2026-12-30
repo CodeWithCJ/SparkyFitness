@@ -29,6 +29,7 @@ import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useAppLocale } from '../localization';
+import { CustomCategoryArchiveUnsupportedError } from '../services/api/measurementsApi';
 import { getCalendarWeekdayShortNames } from '../utils/calendarLocalization';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import type { CustomCategory } from '../types/customMeasurements';
@@ -41,7 +42,10 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const [accentColor] = useCSSVariable(['--color-accent-primary']) as [string];
+  const [accentColor, dangerColor] = useCSSVariable([
+    '--color-accent-primary',
+    '--color-icon-danger',
+  ]) as [string, string];
   const [refreshing, setRefreshing] = useState(false);
   const {
     data: categories = [],
@@ -94,7 +98,20 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
                   defaultValue: 'Category deleted',
                 }),
       });
-    } catch {
+    } catch (error) {
+      if (error instanceof CustomCategoryArchiveUnsupportedError) {
+        Toast.show({
+          type: 'error',
+          text1: t('customCategories.hideServerUpdateTitle', {
+            defaultValue: 'Server update required',
+          }),
+          text2: t('customCategories.hideServerUpdateMessage', {
+            defaultValue:
+              'Update your server before hiding categories so logged history is kept.',
+          }),
+        });
+        return;
+      }
       Toast.show({
         type: 'error',
         text1:
@@ -247,7 +264,12 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
     if (item.is_archived) {
       return (
         <View className="bg-surface rounded-xl mb-3 px-4 flex-row items-center gap-3">
-          <Text className="text-base text-text-muted flex-1 py-4">{label}</Text>
+          <Text
+            numberOfLines={1}
+            className="text-base text-text-muted flex-1 py-4"
+          >
+            {label}
+          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('customCategories.showNamed', {
@@ -255,10 +277,13 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
               name: label,
             })}
             disabled={busy}
-            className="py-4"
+            className="py-4 shrink-0"
             onPress={() => changeVisibility(item.id, 'restore')}
           >
-            <Text className="text-sm font-semibold text-accent-primary">
+            <Text
+              numberOfLines={1}
+              className="text-sm font-semibold text-accent-primary"
+            >
               {t('customCategories.showAgain', { defaultValue: 'Show again' })}
             </Text>
           </Pressable>
@@ -269,10 +294,11 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
               name: label,
             })}
             disabled={busy}
-            className="py-4"
+            hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
+            className="py-4 shrink-0"
             onPress={() => confirmDelete(item)}
           >
-            <Icon name="trash" size={20} color="#dc2626" />
+            <Icon name="trash" size={20} color={dangerColor} />
           </Pressable>
         </View>
       );
@@ -331,7 +357,7 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
           className="p-4"
           onPress={() => confirmDelete(item)}
         >
-          <Icon name="trash" size={20} color="#dc2626" />
+          <Icon name="trash" size={20} color={dangerColor} />
         </Pressable>
       </View>
     );

@@ -231,7 +231,7 @@ test('opens API custom categories and preserves recorded source data on mobile',
   ).toEqual([5, 6]);
 });
 
-test('removes an archived option and falls back to glucose', () => {
+test('keeps an archived category selectable for historical readings', () => {
   const view = render(
     <MeasurementTimelineCard startDate="2026-11-02" endDate="2026-11-03" />
   );
@@ -247,8 +247,8 @@ test('removes an archived option and falls back to glucose', () => {
   view.rerender(
     <MeasurementTimelineCard startDate="2026-11-02" endDate="2026-11-03" />
   );
-  expect(timeline).toHaveBeenLastCalledWith('blood_glucose', '2026-11-03');
-  expect(screen.queryByLabelText('Measurement: CGM import')).toBeNull();
+  expect(timeline).toHaveBeenLastCalledWith('custom-cgm', '2026-11-03');
+  expect(screen.getByLabelText('Measurement: CGM import')).toBeTruthy();
 });
 
 test('keeps secondary controls closed and lets users switch from zoom to inspection', () => {

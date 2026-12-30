@@ -9705,6 +9705,8 @@
     "hiddenSuccess": "Category hidden",
     "restoreSuccess": "Category restored",
     "changeFailed": "Failed to update category",
+    "hideServerUpdateTitle": "Server update required",
+    "hideServerUpdateMessage": "Update your server before hiding categories so logged history is kept.",
     "title": "Custom measurements",
     "add": "Add category",
     "loading": "Loading custom measurements...",

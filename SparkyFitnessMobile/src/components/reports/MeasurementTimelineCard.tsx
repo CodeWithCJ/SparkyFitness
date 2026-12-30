@@ -116,8 +116,7 @@ export default function MeasurementTimelineCard({
   const { data: allCustomCategories } = useCustomCategories();
   const categoryId = allCustomCategories?.some(
     (item) =>
-      item.id === chosenCategoryId &&
-      (item.is_archived || hiddenCustomCategories.has(item.name))
+      item.id === chosenCategoryId && hiddenCustomCategories.has(item.name)
   )
     ? 'blood_glucose'
     : chosenCategoryId;
@@ -144,9 +143,7 @@ export default function MeasurementTimelineCard({
       }),
     },
     ...withoutHiddenCategories(categories.data ?? [], hiddenCustomCategories)
-      .filter(
-        (category) => !category.is_archived && category.data_type !== 'text'
-      )
+      .filter((category) => category.data_type !== 'text')
       .map((category) => ({
         value: category.id,
         label: category.display_name || category.name,

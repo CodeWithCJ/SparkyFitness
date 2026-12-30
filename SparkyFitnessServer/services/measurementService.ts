@@ -1599,31 +1599,48 @@ async function createCustomCategory(
         throw new CustomCategoryExistsError(toCreate.name, true);
       }
       const isRoutine = data.is_routine ?? false;
-      await updateCustomCategory(
-        authenticatedUserId,
-        category.id,
-        {
-          ...data,
-          display_name: data.display_name ?? null,
-          is_archived: false,
-          is_routine: isRoutine,
-          routine_group: isRoutine ? (data.routine_group ?? null) : null,
-          notes: isRoutine ? (data.notes ?? null) : null,
-          schedule_type: isRoutine ? (data.schedule_type ?? null) : null,
-          schedule_days_of_week: isRoutine
-            ? (data.schedule_days_of_week ?? null)
-            : null,
-          schedule_interval_days: isRoutine
-            ? (data.schedule_interval_days ?? null)
-            : null,
-          schedule_start_date: isRoutine
-            ? (data.schedule_start_date ?? null)
-            : null,
-          reminder_times: isRoutine ? (data.reminder_times ?? null) : null,
-        },
-        actingUserId
-      );
-      return { id: category.id };
+      try {
+        await updateCustomCategory(
+          authenticatedUserId,
+          category.id,
+          {
+            ...data,
+            display_name: data.display_name ?? null,
+            is_archived: false,
+            is_routine: isRoutine,
+            routine_group: isRoutine ? (data.routine_group ?? null) : null,
+            notes: isRoutine ? (data.notes ?? null) : null,
+            schedule_type: isRoutine ? (data.schedule_type ?? null) : null,
+            schedule_days_of_week: isRoutine
+              ? (data.schedule_days_of_week ?? null)
+              : null,
+            schedule_interval_days: isRoutine
+              ? (data.schedule_interval_days ?? null)
+              : null,
+            schedule_start_date: isRoutine
+              ? (data.schedule_start_date ?? null)
+              : null,
+            reminder_times: isRoutine ? (data.reminder_times ?? null) : null,
+          },
+          actingUserId,
+          { requireArchived: true }
+        );
+        return { id: category.id };
+      } catch (restoreError) {
+        const msg = restoreError instanceof Error ? restoreError.message : '';
+        if (
+          msg === 'Custom category not found.' ||
+          msg === 'Custom category not found or not authorized to update.'
+        ) {
+          const retry =
+            await measurementRepository.createCustomCategory(toCreate);
+          if (retry.created) {
+            return { id: retry.id };
+          }
+          throw new CustomCategoryExistsError(toCreate.name);
+        }
+        throw restoreError;
+      }
     }
     if (!created) {
       throw new CustomCategoryExistsError(toCreate.name);
@@ -1643,7 +1660,8 @@ async function updateCustomCategory(
   authenticatedUserId: string,
   id: string,
   updateData: UpdateCustomCategoryData,
-  actingUserId?: string
+  actingUserId?: string,
+  options?: { requireArchived?: boolean }
 ) {
   const actorUserId = actingUserId || authenticatedUserId;
   try {
@@ -1746,13 +1764,27 @@ async function updateCustomCategory(
       id,
       authenticatedUserId,
       actorUserId,
-      data
+      data,
+      ...(options?.requireArchived ? [{ requireArchived: true }] : [])
     );
     if (!updatedCategory) {
+      if (options?.requireArchived) {
+        const stillExists =
+          await measurementRepository.getCustomCategoryOwnerId(
+            id,
+            authenticatedUserId
+          );
+        if (stillExists) {
+          throw new CustomCategoryExistsError(
+            finalName ?? updateData.name ?? ''
+          );
+        }
+      }
       throw new Error('Custom category not found or not authorized to update.');
     }
     return updatedCategory;
   } catch (error) {
+    if (error instanceof CustomCategoryExistsError) throw error;
     log(
       'error',
       `Error updating custom category ${id} by ${authenticatedUserId}:`,

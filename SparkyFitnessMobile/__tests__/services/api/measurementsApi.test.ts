@@ -1,4 +1,5 @@
 import {
+  CustomCategoryArchiveUnsupportedError,
   deleteCustomCategory,
   updateCustomCategory,
   upsertCheckIn,
@@ -776,8 +777,18 @@ describe('fetchLatestManualCustomEntriesOnOrBefore — page provenance', () => {
   });
 });
 
-test('custom category deletion defaults to hide and requires an explicit history mode', async () => {
-  mockApiFetch.mockResolvedValue({});
+test('custom category deletion checks archive support before hiding and bypasses the check for delete_with_history', async () => {
+  mockApiFetch.mockClear();
+  mockApiFetch.mockImplementation((options: unknown) => {
+    const { endpoint, method } = options as {
+      endpoint: string;
+      method?: string;
+    };
+    if (endpoint === '/api/measurements/custom-categories' && !method) {
+      return Promise.resolve([{ id: 'cat/1', is_archived: false }]);
+    }
+    return Promise.resolve({});
+  });
   await deleteCustomCategory('cat/1');
   expect(mockApiFetch).toHaveBeenLastCalledWith(
     expect.objectContaining({
@@ -785,7 +796,9 @@ test('custom category deletion defaults to hide and requires an explicit history
       method: 'DELETE',
     })
   );
+  mockApiFetch.mockClear();
   await deleteCustomCategory('cat-2', 'delete_with_history');
+  expect(mockApiFetch).toHaveBeenCalledTimes(1);
   expect(mockApiFetch).toHaveBeenLastCalledWith(
     expect.objectContaining({
       endpoint:
@@ -795,4 +808,58 @@ test('custom category deletion defaults to hide and requires an explicit history
   );
   await updateCustomCategory('cat-2', { is_archived: false });
   expect(lastBody()).toEqual({ is_archived: false });
+});
+
+test('refuses to hide a custom category on a pre-archive server without issuing DELETE', async () => {
+  mockApiFetch.mockClear();
+  mockApiFetch.mockResolvedValue([{ id: 'cat-1', name: 'Waist' }]);
+  await expect(deleteCustomCategory('cat-1')).rejects.toBeInstanceOf(
+    CustomCategoryArchiveUnsupportedError
+  );
+  expect(mockApiFetch).toHaveBeenCalledTimes(1);
+  expect(mockApiFetch).toHaveBeenCalledWith(
+    expect.objectContaining({
+      endpoint: '/api/measurements/custom-categories',
+    })
+  );
+});
+
+test('refuses to hide when the live category list is empty without issuing DELETE', async () => {
+  mockApiFetch.mockClear();
+  mockApiFetch.mockResolvedValue([]);
+  await expect(deleteCustomCategory('cat-1')).rejects.toBeInstanceOf(
+    CustomCategoryArchiveUnsupportedError
+  );
+  expect(mockApiFetch).toHaveBeenCalledTimes(1);
+  expect(mockApiFetch).toHaveBeenCalledWith(
+    expect.objectContaining({
+      endpoint: '/api/measurements/custom-categories',
+    })
+  );
+});
+
+test('does not issue DELETE when the archive support check fails', async () => {
+  mockApiFetch.mockClear();
+  mockApiFetch.mockRejectedValue(new Error('offline'));
+  await expect(deleteCustomCategory('cat-1')).rejects.toThrow('offline');
+  expect(mockApiFetch).toHaveBeenCalledTimes(1);
+  expect(mockApiFetch).toHaveBeenCalledWith(
+    expect.objectContaining({
+      endpoint: '/api/measurements/custom-categories',
+    })
+  );
+});
+
+test('allows delete_with_history on a pre-archive server', async () => {
+  mockApiFetch.mockClear();
+  mockApiFetch.mockResolvedValue({});
+  await deleteCustomCategory('cat-1', 'delete_with_history');
+  expect(mockApiFetch).toHaveBeenCalledTimes(1);
+  expect(mockApiFetch).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      endpoint:
+        '/api/measurements/custom-categories/cat-1?mode=delete_with_history',
+      method: 'DELETE',
+    })
+  );
 });

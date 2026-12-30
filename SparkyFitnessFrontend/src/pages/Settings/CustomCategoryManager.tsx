@@ -926,11 +926,8 @@ const CustomCategoryManager = () => {
                           categoryId: category.id,
                           categoryData: { is_archived: false },
                         });
-                      } catch (error) {
-                        console.error(
-                          'Error restoring custom category:',
-                          error
-                        );
+                      } catch {
+                        // Global mutationCache handles logging and error toast.
                       }
                     }}
                   >

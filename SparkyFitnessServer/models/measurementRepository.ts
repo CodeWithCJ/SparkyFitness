@@ -1199,7 +1199,8 @@ async function updateCustomCategory(
   id: string,
   userId: string,
   actingUserId: string,
-  updateData: UpdateCustomCategoryData
+  updateData: UpdateCustomCategoryData,
+  options?: { requireArchived?: boolean }
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
@@ -1238,16 +1239,19 @@ async function updateCustomCategory(
       optionalSets.length > 0
         ? `,\n        ${optionalSets.join(',\n        ')}`
         : '';
+    const archivedGuard = options?.requireArchived
+      ? ' AND is_archived = true'
+      : '';
     const result = await client.query(
       `UPDATE custom_categories SET
         name = COALESCE($1, name),
-        display_name = ${clearDisplayName ? 'NULL' : 'COALESCE($2, display_name)'},
+        display_name = ${clearDisplayName ? '$2::text' : 'COALESCE($2, display_name)'},
         frequency = COALESCE($3, frequency),
         measurement_type = COALESCE($4, measurement_type),
         data_type = COALESCE($5, data_type),
         updated_at = now(),
         updated_by_user_id = $6${optionalSql}
-      WHERE id = $7 AND user_id = $8
+      WHERE id = $7 AND user_id = $8${archivedGuard}
       RETURNING id, name, display_name, frequency, measurement_type, data_type, is_archived,
         is_routine, routine_group, notes, schedule_type, schedule_days_of_week,
         schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date,
