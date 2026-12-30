@@ -421,6 +421,40 @@ export function buildStreakCard(
   };
 }
 
+export interface AwardShareInput {
+  date: string;
+  /** The badge or the level, in the person's language. */
+  name: string;
+  /** What it was for, or its tier. */
+  detail?: string | null;
+  level?: number | null;
+  totalXp?: number | null;
+  streakWeeks?: number | null;
+}
+
+export function buildAwardCard(
+  input: AwardShareInput,
+  { on, units, words }: ShareContext
+): ShareCardModel {
+  const format = shareFormat(units);
+  return {
+    title: words.awardTitle,
+    subtitle: on.date ? input.date : undefined,
+    hero: { value: input.name, label: input.detail ?? undefined },
+    stats: stats(
+      on.level &&
+        has(input.level) &&
+        stat(words.level, format.number(input.level)),
+      on.activeWeeks &&
+        has(input.streakWeeks) &&
+        stat(words.activeWeeks, format.number(input.streakWeeks)),
+      on.xp &&
+        has(input.totalXp) &&
+        stat(words.xp, format.number(input.totalXp))
+    ),
+  };
+}
+
 export type CycleSharePhase =
   'menstrual' | 'follicular' | 'fertile' | 'ovulation' | 'luteal';
 

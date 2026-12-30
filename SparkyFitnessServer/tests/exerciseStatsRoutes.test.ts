@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 // @ts-expect-error TS(7016): no type declarations shipped for supertest
 import request from 'supertest';
 import exerciseStatsService from '../services/exerciseStatsService.js';
+import zone2TrendService from '../services/zone2TrendService.js';
 import exerciseStatsRoutes from '../routes/exerciseStatsRoutes.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 
@@ -16,6 +17,9 @@ vi.mock('../services/exerciseStatsService.js', () => ({
     queryExerciseActivities: vi.fn(),
     getPowerCurve: vi.fn(),
   },
+}));
+vi.mock('../services/zone2TrendService.js', () => ({
+  default: { getZone2Trend: vi.fn() },
 }));
 vi.mock('../utils/permissionUtils.js', () => ({
   canAccessUserData: vi.fn().mockResolvedValue(true),
@@ -210,6 +214,41 @@ describe('GET /exercise-stats/power-curve', () => {
   });
 });
 
+describe('GET /exercise-stats/zone2-trend', () => {
+  it('reads 12 weeks from Monday by default and takes both as options', async () => {
+    vi.mocked(zone2TrendService.getZone2Trend).mockResolvedValue({
+      range: null,
+      weeks: [],
+    });
+    const res = await request(app).get('/exercise-stats/zone2-trend');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ range: null, weeks: [] });
+    expect(zone2TrendService.getZone2Trend).toHaveBeenCalledWith(
+      'user-123',
+      12,
+      1
+    );
+    await request(app).get(
+      '/exercise-stats/zone2-trend?weeks=8&weekStartsOn=0'
+    );
+    expect(zone2TrendService.getZone2Trend).toHaveBeenLastCalledWith(
+      'user-123',
+      8,
+      0
+    );
+  });
+
+  it.each(['weeks=2', 'weeks=60', 'weeks=soon', 'weekStartsOn=7'])(
+    'refuses %s',
+    async (query) => {
+      const res = await request(app).get(
+        `/exercise-stats/zone2-trend?${query}`
+      );
+      expect(res.status).toBe(400);
+    }
+  );
+});
+
 describe('switched-context delegate reports permission enforcement', () => {
   it.each([
     ['get', '/exercise-stats/summary', undefined],
@@ -219,6 +258,7 @@ describe('switched-context delegate reports permission enforcement', () => {
     ['get', '/exercise-stats/best-efforts', undefined],
     ['get', '/exercise-stats/matched-courses', undefined],
     ['get', '/exercise-stats/power-curve', undefined],
+    ['get', '/exercise-stats/zone2-trend', undefined],
   ] as const)(
     '%s %s returns 403 for a switched-context delegate lacking reports permission',
     async (method, path, body) => {

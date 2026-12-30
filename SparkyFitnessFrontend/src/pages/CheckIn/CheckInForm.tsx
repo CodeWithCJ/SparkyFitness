@@ -666,6 +666,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                 : category.measurement_type;
               const displayUnit = healthMetricUnitLabel(unitToUse, t);
               const currentValue = customValues[category.id] || '';
+              const isYesNo = category.data_type === 'boolean';
               // Previous value for this category, offered only while the field
               // is empty. The server returns manual values only, so a health
               // sample can never be adopted here.
@@ -682,16 +683,65 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                 <MeasurementField
                   key={category.id}
                   id={`custom-${category.id}`}
-                  label={`${categoryLabel} (${displayUnit})`}
+                  label={
+                    isYesNo
+                      ? categoryLabel
+                      : `${categoryLabel} (${displayUnit})`
+                  }
                   actions={
-                    <UseLastButton
-                      value={currentValue}
-                      lastValue={offerPrevious ? previousValue : null}
-                      onAdopt={adoptPrevious}
-                    />
+                    isYesNo ? undefined : (
+                      <UseLastButton
+                        value={currentValue}
+                        lastValue={offerPrevious ? previousValue : null}
+                        onAdopt={adoptPrevious}
+                      />
+                    )
                   }
                 >
-                  {isConvertible && category.data_type === 'numeric' ? (
+                  {isYesNo ? (
+                    // Saved as 'true' / 'false', as the app and routine ticks do.
+                    <div
+                      id={`custom-${category.id}`}
+                      role="group"
+                      aria-label={categoryLabel}
+                      className="grid grid-cols-3 gap-2"
+                    >
+                      {(['true', 'false'] as const).map((answer) => (
+                        <Button
+                          key={answer}
+                          type="button"
+                          variant={
+                            currentValue === answer ? 'default' : 'outline'
+                          }
+                          aria-pressed={currentValue === answer}
+                          onClick={() =>
+                            setCustomValues((prev) => ({
+                              ...prev,
+                              [category.id]:
+                                currentValue === answer ? '' : answer,
+                            }))
+                          }
+                        >
+                          {answer === 'true'
+                            ? t('common.yes', 'Yes')
+                            : t('common.no', 'No')}
+                        </Button>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={currentValue === ''}
+                        onClick={() =>
+                          setCustomValues((prev) => ({
+                            ...prev,
+                            [category.id]: '',
+                          }))
+                        }
+                      >
+                        {t('common.clear', 'Clear')}
+                      </Button>
+                    </div>
+                  ) : isConvertible && category.data_type === 'numeric' ? (
                     <UnitInput
                       id={`custom-${category.id}`}
                       type={

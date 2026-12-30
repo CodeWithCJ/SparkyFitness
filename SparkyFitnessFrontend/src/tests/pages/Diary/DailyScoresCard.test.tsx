@@ -42,6 +42,9 @@ jest.mock('@/hooks/Reports/useRecoveryV4', () => ({
     },
   })),
 }));
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ activeUserId: 'owner', isActingOnBehalf: false }),
+}));
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     formatDate: String,
@@ -381,7 +384,7 @@ it('uses one morning headline and reveals the seven-night number only on request
     screen.getByRole('button', { name: 'View Morning recovery breakdown' })
   );
   expect(
-    within(screen.getByRole('dialog')).getByText('81')
+    within(screen.getByRole('dialog')).getByText('81', { selector: 'svg text' })
   ).toBeInTheDocument();
   expect(screen.queryByText('72')).not.toBeInTheDocument();
   expect(screen.queryByText(/Recovery V4/i)).not.toBeInTheDocument();
@@ -647,6 +650,21 @@ it.each([0.02, -0.02])(
   }
 );
 
+it('keeps the recovery breakdown available after a daily scores refresh fails', () => {
+  jest.mocked(useDailyScores).mockReturnValueOnce({
+    data: data(),
+    isLoading: false,
+    isError: true,
+  } as ReturnType<typeof useDailyScores>);
+
+  render(<DailyScoresCard date="2026-11-02" userId="subject" />);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'View Morning recovery breakdown' })
+  );
+
+  expect(screen.getByRole('dialog')).toBeVisible();
+});
+
 it('shows available weekly recovery on a future date without requesting morning recovery', () => {
   const date = addDays(todayInZone('UTC'), 1);
   jest.mocked(useDailyScores).mockReturnValueOnce({
@@ -731,6 +749,13 @@ it.each([
     const detail = within(screen.getByRole('dialog'));
     expect(detail.getByText('72')).toBeVisible();
     expect(detail.getByText('Seven-night score · out of 100')).toBeVisible();
+    expect(
+      detail.queryByRole('button', { name: 'Compare with Strain' })
+    ).not.toBeInTheDocument();
+    expect(useRecoveryV4).toHaveBeenLastCalledWith(end, 7, 'subject', true, {
+      watchMorning: true,
+      hasWeeklyScore: true,
+    });
   }
 );
 

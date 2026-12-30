@@ -35,6 +35,8 @@ jest.mock('../../src/components/FormScreenChrome', () => {
 });
 jest.mock('../../src/hooks/useLabResults', () => ({
   useLabMarkers: () => ({ markers: [] }),
+  useLabMarkerAliases: () => ({ data: [] }),
+  useLabMarkerNames: () => ({ data: [] }),
 }));
 jest.mock('../../src/hooks/useProfile', () => ({
   useProfile: () => ({ profile: { gender: 'male' } }),

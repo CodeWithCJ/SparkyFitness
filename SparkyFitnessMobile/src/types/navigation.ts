@@ -16,6 +16,7 @@ import type {
   FoodPhotoLogItem,
   FoodPhotoScaleContext,
   ImmunizationResponse,
+  Injury,
   IndividualSessionResponse,
   MedicationEntry,
   MindfulnessSessionResponse,
@@ -26,6 +27,7 @@ import type {
   SharedPregnancy,
   PregnancyPrefill,
   TrainerOptions,
+  WorkoutSplitGoal,
   WorkoutFormat,
   WorkoutProgramFile,
   SocialPost,
@@ -162,10 +164,15 @@ export type RootStackParamList = {
   WorkoutPlanDetail: { template: WorkoutPlanTemplate };
   RunPrograms: undefined;
   FuelingPlan: undefined;
-  WorkoutSplits: undefined;
+  WorkoutSplits: { goal?: WorkoutSplitGoal } | undefined;
   WorkoutFinder: undefined;
   RunnerRoutines: undefined;
-  WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };
+  WorkoutSplitImport: {
+    splitId: string;
+    trainer?: TrainerOptions;
+    /** For a runner's program: the finder's answer on lifting experience. */
+    newToLifting?: boolean;
+  };
   /** A shared workout file, already checked against the shared schema. */
   WorkoutProgramImport: { program: WorkoutProgramFile };
   /** Every built-in program to look through without changing the current one. */
@@ -180,6 +187,10 @@ export type RootStackParamList = {
   RunProgramEdit: { id?: string; fromProgramId?: string } | undefined;
   PersonalRecords: undefined;
   LabResults: undefined;
+  Injuries: undefined;
+  InjuryDetail: { id: string };
+  /** `injury` edits a saved injury; without it a new one is added. */
+  InjuryForm: { injury?: Injury };
   Immunizations: undefined;
   /** `immunization` edits a saved record; without it a new one is added. */
   ImmunizationForm: { immunization?: ImmunizationResponse };
@@ -201,6 +212,8 @@ export type RootStackParamList = {
   SocialProfile: { handle: string };
   SocialPeople: undefined;
   SocialNotifications: undefined;
+  /** XP, level, badges, events and the leaderboard. */
+  Achievements: undefined;
   Challenges: undefined;
   /** One challenge's standings; `name` titles the screen until it loads. */
   ChallengeDetail: { id: string; name?: string };
@@ -679,7 +692,7 @@ export type RootStackParamList = {
   DiarySettings: SettingsTargetParams;
   OfflineSettings: SettingsTargetParams;
   CustomCategories: undefined;
-  CustomCategoryEdit: { categoryId?: string } | undefined;
+  CustomCategoryEdit: { categoryId?: string; asRoutine?: boolean } | undefined;
   WorkoutSettings: SettingsTargetParams;
   WarmupSettings: SettingsTargetParams;
   TreadmillSettings: { settingId?: string } | undefined;

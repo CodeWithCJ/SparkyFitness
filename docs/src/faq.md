@@ -63,7 +63,7 @@ https://developer.apple.com/documentation/healthkit/protecting-user-privacy
 
 *   **Do you have a mobile app?**
     Yes! Please refer to our [Android Mobile App Guide](https://github.com/CodeWithCJ/SparkyFitness/wiki/Android-Mobile-App) and [Apple Health Integration Guide](https://github.com/CodeWithCJ/SparkyFitness/wiki/Apple-Health-Integration) for detailed setup instructions.
-    - **Android**: APKs are available on the [GitHub Releases page](https://github.com/CodeWithCJ/SparkyFitness/releases). You can also join our Google Play Store Closed Testing group via the link provided on the GitHub Wiki.
+    - **Android**: APKs are available on the [GitHub Releases page](https://github.com/CodeWithCJ/SparkyFitness/releases). You can also join our Google Play Store closed testing program by following the [Google Play Beta instructions](/mobile-app/mobile-app#google-play-beta).
     - **iOS**: The app is live on the Apple App Store, and beta builds are accessible via Apple TestFlight.
 
 *   **Why are the Google closed testing or App Store builds outdated?**

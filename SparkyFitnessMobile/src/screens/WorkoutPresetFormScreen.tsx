@@ -344,6 +344,7 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
           onViewExercise={onViewExercise}
           isEligibleForPrefill={isEligibleForPrefill}
           rpeEditable={false}
+          cardioTargetsEditable
         />
       </View>
     </View>

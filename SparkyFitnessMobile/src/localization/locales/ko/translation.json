@@ -3146,7 +3146,6 @@
       "include": "{{name}} 포함",
       "nothingNew": "새로 저장된 항목이 없어요. 해당 예방접종은 이미 기록되어 있어요.",
       "pickFailed": "해당 파일을 열지 못했어요.",
-      "reviewHint": "백신 목록을 기록과 비교해 확인하세요. 같은 날 이미 기록된 항목은 선택이 해제된 상태로 시작해요.",
       "saveCount_other": "예방접종 {{count}}건 저장",
       "saveFailed": "기록이 저장됐는지 확인하지 못했어요. 다시 시도하기 전에 예방접종 목록을 확인하세요.",
       "takePhoto": "사진 찍기",
@@ -8480,26 +8479,6 @@
       "timestamp": "타임스탬프"
     }
   },
-  "testQuickLog": {
-    "title": "검사 기록",
-    "ovulation": "배란 (OPK)",
-    "pregnancy": "임신 (HPT)",
-    "recent": "최근 기록한 검사",
-    "testLogged": "검사를 기록했어요",
-    "logFailed": "검사를 기록하지 못했어요",
-    "removeFailed": "검사를 삭제하지 못했어요",
-    "results": {
-      "negative": "음성",
-      "low": "낮음",
-      "high": "높음",
-      "peak": "최고조",
-      "faint": "희미함",
-      "positive": "양성"
-    },
-    "ovulationShort": "배란",
-    "pregnancyShort": "임신",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "bumpPhotos": {
     "title": "배 사진",
     "add": "사진 추가",
@@ -8718,7 +8697,6 @@
   "activityAdd": {
     "fields": {
       "activity": "활동",
-      "duration": "시간 (분)",
       "distance": "거리 ({{unit}})",
       "caloriesWithUnit": "칼로리 ({{unit}})",
       "avgHeartRate": "평균 심박수 (bpm)",
@@ -8740,7 +8718,6 @@
       "useToday": "오늘 날짜 사용",
       "editActivityName": "활동 이름 편집",
       "selectExercise": "운동 종목 선택",
-      "duration": "시간(분)",
       "distance": "거리({{unit}})",
       "calories": "칼로리",
       "avgHeartRate": "분당 평균 심박수",
@@ -9232,7 +9209,6 @@
   "diarySelection": {
     "count_other": "{{count}}명 선택됨",
     "deleteConfirm_other": "선택한 기록 {{count}}개를 삭제할까요?",
-    "deleteFailed": "일부 기록을 삭제하지 못했어요",
     "move": "이동",
     "moveFailed": "기록을 이동하지 못했어요",
     "moveMeal": "식사 이동",
@@ -9269,9 +9245,7 @@
   },
   "cardioEffort": {
     "effort": "{{name}} 운동 강도",
-    "duration": "시간 (분)",
     "distance": "거리 ({{unit}})",
-    "durationHint": "{{name}} 시간(분)",
     "distanceHint": "{{name}} 거리({{unit}})",
     "markIncomplete": "{{name}} 미완료로 표시",
     "complete": "{{name}} 완료",
@@ -10856,12 +10830,9 @@
         "lastNight": "어젯밤 {{value}} {{unit}}"
       },
       "loadFailed": "준비도를 불러오지 못했어요.",
-      "outOf": "준비도 (100점 만점)",
       "fitness": "체력",
       "fatigue": "피로도",
-      "formLabel": "컨디션",
-      "title": "준비도와 컨디션",
-      "subtitleRecovery": "오늘 얼마나 회복됐는지 보여줘요. 최근 7일 밤의 밤사이 HRV와 안정 시 심박수를 평소와 비교하고, 최근 수면도 반영해요. 훈련 컨디션은 아래에 표시되지만 점수에는 포함되지 않아요."
+      "formLabel": "컨디션"
     },
     "paceByZone": {
       "title": "심박수 구간별 페이스",
@@ -12557,11 +12528,7 @@
     "spike": "평소보다 훨씬 높아요",
     "takeRest": "휴식하거나 가볍게 운동하세요.",
     "ready": "충분히 쉬었고 준비가 됐어요.",
-    "explain": "운동 시간과 강도를 합산해요. 평소는 4주 평균이에요. 막대는 최근 4주를 보여 주며, 초록색이 이번 주예요.",
-    "readiness": "준비도 {{score}}",
-    "readinessHigh": "강도 높은 운동을 할 준비가 됐어요",
-    "readinessModerate": "보통 운동을 하기에 괜찮아요",
-    "readinessLow": "오늘은 가볍게 하세요"
+    "explain": "운동 시간과 강도를 합산해요. 평소는 4주 평균이에요. 막대는 최근 4주를 보여 주며, 초록색이 이번 주예요."
   },
   "paceReference": {
     "title": "내 대회 페이스",

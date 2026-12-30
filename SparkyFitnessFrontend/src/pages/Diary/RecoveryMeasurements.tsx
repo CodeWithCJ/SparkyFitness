@@ -67,13 +67,6 @@ export default function RecoveryMeasurements({
       unit: ' bpm',
     },
     {
-      key: 'wrist',
-      icon: Thermometer,
-      short: t('dailyScores.morningRecovery.wristShort', 'Wrist temp.'),
-      label: t('dailyScores.recoveryV4.fields.wrist', 'Wrist temperature'),
-      unit: temperatureUnit === 'fahrenheit' ? ' °F' : ' °C',
-    },
-    {
       key: 'resp',
       icon: Wind,
       short: t('dailyScores.morningRecovery.respirationShort', 'Breathing'),
@@ -86,6 +79,13 @@ export default function RecoveryMeasurements({
       short: 'SpO₂',
       label: t('dailyScores.morningRecovery.oxygen', 'Blood oxygen'),
       unit: '%',
+    },
+    {
+      key: 'wrist',
+      icon: Thermometer,
+      short: t('dailyScores.morningRecovery.wristShort', 'Wrist temp.'),
+      label: t('dailyScores.recoveryV4.fields.wrist', 'Wrist temperature'),
+      unit: temperatureUnit === 'fahrenheit' ? ' °F' : ' °C',
     },
     {
       key: 'sleepMinutes',

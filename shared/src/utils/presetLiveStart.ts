@@ -21,6 +21,10 @@ import {
   resolveExerciseModality,
   type ExerciseModality,
 } from '../constants/exercise.ts';
+import {
+  plannedTargetsFromTemplate,
+  type TemplateSetTargets,
+} from './cardioTargets.ts';
 import type { MachineWeightStack } from './machineWeightStack.ts';
 import type {
   ExerciseEquipmentLinkRef,
@@ -58,6 +62,14 @@ export function makeDefaultStartSet(
     rpe: null,
     completed_at: null,
   };
+}
+
+function plannedField(
+  set: TemplateSetTargets,
+  modality: ExerciseModality
+): Pick<ExerciseEntrySetRequest, 'planned'> {
+  const planned = plannedTargetsFromTemplate(set, modality);
+  return planned ? { planned } : {};
 }
 
 /**
@@ -108,6 +120,8 @@ export function buildPresetStartExercises(
               notes: set.notes ?? null,
               rpe: null,
               completed_at: null,
+              // Left out without a plan: older servers refuse the key.
+              ...plannedField(set, modality),
             })),
     };
   });

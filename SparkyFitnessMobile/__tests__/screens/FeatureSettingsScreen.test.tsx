@@ -17,6 +17,12 @@ import type { CycleSwitchState } from '../../src/hooks/useMobileFeatures';
 import type { FeatureChoiceState } from '../../src/hooks/useFeatureChoices';
 import { initializeI18n } from '../../src/localization/i18n';
 
+const mockNavigate = jest.fn();
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useNavigation: () => ({ navigate: mockNavigate }),
+}));
+
 const mockRefetchOnFocus = jest.fn();
 jest.mock('../../src/hooks/useRefetchOnFocus', () => ({
   useRefetchOnFocus: (refetch: () => void, enabled: boolean) =>
@@ -67,6 +73,21 @@ jest.mock('../../src/hooks/useMobileFeatures', () => ({
   }),
 }));
 
+let mockAchievementsJoined = false;
+const mockLeaveLeaderboard = jest.fn();
+jest.mock('../../src/hooks/useAchievements', () => ({
+  useAchievementsServerStatus: () => ({ data: { enabled: true } }),
+  useAchievements: ({ enabled }: { enabled: boolean }) => ({
+    data: enabled
+      ? { leaderboard: { joined: mockAchievementsJoined } }
+      : undefined,
+  }),
+  useLeaveAchievementLeaderboard: () => ({
+    mutate: mockLeaveLeaderboard,
+    isPending: false,
+  }),
+}));
+
 let mockChoice: { state: FeatureChoiceState; isPending: boolean };
 const mockSetFeatureOn = jest.fn();
 const mockReloadChoices = jest.fn();
@@ -108,6 +129,7 @@ describe('FeatureSettingsScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockFeaturesOff = new Set();
+    mockAchievementsJoined = false;
     mockChoice = { state: 'ready', isPending: false };
     mockCycle = {
       on: false,
@@ -116,6 +138,34 @@ describe('FeatureSettingsScreen', () => {
       needsSetup: false,
       settings: null,
     };
+  });
+
+  it('offers to leave the leaderboard once Achievements is off', () => {
+    mockAchievementsJoined = true;
+    const { unmount } = renderScreen();
+    expect(screen.queryByText('Leave leaderboard')).toBeNull();
+    unmount();
+    mockFeaturesOff = new Set<FeatureKey>(['achievements']);
+    renderScreen();
+    fireEvent.press(screen.getByText('Leave leaderboard'));
+    expect(mockLeaveLeaderboard).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the editor from the routines setup row', () => {
+    renderScreen();
+
+    fireEvent.press(screen.getByTestId('feature-setup-routines'));
+
+    expect(mockNavigate).toHaveBeenCalledWith('CustomCategoryEdit', {
+      asRoutine: true,
+    });
+  });
+
+  it('drops the routines setup row while the feature is off', () => {
+    mockFeaturesOff = new Set(['routines']);
+    renderScreen();
+
+    expect(screen.queryByTestId('feature-setup-routines')).toBeNull();
   });
 
   it('lists cycle under Health, with a switch for the app and the website', () => {
@@ -222,6 +272,7 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-oralCare',
       'feature-row-routines',
       'feature-row-symptoms',
+      'feature-row-injuries',
       'feature-row-fasting',
       'feature-row-recipeBook',
       'feature-row-recipesTab',
@@ -231,6 +282,7 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-aiCoaches',
       'feature-row-seasonal',
       'feature-row-social',
+      'feature-row-achievements',
     ]);
   });
 

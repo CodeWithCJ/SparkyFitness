@@ -6,6 +6,7 @@ import {
   getHeartRateZones,
   updateHeartRateZones,
 } from '@/api/Settings/heartRateZones';
+import { zone2TrendKey } from '@/hooks/Reports/useZone2Trend';
 import { useAuth } from '@/hooks/useAuth';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -59,6 +60,8 @@ export const useUpdateHeartRateZonesMutation = () => {
     mutationFn: (body: UpdateHeartRateZonesBody) => updateHeartRateZones(body),
     onSuccess: (data: HeartRateZonesResponse) => {
       queryClient.setQueryData(preferencesKeys.heartRateZones(), data);
+      // The Zone 2 trend is measured against these zones.
+      queryClient.invalidateQueries({ queryKey: zone2TrendKey });
     },
     meta: {
       errorMessage: t(

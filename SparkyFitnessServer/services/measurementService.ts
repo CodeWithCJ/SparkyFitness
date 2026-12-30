@@ -431,6 +431,10 @@ async function processHealthData(
       'ExerciseSession',
       'Workout',
       'Nutrition',
+      // Skin temperature from Health Connect can carry deviation-only deltas
+      // when the tracker does not supply an absolute baseline temperature.
+      'skin_temperature',
+      'SkinTemperature',
       // Imported medications and doses carry their own fields, never a
       // scalar `value` (see healthDataHandlers' synced medication handlers).
       'Medication',

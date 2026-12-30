@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "events": [
+    {
+      "id": "2027-new-year",
+      "active": true,
+      "title": "New Year 2027",
+      "description": "Start the year moving: 12 active days in January. Three a week is enough.",
+      "starts": "2027-01-04",
+      "ends": "2027-01-31",
+      "goal": "active_days",
+      "target": 12,
+      "icon": "sparkles",
+      "color": "blue"
+    },
+    {
+      "id": "2027-christmas",
+      "active": true,
+      "title": "Christmas 2027",
+      "description": "Keep moving through the busiest month: 10 active days by the 26th.",
+      "starts": "2027-12-01",
+      "ends": "2027-12-26",
+      "goal": "active_days",
+      "target": 10,
+      "icon": "gift",
+      "color": "red"
+    }
+  ]
+}

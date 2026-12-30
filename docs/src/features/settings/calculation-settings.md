@@ -185,6 +185,28 @@ In Daily Goals, Edit Goals for Today, Goal Presets (web), and Goals (mobile), yo
 
 When enabled, any macro configured in `g/kg` automatically recalculates for each diary day using the latest recorded or synced weigh-in on or before that day (manual Check-Ins, Apple Health, Health Connect, Garmin, Withings, Fitbit, Polar, Zepp, or Home Assistant). Gram and percentage targets stay unchanged. Changes apply from today in your timezone; earlier days keep their setting.
 
+### Workout refuel
+
+An Adaptive goal is the same on a day you run and a day you rest, because it already holds your average activity. Workout refuel puts some of a workout back on the day you did it. It is off until you turn it on.
+
+![The Workout refuel setting](/screenshots/settings/cards/workout-refuel.png)
+
+| Control | What it does |
+| --- | --- |
+| **Workout refuel** | Turns it on at 50% |
+| **How much to add back** | 25%, 50% or 75% of the day's workout calories |
+| **Example** | What the setting does to a week with three 400 kcal workouts, shown before you turn it on too |
+
+With 50%, a 400 kcal run raises that day's goal by 200 kcal. The extra goes to carbs; protein and fat stay the same. The Diary shows it as **+200 kcal from your workouts**.
+
+![The same day in the Diary with Workout refuel off and on](/screenshots/settings/cards/workout-refuel-diary.png)
+
+- Only logged and synced workouts count, not your watch's all-day active calories.
+- Your goal moves when a workout is in your diary. A workout a plan added ahead of time does not count until you start it, edit it or check off a set, so you do not need to delete a planned workout you skip.
+- Part, not all: your average already covers some of the workout, and calorie burn from a watch is a rough estimate.
+- It works with Adaptive goals. It also works with Dynamic and Percentage goals that use the Adaptive calculation with **Count activity calories separately** off, where exercise is not added back already. Device goals already add activity, and it pauses while calorie cycling is on.
+- A change applies from today. Earlier days keep the setting they had.
+
 ### Breastfeeding
 
 Making milk takes energy. Turn this on and SparkyFitness adds it to your calorie goal, and

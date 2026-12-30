@@ -9,9 +9,21 @@ sys.path.insert(0, str(GARMIN_DIR))
 from service import (
     ALL_HEALTH_METRICS,
     extract_daily_calories,
+    extract_step_goal,
     project_daily_calorie_metrics,
     totals_captured_at,
 )
+
+
+class ExtractStepGoalTests(unittest.TestCase):
+    def test_reads_the_days_goal(self):
+        self.assertEqual(extract_step_goal({"dailyStepGoal": 7430}), 7430)
+        self.assertEqual(extract_step_goal({"stepGoal": "8120"}), 8120)
+
+    def test_no_goal_is_none_not_zero(self):
+        for summary in ({}, {"dailyStepGoal": None}, {"dailyStepGoal": 0}):
+            with self.subTest(summary=summary):
+                self.assertIsNone(extract_step_goal(summary))
 
 
 class ExtractDailyCaloriesTests(unittest.TestCase):

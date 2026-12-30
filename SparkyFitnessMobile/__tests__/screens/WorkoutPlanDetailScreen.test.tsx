@@ -119,6 +119,34 @@ const plan = {
         },
       ],
     },
+    {
+      id: 'a3',
+      template_id: 'plan-1',
+      day_of_week: 1,
+      session_index: null,
+      sort_order: 2,
+      workout_preset_id: null,
+      workout_preset_name: null,
+      exercise_id: '43',
+      exercise_name: 'Run',
+      modality: 'duration_distance',
+      distance_unit: 'miles',
+      sets: [
+        {
+          id: 's2',
+          set_number: 1,
+          reps: null,
+          weight: null,
+          duration: 720,
+          distance: 2.414016,
+          target_pace: 298.258,
+          target_rpe: 8,
+          rest_time: 0,
+          notes: null,
+          set_type: null,
+        },
+      ],
+    },
   ],
 } as WorkoutPlanTemplate;
 
@@ -165,9 +193,12 @@ describe('WorkoutPlanDetailScreen', () => {
     expect(screen.getByText('Push')).toBeTruthy();
     expect(screen.getByText('Saved workout')).toBeTruthy();
     expect(screen.getByText('Goblet squat')).toBeTruthy();
-    expect(screen.getByText('Single exercise')).toBeTruthy();
+    expect(screen.getAllByText('Single exercise')).toHaveLength(2);
     expect(screen.getByText(/8 reps/)).toBeTruthy();
     expect(screen.getByText(/90 s rest/)).toBeTruthy();
+    expect(
+      screen.getByText('Set 1 · 1.5 mi · 12:00 · 8:00 /mi · RPE 8')
+    ).toBeTruthy();
   });
 
   test('collapses a section on tap', () => {

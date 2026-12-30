@@ -1,7 +1,11 @@
 import express from 'express';
-import { importWorkoutSplitRequestSchema } from '@workspace/shared';
+import {
+  importWorkoutSplitRequestSchema,
+  runnerScheduleResponseSchema,
+} from '@workspace/shared';
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import { ValidationError } from '../../utils/errors.js';
+import { loadRunnerSchedule } from '../../services/runnerStrengthService.js';
 import {
   importWorkoutSplit,
   UnknownWorkoutSplitError,
@@ -10,13 +14,38 @@ import {
 
 /**
  * Built-in strength splits. The catalog itself is `WORKOUT_SPLITS` in
- * `@workspace/shared`, so clients list it without a request; this route only
- * makes the person's own copy of one. Owner-only: it adds to the person's own
+ * `@workspace/shared`, so clients list it without a request; these routes make
+ * the person's own copy of one and say where a runner's program would go. Owner-only: it adds to the person's own
  * exercise library, presets and plans, so a delegated context is refused.
  */
 const router = express.Router();
 
 router.use(requireSelfActor);
+
+/**
+ * @swagger
+ * /v2/workout-splits/runner-schedule:
+ *   get:
+ *     summary: Where a runner's strength program would go
+ *     description: >
+ *       The suggested weekdays beside the person's run program and the dated
+ *       phases (lighter first weeks, the full program, easing off before a
+ *       race) of a program added today. Nothing is saved.
+ *     tags: [Exercise]
+ *     responses:
+ *       200:
+ *         description: The suggested days and phases.
+ */
+router.get('/runner-schedule', async (req, res, next) => {
+  try {
+    // The schema leaves out what only the server uses.
+    res.json(
+      runnerScheduleResponseSchema.parse(await loadRunnerSchedule(req.userId))
+    );
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * @swagger
@@ -27,7 +56,8 @@ router.use(requireSelfActor);
  *       Adds the split's exercises to the person's library from
  *       free-exercise-db, creates one preset per session and a sequential
  *       workout plan that runs them in order. Nothing is created when the
- *       exercise database cannot supply every exercise.
+ *       exercise database cannot supply every exercise. A runner's program is
+ *       added as one dated plan per phase, each with its own presets.
  *     tags: [Exercise]
  *     parameters:
  *       - in: path
@@ -51,6 +81,12 @@ router.use(requireSelfActor);
  *                   type: string
  *               activate:
  *                 type: boolean
+ *               runner:
+ *                 type: object
+ *                 description: Only for a runner's program.
+ *                 properties:
+ *                   newToLifting:
+ *                     type: boolean
  *     responses:
  *       201:
  *         description: The new plan, the preset made for each session and how many exercises were added to the library.

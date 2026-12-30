@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { ToolCallMessagePartProps } from '@assistant-ui/react';
 
-jest.mock('@assistant-ui/react', () => ({}));
+jest.mock('@assistant-ui/react', () => ({ useAuiState: () => 'message' }));
 jest.mock('@assistant-ui/react-ai-sdk', () => ({
   getThreadMessageTokenUsage: jest.fn(),
 }));
@@ -53,7 +53,10 @@ jest.mock('@/contexts/ChatbotVisibilityContext', () => ({
   useChatbotVisibility: () => ({ closeChat: jest.fn() }),
 }));
 
-import { assistantToolComponents } from '@/components/thread';
+import {
+  ApprovalToolFallback,
+  assistantToolComponents,
+} from '@/components/thread';
 
 const props = {
   toolName: 'sparky_estimate_meal_description',
@@ -74,4 +77,20 @@ describe('assistant chat tool cards', () => {
     render(<Card {...props} toolName="sparky_analyze_food_image" />);
     expect(screen.getByTestId('food-photo-estimate-card')).toBeInTheDocument();
   });
+
+  it.each([
+    ['sparky_manage_food', ApprovalToolFallback],
+    [
+      'sparky_analyze_food_image',
+      assistantToolComponents['sparky_analyze_food_image']!,
+    ],
+  ])(
+    'keeps the approval card of %s when a new message drops an unanswered approval',
+    (toolCallId, Card) => {
+      const call = { ...props, toolCallId };
+      render(<Card {...call} approval={{ id: 'approval' }} />).unmount();
+      render(<Card {...call} isError />);
+      expect(screen.getByTestId('approval-card')).toBeInTheDocument();
+    }
+  );
 });

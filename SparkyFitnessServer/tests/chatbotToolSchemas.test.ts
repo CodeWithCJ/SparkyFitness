@@ -58,6 +58,7 @@ import {
   GetLoggingStreakSchema,
   GetContextualNudgeSchema,
 } from '../ai/tools/schemas/engagement.js';
+import { GetAchievementsSchema } from '../ai/tools/schemas/achievements.js';
 import {
   AnalyzeFoodImageSchema,
   ScanLabelSchema,
@@ -572,6 +573,11 @@ describe('published (flat) chatbot tool schemas', () => {
     {
       name: 'GetLoggingStreakSchema',
       schema: GetLoggingStreakSchema,
+      properties: [],
+    },
+    {
+      name: 'GetAchievementsSchema',
+      schema: GetAchievementsSchema,
       properties: [],
     },
     {

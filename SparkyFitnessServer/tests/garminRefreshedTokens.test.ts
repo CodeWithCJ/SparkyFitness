@@ -17,7 +17,7 @@ vi.mock('../security/encryption.js', () => ({
 }));
 vi.mock('../models/externalProviderRepository.js', () => ({
   default: {
-    getExternalDataProviderByUserIdAndProviderName: vi.fn(),
+    getExternalDataProviderByUserIdAndProviderTypes: vi.fn(),
     replaceGarminTokensIfUnchanged: vi.fn(),
     updateExternalDataProvider: vi.fn(),
     createExternalDataProvider: vi.fn(),
@@ -45,7 +45,7 @@ const NEW_TOKENS = { di_token: `x.${payload}.y`, di_client_id: 'c' };
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(
-    externalProviderRepository.getExternalDataProviderByUserIdAndProviderName
+    externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes
   ).mockResolvedValue({ id: 'provider-1', garth_dump: 'sent-tokens' } as never);
   vi.mocked(getGarminConnection).mockResolvedValue({
     providerType: 'garmin',

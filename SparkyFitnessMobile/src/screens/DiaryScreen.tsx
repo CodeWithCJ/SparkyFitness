@@ -12,6 +12,7 @@ import {
   normalizeEnergyUnit,
   isCardioModality,
   isRawSeriesCategory,
+  plannedTargetsFromTemplate,
   resolveExerciseModality,
   type ExerciseSessionResponse,
   type PresetSessionExerciseRequest,
@@ -579,6 +580,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                           : (set.rest_time ?? null),
                         notes: set.notes ?? null,
                         rpe: null,
+                        planned: plannedTargetsFromTemplate(set, modality),
                         completed_at: null,
                       })),
               });
@@ -611,6 +613,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                       : (set.rest_time ?? null),
                     notes: set.notes ?? null,
                     rpe: null,
+                    planned: plannedTargetsFromTemplate(set, modality),
                     completed_at: null,
                   })),
           });
@@ -1084,7 +1087,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
               day={selectedDate}
               navigation={navigation}
             />
-            <RoutinesCard variant="section" selectedDate={selectedDate} />
+            <RoutinesCard
+              variant="section"
+              selectedDate={selectedDate}
+              onEdit={() => navigation.navigate('CustomCategories')}
+            />
             <MeasurementsSummary
               measurements={measurements}
               customMeasurements={manualCustomMeasurements}

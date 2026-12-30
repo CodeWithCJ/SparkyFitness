@@ -75,12 +75,21 @@ const FoodDatabaseManager = lazyWithChunkRecovery(
 );
 const Reports = lazyWithChunkRecovery(() => import('./pages/Reports/Reports'));
 const Labs = lazyWithChunkRecovery(() => import('./pages/Labs/Labs'));
+const Injuries = lazyWithChunkRecovery(
+  () => import('./pages/Injuries/Injuries')
+);
+const InjuryDetail = lazyWithChunkRecovery(
+  () => import('./pages/Injuries/InjuryDetail')
+);
 const Immunizations = lazyWithChunkRecovery(
   () => import('./pages/Immunizations/Immunizations')
 );
 const Social = lazyWithChunkRecovery(() => import('./pages/Social/Social'));
 const Challenges = lazyWithChunkRecovery(
   () => import('./pages/Challenges/Challenges')
+);
+const Achievements = lazyWithChunkRecovery(
+  () => import('./pages/Achievements/Achievements')
 );
 const ChallengeJoinLink = lazyWithChunkRecovery(
   () => import('./pages/Challenges/ChallengeJoinLink')
@@ -552,6 +561,24 @@ const router = createBrowserRouter([
             ErrorBoundary: RouteErrorBoundary,
           },
           {
+            path: 'injuries',
+            element: (
+              <FeatureRoute feature="injuries">
+                <Injuries />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'injuries/:id',
+            element: (
+              <FeatureRoute feature="injuries">
+                <InjuryDetail />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
             path: 'immunizations',
             element: (
               <FeatureRoute feature="immunizations">
@@ -601,6 +628,15 @@ const router = createBrowserRouter([
             element: (
               <FeatureRoute feature="social">
                 <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'achievements',
+            element: (
+              <FeatureRoute feature="achievements">
+                <Achievements />
               </FeatureRoute>
             ),
             ErrorBoundary: RouteErrorBoundary,

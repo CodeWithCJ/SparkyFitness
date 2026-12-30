@@ -4,6 +4,8 @@ export type CarbDisplayBasis = (typeof CARB_DISPLAY_BASES)[number];
 export const FOOD_CARB_BASES = ['total', 'net'] as const;
 export type FoodCarbBasis = (typeof FOOD_CARB_BASES)[number];
 
+// Open Food Facts' canonical country ids. The `en:` prefix is part of the id
+// and stays the same whatever language the product or the user has.
 const EU_UK_COUNTRY_TAGS = new Set([
   'en:united-kingdom',
   'en:great-britain',
@@ -27,6 +29,18 @@ const EU_UK_COUNTRY_TAGS = new Set([
   'en:greece',
   'en:hungary',
   'en:romania',
+  'en:bulgaria',
+  'en:croatia',
+  'en:cyprus',
+  'en:estonia',
+  'en:latvia',
+  'en:lithuania',
+  'en:luxembourg',
+  'en:malta',
+  'en:slovakia',
+  'en:slovenia',
+  'en:iceland',
+  'en:liechtenstein',
   'en:european-union',
 ]);
 
