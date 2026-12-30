@@ -141,6 +141,7 @@ describe('RecipesTabScreen', () => {
       });
       fireEvent.changeText(field, 'soup');
       const after = screen.getByPlaceholderText('Search meals...');
+      expect(after).toBe(field);
       expect(after.props.value).toBe('soup');
       expect(screen.getByText('Loading meals...')).toBeTruthy();
     });
