@@ -96,7 +96,7 @@ export default function ActivityHeartCard({
         if (!value?.exerciseEntries.length) return null;
         return primary === 'exerciseMinutes'
           ? value.exerciseMinutes
-          : value.caloriesBurned;
+          : value.otherExerciseCalories;
       })
     : [];
   return (
@@ -105,7 +105,7 @@ export default function ActivityHeartCard({
       values={{
         steps: checkIn.measurements?.steps ?? null,
         exerciseMinutes: summary?.exerciseMinutes ?? null,
-        exerciseCalories: summary?.caloriesBurned ?? null,
+        exerciseCalories: summary?.otherExerciseCalories ?? null,
       }}
       goals={{
         steps: summary?.stepsGoal,
