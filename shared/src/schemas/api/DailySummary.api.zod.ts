@@ -246,6 +246,12 @@ export const weeklyCalorieBudgetDaySchema = z.object({
   eatenSoFar: z.number(),
   countedDays: z.number().int(),
   unloggedDays: z.number().int(),
+  /**
+   * Calories of the days before this one that `eatenSoFar` leaves out: days
+   * not logged (taken as eaten to their allowance) and a day still open (today,
+   * when a later day is shown). Counts toward what the week has used.
+   */
+  openEaten: z.number().optional(),
   weekBudget: z.number(),
   /** The days left are planned at different targets (calorie cycling). */
   followsCycling: z.boolean(),

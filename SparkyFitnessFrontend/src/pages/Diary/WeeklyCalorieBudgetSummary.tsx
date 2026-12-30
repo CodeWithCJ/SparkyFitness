@@ -22,7 +22,8 @@ export function WeeklyCalorieBudgetSummary({
   const show = (kcal: number) =>
     Math.round(convertEnergy(kcal, 'kcal', energyUnit)).toLocaleString();
 
-  const used = budget.eatenSoFar + Math.max(0, eatenToday);
+  const used =
+    budget.eatenSoFar + (budget.openEaten ?? 0) + Math.max(0, eatenToday);
   const remaining = budget.weekBudget - used;
   const signedShift = `${budget.shift < 0 ? '−' : '+'}${show(Math.abs(budget.shift))}`;
 
@@ -37,17 +38,17 @@ export function WeeklyCalorieBudgetSummary({
   if (budget.countedDays === 0) {
     reason = t(
       'diary.weeklyBudget.reasonNoDays',
-      'No finished days counted yet this week, so today keeps its own target.'
+      'No finished days counted yet this week, so this day keeps its own target.'
     );
   } else if (budget.shift === 0 && budget.carryover === 0) {
     reason = t(
       'diary.weeklyBudget.reasonOnTrack',
-      'You are on track for the week, so today keeps its own target.'
+      'You are on track for the week, so this day keeps its own target.'
     );
   } else if (budget.carryover > 0) {
     reason = t(
       'diary.weeklyBudget.reasonUnder',
-      '{{amount}} {{unit}} under so far, spread over {{daysLeft}}: {{shift}} {{unit}} today.',
+      '{{amount}} {{unit}} under so far, spread over {{daysLeft}}: {{shift}} {{unit}} on this day.',
       {
         amount: show(budget.carryover),
         daysLeft,
@@ -58,7 +59,7 @@ export function WeeklyCalorieBudgetSummary({
   } else {
     reason = t(
       'diary.weeklyBudget.reasonOver',
-      '{{amount}} {{unit}} over so far, spread over {{daysLeft}}: {{shift}} {{unit}} today.',
+      '{{amount}} {{unit}} over so far, spread over {{daysLeft}}: {{shift}} {{unit}} on this day.',
       {
         amount: show(-budget.carryover),
         daysLeft,
@@ -109,7 +110,7 @@ export function WeeklyCalorieBudgetSummary({
             {show(budget.target)}
           </div>
           <div className="text-xs text-muted-foreground">
-            {t('diary.weeklyBudget.todayTarget', "Today's target")}
+            {t('diary.weeklyBudget.todayTarget', 'Target for this day')}
           </div>
         </div>
       </div>
@@ -158,7 +159,7 @@ export function WeeklyCalorieBudgetSummary({
             )
           : t(
               'diary.weeklyBudget.estimateNote',
-              'The week total is an estimate: the days left use today’s base target ({{base}} {{unit}}).',
+              'The week total is an estimate: the days left use this day’s base target ({{base}} {{unit}}).',
               { base: show(budget.baseTarget), unit }
             )}
       </p>

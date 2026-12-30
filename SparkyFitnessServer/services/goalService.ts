@@ -699,6 +699,7 @@ async function getUserGoalsForRange(
         goalMode === 'weekly' &&
         goalModeCalculationMethod === 'manual' &&
         goalCalories > 0;
+      const targetBeforeMode = goalCalories;
       let targetResult: CalorieTargetResult | null = null;
       if (bmr > 0 || hasWeeklyManualBaseline) {
         const age = userProfile
@@ -863,7 +864,20 @@ async function getUserGoalsForRange(
           const presetKcal = Math.round(Number(presetGoals?.calories));
           const cycled = planned ? null : cycledWeek?.[weekday]?.target;
           let laterKcal = cycled ?? Math.round(uncycledTarget);
-          if (presetKcal > 0) laterKcal = presetKcal;
+          // The preset's calories count only when they are the baseline (a
+          // manual target or none computed); then the goal mode, the safety
+          // floor and breastfeeding treat that day as they treat this one.
+          if (
+            presetKcal > 0 &&
+            (targetResult === null || goalModeCalculationMethod === 'manual')
+          ) {
+            const modeDelta = targetResult
+              ? targetResult.finalTarget - targetBeforeMode
+              : 0;
+            laterKcal =
+              Math.max(presetKcal + modeDelta, floor ?? 0) +
+              lactation.addedKcal;
+          }
           laterTargets.push(laterKcal);
         }
         budget = weeklyBudgetDayTarget({

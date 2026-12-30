@@ -193,6 +193,7 @@ export function weeklyBudgetDayTarget(
   let unloggedDays = 0;
   let openShift = 0;
   let openAllowance = 0;
+  let openEaten = 0;
   const seen = new Set<string>();
   for (const day of input.ledger) {
     if (seen.has(day.date)) continue;
@@ -211,6 +212,11 @@ export function weeklyBudgetDayTarget(
     if (!completed) {
       openShift += heldShift;
       openAllowance += Math.round(day.allowance) || 0;
+      // Eaten on a day before the one shown that is still open (today, when a
+      // later day is shown).
+      if (day.eaten !== null && Number.isFinite(day.eaten) && day.eaten > 0) {
+        openEaten += day.eaten;
+      }
       continue;
     }
     if (
@@ -224,6 +230,8 @@ export function weeklyBudgetDayTarget(
       unloggedDays += 1;
       openShift += heldShift;
       openAllowance += Math.round(day.allowance) || 0;
+      // Taken as eaten to its allowance, so the week's remainder stays whole.
+      openEaten += Math.round(day.allowance) || 0;
       continue;
     }
     countedDays += 1;
@@ -232,6 +240,7 @@ export function weeklyBudgetDayTarget(
   }
   allowanceSoFar = Math.round(allowanceSoFar);
   eatenSoFar = Math.round(eatenSoFar);
+  openEaten = Math.round(openEaten);
   const carryover = allowanceSoFar - eatenSoFar;
   const toShare = carryover - openShift;
 
@@ -274,6 +283,7 @@ export function weeklyBudgetDayTarget(
     eatenSoFar,
     countedDays,
     unloggedDays,
+    openEaten,
     weekBudget: allowanceSoFar + openAllowance + plannedLeft,
     followsCycling: laterTargets.some((later) => later !== baseTarget),
   };

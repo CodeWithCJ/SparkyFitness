@@ -495,3 +495,36 @@ describe('weekly budget cap setting', () => {
     expect(normalizeWeeklyBudgetShiftPercent(undefined)).toBe(20);
   });
 });
+
+describe('weekly budget used by the unlogged and open days', () => {
+  it('counts a day with nothing logged as eaten to its allowance', () => {
+    const result = weeklyBudgetDayTarget({
+      ...base,
+      date: WED,
+      today: WED,
+      ledger: [day(MON, null), day(TUE, null)],
+    });
+    // The week holds 14,000; Monday and Tuesday are spent, so 10,000 remain.
+    expect(result).toMatchObject({
+      weekBudget: 14000,
+      openEaten: 4000,
+      eatenSoFar: 0,
+      unloggedDays: 2,
+    });
+  });
+
+  it('counts what was eaten today when a later day is shown', () => {
+    const result = weeklyBudgetDayTarget({
+      ...base,
+      date: THU,
+      today: WED,
+      ledger: [day(MON, 2000), day(TUE, 2000), day(WED, 800)],
+    });
+    expect(result).toMatchObject({
+      weekBudget: 14000,
+      eatenSoFar: 4000,
+      openEaten: 800,
+      carryover: 0,
+    });
+  });
+});

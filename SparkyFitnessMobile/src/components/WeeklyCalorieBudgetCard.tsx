@@ -23,7 +23,8 @@ export default function WeeklyCalorieBudgetCard({
   const unit = energyUnitLabel(energyUnit, t);
   const show = (kcal: number) => formatEnergyNumber(kcal, energyUnit);
 
-  const used = budget.eatenSoFar + Math.max(0, eatenToday);
+  const used =
+    budget.eatenSoFar + (budget.openEaten ?? 0) + Math.max(0, eatenToday);
   const remaining = budget.weekBudget - used;
 
   const daysLeft = t('weeklyBudget.daysLeft', {
@@ -39,17 +40,17 @@ export default function WeeklyCalorieBudgetCard({
   if (budget.countedDays === 0) {
     reason = t('weeklyBudget.reasonNoDays', {
       defaultValue:
-        'No finished days counted yet this week, so today keeps its own target.',
+        'No finished days counted yet this week, so this day keeps its own target.',
     });
   } else if (budget.shift === 0 && budget.carryover === 0) {
     reason = t('weeklyBudget.reasonOnTrack', {
       defaultValue:
-        'You are on track for the week, so today keeps its own target.',
+        'You are on track for the week, so this day keeps its own target.',
     });
   } else if (budget.carryover > 0) {
     reason = t('weeklyBudget.reasonUnder', {
       defaultValue:
-        '{{amount}} {{unit}} under so far, spread over {{daysLeft}}: {{shift}} {{unit}} today.',
+        '{{amount}} {{unit}} under so far, spread over {{daysLeft}}: {{shift}} {{unit}} on this day.',
       amount: show(budget.carryover),
       daysLeft,
       shift: signedShift,
@@ -58,7 +59,7 @@ export default function WeeklyCalorieBudgetCard({
   } else {
     reason = t('weeklyBudget.reasonOver', {
       defaultValue:
-        '{{amount}} {{unit}} over so far, spread over {{daysLeft}}: {{shift}} {{unit}} today.',
+        '{{amount}} {{unit}} over so far, spread over {{daysLeft}}: {{shift}} {{unit}} on this day.',
       amount: show(-budget.carryover),
       daysLeft,
       shift: signedShift,

@@ -47,7 +47,7 @@ describe('WeeklyCalorieBudgetSummary', () => {
       '2,120'
     );
     expect(screen.getByTestId('weekly-budget-reason')).toHaveTextContent(
-      '600 kcal under so far, spread over 5 days left: +120 kcal today.'
+      '600 kcal under so far, spread over 5 days left: +120 kcal on this day.'
     );
   });
 
@@ -67,7 +67,7 @@ describe('WeeklyCalorieBudgetSummary', () => {
       />
     );
     expect(screen.getByTestId('weekly-budget-reason')).toHaveTextContent(
-      '4,000 kcal over so far, spread over 6 days left: −400 kcal today. Limited to ±20% of your daily target; the rest stays in the week for the later days.'
+      '4,000 kcal over so far, spread over 6 days left: −400 kcal on this day. Limited to ±20% of your daily target; the rest stays in the week for the later days.'
     );
   });
 
@@ -79,7 +79,7 @@ describe('WeeklyCalorieBudgetSummary', () => {
       />
     );
     expect(screen.getByTestId('weekly-budget-reason')).toHaveTextContent(
-      'spread over 1 day left: +400 kcal today.'
+      'spread over 1 day left: +400 kcal on this day.'
     );
   });
 
