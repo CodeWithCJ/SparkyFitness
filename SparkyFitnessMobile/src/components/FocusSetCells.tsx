@@ -3,6 +3,7 @@ import {
   Pressable,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type TextInputInstance,
 } from 'react-native';
@@ -48,6 +49,7 @@ export function TableCellInput({
   ringColor,
   editable = true,
 }: CellInputProps) {
+  const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
   const [accent, muted, primary] = useCSSVariable([
     '--color-accent-primary',
@@ -56,7 +58,7 @@ export function TableCellInput({
   ]) as [string, string, string];
   return (
     <View
-      className="h-[34px] justify-center rounded-[12px] bg-raised"
+      className="min-h-[34px] justify-center rounded-[12px] bg-raised"
       style={{
         borderWidth: 2,
         borderColor: focused ? accent : (ringColor ?? 'transparent'),
@@ -81,7 +83,7 @@ export function TableCellInput({
         placeholderTextColor={muted}
         accessibilityLabel={accessibilityLabel}
         style={{
-          height: 30,
+          height: Math.max(30, Math.ceil(22 * fontScale)),
           padding: 0,
           textAlign: 'center',
           fontSize: 16,
@@ -142,6 +144,7 @@ export function HeroStepper({
   inputRef,
   textColor,
 }: HeroStepperProps) {
+  const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
   const [muted, primary] = useCSSVariable([
     '--color-text-secondary',
@@ -149,7 +152,7 @@ export function HeroStepper({
   ]) as [string, string];
   return (
     <View
-      className={`h-[46px] flex-row items-center rounded-[14px] px-1.5 ${focused ? 'bg-accent-primary/20' : 'bg-control'}`}
+      className={`min-h-[46px] ${fontScale > 1.3 ? 'items-center gap-1 py-1' : 'flex-row items-center'} rounded-[14px] px-1.5 ${focused ? 'bg-accent-primary/20' : 'bg-control'}`}
     >
       <StepButton icon="remove" onPress={onDecrement} label={decrementLabel} />
       <TextInput
@@ -170,9 +173,9 @@ export function HeroStepper({
         placeholderTextColor={muted}
         accessibilityLabel={accessibilityLabel}
         style={{
-          flex: 1,
+          ...(fontScale > 1.3 ? { alignSelf: 'stretch' } : { flex: 1 }),
           minWidth: 0,
-          height: 40,
+          height: Math.max(40, Math.ceil(32 * fontScale)),
           padding: 0,
           textAlign: 'center',
           fontSize: 24,

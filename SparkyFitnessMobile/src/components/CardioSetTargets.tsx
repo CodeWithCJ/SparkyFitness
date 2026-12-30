@@ -20,7 +20,12 @@ import {
 import type { TFunction } from 'i18next';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View, type TextInputInstance } from 'react-native';
+import {
+  Text,
+  View,
+  useWindowDimensions,
+  type TextInputInstance,
+} from 'react-native';
 import { formatLocalizedNumber } from '../localization/i18n';
 import type { ActiveSetPatch } from '../stores/activeWorkoutStore';
 import { parseDecimalInput } from '../utils/numericInput';
@@ -127,7 +132,7 @@ export default function CardioSetTargets({
         ? formatRaceTime(paceFromSecondsPerKm(set.target_pace, paceUnit))
         : '';
     return (
-      <View className="px-1 pb-2 flex-row items-end gap-3">
+      <View className="px-1 pb-2 flex-row flex-wrap items-end gap-3">
         <TargetField
           // A new unit shows the pace in it, not the text typed in the old one.
           key={`pace-${unit}`}
@@ -271,10 +276,14 @@ function TargetField({
   onCommit: (text: string) => void;
 }) {
   const inputRef = useRef<TextInputInstance>(null);
+  const { fontScale } = useWindowDimensions();
   // The typed text while the field has the keyboard, else the stored value.
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <View className="flex-1 items-center">
+    <View
+      className="grow shrink items-center"
+      style={{ flexBasis: 88 * fontScale }}
+    >
       <Text className="text-center text-xs font-semibold uppercase text-text-muted mb-1">
         {label}
       </Text>
@@ -291,7 +300,7 @@ function TargetField({
         onBlur={() => setDraft(null)}
         keyboardType={keyboardType}
         accessibilityLabel={accessibilityLabel}
-        className="w-16"
+        className={fontScale > 1.15 ? 'w-full' : 'w-16 max-w-full'}
       />
     </View>
   );

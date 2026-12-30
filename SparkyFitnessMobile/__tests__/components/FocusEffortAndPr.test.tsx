@@ -1,4 +1,5 @@
 import React from 'react';
+import { Dimensions } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import FocusEffortSheet from '../../src/components/FocusEffortSheet';
 import { useActiveWorkoutStore } from '../../src/stores/activeWorkoutStore';
@@ -31,6 +32,29 @@ describe('FocusEffortSheet', () => {
     );
     return { ...utils, onSave, onSkip };
   };
+
+  it('keeps the set description and the adjustable effort control accessible at the largest text size', () => {
+    const size = jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 320, height: 640, scale: 3, fontScale: 3.571 });
+    try {
+      const row = setup('rpe', 9);
+      expect(
+        row.getByTestId('focus-effort-summary').props.numberOfLines
+      ).toBeUndefined();
+      for (const id of ['focus-effort-skip', 'focus-effort-save']) {
+        expect(row.getByTestId(id).props.className).toContain('min-h-14');
+      }
+      adjust(row, 'increment');
+      expect(
+        row.getByTestId('focus-effort-slider').props.accessibilityValue.now
+      ).toBe(10);
+      fireEvent.press(row.getByTestId('focus-effort-save'));
+      expect(row.onSave).toHaveBeenCalledWith(10);
+    } finally {
+      size.mockRestore();
+    }
+  });
 
   it('starts at the given RPE with the reps left and saves the value', () => {
     const utils = setup();
