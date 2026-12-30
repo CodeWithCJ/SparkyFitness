@@ -3152,7 +3152,8 @@ async function processChatMessage(
           authenticatedUserId,
           userId,
           serviceConfigId,
-          conversationId
+          conversationId,
+          chatId
         );
     let pickedCategories: readonly ChatToolCategorySlug[] = [];
     if (!process.env.VITEST && !categoriesAreManual) {
@@ -4011,7 +4012,8 @@ async function processChatMessageStream(
           authenticatedUserId,
           userId,
           serviceConfigId,
-          conversationId
+          conversationId,
+          chatId
         );
     let pickedCategories: readonly ChatToolCategorySlug[] = [];
     if (!process.env.VITEST && !categoriesAreManual) {
