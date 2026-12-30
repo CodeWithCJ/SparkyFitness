@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { getClient, getSystemClient } from '../db/poolManager.js';
+import { getClient } from '../db/poolManager.js';
 import type {
   MealShareSnapshot,
   MealShareSnapshotFood,
@@ -161,19 +161,18 @@ async function deleteLink(userId: string, mealId: string): Promise<boolean> {
  * read, and only its frozen snapshot is handed on.
  */
 async function findLiveLinkByHash(
+  userId: string,
   codeHash: string
 ): Promise<LiveShareLink | null> {
-  const client = await getSystemClient();
-  try {
+  // The link row is its owner's; the person opening it reads only the one live
+  // row their code hashes to, through a narrow definer function (RLS policies).
+  return asUser(userId, async (client) => {
     const { rows } = await client.query(
-      `SELECT meal_id, user_id, snapshot, expires_at FROM meal_share_links
-        WHERE code_hash = $1 AND expires_at > NOW()`,
+      'SELECT meal_id, user_id, snapshot, expires_at FROM public.meal_share_link_by_hash($1)',
       [codeHash]
     );
     return (rows[0] as LiveShareLink | undefined) ?? null;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 const VARIANT_COLUMNS = [
@@ -246,6 +245,23 @@ async function reusablePublicFood(
   );
   if (rows.length !== variantIds.length) return null;
   return new Map(food.variants.map((v) => [v.ref, v.public_variant_id!]));
+}
+
+/**
+ * How many foods redeeming the snapshot would copy for this person: every food
+ * whose public original can no longer be linked as it stands.
+ */
+async function countFoodsToCopy(
+  userId: string,
+  snapshot: MealShareSnapshot
+): Promise<number> {
+  return asUser(userId, async (client) => {
+    let count = 0;
+    for (const food of snapshot.foods) {
+      if (!(await reusablePublicFood(client, food))) count += 1;
+    }
+    return count;
+  });
 }
 
 /**
@@ -345,6 +361,15 @@ async function importSnapshot(
           serving_size: meal.serving_size,
           serving_unit: meal.serving_unit,
           total_servings: meal.total_servings,
+          prep_minutes: meal.prep_minutes,
+          cook_minutes: meal.cook_minutes,
+          source_url: meal.source_url,
+          tags: meal.tags,
+          recipe_steps: meal.recipe_steps.map((step) => ({
+            text: step.text,
+            section: step.section ?? null,
+            timer_seconds: step.timer_seconds ?? null,
+          })),
           images: [],
           foods,
         },
@@ -382,6 +407,7 @@ async function setMealImages(
 }
 
 export default {
+  countFoodsToCopy,
   getFoodsWithVariants,
   setMealImages,
   saveLink,

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { recipeStepSchema } from '../api/Recipe.api.zod.ts';
 
 const nullableNumber = z.number().finite().nullable();
 
@@ -75,6 +76,12 @@ export const mealShareSnapshotMealSchema = z.object({
   serving_size: z.number().positive(),
   serving_unit: z.string(),
   total_servings: z.number().positive(),
+  /** Recipe details; links made before they were shared have none. */
+  prep_minutes: z.number().int().nullable().default(null),
+  cook_minutes: z.number().int().nullable().default(null),
+  source_url: z.string().nullable().default(null),
+  tags: z.array(z.string()).default([]),
+  recipe_steps: z.array(recipeStepSchema).default([]),
   /**
    * The meal's photos: only its own uploads (`/uploads/meals/<meal id>/<file>`),
    * copied into the new meal's folder on redeem. Remote URLs are never handed

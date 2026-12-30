@@ -3,7 +3,9 @@ import i18n from 'i18next';
 import type { TFunction } from 'i18next';
 import { HttpApiError } from '@/api/api';
 import * as mealSharesApi from '@/api/Foods/mealShares';
-import { foodKeys, mealKeys } from '@/api/keys/meals';
+import type { MealShareStatusResponse } from '@workspace/shared';
+import { mealKeys } from '@/api/keys/meals';
+import { useMealInvalidation } from '@/hooks/useInvalidateKeys';
 
 /** The server's error code (`MEAL_SHARE_INVALID`, ...) of a failed request. */
 export const mealShareErrorCode = (error: unknown): string | undefined =>
@@ -45,8 +47,13 @@ export const useCreateMealShare = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (mealId: string) => mealSharesApi.createMealShare(mealId),
-    onSuccess: (_data, mealId) =>
-      queryClient.invalidateQueries({ queryKey: mealKeys.share(mealId) }),
+    // The status query is the one place the dialog reads the live link from:
+    // the new link goes straight into it, and a later refresh replaces it.
+    onSuccess: (data, mealId) =>
+      queryClient.setQueryData<MealShareStatusResponse>(
+        mealKeys.share(mealId),
+        { active: true, expires_at: data.expires_at, code: data.code }
+      ),
     // The dialog says what went wrong.
     meta: { silentError: true },
   });
@@ -76,14 +83,11 @@ export const useMealSharePreview = (code: string | null) =>
   });
 
 export const useRedeemMealShare = () => {
-  const queryClient = useQueryClient();
+  const invalidateMeals = useMealInvalidation();
   return useMutation({
     mutationFn: (code: string) => mealSharesApi.redeemMealShare(code),
-    onSuccess: () => {
-      // The copy adds a meal and foods to the library.
-      queryClient.invalidateQueries({ queryKey: mealKeys.all });
-      queryClient.invalidateQueries({ queryKey: foodKeys.all });
-    },
+    // The copy adds a meal and foods to the library.
+    onSuccess: () => invalidateMeals(),
     meta: { silentError: true },
   });
 };

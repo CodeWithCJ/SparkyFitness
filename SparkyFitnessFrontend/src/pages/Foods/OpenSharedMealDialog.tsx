@@ -13,6 +13,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from '@/hooks/use-toast';
+import { usePreferences } from '@/contexts/PreferencesContext';
 import { resolveFoodImageSrc } from '@/utils/foodImages';
 import {
   mealShareErrorText,
@@ -40,6 +41,7 @@ const OpenSharedMealDialog = ({
   onAdded,
 }: OpenSharedMealDialogProps) => {
   const { t } = useTranslation();
+  const { energyUnit, convertEnergy, getEnergyUnitString } = usePreferences();
   const codeId = useId();
   const [codeText, setCodeText] = useState(initialCode);
   const code = parseMealShareCode(codeText);
@@ -74,7 +76,7 @@ const OpenSharedMealDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {t('mealShare.open.title', 'Add a shared meal')}
@@ -160,9 +162,16 @@ const OpenSharedMealDialog = ({
                     <span className="text-muted-foreground whitespace-nowrap">
                       {amount(item.quantity, item.unit)}
                       {item.calories !== null
-                        ? ` · ${t('mealShare.open.kcal', '{{value}} kcal', {
-                            value: item.calories,
-                          })}`
+                        ? ` · ${t(
+                            'mealShare.open.energy',
+                            '{{value}} {{unit}}',
+                            {
+                              value: Math.round(
+                                convertEnergy(item.calories, 'kcal', energyUnit)
+                              ),
+                              unit: getEnergyUnitString(energyUnit),
+                            }
+                          )}`
                         : ''}
                     </span>
                   </li>
