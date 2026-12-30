@@ -1011,5 +1011,73 @@ describe('upsertSamplesByDay', () => {
         },
       ]);
     });
+
+    it('preserves unrelated keyed samples at the same timestamp across sequential upload chunks', async () => {
+      const chunkDay = '2026-12-29';
+      const wakeIso = `${chunkDay}T08:00:00.000Z`;
+      const wakeMs = Date.parse(wakeIso);
+
+      // Chunk 1 writes keyed sample B at 08:00
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'skin_temperature',
+        'health_connect',
+        [
+          {
+            entry_date: chunkDay,
+            timestamp: new Date(wakeIso),
+            celsius: 34.2,
+            site: 'wrist',
+            source_id: 'hc-temp-B',
+          },
+        ],
+        {
+          mode: 'merge',
+          window: { startMs: wakeMs, endMs: wakeMs },
+          site: 'wrist',
+          replaceSourceIdsByDay: new Map([[chunkDay, new Set(['hc-temp-B'])]]),
+        }
+      );
+
+      // Chunk 2 writes distinct keyed sample A at the exact same 08:00 timestamp
+      storedByDay[chunkDay] = writtenByDay()[chunkDay];
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'skin_temperature',
+        'health_connect',
+        [
+          {
+            entry_date: chunkDay,
+            timestamp: new Date(wakeIso),
+            celsius: 34.6,
+            site: 'wrist',
+            source_id: 'hc-temp-A',
+          },
+        ],
+        {
+          mode: 'merge',
+          window: { startMs: wakeMs, endMs: wakeMs },
+          site: 'wrist',
+          replaceSourceIdsByDay: new Map([[chunkDay, new Set(['hc-temp-A'])]]),
+        }
+      );
+
+      expect(writtenByDay()[chunkDay]).toEqual([
+        {
+          t: wakeIso,
+          celsius: 34.2,
+          site: 'wrist',
+          source_id: 'hc-temp-B',
+        },
+        {
+          t: wakeIso,
+          celsius: 34.6,
+          site: 'wrist',
+          source_id: 'hc-temp-A',
+        },
+      ]);
+    });
   });
 });

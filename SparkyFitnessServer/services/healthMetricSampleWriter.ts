@@ -351,12 +351,13 @@ export async function upsertSamplesByDayWithClient(
         if (typeof sample.site === 'string' && sample.site !== options.site) {
           return true;
         }
-        if (
-          bucketReplaceSourceIds !== undefined &&
-          typeof sample.source_id === 'string' &&
-          bucketReplaceSourceIds.has(sample.source_id)
-        ) {
-          return false;
+        const isUnkeyed =
+          typeof sample.source_id !== 'string' || sample.source_id.length === 0;
+        if (!isUnkeyed && bucketReplaceSourceIds !== undefined) {
+          // Keyed samples are reconciled exclusively by source_id when the
+          // write carries identity-scoped cleanup, so differently keyed
+          // samples at the same timestamp survive across upload chunks.
+          return !bucketReplaceSourceIds.has(sample.source_id as string);
         }
         const ms = Date.parse(String(sample.t));
         if (!Number.isFinite(ms)) return true;
@@ -365,8 +366,6 @@ export async function upsertSamplesByDayWithClient(
           window !== undefined &&
           ms >= window.startMs &&
           ms <= window.endMs;
-        const isUnkeyed =
-          typeof sample.source_id !== 'string' || sample.source_id.length === 0;
         const matchesReplaced =
           isUnkeyed &&
           bucketReplaceTimes !== undefined &&
