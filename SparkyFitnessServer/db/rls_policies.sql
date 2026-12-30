@@ -181,6 +181,7 @@ BEGIN
     'passkey_registration_tickets',
     'exercise_entry_laps',
     'exercise_entry_gps_points',
+    'exercise_entry_map_lines',
     'exercise_entry_distance_series',
     'exercise_entry_hr_zones',
     'workout_feedback',
@@ -1150,6 +1151,8 @@ SELECT create_owner_policy('training_blocks');
 SELECT create_owner_policy('custom_run_programs');
 -- Running fitness tests (5K, 30-minute run, Cooper) and the paces they gave: personal training data, owner-only.
 SELECT create_owner_policy('fitness_tests');
+-- Lines of the activity map show where someone lives, so unlike the tracks they come from they are never delegated.
+SELECT create_owner_policy('exercise_entry_map_lines');
 -- Recipe integration provenance and source-food mappings are never delegated.
 SELECT create_owner_policy('recipe_imports');
 SELECT create_owner_policy('recipe_food_mappings');

@@ -87,6 +87,7 @@ import { RunningTrendsCard } from '@/components/ExerciseCharts/RunningTrendsCard
 import { BestEffortsCard } from '@/components/ExerciseCharts/BestEffortsCard';
 import { FitnessTestsCard } from '@/components/ExerciseCharts/FitnessTestsCard';
 import { useFitnessTests } from '@/hooks/Exercises/useFitnessTests';
+import { ActivityHeatMap } from '@/components/ExerciseCharts/ActivityHeatMap';
 
 interface ExerciseReportsDashboardProps {
   exerciseDashboardData: ExerciseDashboardData | undefined;
@@ -1034,6 +1035,15 @@ const ExerciseReportsDashboard = ({
               distanceUnit={distanceUnit === 'miles' ? 'miles' : 'km'}
               runsAnalyzed={bestEfforts.runsAnalyzed}
               truncated={bestEfforts.truncated}
+              formatDay={(day) => formatDateInUserTimezone(day, 'MMM d, yyyy')}
+            />
+          )}
+          {/* Shows where the person lives, so never while acting for them. */}
+          {!isActingOnBehalf && (
+            <ActivityHeatMap
+              today={heatmapToday}
+              distanceUnit={distanceUnit === 'miles' ? 'miles' : 'km'}
+              convertDistance={convertDistance}
               formatDay={(day) => formatDateInUserTimezone(day, 'MMM d, yyyy')}
             />
           )}

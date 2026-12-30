@@ -115,6 +115,8 @@ export const exerciseEntryKeys = {
   /** Synced workouts that may match a logged workout (calorie link). */
   calorieLink: (entryId: string) =>
     [...exerciseEntryKeys.all, 'calorieLink', entryId] as const,
+  /** Every GPS activity on one map; owner-only. */
+  activityMap: () => [...exerciseEntryKeys.all, 'activityMap'] as const,
   /** Autocomplete source for the workout gym / location field. */
   locations: () => [...exerciseEntryKeys.all, 'locations'] as const,
   history: (exerciseId: string, limit?: number) =>
