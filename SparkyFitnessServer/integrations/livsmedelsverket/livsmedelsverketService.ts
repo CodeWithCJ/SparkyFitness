@@ -3,6 +3,7 @@ import {
   createGuardedFetch,
   PUBLIC_ONLY_AI_NETWORK_POLICY,
 } from '../../utils/outboundUrlPolicy.js';
+import { toStoredTotalCarbs } from '@workspace/shared';
 import { mapStandardNutrientsByCode } from '../../utils/standardNutrientCodes.js';
 
 const guardedFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
@@ -204,12 +205,15 @@ export function mapLivsmedelsverketFood(
     if (sodiumLabel) delete providerNutrientStandard[sodiumLabel];
   }
 
+  const dietaryFiber = Math.round(standard.dietary_fiber * 10) / 10;
+
   const defaultVariant: LivsmedelsverketVariant = {
     serving_size: 100,
     serving_unit: 'g',
     calories: Math.round(caloriesKcal),
     protein,
-    carbs,
+    // CHO is available carbohydrate; foods store total carbohydrate (#1835).
+    carbs: toStoredTotalCarbs(carbs, dietaryFiber, 'net'),
     fat,
     saturated_fat: Math.round(standard.saturated_fat * 10) / 10,
     polyunsaturated_fat: Math.round(standard.polyunsaturated_fat * 10) / 10,
@@ -217,7 +221,7 @@ export function mapLivsmedelsverketFood(
     cholesterol: Math.round(standard.cholesterol * 10) / 10,
     sodium: sodiumMg,
     potassium: Math.round(standard.potassium * 10) / 10,
-    dietary_fiber: Math.round(standard.dietary_fiber * 10) / 10,
+    dietary_fiber: dietaryFiber,
     sugars: Math.round(standard.sugars * 10) / 10,
     calcium: Math.round(standard.calcium * 10) / 10,
     iron: Math.round(standard.iron * 10) / 10,

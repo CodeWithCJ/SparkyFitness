@@ -3,6 +3,7 @@ import {
   createGuardedFetch,
   PUBLIC_ONLY_AI_NETWORK_POLICY,
 } from '../../utils/outboundUrlPolicy.js';
+import { toStoredTotalCarbs } from '@workspace/shared';
 import { mapStandardNutrientsByCode } from '../../utils/standardNutrientCodes.js';
 
 // The base URL is configurable per provider; route outbound requests through
@@ -104,12 +105,18 @@ export function mapSwissFood(food: SwissFoodDetail) {
   // *nutrient's* unit, e.g. mg, not the serving unit), so unlike OpenFoodFacts
   // there is no signal to derive 'ml' from here; 'g' is correct-by-default,
   // not a placeholder.
+  const dietaryFiber = Math.round(standard.dietary_fiber * 10) / 10;
   const defaultVariant = {
     serving_size: 100,
     serving_unit: 'g',
     calories: Math.round(standard.calories),
     protein: Math.round(standard.protein * 10) / 10,
-    carbs: Math.round(standard.carbs * 10) / 10,
+    // CHO is available carbohydrate; foods store total carbohydrate (#1835).
+    carbs: toStoredTotalCarbs(
+      Math.round(standard.carbs * 10) / 10,
+      dietaryFiber,
+      'net'
+    ),
     fat: Math.round(standard.fat * 10) / 10,
     saturated_fat: Math.round(standard.saturated_fat * 10) / 10,
     polyunsaturated_fat: Math.round(standard.polyunsaturated_fat * 10) / 10,
@@ -117,7 +124,7 @@ export function mapSwissFood(food: SwissFoodDetail) {
     cholesterol: Math.round(standard.cholesterol * 10) / 10,
     sodium: Math.round(standard.sodium * 10) / 10,
     potassium: Math.round(standard.potassium * 10) / 10,
-    dietary_fiber: Math.round(standard.dietary_fiber * 10) / 10,
+    dietary_fiber: dietaryFiber,
     sugars: Math.round(standard.sugars * 10) / 10,
     calcium: Math.round(standard.calcium * 10) / 10,
     iron: Math.round(standard.iron * 10) / 10,

@@ -97,6 +97,27 @@ describe('livsmedelsverketService - mapLivsmedelsverketFood', () => {
     expect(mapped.default_variant.sodium).toBe(5);
   });
 
+  it('stores available carbohydrate as total carbohydrate (#4721)', () => {
+    const mapped = mapLivsmedelsverketFood({
+      nummer: 11,
+      namn: 'Kidney bönor torkade',
+      naringsvarden: [
+        { namn: 'Protein', euroFIRkod: 'PROT', varde: 19.9 },
+        { namn: 'Fett', euroFIRkod: 'FAT', varde: 1.8 },
+        {
+          namn: 'Kolhydrater, tillgängliga',
+          euroFIRkod: 'CHO',
+          varde: 48.6,
+        },
+        { namn: 'Fiber', euroFIRkod: 'FIBT', varde: 16.6 },
+      ],
+    });
+    expect(mapped.default_variant.carbs).toBe(65.2);
+    expect(mapped.default_variant.dietary_fiber).toBe(16.6);
+    // The energy fallback counts the available carbohydrate only.
+    expect(mapped.default_variant.calories).toBe(290);
+  });
+
   it('calculates calories from macros if explicit kcal is missing', () => {
     const rawNoKcal: LivsmedelsverketFoodDetailRaw = {
       nummer: 10,

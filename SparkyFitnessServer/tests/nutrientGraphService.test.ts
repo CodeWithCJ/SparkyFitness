@@ -202,6 +202,9 @@ describe('NutrientGraph Service', () => {
       expect(food).not.toBeNull();
       expect(food?.name).toBe('Zwiebel, roh');
       expect(food?.provider_external_id).toBe('ciqual:20034');
+      // carb_definition is available_excl_fibre: 6.25 g plus 1.7 g fibre.
+      expect(food?.default_variant.carbs).toBe(8);
+      expect(food?.default_variant.dietary_fiber).toBe(1.7);
     });
 
     it('isolates cache by language so different languages get localized names for same ID', async () => {
