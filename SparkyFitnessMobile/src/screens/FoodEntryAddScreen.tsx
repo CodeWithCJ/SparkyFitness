@@ -22,6 +22,7 @@ import {
   Keyboard,
   Platform,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import {
@@ -544,6 +545,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   route,
 }) => {
   const { item, date: initialDate } = route.params;
+  const { fontScale } = useWindowDimensions();
   const { t } = useTranslation();
   const pickerMode = route.params?.pickerMode ?? 'log-entry';
   const returnDepth = route.params?.returnDepth ?? 1;
@@ -3228,6 +3230,15 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         : null,
   });
 
+  const editingExpression = hasOperator(quantityText);
+  const inputWidth = Math.max(
+    Math.ceil(48 * fontScale + 8),
+    editingExpression
+      ? 0
+      : Math.min(112, Math.ceil(quantityText.length * 12 * fontScale + 8))
+  );
+  const unitStyle = { flexBasis: 110 * fontScale };
+
   const liveDailyDelta = useMemo(
     () => ({
       calories: displayValues.calories * servings,
@@ -3359,19 +3370,16 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           )}
 
         <View className="mt-2">
-          <View className="flex-row items-center">
+          <View className="flex-row flex-wrap items-center gap-2">
             <StepperInput
               value={quantityText}
               onChangeText={updateQuantityText}
               onBlur={clampQuantity}
               onDecrement={() => adjustQuantity(-1)}
               onIncrement={() => adjustQuantity(1)}
-              hideSteppers={hasOperator(quantityText)}
-              inputWidth={
-                quantityText.length > 4 && !hasOperator(quantityText)
-                  ? Math.min(112, quantityText.length * 12 + 8)
-                  : undefined
-              }
+              hideSteppers={editingExpression}
+              inputWidth={inputWidth}
+              controlHeight={Math.max(40, Math.ceil(24 * fontScale))}
               inputProps={{
                 editable: !quantityLocked,
                 onFocus: () => setQuantityFieldFocused(true),
@@ -3399,7 +3407,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                     accessibilityLabel={t('mealWeight.selectUnit', {
                       defaultValue: 'Select Unit',
                     })}
-                    className="flex-1 flex-row items-center justify-between bg-raised border border-border-subtle rounded-lg px-3 py-3 ml-2 gap-2"
+                    style={unitStyle}
+                    className="grow shrink flex-row items-center justify-between bg-raised border border-border-subtle rounded-lg px-3 py-3 gap-2"
                   >
                     <Text className="text-text-primary text-base font-medium flex-1">
                       {localizeFoodUnit(mealLogUnit, t)}
@@ -3468,7 +3477,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                       { defaultValue: 'Select Serving' }
                     )}
                     disabled={isCreateVariantPending}
-                    className="flex-1 flex-row items-center justify-between bg-raised border border-border-subtle rounded-lg px-3 py-3 ml-2 gap-2"
+                    style={unitStyle}
+                    className="grow shrink flex-row items-center justify-between bg-raised border border-border-subtle rounded-lg px-3 py-3 gap-2"
                   >
                     <Text className="text-text-primary text-base font-medium flex-1">
                       {quantityUnitLabel}
@@ -3487,12 +3497,15 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                 )}
               />
             ) : (
-              <Text className="text-text-primary text-base font-medium ml-2">
+              <Text
+                style={unitStyle}
+                className="grow shrink text-text-primary text-base font-medium"
+              >
                 {quantityUnitLabel}
               </Text>
             )}
           </View>
-          <View className="flex-row items-center mt-2">
+          <View className="flex-row flex-wrap items-center mt-2 gap-y-1">
             <Text className="text-text-secondary text-sm">
               {formatLocalizedNumber(servings, { maximumFractionDigits: 1 })}{' '}
               {t('foodEntryAdd.labels.serving', {
@@ -3580,7 +3593,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
 
         {!isSelectionMode ? (
           <>
-            <View className="flex-row items-center mt-2">
+            <View className="flex-row flex-wrap items-center mt-2 gap-y-1">
               <DateSelectRow
                 date={selectedDate}
                 onPress={() => calendarRef.current?.present()}
@@ -3589,10 +3602,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               {selectedDate === getTodayDate() ? (
                 <TouchableOpacity
                   activeOpacity={0.7}
-                  className="flex-row items-center mx-4"
+                  className="flex-row max-w-full items-center px-4"
                   onPress={() => setSelectedDate(addDays(getTodayDate(), -1))}
                 >
-                  <Text className="text-text-link text-sm font-medium mx-1.5">
+                  <Text className="text-text-link text-sm font-medium mx-1.5 shrink">
                     {t('foodEntryAdd.actions.useYesterday', {
                       defaultValue: 'Use Yesterday',
                     })}
@@ -3601,10 +3614,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               ) : (
                 <TouchableOpacity
                   activeOpacity={0.7}
-                  className="flex-row items-center mx-4"
+                  className="flex-row max-w-full items-center px-4"
                   onPress={() => setSelectedDate(getTodayDate())}
                 >
-                  <Text className="text-text-link text-sm font-medium mx-1.5">
+                  <Text className="text-text-link text-sm font-medium mx-1.5 shrink">
                     {t('foodEntryAdd.actions.useToday', {
                       defaultValue: 'Use Today',
                     })}
@@ -3613,16 +3626,16 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               )}
             </View>
 
-            <View className="flex-row items-center mt-2">
+            <View className="flex-row flex-wrap items-center mt-2 gap-y-1">
               <TouchableOpacity
                 onPress={() => timeSheetRef.current?.present()}
                 activeOpacity={0.7}
-                className="flex-row items-center"
+                className="flex-row flex-wrap max-w-full items-center"
               >
                 <Text className="text-text-secondary text-base">
                   {t('foodEntryAdd.labels.time', { defaultValue: 'Time' })}
                 </Text>
-                <Text className="text-text-primary text-base font-medium mx-1.5">
+                <Text className="text-text-primary text-base font-medium mx-1.5 shrink">
                   {formatTimeLabel(entryTime, preferences?.time_format) ??
                     t('foodEntryAdd.labels.none', { defaultValue: 'None' })}
                 </Text>
@@ -3636,10 +3649,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
 
               <TouchableOpacity
                 activeOpacity={0.7}
-                className="flex-row items-center mx-4"
+                className="flex-row max-w-full items-center px-4"
                 onPress={handleSetEntryTimeNow}
               >
-                <Text className="text-text-link text-sm font-medium mx-1.5">
+                <Text className="text-text-link text-sm font-medium mx-1.5 shrink">
                   {t('foodEntryAdd.actions.now', { defaultValue: 'Now' })}
                 </Text>
               </TouchableOpacity>
@@ -3647,10 +3660,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               {entryTime !== '' && (
                 <TouchableOpacity
                   activeOpacity={0.7}
-                  className="flex-row items-center"
+                  className="flex-row flex-wrap max-w-full items-center"
                   onPress={() => handleSelectEntryTime('')}
                 >
-                  <Text className="text-text-link text-sm font-medium mx-1.5">
+                  <Text className="text-text-link text-sm font-medium mx-1.5 shrink">
                     {t('foodEntryAdd.actions.clear', { defaultValue: 'Clear' })}
                   </Text>
                 </TouchableOpacity>
@@ -3658,7 +3671,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
             </View>
 
             {selectedMealType ? (
-              <View className="flex-row items-center mt-2">
+              <View className="flex-row flex-wrap items-center mt-2 gap-y-1">
                 <Text className="text-text-secondary text-base">
                   {t('foodEntryAdd.labels.meal', { defaultValue: 'Meal' })}
                 </Text>
@@ -3673,9 +3686,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                     <TouchableOpacity
                       onPress={onPress}
                       activeOpacity={0.7}
-                      className="flex-row items-center"
+                      className="flex-row flex-wrap max-w-full items-center"
                     >
-                      <Text className="text-text-primary text-base font-medium mx-1.5">
+                      <Text className="text-text-primary text-base font-medium mx-1.5 shrink">
                         {getMealTypeDisplayLabel(selectedMealType, t)}
                       </Text>
                       <Icon

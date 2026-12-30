@@ -6,6 +6,7 @@ import {
   pressActionByAccessibilityLabel,
 } from './helpers/nativeHeaderTestUtils';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { mockWindowSize } from '../helpers/mockWindowSize';
 import Toast from 'react-native-toast-message';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import { catalogText } from '../helpers/catalogText';
@@ -1283,6 +1284,45 @@ describe('FoodEntryAddScreen', () => {
         </SafeAreaProvider>
       );
       expect(screen.getByTestId('quantity-input').props.value).toBe(after);
+    }
+  );
+
+  it.each([
+    [320, 1],
+    [360, 1.12],
+    [360, 1.15],
+    [360, 1.65],
+    [360, 3.2],
+    [1024, 3.571],
+  ])(
+    'keeps the quantity editable at width %i and font scale %f',
+    (width, fontScale) => {
+      const dimensions = mockWindowSize(width, fontScale);
+      try {
+        mockUseRealStepperInput = true;
+        const screen = renderScreen({
+          item: baseLocalItem,
+          date: '2026-04-23',
+          entryTime: '08:15',
+        });
+        const input = screen.getByTestId('quantity-input');
+        expect(input).toHaveStyle({
+          height: Math.max(40, Math.ceil(24 * fontScale)),
+          width: Math.ceil(48 * fontScale + 8),
+          fontSize: 20,
+        });
+        fireEvent.changeText(input, '250/3');
+        expect(input.props.value).toBe('250/3');
+        expect(screen.queryByTestId('icon-add')).toBeNull();
+        fireEvent.changeText(input, '1234.5');
+        expect(input.props.value).toBe('1234.5');
+        fireEvent.press(screen.getByText('Clear'));
+        expect(screen.queryByText('Clear')).toBeNull();
+        fireEvent.press(screen.getByText('Use Today'));
+        expect(screen.getByText('Use Yesterday')).toBeTruthy();
+      } finally {
+        dimensions.mockRestore();
+      }
     }
   );
 

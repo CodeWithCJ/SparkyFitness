@@ -22,12 +22,12 @@ const DateSelectRow: React.FC<DateSelectRowProps> = ({ date, onPress }) => {
     <TouchableOpacity
       onPress={onPress}
       activeOpacity={0.7}
-      className="flex-row items-center self-start"
+      className="flex-row flex-wrap items-center self-start max-w-full"
     >
       <Text className="text-text-secondary text-base">
         {t('common.date', { defaultValue: 'Date' })}
       </Text>
-      <Text className="text-text-primary text-base font-medium mx-1.5">
+      <Text className="text-text-primary text-base font-medium mx-1.5 shrink">
         {formatDateLabel(date, t, dateLocale)}
       </Text>
       <Icon name="chevron-down" size={12} color={textPrimary} weight="medium" />

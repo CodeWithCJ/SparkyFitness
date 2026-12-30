@@ -613,7 +613,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
 
               {/* Date row; a synced workout's day is fixed */}
               {!addToSynced && (
-                <View className="flex-row items-center mb-4">
+                <View className="flex-row flex-wrap items-center gap-x-4 gap-y-1 mb-4">
                   <DateSelectRow
                     date={state.entryDate}
                     onPress={() => calendarSheetRef.current?.present()}
@@ -622,10 +622,10 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
                   {state.entryDate === getTodayDate() ? (
                     <TouchableOpacity
                       activeOpacity={0.7}
-                      className="flex-row items-center mx-4"
+                      className="flex-row items-center max-w-full"
                       onPress={() => setDate(addDays(getTodayDate(), -1))}
                     >
-                      <Text className="text-text-link text-sm font-medium mx-1.5">
+                      <Text className="text-text-link text-sm font-medium mx-1.5 shrink">
                         {t('workoutAdd.useYesterday', {
                           defaultValue: 'Use Yesterday',
                         })}
@@ -634,10 +634,10 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
                   ) : (
                     <TouchableOpacity
                       activeOpacity={0.7}
-                      className="flex-row items-center mx-4"
+                      className="flex-row items-center max-w-full"
                       onPress={() => setDate(getTodayDate())}
                     >
-                      <Text className="text-text-link text-sm font-medium mx-1.5">
+                      <Text className="text-text-link text-sm font-medium mx-1.5 shrink">
                         {t('workoutAdd.useToday', {
                           defaultValue: 'Use Today',
                         })}
