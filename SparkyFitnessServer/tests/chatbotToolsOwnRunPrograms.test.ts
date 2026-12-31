@@ -266,6 +266,23 @@ describe("the person's own run programs", () => {
     ).toEqual({ text: 'Clear the race in your running goals', kind: 'change' });
   });
 
+  it('names a clear and a new value together on the approval card', async () => {
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_run_program',
+        {
+          action: 'set_running_goals',
+          race_date: 'none',
+          weekly_distance_km: 50,
+        },
+        'user-1'
+      )
+    ).toEqual({
+      text: 'Change your running goals: weekly distance 50 km, clear the race',
+      kind: 'change',
+    });
+  });
+
   it('says so when a program to start does not exist', async () => {
     mocks.upsertRunProgram.mockRejectedValue(new UnknownRunProgramError());
     expect(

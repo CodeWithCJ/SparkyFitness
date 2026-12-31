@@ -426,14 +426,24 @@ export const manageRunProgramInput = z.object({
     .describe(withDayNote('End day (YYYY-MM-DD)')),
   force: z.boolean().optional(),
   distance: z.string().max(10).optional(),
-  weekly_distance_km: z.union([z.string(), z.number()]).nullable().optional(),
-  race_name: z.string().nullable().optional(),
+  weekly_distance_km: z
+    .union([z.string(), z.number()])
+    .optional()
+    .describe('Weekly distance in km. Send none to clear it.'),
+  race_name: z
+    .string()
+    .optional()
+    .describe('The race name. Send none to clear it.'),
   race_date: z
     .string()
-    .nullable()
     .optional()
-    .describe(withDayNote('Race day (YYYY-MM-DD)')),
-  race_distance_km: z.union([z.string(), z.number()]).nullable().optional(),
+    .describe(
+      withDayNote('Race day (YYYY-MM-DD). Send none to clear the race.')
+    ),
+  race_distance_km: z
+    .union([z.string(), z.number()])
+    .optional()
+    .describe('The race distance in km. Send none to clear it.'),
   name: z.string().optional(),
   activity: runProgramActivitySchema.optional(),
   program_version: z
