@@ -1071,7 +1071,8 @@
     "toothbrushing": "刷牙",
     "exercise": "运动",
     "waistCircumference": "腰围",
-    "medications": "药物"
+    "medications": "药物",
+    "skinTemperature": "皮肤温度"
   },
   "settings": {
     "app": "应用设置",
@@ -1102,7 +1103,29 @@
       "turkish": "土耳其语",
       "korean": "한국어",
       "czech": "Čeština",
-      "bulgarian": "Български"
+      "bulgarian": "Български",
+      "arabic": "阿拉伯语",
+      "catalan": "加泰罗尼亚语",
+      "danish": "丹麦语",
+      "greek": "希腊语",
+      "persian": "波斯语",
+      "finnish": "芬兰语",
+      "gusii": "埃克古西语",
+      "hebrew": "希伯来语",
+      "croatian": "克罗地亚语",
+      "indonesian": "印尼语",
+      "japanese": "日语",
+      "kazakh": "哈萨克语",
+      "portuguese": "葡萄牙语",
+      "romanian": "罗马尼亚语",
+      "slovak": "斯洛伐克语",
+      "slovenian": "斯洛文尼亚语",
+      "serbian": "塞尔维亚语",
+      "swedish": "瑞典语",
+      "tamil": "泰米尔语",
+      "telugu": "泰卢固语",
+      "ukrainian": "乌克兰语",
+      "vietnamese": "越南语"
     },
     "lastSynced": "上次同步于 {{time}}",
     "addServer": "点按以添加服务器",
@@ -1363,7 +1386,9 @@
         "guidedCountdown": "语音引导倒数",
         "bedtimeReminder": "睡眠、放松、就寝时间",
         "chatTimestamps": "日期 时间 时钟 历史 Sparky 教练",
-        "dashboardNutrients": "营养素卡片、宏量营养素、盐、钠、糖、饱和脂肪、自定义营养素"
+        "dashboardNutrients": "营养素卡片、宏量营养素、盐、钠、糖、饱和脂肪、自定义营养素",
+        "injuries": "疼痛、恢复、受伤、负荷",
+        "workoutRefuel": "运动、吃回、跑步、碳水化合物、自适应"
       }
     }
   },
@@ -2185,7 +2210,8 @@
         "health": "健康",
         "progress": "进度"
       },
-      "socialSubtitle": "分享训练和餐食，并关注其他人"
+      "socialSubtitle": "分享训练和餐食，并关注其他人",
+      "injuriesSubtitle": "在跑步和力量训练旁边记录疼痛评分"
     },
     "sleep": "睡眠",
     "healthTrendsSettings": "健康趋势",
@@ -2805,6 +2831,14 @@
       "howText": "前 6 个月哺乳约每天 500 kcal，6 至 12 个月约 400 kcal；若搭配其他食物或配方奶则减半。体重下降不会扣除，因为你的体重目标已包含。若目标来自实测消耗，母乳已计入。这只是估算，不是医疗建议。请咨询你的助产士或医生。",
       "override": "使用我自己的数值（每天 {{unit}}）",
       "overrideHint": "留空则使用计算出的数值。上限 1500 kcal。"
+    },
+    "workoutRefuel": {
+      "title": "训练补充",
+      "hint": "将当天已记录训练的一部分，以碳水化合物形式加入热量目标。手表记录的全天活动热量不会计入。更改从今天起生效；较早日期保留原有设置。",
+      "amount": "要加回多少",
+      "effect": "示例：每周 {{workouts}} 次训练，每次 {{workout}} {{unit}}，{{percentage}}% 会在每个训练日增加 {{added}} {{unit}}。吃下这部分，每周约少减 {{rate}} {{rateUnit}}。",
+      "unavailable": "当前设置不会生效。此项适用于自适应目标；动态、百分比和设备目标已计入活动量，固定目标保持不变。",
+      "pausedCycling": "热量循环开启期间会暂停，因为循环已让部分日子获得较多热量。"
     }
   },
   "dashboardSettings": {
@@ -4067,7 +4101,8 @@
     "surplusEstimate": "估算盈余：{{surplus}} {{unit}}",
     "deficitEstimateNote": "包含静息消耗。按每公斤 {{kcalPerKg}} kcal 粗略估算，非医疗建议。",
     "deficitEstimateTodayNote": "包含静息消耗。如果今天不再进食，即为全天估算。按每公斤 {{kcalPerKg}} kcal 粗略估算，非医疗建议。",
-    "deficitEstimateInfoLabel": "关于此估算"
+    "deficitEstimateInfoLabel": "关于此估算",
+    "workoutRefuel": "训练减去 {{amount}} {{unit}}"
   },
   "dateRange": {
     "removeTitle": "选择要移除的日期范围",
@@ -5896,7 +5931,8 @@
       "chooseFromLibrary": "从图库选择",
       "setAsMain": "设为主图",
       "remove": "移除",
-      "photo": "照片"
+      "photo": "照片",
+      "viewPhoto": "查看照片"
     },
     "labels": {
       "main": "主图"
@@ -8344,7 +8380,13 @@
       "minimum": "最低 {{value}}",
       "runningPace": "跑步配速 {{value}}，不包括热身、恢复和放松圈",
       "zone2Share": "跑步期间：{{inZone}}% 处于第 2 区（{{lower}} 至 {{upper}} bpm），{{above}}% 高于此区，{{below}}% 低于此区。",
-      "rpm": "{{value}} 转/分"
+      "rpm": "{{value}} 转/分",
+      "zone2Trend": {
+        "title": "过去 12 周在第 2 区跑步",
+        "latest": "{{week}} 那周：{{inZone}}% 在第 2 区，{{above}}% 高于，{{below}}% 低于",
+        "chartA11y": "过去 12 周每周在第 2 区跑步所占比例",
+        "note": "只计有分段标记的跑步，并按你目前的第 2 区（{{lower}} 至 {{upper}} bpm）计算。没有标记分段的跑步不会计入。"
+      }
     },
     "consistency": {
       "title": "训练一致性",
@@ -11470,7 +11512,9 @@
     },
     "routines": {
       "title": "习惯",
-      "description": "预定要勾选的习惯，例如刷牙或护肤，附提醒和连续纪录。关闭期间习惯提醒会停止，重新开启后恢复。"
+      "description": "预定要勾选的习惯，例如刷牙或护肤，附提醒和连续纪录。关闭期间习惯提醒会停止，重新开启后恢复。",
+      "setupAction": "添加常规项目",
+      "setupNote": "常规项目是“是／否”的自定义测量。可在“设置 → 自定义测量”中添加和编辑。"
     },
     "recipesTab": {
       "title": "食谱分页",
@@ -11494,6 +11538,9 @@
     "repCounting": {
       "title": "次数计算（测试版）",
       "description": "用相机计数并教会你自己的动作。次数始终由你确认。"
+    },
+    "injuries": {
+      "description": "在跑步和力量训练旁边，以 0 至 10 分跟踪受伤的疼痛程度。"
     }
   },
   "addMenuSettings": {
@@ -12398,7 +12445,8 @@
       "lh": "LH",
       "progesterone": "孕酮",
       "prolactin": "催乳素",
-      "tpo_antibodies": "TPO 抗体"
+      "tpo_antibodies": "TPO 抗体",
+      "glucose": "血糖"
     },
     "rangeFromReport": "请使用你报告上印的范围。会与该结果一同保存。",
     "import": {
@@ -12440,13 +12488,63 @@
       "marker": "标记",
       "readAs": "报告上：{{text}}",
       "valueInvalid": "请以数字输入结果。",
-      "changeMarkerFor": "更改标记，目前为 {{name}}"
+      "changeMarkerFor": "更改标记，目前为 {{name}}",
+      "dateNotRead": "无法读取检测日期，因此暂时视为今天。请对照报告核实。"
     },
     "moreActions": "更多操作",
     "deleteMarker": "删除指标与所有结果",
     "deleteMarkerTitle": "删除指标",
     "deleteMarkerMessage": "删除{{name}}及其所有结果？该操作无法撤销。",
-    "deleteMarkerFailed": "无法删除指标"
+    "deleteMarkerFailed": "无法删除指标",
+    "fasting": {
+      "reportLabel": "这些样本是空腹采集的吗？",
+      "all": "全部",
+      "yes": "空腹",
+      "no": "非空腹",
+      "label": "空腹采集？",
+      "unknown": "未记录",
+      "rowHint": "报告会标示部分结果是否空腹，并按原样保存。上方选择会应用于所有结果。"
+    },
+    "rename": {
+      "title": "重命名标记",
+      "name": "名称",
+      "taken": "已经有同名标记。",
+      "mergeInstead": "改为合并",
+      "failed": "无法重命名标记。",
+      "builtinHint": "只有你会看到这个名称。印有这个名称的报告会对应到这个标记。",
+      "reset": "使用“{{name}}”"
+    },
+    "move": {
+      "title": "移动结果",
+      "description": "将 {{date}} 的 {{value}} 移至另一个标记，单位和范围保持不变。",
+      "to": "移至",
+      "pick": "选择标记",
+      "confirm": "移动",
+      "done": "已移至 {{name}}",
+      "failed": "无法移动结果。",
+      "oldServer": "你的服务器版本太旧，无法移动结果。请更新后再试。"
+    },
+    "merge": {
+      "withThis": "将此标记合并到另一个标记",
+      "done_other": "已将 {{count}} 项结果移至 {{name}}",
+      "failed": "合并可能尚未完成。标记已刷新，请先检查再重试。",
+      "into": "将 {{name}} 合并到…",
+      "previewMoved_other": "{{count}} 项结果将移至 {{name}}。",
+      "unitConflict_other": "{{count}} 项结果使用 {{unit}}，属于另一个单位。系统不会转换单位，图表每次只显示一个单位。",
+      "sameDay": "以下日期会有多于一项结果：{{days}}。之后可删除多余项目。",
+      "cannotUndo": "此操作无法撤销。",
+      "confirm": "合并",
+      "preview": "预览"
+    },
+    "view": {
+      "byMarker": "按标记",
+      "byDate": "按日期"
+    },
+    "byDate": {
+      "days": "有结果的日期",
+      "limit": "显示最新 5,000 项结果；较早日期不会列出。",
+      "unknownMarker": "未知标记"
+    }
   },
   "serverStatus": {
     "notConfiguredTitle": "未设置服务器",
@@ -13966,7 +14064,9 @@
       "loadFailed": "无法加载你的分数历史。",
       "empty": "这段时间还没有分数。",
       "showDailyValues": "显示每日数值",
-      "hideDailyValues": "隐藏每日数值"
+      "hideDailyValues": "隐藏每日数值",
+      "jump": "跳到历史记录",
+      "refreshFailed": "无法更新恢复历史。目前显示上次加载的数值。"
     },
     "scoreStages": {
       "recovery": {
@@ -14031,7 +14131,30 @@
     "morningProvisionalExplain": "睡眠数据同步期间，此数值可能改变。",
     "morningHistoryExplain": "没有保存数值的日子，会根据最新同步数据重新计算。",
     "weeklyBreathingContext": "你昨晚的呼吸率明显高于平时。这会限制 7 晚评分，但并非诊断。",
-    "weeklyTemperatureContext": "你连续两晚的皮肤温度明显高于平时。这会限制 7 晚评分，但并非诊断。"
+    "weeklyTemperatureContext": "你连续两晚的皮肤温度明显高于平时。这会限制 7 晚评分，但并非诊断。",
+    "strainComparison": {
+      "show": "与负荷比较",
+      "tapHint": "按住日期查看两项分数",
+      "scale": "两项分数均采用 0–100 分制，并分别计算。",
+      "loading": "正在加载每日负荷…",
+      "refreshFailed": "无法更新每日负荷。",
+      "loadFailed": "无法加载这段期间的负荷。",
+      "noRecovery": "这段期间没有晨间恢复分数。",
+      "noStrain": "这段期间没有每日负荷分数。",
+      "dayValues": "{{date}} · 晨间恢复：{{recovery}} · 负荷：{{strain}}"
+    },
+    "vitalTrend": {
+      "latestInPeriod": "这段期间最新读数",
+      "value": "{{value}} {{unit}}",
+      "latestReading": "最新读数 · {{date}}",
+      "dayAverages": "前一日平均值 · 按恢复日期显示",
+      "nightMeasurements": "夜间测量",
+      "personalRange": "个人范围",
+      "empty": "这段期间没有可比较的读数。",
+      "tapHint": "按住日期查看当日读数",
+      "measuredOn": "测量日期：{{date}}"
+    },
+    "morningScaleShort": "你的正常水平大约是 50；分数越高，代表恢复越好。"
   },
   "bikes": {
     "title": "单车",
@@ -14180,7 +14303,8 @@
     },
     "goal": {
       "muscle": "增肌",
-      "strength": "增强力量"
+      "strength": "增强力量",
+      "running": "跑步力量训练"
     },
     "import": {
       "activate": "设为我的进行中计划",
@@ -14224,7 +14348,9 @@
       "upper_a": "上肢 A",
       "upper_b": "上肢 B",
       "workout_a": "运动 A",
-      "workout_b": "运动 B"
+      "workout_b": "运动 B",
+      "runner_a": "力量 A",
+      "runner_b": "力量 B"
     },
     "splits": {
       "body_part_5": {
@@ -14274,11 +14400,25 @@
       "upper_lower_4_home": {
         "description": "上肢和下肢，一周四天。需要哑铃、卧推凳和引体向上架。",
         "name": "上／下肢，4 天"
+      },
+      "runner_strength_2": {
+        "name": "跑者力量训练，每周 2 天",
+        "description": "每周在跑步之外安排两节短训练：低次数大重量举重和少量快速跳跃，让你用同样力度跑得更快。前三周较轻松，比赛前会减量。使用杠铃、哑铃、器械和钢索。"
+      },
+      "runner_strength_2_garage": {
+        "name": "跑者力量训练，每周 2 天",
+        "description": "每周在跑步之外安排两节短训练：低次数大重量举重和少量快速跳跃，让你用同样力度跑得更快。前三周较轻松，比赛前会减量。需要杠铃、深蹲架、哑铃和踏板。"
+      },
+      "runner_strength_2_home": {
+        "name": "跑者力量训练，每周 2 天",
+        "description": "每周在跑步之外安排两节短训练，主要单腿进行，所以哑铃已经足够。每次下放用三秒，保持训练强度。前三周较轻松，比赛前会减量。需要哑铃和长凳或踏板。"
       }
     },
     "target": {
       "hold": "{{sets}} x {{seconds}} 秒",
-      "reps": "{{sets}} x {{reps}}"
+      "reps": "{{sets}} x {{reps}}",
+      "repsEachSide": "每侧 {{sets}} 组 × {{reps}} 次",
+      "holdEachSide": "每侧 {{sets}} 组 × {{seconds}} 秒"
     },
     "venue": {
       "garage": "车库健身房",
@@ -14306,6 +14446,41 @@
       "arms": "手臂",
       "shoulders": "肩部",
       "legs": "腿部"
+    },
+    "runner": {
+      "daysFit": "按你的跑步安排挑选：不会安排在长跑当天或前一天。",
+      "daysOne": "你的跑步安排只能容纳一节训练，因此建议一节。",
+      "daysNone": "你的跑步安排没有空位加入训练，请选择最适合你的日子。",
+      "daysNoRuns": "你尚未设置跑步日，所以以下只会尽量拉开间隔。请选择不在高强度跑步或长跑前一天的日子。",
+      "daysUnknown": "无法核对你的跑步安排。可先留空日期，添加计划时再自动挑选。",
+      "newToLifting": "我是力量训练新手",
+      "newToLiftingHint": "前三周不安排跳跃动作。",
+      "message": "会将动作加入你的动作库，并为以下各部分建立带日期的计划及预设值。首次记录训练时，可设置起始重量。",
+      "schedule": "运作方式",
+      "from": "{{phase}}：从 {{start}} 开始",
+      "range": "{{phase}}：{{start}} 至 {{end}}",
+      "raceWeek": "比赛周不安排力量训练。你的比赛日期为 {{date}}。",
+      "afterRace": "你的比赛在 {{date}}，距离不足三周，所以计划会在比赛后开始。",
+      "raceLater": "如果之后设置或更改比赛日期，请重新添加计划，以便在比赛前减量。",
+      "phase": {
+        "learn": {
+          "name": "最初几周",
+          "note": "以 8 次轻量组学习动作，每组都应觉得轻松。"
+        },
+        "build": {
+          "name": "完整计划",
+          "note": "低次数大重量。每组做到大约还剩 2 次时停止。"
+        },
+        "taper": {
+          "name": "比赛前",
+          "note": "每周一节，组数减半。"
+        }
+      },
+      "hint": {
+        "title": "添加跑者力量训练",
+        "text": "每周两节短训练，安排在跑步前后。",
+        "dismiss": "隐藏此建议"
+      }
     }
   },
   "workoutPrograms": {
@@ -14987,7 +15162,10 @@
     },
     "showNotDue_other": "显示今日未到期（{{count}}）",
     "hideNotDue_other": "隐藏今日未到期（{{count}}）",
-    "streak_other": "🔥 {{count}}"
+    "streak_other": "🔥 {{count}}",
+    "setupAction": "添加常规项目",
+    "none": "暂无常规项目。常规项目是“是／否”的自定义测量。",
+    "editLink": "在“自定义测量”中编辑"
   },
   "weightPlateau": {
     "title": "你的体重趋势已经停滞",
@@ -15883,5 +16061,107 @@
     "loadError": "无法加载检测。",
     "logNotSaved": "无法保存你的记录",
     "logNotSavedHint": "先保存，再开始怀孕追踪。"
+  },
+  "cardioTargets": {
+    "distance": "距离",
+    "duration": "时间",
+    "pace": "配速",
+    "rpe": "自觉用力程度（RPE）",
+    "target": "目标：{{targets}}",
+    "plannedActual": "计划 → 实际",
+    "notLogged": "未记录",
+    "targetPace": "目标配速（分:秒/{{unit}}）",
+    "targetPaceHint": "{{name}} 每 {{unit}} 的目标配速，以分钟和秒数表示",
+    "targetRpe": "目标 RPE（1-10）",
+    "targetRpeHint": "{{name}} 的目标 RPE，由 1 至 10",
+    "actualRpe": "你的 RPE（1-10）",
+    "actualRpeHint": "{{name}} 的自觉用力程度，由 1 至 10"
+  },
+  "injuries": {
+    "saveFailed": "无法保存",
+    "howWas": "你的{{injury}}感觉如何？",
+    "rate": "疼痛 {{pain}}/10",
+    "scaleHint": "0 分代表无痛，10 分代表最痛。",
+    "saved": "已保存：{{pain}}/10",
+    "safety": {
+      "title": "若出现以下任何情况，请先就医：",
+      "disclaimer": "此功能只记录你输入的资料，不会诊断，也不代表你适合训练。"
+    },
+    "edit": "编辑受伤记录",
+    "add": "添加受伤记录",
+    "fields": {
+      "area": "部位",
+      "side": "侧",
+      "started": "开始日期",
+      "feeling": "感觉如何（可选）",
+      "advice": "专业人士建议（可选）",
+      "note": "备注（可选）"
+    },
+    "delete": "删除受伤记录",
+    "deleteConfirm": "会删除该受伤记录和所有疼痛评分。",
+    "deleteRating": "删除评分",
+    "deleteRatingConfirm": "会删除 {{date}} 的评分。",
+    "title": "受伤记录",
+    "moreActions": "更多操作",
+    "loadFailed": "无法加载你的受伤记录。",
+    "range": "{{from}} 至 {{to}}",
+    "since": "自 {{date}} 起",
+    "adviceTitle": "收到的建议",
+    "ratings": "评分",
+    "noRatings": "暂无评分。",
+    "pain": "疼痛",
+    "outOfTen": "{{pain}}/10",
+    "runChart": "每周跑步量（{{unit}}）",
+    "liftChart": "每周力量训练组数",
+    "togetherNote": "并排显示。同一周疼痛和训练都有变化，只代表两者同时发生，不代表其中一项导致另一项。",
+    "markRecovered": "标记为已康复",
+    "reopen": "重新开启",
+    "empty": "暂无受伤记录。添加一项，即可持续跟踪疼痛变化。",
+    "status": {
+      "open": "打开",
+      "recovered": "已康复"
+    },
+    "lastRating": "最近一次 {{pain}}/10，日期：{{date}}",
+    "area": {
+      "neck": "颈部",
+      "shoulder": "肩部",
+      "elbow": "手肘",
+      "wrist": "手腕",
+      "hand": "手部",
+      "upperBack": "上背",
+      "lowerBack": "下背",
+      "chest": "胸部",
+      "abdomen": "腹部",
+      "hip": "髋部",
+      "groin": "腹股沟",
+      "glute": "臀部",
+      "quadriceps": "股四头肌",
+      "hamstring": "腘绳肌",
+      "knee": "膝盖",
+      "shin": "胫骨",
+      "calf": "小腿",
+      "achilles": "跟腱",
+      "ankle": "脚踝",
+      "foot": "脚部",
+      "other": "其他"
+    },
+    "side": {
+      "left": "左侧",
+      "right": "右侧",
+      "both": "两侧"
+    },
+    "moment": {
+      "during": "训练期间",
+      "after": "训练后",
+      "nextMorning": "次日早晨",
+      "other": "其他时间"
+    },
+    "warning": {
+      "fever": "发烧",
+      "suddenSwelling": "突然肿胀",
+      "numbness": "麻木",
+      "bonePain": "骨头疼痛",
+      "cannotBearWeight": "无法负重"
+    }
   }
 }
