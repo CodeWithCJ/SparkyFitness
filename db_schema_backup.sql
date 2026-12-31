@@ -4761,6 +4761,19 @@ COMMENT ON COLUMN public.foods.nutri_score_category IS 'Which Nutri-Score algori
 
 
 --
+-- Name: garmin_exercise_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.garmin_exercise_links (
+    user_id uuid NOT NULL,
+    garmin_category character varying(100) NOT NULL,
+    garmin_exercise character varying(150) DEFAULT ''::character varying NOT NULL,
+    exercise_id uuid NOT NULL,
+    sent_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: garmin_water_pushes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -10134,6 +10147,14 @@ ALTER TABLE ONLY public.foods
 
 
 --
+-- Name: garmin_exercise_links garmin_exercise_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.garmin_exercise_links
+    ADD CONSTRAINT garmin_exercise_links_pkey PRIMARY KEY (user_id, garmin_category, garmin_exercise);
+
+
+--
 -- Name: garmin_water_pushes garmin_water_pushes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12461,6 +12482,13 @@ CREATE INDEX idx_foods_shared_public_name ON public.foods USING btree (shared_wi
 --
 
 CREATE UNIQUE INDEX idx_foods_user_client_id ON public.foods USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
+-- Name: idx_garmin_exercise_links_exercise; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_garmin_exercise_links_exercise ON public.garmin_exercise_links USING btree (exercise_id);
 
 
 --
@@ -15781,6 +15809,22 @@ ALTER TABLE ONLY public.foods
 
 
 --
+-- Name: garmin_exercise_links garmin_exercise_links_exercise_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.garmin_exercise_links
+    ADD CONSTRAINT garmin_exercise_links_exercise_id_fkey FOREIGN KEY (exercise_id) REFERENCES public.exercises(id) ON DELETE CASCADE;
+
+
+--
+-- Name: garmin_exercise_links garmin_exercise_links_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.garmin_exercise_links
+    ADD CONSTRAINT garmin_exercise_links_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: garmin_water_pushes garmin_water_pushes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -18547,6 +18591,12 @@ ALTER TABLE public.food_variants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.foods ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: garmin_exercise_links; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.garmin_exercise_links ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: garmin_water_pushes; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -19720,6 +19770,13 @@ CREATE POLICY owner_policy ON public.food_source_sync_job_items USING ((user_id 
 --
 
 CREATE POLICY owner_policy ON public.food_source_sync_jobs USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: garmin_exercise_links owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.garmin_exercise_links USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -22644,6 +22701,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.food_variants TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.foods TO sparky_app;
+
+
+--
+-- Name: TABLE garmin_exercise_links; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.garmin_exercise_links TO sparky_app;
 
 
 --
