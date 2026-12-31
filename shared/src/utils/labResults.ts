@@ -254,6 +254,16 @@ export const labResultStatus = (
   return labRangeStatus(result.value_numeric, low, high);
 };
 
+function compareLabResults(a: LabResultResponse, b: LabResultResponse) {
+  return (
+    a.entry_date.localeCompare(b.entry_date) ||
+    (a.collected_time ?? '').localeCompare(b.collected_time ?? '') ||
+    (a.created_at ?? '').localeCompare(b.created_at ?? '') ||
+    (a.report_position ?? -1) - (b.report_position ?? -1) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
 export type LabHistoryPoint = {
   day: string;
   value: number;
@@ -264,8 +274,8 @@ export type LabHistoryPoint = {
 /**
  * The results a chart plots, oldest first; text-only results are
  * dropped. Given a unit, results in another unit are left out too, since
- * values in different units do not share a scale. Results on the same day
- * keep the order they were entered in.
+ * values in different units do not share a scale. On a given day, timed results
+ * follow date-only results. Break ties in reverse of the newest-first API.
  *
  * A result saved without a unit is read in the marker's unit, as its range
  * is. So with a known chart unit it is plotted only when it carries no range
@@ -294,11 +304,7 @@ export const labPlottedResults = (
       }
       return sameLabUnit(r.unit, unit, r.marker_key);
     })
-    .sort(
-      (a, b) =>
-        a.entry_date.localeCompare(b.entry_date) ||
-        (a.created_at ?? '').localeCompare(b.created_at ?? '')
-    );
+    .sort(compareLabResults);
 
 export const labHistoryPoints = (
   results: LabResultResponse[],
@@ -501,9 +507,7 @@ export const labResultsByDate = (
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([date, dayResults]) => ({
       date,
-      results: [...dayResults].sort((a, b) =>
-        (a.created_at ?? '').localeCompare(b.created_at ?? '')
-      ),
+      results: [...dayResults].sort(compareLabResults),
     }));
 };
 

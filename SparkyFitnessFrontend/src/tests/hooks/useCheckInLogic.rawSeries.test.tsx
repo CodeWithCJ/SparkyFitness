@@ -42,7 +42,12 @@ const series = `{${Array.from(
 ).join(',')}}`;
 
 const allCategories = [stressCategory, moodCategory, hrvCategory];
-let mockCustomCategories: typeof allCategories = allCategories;
+let mockCustomCategories: Array<
+  Omit<typeof hrvCategory, 'display_name'> & {
+    display_name: string | null;
+    is_archived?: boolean;
+  }
+> = allCategories;
 let mockExistingCustom = [
   { id: 'e1', category_id: 'cat-stress', value: series, notes: '' },
   { id: 'e2', category_id: 'cat-mood', value: 'calm', notes: '' },
@@ -207,6 +212,22 @@ function renderCheckIn(row?: object) {
 describe('useCheckInLogic with a raw data series', () => {
   beforeEach(() => {
     mockCustomCategories = allCategories;
+  });
+
+  it('keeps the current label and unit in recent history for a hidden field', () => {
+    mockCustomCategories = [
+      moodCategory,
+      { ...hrvCategory, display_name: 'Morning HRV', is_archived: true },
+    ];
+    const { result } = renderCheckIn();
+    expect(result.current.customCategories).toEqual([moodCategory]);
+    expect(
+      result.current.recentMeasurements.find((m) => m.id === 'r2')
+    ).toMatchObject({
+      display_name: 'Morning HRV',
+      display_unit: 'ms',
+      value: '41',
+    });
   });
 
   it('clearing an hourly Yes / No answer removes only the one shown', async () => {

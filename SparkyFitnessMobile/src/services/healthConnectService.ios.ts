@@ -133,13 +133,13 @@ export const loadSyncDuration = HealthKitPreferences.loadSyncDuration;
 // relying on a permission version bump, so a type added to a metric in an update
 // (e.g. caffeine in Nutrition) is requested without one. Android keeps the version.
 export const refreshEnabledMetricPermissions = async (
-  healthMetricStates: HealthMetricStates,
+  healthMetricStates: HealthMetricStates | null,
   writebackStates: Record<string, boolean> | null = {}
 ): Promise<boolean> => {
   // Read and write in one request; see shared/healthPermissionSets.
   const permissions = [
     ...HEALTH_METRICS.filter(
-      (metric) => healthMetricStates[metric.stateKey]
+      (metric) => healthMetricStates?.[metric.stateKey]
     ).flatMap((metric) => healthMetricPermissions(metric)),
     ...enabledWritebackPermissions(writebackStates ?? {}),
   ];

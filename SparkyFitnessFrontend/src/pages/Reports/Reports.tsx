@@ -237,8 +237,16 @@ const Reports = () => {
   // acting on the owner's behalf; their data is kept.
   const showSymptomData = !isExplicitlyOff('symptoms');
   const customCategories = useMemo(
-    () => withoutHiddenCategories(allCustomCategories, hiddenCustomCategories),
-    [allCustomCategories, hiddenCustomCategories]
+    () =>
+      withoutHiddenCategories(
+        allCustomCategories,
+        hiddenCustomCategories
+      ).filter(
+        (category) =>
+          !category.is_archived ||
+          customMeasurementsData.some((m) => m.category_id === category.id)
+      ),
+    [allCustomCategories, hiddenCustomCategories, customMeasurementsData]
   );
   // A table that is no longer listed falls back to all tables.
   const shownTable: TableFilterValue =

@@ -196,6 +196,7 @@ export interface BodyScanCategory {
   measurement_type: string;
   data_type?: string | null;
   frequency?: string | null;
+  is_archived?: boolean | null;
 }
 
 export type BodyScanCategoryMatch<C extends BodyScanCategory> =
@@ -274,16 +275,17 @@ export function matchBodyScanCategory<C extends BodyScanCategory>(
 ): BodyScanCategoryMatch<C> {
   const target = BODY_SCAN_TARGETS[field];
   if (target.kind !== 'custom') return { kind: 'new' };
+  const active = categories.filter((c) => !c.is_archived);
   const typed = typedName(field, destination);
   const picked =
     destination && 'category_id' in destination
-      ? categories.find((c) => c.id === destination.category_id)
+      ? active.find((c) => c.id === destination.category_id)
       : undefined;
   const category = typed
-    ? findByName(categories, typed)
+    ? findByName(active, typed)
     : (picked ??
-      findByName(categories, target.name) ??
-      findByName(categories, target.displayName));
+      findByName(active, target.name) ??
+      findByName(active, target.displayName));
   if (!category) return { kind: 'new' };
   return categoryTakes(field, category)
     ? { kind: 'existing', category }
@@ -304,17 +306,18 @@ export function bodyScanDestinationOptions(
 ): BodyScanDestinationOptions {
   const target = BODY_SCAN_TARGETS[field];
   if (target.kind !== 'custom') return { createName: null, existing: [] };
+  const active = categories.filter((c) => !c.is_archived);
   const typed = query.trim().slice(0, 50);
   const wanted = typed.toLowerCase();
   const name = typed || target.displayName;
   const taken =
-    findByName(categories, name) ??
+    findByName(active, name) ??
     (sameName(name, target.displayName)
-      ? findByName(categories, target.name)
+      ? findByName(active, target.name)
       : undefined);
   return {
     createName: taken ? null : name,
-    existing: categories
+    existing: active
       .filter((c) => categoryTakes(field, c))
       .map((c) => ({ id: c.id, label: c.display_name || c.name }))
       .filter((c) => c.label.toLowerCase().includes(wanted))
@@ -478,7 +481,15 @@ export function planBodyScanImport(review: BodyScanReview): BodyScanRow[] {
   return BODY_SCAN_FIELDS.filter((field) => values[field] !== undefined).map(
     (field): BodyScanRow => {
       const target = BODY_SCAN_TARGETS[field];
-      const picked = destinations[field];
+      const rawPicked = destinations[field];
+      const picked =
+        rawPicked &&
+        'category_id' in rawPicked &&
+        !categories.some(
+          (c) => !c.is_archived && c.id === rawPicked.category_id
+        )
+          ? undefined
+          : rawPicked;
       const match = matchBodyScanCategory(field, categories, picked);
       let destination: BodyScanRow['destination'] = null;
       if (target.kind === 'custom') {
