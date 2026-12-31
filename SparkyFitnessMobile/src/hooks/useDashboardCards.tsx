@@ -31,6 +31,7 @@ import MedicationsCard from '../components/MedicationsCard';
 import { MindfulnessCard } from '../components/mindfulness/MindfulnessCard';
 import SymptomsCard from '../components/SymptomsCard';
 import MoodCard from '../components/mood/MoodCard';
+import BowelCard from '../components/bowel/BowelCard';
 import LabResultsCard from '../components/labs/LabResultsCard';
 import OralCareCard from '../components/oralCare/OralCareCard';
 import RoutinesCard from '../components/RoutinesCard';
@@ -713,6 +714,14 @@ export function useDashboardCards({
           <TrainingLoadDashboardCard
             key="trainingLoad"
             navigation={navigation}
+          />
+        );
+      case 'bowel':
+        return (
+          <BowelCard
+            key="bowel"
+            navigation={navigation}
+            selectedDate={selectedDate}
           />
         );
       case 'labResults':

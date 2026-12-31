@@ -86,6 +86,7 @@ import {
   externalProvidersQueryKey,
   bloodAlcoholRootQueryKey,
   dailySummaryQueryKey,
+  bowelTrackingQueryKeyRoot,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -554,6 +555,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         hasCard('labResults') &&
           invalidate(labMarkersQueryKey, labLatestQueryKey),
         hasCard('oralCare') && invalidate(oralCareQueryKeyRoot),
+        hasCard('bowel') && invalidate(bowelTrackingQueryKeyRoot),
         hasCard('routines') && invalidate(routinesQueryKeyRoot),
         activePage.cards.some(({ cardKey }) => cardKey === 'cycle') &&
           refreshCycleSettings(queryClient),

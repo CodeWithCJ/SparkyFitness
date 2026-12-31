@@ -91,6 +91,8 @@ const ADD_ACTIONS: Readonly<Record<string, readonly string[]>> = {
     'update_severity',
     'end_episode',
     'mark_symptom_free',
+    'log_bowel_movement',
+    'mark_no_bowel_movement',
     'create_option',
   ],
   sparky_manage_water_containers: [

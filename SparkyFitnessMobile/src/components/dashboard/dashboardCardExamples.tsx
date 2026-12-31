@@ -1,5 +1,6 @@
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import type { BowelDaySummaryResponse } from '@workspace/shared';
 import { useCSSVariable } from 'uniwind';
 import { addDays } from '../../utils/dateUtils';
 import { formatLocalizedTimeOfDay } from '../../utils/medicationScheduleLocalization';
@@ -14,6 +15,7 @@ import CalorieRingCard from '../CalorieRingCard';
 import ExerciseProgressCard from '../ExerciseProgressCard';
 import HydrationGauge from '../HydrationGauge';
 import MacroCard from '../MacroCard';
+import { BowelCardView } from '../bowel/BowelCard';
 import { LabResultsCardView } from '../labs/LabResultsCard';
 import { MindfulnessCard } from '../mindfulness/MindfulnessCard';
 import { OralCareCardView } from '../oralCare/OralCareCard';
@@ -476,6 +478,41 @@ export function renderDashboardCardExample(
             brushing_count: 1,
             brushing_seconds: 115,
             streak: 6,
+          }}
+        />
+      );
+    case 'bowel':
+      return (
+        <BowelCardView
+          sampleHistory={
+            [0, 1, 3, 4].map((index) => ({
+              id: `sample-${index}`,
+              user_id: 'sample',
+              entry_date: addDays(date, index - 6),
+              occurred_at: instant('08:10'),
+              bristol_type: index % 2 === 0 ? 4 : 3,
+            })) as BowelDaySummaryResponse['entries']
+          }
+          day={{
+            count: 1,
+            no_movement: false,
+            week: Array.from({ length: 7 }, (_, index) => ({
+              date: addDays(date, index - 6),
+              count: index % 3 === 2 ? 0 : 1,
+              no_movement: false,
+              typical: 1,
+              hard: 0,
+              loose: 0,
+            })),
+            entries: [
+              {
+                id: 'sample',
+                user_id: 'sample',
+                entry_date: date,
+                occurred_at: instant('08:10'),
+                bristol_type: 4,
+              },
+            ] as BowelDaySummaryResponse['entries'],
           }}
         />
       );

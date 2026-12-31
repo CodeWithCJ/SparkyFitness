@@ -422,3 +422,28 @@ it.each(['read failure', 'account change'])(
     }
   }
 );
+
+describe('useAddSheetActions handleAddBowel', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isReady.mockReturnValue(true);
+    useDiaryDateStore.setState({ selectedDate: '2026-10-22' });
+  });
+
+  it('logs on the Dashboard day when the Diary tab has no date yet', () => {
+    getRootState.mockReturnValue(
+      rootStateWithDiaryParams() as ReturnType<
+        typeof navigationRef.getRootState
+      >
+    );
+
+    renderActions().handleAddBowel();
+
+    expect(dispatch).toHaveBeenCalledWith(
+      CommonActions.navigate({
+        name: 'BowelLog',
+        params: { date: '2026-10-22' },
+      })
+    );
+  });
+});

@@ -23,7 +23,7 @@ const ON_FOOT = /run|jog|walk|hik|treadmill/i;
 export class ActivityEditError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 404
+    readonly status: 400 | 403 | 404
   ) {
     super(message);
     this.name = 'ActivityEditError';
@@ -31,6 +31,13 @@ export class ActivityEditError extends Error {
 }
 
 const notFound = () => new ActivityEditError('Exercise entry not found.', 404);
+
+/** The full recording is the owner's, so changing a trim is too. */
+function ownerOnly(userId: string, actingUserId: string): void {
+  if (userId !== actingUserId) {
+    throw new ActivityEditError('Only the owner can change a trim.', 403);
+  }
+}
 
 async function inTransaction<T>(
   userId: string,
@@ -229,6 +236,7 @@ export async function trimEntry(
   entryId: string,
   body: TrimActivityRequest
 ): Promise<void> {
+  ownerOnly(userId, actingUserId);
   await inTransaction(userId, actingUserId, async (client) => {
     const entry = await edits.lockEntry(client, userId, entryId);
     if (!entry) throw notFound();
@@ -268,6 +276,7 @@ export async function undoTrim(
   actingUserId: string,
   entryId: string
 ): Promise<void> {
+  ownerOnly(userId, actingUserId);
   await inTransaction(userId, actingUserId, async (client) => {
     const entry = await edits.lockEntry(client, userId, entryId);
     if (!entry) throw notFound();

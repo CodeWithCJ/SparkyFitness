@@ -46,8 +46,8 @@ import { getActiveServerConfigId } from '../storage';
 import { healthImportAccount } from './writebackAccount';
 import { filterConsentedMetrics } from './importConsent';
 import {
-  alignToLocalDayStart,
   buildForegroundWindows,
+  getRawReadStart,
   type SyncDuration,
   type SyncWindows,
 } from '../../utils/syncUtils';
@@ -246,43 +246,17 @@ const collectMetric = async (
     // null = no verified native spec → raw sample path with the ORIGINAL window.
   }
 
-  // Raw path. Metrics logged after the fact (Nutrition) widen to a day-aligned
-  // rolling lookback, unless the requested window already reaches further back.
-  const rawStart = metric.rollingLookbackDays
-    ? new Date(
-        Math.min(
-          windows.sessionStart.getTime(),
-          alignToLocalDayStart(
-            new Date(
-              windows.end.getTime() -
-                metric.rollingLookbackDays * 24 * 60 * 60 * 1000
-            )
-          ).getTime()
-        )
-      )
-    : windows.sessionStart;
-
   // Day-aggregated payloads (aggregationStrategy metrics and the water day-sum
   // fallback) land as full-day SETs on the receiving server, so their reads
   // must cover complete local days: the background sessionStart
   // (lastSynced − 6h) can fall mid-day, and aggregating that slice would
   // replace the server's real full-day values with partial-window ones
   // (e.g. heart_rate_min losing the overnight low).
-  //
-  // Workouts need the same: the server replaces a source's workouts for every
-  // day an upload touches, keeping only the ones re-sent. A window that starts
-  // mid-day would send just the newer workouts of that day and the server would
-  // delete the earlier ones (a morning workout vanished after an afternoon
-  // background sync).
   const readStart =
     metric.aggregationStrategy != null ||
     (waterFallbackToSum && metric.type === 'water')
       ? windows.aggregatedStart
-      : metric.id === 'exerciseSession'
-        ? new Date(
-            Math.min(windows.aggregatedStart.getTime(), rawStart.getTime())
-          )
-        : rawStart;
+      : getRawReadStart(metric, windows);
 
   const result =
     runId !== undefined
@@ -582,6 +556,7 @@ export const runForegroundSync = async (
   // bounded: this window is the user's full configured sync range, so an
   // unbounded budget scales the per-run cost with their whole history.
   const telemetry = createTelemetryRunContext({
+    importScope: owner.importKey(''),
     budget: FOREGROUND_TELEMETRY_BUDGET,
     interactive: true,
     force: opts.forceTelemetry ?? false,
@@ -729,7 +704,10 @@ export const runForegroundSync = async (
           // but the alternative silently strips telemetry from the rejected one.
           if ((apiResponse?.recordErrors?.length ?? 0) === 0) {
             if (telemetryUsable) {
-              await markEnrichedSessions(telemetry.drainCollected());
+              await markEnrichedSessions(
+                telemetry.importScope,
+                telemetry.drainCollected()
+              );
             }
             await provider.commitRun?.(runId);
           }
@@ -755,7 +733,10 @@ export const runForegroundSync = async (
       // behind when it was the only metric with data, and those staged keys belong
       // to sessions the server never saw.
       if (telemetryUsable) {
-        await markEnrichedSessions(telemetry.drainCollected());
+        await markEnrichedSessions(
+          telemetry.importScope,
+          telemetry.drainCollected()
+        );
       }
       await provider.commitRun?.(runId);
       return { success: true, message: opts.emptyMessage, syncErrors };

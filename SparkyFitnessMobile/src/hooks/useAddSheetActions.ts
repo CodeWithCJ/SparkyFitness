@@ -357,6 +357,12 @@ export function useAddSheetActions({
     navigateFromSheet('OralCareLog', { date });
   }, [getActiveDiaryDate, navigateFromSheet]);
 
+  const handleAddBowel = useCallback(() => {
+    const date =
+      getActiveDiaryDate() ?? useDiaryDateStore.getState().selectedDate;
+    navigateFromSheet('BowelLog', { date });
+  }, [getActiveDiaryDate, navigateFromSheet]);
+
   // Target-oriented copy: bring yesterday's meals into the day the sheet is
   // open over. The date is fixed here (like the other date rows) so the sheet
   // copies into the day the user is looking at, not a fallback.
@@ -511,6 +517,7 @@ export function useAddSheetActions({
     handleStartCheckIn,
     handleAddMindfulness,
     handleAddOralCare,
+    handleAddBowel,
     handleCopyFromYesterday,
     handleRecordActivity,
     handleAskSparky,
