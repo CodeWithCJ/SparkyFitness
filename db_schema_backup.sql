@@ -7188,6 +7188,8 @@ CREATE TABLE public.sparky_chat_history (
     message text,
     response text,
     parts jsonb,
+    chat_id uuid,
+    CONSTRAINT sparky_chat_history_coach_chat_check CHECK (((chat_id IS NULL) OR ((metadata ->> 'coach_id'::text) IS NULL))),
     CONSTRAINT sparky_chat_history_message_type_check CHECK ((message_type = ANY (ARRAY['user'::text, 'assistant'::text])))
 );
 
@@ -7197,6 +7199,21 @@ CREATE TABLE public.sparky_chat_history (
 --
 
 COMMENT ON COLUMN public.sparky_chat_history.parts IS 'Stores multimodal message parts (text, image, etc.) as an array of objects. Compatible with Vercel AI SDK CoreMessage parts.';
+
+
+--
+-- Name: sparky_chats; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sparky_chats (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    account_user_id uuid NOT NULL,
+    title character varying(100),
+    is_original boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
 
 
 --
@@ -11035,6 +11052,22 @@ ALTER TABLE ONLY public.social_saves
 
 
 --
+-- Name: sparky_chats sparky_chats_id_user_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sparky_chats
+    ADD CONSTRAINT sparky_chats_id_user_key UNIQUE (id, user_id);
+
+
+--
+-- Name: sparky_chats sparky_chats_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sparky_chats
+    ADD CONSTRAINT sparky_chats_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: sso_provider sso_provider_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13356,6 +13389,13 @@ CREATE INDEX idx_social_reports_status ON public.social_reports USING btree (sta
 
 
 --
+-- Name: idx_sparky_chat_history_chat; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_sparky_chat_history_chat ON public.sparky_chat_history USING btree (chat_id, created_at) WHERE (chat_id IS NOT NULL);
+
+
+--
 -- Name: idx_sparky_chat_history_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -13374,6 +13414,13 @@ CREATE INDEX idx_sparky_chat_history_session ON public.sparky_chat_history USING
 --
 
 CREATE INDEX idx_sparky_chat_history_user_id ON public.sparky_chat_history USING btree (user_id);
+
+
+--
+-- Name: idx_sparky_chats_list; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_sparky_chats_list ON public.sparky_chats USING btree (user_id, account_user_id);
 
 
 --
@@ -13815,6 +13862,13 @@ CREATE UNIQUE INDEX uq_social_posts_client ON public.social_posts USING btree (u
 --
 
 CREATE UNIQUE INDEX uq_social_profiles_handle ON public.social_profiles USING btree (handle);
+
+
+--
+-- Name: uq_sparky_chats_original; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_sparky_chats_original ON public.sparky_chats USING btree (user_id, account_user_id) WHERE is_original;
 
 
 --
@@ -17321,11 +17375,35 @@ ALTER TABLE ONLY public.social_saves
 
 
 --
+-- Name: sparky_chat_history sparky_chat_history_chat_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sparky_chat_history
+    ADD CONSTRAINT sparky_chat_history_chat_fkey FOREIGN KEY (chat_id, user_id) REFERENCES public.sparky_chats(id, user_id) ON DELETE CASCADE;
+
+
+--
 -- Name: sparky_chat_history sparky_chat_history_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.sparky_chat_history
     ADD CONSTRAINT sparky_chat_history_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: sparky_chats sparky_chats_account_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sparky_chats
+    ADD CONSTRAINT sparky_chats_account_user_id_fkey FOREIGN KEY (account_user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: sparky_chats sparky_chats_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sparky_chats
+    ADD CONSTRAINT sparky_chats_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -20047,6 +20125,13 @@ CREATE POLICY owner_policy ON public.sparky_chat_history USING ((user_id = publi
 
 
 --
+-- Name: sparky_chats owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.sparky_chats USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
 -- Name: training_blocks owner_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -21181,6 +21266,12 @@ ALTER TABLE public.social_saves ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.sparky_chat_history ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sparky_chats; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sparky_chats ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: symptom_entries; Type: ROW SECURITY; Schema: public; Owner: -
@@ -23411,6 +23502,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_saves TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.sparky_chat_history TO sparky_app;
+
+
+--
+-- Name: TABLE sparky_chats; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.sparky_chats TO sparky_app;
 
 
 --
