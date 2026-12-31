@@ -4,6 +4,7 @@ import {
   NotSearchable,
 } from '../components/SettingsTarget';
 import React, { useCallback, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   discardRefusedLog,
   resolveDoseConflict,
@@ -43,6 +44,8 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { formatLocalizedNumber, getAppLocale } from '../localization';
 import { clearCache } from '../offline/cacheStore';
 import { getOfflineDb } from '../offline/db';
+import { serverConnectionQueryKey } from '../hooks/queryKeys';
+import { checkServerConnection } from '../services/api/healthDataApi';
 import { notifyOutboxChanged } from '../offline/events';
 import {
   resolveWorkoutConflict,
@@ -165,6 +168,7 @@ function kindLabel(row: OutboxRow, t: TFunction): string {
 
 const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
@@ -180,7 +184,41 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
   const uploadNow = useCallback(async () => {
     setUploading(true);
     try {
-      const summary = await drainOutbox('manual');
+      // Check reachability through the shared serverConnection query before
+      // draining so polling, the offline banner, and reconnect drains stay in
+      // sync, and tapping Upload now against a reverse proxy returning 404
+      // cannot park creates as failed or let 404-tolerant deletes drop rows.
+      const wasConnected =
+        queryClient.getQueryData(serverConnectionQueryKey) === true;
+      const connected = await queryClient
+        .fetchQuery({
+          queryKey: serverConnectionQueryKey,
+          queryFn: checkServerConnection,
+          staleTime: 0,
+        })
+        .catch(() => false);
+      if (!connected) {
+        Toast.show({
+          type: 'info',
+          text1: t('offline.uploadStillWaiting', {
+            defaultValue: 'Some items are still waiting',
+          }),
+          text2: t('offline.uploadStillWaitingDetail', {
+            defaultValue:
+              'They stay on this phone and upload when your server can be reached.',
+          }),
+        });
+        return;
+      }
+      let summary = await drainOutbox('manual');
+      // If the connection check above transitioned from unreachable to
+      // connected, queryClient's subscriber starts drainOutbox('reconnect')
+      // before this await resumes, so the call above joins that run (which
+      // skips failed and needs_sign_in rows). Run a manual pass once it clears
+      // if rows are still waiting.
+      if (!wasConnected && summary.remaining > 0) {
+        summary = await drainOutbox('manual');
+      }
       // Runs the watch recorded alone wait in their own queue.
       // Not before the account cleanup has settled and the preferences are in,
       // as in the watch bridge: a run must not go out under another account
@@ -212,7 +250,7 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
     } finally {
       setUploading(false);
     }
-  }, [distanceUnit, preferences, t]);
+  }, [distanceUnit, preferences, queryClient, t]);
 
   const refreshNow = useCallback(async () => {
     setRefreshing(true);

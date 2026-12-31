@@ -24,6 +24,10 @@ import { getActiveServerConfigId } from '../services/storage';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { newUuid } from '../utils/ids';
 import { accountGeneration, savedCopyReadable } from './accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from './connection';
 import { getOfflineDb } from './db';
 import { notifyOutboxChanged } from './events';
 import {
@@ -442,6 +446,15 @@ export async function sendOrQueue<T>(options: {
   // A send signs in as whoever is current now.
   if (accountGeneration() !== startedUnder) {
     throw new Error('The account changed. Nothing was saved.');
+  }
+  if (isServerKnownUnreachable()) {
+    if (await keep(payload)) {
+      notifyOfflineFallbackUsed();
+      return queued();
+    }
+    if (accountGeneration() !== startedUnder) {
+      throw new Error('The account changed. Nothing was saved.');
+    }
   }
   try {
     return await send();

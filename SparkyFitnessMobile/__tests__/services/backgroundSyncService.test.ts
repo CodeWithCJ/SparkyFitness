@@ -59,6 +59,7 @@ jest.mock('../../src/services/LogService', () => ({
 }));
 
 jest.mock('../../src/services/api/healthDataApi', () => ({
+  checkServerConnection: jest.fn(async () => true),
   syncHealthData: jest.fn(),
 }));
 
@@ -306,6 +307,7 @@ jest.mock('../../src/hooks/refreshHealthSyncCache', () => ({
 }));
 
 const api = require('../../src/services/api/healthDataApi') as {
+  checkServerConnection: jest.Mock;
   syncHealthData: jest.Mock;
 };
 const storage = require('../../src/services/storage') as {
@@ -437,6 +439,7 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
     // (the real aggregateByDay returns [] for empty input, matching identity here).
     healthService.aggregateByDay.mockImplementation((data: unknown[]) => data);
     healthService.initHealthConnect.mockResolvedValue(true);
+    api.checkServerConnection.mockResolvedValue(true);
     api.syncHealthData.mockResolvedValue(undefined);
     storage.savePendingHealthSyncCacheRefresh.mockResolvedValue(undefined);
     storage.consumePendingHealthSyncCacheRefresh.mockResolvedValue(false);
@@ -1271,6 +1274,7 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       healthService.aggregateByDay.mockImplementation(
         (data: unknown[]) => data
       );
+      api.checkServerConnection.mockResolvedValue(true);
       api.syncHealthData.mockResolvedValue(undefined);
 
       await triggerManualSync();

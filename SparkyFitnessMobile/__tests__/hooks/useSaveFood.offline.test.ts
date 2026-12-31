@@ -53,7 +53,13 @@ describe('useSaveFood for a food made only for the library', () => {
 
     const sentKey = mockSave.mock.calls[0][0].client_id;
     expect(sentKey).toEqual(expect.any(String));
-    expect(mockQueueFoodCreate).toHaveBeenCalledWith(sentKey, null, food, null);
+    expect(mockQueueFoodCreate).toHaveBeenCalledWith(
+      sentKey,
+      null,
+      food,
+      null,
+      expect.any(Number)
+    );
     expect(isPendingFoodId(saved!.id)).toBe(true);
     await waitFor(() =>
       expect(Toast.show).toHaveBeenCalledWith(

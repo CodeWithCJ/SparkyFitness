@@ -9,6 +9,10 @@ import {
   queueFoodCreate,
 } from '../offline/foodCreateHandOver';
 import { accountGeneration } from '../offline/accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
 import { newUuid } from '../utils/ids';
 import type { FoodItem } from '../types/foods';
@@ -44,12 +48,24 @@ async function saveOrKeep({
   if (!queueable) return saveFood(payload, images);
   const clientId = newUuid();
   const startedUnder = accountGeneration();
+  if (isServerKnownUnreachable()) {
+    if (
+      accountGeneration() === startedUnder &&
+      (await queueFoodCreate(clientId, null, payload, null, startedUnder))
+    ) {
+      notifyOfflineFallbackUsed();
+      return foodFromWaiting(clientId, payload);
+    }
+    if (accountGeneration() !== startedUnder) {
+      throw new Error('The account changed. Nothing was saved.');
+    }
+  }
   try {
     return await saveFood({ ...payload, client_id: clientId }, images);
   } catch (error) {
     const queued = await queueAfterConnectionFailure(
       error,
-      () => queueFoodCreate(clientId, null, payload, null),
+      () => queueFoodCreate(clientId, null, payload, null, startedUnder),
       startedUnder
     );
     if (queued) return foodFromWaiting(clientId, payload);

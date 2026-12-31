@@ -1,5 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { accountGeneration } from '../offline/accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import { Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
 import i18n from '../localization/i18n';
@@ -28,6 +32,18 @@ export function useDeleteFoodEntryMeal({
   const mutation = useMutation({
     mutationFn: async () => {
       const startedUnder = accountGeneration();
+      if (isServerKnownUnreachable()) {
+        if (
+          accountGeneration() === startedUnder &&
+          (await queueFoodEntryMealDelete(mealId, entryDate, startedUnder))
+        ) {
+          notifyOfflineFallbackUsed();
+          return;
+        }
+        if (accountGeneration() !== startedUnder) {
+          throw new Error('The account changed. Nothing was saved.');
+        }
+      }
       try {
         await deleteFoodEntryMeal(mealId);
       } catch (error) {
@@ -36,7 +52,7 @@ export function useDeleteFoodEntryMeal({
         if (
           accountGeneration() === startedUnder &&
           serverMayBeDown(error) &&
-          (await queueFoodEntryMealDelete(mealId, entryDate))
+          (await queueFoodEntryMealDelete(mealId, entryDate, startedUnder))
         ) {
           return;
         }

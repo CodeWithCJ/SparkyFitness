@@ -37,6 +37,10 @@ import {
 } from '../utils/foodDetails';
 import { persistExternalVariants } from '../utils/persistExternalVariants';
 import { accountGeneration } from '../offline/accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
 import {
   isPendingEntryId,
@@ -126,7 +130,8 @@ async function createOrQueueFoodEntry(
         waiting.foodClientId,
         clientId,
         waiting.food,
-        entry
+        entry,
+        startedUnder
       ))
     ) {
       throw new Error('Could not keep the entry on the phone');
@@ -137,6 +142,18 @@ async function createOrQueueFoodEntry(
       calories: waiting.food.calories,
     });
   }
+  if (isServerKnownUnreachable() && isQueueableFoodEntry(payload)) {
+    if (
+      accountGeneration() === startedUnder &&
+      (await queueFoodEntry(clientId, payload, startedUnder))
+    ) {
+      notifyOfflineFallbackUsed();
+      return pendingEntryFrom(clientId, payload);
+    }
+    if (accountGeneration() !== startedUnder) {
+      throw new Error('The account changed. Nothing was saved.');
+    }
+  }
   try {
     return await createFoodEntry({ ...payload, client_id: clientId });
   } catch (error) {
@@ -144,7 +161,7 @@ async function createOrQueueFoodEntry(
       isQueueableFoodEntry(payload) &&
       (await queueAfterConnectionFailure(
         error,
-        () => queueFoodEntry(clientId, payload),
+        () => queueFoodEntry(clientId, payload, startedUnder),
         startedUnder
       ));
     if (queued) return pendingEntryFrom(clientId, payload);
@@ -355,6 +372,31 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
       if (input.savedFood) {
         saved = input.savedFood;
       } else {
+        if (isServerKnownUnreachable() && queueable) {
+          if (
+            accountGeneration() === startedUnder &&
+            (await queueFoodCreate(
+              foodClientId,
+              entryClientId,
+              saveFoodPayload,
+              input.createEntryPayload,
+              startedUnder
+            ))
+          ) {
+            notifyOfflineFallbackUsed();
+            return pendingEntryFrom(entryClientId, {
+              ...input.createEntryPayload,
+              food_name: saveFoodPayload.name,
+              brand_name: saveFoodPayload.brand ?? undefined,
+              serving_size: saveFoodPayload.serving_size,
+              serving_unit: saveFoodPayload.serving_unit,
+              calories: saveFoodPayload.calories,
+            });
+          }
+          if (accountGeneration() !== startedUnder) {
+            throw new Error('The account changed. Nothing was saved.');
+          }
+        }
         try {
           saved = await saveFood(
             queueable
@@ -373,7 +415,8 @@ export function useAddFoodEntry(options?: UseAddFoodEntryOptions) {
                   foodClientId,
                   entryClientId,
                   saveFoodPayload,
-                  entry
+                  entry,
+                  startedUnder
                 ),
               startedUnder
             ));

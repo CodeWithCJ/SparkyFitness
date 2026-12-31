@@ -59,7 +59,14 @@ import {
   updateEntry,
 } from '../../src/services/api/medicationsApi';
 import { ApiError } from '../../src/services/api/errors';
-import { accountGeneration } from '../../src/offline/accountGeneration';
+import {
+  accountGeneration,
+  bumpAccountGeneration,
+} from '../../src/offline/accountGeneration';
+import {
+  setServerKnownUnreachable,
+  subscribeOfflineFallbackUsed,
+} from '../../src/offline/connection';
 import { CACHE_COLLECTIONS } from '../../src/offline/collections';
 import {
   readCheckInDay,
@@ -87,6 +94,7 @@ let db: OfflineDb;
 
 beforeEach(async () => {
   jest.resetAllMocks();
+  setServerKnownUnreachable(false);
   const storage = jest.requireMock('../../src/services/storage');
   mock(storage.getActiveServerConfigId).mockResolvedValue('s1');
   mock(storage.getActiveServerConfig).mockResolvedValue({ id: 's1' });
@@ -673,6 +681,73 @@ describe('a score in a category only the phone has', () => {
       })
     ).rejects.toThrow();
     expect(createCustomCategory).not.toHaveBeenCalled();
+    expect(await rows()).toHaveLength(0);
+  });
+});
+
+describe('when the server is already known unreachable', () => {
+  afterEach(() => {
+    setServerKnownUnreachable(false);
+  });
+
+  it('queues a scheduled dose without calling the server (even if a proxy would 404)', async () => {
+    setServerKnownUnreachable(true);
+    mock(createEntry).mockRejectedValue(
+      new ApiError('404 page not found', 404)
+    );
+    const fallbackUsed = jest.fn();
+    const unsubscribe = subscribeOfflineFallbackUsed(fallbackUsed);
+    try {
+      const entry = await logEntry({ ...dose, status: 'taken' });
+      expect(entry.id).toMatch(/^pending-/);
+      expect(createEntry).not.toHaveBeenCalled();
+      expect(fallbackUsed).toHaveBeenCalledTimes(1);
+
+      const [row] = await rows();
+      expect(row.kind).toBe(MEDICATION_DOSE_SET);
+      expect(
+        (row.payload as DosePayload & { submitted?: boolean }).submitted
+      ).toBeUndefined();
+
+      // Never sent, so unlogging while still offline drops the row cleanly.
+      await removeEntry(entry);
+      expect(await rows()).toHaveLength(0);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('queues a check-in without calling the server', async () => {
+    setServerKnownUnreachable(true);
+    mock(upsertCheckIn).mockRejectedValue(
+      new ApiError('404 page not found', 404)
+    );
+
+    await saveCheckIn({ entryDate: DAY, weight: 70 });
+
+    expect(upsertCheckIn).not.toHaveBeenCalled();
+    const [row] = await rows();
+    expect(row.payload).toEqual({ entryDate: DAY, fields: { weight: 70 } });
+  });
+
+  it('does not fall through to the server if the account changes while queueing', async () => {
+    setServerKnownUnreachable(true);
+    const storage = jest.requireMock('../../src/services/storage');
+    mock(storage.getActiveServerConfigId)
+      // First two calls are waitingRow and parentRow inside sendOrQueue; third
+      // call is inside queueWellness so this exercises the post-queue check.
+      .mockResolvedValueOnce('s1')
+      .mockResolvedValueOnce('s1')
+      .mockImplementationOnce(async () => {
+        bumpAccountGeneration();
+        return 's1';
+      });
+
+    await expect(saveCheckIn({ entryDate: DAY, weight: 70 })).rejects.toThrow(
+      'The account changed. Nothing was saved.'
+    );
+    expect(storage.getActiveServerConfigId).toHaveBeenCalledTimes(3);
+    expect(upsertCheckIn).not.toHaveBeenCalled();
     expect(await rows()).toHaveLength(0);
   });
 });

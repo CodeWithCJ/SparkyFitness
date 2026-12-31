@@ -7,6 +7,10 @@ import type {
   FoodEntryMealCreateData,
 } from '../types/foodEntryMeals';
 import { accountGeneration } from '../offline/accountGeneration';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
 import {
   isQueueableFoodEntryMeal,
@@ -52,6 +56,18 @@ async function createOrQueueMeal(
 ): Promise<FoodEntryMeal> {
   const clientId = newUuid();
   const startedUnder = accountGeneration();
+  if (isServerKnownUnreachable() && isQueueableFoodEntryMeal(payload)) {
+    if (
+      accountGeneration() === startedUnder &&
+      (await queueFoodEntryMeal(clientId, payload, startedUnder))
+    ) {
+      notifyOfflineFallbackUsed();
+      return pendingMealFrom(clientId, payload);
+    }
+    if (accountGeneration() !== startedUnder) {
+      throw new Error('The account changed. Nothing was saved.');
+    }
+  }
   try {
     return await createFoodEntryMeal({ ...payload, client_id: clientId });
   } catch (error) {
@@ -59,7 +75,7 @@ async function createOrQueueMeal(
       isQueueableFoodEntryMeal(payload) &&
       (await queueAfterConnectionFailure(
         error,
-        () => queueFoodEntryMeal(clientId, payload),
+        () => queueFoodEntryMeal(clientId, payload, startedUnder),
         startedUnder
       ));
     if (queued) return pendingMealFrom(clientId, payload);

@@ -15,7 +15,11 @@ import { drainOutbox } from '../offline/syncEngine';
 import { accountGeneration as currentAccountGeneration } from '../offline/accountGeneration';
 import { remindAboutLongWaitingUploads } from '../offline/waitingReminder';
 import { AppState, Platform } from 'react-native';
-import { syncHealthData, HealthDataPayload } from './api/healthDataApi';
+import {
+  checkServerConnection,
+  syncHealthData,
+  HealthDataPayload,
+} from './api/healthDataApi';
 import { runWriteback } from './writeback';
 import { addLog, _flushBuffer } from './LogService';
 import { HEALTH_METRICS } from '../HealthMetrics';
@@ -206,7 +210,9 @@ const performBackgroundSyncInternal = async (taskId: string): Promise<void> => {
   // Best effort: the OS decides when this task runs, so uploads of work
   // logged offline also go out on reconnect and when the app opens.
   registerAllOutboxHandlers();
-  await drainOutbox('background');
+  if (await checkServerConnection()) {
+    await drainOutbox('background');
+  }
   await remindAboutLongWaitingUploads().catch(() => undefined);
   if (Platform.OS === 'android') {
     try {

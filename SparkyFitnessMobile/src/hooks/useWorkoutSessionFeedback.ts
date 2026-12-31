@@ -11,6 +11,10 @@ import {
   saveWorkoutSessionFeedback,
 } from '../services/api/workoutCoachingApi';
 import { addLog } from '../services/LogService';
+import {
+  isServerKnownUnreachable,
+  notifyOfflineFallbackUsed,
+} from '../offline/connection';
 import { queueWorkoutFeedback } from '../offline/followUps';
 import { serverMayBeDown } from '../utils/serverErrors';
 import {
@@ -67,6 +71,14 @@ export function useWorkoutSessionFeedback(presetEntryId: string) {
     setSaveState('saving');
     chainRef.current = chainRef.current
       .then(async () => {
+        if (
+          isServerKnownUnreachable() &&
+          (await queueWorkoutFeedback(presetEntryId, request))
+        ) {
+          notifyOfflineFallbackUsed();
+          setSaveState('queued');
+          return;
+        }
         const saved = await saveWorkoutSessionFeedback(presetEntryId, request);
         queryClient.setQueryData(
           workoutSessionFeedbackQueryKey(presetEntryId),

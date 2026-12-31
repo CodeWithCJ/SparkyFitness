@@ -257,7 +257,11 @@ describe('useDeleteFoodEntry', () => {
       });
 
       await waitFor(() => expect(onSuccess).toHaveBeenCalled());
-      expect(mockQueueDelete).toHaveBeenCalledWith('entry-1', '2026-11-21');
+      expect(mockQueueDelete).toHaveBeenCalledWith(
+        'entry-1',
+        '2026-11-21',
+        expect.any(Number)
+      );
       expect(Toast.show).not.toHaveBeenCalled();
     });
 

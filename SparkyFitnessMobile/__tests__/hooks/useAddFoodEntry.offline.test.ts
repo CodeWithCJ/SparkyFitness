@@ -97,7 +97,11 @@ describe('useAddFoodEntry while the server is unreachable', () => {
     // and the queued body does not hold the key itself.
     const sentKey = mockCreate.mock.calls[0][0].client_id;
     expect(sentKey).toEqual(expect.any(String));
-    expect(mockQueueFoodEntry).toHaveBeenCalledWith(sentKey, payload);
+    expect(mockQueueFoodEntry).toHaveBeenCalledWith(
+      sentKey,
+      payload,
+      expect.any(Number)
+    );
     const entry = onSuccess.mock.calls[0][0];
     expect(isPendingEntry(entry)).toBe(true);
     expect(entry.entry_date).toBe('2026-11-21');
@@ -136,7 +140,8 @@ describe('useAddFoodEntry while the server is unreachable', () => {
 
     expect(mockQueueFoodEntry).toHaveBeenCalledWith(
       expect.any(String),
-      libraryFood
+      libraryFood,
+      expect.any(Number)
     );
     expect(createFoodVariant).not.toHaveBeenCalled();
     expect(onSuccess).toHaveBeenCalledTimes(1);
@@ -282,7 +287,8 @@ describe('useAddFoodEntry creating a food while the server is unreachable', () =
       sentKey,
       expect.any(String),
       food,
-      entry
+      entry,
+      expect.any(Number)
     );
     expect(isPendingEntry(onSuccess.mock.calls[0][0])).toBe(true);
     expect(mockCreate).not.toHaveBeenCalled();
@@ -481,7 +487,8 @@ describe('useAddFoodEntry logging a food that is still waiting to upload', () =>
       KEY,
       expect.any(String),
       waitingFood,
-      expect.not.objectContaining({ food_id: expect.anything() })
+      expect.not.objectContaining({ food_id: expect.anything() }),
+      expect.any(Number)
     );
     expect(isPendingEntry(onSuccess.mock.calls[0][0])).toBe(true);
   });

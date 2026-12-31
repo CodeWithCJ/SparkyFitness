@@ -8,6 +8,7 @@ import { addLog } from '../services/LogService';
 import { getActiveServerConfigId } from '../services/storage';
 import { normalizeDate } from '../utils/dateUtils';
 import { newUuid } from '../utils/ids';
+import { accountGeneration } from './accountGeneration';
 import { getOfflineDb } from './db';
 import { notifyOutboxChanged } from './events';
 import {
@@ -48,7 +49,8 @@ export async function queueFoodEntryMealUpdate(
   mealId: string,
   entryDate: string,
   patch: FoodEntryMealUpdateData,
-  display: Partial<FoodEntry>
+  display: Partial<FoodEntry>,
+  startedUnder?: number
 ): Promise<boolean> {
   try {
     const serverConfigId = await getActiveServerConfigId();
@@ -58,6 +60,9 @@ export async function queueFoodEntryMealUpdate(
     // Whose it is must be known: a row nobody owns would be shown to, and
     // uploaded under, whichever account signs in next.
     if (userId == null) return false;
+    if (startedUnder !== undefined && accountGeneration() !== startedUnder) {
+      return false;
+    }
     const earlier = (await listUnconfirmedOutbox(db, serverConfigId)).find(
       (row) =>
         row.kind === FOOD_ENTRY_MEAL_UPDATE &&

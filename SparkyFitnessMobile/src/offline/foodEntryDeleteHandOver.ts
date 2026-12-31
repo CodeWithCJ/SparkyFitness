@@ -2,6 +2,7 @@ import { addLog } from '../services/LogService';
 import { getActiveServerConfigId } from '../services/storage';
 import { normalizeDate } from '../utils/dateUtils';
 import { newUuid } from '../utils/ids';
+import { accountGeneration } from './accountGeneration';
 import { getOfflineDb } from './db';
 import { notifyOutboxChanged } from './events';
 import {
@@ -25,7 +26,8 @@ export const FOOD_ENTRY_DELETE_PAYLOAD_VERSION = 1;
  */
 export async function queueFoodEntryDelete(
   entryId: string,
-  entryDate: string
+  entryDate: string,
+  startedUnder?: number
 ): Promise<boolean> {
   try {
     const serverConfigId = await getActiveServerConfigId();
@@ -35,6 +37,9 @@ export async function queueFoodEntryDelete(
     // Whose it is must be known: a row nobody owns would be shown to, and
     // uploaded under, whichever account signs in next.
     if (userId == null) return false;
+    if (startedUnder !== undefined && accountGeneration() !== startedUnder) {
+      return false;
+    }
     await enqueueOutbox(db, {
       id: newUuid(),
       serverConfigId,
