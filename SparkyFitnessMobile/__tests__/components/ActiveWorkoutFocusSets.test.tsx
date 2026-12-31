@@ -17,6 +17,7 @@ import {
   __resetAppPreferencesStoreForTests,
   useAppPreferencesStore,
 } from '../../src/stores/appPreferencesStore';
+import i18n from '../../src/localization/i18n';
 import type {
   ExerciseRecentSessionSet,
   PresetSessionResponse,
@@ -1460,5 +1461,83 @@ describe('start set tap (#2840)', () => {
     serveSession(true);
     renderSets({ activeSetId: '101', modality: 'duration' });
     expect(screen.queryByTestId('start-set')).toBeNull();
+  });
+});
+
+describe('column headings (#4825)', () => {
+  afterEach(() => {
+    act(() => {
+      i18n.removeResourceBundle('de', 'translation');
+      void i18n.changeLanguage('en');
+    });
+  });
+
+  it('keeps long translations on one line with a short stand-in', async () => {
+    i18n.addResourceBundle('de', 'translation', {
+      workout: { set: 'Long set heading' },
+      activeWorkout: { setRow: { reps: 'Long reps heading' } },
+    });
+    await act(async () => {
+      await i18n.changeLanguage('de');
+    });
+    renderSets({ tail: true });
+    const reps = screen.getByLabelText('Long reps heading');
+    expect(reps).toHaveTextContent('Reps');
+    expect(reps.props.numberOfLines).toBe(1);
+    expect(screen.getByLabelText('Long set heading')).toHaveTextContent('#');
+  });
+});
+
+describe('weight and reps wheels (#4825)', () => {
+  const ITEM_HEIGHT = 48;
+  const spin = (testID: string, event: string, index = 0) =>
+    fireEvent(screen.getByTestId(testID), event, {
+      nativeEvent: { contentOffset: { y: index * ITEM_HEIGHT } },
+    });
+  const options = (testID: string): { value: number }[] =>
+    screen.getByTestId(testID).props.data.filter(Boolean);
+  const logButtons = () => screen.getAllByText('Log set');
+
+  beforeEach(() => {
+    __resetActiveWorkoutStoreForTests();
+    __resetAppPreferencesStoreForTests();
+  });
+
+  it('keeps the keyboard unless wheels are chosen', () => {
+    renderSets();
+    expect(screen.getAllByLabelText('Weight for set 1')).toHaveLength(1);
+    expect(screen.queryByTestId('focus-wheel-weight')).toBeNull();
+  });
+
+  it('writes a pick to the set and logs it, waiting for a spinning wheel', () => {
+    useAppPreferencesStore.setState({ focusSetInput: 'wheels' });
+    const { callbacks } = renderSets();
+    fireEvent.press(screen.getByRole('button', { name: 'Weight for set 1' }));
+
+    const weights = options('focus-wheel-weight-list');
+    const target = weights.findIndex((o) => o.value === 60) + 1;
+    spin('focus-wheel-weight-list', 'scrollBeginDrag');
+    fireEvent.press(logButtons().at(-1)!);
+    expect(callbacks.onCompleteSet).not.toHaveBeenCalled();
+
+    spin('focus-wheel-weight-list', 'momentumScrollEnd', target);
+    expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+      weight: weights[target].value,
+    });
+    fireEvent.press(logButtons().at(-1)!);
+    expect(callbacks.onCompleteSet).toHaveBeenCalledWith('101');
+  });
+
+  it('steps with a screen reader and offers a typed weight off the grid', () => {
+    useAppPreferencesStore.setState({ focusSetInput: 'wheels' });
+    const { callbacks } = renderSets({ sets: [makeSet({ weight: 61.3 })] });
+    fireEvent.press(screen.getByRole('button', { name: 'Reps for set 1' }));
+    expect(
+      options('focus-wheel-weight-list').some((o) => o.value === 61.3)
+    ).toBe(true);
+    fireEvent(screen.getByTestId('focus-wheel-reps'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'increment' },
+    });
+    expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { reps: 11 });
   });
 });

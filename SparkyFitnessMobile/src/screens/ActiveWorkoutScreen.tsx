@@ -1223,7 +1223,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // Assumed-aware, like the workout bar: a set with empty fields shows the
   // target its row shows in grey, so the banner and the rest line read
   // "load × reps" whenever one is known.
-  const activeSetDescription = describeActiveSetAssumed(session, activeSetId, {
+  const assumedSources = {
     previousSessionSets,
     plannedSetValues,
     exerciseConfigs,
@@ -1232,7 +1232,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     workoutFormat,
     coachingSignals,
     declinedAdaptive,
-  });
+  };
+  const activeSetDescription = describeActiveSetAssumed(
+    session,
+    activeSetId,
+    assumedSources
+  );
   const restNextSetText =
     activeSetDescription == null
       ? null
@@ -1248,6 +1253,22 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       latest == null || at > completedSetIds[latest] ? id : latest,
     null
   );
+  // What is next in each exercise, for the Exercises sheet's rows.
+  const exerciseTargets = new Map<string, string>();
+  if (exercisesSheetVisible) {
+    for (const exercise of session.exercises) {
+      const next = exercise.sets.find(
+        (set) => completedSetIds[String(set.id)] == null
+      );
+      const target =
+        next == null
+          ? null
+          : describeActiveSetAssumed(session, String(next.id), assumedSources);
+      const load =
+        target == null ? null : formatSetLoad(target, unitFor(exercise.id), t);
+      if (load) exerciseTargets.set(exercise.id, load);
+    }
+  }
   const undoDescription = describeActiveSet(session, lastLoggedSetId);
   const undoLoad =
     undoDescription != null
@@ -1409,21 +1430,33 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         ) ?? '')
       : '';
 
-  const footerButtons = (
-    <>
-      <Button variant="ghost" onPress={handleAddExercise} className="mt-5 mx-1">
-        {t('workout.addExercise', { defaultValue: 'Add an Exercise' })}
-      </Button>
-
-      <Button
-        variant="primary"
-        onPress={handleConfirmEnd}
-        className="mt-2 mb-2 mx-1"
-      >
-        {t('workout.endWorkout', { defaultValue: 'End Workout' })}
-      </Button>
-    </>
+  // Under the sets only once none is left to log: while one is, they would
+  // compete with Log set and move with the number of sets (#4825). Until then
+  // both are in the exercise list and the workout menu. A clock-driven format
+  // can end with rounds left, so it keeps them.
+  const setsLeft = session.exercises.some((exercise) =>
+    exercise.sets.some((set) => completedSetIds[String(set.id)] == null)
   );
+  const footerButtons =
+    setsLeft && (workoutFormat ?? 'standard') === 'standard' ? null : (
+      <>
+        <Button
+          variant="ghost"
+          onPress={handleAddExercise}
+          className="mt-5 mx-1"
+        >
+          {t('workout.addExercise', { defaultValue: 'Add an Exercise' })}
+        </Button>
+
+        <Button
+          variant="primary"
+          onPress={handleConfirmEnd}
+          className="mt-2 mb-2 mx-1"
+        >
+          {t('workout.endWorkout', { defaultValue: 'End Workout' })}
+        </Button>
+      </>
+    );
   // The focused cell stays clear of the keyboard bar riding on top of the
   // keyboard, and of the rest row it carries while a rest runs.
   const keyboardBottomOffset =
@@ -1856,6 +1889,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           session.exercises[Math.min(focusIndex, session.exercises.length - 1)]
             ?.id ?? null
         }
+        targets={exerciseTargets}
+        getImageSource={getImageSource}
         undo={exercisesUndo}
         supersetBorders={focusSupersetBorders}
         onSelectExercise={handleShowExercise}

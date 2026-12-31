@@ -32,6 +32,7 @@ import {
   parseRpeInput,
 } from './ActiveWorkoutSetRow';
 import FocusHoldReadyCard from './FocusHoldReadyCard';
+import FocusSetWheelSheet, { useSetWheels } from './FocusSetWheelSheet';
 import Icon from './Icon';
 import SafeImage from './SafeImage';
 import { useExerciseStats } from '../hooks/useExerciseStats';
@@ -59,7 +60,12 @@ import {
 } from '../stores/appPreferencesStore';
 import { withAlpha } from '../utils/colors';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
-import { formatFocusWeight, machineStackStepper } from '../utils/focusView';
+import {
+  REPS_WHEEL_RANGE,
+  weightWheelRange,
+  formatFocusWeight,
+  machineStackStepper,
+} from '../utils/focusView';
 import {
   parseDecimalInput,
   parseSignedDecimalInput,
@@ -505,6 +511,7 @@ function StepEditor({
     // A machine's stack holds added load only, never an assisted set's.
     stepFrom: bodyweight ? undefined : weightStepFrom,
     min: bodyweight ? -Infinity : 0,
+    wheelRange: weightWheelRange(weightUnit, bodyweight),
     format: (value) => formatFocusWeight(value, weightUnit),
     parse: bodyweight ? parseSignedDecimalInput : parseDecimalInput,
     onCommit: (next) =>
@@ -520,6 +527,7 @@ function StepEditor({
     assumed: assumed?.[setIndex]?.reps ?? null,
     step: 1,
     min: 0,
+    wheelRange: REPS_WHEEL_RANGE,
     format: String,
     parse: (text) => parseInt(text, 10),
     onCommit: (next) => onCommitField(setId, { reps: next }),
@@ -599,6 +607,8 @@ function StepEditor({
     onActivateSet(renderKey, field, { fields });
   const weightInputRef = useRef<TextInputInstance>(null);
   const repsInputRef = useRef<TextInputInstance>(null);
+  const wheels = useSetWheels(weightInputRef, repsInputRef);
+  const logLocked = useFocusLogLocked();
   const secondsInputRef = useRef<TextInputInstance>(null);
   const effortInputRef = useRef<TextInputInstance>(null);
   const inputRefFor = useCallback(
@@ -664,6 +674,8 @@ function StepEditor({
             <HeroStepper
               {...weight.inputProps}
               inputRef={weightInputRef}
+              // A timed member has no reps to put on the second wheel.
+              onPressValue={timed ? undefined : wheels.onPressWeight}
               onFocus={() => activate('weight')}
               keyboardType={
                 !bodyweight
@@ -699,6 +711,7 @@ function StepEditor({
             <HeroStepper
               {...reps.inputProps}
               inputRef={repsInputRef}
+              onPressValue={wheels.onPressReps}
               onFocus={() => activate('reps')}
               keyboardType="number-pad"
               accessibilityLabel={repsLabel}
@@ -730,6 +743,22 @@ function StepEditor({
           )}
           {footer != null && <View className="flex-1">{footer}</View>}
         </View>
+      )}
+      {wheels.open && (
+        <FocusSetWheelSheet
+          title={
+            exercise.exercise_snapshot?.name ??
+            t('workout.exercise', { defaultValue: 'Exercise' })
+          }
+          weight={
+            showWeight ? { ...weight.wheel, label: weightLabel } : undefined
+          }
+          reps={{ ...reps.wheel, label: repsLabel }}
+          onLog={onLog}
+          logDisabled={logLocked}
+          onType={wheels.onType}
+          onClose={wheels.onClose}
+        />
       )}
     </>
   );

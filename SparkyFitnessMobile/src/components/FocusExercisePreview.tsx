@@ -195,17 +195,32 @@ function FocusExercisePreview({
           <Text className="w-8 text-[12px] font-bold uppercase text-text-secondary">
             {t('activeWorkout.focus.preview.set', { defaultValue: 'Set' })}
           </Text>
-          <Text className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary">
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary"
+          >
             {t('activeWorkout.focus.preview.prev', { defaultValue: 'Prev' })}
           </Text>
           {showWeight && (
-            <Text className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary">
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+              className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary"
+            >
               {weightUnit === 'kg'
                 ? t('workout.kg', { defaultValue: 'kg' })
                 : t('workout.lbs', { defaultValue: 'lb' })}
             </Text>
           )}
-          <Text className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary">
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary"
+          >
             {t('activeWorkout.focus.preview.reps', { defaultValue: 'Reps' })}
           </Text>
         </View>

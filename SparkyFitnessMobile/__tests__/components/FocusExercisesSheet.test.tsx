@@ -53,6 +53,8 @@ function renderSheet(
       ['tri', { color: '#c9a0f0', isLast: false }],
       ['lat', { color: '#c9a0f0', isLast: true }],
     ]),
+    targets: new Map([['tri', '20 kg × 12']]),
+    getImageSource: (path: string) => ({ uri: path }),
     onSelectExercise: jest.fn(),
     onMoveItem: jest.fn(),
     onAddExercise: jest.fn(),
@@ -73,6 +75,7 @@ describe('FocusExercisesSheet', () => {
     const { getByText, getAllByText } = renderSheet();
     expect(getByText('BENCH')).toBeTruthy();
     expect(getByText('2/2 sets')).toBeTruthy();
+    expect(getByText('0/2 sets · 20 kg × 12')).toBeTruthy();
     expect(getByText('A1')).toBeTruthy();
     expect(getByText('A2')).toBeTruthy();
     expect(getAllByText('Superset')).toHaveLength(1);

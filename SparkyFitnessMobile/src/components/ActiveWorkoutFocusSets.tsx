@@ -13,7 +13,9 @@ import {
   Pressable,
   Text,
   View,
+  type StyleProp,
   type TextInputInstance,
+  type TextStyle,
   type ViewInstance,
 } from 'react-native';
 import { useCSSVariable } from 'uniwind';
@@ -86,9 +88,15 @@ import {
   useAppPreferencesStore,
   type ActiveWorkoutMetricColumn,
 } from '../stores/appPreferencesStore';
+import FocusSetWheelSheet, { useSetWheels } from './FocusSetWheelSheet';
 import UnitChip from './UnitChip';
 import type { ExerciseUnitKind } from '../utils/exerciseUnits';
-import { formatFocusWeight, machineStackStepper } from '../utils/focusView';
+import {
+  REPS_WHEEL_RANGE,
+  formatFocusWeight,
+  machineStackStepper,
+  weightWheelRange,
+} from '../utils/focusView';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
 
 interface Props {
@@ -147,6 +155,40 @@ interface Props {
     key: string,
     handle: SetRowAccessoryHandle | null
   ) => void;
+}
+
+/** Width of the set-number column, wide enough for its heading ("SATZ"). */
+const SET_COLUMN_WIDTH = 36;
+/** Longest reps heading that fits its column in capitals on a small phone. */
+const REPS_HEADER_MAX = 7;
+/** Longest set heading that fits its 36 pt column. */
+const SET_HEADER_MAX = 5;
+
+/** A column heading: always one line, a little smaller when it is long. */
+function ColumnHeader({
+  children,
+  label,
+  className = '',
+  style,
+}: {
+  children: string;
+  /** The full word, for a screen reader, when the heading is shortened. */
+  label?: string;
+  className?: string;
+  style?: StyleProp<TextStyle>;
+}) {
+  return (
+    <Text
+      numberOfLines={1}
+      adjustsFontSizeToFit
+      minimumFontScale={0.75}
+      accessibilityLabel={label}
+      className={`text-center text-xs font-bold uppercase text-text-secondary ${className}`}
+      style={style}
+    >
+      {children}
+    </Text>
+  );
 }
 
 /** Previous cell width weight (the kg and reps cells weigh 82 and 68). */
@@ -315,6 +357,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
     stepFrom: bodyweight ? undefined : weightStepFrom,
     // An assisted bodyweight set carries a negative weight.
     min: bodyweight ? -Infinity : 0,
+    wheelRange: weightWheelRange(weightUnit, bodyweight),
     format: (value) => formatFocusWeight(value, weightUnit),
     parse: bodyweight ? parseSignedDecimalInput : parseDecimalInput,
     onCommit: (next) =>
@@ -332,6 +375,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
     assumed: liveReps ?? assumed?.reps ?? null,
     step: 1,
     min: 0,
+    wheelRange: REPS_WHEEL_RANGE,
     format: String,
     parse: (text) => parseInt(text, 10),
     onCommit: (next) => onCommitField(setId, { reps: next }),
@@ -435,6 +479,8 @@ const FocusSetRow = React.memo(function FocusSetRow({
     if (ref.current?.isFocused()) return;
     return focusWithAndroidImeRetry(ref);
   }, [isFocused, activeField, inputRefFor]);
+  const isCurrent = state === 'current';
+  const wheels = useSetWheels(weightInputRef, repsInputRef, isCurrent);
   const effortLabel =
     effortField === 'rir'
       ? t('activeWorkout.setRow.rir', { defaultValue: 'RIR' })
@@ -452,7 +498,6 @@ const FocusSetRow = React.memo(function FocusSetRow({
       : set.side === 'right'
         ? t('workout.sideRightShort', { defaultValue: 'R' })
         : '';
-  const isCurrent = state === 'current';
   const unitLabel =
     weightUnit === 'kg'
       ? t('workout.kg', { defaultValue: 'kg' })
@@ -660,6 +705,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
               <HeroStepper
                 {...weight.inputProps}
                 inputRef={weightInputRef}
+                onPressValue={wheels.onPressWeight}
                 onFocus={() => onActivateSet(renderKey, 'weight')}
                 keyboardType={weightKeyboard}
                 accessibilityLabel={weightLabels.input}
@@ -675,6 +721,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
             <HeroStepper
               {...reps.inputProps}
               inputRef={repsInputRef}
+              onPressValue={wheels.onPressReps}
               onFocus={() => onActivateSet(renderKey, 'reps')}
               keyboardType="number-pad"
               accessibilityLabel={repsLabels.input}
@@ -716,6 +763,26 @@ const FocusSetRow = React.memo(function FocusSetRow({
             </Text>
           </Pressable>
         </View>
+        {wheels.open && (
+          <FocusSetWheelSheet
+            title={t('activeWorkout.focus.hero.label', {
+              defaultValue: 'Set {{setNumber}} of {{total}}',
+              setNumber: displayNumber,
+              total: setCount,
+            })}
+            weight={
+              showWeight ? { ...weight.wheel, label: unitLabel } : undefined
+            }
+            reps={{
+              ...reps.wheel,
+              label: t('activeWorkout.setRow.reps', { defaultValue: 'Reps' }),
+            }}
+            onLog={handleComplete}
+            logDisabled={logLocked}
+            onType={wheels.onType}
+            onClose={wheels.onClose}
+          />
+        )}
       </View>
     );
   }
@@ -757,7 +824,11 @@ const FocusSetRow = React.memo(function FocusSetRow({
       }
       className="flex-row items-center gap-1"
     >
-      <View ref={setNumberRef} collapsable={false} style={{ width: 30 }}>
+      <View
+        ref={setNumberRef}
+        collapsable={false}
+        style={{ width: SET_COLUMN_WIDTH }}
+      >
         {onPressSetType ? (
           <Pressable
             onPress={openSetTypeMenu}
@@ -1069,8 +1140,18 @@ function ActiveWorkoutFocusSets({
       </Pressable>
     </View>
   );
-  const headerClass =
-    'text-center text-xs font-bold uppercase text-text-secondary';
+  // Long translations get a short stand-in ("Wiederholungen" is "Reps", as
+  // lifters say), since a heading must not wrap or push the columns about.
+  const setText = t('workout.set', { defaultValue: 'Set' });
+  const setHeader = (
+    className?: string,
+    style?: StyleProp<TextStyle>
+  ): React.ReactElement => (
+    <ColumnHeader label={setText} className={className} style={style}>
+      {setText.length > SET_HEADER_MAX ? '#' : setText}
+    </ColumnHeader>
+  );
+  const repsText = t('activeWorkout.setRow.reps', { defaultValue: 'Reps' });
 
   // A cardio exercise with one set logs duration and distance in the form the
   // list card shows, in place of a set table.
@@ -1167,13 +1248,11 @@ function ActiveWorkoutFocusSets({
           collapsable={false}
           className="-mb-1.5 flex-row items-center gap-1"
         >
-          <Text className={headerClass} style={{ width: 30 }}>
-            {t('workout.set', { defaultValue: 'Set' })}
-          </Text>
+          {setHeader(undefined, { width: SET_COLUMN_WIDTH })}
           {previousSets != null && (
-            <Text className={headerClass} style={{ flex: PREV_FLEX }}>
+            <ColumnHeader style={{ flex: PREV_FLEX }}>
               {t('workout.prev', { defaultValue: 'Prev' })}
-            </Text>
+            </ColumnHeader>
           )}
           <View className="flex-row items-center gap-1" style={{ flex: 198 }}>
             {modality !== 'reps_only' &&
@@ -1187,18 +1266,22 @@ function ActiveWorkoutFocusSets({
                   style={{ flex: 82 }}
                 />
               ) : (
-                <Text className={headerClass} style={{ flex: 82 }}>
+                <ColumnHeader style={{ flex: 82 }}>
                   {weightUnit === 'kg'
                     ? t('workout.kg', { defaultValue: 'kg' })
                     : t('workout.lbs', { defaultValue: 'lb' })}
-                </Text>
+                </ColumnHeader>
               ))}
-            <Text
-              className={headerClass}
+            <ColumnHeader
+              label={repsText}
               style={{ flex: modality !== 'reps_only' ? 68 : 150 }}
             >
-              {t('activeWorkout.setRow.reps', { defaultValue: 'Reps' })}
-            </Text>
+              {repsText.length > REPS_HEADER_MAX
+                ? t('activeWorkout.focus.sets.repsShort', {
+                    defaultValue: 'Reps',
+                  })
+                : repsText}
+            </ColumnHeader>
             {metricTrigger}
           </View>
           <View className="w-[34px]" />
@@ -1211,21 +1294,19 @@ function ActiveWorkoutFocusSets({
           collapsable={false}
           className="-mb-2 flex-row items-center px-1"
         >
-          <Text className={`w-9 ${headerClass}`}>
-            {t('workout.set', { defaultValue: 'Set' })}
-          </Text>
+          {setHeader('w-9')}
           {previousSets != null && (
-            <Text
-              className={`${isDurationModality(modality) ? 'flex-1' : 'w-20'} ${headerClass}`}
+            <ColumnHeader
+              className={isDurationModality(modality) ? 'flex-1' : 'w-20'}
             >
               {t('workout.prev', { defaultValue: 'Prev' })}
-            </Text>
+            </ColumnHeader>
           )}
           {isDurationModality(modality) ? (
             <>
-              <Text className={`flex-1 ${headerClass}`}>
+              <ColumnHeader className="flex-1">
                 {t('workout.sec', { defaultValue: 'Sec' })}
-              </Text>
+              </ColumnHeader>
               {modality === 'duration_distance' &&
                 (onSwitchUnit && ownUnit == null ? (
                   <UnitChip
@@ -1237,9 +1318,9 @@ function ActiveWorkoutFocusSets({
                     className="flex-1"
                   />
                 ) : (
-                  <Text className={`flex-1 ${headerClass}`}>
+                  <ColumnHeader className="flex-1">
                     {setDistanceUnitLabel(distanceUnit, modality)}
-                  </Text>
+                  </ColumnHeader>
                 ))}
             </>
           ) : (
@@ -1255,16 +1336,16 @@ function ActiveWorkoutFocusSets({
                   className="flex-1"
                 />
               ) : (
-                <Text className={`flex-1 ${headerClass}`}>
+                <ColumnHeader className="flex-1">
                   {weightUnit === 'kg'
                     ? t('workout.kg', { defaultValue: 'kg' })
                     : t('workout.lbs', { defaultValue: 'lb' })}
-                </Text>
+                </ColumnHeader>
               )}
               {isWeightDurationModality(modality) ? (
-                <Text className={`flex-1 ${headerClass}`}>
+                <ColumnHeader className="flex-1">
                   {t('workout.sec', { defaultValue: 'Sec' })}
-                </Text>
+                </ColumnHeader>
               ) : onSwitchUnit ? (
                 <UnitChip
                   kind="distance"
@@ -1276,9 +1357,9 @@ function ActiveWorkoutFocusSets({
                   className="flex-1"
                 />
               ) : (
-                <Text className={`flex-1 ${headerClass}`}>
+                <ColumnHeader className="flex-1">
                   {setDistanceUnitLabel(distanceUnit, modality)}
-                </Text>
+                </ColumnHeader>
               )}
             </>
           )}

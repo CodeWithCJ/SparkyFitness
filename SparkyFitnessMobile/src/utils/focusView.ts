@@ -76,6 +76,68 @@ export function machineStackStepper(
   };
 }
 
+/** How far the reps wheel reaches. */
+export const REPS_WHEEL_RANGE = { max: 100 };
+
+/** How far the weight wheel reaches; an assisted bodyweight set goes below 0. */
+export function weightWheelRange(
+  unit: 'kg' | 'lbs',
+  signed: boolean
+): { min: number; max: number } {
+  return unit === 'kg'
+    ? { min: signed ? -200 : 0, max: 500 }
+    : { min: signed ? -450 : 0, max: 1100 };
+}
+
+const roundToCents = (value: number) => Math.round(value * 100) / 100;
+/** Bounds a walk along `stepFrom`, far past any real weight stack. */
+const MAX_WALKED_VALUES = 500;
+
+/**
+ * What a set-entry wheel offers, ascending: every multiple of `step` between
+ * the bounds, or each position `stepFrom` reaches (a machine's weight stack).
+ * `base`, the value the wheel opens on, is always one of them, since a typed
+ * weight can sit off the grid.
+ */
+export function setWheelValues({
+  base,
+  step,
+  stepFrom,
+  min,
+  max,
+}: {
+  base: number;
+  step: number;
+  stepFrom?: (base: number, direction: 1 | -1) => number | null;
+  min: number;
+  max: number;
+}): number[] {
+  const values = new Set([base]);
+  if (stepFrom != null) {
+    for (const direction of [1, -1] as const) {
+      let next = stepFrom(base, direction);
+      while (
+        next != null &&
+        !values.has(next) &&
+        values.size < MAX_WALKED_VALUES
+      ) {
+        values.add(next);
+        next = stepFrom(next, direction);
+      }
+    }
+  } else {
+    const size = step > 0 ? step : 1;
+    // The slack keeps a bound that is itself a step (0.3 / 0.1 is 2.99…).
+    const last = Math.floor(Math.max(max, base) / size + 1e-9);
+    const first = Math.ceil(Math.min(min, base) / size - 1e-9);
+    for (let i = first; i <= last; i++) {
+      // `+ 0` turns the -0 of a grid that starts below zero into 0.
+      values.add(roundToCents(i * size) + 0);
+    }
+  }
+  return [...values].sort((a, b) => a - b);
+}
+
 /** Whether the active exercise should pull the view, given the last manual move. */
 export function shouldFollowActive(
   lastManualAt: number | null,

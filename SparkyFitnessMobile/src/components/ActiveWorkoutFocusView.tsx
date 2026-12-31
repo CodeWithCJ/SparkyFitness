@@ -484,8 +484,8 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
     'h-6 flex-row items-center gap-1.5 rounded-full bg-raised px-2.5';
   const nameText = (
     <Text
-      className="text-lg font-bold leading-6 text-text-primary"
-      numberOfLines={1}
+      className="text-[22px] font-bold leading-7 text-text-primary"
+      numberOfLines={2}
       accessibilityRole="header"
     >
       {name}

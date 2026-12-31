@@ -146,6 +146,11 @@ jest.mock('../../src/components/ActiveWorkoutHeader', () => {
   };
 });
 
+/** Ends the workout from the header menu, where it is while sets are left. */
+function pressEndWorkout() {
+  act(() => (mockHeaderProps.onEndWorkout as () => void)());
+}
+
 // Accessory handles the card mock registers when a test focuses a set's RPE
 // cell, keyed by set id, so tests can assert bar-action dispatch.
 const mockAccessoryHandles: Record<
@@ -1370,10 +1375,8 @@ describe('ActiveWorkoutScreen finish flow with a failing flush', () => {
     jest.useRealTimers();
   });
 
-  async function endWorkoutIntoFailedSaveAlert(
-    getByText: (text: string) => unknown
-  ) {
-    fireEvent.press(getByText('End Workout') as any);
+  async function endWorkoutIntoFailedSaveAlert() {
+    pressEndWorkout();
     expect(lastAlertTitle()).toBe('End workout?');
     await act(async () => {
       lastAlertButton('End Workout').onPress?.();
@@ -1382,8 +1385,8 @@ describe('ActiveWorkoutScreen finish flow with a failing flush', () => {
   }
 
   it('asks for a second confirmation before discarding unsaved changes', async () => {
-    const { getByText } = renderScreen();
-    await endWorkoutIntoFailedSaveAlert(getByText);
+    renderScreen();
+    await endWorkoutIntoFailedSaveAlert();
 
     act(() => lastAlertButton('Discard changes').onPress?.());
 
@@ -1398,8 +1401,8 @@ describe('ActiveWorkoutScreen finish flow with a failing flush', () => {
   });
 
   it('keeps the workout on this phone for the upload queue when chosen (#4070)', async () => {
-    const { getByText } = renderScreen();
-    await endWorkoutIntoFailedSaveAlert(getByText);
+    renderScreen();
+    await endWorkoutIntoFailedSaveAlert();
     mockQueueActiveWorkoutForUpload.mockResolvedValueOnce('row-1');
 
     await act(async () => {
@@ -1413,8 +1416,8 @@ describe('ActiveWorkoutScreen finish flow with a failing flush', () => {
   });
 
   it('keeps the workout when the second confirmation is cancelled', async () => {
-    const { getByText } = renderScreen();
-    await endWorkoutIntoFailedSaveAlert(getByText);
+    renderScreen();
+    await endWorkoutIntoFailedSaveAlert();
 
     act(() => lastAlertButton('Discard changes').onPress?.());
     const cancel = lastAlertButton('Cancel');
@@ -1454,8 +1457,8 @@ describe('ActiveWorkoutScreen finish success celebration', () => {
     jest.useRealTimers();
   });
 
-  async function endWorkout(getByText: (text: string) => unknown) {
-    fireEvent.press(getByText('End Workout') as any);
+  async function endWorkout() {
+    pressEndWorkout();
     await act(async () => {
       lastAlertButton('End Workout').onPress?.();
     });
@@ -1468,9 +1471,9 @@ describe('ActiveWorkoutScreen finish success celebration', () => {
       revision: null,
     } as any);
     act(() => useActiveWorkoutStore.getState().completeSet('102'));
-    const { getByText } = renderScreen();
+    renderScreen();
 
-    await endWorkout(getByText);
+    await endWorkout();
 
     expect(mockGetWorkout).toHaveBeenCalledWith('session-1');
     expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
@@ -1497,9 +1500,9 @@ describe('ActiveWorkoutScreen finish success celebration', () => {
       sourceServerConfigId: 'config-1',
     });
     act(() => useActiveWorkoutStore.getState().completeSet('102'));
-    const { getByText } = renderScreen();
+    renderScreen();
 
-    await endWorkout(getByText);
+    await endWorkout();
 
     expect(navigation.replace).toHaveBeenCalledTimes(1);
     const [routeName, params] = navigation.replace.mock.calls[0];
@@ -1524,9 +1527,9 @@ describe('ActiveWorkoutScreen finish success celebration', () => {
     const session = makeSession();
     session.exercises[0].sets[0].completed_at = null;
     useActiveWorkoutStore.getState().startWorkout(session);
-    const { getByText } = renderScreen();
+    renderScreen();
 
-    await endWorkout(getByText);
+    await endWorkout();
 
     expect(navigation.replace).not.toHaveBeenCalled();
     expect(navigation.goBack).toHaveBeenCalled();
@@ -1591,8 +1594,8 @@ describe('ActiveWorkoutScreen long-workout duration adjust', () => {
     return { start, lastCompletedAt };
   }
 
-  async function endWorkout(getByText: (text: string) => unknown) {
-    fireEvent.press(getByText('End Workout') as any);
+  async function endWorkout() {
+    pressEndWorkout();
     expect(lastAlertTitle()).toBe('End workout?');
     await act(async () => {
       lastAlertButton('End Workout').onPress?.();
@@ -1607,9 +1610,9 @@ describe('ActiveWorkoutScreen long-workout duration adjust', () => {
       jest.setSystemTime(start + 4 * MIN);
       useActiveWorkoutStore.getState().completeSet('201');
     });
-    const { getByText } = renderScreen();
+    renderScreen();
 
-    await endWorkout(getByText);
+    await endWorkout();
 
     expect(lastAlertTitle()).toBe('End workout?');
     expect(startedAtAtFlush).toBe(start);
@@ -1621,9 +1624,9 @@ describe('ActiveWorkoutScreen long-workout duration adjust', () => {
 
   it('offers the gap-clamped active time and rebases on accept', async () => {
     const { lastCompletedAt } = completeSetsAroundLongBreak();
-    const { getByText } = renderScreen();
+    renderScreen();
 
-    await endWorkout(getByText);
+    await endWorkout();
     expect(lastAlertTitle()).toBe('Adjust workout duration?');
 
     await act(async () => {
@@ -1640,9 +1643,9 @@ describe('ActiveWorkoutScreen long-workout duration adjust', () => {
 
   it('keeps the full span when the user declines', async () => {
     const { start } = completeSetsAroundLongBreak();
-    const { getByText } = renderScreen();
+    renderScreen();
 
-    await endWorkout(getByText);
+    await endWorkout();
 
     await act(async () => {
       lastAlertButton('Keep 12h 5m').onPress?.();
@@ -1657,9 +1660,9 @@ describe('ActiveWorkoutScreen long-workout duration adjust', () => {
 
   it('opens the custom sheet capped at the span and finishes with the picked value', async () => {
     const { lastCompletedAt } = completeSetsAroundLongBreak();
-    const { getByText } = renderScreen();
+    renderScreen();
 
-    await endWorkout(getByText);
+    await endWorkout();
 
     act(() => {
       lastAlertButton('Custom…').onPress?.();
@@ -1690,8 +1693,8 @@ describe('ActiveWorkoutScreen long-workout duration adjust', () => {
       useActiveWorkoutStore.getState().completeSet('102');
     });
 
-    const { getByText } = renderScreen();
-    await endWorkout(getByText);
+    renderScreen();
+    await endWorkout();
 
     expect(lastAlertTitle()).toBe('Workout changed elsewhere');
     await act(async () => {
@@ -1987,14 +1990,43 @@ describe('ActiveWorkoutScreen focus view', () => {
     jest.useRealTimers();
   });
 
-  it('shows the focus view with Add and End', () => {
-    const { getByTestId, getByText } = renderScreen();
+  it('shows Add and End under the sets only once every set is logged', () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const { getByTestId, getByText, queryByText } = renderScreen();
 
     expect(getByTestId('focus-view').props.accessibilityLabel).toBe(
       'active:ex-a'
     );
+    // Nothing under the sets competes with Log set while one is left (#4825).
+    expect(queryByText('Add an Exercise')).toBeNull();
+    expect(queryByText('End Workout')).toBeNull();
+
+    act(() => {
+      const store = useActiveWorkoutStore.getState();
+      store.session!.exercises.forEach((e) =>
+        e.sets.forEach((set) => store.completeSet(String(set.id)))
+      );
+    });
     expect(getByText('Add an Exercise')).toBeTruthy();
+    fireEvent.press(getByText('End Workout'));
+    expect(alertSpy.mock.calls.at(-1)?.[0]).toBe('End workout?');
+    alertSpy.mockRestore();
+  });
+
+  it('keeps End Workout under a clock-driven format with rounds left', () => {
+    useActiveWorkoutStore.setState({ workoutFormat: 'amrap' });
+    const { getByText } = renderScreen();
     expect(getByText('End Workout')).toBeTruthy();
+  });
+
+  it("hands the exercise list each exercise's next set once it is open", () => {
+    renderScreen();
+    expect(mockExercisesSheet.props.targets.size).toBe(0);
+    act(() =>
+      (mockHeaderProps.focusBar as { onOpenList: () => void }).onOpenList()
+    );
+    const first = useActiveWorkoutStore.getState().session!.exercises[0];
+    expect(mockExercisesSheet.props.targets.get(first.id)).toMatch(/×/);
   });
 
   it('opens the focus workout settings page from the header menu', () => {
