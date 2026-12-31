@@ -1,4 +1,8 @@
-import type { LabMarkerResponse, LabResultResponse } from '@workspace/shared';
+import {
+  LAB_MARKER_PRESETS,
+  type LabMarkerResponse,
+  type LabResultResponse,
+} from '@workspace/shared';
 import {
   buildLabMarkers,
   buildLabPickerOptions,
@@ -205,6 +209,17 @@ describe('sameLabUnit', () => {
     expect(sameLabUnit('µg/dL', 'ug/dL')).toBe(true);
   });
 
+  const presetUnits = [...new Set(LAB_MARKER_PRESETS.map(({ unit }) => unit))];
+  it.each(presetUnits)('recognizes legacy report casing for %s', (unit) => {
+    const ascii = unit.replaceAll('µ', 'u');
+    expect(sameLabUnit(unit, unit.toLowerCase())).toBe(true);
+    expect(sameLabUnit(unit, ascii.toLowerCase())).toBe(true);
+    // An uppercase M can change milli to mega. Never infer that scale.
+    const acceptsUppercase = unit !== 'mIU/L' && unit !== 'mIU/mL';
+    expect(sameLabUnit(unit, unit.toUpperCase())).toBe(acceptsUppercase);
+    expect(sameLabUnit(unit, ascii.toUpperCase())).toBe(acceptsUppercase);
+  });
+
   it('treats spellings of the same unit as equal', () => {
     expect(sameLabUnit('fl', 'fL')).toBe(true);
     expect(sameLabUnit('mL', 'ML')).toBe(false);
@@ -214,6 +229,11 @@ describe('sameLabUnit', () => {
 
   it.each([
     ['mIU/L', 'MIU/L'],
+    ['mIU/mL', 'MIU/mL'],
+    ['mIU/mL', 'MIU/ML'],
+    ['miu/l', 'MIU/L'],
+    ['M/UL', 'm/ul'],
+    ['mg/L', 'Mg/L'],
     ['M/uL', 'm/uL'],
     ['M/UL', 'm/UL'],
     ['NG/DL', 'ng/mL'],
@@ -221,7 +241,6 @@ describe('sameLabUnit', () => {
     ['10^3/UL', '10^6/uL'],
     ['10^3/UL', '103/UL'],
     ['ml', 'ML'],
-    ['mg/L', 'Mg/L'],
     ['10³/µL', '10⁶/µL'],
     ['102/uL', '10²/µL'],
     ['103/uL', '10³/µL'],
@@ -246,6 +265,7 @@ describe('sameLabUnit', () => {
     ['UG/DL', 'µg/dL'],
     ['UG/L', 'ng/mL'],
     ['FL', 'fL'],
+    ['k/ul', '10³/µL'],
     ['K/UL', '10³/µL'],
     ['Thousand/uL', '10³/µL'],
     ['THOUSAND/UL', '10³/µL'],
@@ -267,6 +287,9 @@ describe('sameLabUnit', () => {
     ['10³/μL', '10^3/uL'],
     ['mL/min/1.73m²', 'mL/min/1.73m2'],
     ['mL/min/1.73m²', 'ml/min/1.73m^2'],
+    ['ML/MIN/1.73', 'mL/min/1.73m²'],
+    ['ML/MIN/1.73M2', 'mL/min/1.73m²'],
+    ['ML/MIN/1.73M^2', 'mL/min/1.73m²'],
   ])('accepts equivalent spellings %s and %s', (a, b) => {
     expect(sameLabUnit(a, b)).toBe(true);
     expect(sameLabUnit(b, a)).toBe(true);
@@ -310,6 +333,7 @@ describe('sameLabUnit and mEq/L', () => {
 describe('labHistoryPoints', () => {
   it.each([
     ['uiu/ml', 'mIU/L'],
+    ['MG/L', 'mg/L'],
     ['Thousand/uL', '10³/µL'],
     ['X10E6/UL', '10⁶/µL'],
   ])(

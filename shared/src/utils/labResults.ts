@@ -121,18 +121,33 @@ export const parseRangeBound = (
 const UNIT_EQUIVALENTS = new Map([
   // Explicit legacy spellings. Never lowercase arbitrary prefixes (mIU vs MIU).
   ['MG/DL', 'mg/dL'],
+  ['MG/L', 'mg/L'],
+  ['MG/G', 'mg/g'],
+  ['MM/HR', 'mm/hr'],
+  ['RATIO', 'ratio'],
   ['MEQ/L', 'mEq/L'],
   ['meq/L', 'mEq/L'],
   ['MMOL/L', 'mmol/L'],
+  ['NMOL/L', 'nmol/L'],
+  ['UMOL/L', 'umol/L'],
+  ['uMOL/L', 'umol/L'],
   ['G/DL', 'g/dL'],
   ['NG/ML', 'ng/mL'],
   ['NG/DL', 'ng/dL'],
+  ['PG', 'pg'],
   ['PG/ML', 'pg/mL'],
   ['MCG/DL', 'ug/dL'],
   ['UG/DL', 'ug/dL'],
   ['UG/L', 'ng/mL'],
+  ['uG/DL', 'ug/dL'],
+  ['uG/L', 'ng/mL'],
   ['FL', 'fL'],
+  ['IU/ML', 'IU/mL'],
+  ['iu/mL', 'IU/mL'],
+  ['miu/L', 'mIU/L'],
+  ['miu/mL', 'mIU/mL'],
   ['UIU/ML', 'mIU/L'],
+  ['uIU/ML', 'mIU/L'],
   ['uiu/mL', 'mIU/L'],
   ['iu/L', 'U/L'],
   ['u/L', 'U/L'],
@@ -142,6 +157,7 @@ const UNIT_EQUIVALENTS = new Map([
   ['mcg/dL', 'ug/dL'],
   ['K/UL', '10^3/uL'],
   ['K/uL', '10^3/uL'],
+  ['k/uL', '10^3/uL'],
   ['thousand/uL', '10^3/uL'],
   ['Thousand/uL', '10^3/uL'],
   ['THOUSAND/UL', '10^3/uL'],
@@ -150,6 +166,9 @@ const UNIT_EQUIVALENTS = new Map([
   ['million/uL', '10^6/uL'],
   ['Million/uL', '10^6/uL'],
   ['MILLION/UL', '10^6/uL'],
+  ['ML/MIN/1.73', 'mL/min/1.73m2'],
+  ['ML/MIN/1.73M2', 'mL/min/1.73m2'],
+  ['ML/MIN/1.73M^2', 'mL/min/1.73m2'],
   ['mL/min/1.73', 'mL/min/1.73m2'],
   ['mL/min/1.73m^2', 'mL/min/1.73m2'],
 ]);
@@ -188,7 +207,8 @@ const normalizeUnit = (
   const spelling = (unit ?? '')
     .trim()
     .replace(/\s+/g, '')
-    .replace(/[µμ]/g, 'u')
+    // Uppercasing the micro sign produces Greek capital mu, distinct from Latin M.
+    .replace(/[µμ\u039C]/g, 'u')
     .replace(/(^|\/)([fmunpdkM]?)l(?=$|\/)/g, '$1$2L')
     .replace(/²/g, '^2')
     .replace(/³/g, '^3')
