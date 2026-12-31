@@ -88,6 +88,7 @@ import {
   SafeWorkoutSplits,
   SafeWorkoutFinder,
   SafeRunnerRoutines,
+  SafeHybridRace,
   SafeWorkoutSplitImport,
   SafeWorkoutProgramImport,
   SafeRunProgramEdit,
@@ -631,6 +632,8 @@ function AppContent() {
         RouteGenerate: 'routes/generate',
         // Planned against completed training: sparkyfitnessmobile://training-calendar
         TrainingCalendar: 'training-calendar',
+        // The hybrid race screen: sparkyfitnessmobile://hybrid-race
+        HybridRace: 'hybrid-race',
         // An NFC tag tap: https://tag.sparkyfitness.com/t/<code> (#941).
         ActionTagScan: 't/:code',
       },
@@ -825,6 +828,11 @@ function AppContent() {
             name="RunnerRoutines"
             component={SafeRunnerRoutines}
             options={createStackScreenOptions(t('screens.runnerRoutines', { defaultValue: 'For runners' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="HybridRace"
+            component={SafeHybridRace}
+            options={createStackScreenOptions(t('splitClock.hybridRace', { defaultValue: 'Hybrid race' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="WorkoutFinder"

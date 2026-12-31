@@ -73,6 +73,9 @@ describe('isRequestAllowedForReadOnlyKey (#2678)', () => {
       isRequestAllowedForReadOnlyKey('POST', '/api/v2/training-planner/suggest')
     ).toBe(true);
     expect(
+      isRequestAllowedForReadOnlyKey('POST', '/api/v2/hybrid-race/last-attempt')
+    ).toBe(true);
+    expect(
       isRequestAllowedForReadOnlyKey('POST', '/api/v2/training-planner/apply')
     ).toBe(false);
     expect(

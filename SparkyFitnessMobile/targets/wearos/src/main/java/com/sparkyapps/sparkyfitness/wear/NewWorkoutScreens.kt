@@ -790,6 +790,7 @@ private fun NewWorkoutSetScreen(
 ) {
   val plan by workoutStore.plan.collectAsState()
   val elapsedSec by workoutStore.elapsedSeconds.collectAsState()
+  val partStartSec by workoutStore.partStartSeconds.collectAsState()
   val capRemaining by workoutStore.capRemainingSeconds.collectAsState()
   val hr by workoutStore.currentHeartRate.collectAsState()
   val calories by workoutStore.activeCalories.collectAsState()
@@ -805,6 +806,14 @@ private fun NewWorkoutSetScreen(
   val isGetReady = currentStep != null && getReadySetId == currentStep.setId && getReadyEndsAtMs != null
   val isHoldRunning = currentStep != null && holdSetId == currentStep.setId && holdEndsAtMs != null
   val stepTint = currentStep?.supersetRun?.let { SetSupersetPalette.tint(it) } ?: SetTint.Blue
+
+  // The race caption stops at the moment the last part ends; the session clock
+  // keeps running until Finish, and the phone freezes its split total too.
+  val allSteps by workoutStore.steps.collectAsState()
+  val raceDone = allSteps.isNotEmpty() && allSteps.all { completedIds.contains(it.setId) }
+  var raceFinishedAtSec by remember { mutableStateOf<Int?>(null) }
+  LaunchedEffect(raceDone) { raceFinishedAtSec = if (raceDone) elapsedSec else null }
+  val raceClockSec = raceFinishedAtSec ?: elapsedSec
 
   Column(
     modifier = Modifier
@@ -844,7 +853,11 @@ private fun NewWorkoutSetScreen(
 
     val formatTag = plan?.workoutFormat?.takeIf { !it.equals("standard", ignoreCase = true) }?.uppercase(Locale.US)
     if (formatTag != null && !isGetReady && !isHoldRunning) {
-      val caption = if (capRemaining != null) "$formatTag ${formatCompactElapsed(capRemaining!!)}" else formatTag
+      val caption = if (plan?.splitClock == true) {
+        // Part time, then the race clock.
+        val origin = plan.splitOffsetSec()
+        "${formatCompactElapsed(maxOf(0, raceClockSec - maxOf(partStartSec, origin)))} · ${formatCompactElapsed(maxOf(0, raceClockSec - origin))}"
+      } else if (capRemaining != null) "$formatTag ${formatCompactElapsed(capRemaining!!)}" else formatTag
       Text(
         text = caption,
         fontSize = 10.sp,

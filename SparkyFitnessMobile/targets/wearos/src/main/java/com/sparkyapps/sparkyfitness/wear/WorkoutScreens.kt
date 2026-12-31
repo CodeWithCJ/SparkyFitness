@@ -666,6 +666,7 @@ private fun ActiveWorkoutView(
   val draftDistanceKm by workoutStore.draftDistanceKm.collectAsState()
   val restRemaining by workoutStore.restRemainingSeconds.collectAsState()
   val elapsedSec by workoutStore.elapsedSeconds.collectAsState()
+  val partStartSec by workoutStore.partStartSeconds.collectAsState()
   val capRemainingSec by workoutStore.capRemainingSeconds.collectAsState()
   val setTimerRunning by workoutStore.setTimerRunning.collectAsState()
   val setTimerElapsed by workoutStore.setTimerElapsedSeconds.collectAsState()
@@ -893,7 +894,11 @@ private fun ActiveWorkoutView(
       verticalArrangement = Arrangement.SpaceBetween
     ) {
       val formatTag = curPlan?.workoutFormat?.takeIf { it != "standard" }?.uppercase(Locale.US)
-      val leftText = if (formatTag != null && capRemainingSec != null) {
+      val leftText = if (curPlan?.splitClock == true) {
+        // Part time, then the race clock.
+        val origin = curPlan.splitOffsetSec()
+        "${formatDuration(maxOf(0, elapsedSec - maxOf(partStartSec, origin)))} · ${formatDuration(maxOf(0, elapsedSec - origin))}"
+      } else if (formatTag != null && capRemainingSec != null) {
         "$formatTag ${formatDuration(capRemainingSec!!)}"
       } else {
         formatDuration(elapsedSec)
