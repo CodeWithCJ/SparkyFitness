@@ -33,12 +33,18 @@ export async function hasChatTurnArrived(
   askForTurn: () => Promise<Reply>,
   wait: () => Promise<void>
 ): Promise<boolean | undefined> {
+  let isMissing = false;
   for (let tries = 0; tries < MAX_TRIES; tries++) {
     await wait();
     try {
       const reply = await askForTurn();
       drop(reply);
-      if (reply.status === 404) return false;
+      if (reply.status === 404) {
+        // Once may only mean that a slow server is still saving it.
+        if (isMissing) return false;
+        isMissing = true;
+        continue;
+      }
       if (
         reply.ok ||
         reply.status === 410 ||

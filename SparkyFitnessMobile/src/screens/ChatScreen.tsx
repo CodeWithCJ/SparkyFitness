@@ -260,6 +260,11 @@ function useSparkyChatRuntime({
     },
     [t]
   );
+  // A coach's thread can open before the list of chats is known.
+  const knowsTurns = useRef(hasChats);
+  useLayoutEffect(() => {
+    knowsTurns.current = hasChats;
+  }, [hasChats]);
   // A new chat gets its ID with the first message, while the thread stays.
   const [savedChat] = useState(() => {
     const reportUnsent = ({ isLost, reason }: UnsentChatMessage) =>
@@ -312,7 +317,12 @@ function useSparkyChatRuntime({
           // The thread was left before the server had confirmed the message. It
           // is not sent again: its chat may be deleted by now, and would come
           // back.
-          if (hasChats && sentTurnId && init?.signal?.aborted && hasLeft) {
+          if (
+            knowsTurns.current &&
+            sentTurnId &&
+            init?.signal?.aborted &&
+            hasLeft
+          ) {
             const arrived = await hasArrived(
               String(input),
               init.headers,

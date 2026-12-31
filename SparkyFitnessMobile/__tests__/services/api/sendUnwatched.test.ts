@@ -63,13 +63,24 @@ it.each([
 it('tells a lost message from one that could not be asked for', async () => {
   fetchMock
     .mockResolvedValueOnce(reply(504, '<html>'))
+    .mockResolvedValueOnce(reply(404))
     .mockResolvedValueOnce(reply(404));
   const unknown = send();
-  await jest.advanceTimersByTimeAsync(2000);
+  await jest.advanceTimersByTimeAsync(4000);
   expect(await unknown).toEqual({ isLost: true });
 
   fetchMock.mockReset().mockRejectedValue(new Error('offline'));
   const offline = send();
   await jest.advanceTimersByTimeAsync(30_000);
   expect(await offline).toEqual({ isLost: false });
+});
+
+it('waits for a slow server that is still saving the message', async () => {
+  fetchMock
+    .mockResolvedValueOnce(reply(504, '<html>'))
+    .mockResolvedValueOnce(reply(404))
+    .mockResolvedValueOnce(reply(200));
+  const sent = send();
+  await jest.advanceTimersByTimeAsync(4000);
+  expect(await sent).toBeNull();
 });

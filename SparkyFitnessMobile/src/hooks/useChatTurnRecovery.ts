@@ -124,6 +124,8 @@ type Cancellation = {
   owner: ServerConfig;
   sending: boolean;
   retryRequested: boolean;
+  /** Its thread went on showing the answer, as it may end by itself first. */
+  isFollowed?: boolean;
 };
 const cancellations = new Set<Cancellation>();
 
@@ -191,7 +193,8 @@ export function useChatTurnRecovery(
   const recover = useCallback(async () => {
     const id = pending.current;
     if (!id || reader.current) return;
-    if (cancellationFor(owner, id)) {
+    const cancellation = cancellationFor(owner, id);
+    if (cancellation && !cancellation.isFollowed) {
       pending.current = undefined;
       return;
     }
@@ -210,9 +213,12 @@ export function useChatTurnRecovery(
         );
       const result =
         terminal.current ??
-        (await recoverChatTurn(id, signal, readHistory, () => {
+        (await recoverChatTurn(id, signal, readHistory, async () => {
           setUnseen('answering');
-          return readReplay(owner, id, signal);
+          const replay = await readReplay(owner, id, signal);
+          // It is over; only its text is still to be read.
+          if (replay !== 'pending' && !signal.aborted) setUnseen(undefined);
+          return replay;
         }));
       if (
         !sameChatAccount(await getActiveServerConfig(), owner) ||
@@ -263,35 +269,6 @@ export function useChatTurnRecovery(
     }
   }, [owner, coachId, getChatId, onRecovered, onError]);
 
-  useEffect(() => {
-    function stopReader() {
-      reader.current?.abort();
-      reader.current = undefined;
-      setUnseen(undefined);
-    }
-    if (AppState.currentState !== 'background') {
-      retryStops();
-      void recover();
-    }
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        if (backgrounded.current) {
-          retryStops();
-          void recover();
-        }
-        backgrounded.current = false;
-      } else if (state === 'background') {
-        backgrounded.current = true;
-        interrupted.current = !!pending.current;
-        stopReader();
-      }
-    });
-    return () => {
-      stopReader();
-      subscription.remove();
-    };
-  }, [recover, retryStops]);
-
   const begin = useCallback((recoverable: boolean) => {
     reader.current?.abort();
     reader.current = undefined;
@@ -330,8 +307,15 @@ export function useChatTurnRecovery(
     try {
       do await waitForHistory(signal);
       while (!signal.aborted && cancellationFor(owner, id)?.sending);
-      // Not delivered, which was reported and is tried again later.
-      if (signal.aborted || cancellationFor(owner, id)) return;
+      if (signal.aborted) return;
+      const undelivered = cancellationFor(owner, id);
+      if (undelivered) {
+        // That was reported, and is tried again later. Until then, go on with
+        // the answer, which can be stopped again.
+        undelivered.isFollowed = true;
+        pending.current = id;
+        return;
+      }
       let history: Seed;
       // Another server process saves what it has a little later. There is
       // nothing to wait for when it had not written anything.
@@ -348,18 +332,53 @@ export function useChatTurnRecovery(
         !signal.aborted
       )
         onRecovered(history, id);
-    } catch (error) {
-      if (!signal.aborted)
-        onError(error instanceof Error ? error : Error(String(error)));
+    } catch {
+      // It was stopped, but not loaded: try that again, and report it there.
+      if (!signal.aborted) pending.current = id;
     } finally {
       // Left for the background: what was written is loaded on return.
       if (signal.aborted && backgrounded.current) pending.current ??= id;
       if (reader.current === controller) {
         reader.current = undefined;
         setUnseen(undefined);
+        if (pending.current) void recover();
       }
     }
-  }, [owner, coachId, getChatId, stop, onRecovered, onError]);
+  }, [owner, coachId, getChatId, stop, recover, onRecovered]);
+
+  useEffect(() => {
+    function stopReader() {
+      reader.current?.abort();
+      reader.current = undefined;
+      setUnseen(undefined);
+    }
+    if (AppState.currentState !== 'background') {
+      retryStops();
+      void recover();
+    }
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        if (backgrounded.current) {
+          // The app was left before this Stop was delivered.
+          if (pending.current && cancellationFor(owner, pending.current)) {
+            void stopUnseen();
+          } else {
+            retryStops();
+            void recover();
+          }
+        }
+        backgrounded.current = false;
+      } else if (state === 'background') {
+        backgrounded.current = true;
+        interrupted.current = !!pending.current;
+        stopReader();
+      }
+    });
+    return () => {
+      stopReader();
+      subscription.remove();
+    };
+  }, [owner, recover, retryStops, stopUnseen]);
 
   const finish = useCallback(
     (isAbort: boolean, isDisconnect: boolean, isError: boolean) => {

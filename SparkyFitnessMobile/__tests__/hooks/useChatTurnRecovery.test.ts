@@ -187,7 +187,7 @@ describe('an answer that is written while its thread was left', () => {
     expect(onRecovered).toHaveBeenCalledTimes(1);
   });
 
-  it('says so when it could not be stopped', async () => {
+  it('says so when it could not be stopped, and offers it again', async () => {
     const { result, onRecovered, onError } = setup();
     await act(() => jest.advanceTimersByTimeAsync(0));
     jest.mocked(stopChatTurn).mockRejectedValue(new Error('offline'));
@@ -195,7 +195,71 @@ describe('an answer that is written while its thread was left', () => {
     await act(() => jest.advanceTimersByTimeAsync(2000));
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onRecovered).not.toHaveBeenCalled();
+    expect(result.current.unseen).toBe('answering');
+
+    jest.mocked(stopChatTurn).mockResolvedValue(undefined);
+    jest.mocked(loadChatHistory).mockResolvedValue(answered);
+    await act(async () => void result.current.stopUnseen());
+    await act(() => jest.advanceTimersByTimeAsync(2000));
+    expect(onRecovered).toHaveBeenCalledTimes(1);
     expect(result.current.unseen).toBeUndefined();
+  });
+
+  it('still delivers a failed Stop after another message was sent', async () => {
+    const listen = jest.mocked(AppState.addEventListener);
+    const { result } = setup();
+    const change = (state: AppStateStatus) =>
+      act(async () => listen.mock.calls.at(-1)![1](state));
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    jest.mocked(stopChatTurn).mockRejectedValue(new Error('offline'));
+    await act(async () => void result.current.stopUnseen());
+    await act(() => jest.advanceTimersByTimeAsync(2000));
+    act(() => void result.current.begin(true));
+    jest.mocked(stopChatTurn).mockReset().mockResolvedValue(undefined);
+    await change('background');
+    await change('active');
+    expect(stopChatTurn).toHaveBeenCalledWith(OWNER, TURN);
+  });
+
+  it('loads what was written again when that failed after Stop', async () => {
+    const { result, onRecovered } = setup();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    await act(async () => void result.current.stopUnseen());
+    jest
+      .mocked(loadChatHistory)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(answered);
+    await act(() => jest.advanceTimersByTimeAsync(2000));
+    expect(onRecovered).toHaveBeenCalledTimes(1);
+  });
+
+  it('is no longer announced once the answer has ended', async () => {
+    mockJoin.mockReset().mockResolvedValue(null);
+    jest
+      .mocked(loadChatHistory)
+      .mockResolvedValueOnce([prompt])
+      .mockReturnValue(new Promise(() => {}));
+    const { result } = setup();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(mockJoin).toHaveBeenCalled();
+    expect(result.current.unseen).toBeUndefined();
+  });
+
+  it('delivers a Stop again that the app was left with', async () => {
+    const listen = jest.mocked(AppState.addEventListener);
+    const { result, onRecovered } = setup();
+    const change = (state: AppStateStatus) =>
+      act(async () => listen.mock.calls.at(-1)![1](state));
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    jest.mocked(stopChatTurn).mockRejectedValue(new Error('offline'));
+    await act(async () => void result.current.stopUnseen());
+    await change('background');
+    jest.mocked(stopChatTurn).mockReset().mockResolvedValue(undefined);
+    jest.mocked(loadChatHistory).mockResolvedValue(answered);
+    await change('active');
+    await act(() => jest.advanceTimersByTimeAsync(2000));
+    expect(stopChatTurn).toHaveBeenCalled();
+    expect(onRecovered).toHaveBeenCalledTimes(1);
   });
 
   it('is no longer announced once another message is sent', async () => {

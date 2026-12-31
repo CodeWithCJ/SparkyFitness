@@ -327,7 +327,7 @@ describe('createTurnFetch', () => {
       hasLeft = true;
       leaving.abort();
       fetchMock.mockReset().mockResolvedValue(reply(404));
-      await jest.advanceTimersByTimeAsync(2000);
+      await jest.advanceTimersByTimeAsync(4000);
       await ended;
       expect(onUnsent).toHaveBeenCalledTimes(1);
     });
@@ -352,8 +352,8 @@ describe('createTurnFetch', () => {
         [],
         { reason: 'Too many.' },
       ],
-      ['lost behind a proxy', reply(504), [reply(404)], {}],
-      ['maintenance page', reply(503), [reply(404)], {}],
+      ['lost behind a proxy', reply(504), [reply(404), reply(404)], {}],
+      ['maintenance page', reply(503), [reply(404), reply(404)], {}],
     ])(
       'says so when a message whose thread was left is not taken: %s',
       async (_name, first, probes, reported) => {
@@ -365,20 +365,18 @@ describe('createTurnFetch', () => {
         const ended = expect(send(leaving.signal)).rejects.toBe(
           leaving.signal.reason
         );
-        await jest.advanceTimersByTimeAsync(2000);
+        await jest.advanceTimersByTimeAsync(4000);
         await ended;
         expect(onUnsent.mock.calls).toEqual([[{ isLost: true, ...reported }]]);
       }
     );
 
     it('shows the error of a maintenance page that asks to try later', async () => {
-      fetchMock
-        .mockResolvedValueOnce(reply(503))
-        .mockResolvedValueOnce(reply(404));
+      fetchMock.mockResolvedValueOnce(reply(503)).mockResolvedValue(reply(404));
       const sent = send();
       await jest.advanceTimersByTimeAsync(0);
       expect(onCheck.mock.calls).toEqual([[true]]);
-      await jest.advanceTimersByTimeAsync(2000);
+      await jest.advanceTimersByTimeAsync(4000);
       expect((await sent).status).toBe(503);
       expect(onCheck.mock.calls).toEqual([[true], [false]]);
       expect(reload).not.toHaveBeenCalled();
@@ -409,17 +407,17 @@ describe('createTurnFetch', () => {
         .mockResolvedValueOnce(reply(502))
         .mockResolvedValueOnce(proxyError)
         .mockResolvedValueOnce(reply(401))
-        .mockResolvedValueOnce(reply(404));
+        .mockResolvedValue(reply(404));
       const failed = expect(send()).rejects.toBe(lost);
-      await jest.advanceTimersByTimeAsync(8000);
+      await jest.advanceTimersByTimeAsync(10_000);
       await failed;
       expect(reload).not.toHaveBeenCalled();
     });
 
     it('fails when the message never arrived', async () => {
-      fetchMock.mockRejectedValueOnce(lost).mockResolvedValueOnce(reply(404));
+      fetchMock.mockRejectedValueOnce(lost).mockResolvedValue(reply(404));
       const failed = expect(send()).rejects.toBe(lost);
-      await jest.advanceTimersByTimeAsync(2000);
+      await jest.advanceTimersByTimeAsync(4000);
       await failed;
       expect(reload).not.toHaveBeenCalled();
     });
