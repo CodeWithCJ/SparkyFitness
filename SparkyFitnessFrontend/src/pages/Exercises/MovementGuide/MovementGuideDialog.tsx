@@ -7,11 +7,24 @@ import {
   addMark,
   analyzeRecording,
   buildCameraGuide,
+  createFormEngine,
+  createRepCounter,
+  formExerciseFor,
   guessRepExercise,
+  isWideStanceExercise,
+  mergeCameraGuides,
   removeMark,
+  splitByView,
+  summarizeCameraGuide,
   toRecordingPoint,
   type BodySide,
+  type CameraGuide,
   type CameraView,
+  type FormCheckId,
+  type FormSnapshot,
+  type MovementGuideResponse,
+  type RepCounter,
+  type RepCounterSnapshot,
   type RepJoint,
   poseSkeleton,
   type PoseLandmark,
@@ -54,6 +67,21 @@ const DOT = {
   middle: { size: 6, fill: '#62f08a' },
 };
 
+const FORM_NOTICE_KEY = 'sparky_form_notice_version';
+const FORM_NOTICE_VERSION = 1;
+
+const CHECK_LINE_KEYS: Record<FormCheckId, readonly string[]> = {
+  shoulders: ['11-12'],
+  hips: ['23-24'],
+  knees: ['23-25', '25-27', '24-26', '26-28'],
+  straight: ['spine', '11-23', '12-24'],
+  lean: ['spine', '11-23', '12-24'],
+  depth: ['spine', '23-25', '24-26'],
+  heels: ['27-31', '28-32'],
+  hands: ['11-13', '13-15', '12-14', '14-16'],
+  slowing: [],
+};
+
 /**
  * The body lines and joint dots over the video. A dot is a zero-length line
  * with a round end, so it stays round when the picture is stretched.
@@ -61,30 +89,41 @@ const DOT = {
 function PoseDrawing({
   landmarks,
   joint,
+  offChecks,
 }: {
   landmarks: PoseLandmark[];
   joint: RepJoint;
+  offChecks?: readonly FormCheckId[];
 }) {
   const { lines, dots } = poseSkeleton(landmarks, joint);
+  const offKeys = new Set<string>();
+  if (offChecks) {
+    for (const check of offChecks) {
+      for (const k of CHECK_LINE_KEYS[check] ?? []) offKeys.add(k);
+    }
+  }
   const round = {
     vectorEffect: 'non-scaling-stroke' as const,
     strokeLinecap: 'round' as const,
   };
   return (
     <>
-      {lines.map(({ key, from, to }) => (
-        <line
-          key={key}
-          x1={from.x}
-          y1={from.y}
-          x2={to.x}
-          y2={to.y}
-          {...round}
-          stroke="white"
-          strokeWidth={3}
-          strokeDasharray="0.1 8"
-        />
-      ))}
+      {lines.map(({ key, from, to }) => {
+        const isOff = offKeys.has(key);
+        return (
+          <line
+            key={key}
+            x1={from.x}
+            y1={from.y}
+            x2={to.x}
+            y2={to.y}
+            {...round}
+            stroke={isOff ? '#f59e0b' : 'white'}
+            strokeWidth={isOff ? 4.5 : 3}
+            strokeDasharray={isOff ? undefined : '0.1 8'}
+          />
+        );
+      })}
       {dots.map(({ key, x, y, kind }) => (
         <g key={key}>
           <line
@@ -119,9 +158,11 @@ export default function MovementGuideDialog({
 }: Props) {
   const { t } = useTranslation();
   const exercise = guessRepExercise(exerciseName);
+  const formExercise = formExerciseFor(exerciseName);
   const defaults = REP_EXERCISE_DEFAULTS[exercise ?? 'squat'];
   const { data } = useMovementGuides(exerciseId);
   const guides = data?.guides ?? [];
+  const cameraGuides = guides.filter((g) => g.source === 'camera');
   const { save, remove } = useMovementGuideMutations();
   const saved = guides.map((g) => g.guide).find((g) => g.kind === 'camera');
 
@@ -135,10 +176,43 @@ export default function MovementGuideDialog({
   const [joint, setJoint] = useState<RepJoint>(defaults.joint);
   const [side, setSide] = useState<BodySide | 'clearer'>('clearer');
   const [view, setView] = useState<CameraView>(defaults.view);
+  const [slowMotion, setSlowMotion] = useState(false);
+  const [playAsLive, setPlayAsLive] = useState(false);
+  const [selectedPartIdx, setSelectedPartIdx] = useState(0);
+  const [guideAction, setGuideAction] = useState<{
+    mode: 'add' | 'replace';
+    existing: MovementGuideResponse;
+  } | null>(null);
+  const [noticeAccepted, setNoticeAccepted] = useState(() => {
+    try {
+      return (
+        Number(localStorage.getItem(FORM_NOTICE_KEY) ?? 0) >=
+        FORM_NOTICE_VERSION
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [noticeDeclined, setNoticeDeclined] = useState(false);
   const [edited, setEdited] = useState<number[] | null>(null);
   const [trueCount, setTrueCount] = useState<number | null>(null);
   const [playheadMs, setPlayheadMs] = useState(0);
   const [adjust, setAdjust] = useState(false);
+  const [livePlayback, setLivePlayback] = useState<{
+    cSnap: RepCounterSnapshot | null;
+    fSnap: FormSnapshot | null;
+    points: { timeMs: number; height: number }[];
+  }>({ cSnap: null, fSnap: null, points: [] });
+
+  const simRef = useRef<{
+    counter: RepCounter;
+    engine: ReturnType<typeof createFormEngine> | null;
+    idx: number;
+    lastTimeMs: number;
+    points: { timeMs: number; height: number }[];
+    cSnap: RepCounterSnapshot | null;
+    fSnap: FormSnapshot | null;
+  } | null>(null);
 
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(
@@ -148,6 +222,90 @@ export default function MovementGuideDialog({
     [url]
   );
 
+  const angleParts = useMemo(
+    () => splitByView(result?.frames ?? [], result?.aspectRatio ?? 0.5625),
+    [result]
+  );
+  const activePart =
+    angleParts.length > 1
+      ? (angleParts[selectedPartIdx] ?? angleParts[0])
+      : undefined;
+  const activeFrames = useMemo(
+    () =>
+      activePart
+        ? (result?.frames ?? []).filter(
+            (f) =>
+              f.timeMs >= activePart.startMs && f.timeMs <= activePart.endMs
+          )
+        : (result?.frames ?? []),
+    [result, activePart]
+  );
+
+  const resetSim = () => {
+    const simCounter = createRepCounter({
+      ...defaults,
+      joint,
+      aspectRatio: result?.aspectRatio ?? 0.5625,
+    });
+    simCounter.start({ ready: true });
+    const matchedGuide = cameraGuides.find((g) => g.view === view);
+    const savedForm =
+      matchedGuide?.guide.kind === 'camera'
+        ? matchedGuide.guide.form
+        : undefined;
+    const simEngine = formExercise
+      ? createFormEngine({
+          exercise: formExercise,
+          view,
+          aspectRatio: result?.aspectRatio ?? 0.5625,
+          references: savedForm
+            ? [{ source: 'guide', value: savedForm }]
+            : undefined,
+          wideStance: isWideStanceExercise(exerciseName),
+        })
+      : null;
+    simRef.current = {
+      counter: simCounter,
+      engine: simEngine,
+      idx: 0,
+      lastTimeMs: -Infinity,
+      points: [],
+      cSnap: null,
+      fSnap: null,
+    };
+  };
+
+  const stepSimTo = (targetMs: number) => {
+    if (!simRef.current || targetMs < simRef.current.lastTimeMs) {
+      resetSim();
+    }
+    const sim = simRef.current!;
+    sim.lastTimeMs = targetMs;
+    let advanced = false;
+    while (sim.idx < activeFrames.length) {
+      const f = activeFrames[sim.idx]!;
+      if (f.timeMs > targetMs) break;
+      sim.idx += 1;
+      advanced = true;
+      sim.cSnap = sim.counter.update(f);
+      if (sim.engine) {
+        try {
+          sim.fSnap = sim.engine.update(f, sim.cSnap);
+          sim.points.push({ timeMs: f.timeMs, height: sim.fSnap.height });
+        } catch {
+          // Ignore playback simulation errors.
+        }
+      }
+    }
+    if (advanced) {
+      setLivePlayback({
+        cSnap: sim.cSnap,
+        fSnap: sim.fSnap,
+        points: [...sim.points],
+      });
+    }
+  };
+
   // `timeupdate` fires a few times a second; follow each frame so the dots and
   // the figure keep up with playback.
   useEffect(() => {
@@ -155,22 +313,24 @@ export default function MovementGuideDialog({
     if (!element || !('requestVideoFrameCallback' in element)) return;
     let id = 0;
     const tick = () => {
-      setPlayheadMs(element.currentTime * 1000);
+      const ms = element.currentTime * 1000;
+      setPlayheadMs(ms);
+      if (playAsLive) stepSimTo(ms);
       id = element.requestVideoFrameCallback(tick);
     };
     id = element.requestVideoFrameCallback(tick);
     return () => element.cancelVideoFrameCallback(id);
-  }, [result]);
+  });
 
   const analysis = useMemo(
     () =>
-      analyzeRecording(result?.frames ?? [], {
+      analyzeRecording(activeFrames, {
         ...defaults,
         joint,
         side,
         aspectRatio: result?.aspectRatio,
       }),
-    [result, defaults, joint, side]
+    [activeFrames, defaults, joint, side, result?.aspectRatio]
   );
   const marks = edited ?? analysis.marksMs;
   const count = trueCount ?? analysis.marksMs.length;
@@ -192,6 +352,7 @@ export default function MovementGuideDialog({
   const seek = (ms: number) => {
     setPlayheadMs(ms);
     if (video.current) video.current.currentTime = ms / 1000;
+    if (playAsLive) stepSimTo(ms);
   };
 
   const choose = async (file: File | undefined) => {
@@ -258,13 +419,60 @@ export default function MovementGuideDialog({
     side: t('repCounting.view.side', 'Side'),
   };
 
+  const commitSave = async (guideToSave: CameraGuide) => {
+    try {
+      await save.mutateAsync({
+        exercise_id: exerciseId,
+        source: 'camera',
+        view,
+        guide: guideToSave,
+      });
+      onClose();
+    } catch (error) {
+      const status = (error as { status?: number } | null)?.status;
+      if (
+        status === 400 &&
+        guideToSave.kind === 'camera' &&
+        'form' in guideToSave &&
+        guideToSave.form !== undefined
+      ) {
+        try {
+          const { form: _dropped, ...legacyGuide } = guideToSave;
+          await save.mutateAsync({
+            exercise_id: exerciseId,
+            source: 'camera',
+            view,
+            guide: legacyGuide,
+          });
+          toast({
+            title: t(
+              'repCounting.guide.serverOutdated',
+              'Saved for counting. Update your server to save form checks.'
+            ),
+          });
+          onClose();
+          return;
+        } catch {
+          // Fall through to generic failure toast.
+        }
+      }
+      toast({
+        variant: 'destructive',
+        title: t('repCounting.review.saveFailed', 'Could not save the guide'),
+      });
+    }
+  };
+
   const onSave = async () => {
-    const built = buildCameraGuide(result?.frames ?? [], marks, {
+    const built = buildCameraGuide(activeFrames, marks, {
       ...defaults,
       joint,
       view,
       side,
       aspectRatio: result?.aspectRatio,
+      formExercise: formExercise ?? undefined,
+      wideStance: isWideStanceExercise(exerciseName),
+      slowMotion,
     });
     if (!built.ok) {
       toast({
@@ -276,20 +484,19 @@ export default function MovementGuideDialog({
       });
       return;
     }
-    try {
-      await save.mutateAsync({
-        exercise_id: exerciseId,
-        source: 'camera',
-        view,
-        guide: built.guide,
-      });
-      onClose();
-    } catch {
-      toast({
-        variant: 'destructive',
-        title: t('repCounting.review.saveFailed', 'Could not save the guide'),
-      });
+    if (
+      guideAction?.mode === 'add' &&
+      guideAction.existing.guide.kind === 'camera'
+    ) {
+      if (guideAction.existing.view !== view) {
+        await commitSave(built.guide);
+        return;
+      }
+      const merged = mergeCameraGuides(guideAction.existing.guide, built.guide);
+      await commitSave(merged.guide);
+      return;
     }
+    await commitSave(built.guide);
   };
 
   const exportFile = () => {
@@ -338,30 +545,139 @@ export default function MovementGuideDialog({
         </DialogHeader>
 
         {guides.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm">
-            <span>
-              {t('repCounting.guide.saved', 'A saved guide is in use.')}
-              {saved?.kind === 'camera' && (
-                <span className="block text-muted-foreground">
-                  {t(
-                    'repCounting.guide.summary',
-                    'Taught from {{count}} reps. Joint: {{joint}}. Filmed from: {{view}}.',
-                    {
-                      count: saved.reps,
-                      joint: jointName[saved.joint],
-                      view: viewName[saved.view],
-                    }
-                  )}
-                </span>
-              )}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => remove.mutate(guides.map((g) => g.id))}
-            >
-              {t('repCounting.guide.reset', 'Reset to default')}
-            </Button>
+          <div className="space-y-2 rounded-md border p-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {t('repCounting.guide.saved', 'A saved guide is in use.')}
+                {saved?.kind === 'camera' && cameraGuides.length === 0 && (
+                  <span className="block text-muted-foreground">
+                    {t(
+                      'repCounting.guide.summary',
+                      'Taught from {{count}} reps. Joint: {{joint}}. Filmed from: {{view}}.',
+                      {
+                        count: saved.reps,
+                        joint: jointName[saved.joint],
+                        view: viewName[saved.view],
+                      }
+                    )}
+                  </span>
+                )}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => remove.mutate(guides.map((g) => g.id))}
+              >
+                {t('repCounting.guide.reset', 'Reset to default')}
+              </Button>
+            </div>
+            {cameraGuides.map((entry) => {
+              if (entry.guide.kind !== 'camera') return null;
+              const facts = summarizeCameraGuide(
+                entry.guide,
+                entry.reps_taught,
+                entry.updated_at
+              );
+              const dateText = entry.updated_at
+                ? new Date(entry.updated_at).toLocaleDateString()
+                : '';
+              return (
+                <div
+                  key={entry.id}
+                  className="flex flex-wrap items-start justify-between gap-2 rounded border bg-muted/20 p-2.5 text-xs"
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-medium">
+                      {viewName[entry.guide.view]} ·{' '}
+                      {t('repCounting.guide.learned', '{{count}} reps', {
+                        count: entry.reps_taught,
+                      })}
+                      {dateText ? ` · ${dateText}` : ''}
+                    </div>
+                    {facts.hasForm ? (
+                      <div className="text-muted-foreground space-y-0.5">
+                        {facts.depth && (
+                          <div>
+                            {t(
+                              'repCounting.guide.factDepth',
+                              'Depth: {{usual}}% (varied by {{varied}}%)',
+                              {
+                                usual: facts.depth.usualPct,
+                                varied: facts.depth.variedPct,
+                              }
+                            )}
+                          </div>
+                        )}
+                        {facts.formPace && (
+                          <div>
+                            {t(
+                              'repCounting.guide.factPace',
+                              'Pace: {{lower}}s down, {{lift}}s up',
+                              {
+                                lower: facts.formPace.lowerSec,
+                                lift: facts.formPace.liftSec,
+                              }
+                            )}
+                          </div>
+                        )}
+                        {facts.lean && (
+                          <div>
+                            {t(
+                              'repCounting.guide.factLean',
+                              'Lean: {{usual}}° (varied by {{varied}}°)',
+                              {
+                                usual: facts.lean.usualDeg,
+                                varied: facts.lean.variedDeg,
+                              }
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-muted-foreground">
+                        {t(
+                          'repCounting.guide.legacyFacts',
+                          'Bend range: {{deg}}°',
+                          { deg: facts.bendRangeDeg }
+                        )}
+                        {' · '}
+                        {t(
+                          'repCounting.guide.legacyPrompt',
+                          'Add a new video to also get form checks.'
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        setGuideAction({ mode: 'add', existing: entry })
+                      }
+                    >
+                      {t('repCounting.guide.addReps', 'Add reps')}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setGuideAction({ mode: 'replace', existing: entry })
+                      }
+                    >
+                      {t('repCounting.guide.replace', 'Replace')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => remove.mutate([entry.id])}
+                    >
+                      {t('common.delete', 'Delete')}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -420,11 +736,164 @@ export default function MovementGuideDialog({
                   className="pointer-events-none absolute inset-0 h-full w-full"
                 >
                   {frame && frame.landmarks.length >= 33 && (
-                    <PoseDrawing landmarks={frame.landmarks} joint={joint} />
+                    <PoseDrawing
+                      landmarks={frame.landmarks}
+                      joint={joint}
+                      offChecks={
+                        playAsLive && livePlayback.fSnap
+                          ? livePlayback.fSnap.checks
+                              .filter((c) => c.state === 'off')
+                              .map((c) => c.id)
+                          : undefined
+                      }
+                    />
                   )}
                 </svg>
               </div>
             </div>
+            {formExercise && !noticeAccepted && !noticeDeclined && (
+              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs space-y-2">
+                <div className="font-semibold">
+                  {t(
+                    'repCounting.form.safetyNotice.title',
+                    'Use this as a reference only.'
+                  )}
+                </div>
+                <p>
+                  {t(
+                    'repCounting.form.safetyNotice.body',
+                    'These cues are estimates from your camera. They can be wrong or miss a problem, and following them blindly could lead to injury. The app cannot see a rounded back or tell whether a lift is safe for you. Learn the movement from a qualified trainer. Ask a doctor or physiotherapist first if you have an injury or health condition. Stop if you feel pain.'
+                  )}
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      try {
+                        localStorage.setItem(
+                          FORM_NOTICE_KEY,
+                          String(FORM_NOTICE_VERSION)
+                        );
+                      } catch {
+                        // Ignore storage errors.
+                      }
+                      setNoticeAccepted(true);
+                    }}
+                  >
+                    {t('repCounting.form.safetyNotice.confirm', 'Got it')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setNoticeDeclined(true);
+                      setPlayAsLive(false);
+                    }}
+                  >
+                    {t('repCounting.form.safetyNotice.decline', 'Not now')}
+                  </Button>
+                </div>
+              </div>
+            )}
+            {formExercise && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-3">
+                  {!noticeDeclined && (
+                    <Button
+                      variant={playAsLive ? 'default' : 'secondary'}
+                      size="sm"
+                      onClick={() => {
+                        const next = !playAsLive;
+                        setPlayAsLive(next);
+                        if (next) {
+                          resetSim();
+                          stepSimTo(playheadMs);
+                        }
+                      }}
+                    >
+                      {t('repCounting.review.playAsLive', 'Play as live')}
+                    </Button>
+                  )}
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={slowMotion}
+                      onChange={(e) => setSlowMotion(e.target.checked)}
+                    />
+                    {t(
+                      'repCounting.review.slowMotion',
+                      'Was this slow motion?'
+                    )}
+                  </label>
+                </div>
+                <span className="text-muted-foreground">
+                  {t(
+                    'repCounting.form.safetyNotice.shortLine',
+                    'Estimates only. Stop if it hurts.'
+                  )}
+                </span>
+              </div>
+            )}
+            {playAsLive && livePlayback.fSnap && (
+              <div className="rounded-md border bg-muted/20 p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">
+                    {livePlayback.fSnap.phase} ·{' '}
+                    {livePlayback.cSnap?.count ?? 0}{' '}
+                    {t('repCounting.counting', 'reps')}
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {livePlayback.fSnap.checks.map((c) => (
+                      <span
+                        key={c.id}
+                        className={`rounded px-1.5 py-0.5 ${
+                          c.state === 'off'
+                            ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                            : c.state === 'ok'
+                              ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
+                              : 'bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        {c.id}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                {livePlayback.fSnap.latestCue && (
+                  <div className="rounded bg-amber-500/20 px-2 py-1 font-medium text-amber-700 dark:text-amber-300">
+                    {livePlayback.fSnap.latestCue.id}
+                  </div>
+                )}
+              </div>
+            )}
+            {angleParts.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span>
+                  {t(
+                    'repCounting.review.twoAnglesTitle',
+                    'This video shows more than one camera angle. Pick one part to save:'
+                  )}
+                </span>
+                {angleParts.map((part, idx) => (
+                  <Button
+                    key={part.startMs}
+                    size="sm"
+                    variant={selectedPartIdx === idx ? 'default' : 'outline'}
+                    onClick={() => {
+                      setSelectedPartIdx(idx);
+                      setView(part.suggestedView);
+                      setEdited(null);
+                    }}
+                  >
+                    {t(
+                      'repCounting.review.anglePart',
+                      'Part {{num}} ({{view}})',
+                      { num: idx + 1, view: part.suggestedView }
+                    )}
+                  </Button>
+                ))}
+              </div>
+            )}
             <div className="flex flex-wrap items-end justify-between gap-3">
               <p className="text-lg font-semibold" role="status">
                 {t(

@@ -16305,6 +16305,7 @@
       "choose": "Video of about 10 reps",
       "reading": "Reading video… {{percent}}%"
     },
+    "counting": "reps",
     "review": {
       "tooFew": "At least 5 clear reps are needed",
       "tooSmall": "That joint barely moved",
@@ -16319,7 +16320,11 @@
       "mismatch": "You did {{done}} but {{marked}} are marked. Add or remove marks.",
       "save": "Save as my guide",
       "counted": "We counted {{count}} reps. Is that right?",
-      "adjust": "Adjust"
+      "adjust": "Adjust",
+      "playAsLive": "Play as live",
+      "slowMotion": "Was this slow motion?",
+      "twoAnglesTitle": "This video shows more than one camera angle. Pick one part to save:",
+      "anglePart": "Part {{num}} ({{view}})"
     },
     "guide": {
       "titleFor": "Movement guide for {{name}}",
@@ -16327,7 +16332,41 @@
       "saved": "A saved guide is in use.",
       "reset": "Reset to default",
       "title": "Movement guide",
-      "summary": "Taught from {{count}} reps. Joint: {{joint}}. Filmed from: {{view}}."
+      "summary": "Taught from {{count}} reps. Joint: {{joint}}. Filmed from: {{view}}.",
+      "learned": "{{count}} reps",
+      "factDepth": "Depth: {{usual}}% (varied by {{varied}}%)",
+      "factPace": "Pace: {{lower}}s down, {{lift}}s up",
+      "factLean": "Lean: {{usual}}° (varied by {{varied}}°)",
+      "legacyFacts": "Bend range: {{deg}}°",
+      "legacyPrompt": "Add a new video to also get form checks.",
+      "addReps": "Add reps",
+      "replace": "Replace",
+      "serverOutdated": "Saved for counting. Update your server to save form checks."
+    },
+    "form": {
+      "detailTitle": "Form check",
+      "removeDetails": "Remove form details",
+      "removeFailed": "Could not remove form details",
+      "detailSet": "Set {{num}} ({{count}} reps)",
+      "detailClean": "In range",
+      "check": {
+        "hands": "Hands",
+        "shoulders": "Shoulders",
+        "hips": "Hips",
+        "knees": "Knees",
+        "depth": "Depth",
+        "lean": "Lean",
+        "heels": "Heels",
+        "straight": "Lockout",
+        "slowing": "Speed"
+      },
+      "safetyNotice": {
+        "title": "Use this as a reference only.",
+        "body": "These cues are estimates from your camera. They can be wrong or miss a problem, and following them blindly could lead to injury. The app cannot see a rounded back or tell whether a lift is safe for you. Learn the movement from a qualified trainer. Ask a doctor or physiotherapist first if you have an injury or health condition. Stop if you feel pain.",
+        "shortLine": "Estimates only. Stop if it hurts.",
+        "confirm": "Got it",
+        "decline": "Not now"
+      }
     },
     "joint": {
       "knee": "Knee",

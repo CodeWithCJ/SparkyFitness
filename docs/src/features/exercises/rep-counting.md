@@ -25,15 +25,28 @@ In an active workout, open the exercise menu and choose **Count reps with camera
 | Position check       | Says what to fix: more light, step back, turn slightly, only one person                           |
 | **Start anyway**     | Starts counting although the check has not passed; check the number yourself                      |
 | Switch camera        | Front or back camera                                                                              |
+| Camera angle         | Choose **Front** or **Side** before a squat or deadlift set to match the form checks              |
 | Big number           | Reps so far. It pauses, and keeps the count, while you are out of the picture                     |
 | **Continue with me** | Shown when someone else crossed the picture. It follows whoever is in view, so step back in first |
 | Short reps           | Half movements, shown separately and not counted                                                  |
-| **Finish set**       | Ends counting and shows the number to confirm, with depth and speed notes if you saved a guide    |
+| **Finish set**       | Ends counting and shows the number to confirm, rep-by-rep timing, speed and form summary          |
 | **−** / **+**        | Correct the number                                                                                |
-| **Review movement**  | Your reps on a timeline, to fix the count                                                         |
-| **Save set**         | Logs the set                                                                                      |
+| **Review movement**  | Your reps on a timeline, to fix the count or replay as live                                       |
+| **Save set**         | Logs the set and attaches the form summary to the workout                                         |
 
-The big dots are your joints: **blue** marks the joint being counted and **green** the others. The website shows the same dots on your video.
+The big dots are your joints: **blue** marks the joint being counted and **green** the others. When a form check is off during a squat or deadlift set, its lines highlight in orange alongside an icon and cue banner.
+
+## Live form checks (squat and deadlift)
+
+For squats and deadlifts, the camera estimates phase, movement height, speed against rep 1 and angle-specific checks (such as depth, knees, shoulders, hips, hands, lean, heels and standing straight at the top). Before the first set, a safety notice explains that cues are estimates only; declining keeps rep counting with form cues off.
+
+> **Estimates only. Stop if it hurts.** The app cannot see a rounded back or tell whether a lift is safe for you. Ask a doctor or physiotherapist first if you have an injury or health condition, and stop if you feel pain.
+
+- **One upload for both:** Saving a movement guide from a video also learns your usual form for that angle when at least 5 clear reps are measured.
+- **Play as live:** Picked videos can be replayed as live in **Review movement** (phone) and in **Movement guide** (website) with the same checks and cues.
+- **Per-angle management:** On the **Movement guide** screen, each angle shows what was learned in plain words with **Add reps**, **Replace** (old and new side by side) and **Delete**.
+- **Single checks and depth goal:** Tap **This cue was wrong** after a set to turn that check off for the exercise, or manage spoken cues, depth goal (**Usual**, **Parallel**, **Deeper**) and turned-off checks in **Movement guide**.
+- **Remove form details:** Saved form summaries on a workout can be viewed on the workout detail page and removed with **Remove form details**.
 
 ## Movement guide: teach your own movement
 
@@ -59,13 +72,16 @@ With no connection, a guide saved on the phone is kept there and uploads when yo
 
 ## Privacy
 
-The video is analysed on your phone or in your browser. It is never uploaded or kept. Only the small movement guide is saved on your server (a few numbers, such as the joint and how far it moves), and only you can read it. Please do not film other people.
+The video is analysed on your phone or in your browser. It is never uploaded or kept. Only the small movement guide is saved on your server (a few numbers, such as the joint and how far it moves), and only you can read it. Saved form check summaries on a workout (`form_check` in workout activity details) are visible to people who have access to view your diary. Please do not film other people.
 
 ## Limits
 
 - Dim light, loose clothes, weight plates or a bench can hide joints and give a wrong number. Always check it.
+- The camera cannot see a rounded back, judge load or tell whether a lift is safe for you.
+- A last deadlift rep dropped from the top is not counted because standing up empty-handed looks the same as finishing a lift; adjust the count with **+**.
+- Front-view checks require facing the camera cleanly, and side-view checks require a side angle; diagonal angles skip view-specific checks.
 - Very small movements, such as calf raises and shrugs, do not count well.
-- Watch counting works without a guide; guides are used by the camera only.
+- Watch counting works without a guide; guides and form checks are used by the camera and video replay only.
 
 ## Third-party software
 
