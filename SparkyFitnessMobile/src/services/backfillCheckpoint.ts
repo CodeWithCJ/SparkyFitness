@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { addLog } from './LogService';
 import { getErrorMessage } from '../utils/errors';
 
-const backfillKeyForConfig = (configId: string): string =>
+export const backfillKeyForConfig = (configId: string): string =>
   `@Backfill:state:${configId}`;
 
 export interface BackfillCheckpoint {
@@ -14,7 +14,7 @@ export interface BackfillCheckpoint {
   floor: string;
   /** Keyed by recordType (dedupes duplicate cross-platform metric ids). null = probe found no data. */
   earliestByRecordType: Record<string, string | null>;
-  /** FROZEN at first run. Resume always uses this set; changing toggles requires Start Over. */
+  /** Upper bound at first run. Resume skips disabled metrics. New metrics require Start Over. */
   enabledRecordTypes: string[];
   recordsUploaded: number;
   startedAt: string;
@@ -55,13 +55,15 @@ export const saveBackfillCheckpoint = async (
 
 export const clearBackfillCheckpoint = async (
   configId: string
-): Promise<void> => {
+): Promise<boolean> => {
   try {
     await AsyncStorage.removeItem(backfillKeyForConfig(configId));
+    return true;
   } catch (error) {
     addLog(
       `[Backfill] Failed to clear checkpoint: ${getErrorMessage(error)}`,
       'ERROR'
     );
+    return false;
   }
 };

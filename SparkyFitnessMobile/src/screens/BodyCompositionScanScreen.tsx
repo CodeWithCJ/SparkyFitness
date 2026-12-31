@@ -145,6 +145,9 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
   const dayLoading = day.isLoading || custom.isLoading || categories.isLoading;
   const dayFailed = day.isError || custom.isError || categories.isError;
 
+  const activeCategories = (categories.data ?? []).filter(
+    (c) => !c.is_archived
+  );
   const rows: BodyScanRow[] = review
     ? planBodyScanImport({
         values: review.scan.values,
@@ -152,13 +155,13 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
         edits,
         choices,
         replaceChoices,
-        categories: categories.data ?? [],
+        categories: activeCategories,
         destinations,
         energyUnit,
         dayValues: bodyScanDayValues(
           day.measurements ?? null,
           custom.data ?? [],
-          categories.data ?? [],
+          activeCategories,
           destinations
         ),
       })
@@ -422,12 +425,13 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
     }
     try {
       if (await switched()) return;
-    } catch {
+    } catch (error) {
       Toast.show({
         type: 'error',
         text1: t('measurements.bodyScan.saveFailed', {
           defaultValue: 'Could not save these measurements.',
         }),
+        text2: getApiErrorMessage(error) ?? undefined,
       });
       return;
     }
@@ -438,12 +442,13 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
         serverConfig,
       });
       kept = result.kept.length;
-    } catch {
+    } catch (error) {
       Toast.show({
         type: 'error',
         text1: t('measurements.bodyScan.saveFailed', {
           defaultValue: 'Could not save these measurements.',
         }),
+        text2: getApiErrorMessage(error) ?? undefined,
       });
       return;
     }
@@ -803,7 +808,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
                     <BodyScanDestinationPicker
                       row={row}
                       fieldName={names[row.field]}
-                      categories={categories.data ?? []}
+                      categories={activeCategories}
                       onPick={(next) => {
                         setDestinations((prev) => ({
                           ...prev,

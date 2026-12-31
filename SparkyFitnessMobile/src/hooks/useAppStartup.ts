@@ -198,7 +198,7 @@ export function useAppStartup({ shouldYieldObserverSync }: AppStartupArgs) {
       stopQuickActions();
       stopRoutineResponses();
       if (Platform.OS === 'ios') {
-        stopObservers();
+        stopObservers('unmount');
       }
     };
   }, [shouldYieldObserverSync]);

@@ -101,7 +101,8 @@ export const readMinMaxAvgByDay = async (
 export const postProcessRaw = async (
   metric: Pick<HealthMetric, 'recordType'>,
   records: unknown[],
-  telemetry: TelemetryRunContext
+  telemetry: TelemetryRunContext,
+  importScope?: string
 ): Promise<unknown[]> => {
   if (metric.recordType === 'ExerciseSession') {
     return enrichExerciseSessions(records, telemetry);
@@ -109,7 +110,8 @@ export const postProcessRaw = async (
   if (metric.recordType === 'SleepSession') {
     return enrichSleepSessions(
       keepMostDetailedSleepSessions(records),
-      telemetry
+      telemetry,
+      importScope
     );
   }
   if (metric.recordType === 'SkinTemperature') {
