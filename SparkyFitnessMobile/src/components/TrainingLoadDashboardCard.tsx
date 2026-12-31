@@ -2,26 +2,21 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { LoadStatus } from '@workspace/shared';
+import type {
+  FitnessFatigueResponse,
+  LoadStatus,
+  TrainingLoad,
+} from '@workspace/shared';
 
 import Icon from './Icon';
 import { formatLocalizedNumber } from '../localization';
 import { useTrainingLoad } from '../hooks/useTrainingLoad';
 import { useFitnessFatigue } from '../hooks/useFitnessFatigue';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import type { RootStackParamList, TabParamList } from '../types/navigation';
+import type { DashboardNavigation } from './dashboard/cards/defineDashboardCard';
 import { weeklyRecoveryLevel } from '../utils/dailyScoreCopy';
 
-type TrainingLoadDashboardCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
-
 interface TrainingLoadDashboardCardProps {
-  navigation: TrainingLoadDashboardCardNavigation;
+  navigation: DashboardNavigation;
 }
 
 const BAR_AREA_HEIGHT = 32;
@@ -45,13 +40,9 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
   navigation,
 }) => {
   const { t } = useTranslation();
-  const accentPrimary = useCSSVariable('--color-accent-primary') as string;
-  const visible = useAppPreferencesStore((s) => s.trainingLoadCardVisible);
-  const { load, isError } = useTrainingLoad(visible);
-  const { data: fitness } = useFitnessFatigue(visible);
+  const { load, isError } = useTrainingLoad(true);
+  const { data: fitness } = useFitnessFatigue(true);
   const readiness = fitness?.readiness;
-  const weeklyRecoveryLabel =
-    readiness && weeklyRecoveryLevel(t, readiness.level);
 
   // A failed first request leaves no data, and the card would simply vanish.
   // An empty response stays hidden, a failure says so.
@@ -74,6 +65,28 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
   }
   if (!load || load.status === 'noData') return null;
 
+  return (
+    <TrainingLoadDashboardView
+      load={load}
+      readiness={readiness}
+      onPress={() => navigation.navigate('ExerciseStatistics')}
+    />
+  );
+};
+
+export function TrainingLoadDashboardView({
+  load,
+  readiness,
+  onPress,
+}: {
+  load: TrainingLoad;
+  readiness?: FitnessFatigueResponse['readiness'];
+  onPress?: () => void;
+}) {
+  const { t } = useTranslation();
+  const accentPrimary = useCSSVariable('--color-accent-primary') as string;
+  const weeklyRecoveryLabel =
+    readiness && weeklyRecoveryLevel(t, readiness.level);
   const verdict = (() => {
     switch (load.status) {
       case 'learning':
@@ -103,7 +116,7 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
   return (
     <TouchableOpacity
       testID="training-load-dashboard-card"
-      onPress={() => navigation.navigate('ExerciseStatistics')}
+      onPress={onPress}
       activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={t('trainingLoadCard.openA11y', {
@@ -200,6 +213,6 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
       </View>
     </TouchableOpacity>
   );
-};
+}
 
 export default TrainingLoadDashboardCard;

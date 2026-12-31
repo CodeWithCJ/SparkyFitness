@@ -121,6 +121,47 @@ CrossFit and functional fitness workouts require specialized scoring parameters.
 * **Optional Time Cap**: If a time cap is configured (e.g. 15 minutes) and you do not finish before time expires, the workout is scored as **Time Capped (CAP)** with remaining reps noted.
 * **Scoring Metric**: Recorded as total finish time (e.g., `07:42`).
 
+### Split clock and hybrid races
+
+The split clock times a For Time workout part by part, so you see where the time went. Each set is one part, ended with one large button. It works in the app and on the web. Turn it on with **Split clock** at the top of the workout; it is on already for a workout made from a race template, where runs make up every other exercise.
+
+| Control | What it does |
+| :--- | :--- |
+| **Start** | Starts the clock on the web (the app starts after its countdown); with transitions on, starts the next part once you get there |
+| **Next** / **Finish** | Ends the current part and starts the next one. **Finish** ends the last part only; then select **Finish Workout** on the web or **End Workout** in the app to finish the workout |
+| **Transitions on / off** | Times the move between parts on its own; on by default for eight runs and eight stations |
+| **Undo last tap** | Puts the last part back on the clock |
+| **−5** / **+5** | Moves five seconds from a finished part to its neighbour; the total stays the same |
+| **Target time** | A goal total; the clock shows how far ahead or behind you are. On the web, enter it before you select **Start**; in the app, before the first part ends |
+| **GPS ends runs** | App only, on a run with a distance: the run ends itself once your phone has measured it |
+
+**GPS ends runs** works while the workout screen is open and needs location access. Indoors or on a treadmill, tap **Next** when the machine shows the distance.
+
+A target is shared out like your last attempt at the same workout. With no earlier attempt, the runs share a little over half the time equally and the stations share the rest.
+
+When you have done the same workout before (the same parts in the same order), the clock shows that total, and the summary shows how each part compares.
+
+### Templates
+
+**Hybrid race** (on **Workout Presets** on the web, and on the program screen beside **For runners** in the app) makes an editable preset.
+
+| Control | What it does |
+| :--- | :--- |
+| **Race** | Full race (eight runs and eight stations), Half race (four of each) or Runs and one station |
+| **Division** | Women open, Men open, Women pro or Men pro; sets the station weights |
+| **Station** | The station to repeat, for Runs and one station |
+| **Add preset** | Saves the preset to your workout presets |
+
+The weights come from published guides, not an official rulebook. Check your event's rules and edit the preset to match.
+
+### On a watch
+
+Apple Watch and Wear OS show the current part's time and the total. The check button ends the part, there is no rest countdown between parts, and Finish ends the workout. The start of each transition is tapped on the phone. Heart rate measured by the watch shows for each part on the web Diary.
+
+After the workout, the summary shows running, station and transition time, a bar for each part, how much your runs slowed and which station took longest. On the web the same summary is on the workout's card in the Diary. Build a race with one exercise per part (add **Run** again for each leg), with its distance and weight on the set.
+
+The runs count toward your distance, but not toward records, race predictions or fitness estimates, because they are run tired.
+
 ---
 
 ## Rx vs. Scaled Scoring & Scaling Notes

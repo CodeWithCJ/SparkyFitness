@@ -390,13 +390,15 @@ async function clearOldChatHistory(authenticatedUserId: string) {
 async function getSparkyChatHistory(
   authenticatedUserId: string,
   accountUserId: string,
-  coachId: string | null = null
+  coachId: string | null = null,
+  chatId: string | null = null
 ) {
   try {
     const history = await chatRepository.getChatHistoryByUserId(
       authenticatedUserId,
       accountUserId,
-      coachId
+      coachId,
+      chatId
     );
     return history;
   } catch (error) {
@@ -797,15 +799,19 @@ async function prepareChatContext(
   mealCard = false,
   // Auto mode only: categories whose shortened tool starts out in full (see
   // fullToolCategories).
-  fullTools: readonly ShortenedCategory[] = []
+  fullTools: readonly ShortenedCategory[] = [],
+  chatId?: string
 ) {
   const switched = userId !== authenticatedUserId;
   const loadContextInputs = async () => {
-    const [customCategories, tz, profile] = await Promise.all([
+    const [allCategories, tz, profile] = await Promise.all([
       measurementService.getCustomCategories(authenticatedUserId, userId),
       loadUserTimezone(userId),
       switched ? userRepository.getUserProfile(userId) : null,
     ]);
+    const customCategories = allCategories.filter(
+      (cat: DatabaseCustomCategories) => !cat.is_archived
+    );
     return {
       accountName: switched ? (profile?.full_name ?? null) : null,
       chatTz: tz,
@@ -922,6 +928,7 @@ async function prepareChatContext(
     outsideTools,
     actorIsAdmin,
     familyMembers,
+    chatId,
   };
 
   if (categoriesAreManual) {
@@ -2594,7 +2601,7 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
   {
     category: 'checkin',
     keywords:
-      /\b(weigh(?:t|ts|ed|ing|s)?|height|waist|hips|neck|body fat|fat%|percentage|checkin|check-in|scale|bmi|mood|sleep|slept|nap|fasting|fasted|measurements?|measured|progress\s+photo\w*|body\s+photo\w*|transformation\s+photo\w*|sleep\s+debt|sleep\s+need|chronotype|energy\s+curve|circadian|MCTQ|social\s+jetlag|symptoms?|headaches?|migraines?|nausea|nauseous|cramps?|\d+[- ]?h(?:ou)?rs?\s+fast|(?:start|end|stop|break)\s+(?:a|my|the)\s+fast|(?:start|end|stop)\s+fast|sleeping|go(?:ing)?\s+to\s+bed|bedtime|feeling|stressed|anxious|tired|pains?|hurts?|hurting|sore|sick|dizzy|period|pms|bp|blood\s+(?:pressure|sugar)|glucose|(?:i(?:'|’)?m|i\s+am)\s+\d+(?:[.,]\d+)?\s?(?:kgs?|kilos?|lbs?|pounds))\b/i,
+      /\b(weigh(?:t|ts|ed|ing|s)?|height|waist|hips|neck|body fat|fat%|percentage|checkin|check-in|scale|bmi|mood|sleep|slept|nap|fasting|fasted|measurements?|measured|progress\s+photo\w*|body\s+photo\w*|transformation\s+photo\w*|sleep\s+debt|sleep\s+need|chronotype|energy\s+curve|circadian|MCTQ|social\s+jetlag|symptoms?|bowels?|stools?|poo(?:p|ped)?|bristol|headaches?|migraines?|nausea|nauseous|cramps?|\d+[- ]?h(?:ou)?rs?\s+fast|(?:start|end|stop|break)\s+(?:a|my|the)\s+fast|(?:start|end|stop)\s+fast|sleeping|go(?:ing)?\s+to\s+bed|bedtime|feeling|stressed|anxious|tired|pains?|hurts?|hurting|sore|sick|dizzy|period|pms|bp|blood\s+(?:pressure|sugar)|glucose|(?:i(?:'|’)?m|i\s+am)\s+\d+(?:[.,]\d+)?\s?(?:kgs?|kilos?|lbs?|pounds))\b/i,
   },
   {
     category: 'goals',
@@ -2695,7 +2702,7 @@ const ON_DEMAND_TOOLS: { tool: string; keywords: RegExp }[] = [
 // these. One message chat cannot place brings the tool in.
 const SYMPTOM_TOOL = 'sparky_manage_symptoms';
 const SYMPTOM_KEYWORDS =
-  /\b(symptom\w*|pain\w*|ach\w*|\w+aches?|migraines?|cramp\w*|nause\w*|vomit\w*|throw\w*\s+up|threw\s+up|dizz\w*|faint\w*|sore\w*|hurt\w*|sick\w*|ill|illness|unwell|fever\w*|chills|cough\w*|sneez\w*|congest\w*|bloat\w*|itch\w*|rash\w*|hives|swell\w*|swollen|numb\w*|tingl\w*|stiff\w*|bleed\w*|period|pms|hot\s+flash\w*|fatigue\w*|exhaust\w*|tired\w*|anxi\w*|panic\w*|stress\w*|feel\w*|felt|bad\w*|awful|terrible|worse|better|killing|flar\w*|episodes?|attacks?|severity|triggers?|relief|reliev\w*|treat\w*|ibuprofen|paracetamol|tylenol|advil|painkillers?|reflux|heartburn|constipat\w*|diarrh\w*|head|stomach|belly|back|throat|knees?|joints?|muscles?|skin|heart|racing|palpitat\w*|breath\w*|spinning|vertigo|blurr\w*|burning|tight\w*|weird|strange|barely|can(?:'|’)?t|cannot|out\s+of\s+10)\b/i;
+  /\b(symptom\w*|pain\w*|ach\w*|\w+aches?|migraines?|cramp\w*|nause\w*|vomit\w*|throw\w*\s+up|threw\s+up|dizz\w*|faint\w*|sore\w*|hurt\w*|sick\w*|ill|illness|unwell|fever\w*|chills|cough\w*|sneez\w*|congest\w*|bloat\w*|itch\w*|rash\w*|hives|swell\w*|swollen|numb\w*|tingl\w*|stiff\w*|bleed\w*|period|pms|hot\s+flash\w*|fatigue\w*|exhaust\w*|tired\w*|anxi\w*|panic\w*|stress\w*|feel\w*|felt|bad\w*|awful|terrible|worse|better|killing|flar\w*|episodes?|attacks?|severity|triggers?|relief|reliev\w*|treat\w*|ibuprofen|paracetamol|tylenol|advil|painkillers?|reflux|heartburn|bowel\w*|stool\w*|poo\w*|bristol|constipat\w*|diarrh\w*|head|stomach|belly|back|throat|knees?|joints?|muscles?|skin|heart|racing|palpitat\w*|breath\w*|spinning|vertigo|blurr\w*|burning|tight\w*|weird|strange|barely|can(?:'|’)?t|cannot|out\s+of\s+10)\b/i;
 
 const SHORT_REPLY =
   /^\W*(?:(?:yes|yep|yeah|no|nope|ok|okay|sure|thanks?|thank\s+you|great|nice|cool|please|do\s+it|log\s+it)\W*)+$/i;
@@ -3086,7 +3093,8 @@ async function processChatMessage(
   actorIsAdmin = false,
   toolCategories?: readonly string[],
   conversationId?: string,
-  coachId?: string | null
+  coachId?: string | null,
+  chatId?: string
 ) {
   try {
     if (!Array.isArray(messages) || messages.length === 0) {
@@ -3147,7 +3155,8 @@ async function processChatMessage(
           authenticatedUserId,
           userId,
           serviceConfigId,
-          conversationId
+          conversationId,
+          chatId
         );
     let pickedCategories: readonly ChatToolCategorySlug[] = [];
     if (!process.env.VITEST && !categoriesAreManual) {
@@ -3210,14 +3219,16 @@ async function processChatMessage(
       false,
       actorIsAdmin,
       false,
-      fullToolCategories(messages)
+      fullToolCategories(messages),
+      chatId
     );
 
     if (messages.at(-1)?.role === 'user') {
       await chatRepository.cancelChatApprovals(
         authenticatedUserId,
         userId,
-        conversationId
+        conversationId,
+        chatId
       );
     }
 
@@ -3346,6 +3357,7 @@ async function processChatMessage(
     await chatRepository
       .saveChatHistory({
         user_id: authenticatedUserId,
+        chat_id: chatId,
         metadata: accountHistoryMetadata(userId, authenticatedUserId, coachId),
         content: userMessageContent,
         messageType: 'user',
@@ -3372,6 +3384,7 @@ async function processChatMessage(
       await chatRepository
         .saveChatHistory({
           user_id: authenticatedUserId,
+          chat_id: chatId,
           metadata: accountHistoryMetadata(
             userId,
             authenticatedUserId,
@@ -3742,6 +3755,8 @@ const EMPTY_TOOL_RESPONSE_TEXT =
   'Tools ran, but the AI service returned no summary. Check your diary and saved changes before retrying.';
 const EMPTY_RESPONSE_ERROR_TEXT =
   'The AI service returned an empty response. Please try again.';
+const UNSAVED_ANSWER_ERROR_TEXT =
+  'This answer may not have been saved, so it could be gone after a reload.';
 
 // The standalone SDK converter exposes the stream that awaits onFinish. The
 // result method and downstream pipeThrough transforms add a readable whose
@@ -3754,6 +3769,8 @@ function chatOutputStream(
   const reader = stream.getReader();
   let cancelled = false;
   let sawContent = false;
+  let answered = false;
+  let failed = false;
   let providerTerminal: UIMessageChunk | undefined;
   function publish(
     controller: ReadableStreamDefaultController<UIMessageChunk>,
@@ -3769,17 +3786,44 @@ function chatOutputStream(
       chunk.type === 'finish' &&
       (chunk.finishReason === 'error' || !sawContent)
     ) {
+      failed = true;
       controller.enqueue({
         type: 'error',
         errorText: EMPTY_RESPONSE_ERROR_TEXT,
       });
     }
+    if (chunk.type === 'finish') answered = true;
+    if (chunk.type === 'error') failed = true;
     controller.enqueue(chunk);
+  }
+  // A resumable turn records its own failure. Any other would just stop here,
+  // and an answer that was not saved would look fine until a reload.
+  function publishFailure(
+    controller: ReadableStreamDefaultController<UIMessageChunk>,
+    error: unknown
+  ) {
+    log('error', 'Could not finish a chat answer:', describeError(error));
+    if (!failed)
+      controller.enqueue({
+        type: 'error',
+        errorText: answered
+          ? UNSAVED_ANSWER_ERROR_TEXT
+          : chatStreamErrorMessage(error),
+      });
+    controller.close();
   }
   return new ReadableStream({
     async pull(controller) {
       for (;;) {
-        const { done, value } = await reader.read();
+        let next: ReadableStreamReadResult<UIMessageChunk>;
+        try {
+          next = await reader.read();
+        } catch (error) {
+          if (resumable || cancelled) throw error;
+          publishFailure(controller, error);
+          return;
+        }
+        const { done, value } = next;
         if (cancelled) return;
         if (done) {
           reader.releaseLock();
@@ -3847,19 +3891,27 @@ export async function claimChatTurn(
   accountId: string,
   conversationId?: string,
   deadlineMs = Date.now() + CHAT_REQUEST_TIMEOUT_MS,
-  coachId?: string | null
+  coachId?: string | null,
+  chatId?: string
 ) {
   const continuation = prompt.role === 'assistant';
   const { content, parts } = continuation
     ? { content: '', parts: [] }
     : describeUserMessage(toCoreMessages([prompt])[0]);
-  return claimChatTurnPrompt(rowId, actorId, content, parts, {
-    ...accountHistoryMetadata(accountId, actorId, coachId),
-    ...(conversationId ? { chat_conversation_id: conversationId } : {}),
-    turnId,
-    turnDeadline: deadlineMs,
-    ...(continuation ? { turnHidden: true, continuationOf: prompt.id } : {}),
-  });
+  return claimChatTurnPrompt(
+    rowId,
+    actorId,
+    content,
+    parts,
+    {
+      ...accountHistoryMetadata(accountId, actorId, coachId),
+      ...(conversationId ? { chat_conversation_id: conversationId } : {}),
+      turnId,
+      turnDeadline: deadlineMs,
+      ...(continuation ? { turnHidden: true, continuationOf: prompt.id } : {}),
+    },
+    chatId
+  );
 }
 
 async function processChatMessageStream(
@@ -3874,7 +3926,8 @@ async function processChatMessageStream(
   turnId?: string,
   producerSignal?: AbortSignal,
   rowId?: string,
-  coachId?: string | null
+  coachId?: string | null,
+  chatId?: string
 ) {
   let continuation: UIMessage | undefined;
   let continuationContent = '';
@@ -3993,7 +4046,8 @@ async function processChatMessageStream(
           authenticatedUserId,
           userId,
           serviceConfigId,
-          conversationId
+          conversationId,
+          chatId
         );
     let pickedCategories: readonly ChatToolCategorySlug[] = [];
     if (!process.env.VITEST && !categoriesAreManual) {
@@ -4058,7 +4112,8 @@ async function processChatMessageStream(
       approvals,
       actorIsAdmin,
       true,
-      fullToolCategories(messages)
+      fullToolCategories(messages),
+      chatId
     );
 
     const lastMessage = messages.at(-1);
@@ -4085,6 +4140,7 @@ async function processChatMessageStream(
         saved.user_id !== authenticatedUserId ||
         (metadata?.account_user_id ?? authenticatedUserId) !== userId ||
         metadata?.chat_conversation_id !== conversationId ||
+        (saved.chat_id ?? undefined) !== chatId ||
         saved.message_type !== 'assistant' ||
         !Array.isArray(saved.parts)
       ) {
@@ -4155,7 +4211,8 @@ async function processChatMessageStream(
       await chatRepository.cancelChatApprovals(
         authenticatedUserId,
         userId,
-        conversationId
+        conversationId,
+        chatId
       );
     }
     const storedSource = readChatOutsideSource(continuation?.metadata);
@@ -4464,6 +4521,7 @@ async function processChatMessageStream(
                 .find((msg) => msg.role === 'user');
               await chatRepository.saveChatHistory({
                 user_id: authenticatedUserId,
+                chat_id: chatId,
                 metadata: {
                   ...accountHistoryMetadata(
                     userId,
@@ -4519,6 +4577,7 @@ async function processChatMessageStream(
             }
             const history = {
               user_id: authenticatedUserId,
+              chat_id: chatId,
               metadata: {
                 ...(turnId ? { turnId } : {}),
                 custom: {
@@ -4562,11 +4621,12 @@ async function processChatMessageStream(
                 return;
               }
             } else if (continuation) {
-              await chatRepository.saveApprovalContinuation(
+              const saved = await chatRepository.saveApprovalContinuation(
                 continuation.id,
                 authenticatedUserId,
                 history
               );
+              if (!saved) throw new Error('Approval continuation disappeared.');
             } else {
               await chatRepository.saveChatHistory({
                 ...history,

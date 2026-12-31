@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { labReportOriginSchema } from '../database/LabReports.zod.ts';
 import { LAB_MARKER_PRESETS } from '../../constants/labMarkers.ts';
 import { calendarDaySchema } from './calendarDay.zod.ts';
 
@@ -9,7 +10,10 @@ export type LabResultSource = z.infer<typeof labResultSourceSchema>;
 
 export const dateStringSchema = calendarDaySchema;
 export const LAB_UNIT_MAX_LENGTH = 40;
-export const unitSchema = z.string().trim().max(LAB_UNIT_MAX_LENGTH);
+const labText = z
+  .string()
+  .refine((value) => !value.includes('\0'), 'Remove the null character');
+export const unitSchema = labText.trim().max(LAB_UNIT_MAX_LENGTH);
 /** The longest name one of the user's own markers can have. */
 export const LAB_MARKER_NAME_MAX_LENGTH = 120;
 
@@ -37,7 +41,7 @@ const refRangeOrderedIssue = {
 
 export const createLabMarkerBodySchema = z
   .object({
-    name: z.string().trim().min(1).max(LAB_MARKER_NAME_MAX_LENGTH),
+    name: labText.trim().min(1).max(LAB_MARKER_NAME_MAX_LENGTH),
     unit: unitSchema.default(''),
     ref_range_low: rangeBoundSchema,
     ref_range_high: rangeBoundSchema,
@@ -47,7 +51,7 @@ export type CreateLabMarkerBody = z.infer<typeof createLabMarkerBodySchema>;
 
 export const updateLabMarkerBodySchema = z
   .object({
-    name: z.string().trim().min(1).max(LAB_MARKER_NAME_MAX_LENGTH).optional(),
+    name: labText.trim().min(1).max(LAB_MARKER_NAME_MAX_LENGTH).optional(),
     unit: unitSchema.optional(),
     ref_range_low: rangeBoundSchema,
     ref_range_high: rangeBoundSchema,
@@ -67,54 +71,80 @@ export const labMarkerResponseSchema = z.object({
 });
 export type LabMarkerResponse = z.infer<typeof labMarkerResponseSchema>;
 
-export const createLabResultBodySchema = z
-  .object({
-    marker_key: z
-      .string()
-      .refine((key) => BUILT_IN_MARKER_KEYS.has(key), 'unknown marker_key')
-      .nullable()
-      .optional(),
-    custom_marker_id: z.string().uuid().nullable().optional(),
-    /**
-     * One of the user's own markers by name, reused when one has that name
-     * (any case) and created with this result's unit and range otherwise, in
-     * the same transaction as the result.
-     */
-    custom_marker_name: z
-      .string()
-      .trim()
-      .min(1)
-      .max(LAB_MARKER_NAME_MAX_LENGTH)
-      .nullable()
-      .optional(),
-    entry_date: dateStringSchema,
-    value_numeric: z.number().finite().nullable().optional(),
-    value_text: z.string().trim().min(1).max(200).nullable().optional(),
-    unit: unitSchema.default(''),
-    ref_range_low: rangeBoundSchema,
-    ref_range_high: rangeBoundSchema,
-    lab_name: z.string().trim().max(200).nullable().optional(),
-    notes: z.string().trim().max(2000).nullable().optional(),
-    fasting: labFastingSchema.optional(),
-    source: labResultSourceSchema.default('manual'),
-  })
-  .refine(
-    (body) =>
-      [body.marker_key, body.custom_marker_id, body.custom_marker_name].filter(
-        (value) => value != null
-      ).length === 1,
-    {
-      message:
-        'Provide exactly one of marker_key, custom_marker_id or custom_marker_name',
-      path: ['marker_key'],
-    }
-  )
+const resultFields = z.object({
+  marker_key: z
+    .string()
+    .refine((key) => BUILT_IN_MARKER_KEYS.has(key), 'unknown marker_key')
+    .nullable()
+    .optional(),
+  custom_marker_id: z.string().uuid().nullable().optional(),
+  /**
+   * One of the user's own markers by name, reused when one has that name
+   * (any case) and created with this result's unit and range otherwise, in
+   * the same transaction as the result.
+   */
+  custom_marker_name: labText
+    .trim()
+    .min(1)
+    .max(LAB_MARKER_NAME_MAX_LENGTH)
+    .nullable()
+    .optional(),
+  entry_date: dateStringSchema,
+  value_numeric: z.number().finite().nullable().optional(),
+  value_text: labText.trim().min(1).max(200).nullable().optional(),
+  unit: unitSchema.default(''),
+  ref_range_low: rangeBoundSchema,
+  ref_range_high: rangeBoundSchema,
+  lab_name: labText.trim().max(200).nullable().optional(),
+  notes: labText.trim().max(2000).nullable().optional(),
+  fasting: labFastingSchema.optional(),
+  source: labResultSourceSchema.default('manual'),
+});
+
+const hasOneMarker = (
+  body: Pick<
+    z.infer<typeof resultFields>,
+    'marker_key' | 'custom_marker_id' | 'custom_marker_name'
+  >
+) =>
+  [body.marker_key, body.custom_marker_id, body.custom_marker_name].filter(
+    (value) => value != null
+  ).length === 1;
+const markerIssue = {
+  message:
+    'Provide exactly one of marker_key, custom_marker_id or custom_marker_name',
+  path: ['marker_key'],
+};
+
+export const createLabResultBodySchema = resultFields
+  .refine(hasOneMarker, markerIssue)
   .refine((body) => body.value_numeric != null || body.value_text != null, {
     message: 'Provide value_numeric or value_text',
     path: ['value_numeric'],
   })
   .refine(refRangeOrdered, refRangeOrderedIssue);
 export type CreateLabResultBody = z.infer<typeof createLabResultBodySchema>;
+
+const collectionTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const groupedLabResultSchema = resultFields
+  .extend({ explicit_marker: z.boolean().optional() })
+  .omit({ entry_date: true, lab_name: true, source: true })
+  .strict()
+  .refine(hasOneMarker, markerIssue)
+  .refine((row) => (row.value_numeric != null) !== (row.value_text != null), {
+    path: ['value_numeric'],
+    message: 'Provide exactly one numeric or text value',
+  })
+  .refine(refRangeOrdered, refRangeOrderedIssue);
+
+export const createLabReportBodySchema = z.strictObject({
+  client_request_id: z.string().uuid(),
+  entry_date: dateStringSchema,
+  collected_time: collectionTime.nullable().optional(),
+  lab_name: resultFields.shape.lab_name,
+  results: z.array(groupedLabResultSchema).min(1).max(200),
+});
+export type CreateLabReportBody = z.infer<typeof createLabReportBodySchema>;
 
 /**
  * A result's values, and optionally the marker it belongs to: send
@@ -130,12 +160,12 @@ export const updateLabResultBodySchema = z
     custom_marker_id: z.string().uuid().optional(),
     entry_date: dateStringSchema.optional(),
     value_numeric: z.number().finite().nullable().optional(),
-    value_text: z.string().trim().min(1).max(200).nullable().optional(),
+    value_text: labText.trim().min(1).max(200).nullable().optional(),
     unit: unitSchema.optional(),
     ref_range_low: rangeBoundSchema,
     ref_range_high: rangeBoundSchema,
-    lab_name: z.string().trim().max(200).nullable().optional(),
-    notes: z.string().trim().max(2000).nullable().optional(),
+    lab_name: labText.trim().max(200).nullable().optional(),
+    notes: labText.trim().max(2000).nullable().optional(),
     fasting: labFastingSchema.optional(),
   })
   .refine(
@@ -150,6 +180,9 @@ export const updateLabResultBodySchema = z
 export type UpdateLabResultBody = z.infer<typeof updateLabResultBodySchema>;
 
 export const labResultResponseSchema = z.object({
+  report_id: z.string().uuid().nullable().optional(),
+  report_position: z.number().int().nonnegative().nullable().optional(),
+  collected_time: collectionTime.nullable().optional(),
   id: z.string(),
   user_id: z.string(),
   marker_key: z.string().nullable(),
@@ -193,8 +226,7 @@ const importResultSchema = z
       .nullable()
       .optional(),
     /** ...the name of one of the user's own markers, created when it is new. */
-    marker_name: z
-      .string()
+    marker_name: labText
       .trim()
       .min(1)
       .max(LAB_MARKER_NAME_MAX_LENGTH)
@@ -229,7 +261,7 @@ export const importLabReportBodySchema = z.object({
    * it saved instead of saving the results a second time.
    */
   client_request_id: z.string().uuid().nullable().optional(),
-  lab_name: z.string().trim().max(200).nullable().optional(),
+  lab_name: labText.trim().max(200).nullable().optional(),
   /** The test date, `YYYY-MM-DD`; every result of the report gets it. */
   entry_date: dateStringSchema,
   /** Whether the report's samples were taken fasting; each result can override it. */
@@ -239,6 +271,9 @@ export const importLabReportBodySchema = z.object({
 export type ImportLabReportBody = z.infer<typeof importLabReportBodySchema>;
 
 export const labReportResponseSchema = z.object({
+  collected_time: collectionTime.nullable().optional(),
+  origin: labReportOriginSchema.optional(),
+  revision: z.number().int().positive().optional(),
   id: z.string(),
   user_id: z.string(),
   lab_name: z.string().nullable(),
@@ -364,7 +399,7 @@ export type LabMarkerAliasResponse = z.infer<
 
 /** PUT /api/v2/lab-results/markers/names/:markerKey */
 export const setLabMarkerNameBodySchema = z.object({
-  display_name: z.string().trim().min(1).max(120),
+  display_name: labText.trim().min(1).max(120),
 });
 export type SetLabMarkerNameBody = z.infer<typeof setLabMarkerNameBodySchema>;
 

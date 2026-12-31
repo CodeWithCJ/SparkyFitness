@@ -65,11 +65,25 @@ test('category create, update and delete invalidate routine queries', async () =
   });
   expect(client.getQueryState(updatedKey)?.isInvalidated).toBe(true);
 
+  const reportKey = ['reports', 'core'];
+  const recentKey = ['checkIn', 'recentCustom'];
+  client.setQueryData(reportKey, []);
+  client.setQueryData(recentKey, []);
   const deletedKey = routinesKeys.day('2026-12-03');
   client.setQueryData(deletedKey, { date: '2026-12-03', routines: [] });
   await act(async () => {
     await result.current.remove.mutateAsync('c1');
   });
   expect(client.getQueryState(deletedKey)?.isInvalidated).toBe(true);
+  expect(deleteCategory).toHaveBeenCalledWith('c1');
+  expect(client.getQueryState(reportKey)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(recentKey)?.isInvalidated).toBe(true);
+  await act(async () => {
+    await result.current.remove.mutateAsync({
+      categoryId: 'c1',
+      mode: 'delete_with_history',
+    });
+  });
+  expect(deleteCategory).toHaveBeenCalledWith('c1', 'delete_with_history');
   client.clear();
 });

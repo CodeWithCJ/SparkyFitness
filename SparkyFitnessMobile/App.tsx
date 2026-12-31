@@ -88,6 +88,7 @@ import {
   SafeWorkoutSplits,
   SafeWorkoutFinder,
   SafeRunnerRoutines,
+  SafeHybridRace,
   SafeWorkoutSplitImport,
   SafeWorkoutProgramImport,
   SafeRunProgramEdit,
@@ -100,6 +101,8 @@ import {
   SafeRunProgramBrowse,
   SafeFitnessTest,
   SafeFitnessTestResult,
+  SafeRaces,
+  SafeRaceDetail,
   SafeRunProgramWorkout,
   SafeMealPlanForm,
   SafeWorkoutPlans,
@@ -150,6 +153,8 @@ import {
   SafeMindfulnessLog,
   SafeOralCare,
   SafeOralCareLog,
+  SafeBowel,
+  SafeBowelLog,
   SafeProgressPhotos,
   SafeProgressPhotoCompare,
   SafeProgressPhotoTimelapse,
@@ -181,6 +186,8 @@ import {
   SafeNutrientDisplaySettings,
   SafeAllergenSettings,
   SafeDashboardSettings,
+  SafeDashboardPages,
+  SafeDashboardPageEditor,
   SafeHealthTrendsSettings,
   SafeCoachSettings,
   SafeWatchSettings,
@@ -218,6 +225,7 @@ import {
   SafeCustomReportEdit,
   SafeHydrationReport,
   SafeOralCareReport,
+  SafeBowelReport,
   SafeSubstancesReport,
   SafeMeasurementsReport,
   SafeReportsSettings,
@@ -253,6 +261,7 @@ import {
   SafeManageSymptoms,
   SafeSymptomDefinitionEditor,
 } from './src/navigation/safeScreens';
+import HealthImportConsent from './src/components/HealthImportConsent';
 import ReauthModal from './src/components/ReauthModal';
 import ServerConfigModal from './src/components/ServerConfigModal';
 import { useAuth } from './src/hooks/useAuth';
@@ -281,6 +290,7 @@ import MedicationReminderReconciler from './src/components/MedicationReminderRec
 import MoodCheckinReminderReconciler from './src/components/MoodCheckinReminderReconciler';
 import ImmunizationReminderReconciler from './src/components/ImmunizationReminderReconciler';
 import OralCareReminderReconciler from './src/components/OralCareReminderReconciler';
+import BowelReminderReconciler from './src/components/BowelReminderReconciler';
 import BedtimeReminderReconciler from './src/components/BedtimeReminderReconciler';
 import RoutineReminderReconciler from './src/components/RoutineReminderReconciler';
 import FastingGoalReconciler from './src/components/FastingGoalReconciler';
@@ -509,6 +519,7 @@ function AppContent() {
     handleStartCheckIn,
     handleAddMindfulness,
     handleAddOralCare,
+    handleAddBowel,
     handleCopyFromYesterday,
     handleRecordActivity,
     handleAskSparky,
@@ -619,6 +630,9 @@ function AppContent() {
         // The medication widgets.
         MedicationsList: 'medications',
         ChatSettings: 'settings/voice',
+        DashboardSettings: 'settings/dashboard',
+        DashboardPages: 'settings/dashboard/pages',
+        DashboardPageEditor: 'settings/dashboard/pages/edit/:pageId?',
         HeartRateZonesSettings: 'settings/heart-rate-zones',
         AppIconShortcutsSettings: 'settings/app-icon-shortcuts',
         // Tapping the workout Live Activity opens its associated URL.
@@ -627,10 +641,15 @@ function AppContent() {
         RecordActivity: 'record-activity',
         // The brushing timer's Live Activity opens the oral care screen.
         OralCare: 'oral-care',
+        // The bowel widget's links.
+        Bowel: 'bowel',
+        BowelLog: { path: 'bowel/log', parse: { bristolType: Number } },
         // Route generation; without a routing provider the screen explains that.
         RouteGenerate: 'routes/generate',
         // Planned against completed training: sparkyfitnessmobile://training-calendar
         TrainingCalendar: 'training-calendar',
+        // The hybrid race screen: sparkyfitnessmobile://hybrid-race
+        HybridRace: 'hybrid-race',
         // An NFC tag tap: https://tag.sparkyfitness.com/t/<code> (#941).
         ActionTagScan: 't/:code',
       },
@@ -827,6 +846,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.runnerRoutines', { defaultValue: 'For runners' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
+            name="HybridRace"
+            component={SafeHybridRace}
+            options={createStackScreenOptions(t('splitClock.hybridRace', { defaultValue: 'Hybrid race' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="WorkoutFinder"
             component={SafeWorkoutFinder}
             options={createStackScreenOptions(t('workoutSplits.finder.title', { defaultValue: 'Find my program' }), { headerBackTitle: t('screens.workoutSplits', { defaultValue: 'Workout programs' }) })}
@@ -860,6 +884,16 @@ function AppContent() {
             name="FitnessTest"
             component={SafeFitnessTest}
             options={createStackScreenOptions(t('screens.fitnessTest', { defaultValue: 'Fitness tests' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
+          />
+          <Stack.Screen
+            name="Races"
+            component={SafeRaces}
+            options={createStackScreenOptions(t('screens.races', { defaultValue: 'Races' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="RaceDetail"
+            component={SafeRaceDetail}
+            options={createStackScreenOptions(t('screens.raceDetail', { defaultValue: 'Race' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="FitnessTestResult"
@@ -1355,6 +1389,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.hydrationReport', { defaultValue: 'Hydration' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
+            name="BowelReport"
+            component={SafeBowelReport}
+            options={createStackScreenOptions(t('bowelReport.title', { defaultValue: 'Bowel movements' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="OralCareReport"
             component={SafeOralCareReport}
             options={createStackScreenOptions(t('oralCareReport.title', { defaultValue: 'Oral care' }), { headerBackButtonDisplayMode: 'minimal' })}
@@ -1488,6 +1527,11 @@ function AppContent() {
             }}
           />
           <Stack.Screen
+            name="Bowel"
+            component={SafeBowel}
+            options={createStackScreenOptions(t('bowel.title', { defaultValue: 'Bowel movements' }), { headerBackTitle: t('navigation.dashboard', { defaultValue: 'Dashboard' }) })}
+          />
+          <Stack.Screen
             name="OralCare"
             component={SafeOralCare}
             options={createStackScreenOptions(t('oralCare.title', { defaultValue: 'Oral care' }), { headerBackTitle: t('navigation.dashboard', { defaultValue: 'Dashboard' }) })}
@@ -1530,6 +1574,15 @@ function AppContent() {
             name="MindfulnessLog"
             component={SafeMindfulnessLog}
             options={createStackScreenOptions(t('mindfulness.modal.addTitle', { defaultValue: 'Log Mindful Session' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
+            name="BowelLog"
+            component={SafeBowelLog}
+            options={createStackScreenOptions(t('bowel.dialog.createTitle', { defaultValue: 'Log a bowel movement' }), {
               presentation: 'modal',
               headerBackButtonDisplayMode: 'minimal',
               ...(Platform.OS === 'android' ? androidModalAnimation : {}),
@@ -1689,6 +1742,16 @@ function AppContent() {
             name="DashboardSettings"
             component={SafeDashboardSettings}
             options={createStackScreenOptions(t('screens.dashboardSettings', { defaultValue: 'Dashboard Settings' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="DashboardPages"
+            component={SafeDashboardPages}
+            options={createStackScreenOptions(t('dashboardPages.title', { defaultValue: 'Dashboard pages' }), { headerBackTitle: t('screens.dashboardSettings', { defaultValue: 'Dashboard Settings' }) })}
+          />
+          <Stack.Screen
+            name="DashboardPageEditor"
+            component={SafeDashboardPageEditor}
+            options={createStackScreenOptions(t('dashboardPages.edit', { defaultValue: 'Edit page' }), { headerBackTitle: t('dashboardPages.title', { defaultValue: 'Dashboard pages' }) })}
           />
           <Stack.Screen
             name="CoachSettings"
@@ -1991,6 +2054,7 @@ function AppContent() {
           onAddMood={handleAddMood}
           onAddMindfulness={handleAddMindfulness}
           onAddOralCare={handleAddOralCare}
+          onAddBowel={handleAddBowel}
           onCopyFromYesterday={handleCopyFromYesterday}
           onRecordActivity={handleRecordActivity}
           onAskSparky={handleAskSparky}
@@ -2006,6 +2070,9 @@ function AppContent() {
           isPending={copyFromYesterdayPending}
           onCopy={copyFromYesterday}
         />
+        {!showSetupModal && !showApiKeySwitchModal && !showReauthModal && (
+          <HealthImportConsent />
+        )}
         <ReauthModal
           visible={showReauthModal}
           expiredConfigId={expiredConfigId}
@@ -2044,6 +2111,7 @@ function AppContent() {
         <MedicationReminderReconciler />
         <MoodCheckinReminderReconciler />
         <OralCareReminderReconciler />
+        <BowelReminderReconciler />
           <BedtimeReminderReconciler />
         <RoutineReminderReconciler />
         <ImmunizationReminderReconciler />

@@ -213,6 +213,7 @@ describe.runIf(RUN)('exercise merge and update', () => {
         'workout_plan_template_assignments.exercise_id',
         'exercise_movement_guides.exercise_id',
         'exercise_equipment_links.exercise_id',
+        'garmin_exercise_links.exercise_id',
       ]);
       const refs = await db.query(
         `SELECT c.conrelid::regclass::text || '.' || a.attname AS ref

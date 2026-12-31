@@ -16,6 +16,16 @@ When the Heart Rate toggle is on, `runForegroundSync` (`services/shared/healthSy
 - **Failures.** Isolated like writeback: logged, never added to `syncErrors`, and the next run sends the week again.
 - **Steps per minute.** With the Steps toggle on, `syncAllDaySteps` runs after heart rate through the same windows, account and timeouts, on its own cursor (`<prefix>:steps`). It reads `readStepsPerMinute` (HealthKit statistics collection, one-minute buckets; Health Connect `aggregateGroupByDuration`, one-minute slices, a day per call; both count each step once across sources) and sends `steps` samples (`{ t, steps, seconds: 60 }`, minutes with 0 or more than 400 steps dropped). The server uses them for Strain's walking credit (100 or more steps a minute counts as zone 2, 40 to 99 like zone 1).
 
+## Staying under firewall limits
+
+Coraza, which CrowdSec AppSec uses, counts every JSON value in a request and stops at 1,000; CrowdSec 1.8.3 blocks what goes over with a 403 (#4789). One long workout holds about 30,000.
+
+- **Packing.** The shared `utils/packedSeries.ts` turns a workout's `gps_points`, `hr_samples`, `laps` and a large `raw_data`, and the samples of `postHealthMetricSamples`, into one text value each. Nothing is dropped.
+- **Only for servers that read it.** `serverReadsPackedSeries` (`services/api/healthDataCapabilities.ts`) needs `packedSeries` in the server's capabilities. It is asked again before every upload that needs it, since a server can be updated or rolled back while the app runs. A failed check means no, because an older server ignores the packed fields and would save the workout without its route.
+- **Splitting.** `chunkRecords` keeps ordinary records within `HEALTH_UPLOAD_VALUE_BUDGET` (900) and keeps records the server combines (`SAME_DAY_FAMILIES`, such as weight with body water) together for a day; blood pressure only needs the two halves of one reading (same source and time). Workouts split only between whole days, since the server deletes a source's day before inserting, so a day with very many workouts can still go over; so can one sleep session with more than about 220 stages. Each split request names the workouts of the others (`other_source_ids`), which the server's pre-cleanup leaves alone. A server without `packedSeries` gets workouts split by size only.
+- **Error text.** A 403 whose body is not JSON did not come from our server and is reported as blocked by a proxy or firewall. It is not retried.
+- **Not covered.** `/gps-track` and `/watch-telemetry` uploads still send plain lists.
+
 ## Apple Health medications
 
 `services/healthkit/medications.ts` reads the iPhone's medication list and its dose events (#2564, iOS 26 and later). `HEALTHKIT_TYPE_MAP.MedicationSync` maps to `HKUserAnnotatedMedicationTypeIdentifier`, but that string is a routing placeholder: it is not in `SUPPORTED_HK_TYPES` and never reaches `requestAuthorization`.

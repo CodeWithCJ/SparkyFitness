@@ -428,6 +428,7 @@ const VALUE_SETTING_ACTIONS: Readonly<
     update_severity: ['id'],
     end_episode: ['id'],
     mark_symptom_free: [],
+    mark_no_bowel_movement: [],
   },
   sparky_manage_water_containers: { set_primary_water_container: [] },
 };

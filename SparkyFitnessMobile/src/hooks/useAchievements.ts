@@ -14,6 +14,7 @@ import type {
 } from '@workspace/shared';
 import * as achievementsApi from '../services/api/achievementsApi';
 import { ApiError } from '../services/api/errors';
+import { achievementsQueryKeyRoot } from './queryKeys';
 import { startedOn } from './queryOwner';
 import { useMobileFeatures } from './useMobileFeatures';
 import { socialQueryKeys } from './useSocial';
@@ -21,7 +22,6 @@ import { socialQueryKeys } from './useSocial';
 /** The server scores a change within a minute or so; what is on screen follows. */
 const REFETCH_MS = 60_000;
 
-export const achievementsQueryKeyRoot = ['achievements'] as const;
 export const achievementsOverviewQueryKey = [
   ...achievementsQueryKeyRoot,
   'overview',

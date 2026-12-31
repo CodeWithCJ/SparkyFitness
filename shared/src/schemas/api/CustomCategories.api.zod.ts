@@ -6,6 +6,16 @@ import { z } from 'zod';
 import { calendarDaySchema } from './calendarDay.zod.ts';
 import { routineScheduleIssue } from '../../routines/schedule.ts';
 
+export const CUSTOM_CATEGORY_DELETE_MODES = [
+  'hide',
+  'delete_with_history',
+] as const;
+export type CustomCategoryDeleteMode =
+  (typeof CUSTOM_CATEGORY_DELETE_MODES)[number];
+export const customCategoryDeleteModeSchema = z.enum(
+  CUSTOM_CATEGORY_DELETE_MODES
+);
+
 const REMINDER_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ROUTINE_SCHEDULE_TYPES = [
   'daily',

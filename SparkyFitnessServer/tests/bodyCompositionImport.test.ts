@@ -180,4 +180,257 @@ describe('importBodyComposition', () => {
     await expect(run([items[1]!])).rejects.toThrow('cannot take a daily');
     expect(statements()).toContain('ROLLBACK');
   });
+
+  it('excludes archived categories when loading destinations and rejects picking a hidden id', async () => {
+    day(null);
+    await expect(
+      run([
+        {
+          ...items[1]!,
+          destination: {
+            category_id: '0b6f5a3e-1111-4222-8333-444455556666',
+          },
+        },
+      ])
+    ).rejects.toThrow('no longer exists');
+    const selectCategoriesSql = statements().find((sql) =>
+      sql.includes('FROM custom_categories')
+    );
+    expect(selectCategoriesSql).toContain('AND NOT is_archived');
+    expect(statements()).toContain('ROLLBACK');
+  });
+
+  it('restores a compatible archived category instead of saving into a hidden one', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('UPDATE custom_categories')) {
+        return { rows: [{ id: 'archived-smm' }], rowCount: 1 };
+      }
+      return { rows: [] };
+    });
+    vi.mocked(repo.createCustomCategoryWithClient).mockResolvedValueOnce({
+      id: 'archived-smm',
+      created: false,
+      category: {
+        id: 'archived-smm',
+        name: 'skeletal_muscle_mass',
+        display_name: 'Skeletal Muscle Mass',
+        measurement_type: 'kg',
+        data_type: 'numeric',
+        frequency: 'Daily',
+        is_archived: true,
+      },
+    } as never);
+
+    expect(await run([items[1]!])).toEqual({
+      saved: ['skeletal_muscle_mass'],
+      kept: [],
+    });
+    const restoreCall = query.mock.calls.find(([sql]) =>
+      String(sql).includes('UPDATE custom_categories')
+    );
+    expect(restoreCall?.[0]).toContain('is_archived = false');
+    expect(restoreCall?.[1]).toEqual(['actor', 'archived-smm', 'user']);
+    expect(repo.upsertCustomMeasurementWithClient).toHaveBeenCalledWith(
+      expect.anything(),
+      'user',
+      'actor',
+      'archived-smm',
+      43.8,
+      '2025-05-02',
+      null,
+      null,
+      null,
+      'Daily',
+      'manual'
+    );
+    expect(statements()).toContain('COMMIT');
+  });
+
+  it('refuses an incompatible archived category with a clear error', async () => {
+    day(null);
+    vi.mocked(repo.createCustomCategoryWithClient).mockResolvedValueOnce({
+      id: 'archived-bad',
+      created: false,
+      category: {
+        id: 'archived-bad',
+        name: 'skeletal_muscle_mass',
+        display_name: 'Skeletal Muscle Mass',
+        measurement_type: 'lbs',
+        data_type: 'numeric',
+        frequency: 'Daily',
+        is_archived: true,
+      },
+    } as never);
+
+    await expect(run([items[1]!])).rejects.toThrow(
+      /hidden custom measurement.*cannot take a daily number/i
+    );
+    expect(statements()).toContain('ROLLBACK');
+    expect(repo.upsertCustomMeasurementWithClient).not.toHaveBeenCalled();
+  });
+
+  it('keeps an existing historical entry on the same day when restoring a hidden category with replace=false', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('UPDATE custom_categories')) {
+        return { rows: [{ id: 'archived-smm' }], rowCount: 1 };
+      }
+      if (sql.includes('FROM custom_measurements')) {
+        return {
+          rows: [
+            { category_id: 'archived-smm', value: '41.2', source: 'manual' },
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+    vi.mocked(repo.createCustomCategoryWithClient).mockResolvedValueOnce({
+      id: 'archived-smm',
+      created: false,
+      category: {
+        id: 'archived-smm',
+        name: 'skeletal_muscle_mass',
+        display_name: 'Skeletal Muscle Mass',
+        measurement_type: 'kg',
+        data_type: 'numeric',
+        frequency: 'Daily',
+        is_archived: true,
+      },
+    } as never);
+
+    expect(await run([items[1]!])).toEqual({
+      saved: [],
+      kept: ['skeletal_muscle_mass'],
+    });
+    expect(repo.upsertCustomMeasurementWithClient).not.toHaveBeenCalled();
+  });
+
+  it('rejects a second item colliding with a restored archived category display_name', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('UPDATE custom_categories')) {
+        return { rows: [{ id: 'archived-smm' }], rowCount: 1 };
+      }
+      return { rows: [] };
+    });
+    vi.mocked(repo.createCustomCategoryWithClient).mockResolvedValueOnce({
+      id: 'archived-smm',
+      created: false,
+      category: {
+        id: 'archived-smm',
+        name: 'skeletal_muscle_mass',
+        display_name: 'Muscle',
+        measurement_type: 'kg',
+        data_type: 'numeric',
+        frequency: 'Daily',
+        is_archived: true,
+      },
+    } as never);
+
+    await expect(
+      run([
+        items[1]!,
+        {
+          field: 'lean_body_mass',
+          value: 70,
+          replace: false,
+          destination: { name: 'muscle' },
+        },
+      ])
+    ).rejects.toThrow('same custom measurement');
+    expect(statements()).toContain('ROLLBACK');
+  });
+
+  it('retries creation if a concurrent delete removes the archived row before restore, and surfaces 403 on RLS denial', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('UPDATE custom_categories')) {
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [] };
+    });
+    vi.mocked(repo.createCustomCategoryWithClient)
+      .mockResolvedValueOnce({
+        id: 'archived-smm',
+        created: false,
+        category: {
+          id: 'archived-smm',
+          name: 'skeletal_muscle_mass',
+          display_name: 'Skeletal Muscle Mass',
+          measurement_type: 'kg',
+          data_type: 'numeric',
+          frequency: 'Daily',
+          is_archived: true,
+        },
+      } as never)
+      .mockResolvedValueOnce({
+        id: 'recreated-smm',
+        created: true,
+        category: {
+          id: 'recreated-smm',
+          name: 'skeletal_muscle_mass',
+          display_name: 'Skeletal Muscle Mass',
+          measurement_type: 'kg',
+          data_type: 'numeric',
+          frequency: 'Daily',
+          is_archived: false,
+        },
+      } as never);
+
+    expect(await run([items[1]!])).toEqual({
+      saved: ['skeletal_muscle_mass'],
+      kept: [],
+    });
+    expect(repo.upsertCustomMeasurementWithClient).toHaveBeenCalledWith(
+      expect.anything(),
+      'user',
+      'actor',
+      'recreated-smm',
+      43.8,
+      '2025-05-02',
+      null,
+      null,
+      null,
+      'Daily',
+      'manual'
+    );
+
+    // RLS UPDATE denial: UPDATE returns 0 rows while SELECT still sees is_archived = true.
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('UPDATE custom_categories')) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('WHERE id = $1 AND user_id = $2')) {
+        return {
+          rows: [
+            {
+              id: 'archived-smm',
+              name: 'skeletal_muscle_mass',
+              display_name: 'Skeletal Muscle Mass',
+              measurement_type: 'kg',
+              data_type: 'numeric',
+              frequency: 'Daily',
+              is_archived: true,
+            },
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+    vi.mocked(repo.createCustomCategoryWithClient).mockResolvedValueOnce({
+      id: 'archived-smm',
+      created: false,
+      category: {
+        id: 'archived-smm',
+        name: 'skeletal_muscle_mass',
+        display_name: 'Skeletal Muscle Mass',
+        measurement_type: 'kg',
+        data_type: 'numeric',
+        frequency: 'Daily',
+        is_archived: true,
+      },
+    } as never);
+
+    await expect(run([items[1]!])).rejects.toMatchObject({
+      code: '42501',
+      statusCode: 403,
+    });
+  });
 });

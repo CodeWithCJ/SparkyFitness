@@ -22,6 +22,7 @@ import WatchConnectivity, {
   type WatchWaterTapCancelPayload,
   type WatchWaterLogPayload,
   type WatchMedicationTakenPayload,
+  type WatchBowelLogPayload,
   type WatchServerSyncedPayload,
 } from '../../modules/watch-connectivity';
 import { ApiError } from '../services/api/errors';
@@ -56,6 +57,7 @@ import {
   glucoseContextQueryKeyRoot,
   medicationsListQueryKey,
   medicationsRootQueryKey,
+  bowelTrackingQueryKeyRoot,
   medicationEntriesQueryKey,
   measurementsQueryKey,
   measurementsRangeQueryKey,
@@ -77,6 +79,7 @@ import {
   medicationsForWatch,
   watchMedicationWrite,
 } from '../utils/watchMedications';
+import { logBowelMovement } from '../offline/bowelOffline';
 import { invalidateMedicationEntryCaches } from './invalidateMedicationEntryCaches';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import { addLog } from '../services/LogService';
@@ -136,6 +139,8 @@ import {
   hasMeasuredSleepStages,
   normalizeEnergyUnit,
   sleepScoreOf,
+  createBowelMovementBodySchema,
+  instantToDay,
 } from '@workspace/shared';
 import { finiteNumberOr, finiteNumberOrNull } from '../utils/watchPayload';
 
@@ -2897,6 +2902,37 @@ export function useWatchCheckInBridge(
     [processMedicationTaken]
   );
 
+  /**
+   * A movement tapped on the watch. The watch's id is the replay key, so a
+   * message delivered twice, or again after a restart, saves one movement.
+   */
+  const handleBowelLog = useCallback(
+    async (payload: WatchBowelLogPayload): Promise<void> => {
+      if (!(await isPayloadForActiveServer(payload))) return;
+      const tappedAt = new Date(payload.at || Date.now());
+      const body = createBowelMovementBodySchema.safeParse({
+        entry_date: instantToDay(tappedAt, getDeviceTimezone()),
+        occurred_at: tappedAt.toISOString(),
+        bristol_type: payload.bristolType,
+        client_id: payload.clientId,
+      });
+      if (!body.success || !body.data.client_id) {
+        addLog('Watch bowel log ignored: not a valid movement', 'WARNING');
+        return;
+      }
+      const { client_id: clientId, ...create } = body.data;
+      try {
+        await logBowelMovement(create, clientId);
+        await queryClient.invalidateQueries({
+          queryKey: bowelTrackingQueryKeyRoot,
+        });
+      } catch (error) {
+        addLog(`Watch bowel log failed to save: ${String(error)}`, 'ERROR');
+      }
+    },
+    []
+  );
+
   // Latest handlers, read by the subscriptions below.
   //
   // Without this, the subscription effect had to list every handler as a dep,
@@ -3405,6 +3441,7 @@ export function useWatchCheckInBridge(
     handleWaterDelete,
     handleWaterTapCancel,
     handleMedicationTaken,
+    handleBowelLog,
     handleWatchServerSynced,
     pushContext,
     catchUpToToday,
@@ -3418,6 +3455,7 @@ export function useWatchCheckInBridge(
       handleWaterDelete,
       handleWaterTapCancel,
       handleMedicationTaken,
+      handleBowelLog,
       handleWatchServerSynced,
       pushContext,
       catchUpToToday,
@@ -3466,6 +3504,12 @@ export function useWatchCheckInBridge(
       'onMedicationTaken',
       (payload) => {
         onEvent(handlersRef.current.handleMedicationTaken)(payload);
+      }
+    );
+    const bowelLogSub = WatchConnectivity.addListener(
+      'onBowelLog',
+      (payload) => {
+        onEvent(handlersRef.current.handleBowelLog)(payload);
       }
     );
     const contextRequestSub = WatchConnectivity.addListener(
@@ -3530,6 +3574,7 @@ export function useWatchCheckInBridge(
       waterDeleteSub.remove();
       waterTapCancelSub.remove();
       medicationTakenSub.remove();
+      bowelLogSub.remove();
       contextRequestSub.remove();
       reachabilitySub.remove();
       serverSyncedSub.remove();

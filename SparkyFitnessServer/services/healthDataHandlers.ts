@@ -86,6 +86,7 @@ import {
   resolveRecordZone,
   todayInZone,
   SYNCED_MEDICATION_SOURCE,
+  unreadablePackedField,
 } from '@workspace/shared';
 
 /**
@@ -766,14 +767,14 @@ function checkInEntrySource(entry: {
   return { source: source.trim() === '' ? 'manual' : source };
 }
 
-// Health Connect only exposes body water as a mass (BodyWaterMassRecord, kg),
-// while check_in_measurements stores it as body_water_percentage. When a
-// timestamped reading shares its source and instant with a unique weight in
-// the batch, convert against that paired reading; otherwise the bulk write
-// converts under its lock with the weight the day will keep. Without a weight
-// for that day the record is skipped rather than estimated from another day.
-function explicitEntryInstant(entry: { timestamp?: unknown }): string | null {
-  const raw = entry?.timestamp;
+// Both kilograms and percentages can use a paired weight. Match only a real
+// instant in this upload, never the synthetic midnight of a date-only entry.
+function explicitEntryInstant(entry: {
+  timestamp?: unknown;
+  date?: unknown;
+  entry_date?: unknown;
+}): string | null {
+  const raw = entry?.timestamp ?? entry?.date ?? entry?.entry_date;
   if (typeof raw === 'number') {
     if (!Number.isFinite(raw)) return null;
     const date = new Date(raw);
@@ -813,8 +814,8 @@ function bodyWaterFromWeight(
       },
     };
   }
-  const percentage = Math.round((massKg / weight) * 10000) / 100;
-  if (percentage > 100) {
+  // Rounding can hide a mass just above the matched weight.
+  if (massKg > weight) {
     return {
       outcome: {
         status: 'error',
@@ -822,6 +823,7 @@ function bodyWaterFromWeight(
       },
     };
   }
+  const percentage = Math.round((massKg / weight) * 10000) / 100;
   return { measurements: { body_water_percentage: percentage } };
 }
 
@@ -837,14 +839,7 @@ const ACCUMULATING_BMR_SOURCES = new Set(['garmin']);
 
 const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const outcomes: HandlerOutcome[] = new Array(entries.length);
-  const writes: Array<{
-    index: number;
-    entryDate: string;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    measurements: Record<string, any>;
-    source: string;
-    fromWeight?: CheckInWrite['fromWeight'];
-  }> = [];
+  const writes: Array<CheckInWrite & { index: number }> = [];
   // Garmin reports BMR as a daily *accumulation*, not a rate: `bmrKilocalories`
   // sits in the daily summary beside `totalKilocalories`, so a sync while the day
   // is still running hands back part of it. A 4am sync reported 716 kcal against a
@@ -922,11 +917,12 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     }
   }
 
-  const hasBodyWaterMass = entries.some(
-    (e) => (TYPE_ALIASES[e.entry?.type] ?? e.entry?.type) === 'body_water_mass'
-  );
+  const hasBodyWater = entries.some(({ entry }) => {
+    const type = TYPE_ALIASES[entry?.type] ?? entry?.type;
+    return type === 'body_water_mass' || type === 'body_water_percentage';
+  });
   const uniqueWeightBySourceAndInstant = new Map<string, number | null>();
-  if (hasBodyWaterMass) {
+  if (hasBodyWater) {
     for (const { entry, parsedDate } of entries) {
       if ((TYPE_ALIASES[entry?.type] ?? entry?.type) !== 'weight') continue;
       const instant = explicitEntryInstant(entry);
@@ -959,22 +955,26 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       continue;
     }
     const { entry, parsedDate } = entries[i];
-    if ((TYPE_ALIASES[entry?.type] ?? entry?.type) === 'body_water_mass') {
+    const type = TYPE_ALIASES[entry?.type] ?? entry?.type;
+    const instant =
+      type === 'body_water_mass' || type === 'body_water_percentage'
+        ? explicitEntryInstant(entry)
+        : null;
+    const matchedWeight = instant
+      ? uniqueWeightBySourceAndInstant.get(
+          `${parsedDate}\0${entrySource.source}\0${instant}`
+        )
+      : undefined;
+    if (type === 'body_water_mass') {
       const massKg = parseFloat(entry.value);
-      if (isNaN(massKg) || massKg <= 0) {
+      if (!Number.isFinite(massKg) || massKg <= 0) {
         outcomes[i] = {
           status: 'error',
           error: `Invalid value for ${entry.type}. Must be a positive number.`,
         };
         continue;
       }
-      const instant = explicitEntryInstant(entry);
-      const matchedWeight = instant
-        ? (uniqueWeightBySourceAndInstant.get(
-            `${parsedDate}\0${entrySource.source}\0${instant}`
-          ) ?? undefined)
-        : undefined;
-      if (matchedWeight !== undefined) {
+      if (typeof matchedWeight === 'number') {
         const converted = bodyWaterFromWeight(
           entry.type,
           massKg,
@@ -988,6 +988,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
           index: i,
           entryDate: parsedDate,
           measurements: converted.measurements,
+          bodyWaterMassKg: massKg,
           source: entrySource.source,
         });
         continue;
@@ -997,6 +998,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
         entryDate: parsedDate,
         measurements: {},
         source: entrySource.source,
+        bodyWaterMassKg: massKg,
         fromWeight: (weight) => {
           const converted = bodyWaterFromWeight(entry.type, massKg, weight);
           if ('measurements' in converted) return converted.measurements;
@@ -1065,6 +1067,11 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       entryDate: entries[i].parsedDate,
       measurements: prepared.measurements,
       source: entrySource.source,
+      ...(typeof matchedWeight === 'number' &&
+        prepared.measurements.body_water_percentage !== undefined && {
+          bodyWaterMassKg:
+            (prepared.measurements.body_water_percentage * matchedWeight) / 100,
+        }),
     });
   }
   if (writes.length > 0) {
@@ -1072,12 +1079,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       const written = await measurementRepository.bulkUpsertCheckInMeasurements(
         ctx.userId,
         ctx.actingUserId,
-        writes.map(({ entryDate, measurements, source, fromWeight }) => ({
-          entryDate,
-          measurements,
-          source,
-          ...(fromWeight && { fromWeight }),
-        }))
+        writes.map(({ index: _index, ...write }) => write)
       );
       writes.forEach((write, position) => {
         // Already answered while converting: nothing was written for it.
@@ -2828,6 +2830,8 @@ function localEntryTime(iso: string, tz: string): string | null {
 export function invalidWorkoutReason(
   entry: Record<string, unknown>
 ): string | null {
+  const unreadable = unreadablePackedField(entry);
+  if (unreadable) return `Invalid workout: ${unreadable} could not be read.`;
   if (
     Array.isArray(entry.gps_points) &&
     entry.gps_points.length > MAX_WORKOUT_TRACK_POINTS

@@ -1,4 +1,16 @@
 import {
+  forgetObserverScope,
+  loadObserverScope,
+  rememberObserverScope,
+  type ObserverScope,
+} from './observerScope';
+import { subscribeAccountChanged } from '../../offline/events';
+import {
+  subscribeHealthAccountVerified,
+  writebackAccount,
+  type WritebackAccount,
+} from '../shared/writebackAccount';
+import {
   enableBackgroundDelivery,
   disableBackgroundDelivery,
   disableAllBackgroundDelivery,
@@ -40,6 +52,7 @@ function toUpdateFrequency(
 }
 
 async function getEnabledIdentifierFrequencies(options?: {
+  owner?: ObserverScope;
   forceEnabledRecordTypes?: string[];
   forceDisabledRecordTypes?: string[];
 }): Promise<Map<string, NativeUpdateFrequency>> {
@@ -51,13 +64,19 @@ async function getEnabledIdentifierFrequencies(options?: {
   );
   const identifierFrequencies = new Map<string, NativeUpdateFrequency>();
 
-  for (const metric of HEALTH_METRICS) {
-    const enabled = await isMetricEnabled(
-      metric,
-      forceEnabledRecordTypes,
-      forceDisabledRecordTypes
-    );
-    if (!enabled) continue;
+  // Unscoped UI refreshes share the pending profile lookup, even on failure.
+  const enabled = await Promise.all(
+    HEALTH_METRICS.map((metric) =>
+      isMetricEnabled(
+        metric,
+        forceEnabledRecordTypes,
+        forceDisabledRecordTypes,
+        options?.owner
+      )
+    )
+  );
+  for (const [index, metric] of HEALTH_METRICS.entries()) {
+    if (!enabled[index]) continue;
 
     const frequency = metric.backgroundDeliveryFrequency ?? 'daily';
     const updateFreq = toUpdateFrequency(frequency);
@@ -77,7 +96,8 @@ async function getEnabledIdentifierFrequencies(options?: {
 async function isMetricEnabled(
   metric: HealthMetric,
   forceEnabledRecordTypes: Set<string>,
-  forceDisabledRecordTypes: Set<string>
+  forceDisabledRecordTypes: Set<string>,
+  owner?: ObserverScope
 ): Promise<boolean> {
   if (forceDisabledRecordTypes.has(metric.recordType)) {
     return false;
@@ -85,7 +105,12 @@ async function isMetricEnabled(
   if (forceEnabledRecordTypes.has(metric.recordType)) {
     return true;
   }
-  return Boolean(await loadHealthPreference<boolean>(metric.preferenceKey));
+  return (
+    (await loadHealthPreference<boolean>(
+      owner?.importKey(metric.preferenceKey) ?? metric.preferenceKey,
+      'permission'
+    )) === true
+  );
 }
 
 // Active observer subscriptions keyed by HK identifier
@@ -101,6 +126,11 @@ let rebuildGeneration = 0;
 // startObservers/stopObservers so in-flight enableBackgroundDelivery
 // calls are discarded after teardown.
 let deliveryGeneration = 0;
+// Retry incomplete local setup on the next successful profile verification.
+let retryRegistration = false;
+// Native delivery survives a React unmount. Only a successful native clear
+// can retire a failed cleanup, even if the observer generation has changed.
+let retryNativeCleanup = false;
 
 /**
  * Resolve a metric recordType to the set of real HK identifiers it maps to.
@@ -133,9 +163,35 @@ function resolveHKIdentifiers(recordType: string): string[] {
   return [identifier];
 }
 
-export async function enableBackgroundDeliveryForMetric(
-  recordType: string
+// A native failure for one type must not prevent the other types from
+// registering. Only enable failures belong to a particular observer setup.
+async function updateDelivery(
+  id: string,
+  frequency: NativeUpdateFrequency | undefined,
+  generation: number
 ): Promise<void> {
+  try {
+    const type = id as ObjectTypeIdentifier;
+    const success =
+      frequency === undefined
+        ? await disableBackgroundDelivery(type)
+        : await enableBackgroundDelivery(type, frequency);
+    if (success === false) throw new Error('HealthKit returned false');
+  } catch (error) {
+    if (frequency === undefined) retryNativeCleanup = true;
+    else if (generation === deliveryGeneration) retryRegistration = true;
+    addLog(
+      `[BackgroundDelivery] Failed to ${frequency === undefined ? 'disable' : 'enable'} for ${id}: ${getErrorMessage(error)}`,
+      'ERROR'
+    );
+  }
+}
+
+export async function enableBackgroundDeliveryForMetric(
+  recordType: string,
+  owner?: ObserverScope
+): Promise<void> {
+  const generation = deliveryGeneration;
   const frequency = getBackgroundDeliveryFrequency(recordType);
   if (toUpdateFrequency(frequency) === null) {
     addLog(
@@ -145,78 +201,48 @@ export async function enableBackgroundDeliveryForMetric(
   }
 
   const desiredFrequencies = await getEnabledIdentifierFrequencies({
+    owner,
     forceEnabledRecordTypes: [recordType],
   });
   const identifiers = resolveHKIdentifiers(recordType);
   for (const id of identifiers) {
+    if (generation !== deliveryGeneration || (owner && !owner.current()))
+      return;
     const desiredFrequency = desiredFrequencies.get(id);
-    if (desiredFrequency === undefined) {
-      continue;
-    }
-
-    try {
-      await enableBackgroundDelivery(
-        id as ObjectTypeIdentifier,
-        desiredFrequency
-      );
-    } catch (error) {
-      const message = getErrorMessage(error);
-      addLog(
-        `[BackgroundDelivery] Failed to enable for ${id}: ${message}`,
-        'ERROR'
-      );
-    }
+    if (desiredFrequency === undefined) continue;
+    await updateDelivery(id, desiredFrequency, generation);
   }
 }
 
 export async function disableBackgroundDeliveryForMetric(
-  recordType: string
+  recordType: string,
+  owner?: ObserverScope
 ): Promise<void> {
+  const generation = deliveryGeneration;
   const identifiers = resolveHKIdentifiers(recordType);
   const desiredFrequencies = await getEnabledIdentifierFrequencies({
+    owner,
     forceDisabledRecordTypes: [recordType],
   });
 
   for (const id of identifiers) {
+    if (generation !== deliveryGeneration || (owner && !owner.current()))
+      return;
     const desiredFrequency = desiredFrequencies.get(id);
-    if (desiredFrequency !== undefined) {
-      addLog(
-        `[BackgroundDelivery] Keeping delivery for ${id}: still needed by another enabled metric`,
-        'DEBUG'
-      );
-      try {
-        await enableBackgroundDelivery(
-          id as ObjectTypeIdentifier,
-          desiredFrequency
-        );
-      } catch (error) {
-        const message = getErrorMessage(error);
-        addLog(
-          `[BackgroundDelivery] Failed to update frequency for ${id}: ${message}`,
-          'ERROR'
-        );
-      }
-      continue;
-    }
-    try {
-      await disableBackgroundDelivery(id as ObjectTypeIdentifier);
-    } catch (error) {
-      const message = getErrorMessage(error);
-      addLog(
-        `[BackgroundDelivery] Failed to disable for ${id}: ${message}`,
-        'ERROR'
-      );
-    }
+    await updateDelivery(id, desiredFrequency, generation);
   }
 }
 
 export async function setupBackgroundDeliveryForEnabledMetrics(
-  generation?: number
+  generation?: number,
+  owner?: ObserverScope
 ): Promise<void> {
   const gen = generation ?? deliveryGeneration;
-  const identifierFrequencies = await getEnabledIdentifierFrequencies();
+  const identifierFrequencies = await getEnabledIdentifierFrequencies({
+    owner,
+  });
 
-  if (gen !== deliveryGeneration) {
+  if (gen !== deliveryGeneration || (owner && !owner.current())) {
     addLog(
       `[BackgroundDelivery] Discarding stale delivery setup (generation ${gen}, current ${deliveryGeneration})`,
       'DEBUG'
@@ -230,22 +256,14 @@ export async function setupBackgroundDeliveryForEnabledMetrics(
   );
 
   for (const [id, freq] of identifierFrequencies) {
-    if (gen !== deliveryGeneration) {
+    if (gen !== deliveryGeneration || (owner && !owner.current())) {
       addLog(
         `[BackgroundDelivery] Aborting delivery registration mid-loop (generation ${gen}, current ${deliveryGeneration})`,
         'DEBUG'
       );
       return;
     }
-    try {
-      await enableBackgroundDelivery(id as ObjectTypeIdentifier, freq);
-    } catch (error) {
-      const message = getErrorMessage(error);
-      addLog(
-        `[BackgroundDelivery] Failed to enable for ${id}: ${message}`,
-        'ERROR'
-      );
-    }
+    await updateDelivery(id, freq, gen);
   }
 }
 
@@ -253,7 +271,7 @@ export async function setupBackgroundDeliveryForEnabledMetrics(
  * Read current metric preferences and (re-)subscribe to HealthKit observer
  * queries for all enabled metrics. Cleans up any existing subscriptions first.
  */
-function rebuildSubscriptions(): void {
+function rebuildSubscriptions(owner?: ObserverScope): void {
   cleanupAllSubscriptions();
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = null;
@@ -268,8 +286,11 @@ function rebuildSubscriptions(): void {
 
   for (const metric of HEALTH_METRICS) {
     enabledChecks.push(
-      loadHealthPreference<boolean>(metric.preferenceKey).then((enabled) => {
-        if (!enabled) return;
+      loadHealthPreference<boolean>(
+        owner?.importKey(metric.preferenceKey) ?? metric.preferenceKey,
+        'permission'
+      ).then((enabled) => {
+        if (enabled !== true) return;
         for (const id of resolveHKIdentifiers(metric.recordType)) {
           identifiersToSubscribe.add(id);
         }
@@ -289,7 +310,7 @@ function rebuildSubscriptions(): void {
     .then(() => {
       // A newer rebuild was started while we were loading preferences —
       // discard these results to avoid registering orphaned observers.
-      if (generation !== rebuildGeneration) {
+      if (generation !== rebuildGeneration || (owner && !owner.current())) {
         addLog(
           `[BackgroundDelivery] Discarding stale rebuild (generation ${generation}, current ${rebuildGeneration})`,
           'DEBUG'
@@ -304,11 +325,13 @@ function rebuildSubscriptions(): void {
       for (const id of identifiersToSubscribe) {
         try {
           const sub = subscribeToChanges(id as SampleTypeIdentifier, () => {
+            if (generation !== rebuildGeneration) return;
             addLog(`[BackgroundDelivery] Change detected for ${id}`, 'DEBUG');
             debouncedCallback();
           });
           subscriptions.set(id, sub);
         } catch (error) {
+          if (generation === rebuildGeneration) retryRegistration = true;
           const message = getErrorMessage(error);
           addLog(
             `[BackgroundDelivery] Failed to subscribe to ${id}: ${message}`,
@@ -318,6 +341,7 @@ function rebuildSubscriptions(): void {
       }
     })
     .catch((error) => {
+      if (generation === rebuildGeneration) retryRegistration = true;
       const message = getErrorMessage(error);
       addLog(
         `[BackgroundDelivery] Failed to set up subscriptions: ${message}`,
@@ -341,59 +365,164 @@ export function subscribeToEnabledMetricChanges(
   return () => {
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = null;
+    ++rebuildGeneration;
     cleanupAllSubscriptions();
     storedCallback = null;
   };
 }
 
-/**
- * Rebuild observer subscriptions from current metric preferences.
- * Call this after toggling metrics in Settings so that newly enabled
- * metrics start firing observers, and disabled ones stop.
- * No-op if subscribeToEnabledMetricChanges has not been called yet.
- */
-export function refreshSubscriptions(): void {
-  if (!storedCallback) return;
-  rebuildSubscriptions();
-}
-
-/**
- * Start HealthKit observers: enable background delivery and subscribe to
- * metric changes. Safe to call multiple times — tears down existing
- * subscriptions first. Provide the callback that should fire when new
- * health data is available.
- */
-export function startObservers(onDataAvailable: () => void): void {
-  const generation = ++deliveryGeneration;
-  setupBackgroundDeliveryForEnabledMetrics(generation).catch((error) => {
-    const message = getErrorMessage(error);
+// Keep setting up the current profile even if HealthKit failed to remove
+// old delivery types. The next verification will retry the full reset.
+async function clearBackgroundDelivery(): Promise<void> {
+  try {
+    if ((await disableAllBackgroundDelivery()) === false) {
+      throw new Error('HealthKit returned false');
+    }
+    retryNativeCleanup = false;
+  } catch (error) {
+    retryNativeCleanup = true;
     addLog(
-      `[BackgroundDelivery] Failed to setup background delivery: ${message}`,
+      `[BackgroundDelivery] Failed to disable all background delivery: ${getErrorMessage(error)}`,
       'ERROR'
     );
-  });
-
-  // subscribeToEnabledMetricChanges cleans up any existing subscriptions
-  subscribeToEnabledMetricChanges(onDataAvailable);
+  }
 }
 
 /**
- * Stop all HealthKit observers and disable background delivery.
+ * Use the screen's verified profile even when the network has gone away.
+ * Serialize native updates with account resets. A bulk save can partially
+ * succeed in either direction, so rebuild from the persisted settings.
  */
-export function stopObservers(): void {
-  ++deliveryGeneration; // Cancel any in-flight delivery registration
+export function refreshSubscriptions(
+  verified: WritebackAccount | null,
+  change?: { recordType: string; enabled: boolean }
+): void {
+  // Offline opt-outs can remove observers restored at startup. The cached
+  // scope is only for notifications and never authorizes a new import.
+  if (!verified && change?.enabled) return;
+  const owner = verified ?? activeScope;
+  if (!storedCallback || !owner?.current()) return;
+  rebuildSubscriptions(owner);
+  const generation = deliveryGeneration;
+  deliveryUpdates = deliveryUpdates
+    .then(async () => {
+      if (generation !== deliveryGeneration || !owner.current()) return;
+      if (change) {
+        const update = change.enabled
+          ? enableBackgroundDeliveryForMetric
+          : disableBackgroundDeliveryForMetric;
+        await update(change.recordType, owner);
+      } else {
+        await clearBackgroundDelivery();
+        await setupBackgroundDeliveryForEnabledMetrics(generation, owner);
+      }
+    })
+    .catch((error) => {
+      if (generation === deliveryGeneration) retryRegistration = true;
+      addLog(
+        `[BackgroundDelivery] Could not refresh delivery: ${getErrorMessage(error)}`,
+        'ERROR'
+      );
+    });
+}
+
+let activeScope: ObserverScope | undefined;
+let stopWatching: (() => void) | undefined;
+let deliveryUpdates = Promise.resolve();
+
+function resetObservers(clearNative = true) {
+  ++deliveryGeneration;
+  retryRegistration = false;
+  ++rebuildGeneration;
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = null;
   cleanupAllSubscriptions();
-  storedCallback = null;
+  if (!clearNative) return;
+  // Finish any old enable call before disabling it, and finish disabling
+  // before enabling delivery for the next profile.
+  deliveryUpdates = deliveryUpdates.then(clearBackgroundDelivery);
+}
 
-  disableAllBackgroundDelivery().catch((error) => {
-    const message = getErrorMessage(error);
-    addLog(
-      `[BackgroundDelivery] Failed to disable all background delivery: ${message}`,
-      'ERROR'
-    );
+export function startObservers(
+  onDataAvailable: () => void,
+  verified?: WritebackAccount
+): void {
+  if (stopWatching) stopObservers('unmount');
+  storedCallback = onDataAvailable;
+  const register = (owner: ObserverScope) => {
+    if (
+      !owner.current() ||
+      (!retryRegistration &&
+        !retryNativeCleanup &&
+        activeScope?.current() &&
+        owner.importKey('') === activeScope.importKey(''))
+    )
+      return;
+    if (activeScope) resetObservers();
+    activeScope = owner;
+    const generation = deliveryGeneration;
+    rebuildSubscriptions(owner);
+    deliveryUpdates = deliveryUpdates
+      .then(() => setupBackgroundDeliveryForEnabledMetrics(generation, owner))
+      .catch((error) => {
+        if (generation === deliveryGeneration) retryRegistration = true;
+        addLog(
+          `[BackgroundDelivery] Failed to setup background delivery: ${getErrorMessage(error)}`,
+          'ERROR'
+        );
+      });
+  };
+  const onVerified = (owner: WritebackAccount) => {
+    if (!owner.current()) return;
+    if (
+      !activeScope?.current() ||
+      activeScope.importKey('') !== owner.importKey('')
+    ) {
+      void rememberObserverScope(owner);
+    }
+    register(owner);
+  };
+  const unsubscribe = subscribeAccountChanged(() => {
+    activeScope = undefined;
+    resetObservers();
+    void forgetObserverScope();
+    void writebackAccount();
   });
+  const stopVerified = subscribeHealthAccountVerified(onVerified);
+  stopWatching = () => {
+    unsubscribe();
+    stopVerified();
+  };
+  if (verified?.current()) {
+    onVerified(verified);
+    return;
+  }
+
+  // Restore the local notification subscription before waiting on a server
+  // that may be offline. A newer verification, switch or stop takes priority.
+  const generation = deliveryGeneration;
+  void loadObserverScope().then((cached) => {
+    if (generation !== deliveryGeneration || activeScope) return;
+    if (cached === 'changed') {
+      resetObservers();
+      void forgetObserverScope();
+    } else if (cached?.current()) {
+      register(cached);
+    }
+    void writebackAccount();
+  });
+}
+
+export function stopObservers(
+  reason: 'disabled' | 'unmount' = 'disabled'
+): void {
+  stopWatching?.();
+  stopWatching = undefined;
+  activeScope = undefined;
+  storedCallback = null;
+  // Unmounting the JS tree does not turn off the user's background sync.
+  resetObservers(reason === 'disabled');
+  if (reason === 'disabled') void forgetObserverScope();
 }
 
 export function cleanupAllSubscriptions(): void {

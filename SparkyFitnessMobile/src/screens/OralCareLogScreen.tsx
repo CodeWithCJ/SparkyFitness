@@ -28,7 +28,7 @@ import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
 import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import { BrushingTimerModal } from '../components/oralCare/BrushingTimerModal';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
-import { getDeviceTimezone } from '../utils/dateUtils';
+import { getDeviceTimezone, nowTimeOfDay } from '../utils/dateUtils';
 import { formatLocalizedTimeOfDay } from '../utils/medicationScheduleLocalization';
 import { formatOralCareClock, oralCareTypeLabel } from '../utils/oralCare';
 import Icon from '../components/Icon';
@@ -38,13 +38,6 @@ type Props = NativeStackScreenProps<RootStackParamList, 'OralCareLog'>;
 const MAX_DURATION_SECONDS = 3600;
 /** sky-500, readable on the tinted card in light and dark themes. */
 const TIMER_TINT = '#0ea5e9';
-
-function nowTimeOfDay(timezone: string): string {
-  return utcToLocalDateTimeInput(new Date().toISOString(), timezone).slice(
-    11,
-    16
-  );
-}
 
 /**
  * Logs an oral care session for `date`, or edits `session` when one is passed.

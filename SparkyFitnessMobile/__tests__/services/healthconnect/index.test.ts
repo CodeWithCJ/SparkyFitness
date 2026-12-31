@@ -245,6 +245,17 @@ describe('requestGrantedHealthPermissions', () => {
     jest.clearAllMocks();
   });
 
+  test('keeps existing device grants without treating them as the current request', async () => {
+    const other = { recordType: 'Weight', accessType: 'read' } as const;
+    const selected = { recordType: 'Steps', accessType: 'read' } as const;
+    mockGetGrantedPermissions.mockResolvedValueOnce([other]);
+    mockRequestPermission.mockResolvedValueOnce([other, selected]);
+    expect(await requestGrantedHealthPermissions([selected])).toEqual([
+      selected,
+    ]);
+    expect(mockRequestPermission).toHaveBeenCalledWith([selected, other]);
+  });
+
   test('returns only the requested permissions that came back granted', async () => {
     mockRequestPermission.mockResolvedValue([
       { recordType: 'Steps', accessType: 'read' },
@@ -3298,6 +3309,9 @@ describe('ensureHistoryReadPermission', () => {
   });
 });
 
+const scopedRun = (options?: Parameters<typeof createTelemetryRunContext>[0]) =>
+  createTelemetryRunContext({ importScope: 'owner', ...options });
+
 describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
   const {
     _resetEnrichedSessionCacheForTests,
@@ -3313,7 +3327,7 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     ctx: TelemetryRunContext
   ) => {
     const result = await enrichExerciseSessions(records, ctx);
-    await markEnrichedSessions(ctx.drainCollected());
+    await markEnrichedSessions(ctx.importScope, ctx.drainCollected());
     return result;
   };
 
@@ -3359,18 +3373,18 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     mockReadRecords.mockRejectedValue(new Error('API call quota exceeded'));
     const s1 = session('s1', '2024-01-10T10:00:00.000Z');
 
-    await enrichAndUpload([s1], createTelemetryRunContext());
+    await enrichAndUpload([s1], scopedRun());
 
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(false);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(false);
   });
 
   test('a dead client is treated the same as a quota failure', async () => {
     mockReadRecords.mockRejectedValue(new Error('client is not initialized'));
     const s1 = session('s1', '2024-01-10T10:00:00.000Z');
 
-    await enrichAndUpload([s1], createTelemetryRunContext());
+    await enrichAndUpload([s1], scopedRun());
 
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(false);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(false);
   });
 
   test('an old session (>24h) that had nothing beyond its summary IS cached', async () => {
@@ -3379,9 +3393,9 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     mockReadRecords.mockResolvedValue({ records: [] });
     const s1 = session('s1', '2024-01-10T10:00:00.000Z');
 
-    await enrichAndUpload([s1], createTelemetryRunContext());
+    await enrichAndUpload([s1], scopedRun());
 
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(true);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(true);
   });
 
   test('a session cached without its route is read again once Health Connect hands the route over (#3616)', async () => {
@@ -3408,14 +3422,13 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
           : { records: [] }
       )
     );
-    await enrichAndUpload(
-      [waiting],
-      createTelemetryRunContext({ interactive: false })
-    );
+    await enrichAndUpload([waiting], scopedRun({ interactive: false }));
     // A background run never caches; a foreground one with a remembered
     // refusal does, which is the state this test needs.
-    await markEnrichedSessions([sessionCacheKey(waiting)]);
-    expect(await hasEnrichedSession(sessionCacheKey(waiting))).toBe(true);
+    await markEnrichedSessions('owner', [sessionCacheKey(waiting)]);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(waiting))).toBe(
+      true
+    );
 
     const granted = {
       ...waiting,
@@ -3435,14 +3448,17 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
         ],
       },
     };
-    expect(await hasEnrichedSession(sessionCacheKey(granted))).toBe(false);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(granted))).toBe(
+      false
+    );
 
-    const [enriched] = (await enrichAndUpload(
-      [granted],
-      createTelemetryRunContext()
-    )) as { gps_points?: unknown[] }[];
+    const [enriched] = (await enrichAndUpload([granted], scopedRun())) as {
+      gps_points?: unknown[];
+    }[];
     expect(enriched.gps_points).toHaveLength(2);
-    expect(await hasEnrichedSession(sessionCacheKey(granted))).toBe(true);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(granted))).toBe(
+      true
+    );
   });
 
   test('a session without route data keeps the key it was cached under', () => {
@@ -3465,9 +3481,9 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     ).toISOString();
     const s1 = session('s1', recentStartTime);
 
-    await enrichAndUpload([s1], createTelemetryRunContext());
+    await enrichAndUpload([s1], scopedRun());
 
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(false);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(false);
   });
 
   test('a recent session (<24h) that found telemetry IS cached (#2300)', async () => {
@@ -3493,9 +3509,9 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     });
     const s1 = session('s1', recentStartTime);
 
-    await enrichAndUpload([s1], createTelemetryRunContext());
+    await enrichAndUpload([s1], scopedRun());
 
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(true);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(true);
   });
 
   test('a recent session with speed but no heart rate is NOT cached (#2300)', async () => {
@@ -3525,9 +3541,9 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     });
     const s1 = session('s1', recentStartTime);
 
-    await enrichAndUpload([s1], createTelemetryRunContext());
+    await enrichAndUpload([s1], scopedRun());
 
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(false);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(false);
   });
 
   test('an old session with speed but no heart rate IS cached (#2300)', async () => {
@@ -3553,9 +3569,9 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     });
     const s1 = session('s1', oldStartTime);
 
-    await enrichAndUpload([s1], createTelemetryRunContext());
+    await enrichAndUpload([s1], scopedRun());
 
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(true);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(true);
   });
 
   test('a generic native read failure is not cached as empty telemetry', async () => {
@@ -3564,9 +3580,9 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     mockReadRecords.mockRejectedValue(new Error('Binder transaction failed'));
     const s1 = session('s1', '2024-01-10T10:00:00.000Z');
 
-    await enrichAndUpload([s1], createTelemetryRunContext());
+    await enrichAndUpload([s1], scopedRun());
 
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(false);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(false);
   });
 
   test('an unavailable record type is a stable answer and still caches', async () => {
@@ -3578,21 +3594,91 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     );
     const s1 = session('s1', '2024-01-10T10:00:00.000Z');
 
-    await enrichAndUpload([s1], createTelemetryRunContext());
+    await enrichAndUpload([s1], scopedRun());
 
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(true);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(true);
   });
 
   test('the cheap calorie, distance, step, elevation, and floor aggregates run at the wider limit', async () => {
     const aggregates = trackPeak(mockAggregateRecord, {});
     trackPeak(mockReadRecords, { records: [] });
 
-    await enrichExerciseSessions(tenSessions(), createTelemetryRunContext());
+    await enrichExerciseSessions(tenSessions(), scopedRun());
 
     // AGGREGATE_CONCURRENCY (4) sessions × 7 scalar aggregates each. The point
     // is that ten sessions do not become seventy concurrent calls.
     expect(aggregates.peak).toBeLessThanOrEqual(28);
   });
+
+  test('All Sync prepares consent for the same uncached and least recently collected workouts it reads', async () => {
+    const pending = (id: string, day: number) => ({
+      ...session(id, `2024-01-0${day}T10:00:00.000Z`),
+      exerciseRoute: { type: 'CONSENT_REQUIRED' },
+    });
+    const unseen = pending('unseen', 1);
+    const oldestReceipt = pending('oldest-receipt', 2);
+    const recentReceipt = pending('recent-receipt', 3);
+    const records = [recentReceipt, unseen, oldestReceipt];
+    await markEnrichedSessions('owner', [
+      sessionCacheKey(oldestReceipt),
+      sessionCacheKey(recentReceipt),
+    ]);
+    mockReadRecords.mockResolvedValueOnce({ records });
+    const request = jest.mocked(requestExerciseRoute);
+    request.mockResolvedValue([]);
+    const run = scopedRun({ force: true, budget: 2 });
+
+    await prefetchSessionRoutes(
+      new Date('2024-01-01'),
+      new Date('2024-01-04'),
+      2,
+      run
+    );
+    expect(request.mock.calls.map(([id]) => id)).toEqual([
+      'unseen',
+      'oldest-receipt',
+    ]);
+
+    // Preflight must not spend the actual collection budget or leave a
+    // permission dialog for the timed metric read.
+    request.mockClear();
+    await enrichExerciseSessions(records, run);
+    expect(request).not.toHaveBeenCalled();
+    expect(run.drainCollected().sort()).toEqual(
+      [sessionCacheKey(unseen), sessionCacheKey(oldestReceipt)].sort()
+    );
+  });
+
+  test.each(['late arrival', 'failed prefetch'])(
+    'defers unprepared route consent to the next sync after a %s',
+    async (scenario) => {
+      if (scenario === 'failed prefetch')
+        mockReadRecords.mockRejectedValueOnce(new Error('unavailable'));
+      const run = scopedRun({ budget: 1 });
+      const arriving = {
+        ...session('arriving', '2024-01-01T10:00:00.000Z'),
+        exerciseRoute: { type: 'CONSENT_REQUIRED' },
+      };
+      await prefetchSessionRoutes(
+        new Date('2024-01-01'),
+        new Date('2024-01-04'),
+        1,
+        run
+      );
+      await enrichExerciseSessions([arriving], run);
+      expect(requestExerciseRoute).not.toHaveBeenCalled();
+      expect(run.drainCollected()).toEqual([]);
+
+      mockReadRecords.mockResolvedValueOnce({ records: [arriving] });
+      await prefetchSessionRoutes(
+        new Date('2024-01-01'),
+        new Date('2024-01-04'),
+        1,
+        scopedRun({ budget: 1 })
+      );
+      expect(requestExerciseRoute).toHaveBeenCalledWith('arriving');
+    }
+  );
 
   test('a session whose route consent threw stays uncached across 24h cooldown without re-prompting, then re-prompts and caches after DENIAL_EXPIRY_MS', async () => {
     const mockRequestRoute = requestExerciseRoute as unknown as jest.Mock;
@@ -3627,30 +3713,37 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
       mockRequestRoute.mockRejectedValueOnce(new Error('transient refusal'));
 
       // Sync 1: prefetch throws -> session carries HR, stays uncached.
+      const firstRun = scopedRun();
       await prefetchSessionRoutes(
         new Date('2024-01-10T00:00:00.000Z'),
         new Date('2024-01-11T00:00:00.000Z'),
-        5
+        5,
+        firstRun
       );
-      const [first] = (await enrichAndUpload(
-        [s1],
-        createTelemetryRunContext()
-      )) as { hr_samples?: unknown[] }[];
+      const [first] = (await enrichAndUpload([s1], firstRun)) as {
+        hr_samples?: unknown[];
+      }[];
       expect(first.hr_samples).toHaveLength(1);
       expect(mockRequestRoute).toHaveBeenCalledTimes(1);
-      expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(false);
+      expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(
+        false
+      );
 
       // Sync 2 within 24h: denial cooldown skips re-prompting AND keeps the
       // session uncached so DENIAL_EXPIRY_MS can actually expire.
       nowSpy.mockReturnValue(t0 + 6 * 60 * 60 * 1000);
+      const secondRun = scopedRun();
       await prefetchSessionRoutes(
         new Date('2024-01-10T00:00:00.000Z'),
         new Date('2024-01-11T00:00:00.000Z'),
-        5
+        5,
+        secondRun
       );
-      await enrichAndUpload([s1], createTelemetryRunContext());
+      await enrichAndUpload([s1], secondRun);
       expect(mockRequestRoute).toHaveBeenCalledTimes(1);
-      expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(false);
+      expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(
+        false
+      );
 
       // Sync 3 past DENIAL_EXPIRY_MS (24h): prompts again, succeeds with route,
       // and caches the session on success.
@@ -3667,19 +3760,29 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
           longitude: -122.4,
         },
       ]);
+      const thirdRun = scopedRun();
       await prefetchSessionRoutes(
         new Date('2024-01-10T00:00:00.000Z'),
         new Date('2024-01-11T00:00:00.000Z'),
-        5
+        5,
+        thirdRun
       );
-      const [third] = (await enrichAndUpload(
-        [s1],
-        createTelemetryRunContext()
-      )) as { gps_points?: unknown[]; hr_samples?: unknown[] }[];
+      const [third] = (await enrichAndUpload([s1], thirdRun)) as {
+        gps_points?: unknown[];
+        hr_samples?: unknown[];
+      }[];
       expect(mockRequestRoute).toHaveBeenCalledTimes(2);
       expect(third.gps_points).toHaveLength(2);
+      // A second profile misses the receipt. A headless import cannot reuse
+      // the first profile's one-time route grant, even for the same workout.
+      const [other] = await enrichAndUpload(
+        [s1],
+        scopedRun({ interactive: false, importScope: 'second' })
+      );
+      expect(other).not.toHaveProperty('gps_points');
+      expect(mockRequestRoute).toHaveBeenCalledTimes(2);
       expect(third.hr_samples).toHaveLength(1);
-      expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(true);
+      expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(true);
     } finally {
       nowSpy.mockRestore();
     }
@@ -3725,8 +3828,8 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
       return Promise.resolve({ records: [] });
     });
 
-    const enriched = await enrichAndUpload([s1], createTelemetryRunContext());
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(false);
+    const enriched = await enrichAndUpload([s1], scopedRun());
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(false);
 
     const [transformed] = transformHealthRecords(
       enriched,
@@ -3746,10 +3849,7 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
       return Promise.resolve({ records: [] });
     });
 
-    const speedEnriched = await enrichAndUpload(
-      [s1],
-      createTelemetryRunContext()
-    );
+    const speedEnriched = await enrichAndUpload([s1], scopedRun());
     const [speedTransformed] = transformHealthRecords(
       speedEnriched,
       metricConfig
@@ -3777,24 +3877,18 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     };
 
     // Sync 1: derives ~1.11 km from GPS route and caches the session.
-    const firstEnriched = await enrichAndUpload(
-      [s1],
-      createTelemetryRunContext()
-    );
+    const firstEnriched = await enrichAndUpload([s1], scopedRun());
     const [firstTransformed] = transformHealthRecords(
       firstEnriched,
       metricConfig
     ) as TransformedExerciseSession[];
     expect(firstTransformed.distance).toBeGreaterThan(1);
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(true);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(true);
 
     // Sync 2: cached -> skips collectSessionTelemetry (no readRecords calls),
     // yet derives the same distance from the embedded route in memory.
     mockReadRecords.mockClear();
-    const secondEnriched = await enrichAndUpload(
-      [s1],
-      createTelemetryRunContext()
-    );
+    const secondEnriched = await enrichAndUpload([s1], scopedRun());
     expect(mockReadRecords).not.toHaveBeenCalled();
     const [secondTransformed] = transformHealthRecords(
       secondEnriched,
@@ -3825,21 +3919,21 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     // Sync 1 (interactive): route consent granted -> derives ~1.11 km and caches.
     const firstEnriched = await enrichAndUpload(
       [s1],
-      createTelemetryRunContext({ interactive: true })
+      scopedRun({ interactive: true })
     );
     const [firstTransformed] = transformHealthRecords(
       firstEnriched,
       metricConfig
     ) as TransformedExerciseSession[];
     expect(firstTransformed.distance).toBeGreaterThan(1);
-    expect(await hasEnrichedSession(sessionCacheKey(s1))).toBe(true);
+    expect(await hasEnrichedSession('owner', sessionCacheKey(s1))).toBe(true);
 
     // Sync 2 (cached foreground or background): telemetry skipped and route is
     // not embedded -> distance is omitted (undefined), never 0.
     mockReadRecords.mockClear();
     const secondEnriched = await enrichAndUpload(
       [s1],
-      createTelemetryRunContext({ interactive: false })
+      scopedRun({ interactive: false })
     );
     expect(mockReadRecords).not.toHaveBeenCalled();
     const [secondTransformed] = transformHealthRecords(
@@ -3854,7 +3948,7 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     trackPeak(mockAggregateRecord, {});
     const telemetryReads = trackPeak(mockReadRecords, { records: [] });
 
-    await enrichExerciseSessions(tenSessions(), createTelemetryRunContext());
+    await enrichExerciseSessions(tenSessions(), scopedRun());
 
     // Only readRecords carries telemetry (route plus up to five sample series).
     // TELEMETRY_CONCURRENCY (2) sessions × 6 parallel reads = 12. Without the
@@ -3877,10 +3971,7 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
       )
     );
 
-    const result = await enrichExerciseSessions(
-      sessions,
-      createTelemetryRunContext()
-    );
+    const result = await enrichExerciseSessions(sessions, scopedRun());
 
     expect(
       result.map((r) => (r as { metadata: { id: string } }).metadata.id)
@@ -3890,13 +3981,25 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
   test('a session collected once is not re-collected on the next run', async () => {
     const sessions = [session('s1', '2024-01-15T10:00:00.000Z')];
 
-    await enrichAndUpload(sessions, createTelemetryRunContext());
+    await enrichAndUpload(sessions, scopedRun());
     const firstRunReads = mockReadRecords.mock.calls.length;
     expect(firstRunReads).toBeGreaterThan(0);
 
     mockReadRecords.mockClear();
-    await enrichAndUpload(sessions, createTelemetryRunContext());
+    await enrichAndUpload(sessions, scopedRun());
 
+    expect(mockReadRecords).not.toHaveBeenCalled();
+  });
+
+  test('a second profile on the same phone still collects the workout after restart', async () => {
+    const sessions = [session('s1', '2024-01-15T10:00:00.000Z')];
+    await enrichAndUpload(sessions, scopedRun());
+    _resetEnrichedSessionCacheForTests();
+    mockReadRecords.mockClear();
+    await enrichAndUpload(sessions, scopedRun({ importScope: 'second' }));
+    expect(mockReadRecords).toHaveBeenCalled();
+    mockReadRecords.mockClear();
+    await enrichAndUpload(sessions, scopedRun());
     expect(mockReadRecords).not.toHaveBeenCalled();
   });
 
@@ -3905,15 +4008,12 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     const fresh = session('fresh', '2024-01-15T10:00:00.000Z');
 
     // Prime the cache with the newer session only.
-    await enrichAndUpload([cached], createTelemetryRunContext());
+    await enrichAndUpload([cached], scopedRun());
     mockReadRecords.mockClear();
 
     // Budget of exactly 1: without the skip, the newest-first claim would spend
     // it on the already-collected session and the fresh one would get nothing.
-    await enrichAndUpload(
-      [cached, fresh],
-      createTelemetryRunContext({ budget: 1 })
-    );
+    await enrichAndUpload([cached, fresh], scopedRun({ budget: 1 }));
 
     const windows = mockReadRecords.mock.calls.map(
       (c) => c[1].timeRangeFilter.startTime
@@ -3924,7 +4024,7 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
 
   test('a re-edited session is collected again rather than frozen', async () => {
     const original = session('s1', '2024-01-15T10:00:00.000Z');
-    await enrichAndUpload([original], createTelemetryRunContext());
+    await enrichAndUpload([original], scopedRun());
     mockReadRecords.mockClear();
 
     const edited = {
@@ -3934,7 +4034,7 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
         lastModifiedTime: '2024-01-15T12:00:00.000Z',
       },
     };
-    await enrichAndUpload([edited], createTelemetryRunContext());
+    await enrichAndUpload([edited], scopedRun());
 
     expect(mockReadRecords).toHaveBeenCalled();
   });
@@ -3995,7 +4095,7 @@ describe('enrichExerciseSessions failure and cache semantics (#2191)', () => {
     ctx: TelemetryRunContext
   ) => {
     const result = await enrichExerciseSessions(records, ctx);
-    await markEnrichedSessions(ctx.drainCollected());
+    await markEnrichedSessions(ctx.importScope, ctx.drainCollected());
     return result;
   };
 
@@ -4023,7 +4123,7 @@ describe('enrichExerciseSessions failure and cache semantics (#2191)', () => {
     });
 
     await expect(
-      enrichExerciseSessions([session('s1')], createTelemetryRunContext())
+      enrichExerciseSessions([session('s1')], scopedRun())
     ).rejects.toThrow('bridge exploded');
   });
 
@@ -4032,13 +4132,13 @@ describe('enrichExerciseSessions failure and cache semantics (#2191)', () => {
 
     await enrichAndUpload(
       sessions,
-      createTelemetryRunContext({ budget: 3, interactive: false })
+      scopedRun({ budget: 3, interactive: false })
     );
     mockReadRecords.mockClear();
 
     // A background run cannot answer the route-consent dialog. Caching it there
     // would strand the route forever.
-    await enrichAndUpload(sessions, createTelemetryRunContext());
+    await enrichAndUpload(sessions, scopedRun());
 
     expect(mockReadRecords).toHaveBeenCalled();
   });
@@ -4337,10 +4437,10 @@ describe('telemetry cache commits only after a successful upload (PR #2218 revie
 
     // Upload failed: the shell never drains this run's context, so nothing is
     // persisted and the discarded context takes its staging with it.
-    await enrichExerciseSessions(sessions, createTelemetryRunContext());
+    await enrichExerciseSessions(sessions, scopedRun());
     mockReadRecords.mockClear();
 
-    await enrichExerciseSessions(sessions, createTelemetryRunContext());
+    await enrichExerciseSessions(sessions, scopedRun());
 
     // Without this, the retry would send a summary-only record and the route
     // and samples would be lost until the workout changed or the entry aged out.
@@ -4350,12 +4450,12 @@ describe('telemetry cache commits only after a successful upload (PR #2218 revie
   test('a successful upload does cache, so the next run skips the reads', async () => {
     const sessions = [session('s1')];
 
-    const ctx = createTelemetryRunContext();
+    const ctx = scopedRun();
     await enrichExerciseSessions(sessions, ctx);
-    await markEnrichedSessions(ctx.drainCollected());
+    await markEnrichedSessions(ctx.importScope, ctx.drainCollected());
     mockReadRecords.mockClear();
 
-    await enrichExerciseSessions(sessions, createTelemetryRunContext());
+    await enrichExerciseSessions(sessions, scopedRun());
 
     expect(mockReadRecords).not.toHaveBeenCalled();
   });

@@ -15,6 +15,14 @@ import {
   FOREGROUND_TELEMETRY_BUDGET,
 } from '../../../src/services/shared/telemetryBudget';
 
+jest.mock('../../../src/services/shared/writebackAccount', () =>
+  require('../../helpers/healthImportAccount')
+);
+jest.mock('../../../src/services/shared/importConsent', () => ({
+  filterConsentedMetrics: async (_owner: unknown, metrics: unknown[]) =>
+    metrics,
+}));
+
 jest.mock('../../../src/services/LogService', () => ({
   addLog: jest.fn(),
 }));
@@ -410,6 +418,25 @@ describe('collectHealthData', () => {
     );
   });
 
+  test('passes the verified import scope through to sleep processing', async () => {
+    const provider = fakeProvider();
+    const sleep = metric({ recordType: 'SleepSession', readKind: 'raw' });
+    const raw = [{ startTime: '2026-07-02T22:00:00Z' }];
+    provider.readRaw.mockResolvedValue({ records: raw });
+    const telemetry = createTelemetryRunContext();
+    await collectHealthData(provider, [sleep], windows, {
+      configId: 'wb:profile:',
+      timeoutLabelPrefix: 'Test query',
+      telemetry,
+    });
+    expect(provider.postProcessRaw).toHaveBeenCalledWith(
+      sleep,
+      raw,
+      telemetry,
+      'wb:profile:'
+    );
+  });
+
   test('postProcessRaw runs only on non-empty raw reads', async () => {
     const provider = fakeProvider();
     const exercise = metric({
@@ -446,7 +473,8 @@ describe('collectHealthData', () => {
     expect(provider.postProcessRaw).toHaveBeenCalledWith(
       exercise,
       rawSessions,
-      expect.anything()
+      expect.anything(),
+      undefined
     );
     expect(provider.transform).toHaveBeenCalledWith(enriched, exercise);
     expect(secondOutcomes[0].data).toEqual(enriched);
@@ -816,7 +844,10 @@ describe('runForegroundSync', () => {
       opts
     );
 
-    expect(api.syncHealthData).toHaveBeenCalledWith(records);
+    expect(api.syncHealthData).toHaveBeenCalledWith(
+      records,
+      expect.objectContaining({ current: expect.any(Function) })
+    );
     expect(result.success).toBe(true);
     expect(result.uploadErrors).toEqual(recordErrors);
     // Upload rejections are not read errors — the cursor logic keys off syncErrors.
@@ -1003,9 +1034,10 @@ describe('runForegroundSync', () => {
     expect(result.syncErrors).toEqual([
       { type: 'Steps', error: 'query failed' },
     ]);
-    expect(api.syncHealthData).toHaveBeenCalledWith([
-      expect.objectContaining({ value: 300 }),
-    ]);
+    expect(api.syncHealthData).toHaveBeenCalledWith(
+      [expect.objectContaining({ value: 300 })],
+      expect.objectContaining({ current: expect.any(Function) })
+    );
   });
 
   test('an upload failure returns success false with the error and syncErrors intact', async () => {
@@ -1206,7 +1238,7 @@ describe('telemetry reuse cache commits only on a fully accepted upload', () => 
 
     await runWithOneSession();
 
-    expect(markSpy).toHaveBeenCalled();
+    expect(markSpy).toHaveBeenCalledWith('wb:test:', expect.any(Array));
   });
 
   test('a partially rejected upload does not commit', async () => {
@@ -1290,7 +1322,7 @@ describe('telemetry reuse cache commits only on a fully accepted upload', () => 
     );
 
     expect(api.syncHealthData).not.toHaveBeenCalled();
-    expect(markSpy).toHaveBeenCalled();
+    expect(markSpy).toHaveBeenCalledWith('wb:test:', expect.any(Array));
   });
 
   test('binds runId from beginRun to commitRun in runForegroundSync', async () => {
@@ -1358,7 +1390,7 @@ describe('telemetry reuse cache commits only on a fully accepted upload', () => 
     );
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain('Active account changed');
+    expect(result.errorCode).toBe('sync-cancelled');
     expect(cancelWaterDeletionRun).toHaveBeenCalledWith(99);
     expect(commitRun).not.toHaveBeenCalled();
     expect(api.syncHealthData).not.toHaveBeenCalled();
@@ -1385,7 +1417,7 @@ describe('telemetry reuse cache commits only on a fully accepted upload', () => 
     );
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain('Active account changed while queued');
+    expect(result.errorCode).toBe('sync-cancelled');
     expect(beginRun).not.toHaveBeenCalled();
 
     // Reset mock

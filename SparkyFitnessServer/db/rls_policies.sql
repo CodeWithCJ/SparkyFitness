@@ -51,6 +51,7 @@ BEGIN
     'food_source_sync_job_items',
     'food_variants',
     'foods',
+    'garmin_exercise_links',
     'garmin_water_pushes',
     'garmin_weight_pushes',
     'goal_presets',
@@ -67,6 +68,7 @@ BEGIN
     'oral_care_sessions',
     'run_programs',
     'run_goals',
+    'races',
     'training_blocks',
     'shoes',
     'bikes',
@@ -95,6 +97,7 @@ BEGIN
     'profiles',
     'rate_limit',
     'sparky_chat_history',
+    'sparky_chats',
     'food_assistant_preferences',
     'food_assistant_tasks',
     'food_assistant_operations',
@@ -151,6 +154,7 @@ BEGIN
     'user_dashboard_layouts',
     'sleep_need_calculations',
     'daily_sleep_need',
+    'daily_walking_loads',
     'day_classification_cache',
     'medications',
     'medication_schedules',
@@ -165,6 +169,8 @@ BEGIN
     'symptom_entry_treatments',
     'symptom_entry_photos',
     'symptom_free_days',
+    'bowel_movements',
+    'bowel_no_movement_days',
     'cycle_settings',
     'cycle_daily_entries',
     'cycles',
@@ -181,6 +187,7 @@ BEGIN
     'passkey_registration_tickets',
     'exercise_entry_laps',
     'exercise_entry_gps_points',
+    'exercise_entry_map_lines',
     'exercise_entry_distance_series',
     'exercise_entry_hr_zones',
     'workout_feedback',
@@ -807,6 +814,7 @@ USING (
 SELECT create_owner_policy('api_key', 'reference_id');
 SELECT create_owner_policy('user_oidc_links');
 SELECT create_owner_policy('sparky_chat_history');
+SELECT create_owner_policy('sparky_chats');
 SELECT create_owner_policy('food_assistant_preferences');
 SELECT create_owner_policy('food_assistant_tasks');
 SELECT create_owner_policy('food_assistant_operations');
@@ -1040,6 +1048,7 @@ SELECT create_owner_policy('food_source_sync_job_items');
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
 SELECT create_owner_policy('shopping_list_items');
+SELECT create_owner_policy('daily_walking_loads');
 -- Injuries and pain ratings are sensitive health notes: owner-only.
 SELECT create_owner_policy('injuries');
 SELECT create_owner_policy('injury_checkins');
@@ -1146,10 +1155,13 @@ SELECT create_owner_policy('pregnancy_checklist_state');
 SELECT create_owner_policy('health_appointments');
 SELECT create_owner_policy('run_programs');
 SELECT create_owner_policy('run_goals');
+SELECT create_owner_policy('races');
 SELECT create_owner_policy('training_blocks');
 SELECT create_owner_policy('custom_run_programs');
 -- Running fitness tests (5K, 30-minute run, Cooper) and the paces they gave: personal training data, owner-only.
 SELECT create_owner_policy('fitness_tests');
+-- Lines of the activity map show where someone lives, so unlike the tracks they come from they are never delegated.
+SELECT create_owner_policy('exercise_entry_map_lines');
 -- Recipe integration provenance and source-food mappings are never delegated.
 SELECT create_owner_policy('recipe_imports');
 SELECT create_owner_policy('recipe_food_mappings');
@@ -1160,6 +1172,8 @@ SELECT create_owner_policy('intervals_nutrition_pushes');
 SELECT create_owner_policy('garmin_weight_pushes');
 -- Garmin water push log: owner-only, never shared.
 SELECT create_owner_policy('garmin_water_pushes');
+-- Exercises sent to Garmin under each Garmin code: owner-only, never shared.
+SELECT create_owner_policy('garmin_exercise_links');
 
 -- User-defined mood tags. Mood is check-in data (mood_entries uses the check-in
 -- policy), and custom check-in definitions like custom_categories are shared with
@@ -1470,6 +1484,10 @@ SELECT create_symptom_policy('user_symptom_options');
 SELECT create_symptom_policy('symptom_entry_treatments');
 SELECT create_symptom_policy('symptom_entry_photos');
 SELECT create_symptom_policy('symptom_free_days');
+-- Bowel tracking (#4798) uses the symptom permission: the same data was logged
+-- as symptoms before, and check-in access must not reveal it.
+SELECT create_symptom_policy('bowel_movements');
+SELECT create_symptom_policy('bowel_no_movement_days');
 
 -- symptom_entries also stores cycle-hub symptoms (source = 'cycle'). Cycle data
 -- is owner-only (Tier 1), so those rows are hidden from every delegate even

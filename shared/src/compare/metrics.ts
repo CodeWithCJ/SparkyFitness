@@ -19,6 +19,7 @@ export interface CompareMetricDef {
     | 'food'
     | 'training'
     | 'bloodPressure'
+    | 'bowel'
     | 'body';
   kind: CompareMetricKind;
   unit: string;
@@ -60,6 +61,8 @@ export const COMPARE_METRIC_KEYS = [
   'systolic',
   'diastolic',
   'cuffPulse',
+  'bowelMovements',
+  'bristolAverage',
   'weightTrend',
   'steps',
   'vo2Max',
@@ -133,6 +136,10 @@ export const COMPARE_METRICS: Record<CompareMetricKey, CompareMetricDef> = {
   systolic: metric('systolic', 'bloodPressure', 'mmHg'),
   diastolic: metric('diastolic', 'bloodPressure', 'mmHg'),
   cuffPulse: metric('cuffPulse', 'bloodPressure', 'bpm'),
+  // Missing on a day with nothing logged; 0 only on a day marked "no movement",
+  // so a week averages the logged days instead of summing them.
+  bowelMovements: metric('bowelMovements', 'bowel', 'movements'),
+  bristolAverage: metric('bristolAverage', 'bowel', 'type'),
   weightTrend: metric('weightTrend', 'body', 'kg', { since: false }),
   steps: metric('steps', 'body', 'steps'),
   // Real device readings only. It drifts over weeks, so the before-and-after
@@ -164,6 +171,7 @@ export const COMPARE_GROUP_FEATURES: Partial<
 > = {
   meditation: 'mindfulness',
   bloodPressure: 'bloodPressure',
+  bowel: 'bowelTracking',
 };
 
 /** Whether a metric is offered under the app's feature switches (`isShown`, as in `isShownByFeature`). */

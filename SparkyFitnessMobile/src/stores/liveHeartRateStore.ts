@@ -71,13 +71,14 @@ export const useLiveHeartRateStore = create<LiveHeartRateState>((set) => ({
 }));
 
 /**
- * The newest heart rate for this exercise entry in the live workout, or null
+ * The newest heart rate for this exercise entry (omit the ID for any entry)
+ * in the live workout, or null
  * when there is none, it belongs to another exercise or workout, or it is
  * older than `LIVE_HEART_RATE_MAX_AGE_MS`. Re-checks the age every 15s while
  * a reading is showing, so it disappears on its own when the watch goes quiet.
  */
 export function useLiveHeartRate(
-  exerciseEntryId: string | null
+  exerciseEntryId?: string | null
 ): number | null {
   const reading = useLiveHeartRateStore((s) => s.reading);
   const liveSessionId = useActiveWorkoutStore((s) => s.sessionId);
@@ -86,10 +87,11 @@ export function useLiveHeartRate(
   // alone would let the previous run's reading (or a late batch from it) show
   // as this run's. Only a reading measured since this run started counts.
   const matches =
-    exerciseEntryId != null &&
+    exerciseEntryId !== null &&
     reading != null &&
     reading.sessionId === liveSessionId &&
-    reading.exerciseEntryId === exerciseEntryId &&
+    (exerciseEntryId === undefined ||
+      reading.exerciseEntryId === exerciseEntryId) &&
     liveStartedAt != null &&
     reading.at >= liveStartedAt;
   const [now, setNow] = useState(() => Date.now());

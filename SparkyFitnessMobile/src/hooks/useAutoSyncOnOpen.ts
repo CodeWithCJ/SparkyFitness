@@ -7,11 +7,9 @@ import {
   loadSyncOnOpenEnabled,
 } from '../services/storage';
 import type { TimeRange } from '../services/storage';
-import {
-  initHealthConnect,
-  loadHealthPreference,
-} from '../services/healthConnectService';
-import { HEALTH_METRICS } from '../HealthMetrics';
+import { initHealthConnect } from '../services/healthConnectService';
+import { loadSyncMetricStates } from '../services/shared/importMetricStates';
+import { writebackAccount } from '../services/shared/writebackAccount';
 import { flushPendingHealthSyncCacheRefresh } from '../services/backgroundSyncService';
 import { notifyNewCoachMessages } from '../services/coachNotificationService';
 import {
@@ -70,15 +68,16 @@ export function useAutoSyncOnOpen({
 
         const loadedTimeRange = await loadTimeRange();
         const timeRange: TimeRange = loadedTimeRange ?? '3d';
-        const healthMetricStates: Record<string, boolean> = {};
-        await Promise.all(
-          HEALTH_METRICS.map(async (metric) => {
-            const enabled = await loadHealthPreference<boolean>(
-              metric.preferenceKey
-            );
-            healthMetricStates[metric.stateKey] = enabled === true;
-          })
-        );
+        const owner = await writebackAccount();
+        if (!owner) {
+          addLog(
+            '[App] Skipping sync on open because the account could not be verified.',
+            'WARNING'
+          );
+          return;
+        }
+        const healthMetricStates = await loadSyncMetricStates(owner);
+        if (!owner.current() || !healthMetricStates) return;
 
         committed = true;
         syncMutation.mutate(

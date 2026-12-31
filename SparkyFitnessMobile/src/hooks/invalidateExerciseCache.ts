@@ -21,6 +21,7 @@ import {
   powerCurveRootQueryKey,
   zone2TrendRootQueryKey,
   fitnessTestsQueryKey,
+  hybridRaceLastAttemptQueryKeyRoot,
   injuriesQueryKey,
 } from './queryKeys';
 
@@ -89,6 +90,10 @@ export function invalidateExerciseCache(
   void queryClient.invalidateQueries({ queryKey: ['cardioSessions'] });
   void queryClient.invalidateQueries({
     queryKey: mobilitySessionsRootQueryKey,
+  });
+  // The attempt a hybrid race is compared with is read from saved workouts.
+  void queryClient.invalidateQueries({
+    queryKey: [...hybridRaceLastAttemptQueryKeyRoot],
   });
   void queryClient.invalidateQueries({
     queryKey: ['activeWorkoutPlan'],

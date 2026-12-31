@@ -4286,6 +4286,9 @@
       },
       "injuries": {
         "description": "Follow an injury with 0 to 10 pain ratings beside your running and lifting."
+      },
+      "bowelTracking": {
+        "description": "Log bowel movements with the Bristol scale and see how often and what kind."
       }
     },
     "foodLogging": {
@@ -6053,7 +6056,8 @@
       "sleep": "Sleep",
       "symptoms": "Symptoms",
       "oralCare": "Oral care",
-      "bloodPressure": "Blood pressure"
+      "bloodPressure": "Blood pressure",
+      "bowel": "Bowel"
     },
     "noRecentActivity": "No recent activity found.",
     "healthDataImportCSV": {
@@ -7551,7 +7555,8 @@
       "resetZoom": "Reset zoom",
       "windowEvents": "Events in view"
     },
-    "oralCareTab": "Oral care"
+    "oralCareTab": "Oral care",
+    "bowelTab": "Bowel"
   },
   "sleepHealth": {
     "hrvStatus": "HRV Status",
@@ -8104,6 +8109,15 @@
     }
   },
   "customCategoryManager": {
+    "hidden": "Hidden",
+    "showAgain": "Show again",
+    "removeTitle": "Hide or delete {{name}}?",
+    "removeMessage": "Hide this category to keep its history and remove it from new check-ins. You can show it again later. Deleting it also removes its history.",
+    "hide": "Hide (keep history)",
+    "deleteWithHistory": "Delete including history",
+    "permanentTitle": "Delete permanently?",
+    "permanentMessage": "This permanently deletes {{name}} and all measurements logged under it. This cannot be undone.",
+    "deletePermanently": "Delete permanently",
     "addCategoryButton": "Add Category",
     "noCustomCategories": "No custom categories yet. Add one to get started!",
     "editCategoryButton": "Edit",
@@ -8501,7 +8515,8 @@
       "skip": "Skip this step",
       "social": "Share meals and workouts with people on this server",
       "achievements": "XP, levels and badges for what you log",
-      "injuries": "Injuries and how they feel"
+      "injuries": "Injuries and how they feel",
+      "bowelTracking": "Bowel movements"
     },
     "foodSources": {
       "title": "Connect food databases",
@@ -10504,6 +10519,38 @@
     "watts": "W"
   },
   "exerciseAnalytics": {
+    "activityMap": {
+      "title": "Everywhere you have been",
+      "description": "All your GPS activities on one map. The more often you use a street, the stronger its line. Only you can see this.",
+      "loading": "Loading your map...",
+      "error": "Your map could not be loaded. Please try again later.",
+      "empty": "No GPS activities yet. Record one in the mobile app, connect a watch or service, or import a FIT, GPX or TCX file.",
+      "sport": "Sport",
+      "allSports": "All sports",
+      "year": "Year",
+      "allTime": "All time",
+      "recent": "Highlight the last {{days}} days",
+      "hideHome": "Hide my home",
+      "hideHomeNote": "Taking a screenshot? Hide my home leaves out 200 m around where each activity starts and ends. An activity that started somewhere else and passes your home still shows it.",
+      "total_one": "{{activities}} activity, {{distance}}",
+      "total_other": "{{activities}} activities, {{distance}}",
+      "pending_one": "Still adding {{count}} older activity.",
+      "pending_other": "Still adding {{count}} older activities.",
+      "clickHint": "Click a line to see the activities there.",
+      "nothingHere": "No activities there. Click closer to a line.",
+      "here": "Activities here: {{total}}",
+      "sports": {
+        "running": "Running",
+        "cycling": "Cycling",
+        "walking": "Walking",
+        "hiking": "Hiking",
+        "swimming": "Swimming",
+        "rowing": "Rowing",
+        "fitness_equipment": "Gym Cardio",
+        "strength": "Strength",
+        "other": "Other"
+      }
+    },
     "finder": {
       "title": "Activity Interrogation & Distance Search",
       "description": "Query and compare past activities by distance milestones, routes, or keywords (e.g. Half Marathons, 10ks, 5ks).",
@@ -13202,7 +13249,8 @@
       "food": "Food",
       "training": "Training",
       "bloodPressure": "Blood pressure",
-      "body": "Body"
+      "body": "Body",
+      "bowel": "Bowel"
     },
     "metrics": {
       "mood": "Mood",
@@ -13229,7 +13277,9 @@
       "trainingLoad": "Training load",
       "weightTrend": "Weight trend",
       "steps": "Steps",
-      "vo2Max": "VO2 max"
+      "vo2Max": "VO2 max",
+      "bowelMovements": "Bowel movements",
+      "bristolAverage": "Average Bristol type"
     },
     "metricNouns": {
       "meditated": "meditating"
@@ -13416,7 +13466,9 @@
       "weight": "weight",
       "sleep": "sleep",
       "workouts": "workouts",
-      "meditation": "meditation"
+      "meditation": "meditation",
+      "bowel": "bowel movements",
+      "bristol": "Bristol types"
     },
     "answer": {
       "throughYesterday": "Through yesterday",
@@ -14734,12 +14786,7 @@
       "percent": "%",
       "hours": "h",
       "minutes": "min",
-      "days": "days",
-      "ratio": "",
-      "direction": "",
-      "count": "",
-      "flag": "",
-      "phase": ""
+      "days": "days"
     },
     "directions": {
       "toward": "toward your goal",
@@ -15166,7 +15213,8 @@
     "sections": {
       "bloodPressure": "Blood pressure",
       "medications": "Medications",
-      "associations": "Before and after each change"
+      "associations": "Before and after each change",
+      "bowel": "Bowel movements"
     },
     "latestWeek": "Latest 7 days",
     "wholeRange": "All days",
@@ -15200,7 +15248,13 @@
     "noReadings": "No blood pressure readings in these days.",
     "footer": "Self-reported data from SparkyFitness. Not a diagnosis.",
     "chartCaption": "Each day's average, mmHg.",
-    "chartMarks": "A numbered line is a medication change, listed below by its number."
+    "chartMarks": "A numbered line is a medication change, listed below by its number.",
+    "noBowel": "Nothing logged in these days.",
+    "bowelMovements": "Movements",
+    "bowelDays": "Days logged",
+    "bowelNone": "Days marked with none",
+    "bowelFlagged": "Blood, or black or red, logged on:",
+    "bowelNote": "Bristol types: 1-2 hard, 3-4 typical, 5-7 loose. Days with nothing logged are unknown, not zero."
   },
   "bloodPressure": {
     "addTitle": "Log a reading",
@@ -16440,6 +16494,60 @@
       "generic": "The meal planner could not be changed."
     }
   },
+  "splitClock": {
+    "title": "Split clock",
+    "partOfTotal": "Part {{current}} of {{total}}",
+    "transition": "Transition",
+    "total": "Total",
+    "nextUp": "Next: {{name}}",
+    "lastPart": "Last part",
+    "start": "Start",
+    "next": "Next",
+    "finish": "Finish",
+    "undo": "Undo last tap",
+    "transitionsOn": "Transitions on",
+    "transitionsOff": "Transitions off",
+    "shorten": "Shorten {{name}} by 5 seconds",
+    "lengthen": "Lengthen {{name}} by 5 seconds",
+    "running": "Running",
+    "stations": "Stations",
+    "transitions": "Transitions",
+    "splits": "Splits",
+    "unfinished": "Unfinished: {{done}} of {{total}} parts",
+    "runsSlowed": "Your runs slowed {{percent}}%.",
+    "runsSpedUp": "Your runs sped up {{percent}}%.",
+    "runsSteady": "Your runs held steady.",
+    "slowestStation": "{{name}} took the longest of the stations.",
+    "templateAdded": "Added. Find it under your presets.",
+    "targetResult": "Target {{target}}: {{delta}}",
+    "lastResult": "Last time ({{date}}): {{delta}}",
+    "behind": "{{time}} behind target",
+    "ahead": "{{time}} ahead of target",
+    "target": "Target time",
+    "lastTotal": "Last time: {{time}}",
+    "templateFull": "Full race",
+    "templateHalf": "Half race",
+    "templateSingle": "Runs and one station",
+    "womenOpen": "Women open",
+    "menOpen": "Men open",
+    "womenPro": "Women pro",
+    "menPro": "Men pro",
+    "skiErg": "Ski erg",
+    "sledPush": "Sled push",
+    "sledPull": "Sled pull",
+    "burpeeBroadJump": "Burpee broad jump",
+    "row": "Row",
+    "farmersCarry": "Farmers carry",
+    "sandbagLunge": "Sandbag lunge",
+    "wallBalls": "Wall balls",
+    "hybridRace": "Hybrid race",
+    "checkRules": "Weights come from published guides, not an official rulebook. Check your event's rules; you can edit the preset.",
+    "template": "Race",
+    "division": "Division",
+    "station": "Station",
+    "addPreset": "Add preset",
+    "bpm": "{{bpm}} bpm"
+  },
   "share": {
     "gradientStart": "Gradient start color",
     "gradientEnd": "Gradient end color",
@@ -16750,7 +16858,10 @@
       "firstQuest": "First Quest",
       "perfectWeek": "Perfect Week",
       "comeback": "Comeback",
-      "earlySupporter": "Early Supporter"
+      "earlySupporter": "Early Supporter",
+      "races": "Races",
+      "firstHalfMarathon": "First Half Marathon",
+      "firstMarathon": "First Marathon"
     },
     "about": {
       "workouts": "Finish workouts of at least 10 minutes, or 3 working sets.",
@@ -16766,7 +16877,10 @@
       "firstQuest": "Complete your first weekly quest.",
       "perfectWeek": "Complete every quest of one week.",
       "comeback": "Be active again after two weeks or more away.",
-      "earlySupporter": "You were here before Achievements began. Thank you."
+      "earlySupporter": "You were here before Achievements began. Thank you.",
+      "races": "Finish races and add your official time to the race log.",
+      "firstHalfMarathon": "Finish your first half marathon.",
+      "firstMarathon": "Finish your first marathon."
     },
     "amount": {
       "workouts_one": "{{number}} workout",
@@ -16782,7 +16896,9 @@
       "activities_one": "{{number}} activity",
       "activities_other": "{{number}} activities",
       "challenges_one": "{{number}} challenge",
-      "challenges_other": "{{number}} challenges"
+      "challenges_other": "{{number}} challenges",
+      "races_one": "{{number}} race",
+      "races_other": "{{number}} races"
     },
     "rule": {
       "workout": "Workouts and cardio",
@@ -16886,5 +17002,256 @@
       "added": "{{name}} added to your meals",
       "alreadyAdded": "You already have {{name}} from this link"
     }
+  },
+  "bowel": {
+    "warning": "Blood, or black or red stool, is worth telling a doctor about. Get urgent help if the bleeding is heavy or does not stop.",
+    "typeNumbered": "Type {{type}}: {{name}}",
+    "bristol": {
+      "1": "Hard lumps",
+      "2": "Lumpy",
+      "3": "Cracked",
+      "4": "Smooth and soft",
+      "5": "Soft blobs",
+      "6": "Mushy",
+      "7": "Watery"
+    },
+    "amounts": {
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+    },
+    "colours": {
+      "brown": "Brown",
+      "yellow": "Yellow",
+      "green": "Green",
+      "black": "Black",
+      "red": "Red",
+      "pale": "Pale"
+    },
+    "straining": {
+      "mild": "Mild straining",
+      "none": "No straining",
+      "severe": "Severe straining"
+    },
+    "urgency": {
+      "none": "No urgency",
+      "mild": "Mild urgency",
+      "moderate": "Moderate urgency",
+      "severe": "Severe urgency"
+    },
+    "consistency": {
+      "hard": "Hard (1-2)",
+      "typical": "Typical (3-4)",
+      "loose": "Loose (5-7)"
+    },
+    "errors": {
+      "save": "Could not save the entry.",
+      "delete": "Could not delete the entry.",
+      "import": "Could not copy the entries."
+    },
+    "context": {
+      "water": "{{litres}} L water",
+      "fibre": "{{grams}} g fibre",
+      "dayOf": "That day",
+      "dayBefore": "Day before",
+      "nothing": "Nothing logged",
+      "sleep": "Sleep before: {{hours}} h {{minutes}} m",
+      "medications": "Medication in the 24 h before: ",
+      "title": "Around this time"
+    },
+    "toast": {
+      "saved": "Movement saved",
+      "savedType": "Type {{type}} saved",
+      "undo": "Undo"
+    },
+    "entry": {
+      "pain": "Pain {{pain}}/10",
+      "duration": "Took {{time}}"
+    },
+    "fields": {
+      "straining": "Straining",
+      "incomplete": "Incomplete",
+      "blood": "Blood",
+      "mucus": "Mucus",
+      "type": "Type",
+      "time": "Time",
+      "amount": "Amount",
+      "colour": "Colour",
+      "urgency": "Urgency",
+      "pain": "Pain (0-10)",
+      "notes": "Notes",
+      "duration": "Time spent (m:ss)"
+    },
+    "stats": {
+      "notLogged": "Not logged",
+      "none": "None yet",
+      "daysAgo": "{{count}} days ago",
+      "today": "Today",
+      "thisDay": "This day",
+      "noMovement": "No movement",
+      "last": "Last one",
+      "week": "Last 7 days",
+      "daysAgo_one": "{{count}} day ago"
+    },
+    "title": "Bowel movements",
+    "description": "Tap a type to save it now. Every detail is optional.",
+    "noMovementToday": "No movement today",
+    "noMovementDay": "No movement this day",
+    "log": "Log",
+    "notSure": "Save without a type",
+    "import": {
+      "offer": "{{count}} symptom entries have a Bristol type. Copy them here? The originals stay.",
+      "action": "Copy entries",
+      "offer_one": "{{count}} symptom entry has a Bristol type. Copy it here? The original stays."
+    },
+    "entries": "Entries",
+    "loading": "Loading...",
+    "loadError": "Failed to load this day.",
+    "emptyMarked": "Marked as no movement",
+    "empty": "Nothing logged for this day",
+    "typeUnknown": "Type not noted",
+    "edit": "Edit",
+    "delete": "Delete",
+    "dialog": {
+      "editTitle": "Edit entry",
+      "createTitle": "Log a bowel movement"
+    },
+    "deleteTitle": "Delete this entry?",
+    "deleteBody": "This cannot be undone.",
+    "report": {
+      "loadError": "Failed to load the bowel report.",
+      "noData": "-",
+      "perDay": "Per day",
+      "perDayHint": "{{movements}} over {{count}} logged days",
+      "ofTotal": "{{count}} of {{total}}",
+      "daysSince": "Days since last",
+      "longestRun": "Most days in a row marked none: {{count}}",
+      "usualTime": "Usual time",
+      "needMore": "Needs a few more entries",
+      "clamped": "Showing the last 366 days of the range.",
+      "chart": "Movements per day",
+      "export": "Export CSV",
+      "movements": "Movements",
+      "chartNote": "Days with nothing logged are left blank, not counted as zero.",
+      "consistency": "Consistency"
+    },
+    "bristolDescription": {
+      "1": "Separate hard lumps",
+      "2": "Lumpy and sausage-like",
+      "3": "Sausage shape with cracks",
+      "4": "Smooth soft sausage or snake",
+      "5": "Soft blobs with clear-cut edges",
+      "6": "Mushy with ragged edges",
+      "7": "Liquid with no solid pieces"
+    },
+    "bristolMeaning": {
+      "1": "Severe constipation",
+      "2": "Mild constipation",
+      "3": "Normal",
+      "4": "Normal",
+      "5": "Lacking fiber",
+      "6": "Mild diarrhea",
+      "7": "Severe diarrhea"
+    },
+    "calendar": {
+      "empty": "Nothing logged this month.",
+      "loggedDays": "Days logged",
+      "movements": "Movements",
+      "perDay": "Per logged day",
+      "noMovementDays": "No-movement days",
+      "usualTime": "Usual time",
+      "previous": "Previous month",
+      "next": "Next month",
+      "error": "Could not load this month.",
+      "noType": "No type",
+      "legend": "The picture is the most unusual type of the day. Dots show a day with more than one movement.",
+      "title": "Bowel calendar"
+    }
+  },
+  "races": {
+    "title": "Races",
+    "add": "Add race",
+    "addTitle": "Add a race",
+    "editTitle": "Edit race",
+    "unnamed": "Race",
+    "empty": "No races yet. Add one that is coming up, or one you have run.",
+    "coming": "Coming up",
+    "today": "Today",
+    "daysLeft_one": "in {{count}} day",
+    "daysLeft_other": "in {{count}} days",
+    "goalShort": "goal {{time}}",
+    "countdown": "countdown",
+    "noTime": "No time",
+    "placeShort": "position {{place}}",
+    "best": "Personal best",
+    "bestOf": "{{distance}} best",
+    "unit": {
+      "km": "km",
+      "miles": "mi"
+    },
+    "distance": {
+      "5k": "5K",
+      "10k": "10K",
+      "half": "Half marathon",
+      "marathon": "Marathon",
+      "none": "Not set",
+      "other": "Other distance"
+    },
+    "surface": {
+      "road": "Road",
+      "trail": "Trail",
+      "track": "Track"
+    },
+    "field": {
+      "name": "Name",
+      "namePlaceholder": "City 10K",
+      "date": "Race day",
+      "surface": "Surface",
+      "distance": "Distance",
+      "customDistance": "Official distance ({{unit}})",
+      "goal": "Goal time",
+      "official": "Official time",
+      "place": "Finishing position",
+      "fieldSize": "Finishers",
+      "run": "Run from your diary",
+      "category": "Category",
+      "categoryPlaceholder": "M40",
+      "notes": "Notes",
+      "countdown": "Count down to this race"
+    },
+    "run": {
+      "none": "No run"
+    },
+    "prompt": {
+      "question": "How did {{name}} go? Add your official time.",
+      "add": "Add result",
+      "dismiss": "Not now"
+    },
+    "detail": {
+      "pace": "Pace",
+      "placeOf": "{{place}} of {{total}}",
+      "againstGoal": "Against goal",
+      "underGoal": "{{time}} under",
+      "overGoal": "{{time}} over",
+      "recovery_one": "Take about {{count}} easy week before your next plan.",
+      "recovery_other": "Take about {{count}} easy weeks before your next plan.",
+      "showRun": "Splits and weather",
+      "hideRun": "Hide run",
+      "notCounted": "Edit the race to count down to it."
+    },
+    "ageGrade": {
+      "line": "Age grade {{percent}}%",
+      "choose": "Age grade: compare with",
+      "pick": "Choose",
+      "female": "Female standards",
+      "male": "Male standards",
+      "about": "Your time against the best for your age on race day. 2025 road tables, USATF Masters Long Distance Running.",
+      "showInList": "Show age grade in the list"
+    },
+    "delete": {
+      "title": "Delete this race?",
+      "description": "The run stays in your diary."
+    },
+    "planLink": "Training plan"
   }
 }

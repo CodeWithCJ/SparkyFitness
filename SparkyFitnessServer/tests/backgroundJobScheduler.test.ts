@@ -43,6 +43,9 @@ vi.mock('../services/demoSeedService.js', () => ({
 vi.mock('../models/sleepScoreRepository.js', () => ({
   backfillSleepScores: vi.fn(async () => 0),
 }));
+vi.mock('../services/activityMapService.js', () => ({
+  backfillActivityMapLines: vi.fn(async () => 0),
+}));
 vi.mock('../integrations/garminconnect/garminWeightPush.js', () => ({
   runNightlyWeightPush: vi.fn(),
 }));
@@ -160,6 +163,15 @@ describe('scheduleBackgroundJobs', () => {
       })
     );
     expect(mocks.schedule).toHaveBeenCalledWith(
+      '5-59/10 * * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'activity-map-backfill',
+        distributed: true,
+        noOverlap: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledWith(
       '*/15 * * * * *',
       expect.any(Function),
       expect.objectContaining({
@@ -193,7 +205,7 @@ describe('scheduleBackgroundJobs', () => {
         distributed: true,
       })
     );
-    expect(mocks.schedule).toHaveBeenCalledTimes(17);
+    expect(mocks.schedule).toHaveBeenCalledTimes(18);
   });
 
   it('waits for Open Food Facts setup before starting the remaining jobs', async () => {

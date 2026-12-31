@@ -125,24 +125,57 @@ const RoutineRow: React.FC<RoutineRowProps> = ({
  * can still tick one off. Hidden while the Routines feature is off; with no
  * routines it shows only the setup note, and only when given `onSetUp`.
  */
+const NO_ROUTINES: readonly RoutineItem[] = [];
+
 const RoutinesCard: React.FC<RoutinesCardProps> = ({
   selectedDate,
   variant = 'card',
   onSetUp,
   onEdit,
 }) => {
-  const { t } = useTranslation();
-  const [textSecondary] = useCSSVariable(['--color-text-secondary']) as [
-    string,
-  ];
   const { isEnabled } = useMobileFeatures();
   const featureOn = isEnabled('routines');
   const { data } = useRoutinesForDay(selectedDate, featureOn);
   const { mutate: setRoutineDone, isPending } = useSetRoutineDone();
+
+  return (
+    <RoutinesCardView
+      routines={featureOn ? (data?.routines ?? NO_ROUTINES) : NO_ROUTINES}
+      variant={variant}
+      isPending={isPending}
+      onSetUp={featureOn && data ? onSetUp : undefined}
+      onEdit={onEdit}
+      onToggle={(routine) =>
+        setRoutineDone({
+          routineId: routine.id,
+          date: selectedDate,
+          done: routine.done !== true,
+        })
+      }
+    />
+  );
+};
+
+export function RoutinesCardView({
+  routines,
+  variant = 'card',
+  isPending = false,
+  onToggle,
+  onSetUp,
+  onEdit,
+}: {
+  routines: readonly RoutineItem[];
+  variant?: RoutinesCardProps['variant'];
+  isPending?: boolean;
+  onToggle?: (routine: RoutineItem) => void;
+  onSetUp?: () => void;
+  onEdit?: () => void;
+}) {
+  const { t } = useTranslation();
+  const textSecondary = useCSSVariable('--color-text-secondary') as string;
   const [showNotDue, setShowNotDue] = useState(false);
   const [openNotes, setOpenNotes] = useState<ReadonlySet<string>>(new Set());
 
-  const routines = useMemo(() => data?.routines ?? [], [data]);
   const due = useMemo(
     () => routines.filter((routine) => routine.due),
     [routines]
@@ -152,10 +185,8 @@ const RoutinesCard: React.FC<RoutinesCardProps> = ({
     [routines]
   );
 
-  if (!featureOn) return null;
   if (routines.length === 0) {
-    // Not while loading or after a failed read: there may be routines.
-    if (!data || !onSetUp) return null;
+    if (!onSetUp) return null;
     return (
       <View
         testID="routines-setup-card"
@@ -195,14 +226,6 @@ const RoutinesCard: React.FC<RoutinesCardProps> = ({
     });
   };
 
-  const toggle = (routine: RoutineItem) => {
-    setRoutineDone({
-      routineId: routine.id,
-      date: selectedDate,
-      done: routine.done !== true,
-    });
-  };
-
   const toggleNotes = (id: string) => {
     setOpenNotes((current) => {
       const next = new Set(current);
@@ -224,7 +247,7 @@ const RoutinesCard: React.FC<RoutinesCardProps> = ({
           key={routine.id}
           routine={routine}
           disabled={isPending}
-          onToggle={() => toggle(routine)}
+          onToggle={() => onToggle?.(routine)}
           notesOpen={openNotes.has(routine.id)}
           onToggleNotes={() => toggleNotes(routine.id)}
         />
@@ -310,6 +333,6 @@ const RoutinesCard: React.FC<RoutinesCardProps> = ({
       ) : null}
     </View>
   );
-};
+}
 
 export default RoutinesCard;
