@@ -1,5 +1,4 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getActiveServerConfigId } from '../storage';
 import type { WorkoutTelemetry } from '../../types/healthRecords';
 
 /**
@@ -19,35 +18,14 @@ import type { WorkoutTelemetry } from '../../types/healthRecords';
  * takes the identity and change marker each platform can supply.
  */
 
-// v2: entries written before the heart-rate gate mean "some telemetry was
-// found", which is not the claim this cache is supposed to make. A session
-// cached under that rule is never re-collected, so every workout already
-// recorded there would keep its missing heart rate for good (#2300). Bumping
-// the prefix abandons them in one step — no upgrade hook, no version flag to
-// get wrong, and a restored Android auto-backup of the v1 data is simply never
-// read. The cost is one round of re-collection per session, bounded by the
-// per-run telemetry budget.
-const STORAGE_KEY_PREFIX = '@SparkyFitness/enrichedSessions.v2';
-
-/**
- * Key prefixes this cache has shipped with and no longer reads: the original
- * unscoped key, whose entries meant "some server has this telemetry" and so
- * could suppress collection for a server that had never seen the session, and
- * the v1 per-server keys abandoned by the heart-rate gate above.
- *
- * Swept on first load so they do not linger. Best effort throughout — an
- * orphaned key costs storage, never correctness.
- */
-const LEGACY_STORAGE_KEY_PREFIXES = ['@SparkyFitness/enrichedSessions'];
-
-/**
- * Scope used when no server is configured or the lookup fails.
- *
- * Falling back to a shared bucket is safe in the direction that matters: the
- * worst case is a cache miss and one round of re-collection. Reusing another
- * server's bucket would instead suppress collection, which loses telemetry.
- */
-const UNSCOPED = 'none';
+// v2 was scoped to a saved connection. Another login can reuse that
+// connection, so there is no safe profile to inherit its upload receipts.
+// The normal per-run budget bounds re-collection after an upgrade.
+const STORAGE_KEY_PREFIX = '@SparkyFitness/enrichedSessions.v3';
+const LEGACY_STORAGE_KEY_PREFIXES = [
+  '@SparkyFitness/enrichedSessions',
+  '@SparkyFitness/enrichedSessions.v2',
+];
 
 /**
  * Entries kept before the oldest are evicted. Each key is short (an id plus a
@@ -175,42 +153,14 @@ export const sessionTelemetryKey = (
   return `${id}:${changeMarker ?? ''}`;
 };
 
-/**
- * Keyed per server config, mirroring `autoSyncKeyForConfig` in
- * autoSyncCoordinator.ts.
- *
- * An entry means "THIS server durably holds this session's telemetry", and
- * that claim does not carry across a server switch. Switching from A to B with
- * one shared bucket would leave A's keys suppressing collection for B, so B
- * received summary-only workouts and never got their GPS or sample series —
- * and unlike the sync cursor there is no window that eventually re-covers
- * them, because the cache has no expiry.
- */
-const storageKeyForScope = (scope: string): string =>
-  `${STORAGE_KEY_PREFIX}:${scope}`;
+// The sync run supplies the verified import destination (server address
+// and profile). Never look up the active login again during a queued write.
+const storageKeyForScope = (scope: string) => `${STORAGE_KEY_PREFIX}:${scope}`;
 
-const activeScope = async (): Promise<string> => {
-  try {
-    return (await getActiveServerConfigId()) ?? UNSCOPED;
-  } catch {
-    return UNSCOPED;
-  }
-};
-
-// Loaded once per scope, then kept in memory. `loadPromise` collapses the
-// concurrent first calls that the enrichment fan-out makes into one read.
-//
-// The array carries insertion order, which is what eviction needs; `cacheIndex`
-// mirrors it for membership. Both matter: the route-consent prefetch asks about
-// every session in the window (up to ROUTE_PREFETCH_PAGE_SIZE ×
-// ROUTE_PREFETCH_MAX_PAGES of them) before it can tell which are enrichment
-// candidates, and a linear scan per session over MAX_ENRICHED_SESSION_KEYS is
-// millions of comparisons on the JS thread — the exact stall this whole change
-// exists to remove (#2191).
-let cache: string[] | null = null;
-let cacheIndex: Set<string> = new Set();
-let cacheScope: string | null = null;
-let loadPromise: Promise<string[]> | null = null;
+// Keep only the most recent scope in memory. Each caller holds its own
+// snapshot even if another profile starts loading before its read finishes.
+type Snapshot = { keys: string[]; index: Set<string> };
+let cached: { scope: string; snapshot: Promise<Snapshot> } | undefined;
 let legacyKeyCleared = false;
 
 /**
@@ -245,37 +195,26 @@ const readScope = async (scope: string): Promise<string[]> => {
   }
 };
 
-const load = async (): Promise<string[]> => {
-  const scope = await activeScope();
-  if (cache && cacheScope === scope) return cache;
-  // A scope change invalidates any in-flight read for the previous scope.
-  if (loadPromise && cacheScope === scope) return loadPromise;
-
-  cacheScope = scope;
-  loadPromise = (async () => {
-    const keys = await readScope(scope);
-    cache = keys;
-    cacheIndex = new Set(keys);
+const load = (scope: string): Promise<Snapshot> => {
+  if (cached?.scope === scope) return cached.snapshot;
+  const snapshot = readScope(scope).then(async (keys) => {
     if (!legacyKeyCleared) {
       legacyKeyCleared = true;
-      // Best effort: nothing reads these any more, so a failure costs only the
-      // orphaned entries.
       await sweepLegacyKeys();
     }
-    return keys;
-  })().finally(() => {
-    loadPromise = null;
+    return { keys, index: new Set(keys) };
   });
-  return loadPromise;
+  cached = { scope, snapshot };
+  return snapshot;
 };
 
-/** Whether this session's telemetry was already collected and uploaded. */
+/** Whether this destination already received the session's telemetry. */
 export const hasEnrichedSession = async (
+  scope: string | undefined,
   key: string | null
 ): Promise<boolean> => {
-  if (!key) return false;
-  await load();
-  return cacheIndex.has(key);
+  if (!scope || !key) return false;
+  return (await load(scope)).index.has(key);
 };
 
 /**
@@ -287,25 +226,26 @@ export const hasEnrichedSession = async (
  * through the backlog instead of re-reading the same newest few every time —
  * the budget bounds one run, this is what makes successive runs progress.
  */
-export const enrichedSessionOrder = async (): Promise<
-  ReadonlyMap<string, number>
-> => {
-  const list = await load();
+export const enrichedSessionOrder = async (
+  scope: string | undefined
+): Promise<ReadonlyMap<string, number>> => {
+  const list = scope ? (await load(scope)).keys : [];
   const order = new Map<string, number>();
   list.forEach((key, index) => order.set(key, index));
   return order;
 };
 
 /**
- * Whether this server holds any collected-telemetry records at all.
+ * Whether this profile on this server holds any collected-telemetry records at all.
  *
  * Used to decide whether offering "re-send workout details" is meaningful: with
  * an empty cache nothing is being skipped, so a forced run and a normal one do
  * exactly the same work and the choice is noise.
  */
-export const hasAnyEnrichedSessions = async (): Promise<boolean> => {
-  await load();
-  return cacheIndex.size > 0;
+export const hasAnyEnrichedSessions = async (
+  scope: string | undefined
+): Promise<boolean> => {
+  return scope ? (await load(scope)).keys.length > 0 : false;
 };
 
 // Commits are serialised. Without this, two runs (a foreground sync overlapping
@@ -314,16 +254,16 @@ export const hasAnyEnrichedSessions = async (): Promise<boolean> => {
 // from a stale base, discarding the first run's keys.
 let writeChain: Promise<void> = Promise.resolve();
 
-const commit = async (fresh: string[]): Promise<void> => {
-  const existing = await load();
+const commit = async (scope: string, fresh: string[]): Promise<void> => {
+  const existing = (await load(scope)).keys;
   // Re-adding an existing key moves it to the newest end, so sessions that keep
   // appearing in the sync window are not evicted by a one-off backfill burst.
   const merged = [...existing.filter((k) => !fresh.includes(k)), ...fresh];
   const trimmed = merged.slice(-MAX_ENRICHED_SESSION_KEYS);
-  const scope = cacheScope ?? (await activeScope());
-  cache = trimmed;
-  cacheIndex = new Set(trimmed);
-  cacheScope = scope;
+  cached = {
+    scope,
+    snapshot: Promise.resolve({ keys: trimmed, index: new Set(trimmed) }),
+  };
 
   try {
     await AsyncStorage.setItem(
@@ -355,12 +295,13 @@ const commit = async (fresh: string[]): Promise<void> => {
  * fractional telemetry values outright.
  */
 export const markEnrichedSessions = async (
+  scope: string | undefined,
   keys: (string | null)[]
 ): Promise<void> => {
   const fresh = keys.filter((k): k is string => Boolean(k));
-  if (fresh.length === 0) return;
+  if (!scope || fresh.length === 0) return;
 
-  const run = writeChain.then(() => commit(fresh));
+  const run = writeChain.then(() => commit(scope, fresh));
   // The chain must survive a rejected commit, or every later write is skipped.
   writeChain = run.catch(() => undefined);
   return run;
@@ -375,11 +316,8 @@ export const markEnrichedSessions = async (
  * "re-collect telemetry" control is the obvious use, and the reason to keep it
  * exported rather than fold it into the test helper below.
  */
-export const clearEnrichedSessions = async (): Promise<void> => {
-  const scope = await activeScope();
-  cache = [];
-  cacheIndex = new Set();
-  cacheScope = scope;
+export const clearEnrichedSessions = async (scope: string): Promise<void> => {
+  if (cached?.scope === scope) cached = undefined;
   try {
     await AsyncStorage.removeItem(storageKeyForScope(scope));
   } catch {
@@ -389,10 +327,7 @@ export const clearEnrichedSessions = async (): Promise<void> => {
 
 /** Drops the in-memory copy so the next read comes from storage (tests). */
 export const _resetEnrichedSessionCacheForTests = (): void => {
-  cache = null;
-  cacheIndex = new Set();
-  cacheScope = null;
-  loadPromise = null;
+  cached = undefined;
   legacyKeyCleared = false;
   writeChain = Promise.resolve();
 };
