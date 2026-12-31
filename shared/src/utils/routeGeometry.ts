@@ -272,10 +272,14 @@ type Xy = { x: number; y: number };
 export function localProjector(origin: LatLon): (p: LatLon) => Xy {
   const metresPerDegLat = (Math.PI * EARTH_RADIUS_M) / 180;
   const metresPerDegLon = metresPerDegLat * Math.cos(toRad(origin.lat));
-  return (p) => ({
-    x: (p.lon - origin.lon) * metresPerDegLon,
-    y: (p.lat - origin.lat) * metresPerDegLat,
-  });
+  return (p) => {
+    // The short way round the date line.
+    const dLon = p.lon - origin.lon;
+    return {
+      x: (dLon - 360 * Math.round(dLon / 360)) * metresPerDegLon,
+      y: (p.lat - origin.lat) * metresPerDegLat,
+    };
+  };
 }
 
 /** Distance from `p` to the segment `a`-`b`, and where along it (0 to 1). */

@@ -280,10 +280,17 @@ export function busiestMapArea(
   for (const area of areas.values()) {
     if (area.length > busiest.length) busiest = area;
   }
-  return routeBounds(
-    busiest.flatMap((b) => [
-      { lat: b.minLat, lon: b.minLon },
-      { lat: b.maxLat, lon: b.maxLon },
-    ])
-  );
+  const corners = busiest.flatMap((b) => [
+    { lat: b.minLat, lon: b.minLon },
+    { lat: b.maxLat, lon: b.maxLon },
+  ]);
+  const bounds = routeBounds(corners);
+  // Across the date line the plain bounds span the whole world; count the
+  // western side past 180 instead so the area stays small.
+  if (bounds && bounds.maxLon - bounds.minLon > 180) {
+    return routeBounds(
+      corners.map((p) => (p.lon < 0 ? { ...p, lon: p.lon + 360 } : p))
+    );
+  }
+  return bounds;
 }
