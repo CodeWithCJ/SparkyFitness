@@ -419,6 +419,8 @@ export type RootStackParamList = {
         fitnessTest?: FitnessTestType;
         /** A fitness test opens on the treadmill option when true, outdoors when false. */
         indoor?: boolean;
+        /** Opens with the pacer on for this race. */
+        raceId?: string;
       }
     | undefined;
   RunSummary: RunSummaryParams;

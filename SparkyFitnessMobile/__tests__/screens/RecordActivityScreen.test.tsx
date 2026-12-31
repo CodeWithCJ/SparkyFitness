@@ -13,6 +13,7 @@ import {
   getRecordingPreferences,
   hydrate,
   pauseRecording,
+  markRaceMarker,
   startRecording,
   markLap,
   setRecordingAudioCues,
@@ -29,7 +30,12 @@ import { useWatchConnectivity } from '../../src/hooks/useWatchConnectivity';
 import { useScreenHeader } from '../../src/hooks/useScreenHeader';
 import { startRunOnWatch } from '../../src/services/watchRunControl';
 import { useRunProgram } from '../../src/services/runProgramService';
-import { programStatus } from '@workspace/shared';
+import {
+  buildRacePacePlan,
+  programStatus,
+  type ListRacesResponse,
+  type Race,
+} from '@workspace/shared';
 import { saveRecordedActivity } from '../../src/services/gpsRecordingSave';
 import { queueRecordedRun } from '../../src/offline/runHandOver';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
@@ -54,6 +60,7 @@ jest.mock('../../src/services/gpsRecordingService', () => {
     useLatestGpsFix: jest.fn(() => ({ hacc: 6, t: Date.now() })),
     hydrate: jest.fn(() => Promise.resolve()),
     markLap: jest.fn(() => Promise.resolve(1)),
+    markRaceMarker: jest.fn(() => Promise.resolve()),
     startRecording: jest.fn(() => Promise.resolve()),
     pauseRecording: jest.fn(() => Promise.resolve()),
     resumeRecording: jest.fn(() => Promise.resolve()),
@@ -101,6 +108,10 @@ jest.mock('../../src/services/routeService', () => ({
   useRoutes: () => mockRoutes(),
   useRoute: (id: string) => mockRoute(id),
 }));
+const mockRaces = jest.fn(
+  () => ({ data: undefined }) as { data: ListRacesResponse | undefined }
+);
+jest.mock('../../src/hooks/useRaces', () => ({ useRaces: () => mockRaces() }));
 jest.mock('../../src/services/runProgramService', () => ({
   useRunProgram: jest.fn(),
   completeProgramWorkout: jest.fn(() => Promise.resolve()),
@@ -265,6 +276,7 @@ describe('RecordActivityScreen', () => {
     jest.clearAllMocks();
     mockRoutes.mockReturnValue({ routes: [] });
     mockRoute.mockReturnValue({ route: undefined });
+    mockRaces.mockReturnValue({ data: undefined });
     mockSuggestedRanges.mockReturnValue({ pace: null, heartRate: null });
     mockHeat.mockReturnValue(null);
     jest.mocked(useIndoorDistanceEstimate).mockReturnValue(null);
@@ -277,6 +289,127 @@ describe('RecordActivityScreen', () => {
       doneDay: null,
       loaded: true,
       refetch: jest.fn(() => Promise.resolve()),
+    });
+  });
+
+  describe('race pacer', () => {
+    const race = (over: Partial<Race> = {}): Race => ({
+      id: 'race-1',
+      name: 'City 10K',
+      race_date: '2099-05-01',
+      distance_km: 10,
+      surface: 'road',
+      goal_seconds: 3000,
+      official_seconds: null,
+      place: null,
+      field_size: null,
+      category: null,
+      notes: null,
+      exercise_entry_id: null,
+      run: null,
+      is_countdown: true,
+      pacing_strategy: null,
+      pacing_route_id: null,
+      ...over,
+    });
+    const withRaces = (...races: Race[]) =>
+      mockRaces.mockReturnValue({
+        data: { today: '2099-05-01', races, result_prompt: null },
+      });
+    const openFor = (raceId?: string) =>
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <RecordActivityScreen
+            {...props}
+            route={
+              {
+                key: 'RecordActivity',
+                name: 'RecordActivity',
+                params: raceId ? { raceId } : undefined,
+              } as never
+            }
+          />
+        </QueryClientProvider>
+      );
+
+    it('records with the plan and no auto-pause when opened from a race', async () => {
+      state(null);
+      withRaces(race({ id: 'other', race_date: '2099-05-01' }), race());
+      const screen = openFor('race-1');
+      await screen.findByText('Race pacer');
+      expect(screen.queryByText('Auto-pause')).toBeNull();
+      await act(async () => {
+        fireEvent.press(screen.getByText('Start'));
+      });
+      await waitFor(() => expect(startRecording).toHaveBeenCalled());
+      const options = jest.mocked(startRecording).mock.calls[0][0];
+      expect(options.autoPause).toBe(false);
+      expect(options.pacer).toMatchObject({
+        raceName: 'City 10K',
+        plan: { distanceMeters: 10_000, goalSeconds: 3000 },
+      });
+    });
+
+    it('is offered but off when the recorder is opened by itself', async () => {
+      state(null);
+      withRaces(race());
+      const screen = openFor();
+      await screen.findByText('Race pacer');
+      await act(async () => {
+        fireEvent.press(screen.getByText('Start'));
+      });
+      await waitFor(() => expect(startRecording).toHaveBeenCalled());
+      const options = jest.mocked(startRecording).mock.calls[0][0];
+      expect(options.pacer).toBeUndefined();
+      expect(options.autoPause).toBe(true);
+    });
+
+    it('is not offered without a coming race that has a goal', async () => {
+      state(null);
+      withRaces(
+        race({ goal_seconds: null }),
+        race({ id: 'old', race_date: '2099-04-01' }),
+        race({ id: 'done', official_seconds: 2990 })
+      );
+      const screen = await renderScreen();
+      expect(screen.queryByText('Race pacer')).toBeNull();
+    });
+
+    it('leaves out a race that passed since the phone kept its copy', async () => {
+      state(null);
+      mockRaces.mockReturnValue({
+        data: {
+          today: '2020-05-01',
+          races: [race({ race_date: '2020-05-02' })],
+          result_prompt: null,
+        },
+      });
+      const screen = await renderScreen();
+      expect(screen.queryByText('Race pacer')).toBeNull();
+    });
+
+    it('shows how the race is going and takes a marker', async () => {
+      const plan = buildRacePacePlan({
+        distanceMeters: 5000,
+        goalSeconds: 1500,
+        splitMeters: 1000,
+      })!;
+      // 2 km after 560 s: 40 s in hand on 5:00 per km.
+      state(
+        session({
+          startedAt: Date.now() - 560_000,
+          pacer: { plan, raceName: 'City 5K' },
+        }),
+        track.slice(0, 9)
+      );
+      const screen = await renderScreen();
+      expect(screen.getByText('City 5K · goal 25:00')).toBeTruthy();
+      expect(screen.getByText(/^0:(39|40) ahead$/)).toBeTruthy();
+      expect(
+        screen.getByText(/^Run 5:00 \/km · finish about 23:2\d$/)
+      ).toBeTruthy();
+      fireEvent.press(screen.getByText('I am at the 2 km marker'));
+      expect(markRaceMarker).toHaveBeenCalledWith(2000);
     });
   });
 

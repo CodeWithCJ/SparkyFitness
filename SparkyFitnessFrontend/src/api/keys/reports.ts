@@ -10,6 +10,9 @@ export const reportKeys = {
   races: (userId?: string) => ['reports', 'races', 'log', userId] as const,
   raceRuns: (date: string, userId?: string) =>
     ['reports', 'races', 'runs', date, userId] as const,
+  savedRoutes: (userId?: string) => ['reports', 'savedRoutes', userId] as const,
+  savedRoute: (id: string, userId?: string) =>
+    ['reports', 'savedRoute', id, userId] as const,
   stress: {
     all: ['reports', 'stress'] as const,
     raw: (userId?: string) => ['reports', 'stress', 'raw', { userId }] as const,

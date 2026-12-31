@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-30_
+_Last updated: 2026-12-31_
 
 This is the repo-root monorepo guide for SparkyFitness. Use it to choose the right package, understand shared repo-level rules, and find the next guide to read.
 
@@ -100,7 +100,7 @@ Owner-only `/api/v2/injuries` over `injuries` and `injury_checkins`; contract `s
 
 ## Race log
 
-Owner-only `/api/v2/races` over one `races` table; contract `shared/src/schemas/api/Races.api.zod.ts`, bests, sections and recovery weeks in `shared/src/utils/raceLog.ts`. The race counted down to is `run_goals.race_id`; `/api/v2/run-goals` still answers `race_name`, `race_date` and `race_distance_km` for older apps, and `models/runGoalRepository.ts` is the only place that reads or writes them. Results are typed by hand: race bests use official times, never GPS, and skip trail. Age grade (`shared/src/utils/ageGrade.ts`, CC0 2025 road tables) is for road, 5K to marathon, on the age on race day. Finished races give badges and no XP. A linked run can be deleted without losing the race. Web: `pages/Reports/Races/` (card in Reports → Exercise). Mobile: `screens/RacesScreen.tsx`, `screens/RaceDetailScreen.tsx`.
+Owner-only `/api/v2/races` over one `races` table; contract `shared/src/schemas/api/Races.api.zod.ts`, bests, sections and recovery weeks in `shared/src/utils/raceLog.ts`. The race counted down to is `run_goals.race_id`; `/api/v2/run-goals` still answers `race_name`, `race_date` and `race_distance_km` for older apps, and `models/runGoalRepository.ts` is the only place that reads or writes them. Results are typed by hand: race bests use official times, never GPS, and skip trail. Age grade (`shared/src/utils/ageGrade.ts`, CC0 2025 road tables) is for road, 5K to marathon, on the age on race day. Finished races give badges and no XP. A linked run can be deleted without losing the race. A coming race has a pacing plan (`pacing_strategy`, `pacing_route_id`; absent from an older server): splits, live ahead or behind and course markers are worked out only by `shared/src/utils/racePacing.ts`, never stored. The phone recorder follows it through `RecordingSession.pacer` and `SparkyFitnessMobile/src/utils/racePacer.ts`, on the time since Start with stops included. Not built yet: the pacer on the watches. Web: `pages/Reports/Races/` (card in Reports → Exercise). Mobile: `screens/RacesScreen.tsx`, `screens/RaceDetailScreen.tsx`.
 
 ## Recipe Ingredient Imports
 

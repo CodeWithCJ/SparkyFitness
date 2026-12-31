@@ -4,6 +4,7 @@ import {
   raceStandardOf,
   type Race,
   type RaceBestDistance,
+  type RaceCourseUse,
 } from '@workspace/shared';
 import { formatLocalizedNumber } from '../localization';
 import { distanceFromKm } from './unitConversions';
@@ -58,3 +59,36 @@ export const raceSurfaceName = (
     trail: t('races.surface.trail', { defaultValue: 'Trail' }),
     track: t('races.surface.track', { defaultValue: 'Track' }),
   })[surface];
+
+/** Why a pacing plan is flat although a course was chosen, or that it is not. */
+export const raceCourseNote = (
+  t: TFunction,
+  course: RaceCourseUse,
+  courseMissing: boolean
+): string | null => {
+  if (courseMissing) {
+    return t('races.pacing.courseMissing', {
+      defaultValue:
+        'The course has not loaded, so this plan is for a flat race.',
+    });
+  }
+  switch (course) {
+    case 'used':
+      return t('races.pacing.hills', {
+        defaultValue:
+          'Slower uphill and faster downhill, following the course. A guide, not a rule.',
+      });
+    case 'no_elevation':
+      return t('races.pacing.noElevation', {
+        defaultValue:
+          'This course has no heights, so the plan is for a flat race.',
+      });
+    case 'distance_mismatch':
+      return t('races.pacing.mismatch', {
+        defaultValue:
+          'This course is not the length of the race, so the plan is for a flat race.',
+      });
+    default:
+      return null;
+  }
+};

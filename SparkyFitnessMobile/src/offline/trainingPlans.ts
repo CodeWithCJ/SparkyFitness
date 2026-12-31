@@ -7,6 +7,7 @@ import {
   trainingCalendarCacheKey,
 } from '../services/api/reportsApi';
 import { fetchRunGoalsFromServer } from '../services/api/runGoalsApi';
+import { fetchRacesFromServer } from '../services/api/racesApi';
 import { fetchFitnessTestsFromServer } from '../services/api/fitnessTestApi';
 import { fetchRoutesFromServer } from '../services/api/routeApi';
 import { fetchShoesFromServer } from '../services/api/shoesApi';
@@ -69,7 +70,7 @@ export async function refreshTrainingPlans(
     errors.push(error);
   }
 
-  // The rest of the running screens: goals, fitness tests, saved routes (the
+  // The rest of the running screens: goals, races, fitness tests, saved routes (the
   // list; a route opened while online is kept on its own) and shoes.
   const keepDocument = async (
     collection: string,
@@ -89,6 +90,11 @@ export async function refreshTrainingPlans(
     CACHE_COLLECTIONS.runGoals,
     SINGLE_DOCUMENT_KEY,
     fetchRunGoalsFromServer
+  );
+  await keepDocument(
+    CACHE_COLLECTIONS.races,
+    SINGLE_DOCUMENT_KEY,
+    fetchRacesFromServer
   );
   await keepDocument(
     CACHE_COLLECTIONS.fitnessTests,

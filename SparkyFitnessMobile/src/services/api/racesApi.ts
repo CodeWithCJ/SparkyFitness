@@ -7,15 +7,28 @@ import type {
   UpdateRaceBody,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
+import { cachedRead } from '../../offline/cachedRead';
+import {
+  CACHE_COLLECTIONS,
+  SINGLE_DOCUMENT_KEY,
+} from '../../offline/collections';
 
 const SERVICE = 'Races API';
 
-export const fetchRaces = (): Promise<ListRacesResponse> =>
+export const fetchRacesFromServer = (): Promise<ListRacesResponse> =>
   apiFetch<ListRacesResponse>({
     endpoint: '/api/v2/races',
     serviceName: SERVICE,
     operation: 'fetch races',
   });
+
+/** Kept on the phone: race day is often spent away from a home server. */
+export const fetchRaces = (): Promise<ListRacesResponse> =>
+  cachedRead(
+    CACHE_COLLECTIONS.races,
+    SINGLE_DOCUMENT_KEY,
+    fetchRacesFromServer
+  );
 
 export const fetchRaceRuns = async (date: string): Promise<RaceRun[]> =>
   (
