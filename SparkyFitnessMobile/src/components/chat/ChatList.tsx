@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Keyboard, Pressable, Text, View } from 'react-native';
 import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
@@ -99,6 +99,8 @@ export default function ChatList({
         onPress={() => {
           setStage({ kind: 'list' });
           onShow();
+          // The composer's keyboard would cover the list.
+          Keyboard.dismiss();
           sheetRef.current?.present();
         }}
         className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 rounded-lg border border-border-subtle bg-surface px-3 active:opacity-70"

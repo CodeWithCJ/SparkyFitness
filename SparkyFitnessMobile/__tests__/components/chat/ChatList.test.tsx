@@ -1,4 +1,5 @@
 import React from 'react';
+import { Keyboard } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import ChatList from '../../../src/components/chat/ChatList';
 
@@ -67,4 +68,15 @@ it('says what a new, an empty and a failed list are', () => {
   expect(screen.getByLabelText('Your chats. Show your chats')).toBeTruthy();
   fireEvent.press(screen.getByText('Retry'));
   expect(actions.onShow).toHaveBeenCalledTimes(1);
+});
+
+it('puts the keyboard away, which would cover the list', () => {
+  const dismiss = jest.spyOn(Keyboard, 'dismiss');
+  try {
+    const screen = show();
+    fireEvent.press(screen.getByTestId('chat-list-open'));
+    expect(dismiss).toHaveBeenCalled();
+  } finally {
+    dismiss.mockRestore();
+  }
 });
