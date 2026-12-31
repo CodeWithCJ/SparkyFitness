@@ -431,7 +431,19 @@ Every change needs confirmed=true after the user has agreed.`,
             const program = await adjustRunProgram(
               userId,
               'assistant',
-              (state) => applyRealign(realignInputFor(state.program, tz, args)),
+              (state) =>
+                applyRealign(
+                  realignInputFor(
+                    {
+                      ...state.program,
+                      pauses: existing.pauses,
+                      time_off_quiet: existing.time_off_quiet,
+                      time_off_handled_on: existing.time_off_handled_on,
+                    },
+                    tz,
+                    args
+                  )
+                ),
               userId
             );
             if (!program) return NO_PROGRAM;

@@ -224,8 +224,9 @@ const TimeOffCard = ({ variant, offerStart = true }: TimeOffCardProps) => {
           .slice(-5)
           .reverse()
       : [];
-  // Another stretch can only be added once the current one is settled.
-  const showStart = !text && offerStart;
+  // Another stretch can be added once the current one is settled, and on the
+  // way back, for someone who falls ill again. The dates are checked for overlap.
+  const showStart = offerStart && (!text || status.phase === 'returning');
   if (!text && !showStart && past.length === 0 && !dialog) return null;
 
   return (
