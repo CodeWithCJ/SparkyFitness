@@ -234,39 +234,6 @@ function useSparkyChatRuntime({
   initialMessages: InitialMessages;
 }) {
   const { t } = useTranslation();
-  // A new chat gets its ID with the first message, while the thread stays.
-  const [savedChat] = useState(() => {
-    let id = chatId;
-    let hasLeft = false;
-    return {
-      setLeft: (left: boolean) => {
-        hasLeft = left;
-      },
-      fetch: (async (input, init) => {
-        // The thread was left while its new chat was being saved. The message
-        // still goes out, and the server answers it.
-        if (init?.signal?.aborted && hasLeft) {
-          const response = await chatFetch(input, {
-            ...init,
-            signal: undefined,
-          });
-          void response.body?.cancel().catch(() => {});
-          throw init.signal.reason;
-        }
-        return chatFetch(input, init);
-      }) as typeof chatFetch,
-      getId: () => id ?? null,
-      isSaved: () => id !== undefined,
-      save: async (create: () => Promise<string>) => {
-        id = await create();
-      },
-    };
-  });
-  // A layout effect: the runtime aborts before other effects are cleaned up.
-  useLayoutEffect(() => {
-    savedChat.setLeft(false);
-    return () => savedChat.setLeft(true);
-  }, [savedChat]);
   const reportError = useCallback(
     (error: Error) => {
       addLog('Chat stream error', 'ERROR', [error?.message ?? String(error)]);
@@ -282,6 +249,57 @@ function useSparkyChatRuntime({
     },
     [t]
   );
+  // A new chat gets its ID with the first message, while the thread stays.
+  const [savedChat] = useState(() => {
+    let id = chatId;
+    let saving: Promise<void> | undefined;
+    let isLeft = false;
+    let hasLeft = false;
+    return {
+      setLeft: (left: boolean) => {
+        isLeft = left;
+      },
+      // Stop cuts a message off too, also when the thread is left after it.
+      onAbort: () => {
+        hasLeft = isLeft;
+      },
+      fetch: (async (input, init) => {
+        // The thread was left while its new chat was being saved. The message
+        // still goes out, and the server answers it.
+        if (init?.signal?.aborted && hasLeft) {
+          try {
+            const response = await chatFetch(input, {
+              ...init,
+              signal: undefined,
+            });
+            if (response.ok) void response.body?.cancel().catch(() => {});
+            else reportError(new Error(await response.text()));
+          } catch (error) {
+            reportError(error as Error);
+          }
+          throw init.signal.reason;
+        }
+        return chatFetch(input, init);
+      }) as typeof chatFetch,
+      getId: () => id ?? null,
+      isSaved: () => id !== undefined,
+      save: (create: () => Promise<string>) =>
+        (saving ??= create().then(
+          (saved) => {
+            id = saved;
+          },
+          (error) => {
+            saving = undefined;
+            throw error;
+          }
+        )),
+    };
+  });
+  // A layout effect: the runtime aborts before other effects are cleaned up.
+  useLayoutEffect(() => {
+    savedChat.setLeft(false);
+    return () => savedChat.setLeft(true);
+  }, [savedChat]);
   const { begin, finish, handleError, stop } = useChatTurnRecovery(
     serverConfig,
     coachId,
@@ -297,6 +315,7 @@ function useSparkyChatRuntime({
         api: `${normalizeUrl(serverConfig.url)}/api/chat/stream`,
         // expo/fetch exposes a real ReadableStream body; RN's global fetch does not.
         fetch: savedChat.fetch,
+        onAbort: savedChat.onAbort,
         // Resolved per request so auth/proxy headers stay current.
         headers: async () => {
           const config = await getActiveServerConfig();
@@ -1923,7 +1942,7 @@ export default function ChatScreen({
     isError: isHistoryError,
     refetch: refetchHistory,
   } = useChatHistory({ enabled: !!baseUrl && loadsHistory, coachId, chatId });
-  // A chat not saved yet shares the original's cache entry.
+  // Without loading, the query still answers with what an earlier visit cached.
   const historyData = loadsHistory ? loadedHistory : undefined;
   // Also pending for a moment, without loading, when a deleted message starts
   // the load again.

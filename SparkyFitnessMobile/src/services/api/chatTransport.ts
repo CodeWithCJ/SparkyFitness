@@ -26,7 +26,32 @@ export const chatFetch: typeof globalThis.fetch = async (input, init) => {
   }
 };
 
+type NativeChatTransportOptions = NonNullable<
+  ConstructorParameters<typeof AssistantChatTransport<Seed[number]>>[0]
+> & {
+  /** A message was cut off, which its request learns only later. */
+  onAbort?: () => void;
+};
+
 export class NativeChatTransport extends AssistantChatTransport<Seed[number]> {
+  private readonly onAbort?: () => void;
+
+  // The library copies a transport from this one argument alone.
+  constructor(options: NativeChatTransportOptions) {
+    super(options);
+    this.onAbort = options.onAbort;
+  }
+
+  override sendMessages(
+    options: Parameters<AssistantChatTransport<Seed[number]>['sendMessages']>[0]
+  ) {
+    if (this.onAbort)
+      options.abortSignal?.addEventListener('abort', this.onAbort, {
+        once: true,
+      });
+    return super.sendMessages(options);
+  }
+
   protected override processResponseStream(
     body: ReadableStream<Uint8Array<ArrayBufferLike>>
   ) {

@@ -692,7 +692,12 @@ async function sendChatTurn(
   if (status && typeof status === 'object' && 'error' in status) {
     return res.status(422).json({ error: status.error });
   }
-  if (status === 'pending') return res.set('Retry-After', '2').sendStatus(503);
+  if (status === 'pending') {
+    // The second header tells this from the 503 of a proxy or a maintenance page.
+    return res
+      .set({ 'Retry-After': '2', 'X-Turn-State': 'pending' })
+      .sendStatus(503);
+  }
   if (status === 'gone') return res.sendStatus(410);
   return res.sendStatus(404);
 }

@@ -66,12 +66,14 @@ describe('createTurnFetch', () => {
   const fetchMock = jest.fn();
   const reload = jest.fn();
   const onWait = jest.fn();
+  const onUnsent = jest.fn();
   let isJoinWanted = true;
   let hasLeft = false;
   const turnFetch = () =>
     createTurnFetch({
       getTurnId: () => 'turn-1',
       hasLeft: () => hasLeft,
+      onUnsent,
       isJoinWanted: () => isJoinWanted,
       reload,
       onWait,
@@ -89,6 +91,7 @@ describe('createTurnFetch', () => {
     fetchMock.mockReset();
     reload.mockReset();
     onWait.mockReset();
+    onUnsent.mockReset();
     isJoinWanted = true;
     hasLeft = false;
     globalThis.fetch = fetchMock;
@@ -245,7 +248,17 @@ describe('createTurnFetch', () => {
 
     it.each([
       ['a proxy gave up on it', reply(504), reply(200)],
-      ['it cannot be followed here', reply(503), null],
+      [
+        'it cannot be followed here',
+        {
+          ...reply(503),
+          headers: new Map([
+            ['Retry-After', '2'],
+            ['X-Turn-State', 'pending'],
+          ]),
+        } as unknown as Response,
+        null,
+      ],
     ])('goes on when %s', async (_name, first, probe) => {
       const closing = new AbortController();
       fetchMock.mockResolvedValueOnce(first);
@@ -267,11 +280,44 @@ describe('createTurnFetch', () => {
         ['/chat/stream', { method: 'POST', signal: undefined }],
       ]);
 
+      expect(onUnsent).not.toHaveBeenCalled();
+
       // Stop, on the other hand, ends it.
       hasLeft = false;
       fetchMock.mockReset().mockRejectedValue(leaving.signal.reason);
       await expect(send(leaving.signal)).rejects.toBe(leaving.signal.reason);
       expect(fetchMock.mock.lastCall![1].signal).toBe(leaving.signal);
+    });
+
+    it.each([
+      ['refused', reply(429, { error: 'Too many.' }), [], 'Too many.'],
+      ['lost behind a proxy', reply(504), [reply(404)], ''],
+      ['maintenance page', reply(503), [reply(404)], ''],
+    ])(
+      'says so when a message whose thread was left is not taken: %s',
+      async (_name, first, probes, error) => {
+        const leaving = new AbortController();
+        leaving.abort();
+        hasLeft = true;
+        fetchMock.mockResolvedValueOnce(first);
+        for (const probe of probes) fetchMock.mockResolvedValueOnce(probe);
+        const ended = expect(send(leaving.signal)).rejects.toBe(
+          leaving.signal.reason
+        );
+        await jest.advanceTimersByTimeAsync(2000);
+        await ended;
+        expect(onUnsent.mock.calls).toEqual([[new Error(error)]]);
+      }
+    );
+
+    it('shows the error of a maintenance page that asks to try later', async () => {
+      fetchMock
+        .mockResolvedValueOnce(reply(503))
+        .mockResolvedValueOnce(reply(404));
+      const sent = send();
+      await jest.advanceTimersByTimeAsync(2000);
+      expect((await sent).status).toBe(503);
+      expect(reload).not.toHaveBeenCalled();
     });
 
     it('takes the error of a proxy for no answer', async () => {

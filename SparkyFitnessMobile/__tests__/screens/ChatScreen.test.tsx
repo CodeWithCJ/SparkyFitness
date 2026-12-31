@@ -133,6 +133,7 @@ type TestTransportOptions = {
   };
 };
 let mockTransportOptions: TestTransportOptions;
+let mockTransport: { sendMessages: (options?: object) => void };
 const mockReconnect = jest.fn();
 const mockDecode = jest.fn();
 const mockRuntimeMount = jest.fn();
@@ -148,8 +149,12 @@ jest.mock('@assistant-ui/react-ai-sdk', () => ({
   __esModule: true,
   AssistantChatTransport: class AssistantChatTransport {
     constructor(options: TestTransportOptions) {
-      if (options.prepareSendMessagesRequest) mockTransportOptions = options;
+      if (options.prepareSendMessagesRequest) {
+        mockTransportOptions = options;
+        mockTransport = this;
+      }
     }
+    sendMessages() {}
     reconnectToStream = mockReconnect;
     processResponseStream(body: unknown) {
       return mockDecode(body);
@@ -3189,27 +3194,67 @@ describe('ChatScreen with several chats', () => {
     expect(body.conversationId).toBe('in the browser');
   });
 
-  it('still sends a first message whose chat was left while it was saved', async () => {
-    jest
-      .mocked(expoFetch)
-      .mockReset()
-      .mockResolvedValue({ ok: true } as never);
+  it.each([
+    ['left while it was saved', false, { ok: true }, 1, false],
+    ['stopped, then left', true, { ok: true }, 0, false],
+    [
+      'left, and says so when it is refused',
+      false,
+      { ok: false, text: async () => 'Too many.' },
+      1,
+      true,
+    ],
+  ])(
+    'sends a first message whose chat was %s',
+    async (_name, isStopped, reply, times, isShown) => {
+      jest
+        .mocked(expoFetch)
+        .mockReset()
+        .mockImplementation(async (_url, init) => {
+          if (init?.signal?.aborted) throw init.signal.reason;
+          return reply as never;
+        });
+      const toast = jest.spyOn(Toast, 'show').mockImplementation(() => {});
+      const screen = renderScreen();
+      await screen.findByTestId('composer-send');
+      fireEvent.press(screen.getByTestId('chat-list-new'));
+      const { fetch } = mockTransportOptions as unknown as {
+        fetch: typeof globalThis.fetch;
+      };
+      const cut = new AbortController();
+      // The library sends with a copy, made like this.
+      const Copied = mockTransport.constructor as new (
+        options: object
+      ) => typeof mockTransport;
+      new Copied(mockTransportOptions).sendMessages({
+        abortSignal: cut.signal,
+      });
+      if (isStopped) cut.abort();
+      fireEvent.press(screen.getByTestId('chat-row-original'));
+      cut.abort();
+      await expect(
+        fetch('/stream', { method: 'POST', signal: cut.signal })
+      ).rejects.toBeDefined();
+      expect(
+        jest.mocked(expoFetch).mock.calls.filter(([, init]) => !init?.signal)
+      ).toHaveLength(times);
+      expect(
+        toast.mock.calls.some(([shown]) => shown.text2 === 'Too many.')
+      ).toBe(isShown);
+      toast.mockRestore();
+    }
+  );
+
+  it('saves a new chat once, also for two messages at a time', async () => {
     const screen = renderScreen();
     await screen.findByTestId('composer-send');
     fireEvent.press(screen.getByTestId('chat-list-new'));
-    const { fetch } = mockTransportOptions as unknown as {
-      fetch: typeof globalThis.fetch;
-    };
-    const leaving = new AbortController();
-    fireEvent.press(screen.getByTestId('chat-row-original'));
-    leaving.abort();
-    await expect(
-      fetch('/stream', { method: 'POST', signal: leaving.signal })
-    ).rejects.toBe(leaving.signal.reason);
-    expect(expoFetch).toHaveBeenCalledWith('/stream', {
-      method: 'POST',
-      signal: undefined,
+    mockCreateChat.mockClear();
+    await act(async () => {
+      const sent = await Promise.all([send(), send()]);
+      expect(sent.map(({ body }) => body.chatId)).toEqual(['c2', 'c2']);
     });
+    expect(mockCreateChat).toHaveBeenCalledTimes(1);
   });
 
   it('tries to save a new chat again after a failure', async () => {

@@ -71,6 +71,13 @@ const MAX_PENDING_TRIES = 170;
 const isTurnPending = (response: Response) =>
   response.status === 503 && response.headers.has('Retry-After');
 
+/** The server's own word that it has the message, which a proxy cannot give. */
+const isMessageTaken = (response: Response) =>
+  isTurnPending(response) && response.headers.get('X-Turn-State') === 'pending';
+
+const isGatewayError = (response: Response) =>
+  [502, 503, 504].includes(response.status);
+
 export const pause = (
   signal: AbortSignal | null | undefined,
   milliseconds = RETRY_MS
@@ -171,6 +178,27 @@ const hasArrived = async (
   return false;
 };
 
+/** Sends a message nobody waits for; resolves to why it was not taken. */
+const sendUnwatched = async (
+  input: RequestInfo | URL,
+  init: RequestInit,
+  turnId: string | null
+): Promise<unknown> => {
+  let failure: unknown;
+  try {
+    const response = await fetch(input, init);
+    if (response.ok || isMessageTaken(response)) {
+      void response.body?.cancel().catch(() => {});
+      return null;
+    }
+    failure = new Error(await errorOf(response));
+    if (!isGatewayError(response)) return failure;
+  } catch (error) {
+    failure = error;
+  }
+  return turnId && (await hasArrived(turnId, init)) ? null : failure;
+};
+
 /** Whether an answer is still being written. */
 export const isTurnRunning = async (
   turnId: string,
@@ -204,9 +232,14 @@ const closed = (signal: AbortSignal | null | undefined) =>
 interface TurnFetchOptions {
   /** The turn being sent. */
   getTurnId: () => string | null;
-  /** Whether the thread went off screen. */
+  /** Whether the message being sent was cut off by leaving its thread. */
   hasLeft: () => boolean;
-  /** False once a message was sent: joining an older answer would mix them. */
+  /** A message whose thread was left did not reach the server. */
+  onUnsent: (error: unknown) => void;
+  /**
+   * False once a message was sent, which joining an older answer would mix
+   * with, or once that answer is being stopped.
+   */
   isJoinWanted: () => boolean;
   /**
    * Runs when the saved messages are the way to go on: the answer to join is
@@ -222,6 +255,7 @@ export const createTurnFetch =
   ({
     getTurnId,
     hasLeft,
+    onUnsent,
     isJoinWanted,
     reload,
     onWait,
@@ -230,8 +264,12 @@ export const createTurnFetch =
     const isJoining = init?.method === 'GET';
     // The thread was left while its message was being prepared.
     if (!isJoining && init?.signal?.aborted && hasLeft()) {
-      const response = await fetch(input, { ...init, signal: undefined });
-      void response.body?.cancel().catch(() => {});
+      const failure = await sendUnwatched(
+        input,
+        { ...init, signal: undefined },
+        getTurnId()
+      );
+      if (failure) onUnsent(failure);
       throw init.signal.reason;
     }
     let pendingTries = 0;
@@ -281,11 +319,11 @@ export const createTurnFetch =
       }
       // A proxy that gave up says nothing about the message, and 503 is also the
       // server's own word for an answer that cannot be followed here.
-      if (!isJoining && [502, 503, 504].includes(response.status)) {
+      if (!isJoining && isGatewayError(response)) {
         const turnId = getTurnId();
         if (
           turnId &&
-          (isTurnPending(response) || (await hasArrived(turnId, init)))
+          (isMessageTaken(response) || (await hasArrived(turnId, init)))
         ) {
           reload(false);
           return closed(init?.signal);

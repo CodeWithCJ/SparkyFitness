@@ -13,10 +13,8 @@ import {
   useChatHistoryQuery,
   useEndChatTurn,
 } from '@/hooks/AI/useSparkyChat';
-import {
-  AssistantChatTransport,
-  useChatRuntime,
-} from '@assistant-ui/react-ai-sdk';
+import { useChatRuntime } from '@assistant-ui/react-ai-sdk';
+import { ThreadTransport } from '@/utils/threadTransport';
 import type { AssistantRuntime } from '@assistant-ui/react';
 import { Thread } from '@/components/thread';
 import { useToast } from '@/hooks/use-toast';
@@ -106,9 +104,25 @@ const SparkyChatInner = ({
   // A new chat is saved with its first message, so opening one and leaving it
   // empty leaves nothing behind.
   const [getChatId] = useState(() => {
-    let id = chatId;
-    return async () => (id === undefined ? (id = await onStartChat()) : id);
+    let id = chatId === undefined ? undefined : Promise.resolve(chatId);
+    return () =>
+      (id ??= onStartChat().catch((error) => {
+        id = undefined;
+        throw error;
+      }));
   });
+
+  const showError = (error: unknown) =>
+    toast({
+      title: t('chat.sparkyChatInterface.chatError', 'Chat Error'),
+      description:
+        (error instanceof Error && error.message) ||
+        t(
+          'chat.sparkyChatInterface.failedToProcessMessagePlease',
+          'Failed to process message. Please check your AI service settings.'
+        ),
+      variant: 'destructive',
+    });
 
   const [isWaiting, setIsWaiting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
@@ -121,7 +135,8 @@ const SparkyChatInner = ({
         ? pending
         : null;
     const storage = createTurnStorage(joinable);
-    let hasSent = false;
+    let isJoinWanted = true;
+    let isLeft = false;
     let hasLeft = false;
     let getDraft = (): Draft | undefined => undefined;
     return {
@@ -130,11 +145,18 @@ const SparkyChatInner = ({
       },
       joinable,
       onSend: () => {
-        hasSent = true;
+        isJoinWanted = false;
         setIsWaiting(false);
       },
+      onStop: () => {
+        isJoinWanted = false;
+      },
       setLeft: (left: boolean) => {
-        hasLeft = left;
+        isLeft = left;
+      },
+      // Stop cuts a message off too, also when the thread is left after it.
+      onAbort: () => {
+        hasLeft = isLeft;
       },
       storage,
       options: {
@@ -144,7 +166,8 @@ const SparkyChatInner = ({
         fetch: createTurnFetch({
           getTurnId: storage.getStreamId,
           hasLeft: () => hasLeft,
-          isJoinWanted: () => !hasSent,
+          onUnsent: showError,
+          isJoinWanted: () => isJoinWanted,
           onWait: setIsWaiting,
           reload: (isSettled) => {
             if (isSettled && joinable) settledTurns.add(joinable);
@@ -234,9 +257,10 @@ const SparkyChatInner = ({
   const runtime = useChatRuntime({
     joinStrategy: 'none',
     sendAutomaticallyWhen: chatApprovalResponsesReady,
-    transport: new AssistantChatTransport({
+    transport: new ThreadTransport({
       api: '/api/chat/stream',
       ...turn.options,
+      onAbort: turn.onAbort,
       headers: forProfile(profileId),
       body: {
         approvals: true,
@@ -314,18 +338,7 @@ const SparkyChatInner = ({
       // Closing or switching the chat aborts too, but only Stop ends the answer.
       void endTurn(turnId, isAbort, isLeaving.current);
     },
-    onError: (error) => {
-      toast({
-        title: t('chat.sparkyChatInterface.chatError', 'Chat Error'),
-        description:
-          error.message ||
-          t(
-            'chat.sparkyChatInterface.failedToProcessMessagePlease',
-            'Failed to process message. Please check your AI service settings.'
-          ),
-        variant: 'destructive',
-      });
-    },
+    onError: showError,
   });
 
   useEffect(() => {
@@ -346,6 +359,7 @@ const SparkyChatInner = ({
 
   const stopWaiting = async () => {
     setIsStopping(true);
+    turn.onStop();
     await endTurn(turn.joinable, true, false);
     // Another server process notices the Stop, and saves what it has, within a
     // second or so.

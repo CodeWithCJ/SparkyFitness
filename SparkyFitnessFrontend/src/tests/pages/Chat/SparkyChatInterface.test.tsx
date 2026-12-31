@@ -218,7 +218,8 @@ describe('which chat a message is sent to', () => {
       chatId: 'new-chat',
       conversationId: 'conversation me:new-chat',
     };
-    expect(await send()).toEqual(sent);
+    // Also for two messages at a time.
+    expect(await Promise.all([send(), send()])).toEqual([sent, sent]);
     view.rerender(
       <SparkyChatInterface
         chatId="new-chat"
@@ -395,6 +396,54 @@ describe('leaving a thread while its answer is written', () => {
     expect(mockEndTurn).toHaveBeenLastCalledWith(second, true, true);
   });
 
+  it.each([
+    ['left', false, 1],
+    ['stopped, then left', true, 0],
+  ])(
+    'sends a message being prepared when its chat is %s',
+    async (_name, isStopped, times) => {
+      const original = globalThis.fetch;
+      const fetchMock = jest.fn((_url: string, init?: RequestInit) =>
+        init?.signal?.aborted
+          ? Promise.reject(init.signal.reason)
+          : Promise.resolve({ ok: true })
+      );
+      globalThis.fetch = fetchMock as never;
+      const { prototype } = AssistantChatTransport;
+      prototype.sendMessages = jest.fn();
+      try {
+        const view = open();
+        const { fetch: post } = transport() as unknown as {
+          fetch: typeof fetch;
+        };
+        const cut = new AbortController();
+        const { signal } = cut;
+        const instance = jest
+          .mocked(AssistantChatTransport)
+          .mock.instances.at(-1)!;
+        // The library sends with a copy, made like this.
+        const Copied = instance.constructor as new (
+          options: object
+        ) => typeof instance;
+        void new Copied(transport()).sendMessages({
+          abortSignal: signal,
+        } as never);
+        if (isStopped) cut.abort();
+        view.unmount();
+        cut.abort();
+        await expect(post('/stream', { method: 'POST', signal })).rejects.toBe(
+          signal.reason
+        );
+        expect(
+          fetchMock.mock.calls.filter(([, init]) => !init?.signal)
+        ).toHaveLength(times);
+      } finally {
+        globalThis.fetch = original;
+        Reflect.deleteProperty(prototype, 'sendMessages');
+      }
+    }
+  );
+
   it('knows that only the rest of an answer is sent after an approval', () => {
     mockHistory = waiting('turn-0');
     open();
@@ -505,9 +554,15 @@ it('can stop an answer it cannot show', async () => {
     expect(screen.getByRole('status')).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole('button')));
     expect(screen.getByRole('button')).toHaveProperty('disabled', true);
+    // The turn ends for the join before what was written is saved.
+    jest.mocked(globalThis.fetch).mockResolvedValue({
+      ok: false,
+      status: 410,
+      headers: new Map(),
+    } as never);
+    await act(() => jest.advanceTimersByTimeAsync(1999));
     expect(reload).not.toHaveBeenCalled();
-    // By then the server has saved what was written.
-    await act(() => jest.advanceTimersByTimeAsync(2000));
+    await act(() => jest.advanceTimersByTimeAsync(1));
     expect(mockEndTurn).toHaveBeenCalledWith('slow', true, false);
     expect(reload).toHaveBeenCalledTimes(1);
     closing.abort();

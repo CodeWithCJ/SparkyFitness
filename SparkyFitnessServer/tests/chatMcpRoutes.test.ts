@@ -455,6 +455,7 @@ describe('resumable chat turns', () => {
     );
     expect(remote.status).toBe(503);
     expect(remote.headers['retry-after']).toBe('2');
+    expect(remote.headers['x-turn-state']).toBe('pending');
     expect(chatService.processChatMessageStream).not.toHaveBeenCalled();
   });
 });

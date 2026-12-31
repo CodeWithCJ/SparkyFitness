@@ -23,6 +23,7 @@ export const fetchSparkyChats = async (): Promise<
       endpoint: BASE,
       serviceName: SERVICE,
       operation: 'list chats',
+      expectedStatus: 404,
     });
     return chats;
   } catch (error) {
