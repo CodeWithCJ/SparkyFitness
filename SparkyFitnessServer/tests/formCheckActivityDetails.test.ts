@@ -375,7 +375,7 @@ describe('guide form merging', () => {
     const merged = mergeCameraGuides(g1, g2);
     expect(merged.depthDiffers).toBe(true);
     expect(merged.guide.reps).toBe(10);
-    expect(merged.guide.form?.timing).toBeNull();
+    expect(merged.guide.form?.timing).toEqual({ lowerMs: 1200, liftMs: 1100 });
     expect(merged.guide.form?.checks.depth?.usual).toBeCloseTo(0.5, 2);
     expect(merged.guide.form?.checks.depth?.spread).toBeGreaterThanOrEqual(0.1);
   });
