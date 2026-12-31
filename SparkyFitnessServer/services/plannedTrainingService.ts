@@ -326,11 +326,12 @@ export async function loadPlannedTraining(
     matched,
     pauses,
     floors: zones.floors,
-    /** Everything planned from `planStart` to `planEnd`, without the
-     * sessions time off removed (unless one was matched to training). */
+    /**
+     * Everything planned from `planStart` to `planEnd`, without the sessions
+     * time off removed (unless one was matched to training).
+     */
     slots: slotsBetween(planStart, planEnd).filter(
-      (slot) =>
-        plannedIds.has(slot.id) || !isPausedDay(slot.day, pauses)
+      (slot) => plannedIds.has(slot.id) || !isPausedDay(slot.day, pauses)
     ),
     planEnd,
     plans,
