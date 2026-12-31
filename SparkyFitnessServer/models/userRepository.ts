@@ -1,3 +1,4 @@
+import { lockAccountChatsForDelete } from './chatRepository.js';
 import { listPostIdsOfUser, lockSocialUser } from './socialRepository.js';
 import { removePostPhotos } from '../services/social/photoService.js';
 import { PoolClient } from 'pg';
@@ -529,6 +530,7 @@ async function deleteUser(userId: string) {
     // lock keeps a post from being added between this read and the delete.
     await lockSocialUser(client, userId, 'exclusive');
     const socialPostIds = await listPostIdsOfUser(client, userId);
+    await lockAccountChatsForDelete(client, userId);
     // Everything the user owns goes with them. Diary entries belonging to other
     // users survive because the library foreign keys null their pointer instead
     // of cascading; the entry carries its own snapshot of name and nutrition.

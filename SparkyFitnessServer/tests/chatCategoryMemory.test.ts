@@ -46,6 +46,7 @@ describe('chat category memory', () => {
       chatCategoryKey('a', 'b', 's', 'c'),
       chatCategoryKey('a', 'a', 't', 'c'),
       chatCategoryKey('a', 'a', 's', 'd'),
+      chatCategoryKey('a', 'a', 's', 'c', 'second-chat'),
       chatCategoryKey('a', 'a', 's'),
     ])
       expect(recentCategorySets(other)).toEqual([]);
