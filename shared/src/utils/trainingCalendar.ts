@@ -836,6 +836,45 @@ export function weeklyPlanSlots(
 }
 
 /**
+ * How many days from `from` to `to`, both included, fall on one of `weekdays`
+ * and are off. The work depends on the number of pauses, not on the length of
+ * the range.
+ */
+function pausedTrainingDays(
+  from: string,
+  to: string,
+  weekdays: ReadonlySet<number>,
+  pauses: readonly DayPause[]
+): number {
+  const spans = pauses
+    .map((p) => ({
+      start: compareDays(p.start, from) > 0 ? p.start : from,
+      end: p.end === null || compareDays(p.end, to) > 0 ? to : p.end,
+    }))
+    .filter((s) => compareDays(s.start, s.end) <= 0)
+    .sort((a, b) => compareDays(a.start, b.start));
+  let count = 0;
+  let covered: string | null = null;
+  for (const span of spans) {
+    // Overlapping pauses count each day once.
+    const start =
+      covered !== null && compareDays(span.start, covered) <= 0
+        ? addDays(covered, 1)
+        : span.start;
+    if (compareDays(start, span.end) > 0) continue;
+    const length = daysBetween(start, span.end) + 1;
+    count += Math.floor(length / 7) * weekdays.size;
+    for (let i = 0; i < length % 7; i++) {
+      if (weekdays.has(dayOfWeek(addDays(start, i)))) count++;
+    }
+    if (covered === null || compareDays(span.end, covered) > 0) {
+      covered = span.end;
+    }
+  }
+  return count;
+}
+
+/**
  * The coming sessions of a sequential plan, laid in order onto its training
  * days from `from` on and starting over after the last one. `next` holds the
  * assignments still to do in the session that is due; the ones after it are
@@ -873,11 +912,13 @@ export function sequentialPlanSlots(
   // any distance ahead.
   const weeksAhead = Math.max(0, Math.floor(daysBetween(first, start) / 7));
   let done = weeksAhead * days.size;
-  if (pauses.length > 0) {
-    for (let i = 0; i < weeksAhead * 7; i++) {
-      const day = addDays(first, i);
-      if (days.has(dayOfWeek(day)) && isPausedDay(day, pauses)) done -= 1;
-    }
+  if (pauses.length > 0 && weeksAhead > 0) {
+    done -= pausedTrainingDays(
+      first,
+      addDays(first, weeksAhead * 7 - 1),
+      days,
+      pauses
+    );
   }
   const slots: PlanSlot[] = [];
   for (

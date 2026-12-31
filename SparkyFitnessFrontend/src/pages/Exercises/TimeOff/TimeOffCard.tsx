@@ -232,6 +232,15 @@ const TimeOffCard = ({ variant, offerStart = true }: TimeOffCardProps) => {
           (item) => item.id !== current?.id && item.start_date > today
         )
       : [];
+  const plannedLine = (item: (typeof breaks)[number]): string =>
+    item.end_date
+      ? t('timeOff.line.planned', 'Time off planned: {{from}} to {{until}}', {
+          from: day(item.start_date),
+          until: day(item.end_date),
+        })
+      : t('timeOff.line.plannedFrom', 'Time off planned from {{from}}', {
+          from: day(item.start_date),
+        });
   // Another stretch can be added once the current one is settled, and on the
   // way back, for someone who falls ill again. The dates are checked for overlap.
   const showStart = offerStart && (!text || status.phase === 'returning');
@@ -305,22 +314,7 @@ const TimeOffCard = ({ variant, offerStart = true }: TimeOffCardProps) => {
               key={item.id}
               className="flex items-center justify-between gap-2 px-3.5 py-1.5"
             >
-              <span>
-                {item.end_date
-                  ? t(
-                      'timeOff.line.planned',
-                      'Time off planned: {{from}} to {{until}}',
-                      {
-                        from: day(item.start_date),
-                        until: day(item.end_date),
-                      }
-                    )
-                  : t(
-                      'timeOff.line.plannedFrom',
-                      'Time off planned from {{from}}',
-                      { from: day(item.start_date) }
-                    )}
-              </span>
+              <span>{plannedLine(item)}</span>
               <span className="flex items-center gap-1">
                 <Button
                   {...small}
