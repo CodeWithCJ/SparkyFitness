@@ -3830,6 +3830,22 @@ CREATE TABLE public.exercise_entry_laps (
 
 
 --
+-- Name: exercise_entry_map_lines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exercise_entry_map_lines (
+    exercise_entry_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    sport character varying(30) NOT NULL,
+    lines text[] NOT NULL,
+    distance_meters double precision NOT NULL,
+    track_revision text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: exercise_entry_sets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -9956,6 +9972,14 @@ ALTER TABLE ONLY public.exercise_entry_laps
 
 
 --
+-- Name: exercise_entry_map_lines exercise_entry_map_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entry_map_lines
+    ADD CONSTRAINT exercise_entry_map_lines_pkey PRIMARY KEY (exercise_entry_id);
+
+
+--
 -- Name: exercise_entry_sets exercise_entry_sets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12308,6 +12332,13 @@ CREATE INDEX idx_exercise_entry_hr_zones_user_date ON public.exercise_entry_hr_z
 --
 
 CREATE INDEX idx_exercise_entry_laps_user_date ON public.exercise_entry_laps USING btree (user_id, entry_date DESC);
+
+
+--
+-- Name: idx_exercise_entry_map_lines_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_exercise_entry_map_lines_user_id ON public.exercise_entry_map_lines USING btree (user_id);
 
 
 --
@@ -15495,6 +15526,22 @@ ALTER TABLE ONLY public.exercise_entry_laps
 
 
 --
+-- Name: exercise_entry_map_lines exercise_entry_map_lines_exercise_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entry_map_lines
+    ADD CONSTRAINT exercise_entry_map_lines_exercise_entry_id_fkey FOREIGN KEY (exercise_entry_id) REFERENCES public.exercise_entry_gps_points(exercise_entry_id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_entry_map_lines exercise_entry_map_lines_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entry_map_lines
+    ADD CONSTRAINT exercise_entry_map_lines_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: exercise_entry_sets exercise_entry_sets_exercise_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -18593,6 +18640,12 @@ ALTER TABLE public.exercise_entry_hr_zones ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exercise_entry_laps ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: exercise_entry_map_lines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercise_entry_map_lines ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: exercise_entry_sets; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -19837,6 +19890,13 @@ CREATE POLICY owner_policy ON public.cycles USING ((user_id = public.authenticat
 --
 
 CREATE POLICY owner_policy ON public.daily_walking_loads USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: exercise_entry_map_lines owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.exercise_entry_map_lines USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -22697,6 +22757,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_entry_hr_zones TO spa
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_entry_laps TO sparky_app;
+
+
+--
+-- Name: TABLE exercise_entry_map_lines; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_entry_map_lines TO sparky_app;
 
 
 --
