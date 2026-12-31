@@ -170,11 +170,16 @@ const UseLastButton: React.FC<{
  * manual series for that day (#3848).
  */
 function isDailyCustomCategory(category: {
+  is_archived?: boolean;
   name: string;
   frequency: string | null | undefined;
   measurement_type: string | null | undefined;
 }): boolean {
-  return category.frequency === 'Daily' && !isRawSeriesCategory(category);
+  return (
+    !category.is_archived &&
+    category.frequency === 'Daily' &&
+    !isRawSeriesCategory(category)
+  );
 }
 
 // Compound measurements (such as stones and pounds) are one edit.

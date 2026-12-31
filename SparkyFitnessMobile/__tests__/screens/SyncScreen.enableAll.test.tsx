@@ -1,7 +1,10 @@
+import { loadLastSyncedTime } from '../../src/services/storage';
+import { fetchHealthDisplayData } from '../../src/services/healthDataDisplay';
 import { writebackAccount } from '../../src/services/shared/writebackAccount';
+import { importDecision } from '../../src/services/shared/importDestination';
 import { WRITEBACK_METRICS } from '../../src/WritebackMetrics';
 import React from 'react';
-import { Alert, Platform } from 'react-native';
+import { Alert, DeviceEventEmitter, Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import HealthDataWriteback from '../../src/components/HealthDataWriteback';
@@ -15,11 +18,16 @@ import { initializeI18n } from '../../src/localization/i18n';
 import {
   loadAllEnabledPermissions,
   refreshEnabledMetricPermissions,
+  refreshSubscriptions,
   loadHealthPreference,
   requestGrantedHealthPermissions,
   saveHealthPreference,
 } from '../../src/services/healthConnectService';
 import type { PermissionRequest } from '../../src/types/healthRecords';
+
+jest.mock('../../src/services/shared/importDestination', () => ({
+  importDecision: jest.fn(async () => 'pending'),
+}));
 
 jest.mock('../../src/services/healthConnectService', () => ({
   initHealthConnect: jest.fn().mockResolvedValue(true),
@@ -85,8 +93,12 @@ jest.mock('../../src/services/LogService', () => ({
   addLog: jest.fn(),
 }));
 
+let mockSyncSuccess: (timestamp: string) => void;
 jest.mock('../../src/hooks', () => ({
-  useSyncHealthData: () => ({ mutate: jest.fn(), isPending: false }),
+  useSyncHealthData: ({ onSuccess }: { onSuccess: typeof mockSyncSuccess }) => {
+    mockSyncSuccess = onSuccess;
+    return { mutate: jest.fn(), isPending: false };
+  },
   usePreferences: () => ({ preferences: null }),
 }));
 
@@ -188,6 +200,87 @@ describe('SyncScreen Enable All Health Metrics', () => {
     alertSpy.mockRestore();
   });
 
+  test('withholds paused workout reads until the destination is approved', async () => {
+    mockLoadPreference.mockImplementation(
+      async (key: string) => key === 'syncExerciseSessionEnabled'
+    );
+    try {
+      jest.mocked(importDecision).mockResolvedValueOnce('declined');
+      await act(async () => {
+        DeviceEventEmitter.emit('healthImportDecisionChanged');
+      });
+      expect(refreshEnabledMetricPermissions).toHaveBeenLastCalledWith(
+        null,
+        expect.any(Object)
+      );
+      jest.mocked(importDecision).mockResolvedValueOnce('allowed');
+      await act(async () => {
+        DeviceEventEmitter.emit('healthImportDecisionChanged');
+      });
+      expect(refreshEnabledMetricPermissions).toHaveBeenLastCalledWith(
+        expect.objectContaining({ isExerciseSessionSyncEnabled: true }),
+        expect.any(Object)
+      );
+    } finally {
+      mockLoadPreference.mockResolvedValue(false);
+    }
+  });
+
+  test('keeps a paused phone selection visible and offers a way to review it', async () => {
+    const review = jest.fn();
+    const listener = DeviceEventEmitter.addListener(
+      'reviewHealthImports',
+      review
+    );
+    try {
+      mockRequestGranted.mockResolvedValue(allPermissions());
+      await act(async () =>
+        fireEvent(metricSwitch('Weight'), 'valueChange', true)
+      );
+      expect(savedPreference('syncWeightEnabled')).toBe(true);
+      expect(screen.getByText('Health imports are off')).toBeTruthy();
+      expect(screen.getByText('Only enabled exports will run')).toBeTruthy();
+      expect(screen.getByText('Sync Now')).toBeDisabled();
+      expect(switchValue(metricSwitch('Weight'))).toBe(true);
+      expect(review).toHaveBeenCalledTimes(1);
+      fireEvent.press(screen.getByText('Review and enable imports'));
+      expect(review).toHaveBeenCalledTimes(2);
+    } finally {
+      listener.remove();
+    }
+  });
+
+  test('shows a new sync time even when the previous timestamp was unavailable', async () => {
+    jest.mocked(loadLastSyncedTime).mockResolvedValueOnce(undefined);
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    expect(screen.queryByText(/Last synced:/i)).toBeNull();
+    await act(async () => {
+      mockSyncSuccess(new Date().toISOString());
+    });
+    expect(screen.getByText(/Last synced:/i)).toBeTruthy();
+  });
+
+  test('reloads the preview on a profile switch even when range and units are unchanged', async () => {
+    const read = jest.mocked(fetchHealthDisplayData);
+    expect(read).toHaveBeenCalled();
+    read.mockClear();
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    expect(read).toHaveBeenCalled();
+  });
+
+  test('reconciles subscriptions with the verified owner after a partial bulk save', async () => {
+    mockRequestGranted.mockResolvedValue(allPermissions());
+    mockSavePreference.mockRejectedValueOnce(new Error('storage full'));
+    await pressEnableAll();
+    expect(mockSavePreference.mock.calls.length).toBeGreaterThan(1);
+    expect(refreshSubscriptions).toHaveBeenCalledWith(
+      expect.objectContaining({ importKey: expect.any(Function) })
+    );
+  });
   test('warns that date-range removal leaves sync enabled', () => {
     const sheet = screen.UNSAFE_getByType(DateRangeSheet);
     expect(sheet.props.description).toContain(
@@ -364,7 +457,7 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     );
   });
 
-  test('only local storage blocks read controls, even if identity stays pending', async () => {
+  test('only local storage blocks opting out while identity is pending, and a late answer preserves the edit', async () => {
     let finishLocal!: (value: boolean) => void;
     const weight = new Promise<boolean>((resolve) => {
       finishLocal = resolve;
@@ -375,7 +468,71 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     let finishIdentity!: () => void;
     jest.mocked(writebackAccount).mockReturnValueOnce(
       new Promise((resolve) => {
-        finishIdentity = () => resolve(null);
+        finishIdentity = () =>
+          resolve({
+            key: (k) => 'A:' + k,
+            importKey: (k) => 'A:' + k,
+            current: () => true,
+            check: () => {},
+          });
+      })
+    );
+    jest.mocked(importDecision).mockResolvedValueOnce('allowed');
+    jest.mocked(refreshEnabledMetricPermissions).mockClear();
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    expect(metricSwitch('Weight')).toBeDisabled();
+    await act(async () => finishLocal(true));
+    expect(switchValue(metricSwitch('Weight'))).toBe(true);
+    expect(metricSwitch('Weight')).toBeEnabled();
+    expect(metricSwitch('Steps')).toBeDisabled();
+    expect(screen.getByText('Sync Now')).toBeDisabled();
+    await act(async () =>
+      fireEvent(metricSwitch('Weight'), 'valueChange', false)
+    );
+    expect(savedPreference('syncWeightEnabled')).toBe(false);
+    expect(switchValue(metricSwitch('Weight'))).toBe(false);
+    await act(async () => finishIdentity());
+    expect(switchValue(metricSwitch('Weight'))).toBe(false);
+    expect(metricSwitch('Steps')).toBeEnabled();
+    expect(refreshEnabledMetricPermissions).not.toHaveBeenCalled();
+    expect(mockRequestGranted).not.toHaveBeenCalled();
+  });
+
+  test('can disable all saved imports offline without requesting permissions', async () => {
+    mockLoadPreference.mockResolvedValue(true);
+    jest.mocked(writebackAccount).mockResolvedValueOnce(null);
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    const all = screen.getByLabelText('Enable All Health Metrics');
+    expect(switchValue(all)).toBe(true);
+    expect(all).toBeEnabled();
+    await act(async () => fireEvent(all, 'valueChange', false));
+    for (const metric of HEALTH_METRICS)
+      expect(savedPreference(metric.preferenceKey)).toBe(false);
+    expect(switchValue(metricSwitch('Weight'))).toBe(false);
+    expect(screen.getByLabelText('Enable All Health Metrics')).toBeDisabled();
+    expect(screen.getByText('Sync Now')).toBeDisabled();
+    expect(mockRequestGranted).not.toHaveBeenCalled();
+    expect(refreshSubscriptions).toHaveBeenCalledWith(null);
+  });
+
+  test('shows the device selection after verification but keeps imports off until confirmed', async () => {
+    let finish!: () => void;
+    mockLoadPreference.mockImplementation(
+      async (key: string) => key === 'syncWeightEnabled'
+    );
+    jest.mocked(writebackAccount).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({
+            key: (k) => 'B:' + k,
+            importKey: (k) => 'B:' + k,
+            current: () => true,
+            check: () => {},
+          });
       })
     );
     await act(async () => {
@@ -384,22 +541,56 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     expect(metricSwitch('Steps')).toBeDisabled();
     expect(screen.getByLabelText('Enable All Health Metrics')).toBeDisabled();
     await act(async () => {
-      finishLocal(true);
+      finish();
     });
     expect(metricSwitch('Steps')).toBeEnabled();
-    expect(screen.getByLabelText('Enable All Health Metrics')).toBeEnabled();
-    mockRequestGranted.mockResolvedValue(allPermissions());
-    await act(async () => {
-      fireEvent(metricSwitch('Steps'), 'valueChange', true);
-    });
-    expect(mockLoadAllEnabled).toHaveBeenCalledWith(null);
-    expect(mockRequestGranted).toHaveBeenCalled();
-    await act(async () => {
-      finishIdentity();
-    });
     expect(switchValue(metricSwitch('Weight'))).toBe(true);
-    expect(switchValue(metricSwitch('Steps'))).toBe(true);
+    expect(screen.getByText('Health imports are off')).toBeTruthy();
+    expect(screen.getByText('Review and enable imports')).toBeTruthy();
   });
+
+  test.each(['failure', 'denied', 'switched', 'granted'])(
+    'stores the phone selection only after a grant to the same verified profile (%s)',
+    async (outcome) => {
+      let current = true;
+      jest.mocked(writebackAccount).mockResolvedValueOnce({
+        key: (k) => 'A:' + k,
+        importKey: (k) => 'A:' + k,
+        current: () => current,
+        check: () => {},
+      });
+      await act(async () => {
+        notifyAccountChanged();
+      });
+      let finish!: () => void;
+      mockRequestGranted.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            finish = () =>
+              outcome === 'failure'
+                ? reject(new Error('offline'))
+                : resolve(outcome === 'denied' ? [] : allPermissions());
+          })
+      );
+      await act(async () => {
+        fireEvent(metricSwitch('Steps'), 'valueChange', true);
+      });
+      expect(mockSavePreference).not.toHaveBeenCalled();
+      await act(async () => {
+        if (outcome === 'switched') {
+          current = false;
+          notifyAccountChanged();
+        }
+        finish();
+      });
+      if (outcome === 'granted')
+        expect(mockSavePreference).toHaveBeenCalledWith(
+          'syncStepsEnabled',
+          true
+        );
+      else expect(mockSavePreference).not.toHaveBeenCalled();
+    }
+  );
 
   test.each(['failure', 'denied', 'switched', 'granted'])(
     'persists an export opt-in only for a completed grant on the same account (%s)',
@@ -407,6 +598,7 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
       let current = true;
       jest.mocked(writebackAccount).mockResolvedValueOnce({
         key: (k) => 'A:' + k,
+        importKey: (k) => 'A:' + k,
         current: () => current,
         check: () => {},
       });
@@ -448,33 +640,11 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     }
   );
 
-  test('a delayed account check does not restore an old read switch or permission snapshot', async () => {
-    const account = await writebackAccount();
-    let finish!: () => void;
-    jest.mocked(writebackAccount).mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = () => resolve(account);
-      })
-    );
-    await act(async () => {
-      notifyAccountChanged();
-    });
-    jest.mocked(refreshEnabledMetricPermissions).mockClear();
-    mockRequestGranted.mockResolvedValue(allPermissions());
-    await act(async () => {
-      fireEvent(metricSwitch('Steps'), 'valueChange', true);
-    });
-    await act(async () => {
-      finish();
-    });
-    expect(switchValue(metricSwitch('Steps'))).toBe(true);
-    expect(refreshEnabledMetricPermissions).not.toHaveBeenCalled();
-  });
-
-  test('changing profiles during a device preference save does not report a denied read', async () => {
+  test('changing profiles during an import preference save does not report a denied read', async () => {
     let active = true;
     jest.mocked(writebackAccount).mockResolvedValueOnce({
       key: (k) => 'A:' + k,
+      importKey: (k) => 'A:' + k,
       current: () => active,
       check: () => {
         if (!active) throw new Error('Writeback account changed');
@@ -528,7 +698,7 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     expect(metricSwitch('Steps')).toBeDisabled();
   });
 
-  test('an unavailable profile allows local repair, but a failed inventory blocks Enable All', async () => {
+  test('an unavailable profile blocks both automatic repair and Enable All', async () => {
     jest.mocked(refreshEnabledMetricPermissions).mockClear();
     mockLoadPreference.mockImplementation(
       async (key: string) => key === 'syncWeightEnabled'
@@ -537,14 +707,24 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     await act(async () => {
       notifyAccountChanged();
     });
-    expect(refreshEnabledMetricPermissions).toHaveBeenCalledWith(
-      expect.objectContaining({ isWeightSyncEnabled: true }),
-      null
-    );
-    mockLoadAllEnabled.mockRejectedValueOnce(new Error('offline'));
+    expect(refreshEnabledMetricPermissions).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Enable All Health Metrics')).toBeDisabled();
     await pressEnableAll();
     expect(mockRequestGranted).not.toHaveBeenCalled();
     expect(mockSavePreference).not.toHaveBeenCalled();
+    expect(switchValue(metricSwitch('Weight'))).toBe(true);
+    expect(metricSwitch('Weight')).toBeEnabled();
+    expect(screen.queryByText('Review and enable imports')).toBeNull();
+    await act(async () =>
+      fireEvent(metricSwitch('Weight'), 'valueChange', false)
+    );
+    expect(savedPreference('syncWeightEnabled')).toBe(false);
+    expect(switchValue(metricSwitch('Weight'))).toBe(false);
+    expect(metricSwitch('Weight')).toBeDisabled();
+    expect(refreshSubscriptions).toHaveBeenCalledWith(null, {
+      recordType: 'Weight',
+      enabled: false,
+    });
   });
 
   test('reloads switches when removal fails before turning writeback off', async () => {
@@ -725,6 +905,7 @@ jest.mock('../../src/services/shared/writebackAccount', () => ({
   resetEmptyBodyDays: jest.fn(),
   writebackAccount: jest.fn(async () => ({
     key: (name: string) => name,
+    importKey: (name: string) => name,
     current: () => true,
     check: () => {},
   })),

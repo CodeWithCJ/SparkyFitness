@@ -1764,6 +1764,35 @@ $$;
 
 
 --
+-- Name: queue_xp_days_for_race(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.queue_xp_days_for_race() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  race public.races;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    race := OLD;
+  ELSE
+    race := NEW;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.global_settings WHERE enable_achievements)
+     -- Deleting an account deletes its races; nothing is left to score.
+     AND EXISTS (SELECT 1 FROM public."user" u WHERE u.id = race.user_id)
+     AND (race.official_seconds IS NOT NULL
+          OR (TG_OP = 'UPDATE' AND OLD.official_seconds IS NOT NULL)) THEN
+    INSERT INTO public.xp_score_queue (user_id, day)
+    VALUES (race.user_id, race.race_date);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: queue_xp_days_for_routine(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3080,6 +3109,7 @@ CREATE TABLE public.check_in_measurements (
     body_water_percentage numeric(5,2),
     bmr numeric(6,1),
     resting_heart_rate smallint,
+    body_water_mass_kg numeric,
     CONSTRAINT check_in_measurements_bmr_check CHECK (((bmr IS NULL) OR ((bmr >= (600)::numeric) AND (bmr <= (6000)::numeric)))),
     CONSTRAINT check_in_measurements_resting_heart_rate_check CHECK (((resting_heart_rate IS NULL) OR ((resting_heart_rate >= 25) AND (resting_heart_rate <= 250))))
 );
@@ -3090,6 +3120,13 @@ CREATE TABLE public.check_in_measurements (
 --
 
 COMMENT ON COLUMN public.check_in_measurements.bmr IS 'Basal Metabolic Rate (BMR) in kcal, measured from smart weight scale or synced from health provider. Applies only to its own entry_date; days without a reading fall back to the user''s BMR formula.';
+
+
+--
+-- Name: COLUMN check_in_measurements.body_water_mass_kg; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.check_in_measurements.body_water_mass_kg IS 'Water mass in kg, as received or calculated once from the paired or same-day weight. NULL when unknown. Independent of later weight edits.';
 
 
 --
@@ -3227,6 +3264,7 @@ CREATE TABLE public.custom_categories (
     schedule_interval_days integer,
     schedule_start_date date,
     reminder_times text[],
+    is_archived boolean DEFAULT false NOT NULL,
     CONSTRAINT custom_categories_frequency_check CHECK ((frequency = ANY (ARRAY['All'::text, 'Daily'::text, 'Hourly'::text]))),
     CONSTRAINT custom_categories_notes_length_check CHECK (((notes IS NULL) OR (char_length(notes) <= 500))),
     CONSTRAINT custom_categories_routine_boolean_check CHECK (((NOT is_routine) OR (data_type = 'boolean'::text))),
@@ -5341,7 +5379,11 @@ CREATE TABLE public.lab_reports (
     updated_by_user_id uuid,
     client_request_id uuid,
     origin text DEFAULT 'imported'::text NOT NULL,
-    CONSTRAINT lab_reports_origin_check CHECK ((origin = ANY (ARRAY['imported'::text, 'manual'::text, 'csv'::text])))
+    collected_time time without time zone,
+    revision integer DEFAULT 1 NOT NULL,
+    CONSTRAINT lab_reports_origin_check CHECK ((origin = ANY (ARRAY['imported'::text, 'manual'::text, 'csv'::text]))),
+    CONSTRAINT lab_reports_revision_check CHECK ((revision > 0)),
+    CONSTRAINT lab_reports_time_check CHECK (((collected_time IS NULL) OR ((collected_time < '24:00:00'::time without time zone) AND (EXTRACT(second FROM collected_time) = (0)::numeric))))
 );
 
 
@@ -5356,7 +5398,7 @@ COMMENT ON TABLE public.lab_reports IS 'One group of lab results. The original d
 -- Name: COLUMN lab_reports.client_request_id; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.lab_reports.client_request_id IS 'Key the client sent with the import, so a retried save returns this report instead of saving it again. NULL for imports without one.';
+COMMENT ON COLUMN public.lab_reports.client_request_id IS 'Per-user key for retrying a report save. Older imports may omit it.';
 
 
 --
@@ -5364,6 +5406,13 @@ COMMENT ON COLUMN public.lab_reports.client_request_id IS 'Key the client sent w
 --
 
 COMMENT ON COLUMN public.lab_reports.origin IS 'Import deletion covers imported and csv reports. Manual reports are kept.';
+
+
+--
+-- Name: COLUMN lab_reports.collected_time; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.lab_reports.collected_time IS 'Local collection time to the minute as printed, NULL if unknown.';
 
 
 --
@@ -5389,8 +5438,10 @@ CREATE TABLE public.lab_results (
     created_by_user_id uuid,
     updated_by_user_id uuid,
     report_id uuid,
+    report_position integer,
     fasting boolean,
     CONSTRAINT lab_results_one_marker_check CHECK (((marker_key IS NOT NULL) <> (custom_marker_id IS NOT NULL))),
+    CONSTRAINT lab_results_position_check CHECK (((report_position IS NULL) OR ((report_id IS NOT NULL) AND (report_position >= 0)))),
     CONSTRAINT lab_results_ref_range_check CHECK (((ref_range_low IS NULL) OR (ref_range_high IS NULL) OR (ref_range_low <= ref_range_high))),
     CONSTRAINT lab_results_source_check CHECK ((source = ANY (ARRAY['manual'::text, 'report'::text, 'fhir'::text]))),
     CONSTRAINT lab_results_value_check CHECK (((value_numeric IS NOT NULL) OR (value_text IS NOT NULL)))
@@ -5423,6 +5474,13 @@ COMMENT ON COLUMN public.lab_results.source IS 'How the result got here: manual,
 --
 
 COMMENT ON COLUMN public.lab_results.report_id IS 'The report this result belongs to. NULL for standalone results. Deleting a report deletes its results.';
+
+
+--
+-- Name: COLUMN lab_results.report_position; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.lab_results.report_position IS 'Zero-based row within a report, NULL for older or standalone results.';
 
 
 --
@@ -6662,6 +6720,36 @@ COMMENT ON COLUMN public.profiles.social_jetlag_hours IS 'Calculated Social Jetl
 
 
 --
+-- Name: races; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.races (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name character varying(100),
+    race_date date NOT NULL,
+    distance_km numeric(7,3),
+    surface character varying(10) DEFAULT 'road'::character varying NOT NULL,
+    goal_seconds integer,
+    official_seconds integer,
+    place integer,
+    field_size integer,
+    category character varying(50),
+    notes character varying(2000),
+    exercise_entry_id uuid,
+    result_prompted_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT races_distance_km_check CHECK (((distance_km IS NULL) OR ((distance_km > (0)::numeric) AND (distance_km <= (1000)::numeric)))),
+    CONSTRAINT races_field_size_check CHECK (((field_size IS NULL) OR (field_size > 0))),
+    CONSTRAINT races_goal_seconds_check CHECK (((goal_seconds IS NULL) OR (goal_seconds > 0))),
+    CONSTRAINT races_official_seconds_check CHECK (((official_seconds IS NULL) OR (official_seconds > 0))),
+    CONSTRAINT races_place_check CHECK (((place IS NULL) OR (place > 0))),
+    CONSTRAINT races_surface_check CHECK (((surface)::text = ANY ((ARRAY['road'::character varying, 'trail'::character varying, 'track'::character varying])::text[])))
+);
+
+
+--
 -- Name: rate_limit; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6761,13 +6849,9 @@ CREATE TABLE public.run_goals (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     user_id uuid NOT NULL,
     weekly_distance_km numeric(6,1),
-    race_name character varying(100),
-    race_date date,
-    race_distance_km numeric(6,2),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_run_goals_race_has_date CHECK (((race_date IS NOT NULL) OR ((race_name IS NULL) AND (race_distance_km IS NULL)))),
-    CONSTRAINT run_goals_race_distance_km_check CHECK (((race_distance_km IS NULL) OR ((race_distance_km > (0)::numeric) AND (race_distance_km <= (1000)::numeric)))),
+    race_id uuid,
     CONSTRAINT run_goals_weekly_distance_km_check CHECK (((weekly_distance_km IS NULL) OR ((weekly_distance_km > (0)::numeric) AND (weekly_distance_km <= (1000)::numeric))))
 );
 
@@ -10852,6 +10936,14 @@ ALTER TABLE ONLY public.pregnancy_photos
 
 
 --
+-- Name: races races_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.races
+    ADD CONSTRAINT races_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: rate_limit rate_limit_key_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13189,6 +13281,13 @@ CREATE INDEX idx_pregnancy_photos_user_id ON public.pregnancy_photos USING btree
 
 
 --
+-- Name: idx_races_user_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_races_user_date ON public.races USING btree (user_id, race_date DESC);
+
+
+--
 -- Name: idx_rate_limit_last_request; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -14310,6 +14409,13 @@ CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.sleep_entries REFEREN
 --
 
 CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.water_intake_entries REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.queue_xp_days('@.water_ml', 'TRUE');
+
+
+--
+-- Name: races queue_xp_days_race; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_race AFTER INSERT OR DELETE OR UPDATE ON public.races FOR EACH ROW EXECUTE FUNCTION public.queue_xp_days_for_race();
 
 
 --
@@ -16982,6 +17088,22 @@ ALTER TABLE ONLY public.profiles
 
 
 --
+-- Name: races races_exercise_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.races
+    ADD CONSTRAINT races_exercise_entry_id_fkey FOREIGN KEY (exercise_entry_id) REFERENCES public.exercise_entries(id) ON DELETE SET NULL;
+
+
+--
+-- Name: races races_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.races
+    ADD CONSTRAINT races_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: recipe_food_mappings recipe_food_mappings_food_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -17059,6 +17181,14 @@ ALTER TABLE ONLY public.routes
 
 ALTER TABLE ONLY public.routes
     ADD CONSTRAINT routes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: run_goals run_goals_race_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_goals
+    ADD CONSTRAINT run_goals_race_id_fkey FOREIGN KEY (race_id) REFERENCES public.races(id) ON DELETE SET NULL;
 
 
 --
@@ -20122,6 +20252,13 @@ CREATE POLICY owner_policy ON public.pregnancy_photos USING ((user_id = public.a
 
 
 --
+-- Name: races owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.races USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
 -- Name: recipe_food_mappings owner_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -20336,6 +20473,12 @@ ALTER TABLE public.pregnancy_photos ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: races; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.races ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: rate_limit; Type: ROW SECURITY; Schema: public; Owner: -
@@ -22144,6 +22287,13 @@ GRANT ALL ON FUNCTION public.queue_xp_days() TO sparky_app;
 
 
 --
+-- Name: FUNCTION queue_xp_days_for_race(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.queue_xp_days_for_race() TO sparky_app;
+
+
+--
 -- Name: FUNCTION queue_xp_days_for_routine(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -23394,6 +23544,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.pregnancy_photos TO sparky_app
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.profiles TO sparky_app;
+
+
+--
+-- Name: TABLE races; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.races TO sparky_app;
 
 
 --

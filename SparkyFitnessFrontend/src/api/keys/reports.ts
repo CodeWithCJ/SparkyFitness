@@ -6,6 +6,10 @@ import type {
 
 export const reportKeys = {
   all: ['reports'] as const,
+  allRaces: ['reports', 'races'] as const,
+  races: (userId?: string) => ['reports', 'races', 'log', userId] as const,
+  raceRuns: (date: string, userId?: string) =>
+    ['reports', 'races', 'runs', date, userId] as const,
   stress: {
     all: ['reports', 'stress'] as const,
     raw: (userId?: string) => ['reports', 'stress', 'raw', { userId }] as const,

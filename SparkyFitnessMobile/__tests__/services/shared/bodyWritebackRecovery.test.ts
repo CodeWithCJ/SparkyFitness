@@ -135,32 +135,38 @@ it('refuses malformed ranges instead of treating all dates as empty', async () =
   }
 });
 
-it('does not mark an existing paired body water mass empty when the daily weight is null', async () => {
-  await AsyncStorage.clear();
-  const entry_date = '2026-01-06';
-  const row = {
-    id: '1',
-    user_id: '1',
-    entry_date,
-    updated_at: '2026-01-10T15:00:00Z',
-    weight: null,
-    body_water_percentage: null,
-    body_water_mass_kg: 40,
-  };
-  await retryBodyWrites(
-    account,
-    '@HealthConnect',
-    ['2026-01-09', '2026-01-10'],
-    ['bodyWaterMass'],
-    jest.fn(),
-    new Map([[entry_date, row]])
-  );
-  expect(
-    await AsyncStorage.getItem(
-      '@HealthConnect:wb:owner:writebackBodyBodyWaterMassSig:' + entry_date
-    )
-  ).toBeNull();
-});
+it.each([
+  { body_water_percentage: 50, body_water_mass_kg: 40 },
+  { body_water_percentage: 50, body_water_mass_kg: null },
+  { body_water_percentage: null, body_water_mass_kg: 40 },
+])(
+  'does not mark paired or incomplete body water as an empty slot (%o)',
+  async (water) => {
+    await AsyncStorage.clear();
+    const entry_date = '2026-01-06';
+    const row = {
+      id: '1',
+      user_id: '1',
+      entry_date,
+      updated_at: '2026-01-10T15:00:00Z',
+      weight: null,
+      ...water,
+    };
+    await retryBodyWrites(
+      account,
+      '@HealthConnect',
+      ['2026-01-09', '2026-01-10'],
+      ['bodyWaterMass'],
+      jest.fn(),
+      new Map([[entry_date, row]])
+    );
+    expect(
+      await AsyncStorage.getItem(
+        '@HealthConnect:wb:owner:writebackBodyBodyWaterMassSig:' + entry_date
+      )
+    ).toBeNull();
+  }
+);
 
 it.each(['failed', 'stop'] as const)(
   'keeps a day-seven arrival pending after a %s result before the native write',
