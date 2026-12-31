@@ -12,6 +12,7 @@ import type { DashboardNavigation } from '../dashboard/cards/defineDashboardCard
 import { useBowelDay } from '../../hooks/useBowelTracking';
 import { usePreferences } from '../../hooks/usePreferences';
 import { useDeviceTimezone } from '../../hooks/useDeviceClock';
+import { formatLocalizedNumber } from '../../localization';
 import { bowelTime, bowelTypeTitle } from '../../utils/bowel';
 import { BowelWeekRow } from './BowelWeekRow';
 import { BristolDrawing } from './BristolDrawing';
@@ -82,8 +83,9 @@ export function BowelCardView({
               ? t('bowel.stats.noMovement', { defaultValue: 'No movement' })
               : day.count > 0
                 ? t('bowel.card.count', {
-                    defaultValue: '{{count}} movements',
+                    defaultValue: '{{formattedCount}} movements',
                     count: day.count,
+                    formattedCount: formatLocalizedNumber(day.count),
                   })
                 : t('bowel.stats.notLogged', { defaultValue: 'Not logged' })}
           </Text>

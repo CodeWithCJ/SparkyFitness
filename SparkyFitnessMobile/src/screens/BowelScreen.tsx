@@ -168,8 +168,9 @@ const BowelScreen: React.FC<Props> = ({ route, navigation }) => {
       ? day.last.entry_date === date
         ? bowelTime(day.last.occurred_at, timezone, preferences?.time_format)
         : t('bowel.stats.daysAgo', {
-            defaultValue: '{{count}} days ago',
+            defaultValue: '{{formattedCount}} days ago',
             count: day.days_since_last ?? 0,
+            formattedCount: formatLocalizedNumber(day.days_since_last ?? 0),
           })
       : t('bowel.stats.none', { defaultValue: 'None yet' });
     return (

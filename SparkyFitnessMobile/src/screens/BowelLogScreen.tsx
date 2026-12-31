@@ -138,8 +138,7 @@ function Chips<T extends string | number>({
   );
 }
 
-/** Logs a movement with its details, or edits one. Every detail is optional. */
-const BowelLogScreen: React.FC<Props> = ({ route, navigation }) => {
+const BowelLogForm: React.FC<Props> = ({ route, navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
@@ -464,6 +463,21 @@ const BowelLogScreen: React.FC<Props> = ({ route, navigation }) => {
 
       <TimeSheet ref={timeSheetRef} value={time} onSelectTime={setTime} />
     </View>
+  );
+};
+
+/**
+ * Logs a movement with its details, or edits one. Every detail is optional.
+ * A widget link can reach the screen while it is already open, which only
+ * swaps the params, so a different entry, day or type starts a fresh form.
+ */
+const BowelLogScreen: React.FC<Props> = (props) => {
+  const params = props.route.params;
+  return (
+    <BowelLogForm
+      key={[params?.entry?.id, params?.date, params?.bristolType].join('|')}
+      {...props}
+    />
   );
 };
 

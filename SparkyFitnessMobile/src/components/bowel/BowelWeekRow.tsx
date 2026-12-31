@@ -38,6 +38,7 @@ export const BowelWeekRow: React.FC<Props> = ({
     last,
     sampleHistory === undefined
   );
+  const weekCount = week.reduce((sum, day) => sum + day.count, 0);
   const marks = bowelCalendarDays([
     ...(sampleHistory ?? history?.entries ?? []).filter(
       (entry) => entry.entry_date !== last
@@ -48,8 +49,9 @@ export const BowelWeekRow: React.FC<Props> = ({
     <View
       className="flex-row gap-1"
       accessibilityLabel={t('bowel.weekA11y', {
-        defaultValue: '{{count}} movements in the last 7 days',
-        count: week.reduce((sum, day) => sum + day.count, 0),
+        defaultValue: '{{formattedCount}} movements in the last 7 days',
+        count: weekCount,
+        formattedCount: formatLocalizedNumber(weekCount),
       })}
     >
       {week.map((day) => {

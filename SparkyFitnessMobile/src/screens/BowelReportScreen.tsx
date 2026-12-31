@@ -1,6 +1,11 @@
 import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { addDays, BOWEL_CONSISTENCIES, type BowelDay } from '@workspace/shared';
+import {
+  addDays,
+  BOWEL_CONSISTENCIES,
+  knownBowelCount,
+  type BowelDay,
+} from '@workspace/shared';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useReportCustomization } from '../hooks/useReportCustomization';
 import { useBowelHistory } from '../hooks/useBowelTracking';
@@ -52,12 +57,23 @@ const BowelReportScreen: React.FC<Props> = () => {
     [history?.days]
   );
   const formatTooltip = useCallback(
-    (d: BowelDay & { day: string }) =>
-      t('bowelReport.tooltip', {
-        defaultValue: '{{count}} movements · {{date}}',
-        count: d.count,
-        date: formatTooltipDate(d.day),
-      }),
+    (d: BowelDay & { day: string }) => {
+      const date = formatTooltipDate(d.day);
+      const count = knownBowelCount(d);
+      // A day with nothing logged is unknown, not zero.
+      if (count === null) {
+        return t('bowelReport.tooltipUnlogged', {
+          defaultValue: 'Nothing logged · {{date}}',
+          date,
+        });
+      }
+      return t('bowelReport.tooltip', {
+        defaultValue: '{{formattedCount}} movements · {{date}}',
+        count,
+        formattedCount: formatLocalizedNumber(count),
+        date,
+      });
+    },
     [t]
   );
 
@@ -86,9 +102,10 @@ const BowelReportScreen: React.FC<Props> = () => {
   const hasData = summary.logged_days > 0;
   const ofTotal = (count: number, total: number) =>
     t('bowelReport.ofTotal', {
-      defaultValue: '{{count}} of {{total}}',
+      defaultValue: '{{formattedCount}} of {{formattedTotal}}',
       count,
-      total,
+      formattedCount: formatLocalizedNumber(count),
+      formattedTotal: formatLocalizedNumber(total),
     });
   const clock = (hour: number) =>
     formatLocalizedTimeOfDay(

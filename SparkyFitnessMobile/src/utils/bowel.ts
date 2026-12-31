@@ -7,6 +7,7 @@ import {
   type BowelMovementResponse,
   formatRaceTime,
 } from '@workspace/shared';
+import { formatLocalizedNumber } from '../localization';
 import { formatLocalizedTimeOfDay } from './medicationScheduleLocalization';
 
 export function bristolLabel(type: number, t: TFunction): string {
@@ -90,7 +91,7 @@ export function bowelTypeTitle(type: number | null, t: TFunction): string {
     ? t('bowel.typeUnknown', { defaultValue: 'Type not noted' })
     : t('bowel.typeNumbered', {
         defaultValue: 'Type {{type}}: {{name}}',
-        type,
+        type: formatLocalizedNumber(type),
         name: bristolLabel(type, t),
       });
 }
@@ -172,7 +173,7 @@ export function bowelDetails(
     entry.pain != null
       ? t('bowel.entry.pain', {
           defaultValue: 'Pain {{pain}}/10',
-          pain: entry.pain,
+          pain: formatLocalizedNumber(entry.pain),
         })
       : null,
     entry.duration_seconds != null

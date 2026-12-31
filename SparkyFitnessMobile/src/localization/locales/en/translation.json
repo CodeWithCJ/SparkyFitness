@@ -17278,15 +17278,15 @@
     "stats": {
       "notLogged": "Not logged",
       "noMovement": "No movement",
-      "daysAgo_one": "{{count}} day ago",
-      "daysAgo_other": "{{count}} days ago",
+      "daysAgo_one": "{{formattedCount}} day ago",
+      "daysAgo_other": "{{formattedCount}} days ago",
       "none": "None yet",
       "thisDay": "This day",
       "last": "Last one"
     },
     "card": {
-      "count_one": "{{count}} movement",
-      "count_other": "{{count}} movements"
+      "count_one": "{{formattedCount}} movement",
+      "count_other": "{{formattedCount}} movements"
     },
     "context": {
       "water": "{{litres}} L water",
@@ -17299,8 +17299,8 @@
       "title": "Around this time"
     },
     "warning": "Blood, or black or red stool, is worth telling a doctor about. Get urgent help if the bleeding is heavy or does not stop.",
-    "weekA11y_one": "{{count}} movement in the last 7 day",
-    "weekA11y_other": "{{count}} movements in the last 7 days",
+    "weekA11y_one": "{{formattedCount}} movement in the last 7 days",
+    "weekA11y_other": "{{formattedCount}} movements in the last 7 days",
     "bristol": {
       "1": "Hard lumps",
       "2": "Lumpy",
@@ -17422,12 +17422,13 @@
   },
   "bowelReport": {
     "title": "Bowel movements",
-    "tooltip_one": "{{count}} movement · {{date}}",
-    "tooltip_other": "{{count}} movements · {{date}}",
+    "tooltip_one": "{{formattedCount}} movement · {{date}}",
+    "tooltip_other": "{{formattedCount}} movements · {{date}}",
+    "tooltipUnlogged": "Nothing logged · {{date}}",
     "loadError": "Failed to load the bowel report.",
     "empty": "Nothing logged in this period",
-    "ofTotal_one": "{{count}} of {{total}}",
-    "ofTotal_other": "{{count}} of {{total}}",
+    "ofTotal_one": "{{formattedCount}} of {{formattedTotal}}",
+    "ofTotal_other": "{{formattedCount}} of {{formattedTotal}}",
     "perDay": "Per day",
     "daysSince": "Days since last",
     "usualTime": "Usual time",

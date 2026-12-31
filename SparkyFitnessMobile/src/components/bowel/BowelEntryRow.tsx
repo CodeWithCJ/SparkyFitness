@@ -58,8 +58,8 @@ function contextLines(
     lines.push(
       t('bowel.context.sleep', {
         defaultValue: 'Sleep before: {{hours}} h {{minutes}} m',
-        hours: Math.floor(context.sleep_minutes / 60),
-        minutes: context.sleep_minutes % 60,
+        hours: formatLocalizedNumber(Math.floor(context.sleep_minutes / 60)),
+        minutes: formatLocalizedNumber(context.sleep_minutes % 60),
       })
     );
   }
