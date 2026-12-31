@@ -1,9 +1,15 @@
 import { useEffect } from 'react';
 import { loadDailySummaryRange } from '@/api/Diary/dailySummaryService';
-import { addDays, type TrainingConsistencyModality } from '@workspace/shared';
+import {
+  addDays,
+  withRecoveryCorrections,
+  type TrainingConsistencyModality,
+} from '@workspace/shared';
+import { useRecoveryCorrections } from '@/hooks/Exercises/useRecoveryCorrections';
 import { fetchCustomEntries } from '@/api/CheckIn/checkInService';
 import { checkInKeys } from '@/api/keys/checkin';
 import { reportKeys } from '@/api/keys/reports';
+import { getMuscleRecovery } from '@/api/Exercises/workoutCoaching';
 import { getAdaptiveTdeeRange } from '@/api/Reports/adaptiveTdeeRangeService';
 import {
   getExerciseDashboardData,
@@ -308,6 +314,24 @@ export const useStrengthVolume = (userId?: string | null) => {
       ),
     },
   });
+};
+
+/**
+ * Today's recovery labels with the person's own corrections, whatever dates
+ * the report shows. `setCorrection` is missing while acting for someone else.
+ */
+export const useMuscleRecovery = (userId?: string | null) => {
+  const { data } = useQuery({
+    queryKey: reportKeys.muscleRecovery(userId ?? undefined),
+    queryFn: getMuscleRecovery,
+    enabled: !!userId,
+  });
+  const { corrections, setCorrection } = useRecoveryCorrections();
+  return {
+    data: data && withRecoveryCorrections(data, corrections),
+    corrections,
+    setCorrection,
+  };
 };
 
 export const useAlcoholWeekReport = (

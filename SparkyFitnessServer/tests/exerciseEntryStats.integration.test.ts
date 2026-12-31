@@ -778,6 +778,49 @@ describe.runIf(RUN)('exercise stats SQL', () => {
     ).toEqual([120, 150, 200]);
   });
 
+  it('leaves out a session shortened on purpose until every set is done', async () => {
+    const days = async () =>
+      (await exerciseEntryDb.getRecentSessionsForExercise(U, E4)).map(
+        (row) => row.sets?.length
+      );
+    const before = await days();
+    const sys = await getSystemClient();
+    try {
+      const setPlan = (count: number | null) =>
+        sys.query(
+          'UPDATE public.exercise_entries SET planned_set_count = $2 WHERE id = $1',
+          [EN4_TIE_HI, count]
+        );
+      const done = await sys.query(
+        `SELECT COUNT(*)::int AS n FROM public.exercise_entry_sets
+          WHERE exercise_entry_id = $1 AND (weight IS NOT NULL OR reps IS NOT NULL)
+            AND COALESCE(set_type, '') NOT ILIKE '%warm%'`,
+        [EN4_TIE_HI]
+      );
+      const newest = async () =>
+        (
+          await sys.query(
+            'SELECT entry_date::text AS d FROM public.exercise_entries WHERE id = $1',
+            [EN4_TIE_HI]
+          )
+        ).rows[0].d;
+      const onThatDay = async () => {
+        const day = await newest();
+        return (
+          await exerciseEntryDb.getRecentSessionsForExercise(U, E4)
+        ).filter((row) => row.entry_date === day).length;
+      };
+      const normal = await onThatDay();
+      await setPlan(done.rows[0].n + 1);
+      expect(await onThatDay()).toBe(normal - 1);
+      await setPlan(done.rows[0].n);
+      expect(await days()).toEqual(before);
+      await setPlan(null);
+    } finally {
+      sys.release();
+    }
+  });
+
   it('omits both-null sets and skips entries with no qualifying sets', async () => {
     const sessions = await exerciseEntryDb.getRecentSessionsForExercise(U, E5);
     // EN5_CARDIO (no sets) and EN5_NULLSETS (only a both-null set) are skipped.

@@ -3,6 +3,8 @@ import {
   hasMachineStack,
   machineStackWeightsKg,
   stepAlongMachineStackKg,
+  undoSessionAdjustment,
+  type AppliedSessionChange,
   type ExerciseModality,
   type ExerciseRecentSessionSet,
   type MachineWeightStack,
@@ -187,20 +189,40 @@ export function describePresetChanges(
   session: PresetSessionResponse,
   preset: WorkoutPreset,
   t: TFunction,
-  completedSetIds: CompletedSetMap
+  completedSetIds: CompletedSetMap,
+  sessionChanges: readonly AppliedSessionChange[] = []
 ): string[] {
   const lines: string[] = [];
   const unmatched = [...preset.exercises];
   // Mirror buildPresetUpdateExercises: an exercise whose library row is gone
   // never reaches a preset, so it is neither added nor counted.
-  const kept = session.exercises.filter((e) => e.exercise_id != null);
+  // Exercises we skipped or replaced are put back first; those carry no
+  // logged exercise, because the preset's own is what stays.
+  const kept = undoSessionAdjustment(
+    session.exercises
+      .filter((e) => e.exercise_id != null)
+      .map((logged) => ({
+        exercise_id: logged.exercise_id,
+        superset_group: logged.superset_group ?? null,
+        sets: logged.sets.map(({ set_type }) => ({ set_type })),
+        logged: logged as typeof logged | null,
+      })),
+    preset.exercises.map((saved) => ({
+      exercise_id: saved.exercise_id,
+      superset_group: saved.superset_group ?? null,
+      sets: (saved.sets ?? []).map(({ set_type }) => ({ set_type })),
+      logged: null,
+    })),
+    sessionChanges
+  );
   const matchedIndexes: number[] = [];
-  for (const exercise of kept) {
+  for (const item of kept) {
+    const exercise = item.logged;
     const name =
-      exercise.exercise_snapshot?.name ??
+      exercise?.exercise_snapshot?.name ??
       t('workout.exercise', { defaultValue: 'Exercise' });
     const index = unmatched.findIndex(
-      (p) => p != null && p.exercise_id === exercise.exercise_id
+      (p) => p != null && p.exercise_id === item.exercise_id
     );
     if (index < 0) {
       lines.push(
@@ -213,6 +235,7 @@ export function describePresetChanges(
     }
     matchedIndexes.push(preset.exercises.indexOf(unmatched[index]));
     const [match] = unmatched.splice(index, 1, null as never);
+    if (exercise == null) continue;
     const before = match.sets?.length ?? 0;
     // A preset exercise saved without sets shows one untouched placeholder
     // set in the session; that is not a change. The same rule as
@@ -222,20 +245,20 @@ export function describePresetChanges(
       exercise.sets,
       completedSetIds
     );
-    if (before !== exercise.sets.length && !placeholderOnly) {
+    if (before !== item.sets.length && !placeholderOnly) {
       lines.push(
         t('workoutComplete.changes.sets', {
           defaultValue: '{{name}} {{count}} sets, was {{before}}.',
           defaultValue_one: '{{name}} {{count}} set, was {{before}}.',
           defaultValue_other: '{{name}} {{count}} sets, was {{before}}.',
           name,
-          count: exercise.sets.length,
+          count: item.sets.length,
           before,
         })
       );
     } else if (
       !placeholderOnly &&
-      exercise.sets.some(
+      item.sets.some(
         (set, i) =>
           (set.set_type ?? null) !== (match.sets?.[i]?.set_type ?? null)
       )
@@ -247,7 +270,7 @@ export function describePresetChanges(
         })
       );
     }
-    if ((exercise.superset_group ?? null) !== (match.superset_group ?? null)) {
+    if (item.superset_group !== (match.superset_group ?? null)) {
       lines.push(
         t('workoutComplete.changes.superset', {
           defaultValue: '{{name}} superset changed.',

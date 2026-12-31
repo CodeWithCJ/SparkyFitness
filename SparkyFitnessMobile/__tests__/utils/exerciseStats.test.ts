@@ -27,18 +27,45 @@ describe('muscleRecoveryRows', () => {
     expect(
       muscleRecoveryRows(
         { Chest: '2026-09-20', Quadriceps: '2026-09-27', Lats: '2026-09-26' },
+        undefined,
         '2026-09-27'
       )
     ).toEqual([
-      { name: 'Quadriceps', lastDate: '2026-09-27', daysAgo: 0 },
-      { name: 'Lats', lastDate: '2026-09-26', daysAgo: 1 },
-      { name: 'Chest', lastDate: '2026-09-20', daysAgo: 7 },
+      {
+        muscle: 'Quadriceps',
+        label: null,
+        cause: null,
+        lastDate: '2026-09-27',
+        daysAgo: 0,
+      },
+      {
+        muscle: 'Lats',
+        label: null,
+        cause: null,
+        lastDate: '2026-09-26',
+        daysAgo: 1,
+      },
+      {
+        muscle: 'Chest',
+        label: null,
+        cause: null,
+        lastDate: '2026-09-20',
+        daysAgo: 7,
+      },
     ]);
   });
 
   it('keeps an unparseable date without a day count', () => {
-    expect(muscleRecoveryRows({ Chest: 'soon' }, '2026-09-27')).toEqual([
-      { name: 'Chest', lastDate: 'soon', daysAgo: null },
+    expect(
+      muscleRecoveryRows({ Chest: 'soon' }, undefined, '2026-09-27')
+    ).toEqual([
+      {
+        muscle: 'Chest',
+        label: null,
+        cause: null,
+        lastDate: 'soon',
+        daysAgo: null,
+      },
     ]);
   });
 });

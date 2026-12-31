@@ -7,6 +7,8 @@ SparkyFitness helps during and after a workout, not only when you plan it. It do
 - **Smart alternatives** when you need to swap an exercise (busy machine, missing equipment, an injury).
 - **How did it feel?** feedback after a workout: **Too easy**, the middle choice or **Too hard**, plus pain or discomfort.
 - **Adaptive suggestions** that use that feedback for the next session, and always say why.
+- **Muscle recovery**: which muscles are fresh, recovering or tired today, from your lifting and running.
+- **Adjust today's workout**: swap, shorten or skip an exercise for a tired muscle, or fit the workout into the time you have.
 - **Variation hints** when an accessory exercise shows up in almost every workout.
 - **Plan weight changes** in the AI assistant: proposed changes to the planned weights of your workout plan, each with its reason, applied only when you agree.
 - **Run review** in the AI assistant: a read of your recent running (runs per week, weekly distance, pace against the period before, training load and recovery), explained in plain language.
@@ -99,7 +101,84 @@ Adaptive suggestions are **on by default**. Until you give feedback, the only th
 | **Web** | Settings → Guided workouts → **Adaptive workout suggestions** |
 | **Mobile** | Settings → Workout Settings → **Adaptive suggestions** |
 
-It's one account setting, so turning it off on one device turns it off everywhere. With it off, suggestions behave exactly as they did before feedback existed.
+It's one account setting, so turning it off on one device turns it off everywhere. With it off, suggestions behave exactly as they did before feedback existed, and [Adjust today's workout](#adjust-today-s-workout) is off too.
+
+---
+
+## Muscle recovery
+
+![The Muscle Group Recovery card: a front and back body figure in three colours, then a list of muscles](/screenshots/reports/cards/muscle-recovery.png)
+
+The recovery card shows how rested each muscle is right now. It looks at your last **7 days** of lifting and running, and every session counts for less as the hours pass. Leg muscles recover more slowly than the rest.
+
+| Platform | Where |
+| :--- | :--- |
+| **Web** | Reports → Exercise Progress → **Muscle Group Recovery** |
+| **Mobile** | Exercise Statistics → Strength → **Muscle Recovery** |
+
+| On the card | What it shows |
+| :--- | :--- |
+| Body figure | Each muscle in the colour of its label. Tap a muscle to see its name and label, and tap again to clear it. |
+| **Fresh** | Little or nothing left from recent sessions |
+| **Recovering** | Still some way to go |
+| **Tired** | Worked hard and recently |
+| **From lifting** / **From running** | What tired the muscle most |
+| **Today**, **Yesterday**, **2 days ago** | When you last trained it |
+| A label in the list | Tap it to say how the muscle feels: **Fresh**, **Recovering** or **Tired**. It then reads **Set by you for today**. |
+| **Use the estimate** | In the same menu after you set a label: goes back to the app's own |
+| **Not counted** | Exercises with no known muscle. Set their muscles in the exercise library to count them. |
+
+- Only working sets count, not warm-ups. A set logged at RPE 9 or higher counts for more, and one at RPE 7 or lower for less. A muscle the exercise trains second counts for half.
+- Runs count towards your quads, hamstrings, glutes and calves, more for longer and harder ones. Other cardio is not counted.
+- Planned workouts you have not done yet are not counted.
+- A label you set stays on that phone or browser and lasts until the end of the day. You can't set one while acting for someone else.
+
+::: tip An estimate, not a rule
+The labels are a rough guide from what you logged. They don't know how you slept or how sore you feel, and nothing in your workouts changes unless you accept it.
+:::
+
+---
+
+## Adjust today's workout
+
+![Suggested for today, in the diary's plan banner: one exercise swapped for another and two with fewer sets, each with the reason](/screenshots/exercises/cards/adjust-todays-workout.png)
+
+Before you start a planned workout, the app checks it against your muscle recovery. If an exercise works a tired muscle, it suggests another one, fewer sets or leaving it out, and says why. It also suggests lighter legs close to a long or hard run, and holding back on a day your Recovery score is low. Your saved workout and plan never change.
+
+| Platform | Where |
+| :--- | :--- |
+| **Web** | The plan banner in the Diary, or Exercises → a workout preset's **⋯** menu → **Adjust for today** |
+| **Mobile** | The plan banner in the Diary, or a workout preset above **Start workout** |
+
+| On the card | What it does |
+| :--- | :--- |
+| **Suggested for today** | Each change with its reason, such as "Glutes: still tired from lifting" |
+| **Use this** | Takes the changes for this workout only |
+| **Keep my plan** | Hides them; the workout starts as planned |
+| **Undo** | After **Use this**: takes back one change and keeps the others |
+| **Short on time?** | Pick **20**, **30**, **45** or **60 min**. The later exercises get fewer sets, and are left out from the end when that isn't enough. The card shows about how long is left. |
+| **I have time** | Goes back to the full workout |
+
+- The first two exercises are your main lifts. They only change when their muscle is tired, never to save time. With nothing to swap in, a tired main lift gets about half its sets instead of being left out. A lift that adds weight every session, such as a 5x5, is never changed.
+- Before a big run from your [run program](/features/exercises/training-programs), a heavy leg session (six or more leg sets) gets fewer leg sets: about half for a long run today or tomorrow, and a third fewer for a hard run in the next two days. Your run program needs set run days. A run counts as long from 60 minutes, when it is clearly longer than your other runs that week.
+- On a day your [Recovery score](/features/daily-scores) is low, every other lift gets about a third fewer sets, main lifts included.
+- Only you see suggestions that come from your runs or your Recovery score. Someone who manages your diary for you gets no sign of them.
+- A replacement works only fresh muscles, uses equipment already in the workout, and comes from your plan's other workouts first, then from what you logged in the last 90 days.
+- Fewer sets never means fewer than two, and your warm-up sets stay.
+- An exercise with fewer sets on purpose doesn't count as a missed goal or as a success: your next weight suggestion looks at the workouts before it. If you do all your usual sets anyway, it counts as normal.
+- At least three exercises stay in. If the workout still takes longer than you have, the card says so.
+- After the workout, **Update preset?** leaves these changes out and only offers the ones you made yourself.
+- You won't see the card for interval, WOD, Tabata or EMOM workouts, on days with several workouts in one session, without a connection, for a workout started on the watch, or with it turned off.
+
+To turn it off, use **Suggest changes to today's workout** in Settings → Guided workouts (web) or Settings → Workout Settings (mobile). It's one account setting, on by default, and your weight suggestions carry on without it. With **Adaptive suggestions** off, this is off too.
+
+![The day before a long run: each leg lift with two sets instead of four, and the reason](/screenshots/exercises/cards/adjust-todays-workout-long-run.png)
+
+![On a day of low Recovery: each lift with three sets instead of four, and the reason](/screenshots/exercises/cards/adjust-todays-workout-low-recovery.png)
+
+![In the app: the suggestions, the accepted changes with Undo, the workout with two squat sets, and the muscle recovery list](/screenshots/exercises/cards/adjust-todays-workout-mobile.png)
+
+The [AI assistant](/features/mcp-server) can tell you the same: ask "How should I adjust today's workout?" It only suggests; it changes nothing.
 
 ---
 

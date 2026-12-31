@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { useBodyMapSvgQuery } from '@/hooks/Exercises/useExercises';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
@@ -9,11 +8,10 @@ import {
   heatLevel,
   maxDrawnMuscleSets,
   setsForMuscleKey,
-  svgClassToMuscleKey,
   unmappedMuscleSets,
   type BodyFigure,
 } from '@workspace/shared';
-import './MuscleHeatmap.css';
+import { MuscleBodyFigure } from './MuscleBodyFigure';
 
 interface MuscleHeatmapProps {
   setsByMuscle: Record<string, number>;
@@ -26,7 +24,6 @@ interface PickedMuscle {
 
 export const MuscleHeatmap = ({ setsByMuscle }: MuscleHeatmapProps) => {
   const { t } = useTranslation();
-  const svgContainerRef = useRef<HTMLDivElement>(null);
   // The report can be a family member's, so the figure starts from the
   // viewed user's profile, not the signed-in one.
   const { activeUserId } = useActiveUser();
@@ -35,7 +32,6 @@ export const MuscleHeatmap = ({ setsByMuscle }: MuscleHeatmapProps) => {
   // and is never written back to the profile.
   const [chosenFigure, setChosenFigure] = useState<BodyFigure | null>(null);
   const figure = chosenFigure ?? defaultBodyFigure(profile?.gender);
-  const { data: svgContent } = useBodyMapSvgQuery(figure);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
   const maxSets = maxDrawnMuscleSets(setsByMuscle);
   const extra = unmappedMuscleSets(setsByMuscle);
@@ -44,75 +40,16 @@ export const MuscleHeatmap = ({ setsByMuscle }: MuscleHeatmapProps) => {
     ? { key: pickedKey, sets: setsForMuscleKey(pickedKey, setsByMuscle) }
     : null;
 
-  useEffect(() => {
-    const container = svgContainerRef.current;
-    if (!container) return;
-    // While a newly picked figure loads, or if it fails, show nothing rather
-    // than leave the previous figure under the new selection.
-    if (!svgContent) {
-      container.replaceChildren();
-      return;
-    }
-    container.innerHTML = svgContent;
-
-    const svgElement = container.querySelector('svg');
-    if (!svgElement) return;
-
-    svgElement.setAttribute('width', '100%');
-    svgElement.style.maxWidth = '280px';
-    svgElement.style.height = 'auto';
-
-    const cleanups: (() => void)[] = [];
-
-    svgElement.querySelectorAll('path[class]').forEach((path) => {
-      const svgClassName = path.getAttribute('class') || '';
-      const key = svgClassToMuscleKey(svgClassName);
+  const describeMuscle = useCallback(
+    (key: string) => {
       const sets = setsForMuscleKey(key, setsByMuscle);
-      const level = heatLevel(sets, maxSets);
-      path.classList.remove('heat-0', 'heat-1', 'heat-2', 'heat-3', 'heat-4');
-      path.classList.add(`heat-${level}`);
-      path.setAttribute('data-muscle', key);
-      const label = `${key} · ${sets} ${setsLabel}`;
-      path.setAttribute('role', 'button');
-      path.setAttribute('tabindex', '0');
-      path.setAttribute('aria-label', label);
-
-      const pick = () => {
-        setPickedKey((current) => (current === key ? null : key));
+      return {
+        className: `heat-${heatLevel(sets, maxSets)}`,
+        label: `${key} · ${sets} ${setsLabel}`,
       };
-      const onKeyDown = (event: Event) => {
-        const keyEvent = event as KeyboardEvent;
-        if (keyEvent.key !== 'Enter' && keyEvent.key !== ' ') return;
-        keyEvent.preventDefault();
-        pick();
-      };
-      path.addEventListener('click', pick);
-      path.addEventListener('keydown', onKeyDown);
-      cleanups.push(() => {
-        path.removeEventListener('click', pick);
-        path.removeEventListener('keydown', onKeyDown);
-      });
-    });
-
-    svgElement.querySelectorAll('path[data-muscle="lats"]').forEach((path) => {
-      svgElement.appendChild(path);
-    });
-
-    return () => {
-      cleanups.forEach((cleanup) => cleanup());
-    };
-  }, [svgContent, setsByMuscle, maxSets, setsLabel]);
-
-  useEffect(() => {
-    const container = svgContainerRef.current;
-    if (!container) return;
-    container.querySelectorAll('path[data-muscle]').forEach((path) => {
-      const selected = path.getAttribute('data-muscle') === pickedKey;
-      path.classList.toggle('is-selected', selected);
-      path.classList.toggle('is-dimmed', pickedKey !== null && !selected);
-      path.setAttribute('aria-pressed', selected ? 'true' : 'false');
-    });
-  }, [pickedKey, svgContent, setsByMuscle, maxSets]);
+    },
+    [setsByMuscle, maxSets, setsLabel]
+  );
 
   return (
     <Card>
@@ -153,9 +90,11 @@ export const MuscleHeatmap = ({ setsByMuscle }: MuscleHeatmapProps) => {
               </button>
             ))}
           </div>
-          <div
-            ref={svgContainerRef}
-            className="muscle-heatmap w-full flex justify-center overflow-hidden max-w-[280px]"
+          <MuscleBodyFigure
+            figure={figure}
+            describeMuscle={describeMuscle}
+            pickedKey={pickedKey}
+            onPick={setPickedKey}
           />
           {picked ? (
             <div

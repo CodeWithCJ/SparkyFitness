@@ -7331,6 +7331,111 @@ describe('workoutSession', () => {
       return { completedSetIds, plannedSetValues: {} };
     };
 
+    describe('suggested changes the workout was started with', () => {
+      const EX_C = '33333333-3333-4333-8333-333333333333';
+      const SWAPPED_IN = '44444444-4444-4444-8444-444444444444';
+      const preset = () =>
+        makeTargetPreset({
+          exercises: [
+            makeTargetPresetExercise(),
+            makeTargetPresetExercise({ exercise_id: EX_B, superset_group: 1 }),
+            makeTargetPresetExercise({ exercise_id: EX_C, superset_group: 1 }),
+          ],
+        });
+      // The first exercise replaced and the second skipped, which leaves the
+      // third without its superset partner.
+      const sessionChanges = [
+        { position: 0, replacementExerciseId: SWAPPED_IN },
+        { position: 1, replacementExerciseId: null },
+      ];
+      const performed = (thirdSets = [makeSessionSet({ id: 103 })]) =>
+        makeTargetPreset({
+          exercises: [
+            makeSessionExercise({ id: 'e1', exercise_id: SWAPPED_IN }),
+            makeSessionExercise({
+              id: 'e3',
+              exercise_id: EX_C,
+              sets: thirdSets,
+            }),
+          ],
+        });
+
+      it('are never offered to the preset', () => {
+        const session = performed();
+        const opts = { ...allCompleted(session), structureOnly: true };
+        expect(
+          buildPresetUpdateExercises(session, preset(), opts)
+        ).not.toBeNull();
+        expect(
+          buildPresetUpdateExercises(session, preset(), {
+            ...opts,
+            sessionChanges,
+          })
+        ).toBeNull();
+      });
+
+      it('are never offered when the exercise had fewer sets', () => {
+        const session = makePreset({
+          exercises: [
+            makeSessionExercise({
+              id: 'e1',
+              exercise_id: EX_A,
+              sets: [makeSessionSet({ id: 101 })],
+            }),
+          ],
+        });
+        const saved = makeTargetPresetExercise();
+        const target = makeTargetPreset({
+          exercises: [
+            {
+              ...saved,
+              sets: [1, 2, 3].map((n) => ({
+                ...saved.sets[0]!,
+                id: n,
+                set_number: n,
+              })),
+            },
+          ],
+        });
+        const opts = { ...allCompleted(session), structureOnly: true };
+        expect(
+          buildPresetUpdateExercises(session, target, opts)?.[0]?.sets
+        ).toHaveLength(1);
+        expect(
+          buildPresetUpdateExercises(session, target, {
+            ...opts,
+            sessionChanges: [
+              { position: 0, replacementExerciseId: null, fewerSets: true },
+            ],
+          })
+        ).toBeNull();
+      });
+
+      it('do not travel with an edit the lifter made', () => {
+        const session = performed([
+          makeSessionSet({ id: 103 }),
+          makeSessionSet({ id: 104, set_number: 2 }),
+        ]);
+        const result = buildPresetUpdateExercises(session, preset(), {
+          ...allCompleted(session),
+          structureOnly: true,
+          sessionChanges,
+        });
+        expect(
+          result?.map((e) => [
+            e.exercise_id,
+            e.superset_group,
+            e.sort_order,
+            e.sets.length,
+          ])
+        ).toEqual([
+          [EX_A, null, 0, 1],
+          [EX_B, 1, 1, 1],
+          [EX_C, 1, 2, 2],
+        ]);
+      });
+    });
+
     describe('values the ramp or progression filled in', () => {
       // Preset: 100 × 5 twice, +5 kg ramp. Logged without typing: 100 / 105.
       const rampPreset = () =>

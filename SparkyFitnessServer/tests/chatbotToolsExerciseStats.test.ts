@@ -39,6 +39,15 @@ vi.mock('../services/vo2MaxReviewService.js', () => ({
   },
 }));
 
+vi.mock('../services/sessionAdjustmentService.js', () => {
+  class PlannedWorkoutNotFoundError extends Error {}
+  return {
+    PlannedWorkoutNotFoundError,
+    getSessionAdjustment: vi.fn(),
+    getTodaysSessionAdjustment: vi.fn(),
+  };
+});
+
 vi.mock('../services/preferenceService.js', () => ({
   default: {
     getUserPreferences: vi.fn(),
@@ -53,6 +62,10 @@ import reportService from '../services/reportService.js';
 import exerciseStatsService from '../services/exerciseStatsService.js';
 import trainingReviewService from '../services/trainingReviewService.js';
 import runReviewService from '../services/runReviewService.js';
+import {
+  getSessionAdjustment,
+  getTodaysSessionAdjustment,
+} from '../services/sessionAdjustmentService.js';
 import vo2MaxReviewService from '../services/vo2MaxReviewService.js';
 import preferenceService from '../services/preferenceService.js';
 import { buildExerciseStatsTools } from '../ai/tools/exerciseStatsTools.js';
@@ -603,6 +616,79 @@ describe('sparky_get_exercise_stats', () => {
       expect(result).toBe(DB_ERROR_TEXT);
     });
   });
+  describe('session_adjustment', () => {
+    it('describes the suggestions and says nothing was saved', async () => {
+      vi.mocked(getSessionAdjustment).mockResolvedValue({
+        available: true,
+        changes: [
+          {
+            position: 2,
+            exercise_id: 'x',
+            exercise_name: 'Calf Raise',
+            kind: 'skip',
+            reason: 'muscle_tired',
+            muscle: 'calves',
+            cause: 'running',
+            replacement: null,
+            sets: null,
+            planned_sets: null,
+            run: null,
+          },
+          {
+            position: 3,
+            exercise_id: 'y',
+            exercise_name: 'Curl',
+            kind: 'fewer_sets',
+            reason: 'short_on_time',
+            muscle: null,
+            cause: null,
+            replacement: null,
+            sets: 2,
+            planned_sets: 4,
+            run: null,
+          },
+          {
+            position: 0,
+            exercise_id: 'z',
+            exercise_name: 'Bench',
+            kind: 'fewer_sets',
+            reason: 'low_readiness',
+            muscle: null,
+            cause: null,
+            replacement: null,
+            sets: 3,
+            planned_sets: 4,
+            run: null,
+          },
+        ],
+        fits_time: false,
+        estimated_minutes: 45,
+      });
+      const result = (await getTool().execute!(
+        { action: 'session_adjustment', workout_preset_id: 3, minutes: 30 },
+        toolOpts
+      )) as string;
+      expect(result).toContain(
+        'Skip **Calf Raise** (calves still tired from running)'
+      );
+      expect(result).toContain(
+        '**Curl**: 2 working sets instead of 4 (short on time)'
+      );
+      expect(result).toContain('(Recovery score is low today)');
+      expect(result).toContain('still does not fit');
+      expect(result).toContain('nothing was saved');
+    });
+
+    it("uses today's planned workout by default", async () => {
+      vi.mocked(getTodaysSessionAdjustment).mockResolvedValue(null);
+      const result = (await getTool().execute!(
+        { action: 'session_adjustment' },
+        toolOpts
+      )) as string;
+      expect(result).toBe('No planned workout for today.');
+    });
+  });
+
   describe('vo2_max_review', () => {
     const vo2Svc = vo2MaxReviewService as unknown as {
       getVo2MaxReview: ReturnType<typeof vi.fn>;

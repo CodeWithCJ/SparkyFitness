@@ -1,9 +1,11 @@
 import {
-  compareDays,
   daysBetween,
   figureKeyForMuscle,
   isDayString,
   muscleKey,
+  muscleRecoveryList,
+  type MuscleRecoveryListRow,
+  type MuscleRecoveryResponse,
 } from '@workspace/shared';
 
 export interface MuscleSetRow {
@@ -44,31 +46,24 @@ export function muscleSetRows(
   );
 }
 
-export interface MuscleRecoveryRow {
-  name: string;
-  lastDate: string;
+export interface MuscleRecoveryRow extends MuscleRecoveryListRow {
   /** Whole calendar days since `lastDate`, or null for an unparseable date. */
   daysAgo: number | null;
 }
 
-/** Muscles by the day they were last trained, most recent first. */
+/** The shared recovery list with how many days ago each muscle was trained. */
 export function muscleRecoveryRows(
-  recoveryData: Record<string, string>,
+  lastTrained: Record<string, string>,
+  recovery: MuscleRecoveryResponse | undefined,
   today: string
 ): MuscleRecoveryRow[] {
-  return Object.entries(recoveryData)
-    .map(([name, lastDate]) => ({
-      name,
-      lastDate,
-      daysAgo:
-        isDayString(lastDate) && isDayString(today)
-          ? daysBetween(lastDate, today)
-          : null,
-    }))
-    .sort(
-      (a, b) =>
-        compareDays(b.lastDate, a.lastDate) || a.name.localeCompare(b.name)
-    );
+  return muscleRecoveryList(lastTrained, recovery).map((row) => ({
+    ...row,
+    daysAgo:
+      isDayString(row.lastDate) && isDayString(today)
+        ? daysBetween(row.lastDate, today)
+        : null,
+  }));
 }
 
 /** Stored muscle → number maps as rows, largest first. */

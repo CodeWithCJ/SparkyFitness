@@ -1,9 +1,12 @@
 import { useCallback } from 'react';
 import {
+  adjustSession,
   isCardioModality,
   plannedTargetsFromTemplate,
   resolveExerciseModality,
+  type AppliedSessionChange,
   type PresetSessionExerciseRequest,
+  type SessionAdjustmentChange,
 } from '@workspace/shared';
 import { getWorkoutPresetById } from '../services/api/workoutPresetsApi';
 import type {
@@ -31,7 +34,8 @@ export function useStartPlanAssignment(
     async (
       targetPlan: WorkoutPlanTemplate,
       assignment: WorkoutPlanAssignment,
-      assignments?: WorkoutPlanAssignment[]
+      assignments?: WorkoutPlanAssignment[],
+      acceptedChanges: SessionAdjustmentChange[] = []
     ) => {
       if (!targetPlan) return;
 
@@ -50,6 +54,7 @@ export function useStartPlanAssignment(
       // Positional with startExercises: the preset's progression/ramp
       // settings, which the server session doesn't carry.
       const startConfigs: LiveExerciseConfig[] = [];
+      let sessionChanges: AppliedSessionChange[] = [];
 
       for (let i = 0; i < sessionAssignments.length; i++) {
         const a = sessionAssignments[i]!;
@@ -65,7 +70,13 @@ export function useStartPlanAssignment(
             }
           }
           if (preset && preset.exercises) {
-            preset.exercises.forEach((ex) => {
+            // Suggestions only exist for a session of one preset.
+            const { exercises, applied } = adjustSession(
+              preset.exercises,
+              sessionAssignments.length === 1 ? acceptedChanges : []
+            );
+            sessionChanges = applied;
+            exercises.forEach((ex) => {
               const modality = resolveExerciseModality(
                 ex.modality,
                 ex.category
@@ -77,6 +88,9 @@ export function useStartPlanAssignment(
                 duration_minutes: 0,
                 notes: null,
                 superset_group: ex.superset_group ?? null,
+                ...(ex.planned_set_count !== undefined
+                  ? { planned_set_count: ex.planned_set_count }
+                  : {}),
                 workout_plan_assignment_id: a.id ? Number(a.id) : null,
                 sets:
                   ex.sets.length === 0
@@ -155,6 +169,7 @@ export function useStartPlanAssignment(
         exercises: startExercises,
         exerciseConfigs: startConfigs,
         sourcePresetId: singlePresetId,
+        sessionChanges,
         workoutPlanAssignmentId: assignment.id
           ? Number(assignment.id)
           : undefined,

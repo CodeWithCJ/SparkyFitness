@@ -81,6 +81,15 @@ jest.mock('@/hooks/Exercises/useWorkoutPrograms', () => ({
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ isActingOnBehalf: false }),
 }));
+let mockSessionAdjustments = true;
+jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
+  useWorkoutCoachingSettings: () => ({
+    data: {
+      adaptive_suggestions: true,
+      session_adjustments: mockSessionAdjustments,
+    },
+  }),
+}));
 jest.mock('@/hooks/Exercises/useExerciseEntries', () => ({
   useLogWorkoutPresetMutation: () => ({ mutateAsync: jest.fn() }),
 }));
@@ -330,5 +339,34 @@ describe('WorkoutPresetsManager pagination', () => {
 
     expect(mockUseWorkoutPresets).toHaveBeenCalledWith('user-1', 2, 10);
     expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+  });
+});
+
+describe('WorkoutPresetsManager adjust for today', () => {
+  beforeEach(() => {
+    mockUseWorkoutPresets.mockReturnValue({
+      data: {
+        pages: [{ presets: [presetFixture], total: 1 }],
+        presets: [presetFixture],
+        total: 1,
+      },
+      isLoading: false,
+    });
+  });
+  afterEach(() => {
+    mockSessionAdjustments = true;
+  });
+
+  it.each([
+    ['offers it', true],
+    ['leaves it out while its setting is off', false],
+  ])('%s', async (_name, on) => {
+    mockSessionAdjustments = on;
+    render(<WorkoutPresetsManager />);
+    const trigger = screen.getAllByRole('button', { name: /open menu/i })[0]!;
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerId: 1 });
+    fireEvent.click(trigger);
+    await screen.findAllByText('Duplicate');
+    expect(screen.queryAllByText('Adjust for today')).toHaveLength(on ? 1 : 0);
   });
 });

@@ -163,6 +163,35 @@ describe('WorkoutSettingsScreen', () => {
     );
   });
 
+  it("saves only the switch for changes to today's workout", async () => {
+    const {
+      fetchWorkoutCoachingSettings,
+      saveWorkoutCoachingSettings,
+    } = require('../../src/services/api/workoutCoachingApi');
+    fetchWorkoutCoachingSettings.mockResolvedValueOnce({
+      adaptive_suggestions: true,
+      session_adjustments: true,
+    });
+    const { findByLabelText } = renderScreen();
+    const toggle = await findByLabelText("Suggest changes to today's workout");
+    expect(toggle.props.value).toBe(true);
+
+    await act(async () => {
+      fireEvent(toggle, 'valueChange', false);
+    });
+    expect(saveWorkoutCoachingSettings).toHaveBeenCalledWith(
+      { session_adjustments: false },
+      expect.anything()
+    );
+  });
+
+  it('leaves that switch out for a server without it', async () => {
+    const { findByLabelText, queryByLabelText } = renderScreen();
+    await findByLabelText('Adaptive suggestions');
+    await act(async () => {});
+    expect(queryByLabelText("Suggest changes to today's workout")).toBeNull();
+  });
+
   it('toggles lowering music during cues (off by default)', () => {
     const { getByLabelText } = renderScreen();
     const duckToggle = getByLabelText('Lower music during cues');

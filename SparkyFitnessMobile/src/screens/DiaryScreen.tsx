@@ -12,6 +12,7 @@ import {
   normalizeEnergyUnit,
   isRawSeriesCategory,
   type ExerciseSessionResponse,
+  type SessionAdjustmentChange,
 } from '@workspace/shared';
 import React, {
   useCallback,
@@ -91,6 +92,10 @@ import RunEffortPrompt from '../components/recording/RunEffortPrompt';
 import ProgramRetestPrompt from '../components/recording/ProgramRetestPrompt';
 import { useActiveWorkoutPlans } from '../hooks/useActiveWorkoutPlan';
 import { useStartPlanAssignment } from '../hooks/useStartPlanAssignment';
+import type {
+  WorkoutPlanAssignment,
+  WorkoutPlanTemplate,
+} from '../types/workoutPlans';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import {
   useCheckInPhotoDates,
@@ -506,7 +511,15 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
 
   const { plans: activePlans } = useActiveWorkoutPlans(selectedDate);
 
-  const handleStartPlanAssignment = useStartPlanAssignment(navigation);
+  const startPlanAssignment = useStartPlanAssignment(navigation);
+  const handleStartPlanAssignment = useCallback(
+    (
+      plan: WorkoutPlanTemplate,
+      assignment: WorkoutPlanAssignment,
+      acceptedChanges: SessionAdjustmentChange[]
+    ) => startPlanAssignment(plan, assignment, undefined, acceptedChanges),
+    [startPlanAssignment]
+  );
 
   const [refreshing, setRefreshing] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(

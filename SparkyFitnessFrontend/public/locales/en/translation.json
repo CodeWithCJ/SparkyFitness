@@ -2120,7 +2120,9 @@
     "presets": "presets",
     "startWorkout": "Start Workout",
     "emptyPresetError": "Cannot start or log a workout preset with no exercises.",
-    "stats": "Stats"
+    "stats": "Stats",
+    "adjustForToday": "Adjust for today",
+    "adjustForTodayHint": "Suggestions for tired muscles or a shorter workout show here. Changes apply to this workout only."
   },
   "workoutPlansManager": {
     "garminError": "Could not send the plan to Garmin Connect.",
@@ -7810,9 +7812,22 @@
   "muscleGroupRecovery": {
     "title": "Muscle Group Recovery",
     "noRecoveryData": "No muscle group recovery data available.",
+    "subtitle": "An estimate for right now from the last 7 days of lifting and running",
+    "fresh": "Fresh",
+    "recovering": "Recovering",
+    "tired": "Tired",
+    "unknown": "Unknown",
+    "fromLifting": "From lifting",
+    "fromRunning": "From running",
+    "notCounted": "Not counted",
+    "notCountedHint": "These exercises have no known muscle. Set their muscles in the exercise library to count them.",
     "today": "Today",
     "yesterday": "Yesterday",
-    "daysAgo": "{{count}} days ago"
+    "daysAgo": "{{count}} days ago",
+    "changeLabel": "{{muscle}}: {{label}}. Change for today",
+    "correctTitle": "{{muscle}}: how rested today?",
+    "useEstimate": "Use the estimate",
+    "setByYou": "Set by you for today"
   },
   "prProgressionChart": {
     "title": "Personal Record Progression",
@@ -10893,10 +10908,12 @@
   },
   "workoutCoaching": {
     "settingsTitle": "Adaptive workout suggestions",
-    "settingsSubtitle": "Adapts upcoming sets and exercise suggestions based on your logged session feedback (difficulty, pain flags).",
+    "settingsSubtitle": "Adapts upcoming sets and exercise suggestions based on your logged session feedback (difficulty, pain flags). Also needed for suggested changes to today's workout.",
     "settingsLoadFailed": "Could not load workout coaching settings",
     "settingsSaved": "Settings saved",
     "settingsSaveFailed": "Could not save workout coaching settings",
+    "sessionAdjustmentsTitle": "Suggest changes to today's workout",
+    "sessionAdjustmentsSubtitle": "Before a planned workout, suggests swaps or fewer sets for tired muscles, upcoming runs or a short day.",
     "variationTitle": "Variation suggestions",
     "variationSubtitle": "Suggests swapping an exercise you have done in most recent workouts."
   },
@@ -16972,5 +16989,32 @@
       "added": "{{name}} added to your meals",
       "alreadyAdded": "You already have {{name}} from this link"
     }
+  },
+  "sessionAdjustment": {
+    "title": "Suggested for today",
+    "acceptedTitle": "Changed for this workout",
+    "replace": "{{name}} → {{replacement}}",
+    "skip": "Skip {{name}}",
+    "fewerSets": "{{name}}: {{sets}} sets instead of {{planned}}",
+    "reasons": {
+      "time": "To fit your time",
+      "lowReadiness": "Your Recovery score is low today",
+      "longRunToday": "Keeps your legs fresh for today's long run",
+      "longRunTomorrow": "Keeps your legs fresh for tomorrow's long run",
+      "hardRunTomorrow": "Keeps your legs fresh for tomorrow's hard run",
+      "hardRunInTwoDays": "Keeps your legs fresh for the hard run in two days",
+      "tired": "{{muscle}}: still tired",
+      "tiredRunning": "{{muscle}}: still tired from running",
+      "tiredLifting": "{{muscle}}: still tired from lifting"
+    },
+    "undoFor": "Undo change to {{name}}",
+    "use": "Use this",
+    "keep": "Keep my plan",
+    "shortOnTime": "Short on time?",
+    "fullTime": "I have time",
+    "tooLong": "Even shortened, this takes about {{minutes}} minutes.",
+    "fits": "About {{minutes}} minutes with this plan.",
+    "minutes": "{{minutes}} min",
+    "undo": "Undo"
   }
 }

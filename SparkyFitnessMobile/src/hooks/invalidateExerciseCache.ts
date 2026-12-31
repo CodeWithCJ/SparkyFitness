@@ -13,6 +13,7 @@ import {
   workoutSessionQueryKeyRoot,
   workoutLocationsQueryKey,
   strengthVolumeRootQueryKey,
+  muscleRecoveryQueryKey,
   trainingCalendarRootQueryKey,
   trainingLoadRootQueryKey,
   fitnessFatigueRootQueryKey,
@@ -61,6 +62,7 @@ export function invalidateExerciseCache(
     queryKey: dailySummaryRootQueryKey,
     refetchType: 'none',
   });
+  void queryClient.invalidateQueries({ queryKey: muscleRecoveryQueryKey });
   void queryClient.invalidateQueries({
     queryKey: dailySummaryQueryKey(entryDate),
   });

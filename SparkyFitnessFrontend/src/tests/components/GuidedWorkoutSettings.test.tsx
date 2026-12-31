@@ -17,13 +17,16 @@ jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
 
+const mockUpdateCoaching = jest.fn();
+let mockCoaching = { adaptive_suggestions: true, session_adjustments: true };
+
 jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
   useWorkoutCoachingSettings: () => ({
-    data: { adaptive_suggestions: true },
+    data: mockCoaching,
     isLoading: false,
   }),
   useUpdateWorkoutCoachingSettings: () => ({
-    mutate: jest.fn(),
+    mutate: mockUpdateCoaching,
     isPending: false,
   }),
 }));
@@ -48,6 +51,8 @@ describe('GuidedWorkoutSettings', () => {
 
   beforeEach(() => {
     window.localStorage.clear();
+    mockUpdateCoaching.mockClear();
+    mockCoaching = { adaptive_suggestions: true, session_adjustments: true };
     __resetGuidedWorkoutPreferencesForTests();
     synth = installSpeechSynthesisMock([
       { voiceURI: 'en-1', name: 'Amy', lang: 'en-GB' },
@@ -56,6 +61,24 @@ describe('GuidedWorkoutSettings', () => {
   });
 
   afterEach(() => removeSpeechSynthesisMock());
+
+  it("turns off only the changes suggested to today's workout", () => {
+    renderSettings();
+    const toggle = screen.getByLabelText("Suggest changes to today's workout");
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(mockUpdateCoaching).toHaveBeenCalledWith({
+      session_adjustments: false,
+    });
+  });
+
+  it('shows them off, and not changeable, without adaptive suggestions', () => {
+    mockCoaching = { adaptive_suggestions: false, session_adjustments: true };
+    renderSettings();
+    const toggle = screen.getByLabelText("Suggest changes to today's workout");
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeDisabled();
+  });
 
   it('starts off, with the options hidden', () => {
     renderSettings();

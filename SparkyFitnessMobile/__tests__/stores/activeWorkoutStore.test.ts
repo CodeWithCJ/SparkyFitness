@@ -464,15 +464,20 @@ describe('activeWorkoutStore', () => {
     });
 
     it('persists the source preset link via partialize', () => {
+      const sessionChanges = [{ position: 1, replacementExerciseId: null }];
       useActiveWorkoutStore.getState().startWorkout(makeSession(), {
         sourcePresetId: 42,
         sourceServerConfigId: 'config-1',
+        sessionChanges,
       });
       const persisted = useActiveWorkoutStore.persist.getOptions().partialize!(
         useActiveWorkoutStore.getState()
       ) as Record<string, unknown>;
       expect(persisted.sourcePresetId).toBe(42);
       expect(persisted.sourceServerConfigId).toBe('config-1');
+      expect(persisted.sessionChanges).toEqual(sessionChanges);
+      useActiveWorkoutStore.getState().clearWorkout();
+      expect(useActiveWorkoutStore.getState().sessionChanges).toEqual([]);
     });
   });
 

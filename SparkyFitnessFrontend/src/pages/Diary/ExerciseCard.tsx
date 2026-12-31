@@ -33,7 +33,9 @@ import AddExercisesDialog from './AddExercisesDialog';
 import {
   mergeLinkedSessions,
   sessionEntries,
+  todayInZone,
   type LinkedWorkoutStats,
+  type SessionAdjustmentChange,
 } from '@workspace/shared';
 import ExercisePlaybackModal from '@/pages/Diary/ExercisePlaybackModal';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -60,6 +62,7 @@ import {
 } from '@/hooks/Exercises/useExerciseEntries';
 import { useActiveWorkoutPlans } from '@/hooks/Exercises/useWorkoutPlans';
 import RunProgramBanner from './RunProgramBanner';
+import SessionAdjustmentCard from '@/components/SessionAdjustmentCard';
 import {
   useWorkoutPresets,
   workoutPresetByIdOptions,
@@ -76,6 +79,7 @@ import { generateClientId } from '@/utils/generateClientId';
 import { useQueryClient } from '@tanstack/react-query';
 import { exerciseByIdOptions } from '@/hooks/Exercises/useExercises';
 import {
+  adjustPreset,
   createWorkoutPlaybackRouteState,
   createWorkoutPlaybackRouteStateFromExercise,
 } from '@/utils/workoutPlayback';
@@ -109,8 +113,17 @@ const ExerciseCard = ({
   const { user } = useAuth();
   const { activeUserId, hasWritePermission } = useActiveUser();
   const canLinkWorkouts = hasWritePermission('diary');
-  const { loggingLevel, energyUnit, convertEnergy, getEnergyUnitString } =
-    usePreferences();
+  const {
+    loggingLevel,
+    energyUnit,
+    convertEnergy,
+    getEnergyUnitString,
+    timezone,
+  } = usePreferences();
+  // Accepted suggestions by plan assignment.
+  const [acceptedChanges, setAcceptedChanges] = useState<
+    Record<string, SessionAdjustmentChange[]>
+  >({});
   debug(
     loggingLevel,
     'ExerciseCard component rendered for date:',
@@ -202,8 +215,15 @@ const ExerciseCard = ({
           }
         }
         if (preset && preset.exercises && preset.exercises.length > 0) {
+          // Suggestions only exist for a session of one preset.
+          const adjusted = adjustPreset(
+            preset,
+            sessionAssignments.length === 1
+              ? (acceptedChanges[String(a.id)] ?? [])
+              : []
+          );
           combinedExercises.push(
-            ...preset.exercises.map((ex) => ({
+            ...adjusted.exercises.map((ex) => ({
               ...ex,
               workout_plan_assignment_id: a.id ?? null,
             }))
@@ -858,113 +878,140 @@ const ExerciseCard = ({
           return (
             <div
               key={plan.id}
-              className="mb-3 p-3.5 rounded-lg border bg-muted/40 hover:bg-muted/60 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              className="mb-3 p-3.5 rounded-lg border bg-muted/40 hover:bg-muted/60 transition-colors space-y-3"
             >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Badge
-                    variant="secondary"
-                    className="text-xs font-semibold gap-1"
-                  >
-                    {plan.schedule_type === 'sequential' ? (
-                      <>
-                        <Repeat className="h-3 w-3 text-primary" />
-                        {t('exerciseCard.upNextInPlanBadge', 'Plan Up Next')}
-                      </>
-                    ) : (
-                      <>
-                        <CalendarDays className="h-3 w-3 text-primary" />
-                        {t(
-                          'exerciseCard.scheduledTodayBadge',
-                          'Scheduled Today'
-                        )}
-                      </>
-                    )}
-                  </Badge>
-                  {distinctSessions.length > 1 ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 px-2 font-semibold text-sm gap-1 hover:bg-muted/80 text-foreground"
-                        >
-                          <span>{sessionName}</span>
-                          <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-56">
-                        <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Badge
+                      variant="secondary"
+                      className="text-xs font-semibold gap-1"
+                    >
+                      {plan.schedule_type === 'sequential' ? (
+                        <>
+                          <Repeat className="h-3 w-3 text-primary" />
+                          {t('exerciseCard.upNextInPlanBadge', 'Plan Up Next')}
+                        </>
+                      ) : (
+                        <>
+                          <CalendarDays className="h-3 w-3 text-primary" />
                           {t(
-                            'exerciseCard.switchSessionLabel',
-                            'Switch / Pick Session:'
+                            'exerciseCard.scheduledTodayBadge',
+                            'Scheduled Today'
                           )}
-                        </div>
-                        {distinctSessions.map((sessionItem, index: number) => (
-                          <DropdownMenuItem
-                            key={sessionItem.assignment.id || index}
-                            onClick={() =>
-                              setSelectedSessionMap((prev) => ({
-                                ...prev,
-                                [plan.id]: sessionItem.assignment.id ?? '',
-                              }))
-                            }
-                            className="flex items-center justify-between gap-2 cursor-pointer"
+                        </>
+                      )}
+                    </Badge>
+                    {distinctSessions.length > 1 ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 font-semibold text-sm gap-1 hover:bg-muted/80 text-foreground"
                           >
-                            <span className="truncate">
-                              {index + 1}. {sessionItem.name}
-                            </span>
-                            {sessionItem.isSuggested && (
-                              <Badge
-                                variant="secondary"
-                                className="text-[10px] px-1.5 py-0 shrink-0"
-                              >
-                                {t('exerciseCard.suggestedBadge', 'Suggested')}
-                              </Badge>
+                            <span>{sessionName}</span>
+                            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="w-56">
+                          <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
+                            {t(
+                              'exerciseCard.switchSessionLabel',
+                              'Switch / Pick Session:'
                             )}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : (
-                    <span className="font-semibold text-sm">{sessionName}</span>
-                  )}
-                  {plan.schedule_type === 'sequential' && (
-                    <span className="text-xs text-muted-foreground font-medium">
-                      {t(
-                        'diary.exerciseCard.of',
-                        '({{sessionIndex}} of {{totalSessions}})',
-                        { sessionIndex, totalSessions }
-                      )}
-                    </span>
-                  )}
+                          </div>
+                          {distinctSessions.map(
+                            (sessionItem, index: number) => (
+                              <DropdownMenuItem
+                                key={sessionItem.assignment.id || index}
+                                onClick={() =>
+                                  setSelectedSessionMap((prev) => ({
+                                    ...prev,
+                                    [plan.id]: sessionItem.assignment.id ?? '',
+                                  }))
+                                }
+                                className="flex items-center justify-between gap-2 cursor-pointer"
+                              >
+                                <span className="truncate">
+                                  {index + 1}. {sessionItem.name}
+                                </span>
+                                {sessionItem.isSuggested && (
+                                  <Badge
+                                    variant="secondary"
+                                    className="text-[10px] px-1.5 py-0 shrink-0"
+                                  >
+                                    {t(
+                                      'exerciseCard.suggestedBadge',
+                                      'Suggested'
+                                    )}
+                                  </Badge>
+                                )}
+                              </DropdownMenuItem>
+                            )
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : (
+                      <span className="font-semibold text-sm">
+                        {sessionName}
+                      </span>
+                    )}
+                    {plan.schedule_type === 'sequential' && (
+                      <span className="text-xs text-muted-foreground font-medium">
+                        {t(
+                          'diary.exerciseCard.of',
+                          '({{sessionIndex}} of {{totalSessions}})',
+                          { sessionIndex, totalSessions }
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {plan.schedule_type === 'sequential'
+                      ? t(
+                          'exerciseCard.activePlanHint',
+                          'Sequential plan: {{name}}',
+                          { name: plan.plan_name }
+                        )
+                      : t(
+                          'exerciseCard.activeWeeklyPlanHint',
+                          'Active plan: {{name}}',
+                          { name: plan.plan_name }
+                        )}
+                  </p>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {plan.schedule_type === 'sequential'
-                    ? t(
-                        'exerciseCard.activePlanHint',
-                        'Sequential plan: {{name}}',
-                        { name: plan.plan_name }
-                      )
-                    : t(
-                        'exerciseCard.activeWeeklyPlanHint',
-                        'Active plan: {{name}}',
-                        { name: plan.plan_name }
-                      )}
-                </p>
+                <div className="flex items-center shrink-0">
+                  <Button
+                    size="sm"
+                    variant="default"
+                    onClick={() =>
+                      handleStartPlanSession(plan, currentAssignment)
+                    }
+                  >
+                    <Play className="w-3.5 h-3.5 mr-1" />
+                    {t('exerciseCard.startWorkoutButton', 'Start Workout')}
+                  </Button>
+                </div>
               </div>
-              <div className="flex items-center shrink-0">
-                <Button
-                  size="sm"
-                  variant="default"
-                  onClick={() =>
-                    handleStartPlanSession(plan, currentAssignment)
+              {/* The labels are about right now, so only for today. */}
+              {selectedDate === todayInZone(timezone) &&
+              currentAssignment.id != null &&
+              currentAssignment.workout_preset_id ? (
+                <SessionAdjustmentCard
+                  key={String(currentAssignment.id)}
+                  target={{
+                    workout_plan_assignment_id: Number(currentAssignment.id),
+                  }}
+                  accepted={acceptedChanges[String(currentAssignment.id)] ?? []}
+                  onAcceptedChange={(changes) =>
+                    setAcceptedChanges((prev) => ({
+                      ...prev,
+                      [String(currentAssignment.id)]: changes,
+                    }))
                   }
-                >
-                  <Play className="w-3.5 h-3.5 mr-1" />
-                  {t('exerciseCard.startWorkoutButton', 'Start Workout')}
-                </Button>
-              </div>
+                />
+              ) : null}
             </div>
           );
         })}

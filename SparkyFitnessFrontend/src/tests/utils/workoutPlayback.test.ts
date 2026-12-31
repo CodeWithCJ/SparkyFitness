@@ -12,6 +12,7 @@ import {
 import type { WorkoutPreset } from '@/types/workout';
 import type { Exercise } from '@/types/exercises';
 import {
+  adjustPreset,
   addDropSetsToWorkoutExercise,
   setWorkoutAdaptiveDeclined,
   addWorkoutSetToExercise,
@@ -1667,5 +1668,98 @@ describe('resolveDraftExerciseTargets (#4172)', () => {
     );
     // Progression is due, so the working sets went up.
     expect(web.engineIncrementKg).toBe(2.5);
+  });
+});
+
+describe('adjustPreset', () => {
+  const lift = (id: string): WorkoutPreset['exercises'][number] =>
+    ({ exercise_id: id, exercise_name: id, sets: [] }) as never;
+  const preset = {
+    id: '1',
+    name: 'Push',
+    exercises: ['a', 'b', 'c', 'd'].map(lift),
+  } as WorkoutPreset;
+
+  it('starts from the accepted changes and leaves the saved preset alone', () => {
+    const base = {
+      reason: 'muscle_tired' as const,
+      muscle: 'calves' as const,
+      cause: null,
+      sets: null,
+      planned_sets: null,
+      run: null,
+    };
+    const adjusted = adjustPreset(preset, [
+      {
+        ...base,
+        position: 1,
+        exercise_id: 'b',
+        exercise_name: 'b',
+        kind: 'replace',
+        replacement: lift('z') as never,
+      },
+      {
+        ...base,
+        position: 2,
+        exercise_id: 'c',
+        exercise_name: 'c',
+        kind: 'skip',
+        replacement: null,
+      },
+    ]);
+    expect(adjusted.exercises.map((e) => e.exercise_id)).toEqual([
+      'a',
+      'z',
+      'd',
+    ]);
+    expect(preset.exercises).toHaveLength(4);
+    expect(adjustPreset(preset, [])).toBe(preset);
+  });
+
+  it('sends the planned set count only for a shortened exercise', () => {
+    const sets = [1, 2, 3, 4].map((n) => ({
+      set_number: n,
+      set_type: 'normal',
+      reps: 8,
+      weight: 40,
+    }));
+    const adjusted = adjustPreset(
+      {
+        ...preset,
+        exercises: preset.exercises.slice(0, 2).map((e) => ({ ...e, sets })),
+      } as WorkoutPreset,
+      [
+        {
+          position: 1,
+          exercise_id: 'b',
+          exercise_name: 'b',
+          kind: 'fewer_sets',
+          reason: 'short_on_time',
+          muscle: null,
+          cause: null,
+          replacement: null,
+          sets: 2,
+          planned_sets: 4,
+          run: null,
+        },
+      ]
+    );
+    const draft = createWorkoutPlaybackDraftFromPreset(adjusted, '2026-12-27');
+    expect(draft.exercises.map((e) => e.sets.length)).toEqual([4, 2]);
+    const request = buildPresetSessionCreateRequestFromDraft(
+      {
+        ...draft,
+        exercises: draft.exercises.map((e) => ({
+          ...e,
+          sets: e.sets.map((set) => ({ ...set, completed: true })),
+        })),
+      },
+      'UTC'
+    );
+    expect(request.exercises?.map((e) => e.planned_set_count)).toEqual([
+      undefined,
+      4,
+    ]);
+    expect(request.exercises?.[0]).not.toHaveProperty('planned_set_count');
   });
 });

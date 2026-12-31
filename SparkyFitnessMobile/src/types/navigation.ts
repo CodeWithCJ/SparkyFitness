@@ -17,6 +17,7 @@ import type {
   FoodPhotoScaleContext,
   ImmunizationResponse,
   Injury,
+  AppliedSessionChange,
   IndividualSessionResponse,
   MedicationEntry,
   MindfulnessSessionResponse,
@@ -591,6 +592,8 @@ export type RootStackParamList = {
     // skipped sets with their programmed values.
     sourcePresetId: number | null;
     sourceServerConfigId: string | null;
+    /** Suggested changes it was started with; the prompt leaves them out. */
+    sessionChanges?: AppliedSessionChange[];
     plannedSetValues: Record<string, AssumedSetValues>;
     // Set when the workout was finished on the watch: the app-level prompt
     // asks "Update preset?" (on the watch first), so this screen does not.

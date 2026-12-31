@@ -180,20 +180,27 @@ jest.mock('../../src/stores/activeWorkoutStore', () => ({
   useActiveWorkoutStore: { getState: () => ({ sessionId: null }) },
 }));
 
+const mockStartLiveWorkout = jest.fn();
 jest.mock('../../src/hooks/useStartLiveWorkout', () => ({
   useStartLiveWorkout: () => ({
-    startLiveWorkout: jest.fn(),
+    startLiveWorkout: mockStartLiveWorkout,
     isStarting: false,
   }),
 }));
 
+let mockPlans: unknown[] = [];
 jest.mock('../../src/hooks/useActiveWorkoutPlan', () => ({
   useActiveWorkoutPlan: () => ({ plan: null, plans: [], isLoading: false }),
-  useActiveWorkoutPlans: () => ({ plan: null, plans: [], isLoading: false }),
+  useActiveWorkoutPlans: () => ({
+    plan: null,
+    plans: mockPlans,
+    isLoading: false,
+  }),
 }));
 
+let mockPresets: unknown[] = [];
 jest.mock('../../src/hooks/useWorkoutPresets', () => ({
-  useWorkoutPresets: () => ({ presets: [], isLoading: false }),
+  useWorkoutPresets: () => ({ presets: mockPresets, isLoading: false }),
 }));
 
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
@@ -313,6 +320,7 @@ jest.mock('../../src/components/CopyMealSheet', () => {
   };
 });
 
+let mockPlanStart: unknown[] = [];
 jest.mock('../../src/components/ExerciseSummary', () => {
   const { View, Pressable } = require('react-native');
   return {
@@ -320,8 +328,13 @@ jest.mock('../../src/components/ExerciseSummary', () => {
     default: (props: {
       exerciseEntries?: unknown[];
       onPressWorkout?: (entry: unknown) => void;
+      onPressPlanAssignment?: (...args: unknown[]) => void;
     }) => (
       <View testID="exercise-summary">
+        <Pressable
+          testID="exercise-summary-start-plan"
+          onPress={() => props.onPressPlanAssignment?.(...mockPlanStart)}
+        />
         <Pressable
           testID="exercise-summary-open-first"
           onPress={() => props.onPressWorkout?.(props.exerciseEntries?.[0])}
@@ -979,6 +992,70 @@ it('keeps the original toast action after filling an empty day and changing date
   act(() => useDiaryDateStore.getState().goToNextDay());
   act(() => changePreference?.());
   expect(view.getByText('copyFromYesterday.changePreference')).toBeTruthy();
+});
+
+describe('DiaryScreen starting a plan with accepted suggestions', () => {
+  const sets = [1, 2, 3, 4].map((n) => ({
+    set_number: n,
+    set_type: 'Working Set',
+    reps: 8,
+    weight: 80,
+  }));
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    configureConnection(true);
+    configureFamilyUsers([]);
+    configureOnlineData();
+    mockPresets = [
+      {
+        id: 1,
+        exercises: [
+          { exercise_id: 'squat', category: 'strength', sets },
+          { exercise_id: 'curl', category: 'strength', sets },
+        ],
+      },
+    ];
+  });
+
+  afterEach(() => {
+    mockPresets = [];
+    mockPlans = [];
+    mockPlanStart = [];
+  });
+
+  test('sends how many sets were planned for a shortened exercise only', () => {
+    const assignment = { id: 7, workout_preset_id: 1, session_index: 1 };
+    const plan = {
+      schedule_type: 'sequential',
+      assignments: [assignment],
+      next_assignment: assignment,
+    };
+    mockPlans = [plan];
+    mockPlanStart = [
+      plan,
+      assignment,
+      [
+        {
+          position: 0,
+          exercise_id: 'squat',
+          kind: 'fewer_sets',
+          sets: 2,
+          planned_sets: 4,
+          replacement: null,
+        },
+      ],
+    ];
+
+    const { getByTestId } = renderScreen();
+    fireEvent.press(getByTestId('exercise-summary-start-plan'));
+
+    const [squat, curl] = mockStartLiveWorkout.mock.calls[0][0].exercises;
+    expect(squat.sets).toHaveLength(2);
+    expect(squat.planned_set_count).toBe(4);
+    expect(curl.sets).toHaveLength(4);
+    expect(curl).not.toHaveProperty('planned_set_count');
+  });
 });
 
 describe('DiaryScreen sleep cards', () => {
