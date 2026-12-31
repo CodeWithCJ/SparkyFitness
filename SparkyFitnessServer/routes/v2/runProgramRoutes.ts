@@ -28,7 +28,6 @@ import {
   createCustomRunProgram,
   CustomRunProgramLimitError,
   deleteCustomRunProgram,
-  getRunProgram,
   InvalidRunProgramScheduleError,
   listCustomRunPrograms,
   rateRunProgramWorkout,
@@ -36,6 +35,10 @@ import {
   updateCustomRunProgram,
   upsertRunProgram,
 } from '../../models/runProgramRepository.js';
+import {
+  getRunProgramWithTimeOff,
+  withTimeOff,
+} from '../../services/trainingBreakService.js';
 
 /**
  * A person's run program and their place in it. Owner-only: a training plan is
@@ -86,7 +89,10 @@ function visibleTo(
  */
 router.get('/', async (req, res, next) => {
   try {
-    const program = await getRunProgram(req.userId, req.authenticatedUserId);
+    const program = await getRunProgramWithTimeOff(
+      req.userId,
+      req.authenticatedUserId
+    );
     res.json({ program: visibleTo(program, req.query) });
   } catch (error) {
     next(error);
@@ -107,7 +113,7 @@ router.get('/', async (req, res, next) => {
 router.get('/next', async (req, res, next) => {
   try {
     const program = visibleTo(
-      await getRunProgram(req.userId, req.authenticatedUserId),
+      await getRunProgramWithTimeOff(req.userId, req.authenticatedUserId),
       req.query
     );
     const due = program?.enabled ? program.workouts[program.next_index] : null;
@@ -149,7 +155,7 @@ router.put('/', async (req, res, next) => {
       parsed.data,
       req.authenticatedUserId
     );
-    res.json({ program });
+    res.json({ program: await withTimeOff(req.userId, program) });
   } catch (error) {
     if (error instanceof UnknownRunProgramError) {
       return res.status(400).json({ error: 'Unknown run program' });
@@ -197,10 +203,10 @@ router.post('/complete', async (req, res, next) => {
       }
     );
     const program = visibleTo(
-      await getRunProgram(req.userId, req.authenticatedUserId),
+      await getRunProgramWithTimeOff(req.userId, req.authenticatedUserId),
       req.query
     );
-    res.json({ program });
+    res.json({ program: await withTimeOff(req.userId, program) });
   } catch (error) {
     next(error);
   }
@@ -233,8 +239,11 @@ router.post('/effort', async (req, res, next) => {
       req.authenticatedUserId,
       parsed.data.program_id
     );
-    const program = await getRunProgram(req.userId, req.authenticatedUserId);
-    res.json({ program });
+    const program = visibleTo(
+      await getRunProgramWithTimeOff(req.userId, req.authenticatedUserId),
+      req.query
+    );
+    res.json({ program: await withTimeOff(req.userId, program) });
   } catch (error) {
     next(error);
   }
@@ -277,7 +286,7 @@ router.post('/adjust', async (req, res, next) => {
     if (!program) {
       return res.status(400).json({ error: 'There is no run program.' });
     }
-    res.json({ program });
+    res.json({ program: await withTimeOff(req.userId, program) });
   } catch (error) {
     if (error instanceof ProgramAdjustError) {
       return res.status(400).json({ error: error.message });
@@ -325,7 +334,10 @@ router.post('/realign', async (req, res, next) => {
       });
     };
     if (body.confirmed !== true) {
-      const program = await getRunProgram(req.userId, req.authenticatedUserId);
+      const program = await getRunProgramWithTimeOff(
+        req.userId,
+        req.authenticatedUserId
+      );
       if (!program) {
         return res.status(400).json({ error: 'There is no run program.' });
       }
@@ -335,15 +347,27 @@ router.post('/realign', async (req, res, next) => {
         program: null,
       });
     }
-    const program = await adjustRunProgram(
+    // Read before the change: it runs inside the program's own transaction.
+    const held = await getRunProgramWithTimeOff(
       req.userId,
-      'user',
-      (state) => applyRealign(inputFor(state.program), body.token),
       req.authenticatedUserId
     );
-    if (!program) {
+    const timeOff = {
+      pauses: held?.pauses,
+      time_off_quiet: held?.time_off_quiet,
+      time_off_handled_on: held?.time_off_handled_on,
+    };
+    const saved = await adjustRunProgram(
+      req.userId,
+      'user',
+      (state) =>
+        applyRealign(inputFor({ ...state.program, ...timeOff }), body.token),
+      req.authenticatedUserId
+    );
+    if (!saved) {
       return res.status(400).json({ error: 'There is no run program.' });
     }
+    const program = { ...saved, ...timeOff };
     res.json({
       realign: toRealignResult(realignProgram(inputFor(program))),
       applied: true,

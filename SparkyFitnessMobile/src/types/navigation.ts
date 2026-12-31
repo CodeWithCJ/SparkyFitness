@@ -181,6 +181,8 @@ export type RootStackParamList = {
   RunProgramBrowse: undefined;
   /** `programId` is the program the row was shown for; a different active program is "not in your program any more". */
   RunProgramWorkout: { index: number; programId: string };
+  /** Starts time off from training, or changes `breakId`. */
+  TimeOff: { breakId?: string; startDay?: string } | undefined;
   RunProgramRace: { distance?: RaceDistance; raceDay?: string } | undefined;
   /** Blocks of training that lead up to a race. */
   SeasonPlan: undefined;

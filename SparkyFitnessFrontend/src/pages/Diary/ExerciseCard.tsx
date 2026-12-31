@@ -60,6 +60,10 @@ import {
 } from '@/hooks/Exercises/useExerciseEntries';
 import { useActiveWorkoutPlans } from '@/hooks/Exercises/useWorkoutPlans';
 import RunProgramBanner from './RunProgramBanner';
+import TimeOffCard from '@/pages/Exercises/TimeOff/TimeOffCard';
+import { useRunProgram } from '@/hooks/Exercises/useRunProgram';
+import { useTrainingBreaks } from '@/hooks/Exercises/useTrainingBreaks';
+import { isPausedDay, pausesFromBreaks } from '@workspace/shared';
 import {
   useWorkoutPresets,
   workoutPresetByIdOptions,
@@ -664,6 +668,16 @@ const ExerciseCard = ({
     );
   }, [activePlans, loggedAssignmentIds]);
 
+  // Nothing is due on a day off.
+  const { isActingOnBehalf } = useActiveUser();
+  const { data: timeOff } = useTrainingBreaks(!isActingOnBehalf);
+  const { program: runProgram } = useRunProgram(!isActingOnBehalf);
+  const plansDue =
+    timeOff &&
+    isPausedDay(selectedDate, pausesFromBreaks(timeOff.breaks, timeOff.today))
+      ? []
+      : uncompletedActivePlans;
+
   const getDistinctSessionsForPlan = (plan: WorkoutPlanTemplate) => {
     if (!plan.assignments || plan.assignments.length === 0) return [];
     const map = new Map<
@@ -824,8 +838,16 @@ const ExerciseCard = ({
         </div>
       </CardHeader>
       <CardContent>
+        {selectedDate === timeOff?.today ? (
+          <TimeOffCard
+            variant="diary"
+            offerStart={
+              (activePlans?.length ?? 0) > 0 || runProgram?.enabled === true
+            }
+          />
+        ) : null}
         <RunProgramBanner date={selectedDate} />
-        {uncompletedActivePlans.map((plan: WorkoutPlanTemplate) => {
+        {plansDue.map((plan: WorkoutPlanTemplate) => {
           const distinctSessions = getDistinctSessionsForPlan(plan);
           const currentAssignmentId =
             selectedSessionMap[plan.id] ||

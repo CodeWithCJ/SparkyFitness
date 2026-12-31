@@ -31,6 +31,7 @@ type TargetSources = Pick<
   | 'plannedSetValues'
   | 'exerciseConfigs'
   | 'coachingSignals'
+  | 'returnEase'
   | 'declinedAdaptive'
   | 'weightUnit'
   | 'workoutFormat'
@@ -290,6 +291,7 @@ export function useWatchSetTargetsSync(enabled: boolean): void {
         state.plannedSetValues === prev.plannedSetValues &&
         state.exerciseConfigs === prev.exerciseConfigs &&
         state.coachingSignals === prev.coachingSignals &&
+        state.returnEase === prev.returnEase &&
         state.declinedAdaptive === prev.declinedAdaptive &&
         state.weightUnit === prev.weightUnit &&
         state.exerciseUnits === prev.exerciseUnits &&

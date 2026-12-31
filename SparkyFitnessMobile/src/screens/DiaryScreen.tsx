@@ -86,6 +86,9 @@ import {
   useNutrientDisplayPreferences,
   useServerConnection,
 } from '../hooks';
+import TimeOffCard from '../components/timeOff/TimeOffCard';
+import { useIsDayOff, useTrainingBreaks } from '../hooks/useTrainingBreaks';
+import { useRunProgram } from '../services/runProgramService';
 import RunProgramBanner from '../components/recording/RunProgramBanner';
 import RunEffortPrompt from '../components/recording/RunEffortPrompt';
 import ProgramRetestPrompt from '../components/recording/ProgramRetestPrompt';
@@ -505,6 +508,15 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   }, [measurements, manualCustomMeasurements]);
 
   const { plans: activePlans } = useActiveWorkoutPlans(selectedDate);
+  const { data: timeOff } = useTrainingBreaks();
+  const { enabled: followsProgram } = useRunProgram();
+  // Nothing planned is due on a day off.
+  const dayOff = useIsDayOff(selectedDate);
+  // Its line has buttons, so a day with nothing logged still shows it.
+  const timeOffAsks =
+    timeOff !== undefined &&
+    selectedDate === timeOff.today &&
+    timeOff.status.phase !== 'none';
 
   const handleStartPlanAssignment = useStartPlanAssignment(navigation);
 
@@ -572,6 +584,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       naps.length === 0 &&
       bedTime === null &&
       !hasRoutinesForDay &&
+      !timeOffAsks &&
       !activePlans.some((plan) => plan.next_assignment)
     );
   }, [
@@ -585,6 +598,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     naps,
     bedTime,
     hasRoutinesForDay,
+    timeOffAsks,
     activePlans,
   ]);
 
@@ -848,6 +862,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             onAddExercise={() =>
               addSheetRef.current?.present({ initialMenu: 'exercise' })
             }
+            dayOff={dayOff}
             onPressPlanAssignment={handleStartPlanAssignment}
             onPressWorkout={openWorkout}
           />
@@ -1013,6 +1028,12 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
               }
               programBanner={
                 <>
+                  {selectedDate === timeOff?.today ? (
+                    <TimeOffCard
+                      variant="diary"
+                      offerStart={followsProgram || activePlans.length > 0}
+                    />
+                  ) : null}
                   <RunEffortPrompt
                     date={selectedDate}
                     today={toLocalDateString(new Date())}
@@ -1033,6 +1054,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                   />
                 </>
               }
+              dayOff={dayOff}
               onPressPlanAssignment={handleStartPlanAssignment}
               onPressWorkout={openWorkout}
             />

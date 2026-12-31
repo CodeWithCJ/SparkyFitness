@@ -1,6 +1,7 @@
 import { vi, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { buildEngagementTools } from '../ai/tools/engagementTools.js';
 import engagementRepository from '../models/engagementRepository.js';
+import { getTimeOffStateOrNone } from '../services/trainingBreakService.js';
 import preferenceService from '../services/preferenceService.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
@@ -12,6 +13,9 @@ vi.mock('../models/engagementRepository', () => ({
     getLoggedDates: vi.fn(),
     getTodayActivityCounts: vi.fn(),
   },
+}));
+vi.mock('../services/trainingBreakService.js', () => ({
+  getTimeOffStateOrNone: vi.fn(async () => ({ quiet: false, pauses: [] })),
 }));
 vi.mock('../services/preferenceService', () => ({
   default: { getUserPreferences: vi.fn() },
@@ -59,6 +63,26 @@ afterEach(() => {
 });
 
 describe('sparky_check_engagement', () => {
+  it('does not mention missed workouts during time off', async () => {
+    vi.mocked(getTimeOffStateOrNone).mockResolvedValue({
+      quiet: true,
+      pauses: [],
+    } as unknown as Awaited<ReturnType<typeof getTimeOffStateOrNone>>);
+    vi.mocked(engagementRepository.getLastExerciseDate).mockResolvedValue(
+      day(1)
+    );
+    vi.mocked(engagementRepository.getWeightsSince).mockResolvedValue([]);
+    vi.mocked(engagementRepository.getWeeklyLoggedDayCount).mockResolvedValue(
+      0
+    );
+    const result = await tools.sparky_check_engagement.execute!({}, opts);
+    expect(JSON.stringify(result)).not.toContain('missed_workout');
+    vi.mocked(getTimeOffStateOrNone).mockResolvedValue({
+      quiet: false,
+      pauses: [],
+    } as unknown as Awaited<ReturnType<typeof getTimeOffStateOrNone>>);
+  });
+
   it('composes missed-workout, plateau and streak-building triggers', async () => {
     vi.mocked(engagementRepository.getLastExerciseDate).mockResolvedValue(
       day(1)

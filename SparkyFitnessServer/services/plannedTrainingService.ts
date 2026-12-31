@@ -5,6 +5,7 @@ import workoutPlanTemplateRepository from '../models/workoutPlanTemplateReposito
 import preferenceRepository from '../models/preferenceRepository.js';
 import { getRunProgram } from '../models/runProgramRepository.js';
 import heartRateZoneService from './heartRateZoneService.js';
+import { getTimeOffDays } from './trainingBreakService.js';
 import {
   addDays,
   classifyActivitySport,
@@ -26,6 +27,7 @@ import {
   sequentialPlanSlots,
   weeklyPlanSlots,
   type CalendarEntry,
+  type DayPause,
   type GroupableEntry,
   type LoadSportGroup,
   type PlanAssignmentInput,
@@ -131,7 +133,8 @@ export interface PlannedTrainingRange {
 /** The person's stored run program as the shared schedule helpers read it. */
 export function toProgramInput(
   program: RunProgramResponse,
-  completions: ProgramPlanInput['completions']
+  completions: ProgramPlanInput['completions'],
+  pauses: DayPause[] = []
 ): ProgramPlanInput {
   return {
     programId: program.program_id,
@@ -145,6 +148,7 @@ export function toProgramInput(
       runDays: program.run_days,
       startDay: program.start_date,
       endDay: program.end_date,
+      pauses,
     },
     doneDay: program.last_done_date,
     completions,
@@ -190,7 +194,8 @@ export async function loadPlannedTraining(
   const todayOutside =
     compareDays(today, entryStart) < 0 || compareDays(today, entryEnd) > 0;
 
-  const [windowRows, todayRows, templates, program, zones] = await Promise.all([
+  const [windowRows, todayRows, templates, program, zones, pauses] =
+    await Promise.all([
     reportRepository.getCalendarEntries(targetUserId, entryStart, entryEnd),
     todayOutside
       ? reportRepository.getCalendarEntries(targetUserId, today, today)
@@ -202,6 +207,8 @@ export async function loadPlannedTraining(
     ),
     getRunProgram(targetUserId, authenticatedUserId),
     heartRateZoneService.resolveZonesForUser(targetUserId),
+    // Dates only: the route has checked that this person may see them.
+    getTimeOffDays(targetUserId, today),
   ]);
   const loggedAssignments = await reportRepository.getPlanAssignmentsLoggedOn(
     targetUserId,
@@ -232,7 +239,7 @@ export async function loadPlannedTraining(
     zones.floors
   );
 
-  const programInput = program && toProgramInput(program, completions);
+  const programInput = program && toProgramInput(program, completions, pauses);
 
   // Plans are user-owned and uncapped, so only a bounded part of them is read.
   const plans: PlanTemplateInput[] = templates
@@ -304,10 +311,12 @@ export async function loadPlannedTraining(
     slotsBetween(planStart, planEnd),
     entries,
     today,
-    zones.floors
+    zones.floors,
+    pauses
   );
   return {
     matched,
+    pauses,
     floors: zones.floors,
     /** Everything planned from `planStart` to `planEnd`. */
     slots: slotsBetween(planStart, planEnd),

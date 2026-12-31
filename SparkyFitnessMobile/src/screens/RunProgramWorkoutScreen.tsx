@@ -66,6 +66,7 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
               runDays: schedule.days,
               startDay: schedule.startDay,
               endDay: schedule.endDay,
+              pauses: schedule.pauses,
             },
             today,
             doneToday: doneDay === today,

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
+}));
 vi.mock('../models/runProgramRepository.js', () => ({
   getRunProgram: vi.fn(),
   upsertRunProgram: vi.fn(),

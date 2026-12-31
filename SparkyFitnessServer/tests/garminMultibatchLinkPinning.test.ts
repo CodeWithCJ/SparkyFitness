@@ -5,6 +5,9 @@ import { getWorkoutPlanTemplateById } from '../models/workoutPlanTemplateReposit
 import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';
 
 const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
+}));
 vi.mock('axios', () => ({
   default: {
     create: () => ({ post }),

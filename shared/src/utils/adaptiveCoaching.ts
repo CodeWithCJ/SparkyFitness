@@ -1,3 +1,4 @@
+import type { LiftReturnEase } from '../schemas/api/TrainingBreak.api.zod.ts';
 import type { ExerciseCoachingSignal } from '../schemas/api/WorkoutCoaching.api.zod.ts';
 import {
   reduceOnMachineStackKg,
@@ -28,6 +29,7 @@ export const ADAPTIVE_REASONS = [
   'high_effort',
   'low_effort',
   'too_easy_repeated',
+  'time_off',
 ] as const;
 export type AdaptiveReason = (typeof ADAPTIVE_REASONS)[number];
 
@@ -268,4 +270,26 @@ export function applyAdaptiveLoadFactorKg(
   const adjusted = applyAdaptiveLoadFactor(pounds, loadFactor, 'lbs');
   if (adjusted === pounds) return weightKg;
   return Math.round(adjusted * KG_PER_LB * 10000) / 10000;
+}
+
+/**
+ * The lighter sessions after time off, on top of what the last sessions say:
+ * never an increase, and the lighter of the two weights. Pain keeps its own
+ * reason and its offer to swap the exercise.
+ */
+export function withReturnEase(
+  base: AdaptiveAdjustment,
+  ease: Pick<LiftReturnEase, 'load_factor'> | null | undefined
+): AdaptiveAdjustment {
+  if (!ease) return base;
+  if (base.kind === 'reduce' && base.loadFactor <= ease.load_factor) {
+    return base;
+  }
+  return adjustment({
+    kind: ease.load_factor < 1 ? 'reduce' : 'hold',
+    loadFactor: ease.load_factor,
+    blockIncrease: true,
+    suggestAlternative: base.suggestAlternative,
+    reason: 'time_off',
+  });
 }

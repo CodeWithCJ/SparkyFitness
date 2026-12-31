@@ -10,6 +10,7 @@ import {
   type TrainingCalendarResponse,
 } from '../schemas/api/TrainingCalendar.api.zod.ts';
 import type { ActivitySport } from './activitySport.ts';
+import { isPausedDay, type DayPause } from './dayPauses.ts';
 import { projectRuns, type ProgramSchedule } from './runProgramSchedule.ts';
 import { byProgramActivity, type ProgramActivity } from './runPrograms.ts';
 import { addDays, compareDays, dayOfWeek, daysBetween } from './timezone.ts';
@@ -265,17 +266,23 @@ export function matchPlan(
   slots: readonly PlanSlot[],
   entries: readonly CalendarEntry[],
   today: string,
-  zoneFloors: readonly number[] = percentMaxFloors(FALLBACK_MAX_HR)
+  zoneFloors: readonly number[] = percentMaxFloors(FALLBACK_MAX_HR),
+  /** Time off: what was planned on these days is not missed. */
+  pauses: readonly DayPause[] = []
 ): { planned: PlannedItem[]; completed: CompletedItem[] } {
-  const ordered = [...slots].sort(
-    (a, b) => compareDays(a.day, b.day) || a.id.localeCompare(b.id)
-  );
   const free = entries
     // A session written ahead and not started is still to come.
     .filter(
       (entry) =>
         !isPassiveEntry(entry) &&
         !(entry.untouched && compareDays(entry.day, today) >= 0)
+    )
+    .sort((a, b) => compareDays(a.day, b.day) || a.id.localeCompare(b.id));
+  const activeDays = new Set(free.map((entry) => entry.day));
+  // Nothing is planned on a day off, unless the person trained anyway.
+  const ordered = slots
+    .filter(
+      (slot) => !isPausedDay(slot.day, pauses) || activeDays.has(slot.day)
     )
     .sort((a, b) => compareDays(a.day, b.day) || a.id.localeCompare(b.id));
   // Indexes, so matching costs about the number of slots plus entries rather
@@ -378,7 +385,10 @@ export function matchPlan(
   const loadOf = (entry: CalendarEntry) =>
     entry.load ?? sessionLoad(entry, zoneFloors);
 
-  const planned: PlannedItem[] = ordered.map((slot) => {
+  const kept = ordered.filter(
+    (slot) => matched.has(slot.id) || !isPausedDay(slot.day, pauses)
+  );
+  const planned: PlannedItem[] = kept.map((slot) => {
     const found = matched.get(slot.id);
     const minutes = found
       ? found.entries.reduce((sum, e) => sum + e.durationMinutes, 0)
@@ -644,6 +654,7 @@ export function programSlots(
       }
     } else if (
       !doneToday &&
+      !isPausedDay(today, schedule.pauses) &&
       compareDays(today, from) >= 0 &&
       compareDays(today, end) <= 0 &&
       (!schedule.startDay || compareDays(today, schedule.startDay) >= 0) &&

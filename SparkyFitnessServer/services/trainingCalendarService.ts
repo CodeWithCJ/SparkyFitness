@@ -58,7 +58,7 @@ async function getTrainingCalendar(
         timezone
       ),
     ]);
-    const { matched, floors } = training;
+    const { matched, floors, pauses } = training;
     const conflicts = detectTrainingConflicts(training.slots, {
       today,
       firstDayOfWeek,
@@ -79,6 +79,11 @@ async function getTrainingCalendar(
       start,
       end,
       today,
+      timeOff: pauses.filter(
+        (pause) =>
+          compareDays(pause.start, end) <= 0 &&
+          (pause.end === null || compareDays(pause.end, start) >= 0)
+      ),
       planned,
       completed,
       conflicts,

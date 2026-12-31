@@ -8,7 +8,7 @@ import type {
 } from '../schemas/api/RunProgram.api.zod.ts';
 import { ProgramAdjustError, adjustRunning } from './runProgramAdjust.ts';
 import type { ProgramState } from './runProgramAdjust.ts';
-import { suggestFromBreak } from './runProgramBreak.ts';
+import { gapSettledDay, suggestFromBreak } from './runProgramBreak.ts';
 import {
   planMinutes,
   programActivity,
@@ -135,6 +135,9 @@ export function realignInputFromProgram(
     | 'last_done_date'
     | 'activity'
     | 'adjustment_log'
+    | 'pauses'
+    | 'time_off_quiet'
+    | 'time_off_handled_on'
   >,
   options: {
     today: string;
@@ -150,11 +153,16 @@ export function realignInputFromProgram(
       runDays: program.run_days,
       startDay: program.start_date,
       endDay: program.end_date,
+      pauses: program.pauses,
     },
     today: options.today,
     doneToday: program.last_done_date === options.today,
     lastDoneDay: program.last_done_date,
-    lastAdjustedDay: options.lastAdjustedDay ?? null,
+    lastAdjustedDay: gapSettledDay(
+      program,
+      options.lastAdjustedDay ?? null,
+      options.today
+    ),
     activity: program.activity ?? programActivity(program.program_id),
     custom: isCustomProgramId(program.program_id),
     distance: options.distance ?? null,

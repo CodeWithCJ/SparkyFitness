@@ -98,6 +98,7 @@ import {
   SafeRouteGenerate,
   SafeRunProgramRace,
   SafeSeasonPlan,
+  SafeTimeOff,
   SafeRunProgramBrowse,
   SafeFitnessTest,
   SafeFitnessTestResult,
@@ -868,6 +869,14 @@ function AppContent() {
             name="SeasonPlan"
             component={SafeSeasonPlan}
             options={createStackScreenOptions(t('screens.seasonPlan', { defaultValue: 'Season plan' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
+          />
+          <Stack.Screen
+            name="TimeOff"
+            component={SafeTimeOff}
+            options={createStackScreenOptions(
+              t('screens.timeOff', { defaultValue: 'Time off' }),
+              { headerBackButtonDisplayMode: 'minimal' }
+            )}
           />
           <Stack.Screen
             name="FitnessTest"

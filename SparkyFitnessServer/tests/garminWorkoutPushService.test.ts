@@ -29,6 +29,9 @@ vi.mock('../utils/timezoneLoader.js', () => ({
 vi.mock('../services/heartRateZoneService.js', () => ({
   default: { resolveZonesForUser: vi.fn() },
 }));
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
+}));
 vi.mock('../models/runProgramRepository.js', () => ({
   getRunProgram: vi.fn(),
 }));
