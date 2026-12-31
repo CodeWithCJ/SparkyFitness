@@ -155,12 +155,15 @@ function suggestTooFast(
 }
 
 function suggestStopped(
-  points: readonly ActivityTrackSample[]
+  allPoints: readonly ActivityTrackSample[]
 ): TrimSuggestion | null {
+  // Samples without a position say nothing about where the person was.
+  const points = allPoints.filter(
+    (point) => point.lat !== undefined && point.lon !== undefined
+  );
   const last = points[points.length - 1];
-  if (!last || last.lat === undefined || last.lon === undefined) return null;
+  if (!last) return null;
   const metresFromLast = (point: ActivityTrackSample) => {
-    if (point.lat === undefined || point.lon === undefined) return 0;
     const north = (point.lat! - last.lat!) * 111_320;
     const east =
       (point.lon! - last.lon!) *

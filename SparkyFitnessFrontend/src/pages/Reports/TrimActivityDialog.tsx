@@ -134,10 +134,14 @@ const TrimActivityDialog = ({
         aria-label={label}
         valueText={clock(value)}
         min={0}
-        max={total}
+        // The slider steps in whole seconds, so its end is rounded up and a
+        // value past the recording is read as the recording's end.
+        max={Math.ceil(total)}
         step={1}
         value={[value]}
-        onValueChange={([next]) => next !== undefined && onChange(next)}
+        onValueChange={([next]) =>
+          next !== undefined && onChange(Math.min(next, total))
+        }
       />
     </div>
   );

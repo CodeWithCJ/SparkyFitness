@@ -11,7 +11,10 @@ import {
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import * as edits from '../models/exerciseEntryEditRepository.js';
-import { reapplyCalorieLinkWithClient } from './exerciseCalorieLinkService.js';
+import {
+  lockCalorieLinkParticipantsWithClient,
+  reapplyCalorieLinkWithClient,
+} from './exerciseCalorieLinkService.js';
 import {
   trimActivity,
   TRIMMED_ENTRY_COLUMNS,
@@ -201,8 +204,14 @@ export async function getTrimState(
     // acting for them would otherwise get the part a trim removed.
     const canTrim =
       actingUserId === userId && hasRoute(parts) && parts.points.length > 2;
-    const distance = parts.entry.distance;
-    const duration = parts.entry.duration_minutes;
+    // The totals follow the same rule: someone else sees what is on record now,
+    // not what a trim took off.
+    const shown =
+      actingUserId === userId || !edit
+        ? parts
+        : await edits.readParts(client, entryId);
+    const distance = shown.entry.distance;
+    const duration = shown.entry.duration_minutes;
     return {
       can_trim: canTrim,
       trimmed: edit !== null,
@@ -238,6 +247,9 @@ export async function trimEntry(
 ): Promise<void> {
   ownerOnly(userId, actingUserId);
   await inTransaction(userId, actingUserId, async (client) => {
+    // Before the row lock, in the order the other writers use, so two trims on
+    // the two sides of a calorie link wait instead of deadlocking.
+    await lockCalorieLinkParticipantsWithClient(client, userId, [entryId]);
     const entry = await edits.lockEntry(client, userId, entryId);
     if (!entry) throw notFound();
     const existing = await edits.getEditByEntry(client, entryId);
@@ -278,6 +290,7 @@ export async function undoTrim(
 ): Promise<void> {
   ownerOnly(userId, actingUserId);
   await inTransaction(userId, actingUserId, async (client) => {
+    await lockCalorieLinkParticipantsWithClient(client, userId, [entryId]);
     const entry = await edits.lockEntry(client, userId, entryId);
     if (!entry) throw notFound();
     const edit = await edits.getEditByEntry(client, entryId);

@@ -93,6 +93,14 @@ describe('trimming a recorded activity', () => {
     expect(suggestTrimEnd(stopped, true)?.reason).toBe('stopped');
   });
 
+  it('does not read samples without a position as a stop', () => {
+    const moving = track([{ seconds: 600, mps: 1, hr: 150 }]);
+    const sparse = moving.map((point, i) =>
+      i > 200 && i < 600 ? { ...point, lat: undefined, lon: undefined } : point
+    );
+    expect(suggestTrimEnd(sparse, true)).toBeNull();
+  });
+
   it('makes distance, time, heart rate and zones follow the cut', () => {
     const trimmed = trimActivity(parts, window);
     expect(Number(trimmed.entry.distance)).toBeCloseTo(5, 0);
