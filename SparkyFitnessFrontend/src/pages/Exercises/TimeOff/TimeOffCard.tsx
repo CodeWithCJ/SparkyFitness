@@ -328,9 +328,7 @@ const TimeOffCard = ({ variant, offerStart = true }: TimeOffCardProps) => {
                   variant="ghost"
                   disabled={busy}
                   aria-label={t('timeOff.actions.cancel', 'Cancel time off')}
-                  onClick={() =>
-                    change.mutate({ type: 'delete', id: item.id })
-                  }
+                  onClick={() => change.mutate({ type: 'delete', id: item.id })}
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>
