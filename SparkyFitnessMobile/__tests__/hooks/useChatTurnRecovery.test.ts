@@ -1,7 +1,9 @@
-import { renderHook, waitFor } from '@testing-library/react-native';
+import { AppState, type AppStateStatus } from 'react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { useChatTurnRecovery } from '../../src/hooks/useChatTurnRecovery';
 import {
   loadChatHistory,
+  stopChatTurn,
   mapHistoryToInitialMessages,
   type ChatHistoryEntry,
 } from '../../src/services/api/chatApi';
@@ -10,9 +12,10 @@ import { getActiveServerConfig } from '../../src/services/storage';
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 jest.mock('@assistant-ui/react-ai-sdk', () => ({
   AssistantChatTransport: class {
-    reconnectToStream = jest.fn().mockResolvedValue(null);
+    reconnectToStream = () => mockJoin();
   },
 }));
+const mockJoin = jest.fn();
 jest.mock('../../src/services/storage', () => ({
   ...jest.requireActual('../../src/services/storage'),
   getActiveServerConfig: jest.fn(),
@@ -20,6 +23,7 @@ jest.mock('../../src/services/storage', () => ({
 jest.mock('../../src/services/api/chatApi', () => ({
   ...jest.requireActual('../../src/services/api/chatApi'),
   loadChatHistory: jest.fn(),
+  stopChatTurn: jest.fn(),
 }));
 
 const OWNER = {
@@ -46,6 +50,8 @@ const answered: ChatHistoryEntry[] = [
     created_at: '',
   },
 ];
+
+beforeEach(() => mockJoin.mockReset().mockResolvedValue(null));
 
 // The server keeps each coach's thread apart from the main Sparky chat.
 it.each([
@@ -83,4 +89,119 @@ it.each([
     )
   );
   expect(onError).not.toHaveBeenCalled();
+});
+
+describe('an answer that is written while its thread was left', () => {
+  const setup = () => {
+    jest.mocked(getActiveServerConfig).mockResolvedValue(OWNER);
+    jest.mocked(loadChatHistory).mockResolvedValue([prompt]);
+    const onRecovered = jest.fn();
+    const onError = jest.fn();
+    const seed = mapHistoryToInitialMessages([prompt]);
+    const getChatId = () => 'chat-1';
+    const hook = renderHook(() =>
+      useChatTurnRecovery(
+        OWNER,
+        null,
+        getChatId,
+        seed,
+        undefined,
+        onRecovered,
+        onError
+      )
+    );
+    return { ...hook, onRecovered, onError };
+  };
+  let end: () => void;
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockJoin.mockReturnValue(
+      new Promise((resolve) => {
+        end = () => resolve(null);
+      })
+    );
+    jest.mocked(stopChatTurn).mockReset().mockResolvedValue(undefined);
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('is announced until it is there', async () => {
+    const { result, onRecovered } = setup();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(result.current.unseen).toBe('answering');
+    jest.mocked(loadChatHistory).mockResolvedValue(answered);
+    await act(async () => end());
+    expect(onRecovered).toHaveBeenCalledTimes(1);
+    expect(result.current.unseen).toBeUndefined();
+  });
+
+  it('can be stopped, which shows what was written', async () => {
+    const { result, onRecovered, onError } = setup();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    jest.mocked(loadChatHistory).mockResolvedValue(answered);
+    await act(async () => void result.current.stopUnseen());
+    expect(result.current.unseen).toBe('stopping');
+    expect(stopChatTurn).toHaveBeenCalledWith(OWNER, TURN);
+    expect(onRecovered).not.toHaveBeenCalled();
+    await act(() => jest.advanceTimersByTimeAsync(2000));
+    expect(onRecovered.mock.calls).toEqual([
+      [mapHistoryToInitialMessages(answered), TURN],
+    ]);
+    expect(result.current.unseen).toBeUndefined();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('waits a little for what another server process has written', async () => {
+    const { result, onRecovered } = setup();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    await act(async () => void result.current.stopUnseen());
+    await act(() => jest.advanceTimersByTimeAsync(2000));
+    expect(onRecovered).not.toHaveBeenCalled();
+    jest.mocked(loadChatHistory).mockResolvedValue(answered);
+    await act(() => jest.advanceTimersByTimeAsync(2000));
+    expect(onRecovered).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the chat as it is when nothing was written before Stop', async () => {
+    const { result, onRecovered } = setup();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    await act(async () => void result.current.stopUnseen());
+    await act(() => jest.advanceTimersByTimeAsync(6000));
+    expect(onRecovered.mock.calls).toEqual([
+      [mapHistoryToInitialMessages([prompt]), TURN],
+    ]);
+    expect(result.current.unseen).toBeUndefined();
+  });
+
+  it('shows what was written also after the app was left on Stop', async () => {
+    const listen = jest.mocked(AppState.addEventListener);
+    const { result, onRecovered } = setup();
+    const change = (state: AppStateStatus) =>
+      act(async () => listen.mock.calls.at(-1)![1](state));
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    await act(async () => void result.current.stopUnseen());
+    await change('background');
+    expect(result.current.unseen).toBeUndefined();
+    jest.mocked(loadChatHistory).mockResolvedValue(answered);
+    await change('active');
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(onRecovered).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when it could not be stopped', async () => {
+    const { result, onRecovered, onError } = setup();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    jest.mocked(stopChatTurn).mockRejectedValue(new Error('offline'));
+    await act(async () => void result.current.stopUnseen());
+    await act(() => jest.advanceTimersByTimeAsync(2000));
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onRecovered).not.toHaveBeenCalled();
+    expect(result.current.unseen).toBeUndefined();
+  });
+
+  it('is no longer announced once another message is sent', async () => {
+    const { result } = setup();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    act(() => void result.current.begin(true));
+    expect(result.current.unseen).toBeUndefined();
+  });
 });

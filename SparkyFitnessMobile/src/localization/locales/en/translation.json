@@ -6548,6 +6548,8 @@
     "errorRetry": "Something went wrong. Tap retry to try again.",
     "messageLost": "Sparky did not get your last message. Please send it again.",
     "messageUnsure": "Could not check whether Sparky got your last message. Look in its chat before you send it again.",
+    "stillAnswering": "Sparky is still working on this answer…",
+    "stopAnswer": "Stop",
     "retry": "Retry",
     "placeholder": "Message Sparky…",
     "emptyPrompt": "Ask Sparky anything about your nutrition, exercise, or goals.",

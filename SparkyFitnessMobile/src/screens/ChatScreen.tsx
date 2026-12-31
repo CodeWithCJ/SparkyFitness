@@ -341,15 +341,16 @@ function useSparkyChatRuntime({
     savedChat.setLeft(false);
     return () => savedChat.setLeft(true);
   }, [savedChat]);
-  const { begin, finish, handleError, stop } = useChatTurnRecovery(
-    serverConfig,
-    coachId,
-    savedChat.getId,
-    initialMessages ?? [],
-    settledTurnId,
-    onRecovered,
-    reportError
-  );
+  const { begin, finish, handleError, stop, unseen, stopUnseen } =
+    useChatTurnRecovery(
+      serverConfig,
+      coachId,
+      savedChat.getId,
+      initialMessages ?? [],
+      settledTurnId,
+      onRecovered,
+      reportError
+    );
   const transport = useMemo(
     () =>
       new NativeChatTransport({
@@ -443,7 +444,7 @@ function useSparkyChatRuntime({
     onFinish: ({ isAbort, isDisconnect, isError }) =>
       finish(isAbort, isDisconnect, isError),
   });
-  return { runtime, stop };
+  return { runtime, stop, unseen, stopUnseen };
 }
 
 /** A single chat bubble. Rendered inside the message context. */
@@ -1602,7 +1603,7 @@ function ChatThread({
 }) {
   const { t } = useTranslation();
   const { lightboxProps, openLightbox } = useImageLightbox();
-  const { runtime, stop } = useSparkyChatRuntime({
+  const { runtime, stop, unseen, stopUnseen } = useSparkyChatRuntime({
     serverConfig,
     onRecovered,
     settledTurnId,
@@ -1775,6 +1776,32 @@ function ChatThread({
           </ThreadMessages>
         </View>
 
+        {unseen && (
+          // Otherwise it is on screen after all, with a Stop of its own.
+          <ThreadPrimitive.If running={false}>
+            <View className="flex-row items-center justify-center gap-3 px-4 py-2">
+              <Text
+                accessibilityLiveRegion="polite"
+                className="shrink text-sm text-text-secondary"
+              >
+                {t('chat.stillAnswering', {
+                  defaultValue: 'Sparky is still working on this answer…',
+                })}
+              </Text>
+              <Pressable
+                testID="chat-stop-unseen"
+                accessibilityRole="button"
+                disabled={unseen === 'stopping'}
+                onPress={() => void stopUnseen()}
+                className={`min-h-11 justify-center rounded-lg border border-border-subtle bg-surface px-4 active:opacity-70 ${unseen === 'stopping' ? 'opacity-50' : ''}`}
+              >
+                <Text className="text-sm font-semibold text-text-primary">
+                  {t('chat.stopAnswer', { defaultValue: 'Stop' })}
+                </Text>
+              </Pressable>
+            </View>
+          </ThreadPrimitive.If>
+        )}
         {readOnly ? (
           <Text className="text-text-secondary text-sm border-t border-border-subtle px-4 py-3">
             {t('coaches.thread.readOnly', {
