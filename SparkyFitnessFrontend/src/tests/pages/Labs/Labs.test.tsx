@@ -393,6 +393,43 @@ describe('Labs page', () => {
     });
   });
 
+  it.each(['pending', 'failed', 'unmerged'])(
+    'uses marker-specific unit equivalence only after resolving aliases (%s)',
+    async (state) => {
+      if (state === 'pending') {
+        api.listLabMarkerAliases.mockReturnValue(new Promise(() => {}));
+      } else if (state === 'failed') {
+        api.listLabMarkerAliases.mockRejectedValue(new Error('offline'));
+      }
+      api.createLabResult.mockResolvedValue(result());
+      renderPage();
+      fireEvent.click(
+        first(await screen.findAllByRole('button', { name: 'Add lab result' }))
+      );
+      fireEvent.change(screen.getByLabelText('Search markers'), {
+        target: { value: 'Sodium' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Sodium' }));
+      fireEvent.change(screen.getByLabelText('Unit'), {
+        target: { value: 'mEq/L' },
+      });
+      const resolved = state === 'unmerged';
+      await waitFor(() =>
+        expect(screen.getByLabelText('Low')).toHaveValue(resolved ? '135' : '')
+      );
+      fireEvent.change(screen.getByLabelText('Result', { exact: true }), {
+        target: { value: '140' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(api.createLabResult).toHaveBeenCalledTimes(1));
+      expect(first(api.createLabResult.mock.calls)[0]).toMatchObject({
+        unit: 'mEq/L',
+        ref_range_low: resolved ? 135 : null,
+        ref_range_high: resolved ? 145 : null,
+      });
+    }
+  );
+
   it('warns against the destination history when a preset was merged', async () => {
     api.listLatestLabResults.mockResolvedValue([
       result({ marker_key: 'glucose', unit: 'mmol/L' }),

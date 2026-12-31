@@ -160,10 +160,16 @@ const LabResultDialog = ({
           markerKey
         );
   const destinationKey = alias ? alias.marker_key : markerKey;
+  // While a merge is unresolved, still warn using the known marker history,
+  // but only carry bounds across universally equivalent spellings.
+  const rangeKey =
+    !result && picked?.kind === 'builtin' && !aliases.isSuccess
+      ? null
+      : destinationKey;
   const { low, high } =
     !bounds.unit.trim() ||
     (sameLabUnit(unit, bounds.unit, markerKey) &&
-      sameLabUnit(unit, bounds.unit, destinationKey))
+      sameLabUnit(unit, bounds.unit, rangeKey))
       ? bounds
       : { low: '', high: '' };
   const [labName, setLabName] = useState(result?.lab_name ?? '');
