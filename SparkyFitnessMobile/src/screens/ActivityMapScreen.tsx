@@ -117,7 +117,9 @@ const ActivityMapScreen: React.FC<Props> = ({ navigation }) => {
     [all]
   );
   // A choice a refresh has taken away falls back to All.
-  const sport = sports.includes(pickedSport) ? pickedSport : ALL;
+  const sport = (sports as string[]).includes(pickedSport)
+    ? pickedSport
+    : ALL;
   const year = years.includes(pickedYear) ? pickedYear : ALL;
   const matching = useMemo(
     () =>

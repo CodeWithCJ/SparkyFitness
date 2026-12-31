@@ -260,12 +260,26 @@ const AREA_DEGREES = 0.2;
  * The part of the world with the most activities, so a map opens on home
  * rather than zoomed out over every holiday. Null with nothing to show.
  */
+/**
+ * The bounds of some points, with the western side counted past 180 when they
+ * cross the date line, so the area stays small.
+ */
+function unwrappedBounds(points: readonly MapPoint[]): RouteBounds | null {
+  const bounds = routeBounds(points);
+  if (bounds && bounds.maxLon - bounds.minLon > 180) {
+    return routeBounds(
+      points.map((p) => (p.lon < 0 ? { ...p, lon: p.lon + 360 } : p))
+    );
+  }
+  return bounds;
+}
+
 export function busiestMapArea(
   activities: readonly (readonly (readonly MapPoint[])[])[]
 ): RouteBounds | null {
   const areas = new Map<string, RouteBounds[]>();
   for (const lines of activities) {
-    const bounds = routeBounds(lines.flat());
+    const bounds = unwrappedBounds(lines.flat());
     if (!bounds) continue;
     const row = Math.floor((bounds.minLat + bounds.maxLat) / 2 / AREA_DEGREES);
     const column = Math.floor(
@@ -284,13 +298,5 @@ export function busiestMapArea(
     { lat: b.minLat, lon: b.minLon },
     { lat: b.maxLat, lon: b.maxLon },
   ]);
-  const bounds = routeBounds(corners);
-  // Across the date line the plain bounds span the whole world; count the
-  // western side past 180 instead so the area stays small.
-  if (bounds && bounds.maxLon - bounds.minLon > 180) {
-    return routeBounds(
-      corners.map((p) => (p.lon < 0 ? { ...p, lon: p.lon + 360 } : p))
-    );
-  }
-  return bounds;
+  return unwrappedBounds(corners);
 }

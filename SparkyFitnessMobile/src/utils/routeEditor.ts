@@ -440,11 +440,14 @@ export function hitTestLine(
   for (let k = 0; k < line.waypointIndexes.length - 1; k++) {
     if ((line.waypointIndexes[k] as number) <= best.segment) leg = k;
   }
+  // Along the short way round the date line, kept within -180 to 180.
+  const span = b.lon - a.lon;
+  const lon = a.lon + (span - 360 * Math.round(span / 360)) * best.frac;
   return {
     leg,
     point: {
       lat: a.lat + (b.lat - a.lat) * best.frac,
-      lon: a.lon + (b.lon - a.lon) * best.frac,
+      lon: lon - 360 * Math.round(lon / 360),
     },
     distanceM: best.distance,
   };
