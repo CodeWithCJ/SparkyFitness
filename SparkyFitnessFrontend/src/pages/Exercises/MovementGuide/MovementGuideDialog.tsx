@@ -1105,6 +1105,7 @@ export default function MovementGuideDialog({
                       setSelectedPartIdx(idx);
                       setView(part.suggestedView);
                       setEdited(null);
+                      seek(part.startMs);
                     }}
                   >
                     {t(

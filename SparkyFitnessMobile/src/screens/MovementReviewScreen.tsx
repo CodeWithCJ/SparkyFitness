@@ -295,6 +295,14 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
 
   useEffect(() => () => stopFormSpeech(), []);
 
+  useEffect(() => {
+    if (!playAsLive) return;
+    replayRef.current?.reset(getReplayConfig());
+    stepSimTo(playhead, false);
+    // Re-simulate immediately when view, joint, side, slowMotion, part, or guide changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simKey, playAsLive]);
+
   const seek = (timeMs: number) => {
     const next = Math.min(Math.max(timeMs, start), end);
     setPlayhead(next);
@@ -687,6 +695,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                     setSelectedPartIdx(idx);
                     setView(part.suggestedView);
                     setEdited(null);
+                    seek(part.startMs);
                   }}
                   className={`px-3 py-1.5 rounded-full ${
                     selectedPartIdx === idx ? 'bg-primary' : 'bg-background'
