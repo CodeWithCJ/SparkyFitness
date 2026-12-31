@@ -1,3 +1,4 @@
+import { loadSleepBiometricPreferences } from '../shared/sleepBiometricPreferences';
 import {
   initialize,
   requestPermission,
@@ -21,7 +22,6 @@ import { canDeriveActiveCalories } from '../../utils/healthPermissionGrants';
 import { toLocalDateString } from '../../utils/dateUtils';
 import {
   getOwnPackageName,
-  isOwnWrittenExerciseRecord,
   mapHealthConnectSleepStage,
 } from './dataTransformation';
 import { EXERCISE_FILTER_OWN_PREF } from './exerciseWriteback';
@@ -31,16 +31,8 @@ import {
   isQuotaExceededError,
   isRetryableHealthReadError,
 } from '../shared/quotaError';
-import {
-  createGraceWindowClaimLimiter,
-  type TelemetryRunContext,
-} from '../shared/telemetryBudget';
-import {
-  enrichedSessionOrder,
-  hasEnrichedSession,
-  isWithinTelemetryGracePeriod,
-  shouldCacheEnrichedSession,
-} from '../shared/enrichedSessionCache';
+import type { TelemetryRunContext } from '../shared/telemetryBudget';
+import { shouldCacheEnrichedSession } from '../shared/enrichedSessionCache';
 import {
   createConcurrencyLimiter,
   runTasksInBatches,
@@ -51,6 +43,7 @@ import { loadHealthPreference } from './preferences';
 import {
   collectSessionTelemetry,
   embeddedRouteDistanceMeters,
+  selectTelemetrySessions,
   sessionCacheKey,
 } from './workoutTelemetry';
 import {
@@ -144,11 +137,9 @@ export const requestGrantedHealthPermissions = async (
   // Android has no medication record type, so the flag is unused here.
   _options?: { requireMedicationGrant?: boolean }
 ): Promise<PermissionRequest[]> => {
-  // Native grants belong to the app. Reaffirm existing writes even when
-  // another profile is active, without asking for its ungranted permissions.
-  const existing = (await getGrantedHealthPermissions()).filter(
-    (p) => p.accessType === 'write'
-  );
+  // Native grants belong to the app. Preserve previously granted reads and
+  // writes without enabling uploads for any other profile.
+  const existing = await getGrantedHealthPermissions();
   const uniquePermissions = uniquePermissionRequests([
     ...permissionsToRequest,
     ...existing,
@@ -2168,16 +2159,6 @@ const readOptionalSleepBiometric = async (
   return result.records;
 };
 
-const isSleepBiometricSyncEnabled = async (
-  preferenceKey: string
-): Promise<boolean> => {
-  try {
-    return (await loadHealthPreference<boolean>(preferenceKey)) === true;
-  } catch {
-    return false;
-  }
-};
-
 const selectSleepWindowReadings = (
   readings: readonly { ms: number; value: number }[],
   primary: SleepEnrichmentWindow
@@ -2221,7 +2202,8 @@ const extractOxygenPercent = (rec: Record<string, unknown>): number | null => {
  */
 export const enrichSleepSessions = async (
   records: unknown[],
-  telemetry: TelemetryRunContext
+  telemetry: TelemetryRunContext,
+  importScope?: string
 ): Promise<unknown[]> => {
   void telemetry;
   if (records.length === 0) return records;
@@ -2264,11 +2246,9 @@ export const enrichSleepSessions = async (
     // A metric switched off in the app keeps its Health Connect permission, so
     // both the permission and the in-app sync toggle must be on.
     const [hrvEnabled, rhrEnabled, respEnabled, spo2Enabled] =
-      await Promise.all([
-        isSleepBiometricSyncEnabled('syncHeartRateVariabilityEnabled'),
-        isSleepBiometricSyncEnabled('syncRestingHeartRateEnabled'),
-        isSleepBiometricSyncEnabled('syncRespiratoryRateEnabled'),
-        isSleepBiometricSyncEnabled('syncBloodOxygenSaturationEnabled'),
+      await loadSleepBiometricPreferences(loadHealthPreference, importScope, [
+        'syncRespiratoryRateEnabled',
+        'syncBloodOxygenSaturationEnabled',
       ]);
     const enabled = new Set<string>();
     if (hrvEnabled && granted.has('HeartRateVariabilityRmssd')) {
@@ -2723,101 +2703,18 @@ export const clipSkinTemperatureToSleep = async (
  * #1296, #2295).
  */
 export const enrichExerciseSessions = async (
-  records: unknown[],
-  telemetry: TelemetryRunContext
+  input: unknown[],
+  ctx: TelemetryRunContext
 ): Promise<unknown[]> => {
-  // Sessions exercise write-back saved from the diary (#1750) are already in
-  // Sparky; drop them before they claim telemetry-budget slots.
-  records = records.filter((r) => !isOwnWrittenExerciseRecord(r));
+  const startedAtMs = Date.now();
+  const { records, telemetryAllowed, skippedInvalid, skippedAlreadyCollected } =
+    await selectTelemetrySessions(input, ctx);
   if (records.length === 0) return records;
 
   addLog(
     `[HealthConnectService] Enriching ${records.length} exercise session(s) with calories/distance`,
     'DEBUG'
   );
-
-  const ctx = telemetry;
-
-  // Budget slots are assigned newest-first before any read starts. Claiming
-  // inside the concurrent map below would award them in Promise completion
-  // order instead — whichever session's aggregate reads happen to resolve
-  // first — so a capped background run could spend its budget on old sessions
-  // while the newest go unenriched.
-  const telemetryAllowed = new Set<unknown>();
-  const byNewest = [...records].sort((a, b) => {
-    const aStart = (a as { startTime?: string }).startTime ?? '';
-    const bStart = (b as { startTime?: string }).startTime ?? '';
-    return bStart.localeCompare(aStart);
-  });
-  const startedAtMs = Date.now();
-  let skippedInvalid = 0;
-  let skippedAlreadyCollected = 0;
-  const allowGraceWindowClaim = createGraceWindowClaimLimiter(ctx.budget);
-  const deferredGraceSessions: unknown[] = [];
-  // A forced run re-reads cached sessions, so the cache no longer thins the
-  // candidates and the budget alone decides. Taken newest-first that would
-  // pick the same few every run and never reach the rest of the range, so
-  // order by how long ago each was collected: never-collected first, then
-  // least recently collected. Re-read sessions are re-committed to the back
-  // of the cache, so the next forced run continues where this one stopped.
-  const selectionOrder = ctx.force ? await enrichedSessionOrder() : null;
-  const collectionRank = (record: unknown): number => {
-    const key = sessionCacheKey(record);
-    if (!key || !selectionOrder) return -1;
-    return selectionOrder.get(key) ?? -1;
-  };
-  const candidates = selectionOrder
-    ? [...byNewest].sort((a, b) => collectionRank(a) - collectionRank(b))
-    : byNewest;
-  for (const record of candidates) {
-    const rec = record as Record<string, unknown>;
-    if (typeof rec.startTime !== 'string' || typeof rec.endTime !== 'string') {
-      skippedInvalid++;
-      continue;
-    }
-    // Claimed slots are never refunded, so a record the enrichment loop below
-    // would reject for an invalid window must not consume one.
-    const startMs = Date.parse(rec.startTime);
-    const endMs = Date.parse(rec.endTime);
-    if (
-      !Number.isFinite(startMs) ||
-      !Number.isFinite(endMs) ||
-      endMs <= startMs
-    ) {
-      skippedInvalid++;
-      continue;
-    }
-    // Already-collected sessions neither consume a slot nor get re-read, so a
-    // bounded budget works through the backlog across syncs instead of
-    // re-picking the same newest few every run (#2191). A forced run re-reads
-    // them anyway — that is the user asking for exactly this window again.
-    if (!ctx.force && (await hasEnrichedSession(sessionCacheKey(record)))) {
-      skippedAlreadyCollected++;
-      continue;
-    }
-    // Sessions inside the grace window come back every sync until their heart
-    // rate lands (#2300), and this loop runs newest-first — so they are capped
-    // at a share of the budget rather than allowed to take all of it, or the
-    // older backlog behind them would never advance (#2191). Deferred, not
-    // dropped: the second pass below returns the reservation if the backlog it
-    // was held for turned out to be empty.
-    if (!allowGraceWindowClaim(isWithinTelemetryGracePeriod(rec.endTime))) {
-      deferredGraceSessions.push(record);
-      continue;
-    }
-    if (!ctx.claim()) break;
-    telemetryAllowed.add(record);
-  }
-
-  // The reservation is a floor for the backlog, not a ceiling on the run. Once
-  // the walk above has offered every backlog session a slot, anything still
-  // unspent goes back to the sessions the cap deferred — otherwise a user with
-  // a drained backlog would collect fewer per run than before the cap existed.
-  // Still newest-first, since that is the order they were deferred in.
-  for (const record of deferredGraceSessions) {
-    if (!ctx.claim()) break;
-    telemetryAllowed.add(record);
-  }
 
   // Bounded fan-out. An unbounded Promise.all over a busy window issued well
   // over a hundred concurrent native calls, whose results are deserialized and
@@ -3040,9 +2937,7 @@ export const enrichExerciseSessions = async (
       // foreground range) and upserted in place server-side.
       if (telemetryAllowed.has(record)) {
         const bundle = await limitTelemetry(() =>
-          collectSessionTelemetry(rec, {
-            interactive: ctx.interactive,
-          })
+          collectSessionTelemetry(rec, ctx)
         );
         if (bundle.gps_points) enrichedFields.gps_points = bundle.gps_points;
         if (bundle.hr_samples) enrichedFields.hr_samples = bundle.hr_samples;

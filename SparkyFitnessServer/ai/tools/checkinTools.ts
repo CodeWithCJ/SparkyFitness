@@ -85,6 +85,7 @@ interface BiometricsRow {
 }
 
 interface CustomCategoryRow {
+  is_archived?: boolean;
   id: string;
   name: string;
   measurement_type: string;
@@ -432,8 +433,9 @@ Actions ("?" = optional, always send the rest; entry_date is today unless the us
               );
               const category = categories.find(
                 (cat: CustomCategoryRow) =>
+                  !cat.is_archived &&
                   String(cat.name).toLowerCase() ===
-                  args.category_name.toLowerCase()
+                    args.category_name.toLowerCase()
               );
               if (!category) {
                 return ERRORS.VALIDATION(
@@ -467,6 +469,7 @@ Actions ("?" = optional, always send the rest; entry_date is today unless the us
                 created_at?: string | Date;
               }
               const categories = rows
+                .filter((cat: CustomCategoryRow) => !cat.is_archived)
                 .map((row: CustomCategoryRow) => ({
                   id: row.id,
                   category_name: row.name,

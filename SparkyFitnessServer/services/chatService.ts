@@ -804,11 +804,14 @@ async function prepareChatContext(
 ) {
   const switched = userId !== authenticatedUserId;
   const loadContextInputs = async () => {
-    const [customCategories, tz, profile] = await Promise.all([
+    const [allCategories, tz, profile] = await Promise.all([
       measurementService.getCustomCategories(authenticatedUserId, userId),
       loadUserTimezone(userId),
       switched ? userRepository.getUserProfile(userId) : null,
     ]);
+    const customCategories = allCategories.filter(
+      (cat: DatabaseCustomCategories) => !cat.is_archived
+    );
     return {
       accountName: switched ? (profile?.full_name ?? null) : null,
       chatTz: tz,

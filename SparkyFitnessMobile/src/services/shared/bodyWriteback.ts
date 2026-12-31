@@ -6,10 +6,9 @@ import type { CheckInMeasurementRange } from '../../types/measurements';
 // which check-in field each metric reads, the time the record carries, and when
 // another app's record already holds the same value.
 //
-// The check-in row stores one value per field per day with no time and no source,
-// so a value imported from another app cannot be told apart from one typed in.
-// Each metric is a separate opt-in switch, and a day is skipped when another app
-// already has a record with the same value on it.
+// The check-in has one value per field per day. A source label does not
+// identify an individual native record, so each opt-in metric skips the day
+// when another app already has a record with the same value on it.
 
 export type BodyWritebackMetricId =
   | 'weight'
@@ -45,9 +44,12 @@ export const bodySlotEmpty = (
   row: CheckInMeasurementRange | undefined
 ) => {
   if (!row) return true;
-  // Servers that preserve a paired mass can report it without a daily weight.
+  // A percentage with no paired mass is unknown. Only a clear of both
+  // fields permits deleting an export or remembering an empty day.
   if (metric === 'bodyWaterMass' && 'body_water_mass_kg' in row)
-    return row.body_water_mass_kg === null;
+    return (
+      row.body_water_percentage === null && row.body_water_mass_kg === null
+    );
   return (
     row[bodyFields[metric]] === null ||
     (metric === 'bodyWaterMass' && row.weight === null)
@@ -71,9 +73,8 @@ const percent = (value: unknown): number | null => {
 
 /**
  * The day's value for a metric, in the unit the check-in stores it in (kg, cm,
- * percent), except body water: Health Connect only has it as a mass, so it is
- * the stored percentage of that day's weight, and null without a weight. Null
- * when the day has no usable value.
+ * percent). Body water uses the saved mass, since a later weigh-in may
+ * have changed the weight on the daily row. Older servers omit the field.
  */
 export const bodyValueForDay = (
   metric: BodyWritebackMetricId,
@@ -92,9 +93,12 @@ export const bodyValueForDay = (
     case 'boneMass':
       return positive(row.bone_mass_kg);
     case 'bodyWaterMass': {
+      // An older server can clear the percentage while leaving a stale mass.
       const pct = percent(row.body_water_percentage);
+      if (pct === null) return null;
+      if ('body_water_mass_kg' in row) return positive(row.body_water_mass_kg);
       const weight = positive(row.weight);
-      return pct !== null && weight !== null ? (pct / 100) * weight : null;
+      return weight !== null ? (pct / 100) * weight : null;
     }
   }
 };

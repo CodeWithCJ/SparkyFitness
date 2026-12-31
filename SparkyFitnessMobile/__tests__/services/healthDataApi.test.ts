@@ -1,5 +1,5 @@
 import {
-  syncHealthData,
+  syncHealthData as upload,
   checkServerConnection,
   HealthDataPayload,
   _fetchWithRetry as fetchWithRetry,
@@ -347,6 +347,15 @@ describe('healthDataApi', () => {
   });
 
   describe('syncHealthData', () => {
+    const syncHealthData = async (data: HealthDataPayload) => {
+      const serverConfig = (await getActiveServerConfig())!;
+      return upload(data, {
+        serverConfig,
+        current: () => true,
+        check: () => {},
+        key: (name) => name,
+      });
+    };
     const testConfig: ServerConfig = {
       id: 'test-id',
       url: 'https://example.com',
@@ -357,6 +366,38 @@ describe('healthDataApi', () => {
       { type: 'steps', date: '2024-06-15', value: 10000 },
       { type: 'calories', date: '2024-06-15', value: 2500 },
     ];
+
+    test('uses the verified credentials and stops between chunks if the login changes', async () => {
+      mockGetActiveServerConfig.mockResolvedValue({
+        ...testConfig,
+        apiKey: 'replacement',
+      });
+      let active = true;
+      mockFetch.mockImplementation(async () => {
+        active = false;
+        return { ok: true, json: async () => ({ success: true }) };
+      });
+      const rows = Array(CHUNK_SIZE + 1).fill(testData[0]);
+      await expect(
+        upload(rows, {
+          serverConfig: testConfig,
+          key: (name) => name,
+          current: () => active,
+          check: () => {
+            if (!active) throw new Error('changed');
+          },
+        })
+      ).rejects.toThrow('changed');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://example.com/api/health-data',
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'Bearer test-api-key-12345',
+          }),
+        })
+      );
+    });
 
     test('throws error when no server config exists', async () => {
       mockGetActiveServerConfig.mockResolvedValue(null);
@@ -1064,6 +1105,29 @@ describe('healthDataApi', () => {
           bpm: 150,
         })),
         raw_data: { uuid: `run-${day}` },
+      });
+
+      test('stops before the workout POST if the profile changes during the capability check', async () => {
+        let active = true;
+        mockFetch.mockImplementationOnce(async () => {
+          await Promise.resolve();
+          active = false;
+          return newServer;
+        });
+
+        await expect(
+          upload([longRun(1)], {
+            serverConfig: { ...testConfig, id: 'switch-during-check' },
+            key: (name) => name,
+            importKey: (name) => name,
+            current: () => active,
+            check: () => {
+              if (!active) throw new Error('changed');
+            },
+          })
+        ).rejects.toThrow('changed');
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        expect(uploads()).toEqual([]);
       });
 
       test('sends long GPS workouts under the usual firewall limit', async () => {

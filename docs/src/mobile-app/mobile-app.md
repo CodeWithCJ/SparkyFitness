@@ -52,6 +52,22 @@ The Android version is available as a Google Play Store beta. You can join the b
 
 Opening the Play Store link before accepting the tester invite returns a 404 page.
 
+## Health imports on Android and iPhone
+
+Choose what to import from **Health Connect** on Android or **Apple Health** on iPhone in **Settings → Health Data Sync**. Your choices stay on this phone.
+
+**After upgrading**, if you already selected metrics, imports pause, including in the background. Open the app and check the profile, server address and list of metrics under **Send health data to this account?** The app asks again when you switch profiles or change the server address.
+
+**Signing in again.** If your session expires or you edit proxy headers, imports pause while the app verifies the profile and server address. If both match, the app keeps your previous choice. Switching away and back or saving the connection again before verification finishes requires a new choice.
+
+| Choice | What happens |
+| --- | --- |
+| **Allow imports** | The selected metrics can sync to the account shown. |
+| **Turn off imports** | Imports stay off for this account. The phone keeps your selections. |
+| **Dismiss** (tap outside the prompt) | Imports stay paused. The app asks again the next time you open it. |
+
+**Resume imports.** Go to **Settings → Health Data Sync**, check your selections and tap **Review and enable imports**. Confirm the account and tap **Allow imports**. You can turn individual metrics off even when the server is unreachable. Your [export settings](./health-writeback.md) are separate.
+
 ### Health Connect sync
 
 Overnight HRV and resting heart rate appear on sleep entries when HRV and Resting Heart Rate sync are enabled.
