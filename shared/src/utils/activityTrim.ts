@@ -97,10 +97,24 @@ export function trimRatios(
 function suggestTooFast(
   points: readonly ActivityTrackSample[]
 ): TrimSuggestion | null {
+  // Moving and fast seconds from each point to the end, so a window is judged
+  // without walking the rest of the track again.
   const speedBetween = (a: ActivityTrackSample, b: ActivityTrackSample) => {
     const seconds = (Date.parse(b.t) - Date.parse(a.t)) / 1000;
     return seconds > 0 ? ((b.dist ?? 0) - (a.dist ?? 0)) / seconds : 0;
   };
+  const fastFrom: number[] = new Array(points.length + 1).fill(0);
+  const movingFrom: number[] = new Array(points.length + 1).fill(0);
+  for (let j = points.length - 1; j >= 1; j--) {
+    fastFrom[j] = fastFrom[j + 1]!;
+    movingFrom[j] = movingFrom[j + 1]!;
+    const seconds =
+      (Date.parse(points[j]!.t) - Date.parse(points[j - 1]!.t)) / 1000;
+    if (!(seconds > 0) || seconds > PAUSE_GAP_SECONDS) continue;
+    const speed = speedBetween(points[j - 1]!, points[j]!);
+    if (speed > 0.5) movingFrom[j] = movingFrom[j]! + seconds;
+    if (speed > TOO_FAST_MPS) fastFrom[j] = fastFrom[j]! + seconds;
+  }
   let end = 0;
   for (let i = 0; i < points.length; i++) {
     const startMs = Date.parse(points[i]!.t);
@@ -128,16 +142,8 @@ function suggestTooFast(
     }
     // Only a drive that makes up most of what follows: a fast finish in the
     // middle of a run is not a reason to cut the rest of it.
-    let fast = 0;
-    let moving = 0;
-    for (let j = cut + 1; j < points.length; j++) {
-      const seconds =
-        (Date.parse(points[j]!.t) - Date.parse(points[j - 1]!.t)) / 1000;
-      if (!(seconds > 0) || seconds > PAUSE_GAP_SECONDS) continue;
-      const speed = speedBetween(points[j - 1]!, points[j]!);
-      if (speed > 0.5) moving += seconds;
-      if (speed > TOO_FAST_MPS) fast += seconds;
-    }
+    const fast = fastFrom[cut + 1]!;
+    const moving = movingFrom[cut + 1]!;
     if (fast >= moving / 2) return { at: points[cut]!.t, reason: 'too_fast' };
   }
   return null;

@@ -71,16 +71,6 @@ export async function getEditById(
   return rows[0] ?? null;
 }
 
-export async function deleteEditsForEntry(
-  client: PoolClient,
-  entryId: string
-): Promise<void> {
-  await client.query(
-    'DELETE FROM exercise_entry_edits WHERE exercise_entry_id = $1',
-    [entryId]
-  );
-}
-
 export async function getEditsForUser(
   client: PoolClient,
   userId: string

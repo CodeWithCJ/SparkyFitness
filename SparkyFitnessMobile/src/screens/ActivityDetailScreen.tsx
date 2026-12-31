@@ -143,8 +143,9 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   // A trim or undo rewrites the totals on the server and refetches this query,
   // so the totals shown (and the ones an edit would save) come from it.
   const savedEntry = linkedBikeQuery.data;
-  useEffect(() => {
-    if (!savedEntry) return;
+  const [shownEntry, setShownEntry] = useState(savedEntry);
+  if (savedEntry && savedEntry !== shownEntry) {
+    setShownEntry(savedEntry);
     setSession((current) => ({
       ...current,
       duration_minutes: savedEntry.duration_minutes,
@@ -154,7 +155,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       avg_heart_rate: savedEntry.avg_heart_rate,
       steps: savedEntry.steps ?? null,
     }));
-  }, [savedEntry]);
+  }
   const readsAsRide =
     !!linkedBikeQuery.data?.bike_id ||
     exerciseEntrySport(session) === 'cycling';

@@ -103,6 +103,22 @@ function refreshedOriginal(
     if (manualFields.includes(column)) manual[column] = current.entry[column];
     else original.entry[column] = current.entry[column];
   }
+  // The two calorie columns are written together, so one that a sync changed
+  // brings the other along even when its own value happens to match.
+  const calorieColumns = ['calories_burned', 'active_calories'] as const;
+  if (
+    calorieColumns.some(
+      (column) =>
+        !manualFields.includes(column) &&
+        !same(current.entry[column], edit.applied.entry[column])
+    )
+  ) {
+    for (const column of calorieColumns) {
+      if (!manualFields.includes(column)) {
+        original.entry[column] = current.entry[column];
+      }
+    }
+  }
   if (
     current.points.length > 0 &&
     trackSignature(current) !== edit.applied.track
@@ -274,16 +290,6 @@ export async function undoTrim(
  * anything that stores tracks. Never throws: the sync it follows has already
  * been saved.
  */
-export async function deleteTrimRules(
-  userId: string,
-  actingUserId: string,
-  entryId: string
-): Promise<void> {
-  await inTransaction(userId, actingUserId, (client) =>
-    edits.deleteEditsForEntry(client, entryId)
-  );
-}
-
 export async function reapplyActivityEdits(userId: string): Promise<void> {
   try {
     const client = await getClient(userId);
