@@ -178,7 +178,16 @@ function suggestStopped(
   ) {
     start--;
   }
-  const seconds = (Date.parse(last.t) - Date.parse(points[start]!.t)) / 1000;
+  const cutMs = Date.parse(points[start]!.t);
+  // Samples without a position can still show the person moving on again.
+  const resumed = allPoints.some(
+    (point) =>
+      point.lat === undefined &&
+      Date.parse(point.t) > cutMs &&
+      (point.speed ?? 0) > 0.5
+  );
+  if (resumed) return null;
+  const seconds = (Date.parse(last.t) - cutMs) / 1000;
   return seconds >= STOPPED_SECONDS
     ? { at: points[start]!.t, reason: 'stopped' }
     : null;
