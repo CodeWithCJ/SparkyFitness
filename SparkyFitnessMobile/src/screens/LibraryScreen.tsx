@@ -519,6 +519,14 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
             onPress: () => navigation.navigate('WorkoutSplits'),
           },
           {
+            key: 'races',
+            title: t('screens.library.races', { defaultValue: 'Races' }),
+            subtitle: t('screens.library.racesSubtitle', {
+              defaultValue: 'Coming races, results and bests',
+            }),
+            onPress: () => navigation.navigate('Races'),
+          },
+          {
             key: 'runPrograms',
             title: t('screens.library.runPrograms', {
               defaultValue: 'Training programs',

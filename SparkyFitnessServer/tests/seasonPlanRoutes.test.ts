@@ -179,8 +179,9 @@ describe('season plan routes', () => {
         ],
       }),
       // Saved in the same transaction as the season, which also decides
-      // whether the race name stays.
-      { race_date: '2026-05-10', race_distance_km: 10 }
+      // which race in the log is counted down to.
+      { race_date: '2026-05-10', race_distance_km: 10 },
+      '2026-01-05'
     );
   });
 
