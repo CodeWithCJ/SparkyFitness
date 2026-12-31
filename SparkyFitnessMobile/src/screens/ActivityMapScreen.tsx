@@ -10,7 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
-import { useUniwind } from 'uniwind';
+import { useCSSVariable, useUniwind } from 'uniwind';
 import {
   addDays,
   busiestMapArea,
@@ -23,6 +23,7 @@ import {
 } from '@workspace/shared';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import Icon from '../components/Icon';
+import StatusView from '../components/StatusView';
 import MapSurface from '../components/maps/MapSurface';
 import type { MapSurfaceHandle } from '../components/maps/mapSurfaceTypes';
 import Button from '../components/ui/Button';
@@ -76,6 +77,7 @@ const ActivityMapScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { theme } = useUniwind();
+  const [chevronColor] = useCSSVariable(['--color-text-muted']) as [string];
   const isDark = theme === 'dark' || theme === 'amoled';
   const { preferences } = usePreferences();
   const unit = preferences?.default_distance_unit === 'miles' ? 'miles' : 'km';
@@ -202,13 +204,12 @@ const ActivityMapScreen: React.FC<Props> = ({ navigation }) => {
     return (
       <View className="flex-1 bg-background">
         {header}
-        <View className="flex-1 bg-background items-center justify-center">
-          <ActivityIndicator
-            accessibilityLabel={t('activityMap.loading', {
-              defaultValue: 'Loading your map',
-            })}
-          />
-        </View>
+        <StatusView
+          loading
+          title={t('activityMap.loading', {
+            defaultValue: 'Loading your map',
+          })}
+        />
       </View>
     );
   }
@@ -451,7 +452,7 @@ const ActivityMapScreen: React.FC<Props> = ({ navigation }) => {
                       )}`}
                     </Text>
                   </View>
-                  <Icon name="chevron-forward" size={20} color="#999" />
+                  <Icon name="chevron-forward" size={20} color={chevronColor} />
                 </Pressable>
               )}
             />

@@ -233,11 +233,13 @@ export function activityMapStreetBuilder(): ActivityMapStreetBuilder {
           1,
           Math.ceil(haversineMeters(from, to) / STEP_METERS)
         );
+        // Across the date line the short way round is the one sampled.
+        const lonSpan = ((((to.lon - from.lon + 180) % 360) + 360) % 360) - 180;
         for (let step = 1; step <= steps; step++) {
           const share = step / steps;
           visit(
             from.lat + (to.lat - from.lat) * share,
-            from.lon + (to.lon - from.lon) * share
+            ((((from.lon + lonSpan * share + 180) % 360) + 360) % 360) - 180
           );
         }
       }

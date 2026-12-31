@@ -10,6 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import { useCSSVariable } from 'uniwind';
 import Button from '../components/ui/Button';
 import Icon from '../components/Icon';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
@@ -35,6 +36,7 @@ type Props = RootStackScreenProps<'Routes'>;
 const RoutesScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const [chevronColor] = useCSSVariable(['--color-text-muted']) as [string];
   const { routes, isLoading, isError, refetch } = useRoutes();
   const { preferences } = usePreferences();
   const unit = preferences?.default_distance_unit ?? 'km';
@@ -144,7 +146,7 @@ const RoutesScreen: React.FC<Props> = ({ navigation }) => {
                 })}
               </Text>
             </View>
-            <Icon name="chevron-forward" size={20} color="#999" />
+            <Icon name="chevron-forward" size={20} color={chevronColor} />
           </Pressable>
         ) : null}
         {isLoading || importing ? (
@@ -187,7 +189,7 @@ const RoutesScreen: React.FC<Props> = ({ navigation }) => {
                     {formatRouteDistance(route.distanceM, unit)}
                   </Text>
                 </View>
-                <Icon name="chevron-forward" size={20} color="#999" />
+                <Icon name="chevron-forward" size={20} color={chevronColor} />
               </Pressable>
             ))}
           </View>
