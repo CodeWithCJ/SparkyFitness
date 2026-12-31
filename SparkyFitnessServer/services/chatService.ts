@@ -2601,7 +2601,7 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
   {
     category: 'checkin',
     keywords:
-      /\b(weigh(?:t|ts|ed|ing|s)?|height|waist|hips|neck|body fat|fat%|percentage|checkin|check-in|scale|bmi|mood|sleep|slept|nap|fasting|fasted|measurements?|measured|progress\s+photo\w*|body\s+photo\w*|transformation\s+photo\w*|sleep\s+debt|sleep\s+need|chronotype|energy\s+curve|circadian|MCTQ|social\s+jetlag|symptoms?|bowels?|stools?|poo(?:p|ped)?|headaches?|migraines?|nausea|nauseous|cramps?|\d+[- ]?h(?:ou)?rs?\s+fast|(?:start|end|stop|break)\s+(?:a|my|the)\s+fast|(?:start|end|stop)\s+fast|sleeping|go(?:ing)?\s+to\s+bed|bedtime|feeling|stressed|anxious|tired|pains?|hurts?|hurting|sore|sick|dizzy|period|pms|bp|blood\s+(?:pressure|sugar)|glucose|(?:i(?:'|’)?m|i\s+am)\s+\d+(?:[.,]\d+)?\s?(?:kgs?|kilos?|lbs?|pounds))\b/i,
+      /\b(weigh(?:t|ts|ed|ing|s)?|height|waist|hips|neck|body fat|fat%|percentage|checkin|check-in|scale|bmi|mood|sleep|slept|nap|fasting|fasted|measurements?|measured|progress\s+photo\w*|body\s+photo\w*|transformation\s+photo\w*|sleep\s+debt|sleep\s+need|chronotype|energy\s+curve|circadian|MCTQ|social\s+jetlag|symptoms?|bowels?|stools?|poo(?:p|ped)?|bristol|headaches?|migraines?|nausea|nauseous|cramps?|\d+[- ]?h(?:ou)?rs?\s+fast|(?:start|end|stop|break)\s+(?:a|my|the)\s+fast|(?:start|end|stop)\s+fast|sleeping|go(?:ing)?\s+to\s+bed|bedtime|feeling|stressed|anxious|tired|pains?|hurts?|hurting|sore|sick|dizzy|period|pms|bp|blood\s+(?:pressure|sugar)|glucose|(?:i(?:'|’)?m|i\s+am)\s+\d+(?:[.,]\d+)?\s?(?:kgs?|kilos?|lbs?|pounds))\b/i,
   },
   {
     category: 'goals',

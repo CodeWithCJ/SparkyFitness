@@ -358,7 +358,8 @@ export function useAddSheetActions({
   }, [getActiveDiaryDate, navigateFromSheet]);
 
   const handleAddBowel = useCallback(() => {
-    const date = getActiveDiaryDate();
+    const date =
+      getActiveDiaryDate() ?? useDiaryDateStore.getState().selectedDate;
     navigateFromSheet('BowelLog', { date });
   }, [getActiveDiaryDate, navigateFromSheet]);
 

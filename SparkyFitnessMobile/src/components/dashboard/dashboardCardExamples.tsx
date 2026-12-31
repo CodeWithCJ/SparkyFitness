@@ -484,6 +484,15 @@ export function renderDashboardCardExample(
     case 'bowel':
       return (
         <BowelCardView
+          sampleHistory={
+            [0, 1, 3, 4].map((index) => ({
+              id: `sample-${index}`,
+              user_id: 'sample',
+              entry_date: addDays(date, index - 6),
+              occurred_at: instant('08:10'),
+              bristol_type: index % 2 === 0 ? 4 : 3,
+            })) as BowelDaySummaryResponse['entries']
+          }
           day={{
             count: 1,
             no_movement: false,

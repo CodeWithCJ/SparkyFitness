@@ -2,7 +2,11 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { BowelDaySummaryResponse, BristolType } from '@workspace/shared';
+import type {
+  BowelDaySummaryResponse,
+  BowelMovementResponse,
+  BristolType,
+} from '@workspace/shared';
 import Icon from '../Icon';
 import type { DashboardNavigation } from '../dashboard/cards/defineDashboardCard';
 import { useBowelDay } from '../../hooks/useBowelTracking';
@@ -24,10 +28,16 @@ interface ViewProps {
   >;
   onPress?: () => void;
   onLog?: () => void;
+  sampleHistory?: BowelMovementResponse[];
 }
 
 /** The card's picture, also used for the card gallery's example. */
-export function BowelCardView({ day, onPress, onLog }: ViewProps) {
+export function BowelCardView({
+  day,
+  onPress,
+  onLog,
+  sampleHistory,
+}: ViewProps) {
   const { t } = useTranslation();
   const [accentPrimary] = useCSSVariable(['--color-accent-primary']) as [
     string,
@@ -93,7 +103,11 @@ export function BowelCardView({ day, onPress, onLog }: ViewProps) {
           ) : null}
         </View>
       </View>
-      <BowelWeekRow week={day.week} entries={day.entries} />
+      <BowelWeekRow
+        week={day.week}
+        entries={day.entries}
+        sampleHistory={sampleHistory}
+      />
     </Pressable>
   );
 }

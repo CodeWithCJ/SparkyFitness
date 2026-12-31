@@ -4,7 +4,7 @@ Log bowel movements with the Bristol Stool Scale, see how often and what consist
 
 1. On the website open **Check-In → Bowel**. In the app use the **+** menu, or turn on the **Bowel movements** card in **Dashboard settings**.
 2. Tap one of the seven types. It is saved at once; **Undo** takes it back.
-3. Add details later with **Edit**, or start with **Log with details**.
+3. Add details later with **Edit**, or start with **Log** on the website (**Log with details** in the app).
 
 ## The day
 
@@ -25,7 +25,7 @@ On the website the day is on the left and a calendar on the right. In the app th
 | Part             | What it shows                                                                                                      |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------ |
 | Picture on a day | The most unusual type logged that day                                                                              |
-| Coloured dots    | One per movement: hard (1-2), typical (3-4) or loose (5-7). The website shows them only on days with more than one |
+| Coloured dots    | One per movement, up to four (then `+`, with the number left over in the app): hard (1-2), typical (3-4) or loose (5-7). The website shows them only on days with more than one |
 | `0`              | A day marked no movement (app; the website only shades the day)                                                    |
 | Tapping a day    | Opens that day                                                                                                     |
 | Month numbers    | Days logged, movements, the average per logged day, the share of each group, no-movement days and the usual time   |
@@ -47,7 +47,7 @@ Blood, or black or red stool, shows a note to tell a doctor. Get urgent help if 
 
 ## Reminder and old entries
 
-- In the app, **Settings → Notifications → Check-in reminder** nudges you after 1 to 5 days with nothing logged. It is off by default and its text does not mention what it is for.
+- In the app, **Settings → Notifications → Bowel movements → Check-in reminder** nudges you after 1 to 5 days with nothing logged. It is off by default and its text does not mention what it is for.
 - If you logged Bristol types as symptoms, the website offers once to copy them here. The originals stay.
 
 ## Privacy and turning it off

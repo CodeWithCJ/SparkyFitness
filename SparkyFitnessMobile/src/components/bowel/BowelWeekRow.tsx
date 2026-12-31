@@ -16,6 +16,8 @@ interface Props {
   week: BowelDay[];
   /** The last day's movements, which include any still waiting to upload. */
   entries: BowelMovementResponse[];
+  /** Made-up earlier days for an example; the account's are then not read. */
+  sampleHistory?: BowelMovementResponse[];
 }
 
 /**
@@ -23,13 +25,23 @@ interface Props {
  * with the count under it, "0" for a day marked "no movement", and an empty
  * tile for a day with nothing logged, which is unknown rather than zero.
  */
-export const BowelWeekRow: React.FC<Props> = ({ week, entries }) => {
+export const BowelWeekRow: React.FC<Props> = ({
+  week,
+  entries,
+  sampleHistory,
+}) => {
   const { t } = useTranslation();
   const last = week[week.length - 1]?.date ?? '';
   // Only for the drawings: without a connection the tiles show counts alone.
-  const { data: history } = useBowelHistory(week[0]?.date ?? '', last);
+  const { data: history } = useBowelHistory(
+    week[0]?.date ?? '',
+    last,
+    sampleHistory === undefined
+  );
   const marks = bowelCalendarDays([
-    ...(history?.entries ?? []).filter((entry) => entry.entry_date !== last),
+    ...(sampleHistory ?? history?.entries ?? []).filter(
+      (entry) => entry.entry_date !== last
+    ),
     ...entries,
   ]);
   return (
