@@ -111,9 +111,7 @@ describe('trimming a recorded activity', () => {
       { seconds: 600, mps: 3, hr: 150 },
     ]);
     const sensorOnly = resumed.map((point, i) =>
-      i > 1000
-        ? { ...point, lat: undefined, lon: undefined, speed: 3 }
-        : point
+      i > 1000 ? { ...point, lat: undefined, lon: undefined, speed: 3 } : point
     );
     expect(suggestTrimEnd(sensorOnly, false)).toBeNull();
   });
