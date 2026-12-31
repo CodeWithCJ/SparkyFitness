@@ -23,9 +23,10 @@ import {
 import type { CheckInMeasurementRange } from '../../../src/types/measurements';
 
 jest.mock('react-native-health-connect', () => ({
-  getGrantedPermissions: jest
-    .fn()
-    .mockResolvedValue([{ accessType: 'read', recordType: 'Weight' }]),
+  getGrantedPermissions: jest.fn().mockResolvedValue([
+    { accessType: 'read', recordType: 'Weight' },
+    { accessType: 'read', recordType: 'BodyWaterMass' },
+  ]),
   insertRecords: jest.fn().mockResolvedValue([]),
   deleteRecordsByUuids: jest.fn().mockResolvedValue(undefined),
   readRecords: jest.fn().mockResolvedValue({ records: [] }),
@@ -108,6 +109,69 @@ describe('bodyValueToRecord', () => {
 });
 
 describe('writeBodyMetricForDate', () => {
+  it('checks for the original water mass from another app even when the daily weight changed', async () => {
+    mockRead.mockResolvedValue({
+      records: [
+        {
+          time: NOON.toISOString(),
+          mass: { inKilograms: 40 },
+          metadata: { dataOrigin: 'org.example.scale' },
+        },
+      ],
+    });
+    await writeBodyMetricForDate(
+      account,
+      'bodyWaterMass',
+      DATE,
+      row({ weight: 82, body_water_percentage: 50, body_water_mass_kg: 40 }),
+      1,
+      true,
+      AFTER
+    );
+    expect(mockRead).toHaveBeenCalledWith('BodyWaterMass', expect.anything());
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it('leaves a previous water export alone for an unpaired percentage, but removes it on clear', async () => {
+    const write = (fields: Partial<CheckInMeasurementRange>) =>
+      writeBodyMetricForDate(
+        account,
+        'bodyWaterMass',
+        DATE,
+        row(fields),
+        1,
+        true,
+        AFTER
+      );
+    await write({
+      weight: 80,
+      body_water_percentage: 50,
+      body_water_mass_kg: 40,
+    });
+    await write({
+      weight: 82,
+      body_water_percentage: 50,
+      body_water_mass_kg: 40,
+    });
+    await write({
+      weight: 82,
+      body_water_percentage: 50,
+      body_water_mass_kg: null,
+    });
+    expect(mockInsert).toHaveBeenCalledWith([
+      expect.objectContaining({ mass: { value: 40, unit: 'kilograms' } }),
+    ]);
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+    expect(mockDelete).not.toHaveBeenCalled();
+    await write({
+      weight: 82,
+      body_water_percentage: null,
+      body_water_mass_kg: null,
+    });
+    expect(mockDelete).toHaveBeenCalledTimes(1);
+  });
+
   it('writes the day value once and skips an unchanged day', async () => {
     await writeBodyMetricForDate(
       account,

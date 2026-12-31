@@ -111,6 +111,94 @@ describe('smart-scale composition routes to check_in_measurements', () => {
     ).toEqual([{ bone_mass_kg: 3.4 }, { bone_mass_kg: 3.5 }]);
   });
 
+  describe('timestamped body water', () => {
+    const date = '2026-08-03';
+    const source = 'Health Connect';
+    const timestamp = date + 'T07:00:00Z';
+    const water = { date, source, timestamp, type: 'BodyWaterMass', value: 40 };
+    const percentage = { ...water, type: 'body_water_percentage', value: 50 };
+    const weight = { ...water, type: 'weight', value: 80 };
+
+    it.each([
+      ['equivalent offset', '2026-08-03T00:00:00-07:00'],
+      ['epoch milliseconds', Date.parse(timestamp)],
+      ['space separator', '2026-08-03 07:00:00Z'],
+      ['Date', new Date(timestamp)],
+    ])(
+      'matches a later entry by instant in both directions (%s)',
+      async (_, time) => {
+        const result = await measurementService.processHealthData(
+          [
+            water,
+            percentage,
+            { ...weight, timestamp: time },
+            { ...weight, value: 82, source: 'Garmin' },
+            { ...weight, value: 0 },
+          ],
+          userId,
+          actingUserId
+        );
+        // A rejected weight must not make the valid pair ambiguous.
+        expect(result.errors).toHaveLength(1);
+        const [mass, pct] = checkInWrites();
+        expect(mass.measurements).toEqual({ body_water_percentage: 50 });
+        expect(mass.bodyWaterMassKg).toBe(40);
+        expect(pct.bodyWaterMassKg).toBe(40);
+      }
+    );
+
+    it.each([
+      ['another source', [{ ...weight, source: 'Garmin' }]],
+      ['another day', [{ ...weight, date: '2026-08-04' }]],
+      ['another instant', [{ ...weight, timestamp: date + 'T18:00:00Z' }]],
+      ['conflicting weights', [weight, { ...weight, value: 81 }]],
+      ['duplicate weights', [weight, weight]],
+    ] as const)('keeps the daily fallback for %s', async (_, candidates) => {
+      await measurementService.processHealthData(
+        [water, percentage, ...candidates],
+        userId,
+        actingUserId
+      );
+      const [mass, pct] = checkInWrites();
+      expect(mass.fromWeight(82)).toEqual({ body_water_percentage: 48.78 });
+      expect(mass.bodyWaterMassKg).toBe(40);
+      expect(pct.bodyWaterMassKg).toBeUndefined();
+    });
+
+    it('uses a real midnight supplied in date when timestamp is absent', async () => {
+      const midnight = date + 'T00:00:00.000Z';
+      await measurementService.processHealthData(
+        [
+          { ...weight, timestamp: undefined, date: midnight },
+          { ...water, timestamp: midnight },
+        ],
+        userId,
+        actingUserId
+      );
+      expect(checkInWrites()[1].measurements).toEqual({
+        body_water_percentage: 50,
+      });
+    });
+
+    it.each([undefined, '', date, date + 'Z', 'invalid'])(
+      'does not pair synthetic midnight with a real midnight (%s)',
+      async (time) => {
+        await measurementService.processHealthData(
+          [
+            { ...water, timestamp: time },
+            { ...percentage, timestamp: time },
+            { ...weight, timestamp: date + 'T00:00:00Z' },
+          ],
+          userId,
+          actingUserId
+        );
+        const [mass, pct] = checkInWrites();
+        expect(mass.fromWeight(82)).toEqual({ body_water_percentage: 48.78 });
+        expect(pct.bodyWaterMassKg).toBeUndefined();
+      }
+    );
+  });
+
   it('keeps lean body mass as a custom measurement', async () => {
     await measurementService.processHealthData(
       [

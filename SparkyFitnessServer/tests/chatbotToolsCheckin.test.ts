@@ -379,6 +379,25 @@ describe('log_biometrics', () => {
 });
 
 describe('log_custom_metric', () => {
+  it('does not log to a hidden category', async () => {
+    vi.mocked(measurementService.getCustomCategories).mockResolvedValue([
+      { id: 'c1', name: 'Waist', is_archived: true },
+    ]);
+    const result = await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'log_custom_metric',
+        category_name: 'Waist',
+        value: 80,
+        entry_date: '2026-06-01',
+      },
+      opts
+    );
+    expect(result).toContain('Error [VALIDATION]');
+    expect(
+      measurementService.upsertCustomMeasurementEntry
+    ).not.toHaveBeenCalled();
+  });
+
   it('logs against a case-insensitively matched category', async () => {
     vi.mocked(measurementService.getCustomCategories).mockResolvedValue([
       {
@@ -478,6 +497,7 @@ describe('list_categories / create_category', () => {
   it('lists categories sorted by name', async () => {
     vi.mocked(measurementService.getCustomCategories).mockResolvedValue([
       { id: 'c2', name: 'Steps Goal', measurement_type: 'steps' },
+      { id: 'c3', name: 'Waist', measurement_type: 'cm', is_archived: true },
       { id: 'c1', name: 'Blood Pressure', measurement_type: 'mmHg' },
     ]);
 

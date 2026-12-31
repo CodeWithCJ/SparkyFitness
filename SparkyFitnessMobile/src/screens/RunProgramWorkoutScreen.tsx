@@ -17,7 +17,7 @@ import { usePreferences } from '../hooks/usePreferences';
 import RideStepTarget from '../components/recording/RideStepTarget';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { addLog } from '../services/LogService';
-import { openExerciseEntry } from '../services/openExerciseEntry';
+import { useOpenDiaryRun } from '../hooks/useOpenDiaryRun';
 import {
   setProgramPosition,
   useRunProgram,
@@ -43,7 +43,6 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
   const { index, programId } = route.params;
   const { program, status, schedule, doneDay, enabled } = useRunProgram();
   const { preferences } = usePreferences();
-  const [opening, setOpening] = useState(false);
   const [now] = useState(() => Date.now());
   const today = toLocalDateString(new Date(now));
 
@@ -72,6 +71,10 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
         : undefined,
     [program, status, schedule, doneDay, today, index]
   );
+  const distanceUnit =
+    preferences?.default_distance_unit === 'miles' ? 'miles' : 'km';
+  const { openRun, opening } = useOpenDiaryRun(navigation, distanceUnit);
+
   // The index means nothing in another program, so a row opened for a program
   // that is no longer the active one is treated as not found.
   const sameProgram = status?.program.id === programId;
@@ -91,29 +94,6 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
       </View>
     );
   }
-
-  const distanceUnit =
-    preferences?.default_distance_unit === 'miles' ? 'miles' : 'km';
-
-  const openRun = async (entryId: string) => {
-    setOpening(true);
-    try {
-      await openExerciseEntry(navigation, entryId, distanceUnit);
-    } catch (error) {
-      addLog(`[Run Program] Could not open the run: ${error}`, 'WARNING');
-      Toast.show({
-        type: 'error',
-        text1: t('runPrograms.detail.openFailed', {
-          defaultValue: 'Could not open that run',
-        }),
-        text2: t('runPrograms.detail.openFailedHint', {
-          defaultValue: 'It may have been deleted from your diary.',
-        }),
-      });
-    } finally {
-      setOpening(false);
-    }
-  };
 
   const moveTo = (confirmKey: 'repeat' | 'jump') => {
     const repeat = confirmKey === 'repeat';

@@ -59,6 +59,14 @@ const mockEmptyReadsWithProbe = () => {
   );
 };
 
+jest.mock('../../src/services/shared/writebackAccount', () =>
+  require('../helpers/healthImportAccount')
+);
+jest.mock('../../src/services/shared/importConsent', () => ({
+  filterConsentedMetrics: async (_owner: unknown, metrics: unknown[]) =>
+    metrics,
+}));
+
 jest.mock('../../src/services/LogService', () => ({
   addLog: jest.fn(),
 }));

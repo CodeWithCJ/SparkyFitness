@@ -12,6 +12,8 @@ import { fetchSleepEntries } from './sleepApi';
 import { getActiveServerConfig, type ServerConfig } from '../storage';
 import { serverReadsPackedSeries } from './healthDataCapabilities';
 
+export type HealthSampleAccount = ServerConfig & { current?: () => boolean };
+
 /**
  * Stores passive readings (all-day heart rate and glucose) the server has no integration
  * for. A `merge` write replaces only this source's samples inside `window`, so
@@ -21,14 +23,17 @@ import { serverReadsPackedSeries } from './healthDataCapabilities';
 export const postHealthMetricSamples = async (
   body: HealthMetricSamplesWriteBody,
   signal?: AbortSignal,
-  serverConfig?: ServerConfig
+  serverConfig?: HealthSampleAccount
 ): Promise<HealthMetricSamplesWriteResponse> => {
   const server = serverConfig ?? (await getActiveServerConfig());
   const packed =
     server &&
     body.samples.length > 0 &&
     (await serverReadsPackedSeries(server));
-  // The check can outlast the caller's deadline.
+  // The profile or import consent can change while the server answers.
+  // Check again before sending either the packed or the plain readings.
+  if (serverConfig?.current?.() === false)
+    throw new Error('Health sync account or consent changed');
   if (signal?.aborted) throw new Error('Health samples upload was stopped.');
   return apiFetch<HealthMetricSamplesWriteResponse>({
     endpoint: '/api/generic-health/samples',

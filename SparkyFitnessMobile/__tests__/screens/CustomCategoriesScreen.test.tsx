@@ -1,13 +1,24 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react-native';
+import Toast from 'react-native-toast-message';
 import CustomCategoriesScreen from '../../src/screens/CustomCategoriesScreen';
 import {
   useCustomCategories,
   useDeleteCustomCategory,
+  useUpdateCustomCategory,
 } from '../../src/hooks/useCustomMeasurements';
 import { useMobileFeatures } from '../../src/hooks/useMobileFeatures';
 import { usePreferences } from '../../src/hooks/usePreferences';
+import { CustomCategoryArchiveUnsupportedError } from '../../src/services/api/measurementsApi';
 import type { CustomCategory } from '../../src/types/customMeasurements';
+
+jest.mock('react-native-toast-message', () => ({ show: jest.fn() }));
 
 jest.mock('../../src/components/ServerGate', () => ({
   __esModule: true,
@@ -26,6 +37,7 @@ jest.mock('../../src/hooks/useScreenHeader', () => ({
 jest.mock('../../src/hooks/useCustomMeasurements', () => ({
   useCustomCategories: jest.fn(),
   useDeleteCustomCategory: jest.fn(),
+  useUpdateCustomCategory: jest.fn(),
 }));
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
   useMobileFeatures: jest.fn(),
@@ -67,12 +79,19 @@ const renderScreen = (categories: CustomCategory[]) => {
   );
 };
 
-describe('CustomCategoriesScreen routine summary', () => {
+describe('CustomCategoriesScreen', () => {
+  const remove = jest.fn();
+  const update = jest.fn();
+  afterEach(() => jest.restoreAllMocks());
   beforeEach(() => {
     jest.clearAllMocks();
     routinesOn = true;
     mockUseDeleteCustomCategory.mockReturnValue({
-      mutateAsync: jest.fn(),
+      mutateAsync: remove,
+      isPending: false,
+    } as never);
+    jest.mocked(useUpdateCustomCategory).mockReturnValue({
+      mutateAsync: update,
       isPending: false,
     } as never);
     mockUseMobileFeatures.mockReturnValue({
@@ -81,6 +100,81 @@ describe('CustomCategoriesScreen routine summary', () => {
     mockUsePreferences.mockReturnValue({
       preferences: { time_format: 'HH:mm' },
     } as never);
+  });
+
+  it('waits for a choice before hiding with history', () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    renderScreen([category()]);
+    fireEvent.press(screen.getByLabelText('Delete Brush Teeth'));
+    expect(remove).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0]?.[2];
+    expect(buttons?.map((b) => b.text)).toEqual([
+      'Cancel',
+      'Hide (keep history)',
+      'Delete including history',
+    ]);
+    buttons?.[1]?.onPress?.();
+    expect(remove).toHaveBeenCalledWith({ id: 'c1', mode: 'hide' });
+  });
+
+  it('requires a separate confirmation to delete readings', () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    renderScreen([category()]);
+    fireEvent.press(screen.getByLabelText('Delete Brush Teeth'));
+    alert.mock.calls[0]?.[2]?.[2]?.onPress?.();
+    expect(remove).not.toHaveBeenCalled();
+    expect(alert.mock.calls[1]?.[1]).toBe(
+      'This permanently deletes Brush Teeth and all measurements logged under it. This cannot be undone.'
+    );
+    const buttons = alert.mock.calls[1]?.[2];
+    expect(buttons?.map((b) => b.text)).toEqual([
+      'Cancel',
+      'Delete permanently',
+    ]);
+    buttons?.[1]?.onPress?.();
+    expect(remove).toHaveBeenCalledWith({
+      id: 'c1',
+      mode: 'delete_with_history',
+    });
+  });
+
+  it('can restore a hidden category or confirm permanent deletion', () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    renderScreen([category({ is_archived: true })]);
+    expect(screen.getByText('Hidden')).toBeTruthy();
+    expect(screen.queryByLabelText('Edit Brush Teeth')).toBeNull();
+    expect(screen.getByText('Brush Teeth').props.numberOfLines).toBe(1);
+    expect(screen.getByText('Show again').props.numberOfLines).toBe(1);
+    expect(screen.getByLabelText('Delete Brush Teeth').props.hitSlop).toEqual({
+      top: 8,
+      bottom: 8,
+      left: 10,
+      right: 10,
+    });
+    fireEvent.press(screen.getByLabelText('Delete Brush Teeth'));
+    expect(alert.mock.calls[0]?.[2]?.[1]?.text).toBe('Delete permanently');
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByLabelText('Show Brush Teeth again'));
+    expect(update).toHaveBeenCalledWith({
+      id: 'c1',
+      payload: { is_archived: false },
+    });
+  });
+
+  it('shows a server update error toast when hiding is unsupported by the server', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    remove.mockRejectedValueOnce(new CustomCategoryArchiveUnsupportedError());
+    renderScreen([category()]);
+    fireEvent.press(screen.getByLabelText('Delete Brush Teeth'));
+    alert.mock.calls[0]?.[2]?.[1]?.onPress?.();
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith({
+        type: 'error',
+        text1: 'Server update required',
+        text2:
+          'Update your server before hiding categories so logged history is kept.',
+      })
+    );
   });
 
   it('shows the routine group, schedule and reminder times in the list', () => {
