@@ -9,7 +9,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Icon from '../Icon';
 import { useBowelDay } from '../../hooks/useBowelTracking';
 import { usePreferences } from '../../hooks/usePreferences';
-import { getDeviceTimezone } from '../../utils/dateUtils';
+import { useDeviceTimezone } from '../../hooks/useDeviceClock';
 import { bowelTime, bowelTypeTitle } from '../../utils/bowel';
 import type { RootStackParamList, TabParamList } from '../../types/navigation';
 import { BowelWeekRow } from './BowelWeekRow';
@@ -33,6 +33,7 @@ const BowelCard: React.FC<Props> = ({ navigation, selectedDate }) => {
   ];
   const { preferences } = usePreferences();
   const { data: day } = useBowelDay(selectedDate);
+  const timezone = useDeviceTimezone();
   if (!day) return null;
 
   const last = day.entries[0];
@@ -88,7 +89,7 @@ const BowelCard: React.FC<Props> = ({ navigation, selectedDate }) => {
               <Text className="text-xs text-text-muted">
                 {bowelTime(
                   last.occurred_at,
-                  getDeviceTimezone(),
+                  timezone,
                   preferences?.time_format
                 )}
               </Text>

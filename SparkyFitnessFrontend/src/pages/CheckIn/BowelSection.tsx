@@ -374,13 +374,16 @@ export const BowelSection = ({
       .join(' · ');
 
   const last = summary?.last;
-  const lastText = !last
-    ? t('bowel.stats.none', 'None yet')
-    : last.entry_date === selectedDate
-      ? formatTime(last.occurred_at, { asInstant: true })
-      : t('bowel.stats.daysAgo', '{{count}} days ago', {
-          count: summary?.days_since_last ?? 0,
-        });
+  // A day that has not loaded is not a day with nothing logged.
+  const lastText = !summary
+    ? '-'
+    : !last
+      ? t('bowel.stats.none', 'None yet')
+      : last.entry_date === selectedDate
+        ? formatTime(last.occurred_at, { asInstant: true })
+        : t('bowel.stats.daysAgo', '{{count}} days ago', {
+            count: summary?.days_since_last ?? 0,
+          });
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -430,11 +433,13 @@ export const BowelSection = ({
                     : t('bowel.stats.thisDay', 'This day')
                 }
                 value={
-                  summary?.no_movement
-                    ? t('bowel.stats.noMovement', 'No movement')
-                    : summary?.count
-                      ? String(summary.count)
-                      : t('bowel.stats.notLogged', 'Not logged')
+                  !summary
+                    ? '-'
+                    : summary.no_movement
+                      ? t('bowel.stats.noMovement', 'No movement')
+                      : summary.count
+                        ? String(summary.count)
+                        : t('bowel.stats.notLogged', 'Not logged')
                 }
               />
               <Stat
@@ -443,7 +448,7 @@ export const BowelSection = ({
               />
               <Stat
                 label={t('bowel.stats.week', 'Last 7 days')}
-                value={String(summary?.last_7_days_count ?? 0)}
+                value={summary ? String(summary.last_7_days_count) : '-'}
               />
             </div>
 
