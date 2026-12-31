@@ -103,6 +103,7 @@ describe('processHealthData body water mass timestamped weight pairing (#4701)',
     expect(result.skipped).toEqual([]);
     expect(parseInsertedColumnsAndValues()).toEqual({
       weight: 82,
+      body_water_mass_kg: 40,
       body_water_percentage: 50,
     });
   });
@@ -118,6 +119,7 @@ describe('processHealthData body water mass timestamped weight pairing (#4701)',
     expect(result.skipped).toEqual([]);
     expect(parseInsertedColumnsAndValues()).toEqual({
       weight: 80,
+      body_water_mass_kg: 40,
       body_water_percentage: 50,
     });
   });
@@ -142,6 +144,7 @@ describe('processHealthData body water mass timestamped weight pairing (#4701)',
     expect(result.errors).toEqual([]);
     expect(parseInsertedColumnsAndValues()).toEqual({
       weight: 82,
+      body_water_mass_kg: 40,
       body_water_percentage: 50,
     });
   });
@@ -163,6 +166,7 @@ describe('processHealthData body water mass timestamped weight pairing (#4701)',
     expect(result.errors).toEqual([]);
     expect(parseInsertedColumnsAndValues()).toEqual({
       weight: 82,
+      body_water_mass_kg: 40,
       body_water_percentage: 48.78,
     });
   });
@@ -184,6 +188,7 @@ describe('processHealthData body water mass timestamped weight pairing (#4701)',
     expect(result.errors).toEqual([]);
     expect(parseInsertedColumnsAndValues()).toEqual({
       weight: 82,
+      body_water_mass_kg: 40,
       body_water_percentage: 48.78,
     });
   });
@@ -207,6 +212,7 @@ describe('processHealthData body water mass timestamped weight pairing (#4701)',
     expect(result.errors).toEqual([]);
     expect(parseInsertedColumnsAndValues()).toEqual({
       weight: 82,
+      body_water_mass_kg: 40,
       body_water_percentage: 50,
     });
   });
@@ -229,6 +235,7 @@ describe('processHealthData body water mass timestamped weight pairing (#4701)',
     expect(result.errors).toEqual([]);
     expect(parseInsertedColumnsAndValues()).toEqual({
       weight: 82,
+      body_water_mass_kg: 40,
       body_water_percentage: 48.78,
     });
   });
@@ -257,6 +264,7 @@ describe('processHealthData body water mass timestamped weight pairing (#4701)',
     expect(result.errors).toEqual([]);
     expect(parseInsertedColumnsAndValues()).toEqual({
       weight: 82,
+      body_water_mass_kg: 40,
       body_water_percentage: 48.78,
     });
   });

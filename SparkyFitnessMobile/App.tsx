@@ -101,6 +101,8 @@ import {
   SafeRunProgramBrowse,
   SafeFitnessTest,
   SafeFitnessTestResult,
+  SafeRaces,
+  SafeRaceDetail,
   SafeRunProgramWorkout,
   SafeMealPlanForm,
   SafeWorkoutPlans,
@@ -257,6 +259,7 @@ import {
   SafeManageSymptoms,
   SafeSymptomDefinitionEditor,
 } from './src/navigation/safeScreens';
+import HealthImportConsent from './src/components/HealthImportConsent';
 import ReauthModal from './src/components/ReauthModal';
 import ServerConfigModal from './src/components/ServerConfigModal';
 import { useAuth } from './src/hooks/useAuth';
@@ -874,6 +877,16 @@ function AppContent() {
             name="FitnessTest"
             component={SafeFitnessTest}
             options={createStackScreenOptions(t('screens.fitnessTest', { defaultValue: 'Fitness tests' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
+          />
+          <Stack.Screen
+            name="Races"
+            component={SafeRaces}
+            options={createStackScreenOptions(t('screens.races', { defaultValue: 'Races' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="RaceDetail"
+            component={SafeRaceDetail}
+            options={createStackScreenOptions(t('screens.raceDetail', { defaultValue: 'Race' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="FitnessTestResult"
@@ -2035,6 +2048,9 @@ function AppContent() {
           isPending={copyFromYesterdayPending}
           onCopy={copyFromYesterday}
         />
+        {!showSetupModal && !showApiKeySwitchModal && !showReauthModal && (
+          <HealthImportConsent />
+        )}
         <ReauthModal
           visible={showReauthModal}
           expiredConfigId={expiredConfigId}

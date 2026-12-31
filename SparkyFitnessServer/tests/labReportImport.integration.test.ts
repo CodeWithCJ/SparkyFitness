@@ -6,13 +6,18 @@
  * Skipped unless a test database is reachable.
  */
 
+import { labResultsByDate, labPlottedResults } from '@workspace/shared';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { hasTestDatabase, ownerClient } from './helpers/singleClientPool.js';
 import { vi, describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import {
+  setLabMarkerName,
+  updateLabResult,
   createLabResult,
+  createLabReport,
+  listLatestLabResults,
   deleteLabReports,
   deleteResultsForMarkerKey,
   importLabReport,
@@ -132,6 +137,291 @@ describe.runIf(RUN)('lab report imports', () => {
     expect(customIds.size).toBe(1);
 
     await deleteLabReports(userId, saved.report.id);
+  });
+
+  const waitForBlockedWriter = () =>
+    vi.waitFor(async () => {
+      const blockers = await db.query(
+        'SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))'
+      );
+      expect(blockers.rowCount).toBeGreaterThan(0);
+    });
+  it('keeps an existing custom name stable until the whole group is saved', async () => {
+    const { rows } = await db.query(
+      "INSERT INTO lab_markers(user_id,name,unit) VALUES ($1,'A-test','%'),($1,'Z-test','%') RETURNING id,name",
+      [userId]
+    );
+    const first = rows.find((r) => r.name === 'A-test').id;
+    const last = rows.find((r) => r.name === 'Z-test').id;
+    await db.query('BEGIN');
+    await db.query('SELECT id FROM lab_markers WHERE id=$1 FOR UPDATE', [last]);
+    const save = createLabReport(userId, {
+      entry_date: '2026-06-12',
+      client_request_id: randomUUID(),
+      results: ['A-test', 'a-TEST', 'Z-test'].map((custom_marker_name) => ({
+        custom_marker_name,
+        value_numeric: 1,
+        unit: '%',
+      })),
+    });
+    try {
+      await waitForBlockedWriter();
+      // A rename must wait before its name check, even if it targets a
+      // different marker that the batch has not looked up yet.
+      const lock = await db.query(
+        'SELECT pg_try_advisory_xact_lock(hashtext($1)) AS acquired',
+        [`lab-markers:${userId}`]
+      );
+      expect(lock.rows[0].acquired).toBe(false);
+      // NOWAIT probes the row lock needed by a rename without creating a deadlock.
+      await expect(
+        db.query(
+          'SELECT id FROM lab_markers WHERE id=$1 FOR NO KEY UPDATE NOWAIT',
+          [first]
+        )
+      ).rejects.toMatchObject({ code: '55P03' });
+    } finally {
+      await db.query('ROLLBACK');
+      const saved = await save;
+      await db.query('DELETE FROM lab_reports WHERE id=$1', [saved.report.id]);
+      await db.query('DELETE FROM lab_markers WHERE id=ANY($1::uuid[])', [
+        [first, last],
+      ]);
+    }
+    expect((await save).results.map((r) => r.custom_marker_id)).toEqual([
+      first,
+      first,
+      last,
+    ]);
+  });
+
+  it('does not create an explicitly selected name reserved for a built-in', async () => {
+    await setLabMarkerName(userId, 'hba1c', 'A1C (Quest)');
+    await expect(
+      createLabReport(userId, {
+        entry_date: '2026-06-12',
+        client_request_id: randomUUID(),
+        results: [
+          {
+            custom_marker_name: 'A1C (QUEST)',
+            unit: '%',
+            value_numeric: 5,
+            explicit_marker: true,
+          },
+        ],
+      })
+    ).rejects.toMatchObject({ code: '23505' });
+    expect(
+      (await listLabMarkers(userId)).some((m) => m.name === 'A1C (QUEST)')
+    ).toBe(false);
+  });
+
+  it('stores typed rows together, preserving positions and replaying exactly once', async () => {
+    const data = {
+      entry_date: '2026-06-12',
+      lab_name: 'Lab A',
+      collected_time: '00:00',
+      client_request_id: randomUUID(),
+      results: [
+        {
+          marker_key: 'hdl',
+          value_numeric: 60,
+          unit: 'mg/dL',
+          notes: 'First draw',
+        },
+        { custom_marker_name: 'Screen', value_text: 'Negative', unit: '' },
+        { marker_key: 'hdl', value_numeric: 62, unit: 'mg/dL' },
+      ],
+    };
+    const [first, second] = await Promise.all([
+      createLabReport(userId, data),
+      createLabReport(userId, data),
+    ]);
+    expect(first.replayed).not.toBe(second.replayed);
+    expect(first.results).toEqual(second.results);
+    expect(first.report).toMatchObject({
+      origin: 'manual',
+      revision: 1,
+      collected_time: '00:00',
+    });
+    expect(first.results.map((r) => r.report_position)).toEqual([0, 1, 2]);
+    expect(
+      first.results.every(
+        (r) => r.report_id === first.report.id && r.source === 'manual'
+      )
+    ).toBe(true);
+    expect(first.results[0]?.notes).toBe('First draw');
+    expect(first.results[1]?.value_text).toBe('Negative');
+    expect(await deleteLabReports(userId, null)).toEqual({
+      reports: 0,
+      results: 0,
+      markers: 0,
+    });
+    const latest = await listLatestLabResults(userId);
+    expect(latest.find((r) => r.marker_key === 'hdl')?.value_numeric).toBe(62);
+    const [firstRow] = first.results;
+    if (!firstRow) throw new Error('Expected a saved result');
+    const edited = await updateLabResult(userId, firstRow.id, {
+      notes: 'Revised',
+      lab_name: data.lab_name,
+      entry_date: data.entry_date,
+    });
+    expect(edited).toMatchObject({
+      notes: 'Revised',
+      collected_time: data.collected_time,
+    });
+    for (const change of [
+      { lab_name: 'Different lab' },
+      { entry_date: '2026-06-13' },
+    ]) {
+      await expect(
+        updateLabResult(userId, firstRow.id, change)
+      ).rejects.toMatchObject({ status: 409 });
+    }
+    for (const invalid of [
+      { revision: 0 },
+      { collected_time: '24:00' },
+      { collected_time: '12:00:01' },
+    ]) {
+      await expect(
+        db.query(
+          'UPDATE lab_reports SET revision=$2,collected_time=$3 WHERE id=$1',
+          [
+            first.report.id,
+            invalid.revision ?? 1,
+            invalid.collected_time ?? null,
+          ]
+        )
+      ).rejects.toMatchObject({ code: '23514' });
+    }
+    await expect(
+      db.query('UPDATE lab_results SET report_position=-1 WHERE id=$1', [
+        firstRow.id,
+      ])
+    ).rejects.toMatchObject({ code: '23514' });
+    const imported = {
+      entry_date: data.entry_date,
+      client_request_id: data.client_request_id,
+      results: [{ marker_key: 'hdl', value_numeric: 65, unit: 'mg/dL' }],
+    };
+    await expect(importLabReport(userId, imported)).rejects.toMatchObject({
+      status: 409,
+    });
+    await db.query('DELETE FROM lab_reports WHERE id=$1', [first.report.id]);
+    await db.query('DELETE FROM lab_markers WHERE id=$1', [
+      first.results[1]?.custom_marker_id,
+    ]);
+  });
+
+  it('keeps same-day groups separate and sorts by known time ahead of unknown time', async () => {
+    const data = {
+      entry_date: '2026-06-12',
+      lab_name: 'Lab A',
+      results: [{ marker_key: 'hdl', value_numeric: 65, unit: 'mg/dL' }],
+    };
+    const ids: string[] = [];
+    for (const time of ['17:00', '08:30', null]) {
+      const saved = await createLabReport(userId, {
+        ...data,
+        client_request_id: randomUUID(),
+        collected_time: time,
+      });
+      ids.push(saved.report.id);
+    }
+    const history = await listLabResults(userId, {
+      markerKey: 'hdl',
+      limit: 10,
+    });
+    expect(history.map((r) => r.report_id)).toEqual(ids);
+    expect(labPlottedResults(history).map((r) => r.report_id)).toEqual(
+      [...ids].reverse()
+    );
+    const timed = history[0];
+    if (!timed) throw new Error('Missing timed entry');
+    expect(
+      labResultsByDate([
+        { ...timed, report_position: 1 },
+        { ...timed, report_position: 0 },
+      ])[0]?.results.map((r) => r.report_position)
+    ).toEqual([0, 1]);
+    expect(
+      labPlottedResults([
+        { ...timed, id: 'b' },
+        { ...timed, id: 'a' },
+        { ...timed, id: '0', report_position: 1 },
+      ]).map((r) => r.id)
+    ).toEqual(['a', 'b', '0']);
+    expect(history.map((r) => r.collected_time)).toEqual([
+      '17:00',
+      '08:30',
+      null,
+    ]);
+    expect(
+      (await listLatestLabResults(userId)).find((r) => r.marker_key === 'hdl')
+        ?.report_id
+    ).toBe(ids[0]);
+    await db.query('DELETE FROM lab_reports WHERE id=ANY($1::uuid[])', [ids]);
+  });
+
+  it('locks new marker names in the same order across import and manual saves', async () => {
+    const entry_date = '2026-06-12';
+    const results = ['Concurrent A', 'Concurrent B'].map((marker_name) => ({
+      marker_name,
+      unit: 'x',
+      value_numeric: 1,
+    }));
+    const [legacy, manual] = await Promise.all([
+      importLabReport(userId, { entry_date, results }),
+      createLabReport(userId, {
+        entry_date,
+        client_request_id: randomUUID(),
+        results: [...results].reverse().map(({ marker_name, ...row }) => ({
+          ...row,
+          custom_marker_name: marker_name,
+        })),
+      }),
+    ]);
+    const ids = legacy.results.map((r) => r.custom_marker_id);
+    expect(manual.results.map((r) => r.custom_marker_id)).toEqual(
+      [...ids].reverse()
+    );
+    await db.query('DELETE FROM lab_reports WHERE id=ANY($1::uuid[])', [
+      [legacy.report.id, manual.report.id],
+    ]);
+    await db.query('DELETE FROM lab_markers WHERE id=ANY($1::uuid[])', [ids]);
+  });
+
+  it('rolls back the entire group for a foreign custom marker', async () => {
+    const foreign = await createLabResult(otherUserId, {
+      custom_marker_name: 'Other',
+      value_text: 'Negative',
+      unit: '',
+      entry_date: '2026-06-12',
+      source: 'manual',
+    });
+    if (!foreign?.custom_marker_id) throw new Error('Expected custom marker');
+    const count = await reportRows();
+    await expect(
+      createLabReport(userId, {
+        client_request_id: randomUUID(),
+        entry_date: '2026-06-12',
+        results: [
+          { marker_key: 'hdl', value_numeric: 60, unit: 'mg/dL' },
+          {
+            custom_marker_id: foreign.custom_marker_id,
+            value_numeric: 1,
+            unit: '',
+          },
+        ],
+      })
+    ).rejects.toThrow('results[1]');
+    expect(await reportRows()).toBe(count);
+    expect(
+      await listLabResults(userId, { markerKey: 'hdl', limit: 10 })
+    ).toHaveLength(0);
+    await db.query('DELETE FROM lab_markers WHERE id=$1', [
+      foreign.custom_marker_id,
+    ]);
   });
 
   it('saves nothing when one result is rejected', async () => {
@@ -294,12 +584,7 @@ describe.runIf(RUN)('lab report imports', () => {
           [userId, markerId]
         );
         const deletion = deleteLabReports(userId, saved.report.id);
-        await vi.waitFor(async () => {
-          const blockers = await db.query(
-            'SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))'
-          );
-          expect(blockers.rowCount).toBeGreaterThan(0);
-        });
+        await waitForBlockedWriter();
         await db.query(outcome);
         pending = false;
         const committed = outcome === 'COMMIT';

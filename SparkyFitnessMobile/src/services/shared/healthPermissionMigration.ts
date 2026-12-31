@@ -23,7 +23,9 @@ interface MigrateEnabledMetricPermissionsParams {
   // Profile verification can be unavailable while device reads still work.
   // A read-only repair must leave the full migration pending.
   readOnly?: boolean;
-  healthMetricStates: HealthMetricStates;
+  // null means selected imports are paused. Repair exports independently,
+  // but leave the upgrade pending until we can check the full selection.
+  healthMetricStates: HealthMetricStates | null;
   metrics: PermissionedMetric[];
   loadHealthPreference: <T>(key: string) => Promise<T | null>;
   saveHealthPreference: <T>(key: string, value: T) => Promise<void>;
@@ -97,7 +99,7 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
   }
 
   const markComplete = async () => {
-    if (!readOnly) {
+    if (!readOnly && healthMetricStates !== null) {
       await saveHealthPreference(
         REQUIRED_HEALTH_PERMISSION_VERSION_KEY,
         REQUIRED_HEALTH_PERMISSION_VERSION
@@ -106,7 +108,7 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
   };
 
   const enabledMetrics = metrics.filter(
-    (metric) => healthMetricStates[metric.stateKey]
+    (metric) => healthMetricStates?.[metric.stateKey]
   );
   const enabledPermissions = [
     ...enabledMetrics.flatMap((m) => [
