@@ -23,6 +23,14 @@ const webCanonicalMetricAliases: Record<string, 'kg' | 'cm'> = {
   ft_in: 'cm',
 };
 
+// Custom categories whose stored unit is fixed by server readers/writers
+// (cycle fertility detection reads `basal_body_temperature` in °C; recovery
+// vitals read `Skin Temperature Variation` as a °C delta).
+const LOCKED_UNIT_CATEGORY_NAMES: ReadonlySet<string> = new Set([
+  'basal_body_temperature',
+  'skin temperature variation',
+]);
+
 // Conversion factors use kilograms (mass), centimetres (length), and
 // millilitres (volume) as their base units.
 const units: Record<string, { family: string; factor: number }> = {
@@ -74,6 +82,38 @@ export function isMetricStoredLengthUnit(unit: string): boolean {
 export function isMetricStoredCustomUnit(unit: string): boolean {
   const key = normalize(unit);
   return metricStoredWeightSet.has(key) || metricStoredLengthSet.has(key);
+}
+
+/**
+ * True when a category name is read/written by server health calculations that
+ * assume a fixed stored unit (e.g. `basal_body_temperature` in °C, `Skin
+ * Temperature Variation` as a °C delta), so its unit cannot be edited.
+ */
+export function isUnitLockedCustomCategory(categoryName: string): boolean {
+  return LOCKED_UNIT_CATEGORY_NAMES.has(normalize(categoryName));
+}
+
+/**
+ * True when `unit` is allowed for a locked server-read category (Celsius-scale
+ * or legacy `'health'` placeholder for temperature categories; any unit for
+ * non-locked categories).
+ */
+export function isAllowedLockedCategoryUnit(
+  categoryName: string,
+  unit: string
+): boolean {
+  if (!isUnitLockedCustomCategory(categoryName)) return true;
+  const key = normalize(unit);
+  return key === 'health' || areSameScaleCustomUnits(unit, '\u00b0c');
+}
+
+/**
+ * True when a unit is one of Web's legacy metric-stored imperial aliases
+ * (`lbs`, `st_lbs`, `inches`, `ft_in`), which Web stores in `kg`/`cm` while
+ * older Mobile entries stored literally.
+ */
+export function isWebCanonicalMetricAlias(unit: string): boolean {
+  return Object.hasOwn(webCanonicalMetricAliases, normalize(unit));
 }
 
 /**

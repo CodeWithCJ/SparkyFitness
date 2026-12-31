@@ -583,7 +583,7 @@ async function upsertCustomMeasurementLogic(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   customMeasurement: any
 ) {
-  const { categoryName, value, entryDate, entryTimestamp, frequency } =
+  const { categoryName, value, unit, entryDate, entryTimestamp, frequency } =
     customMeasurement;
   const categories = await measurementRepository.getCustomCategories(userId);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -604,7 +604,7 @@ async function upsertCustomMeasurementLogic(
   } else {
     categoryId = category.id;
   }
-  await measurementRepository.upsertCustomMeasurement(
+  const written = await measurementRepository.upsertCustomMeasurement(
     userId,
     createdByUserId,
     categoryId,
@@ -614,8 +614,16 @@ async function upsertCustomMeasurementLogic(
     entryTimestamp,
     null, // notes
     frequency || 'Daily',
-    'Polar' // source
+    'Polar', // source
+    undefined,
+    unit || undefined
   );
+  if (written === null) {
+    log(
+      'warn',
+      `Skipped Polar measurement for '${categoryName}' (user ${userId}): incompatible unit '${unit}'.`
+    );
+  }
 }
 /**
  * Processes Polar sleep data.

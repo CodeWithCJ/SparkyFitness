@@ -143,7 +143,7 @@ async function sendCustomMeasurement(
   row: OutboxRow,
   config: Config
 ): Promise<void> {
-  const { entryDate, value, source, entryId, category, ...rest } =
+  const { entryDate, value, source, expectedUnit, entryId, category, ...rest } =
     row.payload as CustomMeasurementPayload;
   let { categoryId } = rest;
   if (categoryId.startsWith(NEW_CATEGORY_PREFIX)) {
@@ -168,6 +168,7 @@ async function sendCustomMeasurement(
         value,
         entry_date: entryDate,
         ...(source && { source }),
+        ...(expectedUnit !== undefined && { expected_unit: expectedUnit }),
       },
       config
     );

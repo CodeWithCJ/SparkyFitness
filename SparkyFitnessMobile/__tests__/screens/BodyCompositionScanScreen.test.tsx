@@ -225,4 +225,30 @@ describe('customOpsInStoredUnit', () => {
     ]);
     expect(customOpsInStoredUnit([save], categories, 'kg')).toEqual([save]);
   });
+
+  it('converts using expectedUnit observed at input time even if category refreshed mid-edit', () => {
+    // Category refreshed from kg -> lb while form stayed open: op was typed as lbs for kg.
+    const refreshedToLb = [
+      { id: 'a', measurement_type: 'lb', data_type: 'numeric' },
+    ];
+    expect(
+      customOpsInStoredUnit(
+        [{ ...save, value: 135, expectedUnit: 'kg' }],
+        refreshedToLb,
+        'lbs'
+      )
+    ).toEqual([{ ...save, value: 61.235, expectedUnit: 'kg' }]);
+
+    // Category refreshed from lb -> kg while form stayed open: op was typed as literal lb.
+    const refreshedToKg = [
+      { id: 'a', measurement_type: 'kg', data_type: 'numeric' },
+    ];
+    expect(
+      customOpsInStoredUnit(
+        [{ ...save, value: 135, expectedUnit: 'lb' }],
+        refreshedToKg,
+        'lbs'
+      )
+    ).toEqual([{ ...save, value: 135, expectedUnit: 'lb' }]);
+  });
 });

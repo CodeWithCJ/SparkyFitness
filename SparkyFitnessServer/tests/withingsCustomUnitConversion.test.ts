@@ -4,6 +4,12 @@ import { log } from '../config/logging.js';
 import measurementRepository from '../models/measurementRepository.js';
 import { customMeasurementHandler } from '../services/healthDataHandlers.js';
 import { processWithingsMeasures } from '../integrations/withings/withingsDataProcessor.js';
+import { upsertCustomMeasurementLogic as upsertProviderCustomMeasurement } from '../utils/providerCustomMeasurement.js';
+import {
+  processGoogleDistance,
+  processGoogleCoreTemperature,
+} from '../integrations/googlehealth/googleHealthDataProcessor.js';
+import { processFitbitCoreTemperature } from '../integrations/fitbit/fitbitDataProcessor.js';
 import {
   areSameScaleCustomUnits,
   canonicalCustomStorageUnit,
@@ -11,7 +17,9 @@ import {
   isMetricStoredCustomUnit,
   isMetricStoredLengthUnit,
   isMetricStoredWeightUnit,
+  isUnitLockedCustomCategory,
   isValidNumericMeasurementValue,
+  isWebCanonicalMetricAlias,
 } from '@workspace/shared';
 
 const capturedBulkInsertRows: unknown[][][] = [];
@@ -67,16 +75,29 @@ describe('Withings custom category unit changes (#4703)', () => {
     const query = vi.fn(async (sql: string, params: unknown[] = []) => {
       if (sql.startsWith('SELECT id, name, display_name'))
         return { rows: [category] };
-      if (sql.startsWith('SELECT id, measurement_type, data_type'))
+      if (sql.startsWith('SELECT id, name, measurement_type, data_type'))
         return {
           rows: [
             {
               id: category.id,
+              name: category.name,
               measurement_type: category.measurement_type,
               data_type: category.data_type,
             },
           ],
         };
+      if (sql.startsWith('SELECT name, measurement_type, data_type')) {
+        if (params[0] && params[0] !== category.id) return { rows: [] };
+        return {
+          rows: [
+            {
+              name: category.name,
+              measurement_type: category.measurement_type,
+              data_type: category.data_type,
+            },
+          ],
+        };
+      }
       if (sql.startsWith('SELECT measurement_type')) {
         if (params[0] && params[0] !== category.id) return { rows: [] };
         return {
@@ -303,7 +324,7 @@ describe('Withings custom category unit changes (#4703)', () => {
   );
 
   it.each(['inches', 'ft_in'])(
-    'relabels metric-stored %s categories back to cm without converting and converts when changing to literal in',
+    'relabels metric-stored %s categories back to cm without converting and refuses converting to literal in while readings exist',
     async (legacyUnit) => {
       category.measurement_type = legacyUnit;
       rows = [
@@ -316,6 +337,14 @@ describe('Withings custom category unit changes (#4703)', () => {
         },
       ];
 
+      await expect(
+        measurementRepository.updateCustomCategory('category', 'user', 'user', {
+          measurement_type: 'in',
+        })
+      ).rejects.toMatchObject({ name: 'ValidationError' });
+      expect(category.measurement_type).toBe(legacyUnit);
+      expect(rows[0].value).toBe('38.1');
+
       const toCm = await measurementRepository.updateCustomCategory(
         'category',
         'user',
@@ -325,17 +354,320 @@ describe('Withings custom category unit changes (#4703)', () => {
       expect(toCm?.measurement_type).toBe('cm');
       expect(rows[0].value).toBe('38.1');
 
+      // Once empty, editing a legacy inches category to literal `in` is allowed.
       category.measurement_type = legacyUnit;
-      const toLiteralIn = await measurementRepository.updateCustomCategory(
+      rows = [];
+      const emptyToIn = await measurementRepository.updateCustomCategory(
         'category',
         'user',
         'user',
         { measurement_type: 'in' }
       );
-      expect(toLiteralIn?.measurement_type).toBe('in');
-      expect(Number(rows[0].value)).toBeCloseTo(15, 4);
+      expect(emptyToIn?.measurement_type).toBe('in');
     }
   );
+
+  it.each([
+    ['lbs', 'lb'],
+    ['lbs', 'g'],
+    ['st_lbs', 'lb'],
+    ['inches', 'in'],
+    ['ft_in', 'ft'],
+  ])(
+    'refuses converting legacy %s category to non-canonical %s while readings exist',
+    async (legacyUnit, target) => {
+      category.measurement_type = legacyUnit;
+      rows = [
+        {
+          id: 'legacy-1',
+          category_id: 'category',
+          value: '132',
+          date: '2025-06-15',
+          source: 'manual',
+        },
+      ];
+
+      await expect(
+        measurementRepository.updateCustomCategory('category', 'user', 'user', {
+          measurement_type: target,
+        })
+      ).rejects.toMatchObject({ name: 'ValidationError' });
+      expect(category.measurement_type).toBe(legacyUnit);
+      expect(rows[0].value).toBe('132');
+    }
+  );
+
+  it.each([
+    ['pounds', 'lbs'],
+    ['N/A', 'lbs'],
+    ['pounds', 'st_lbs'],
+    ['N/A', 'inches'],
+    ['length_label', 'ft_in'],
+  ])(
+    'refuses changing unknown unit %s to web metric-stored alias %s while readings exist, and allows when empty',
+    async (unknownUnit, aliasUnit) => {
+      category.measurement_type = unknownUnit;
+      rows = [
+        {
+          id: 'u-1',
+          category_id: 'category',
+          value: '150',
+          date: '2025-06-15',
+          source: 'manual',
+        },
+      ];
+
+      await expect(
+        measurementRepository.updateCustomCategory('category', 'user', 'user', {
+          measurement_type: aliasUnit,
+        })
+      ).rejects.toMatchObject({ name: 'ValidationError' });
+      expect(category.measurement_type).toBe(unknownUnit);
+      expect(rows[0].value).toBe('150');
+
+      rows = [];
+      const updated = await measurementRepository.updateCustomCategory(
+        'category',
+        'user',
+        'user',
+        { measurement_type: aliasUnit }
+      );
+      expect(updated?.measurement_type).toBe(
+        canonicalCustomStorageUnit(aliasUnit)
+      );
+    }
+  );
+
+  it.each([
+    ['basal_body_temperature', '°C', '°F'],
+    ['Skin Temperature Variation', '°C', '°F'],
+    ['skin temperature variation', 'health', '°F'],
+  ])(
+    'locks measurement unit edits for built-in server-read category "%s" while allowing display-name edits',
+    async (lockedName, initialUnit, attemptedUnit) => {
+      category.name = lockedName;
+      category.measurement_type = initialUnit;
+      rows = [];
+
+      // Even when empty, changing the stored unit is refused.
+      await expect(
+        measurementRepository.updateCustomCategory('category', 'user', 'user', {
+          measurement_type: attemptedUnit,
+        })
+      ).rejects.toMatchObject({ name: 'ValidationError' });
+      expect(category.measurement_type).toBe(initialUnit);
+
+      // Display-name edits with the same unit still succeed.
+      const renamed = await measurementRepository.updateCustomCategory(
+        'category',
+        'user',
+        'user',
+        { display_name: 'Custom Label', measurement_type: initialUnit }
+      );
+      expect(renamed?.measurement_type).toBe(initialUnit);
+    }
+  );
+
+  it('blocks locked-category creation/rename bypasses and prevents affine +32 conversion on Skin Temperature Variation deltas', async () => {
+    // Creating a locked category with °F is refused.
+    await expect(
+      measurementRepository.createCustomCategory({
+        user_id: 'user',
+        name: 'Skin Temperature Variation',
+        frequency: 'Daily',
+        measurement_type: '°F',
+        data_type: 'numeric',
+      })
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+
+    await expect(
+      measurementRepository.createCustomCategory({
+        user_id: 'user',
+        name: 'basal_body_temperature',
+        frequency: 'Daily',
+        measurement_type: '°F',
+        data_type: 'numeric',
+      })
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+
+    // Renaming a locked category away is refused.
+    category.name = 'Skin Temperature Variation';
+    category.measurement_type = '°C';
+    await expect(
+      measurementRepository.updateCustomCategory('category', 'user', 'user', {
+        name: 'something_else',
+      })
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+
+    // Renaming a non-Celsius category to a locked name is refused (even when omitting measurement_type).
+    category.name = 'my_temp';
+    category.measurement_type = '°F';
+    await expect(
+      measurementRepository.updateCustomCategory('category', 'user', 'user', {
+        name: 'Skin Temperature Variation',
+      })
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+
+    // Pre-existing DB row already set to °F for Skin Temperature Variation:
+    // never apply affine +32 conversion (-0.5 °C must NOT become +31.1 °F).
+    category.name = 'Skin Temperature Variation';
+    category.measurement_type = '°F';
+    rows = [];
+    const single = await measurementRepository.upsertCustomMeasurement(
+      'user',
+      'user',
+      'category',
+      -0.5,
+      '2025-06-15',
+      0,
+      '2025-06-15T00:00:00Z',
+      null,
+      'Daily',
+      'Oura',
+      undefined,
+      '°C'
+    );
+    expect(single).toBeNull();
+    expect(rows).toHaveLength(0);
+
+    const bulk = await measurementRepository.bulkUpsertCustomMeasurements(
+      'user',
+      'user',
+      [
+        {
+          categoryId: 'category',
+          value: -0.5,
+          entryDate: '2025-06-15',
+          frequency: 'Daily',
+          source: 'Oura',
+          incomingUnit: '°C',
+        },
+      ]
+    );
+    expect(bulk).toEqual([null]);
+    expect(rows).toHaveLength(0);
+
+    // Repairing a broken empty pre-existing locked category back to °C is allowed.
+    const repaired = await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: '°C' }
+    );
+    expect(repaired?.measurement_type).toBe('°C');
+
+    // Absolute locked temperature (basal_body_temperature in celsius) still converts
+    // incoming °F -> °C cleanly on both single and bulk imports.
+    category.name = 'basal_body_temperature';
+    category.measurement_type = 'celsius';
+    rows = [];
+    const bbtBulk = await measurementRepository.bulkUpsertCustomMeasurements(
+      'user',
+      'user',
+      [
+        {
+          categoryId: 'category',
+          value: 97.7,
+          entryDate: '2025-06-15',
+          frequency: 'Daily',
+          source: 'health_connect',
+          incomingUnit: '°F',
+        },
+      ]
+    );
+    expect(Number((bbtBulk[0] as { value: string }).value)).toBeCloseTo(
+      36.5,
+      2
+    );
+  });
+
+  it('converts provider imports (Google Health, Fitbit, and shared Oura/Huawei helper) after category unit edits', async () => {
+    // Google Health Distance: user switches km -> miles, next sync converts km to miles.
+    category.name = 'Distance';
+    category.measurement_type = 'km';
+    rows = [
+      {
+        id: 'gh-1',
+        category_id: 'category',
+        value: '10',
+        date: '2025-06-15',
+        source: 'Google Health',
+      },
+    ];
+    await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: 'miles' }
+    );
+    expect(Number(rows[0].value)).toBeCloseTo(6.21371, 4);
+
+    await processGoogleDistance(
+      'user',
+      'user',
+      {
+        rollupDataPoints: [
+          {
+            distance: { millimetersSum: 5_000_000 },
+            civilStartTime: { date: { year: 2025, month: 6, day: 16 } },
+          },
+        ],
+      },
+      'UTC'
+    );
+    expect(rows).toHaveLength(2);
+    expect(Number(rows[1].value)).toBeCloseTo(3.10686, 4);
+
+    // Google Health Core Temperature & Fitbit Core Temperature: °C -> °F conversion.
+    category.name = 'Core Temperature';
+    category.measurement_type = '°F';
+    rows = [];
+    await processGoogleCoreTemperature(
+      'user',
+      'user',
+      {
+        dataPoints: [
+          {
+            coreBodyTemperature: {
+              temperatureCelsius: 37,
+              sampleTime: { physicalTime: '2025-06-16T08:00:00Z' },
+            },
+          },
+        ],
+      },
+      'UTC'
+    );
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].value)).toBeCloseTo(98.6, 2);
+
+    await processFitbitCoreTemperature('user', 'user', {
+      tempCore: [{ dateTime: '2025-06-17', value: 37.5 }],
+    });
+    expect(rows).toHaveLength(2);
+    expect(Number(rows[1].value)).toBeCloseTo(99.5, 2);
+
+    // Shared providerCustomMeasurement helper (Oura / Huawei): passes incomingUnit.
+    category.name = 'Provider Mass';
+    category.measurement_type = 'lb';
+    rows = [];
+    await upsertProviderCustomMeasurement(
+      'user',
+      'user',
+      {
+        categoryName: 'Provider Mass',
+        value: 60,
+        unit: 'kg',
+        entryDate: '2025-06-18',
+        entryHour: 8,
+        entryTimestamp: '2025-06-18T08:00:00Z',
+        frequency: 'Daily',
+      },
+      'Oura',
+      [{ id: 'category', name: 'Provider Mass' }]
+    );
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].value)).toBeCloseTo(132.277, 2);
+  });
 
   it('converts distance (km/miles/ft) and volume (ml/L) readings on category unit edits', async () => {
     category.measurement_type = 'km';
@@ -1069,6 +1401,11 @@ describe('Withings custom category unit changes (#4703)', () => {
     expect(isMetricStoredLengthUnit('in')).toBe(false);
     expect(isMetricStoredCustomUnit('ft_in')).toBe(true);
     expect(isMetricStoredCustomUnit('km')).toBe(false);
+    expect(isWebCanonicalMetricAlias('lbs')).toBe(true);
+    expect(isWebCanonicalMetricAlias('lb')).toBe(false);
+    expect(isUnitLockedCustomCategory('basal_body_temperature')).toBe(true);
+    expect(isUnitLockedCustomCategory('Skin Temperature Variation')).toBe(true);
+    expect(isUnitLockedCustomCategory('Fat Free Mass')).toBe(false);
     expect(areSameScaleCustomUnits('mi', 'miles')).toBe(true);
     expect(areSameScaleCustomUnits('°C', 'c')).toBe(true);
     expect(areSameScaleCustomUnits('km', 'miles')).toBe(false);

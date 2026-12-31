@@ -105,6 +105,8 @@ export interface CustomMeasurementPayload {
   /** Null clears the day's value. */
   value: string | number | boolean | null;
   source?: string;
+  /** Category unit observed when the value was entered. */
+  expectedUnit?: string;
   /** The stored entry being cleared, when the phone knows it. */
   entryId?: string;
   /** The category to add first, when the server does not have it yet. */
