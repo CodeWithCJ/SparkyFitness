@@ -1,6 +1,7 @@
 import {
   REP_EXERCISE_DEFAULTS,
   createFormEngine,
+  createFormReplay,
   createRepCounter,
   formExerciseFor,
   isWideStanceExercise,
@@ -807,11 +808,108 @@ describe('formEngine', () => {
     const merged = mergeCameraGuides(timed, slowMo);
     expect(merged.guide.form?.timing).toEqual({ lowerMs: 1200, liftMs: 1000 });
     expect(merged.guide.repMs).toBe(2400);
+  });
 
-    // Switching from part 1 (front) to part 2 (side) with a fresh engine yields side checks.
-    const part2 = runSet('squat', 'side', [
-      (s) => (s > 0.3 && s < 0.7 ? { leanDeg: 68 } : {}),
-    ]);
-    expect(part2.formResult.cues.some((c) => c.id === 'lean')).toBe(true);
+  it('createFormReplay counts part 2 from 0, switches checks on view change, and matches fresh run on seek back', () => {
+    const buildSquatFrames = (
+      startMs: number,
+      reps: number,
+      view: FormView
+    ) => {
+      const frames: PoseFrame[] = [];
+      let t = startMs;
+      for (let i = 0; i < 15; i += 1) {
+        frames.push(makeFrame(t, { view, height: 1 }));
+        t += STEP_MS;
+      }
+      for (let r = 0; r < reps; r += 1) {
+        for (let i = 0; i < 38; i += 1) {
+          const share = i / 38;
+          frames.push(
+            makeFrame(t, {
+              view,
+              height: 1 - wave(share),
+            })
+          );
+          t += STEP_MS;
+        }
+      }
+      for (let i = 0; i < 15; i += 1) {
+        frames.push(makeFrame(t, { view, height: 1 }));
+        t += STEP_MS;
+      }
+      return frames;
+    };
+
+    const part1Frames = buildSquatFrames(0, 2, 'front');
+    const part2Frames = buildSquatFrames(5000, 1, 'front');
+    const sideFrames = buildSquatFrames(0, 2, 'side');
+    const defaults = REP_EXERCISE_DEFAULTS.squat;
+
+    const replay = createFormReplay({
+      key: 'part1:front',
+      frames: part1Frames,
+      counterOptions: { ...defaults, joint: 'knee', aspectRatio: 1 },
+      engineOptions: {
+        exercise: 'squat',
+        view: 'front',
+        aspectRatio: 1,
+      },
+    });
+
+    const p1End = replay.stepTo(part1Frames[part1Frames.length - 1]!.timeMs);
+    expect(p1End.count).toBeGreaterThanOrEqual(2);
+    const frontCheckIds = p1End.form?.checks.map((c) => c.id) ?? [];
+    expect(frontCheckIds).toContain('knees');
+    expect(frontCheckIds).not.toContain('lean');
+
+    // Switch to part 2: reps must count from 0, not carry over part 1's count.
+    const p2Start = replay.stepTo(part2Frames[part2Frames.length - 1]!.timeMs, {
+      key: 'part2:front',
+      frames: part2Frames,
+      counterOptions: { ...defaults, joint: 'knee', aspectRatio: 1 },
+      engineOptions: {
+        exercise: 'squat',
+        view: 'front',
+        aspectRatio: 1,
+      },
+    });
+    expect(p2Start.reset).toBe(true);
+    expect(p2Start.count).toBe(1);
+
+    // Change view to 'side': checks must switch to side checks ('lean', 'heels').
+    const sideStep = replay.stepTo(sideFrames[sideFrames.length - 1]!.timeMs, {
+      key: 'part1:side',
+      frames: sideFrames,
+      counterOptions: { ...defaults, joint: 'knee', aspectRatio: 1 },
+      engineOptions: {
+        exercise: 'squat',
+        view: 'side',
+        aspectRatio: 1,
+      },
+    });
+    expect(sideStep.reset).toBe(true);
+    const sideCheckIds = sideStep.form?.checks.map((c) => c.id) ?? [];
+    expect(sideCheckIds).toContain('lean');
+    expect(sideCheckIds).not.toContain('knees');
+
+    // Seek back to mid-clip: must match a fresh run to that timestamp.
+    const midMs = sideFrames[Math.floor(sideFrames.length / 2)]!.timeMs;
+    const rewound = replay.stepTo(midMs);
+    expect(rewound.reset).toBe(true);
+
+    const fresh = createFormReplay({
+      key: 'part1:side',
+      frames: sideFrames,
+      counterOptions: { ...defaults, joint: 'knee', aspectRatio: 1 },
+      engineOptions: {
+        exercise: 'squat',
+        view: 'side',
+        aspectRatio: 1,
+      },
+    });
+    const freshMid = fresh.stepTo(midMs);
+    expect(rewound.count).toBe(freshMid.count);
+    expect(rewound.points.length).toBe(freshMid.points.length);
   });
 });

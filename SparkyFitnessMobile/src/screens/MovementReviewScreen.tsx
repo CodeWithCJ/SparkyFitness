@@ -25,8 +25,7 @@ import {
   addMark,
   analyzeRecording,
   buildCameraGuide,
-  createFormEngine,
-  createRepCounter,
+  createFormReplay,
   formExerciseFor,
   isWideStanceExercise,
   mergeCameraGuides,
@@ -36,9 +35,10 @@ import {
   type BodySide,
   type CameraGuide,
   type CameraView,
+  type FormReplay,
+  type FormReplayConfig,
   type FormSnapshot,
   type MovementGuideListResponse,
-  type RepCounter,
   type RepCounterSnapshot,
   type RepJoint,
 } from '@workspace/shared';
@@ -194,18 +194,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const liveFormSnap = livePlayback.fSnap;
   const liveHeightGraph = livePlayback.points;
 
-  const simRef = useRef<{
-    key: string;
-    counter: RepCounter;
-    engine: ReturnType<typeof createFormEngine> | null;
-    idx: number;
-    lastTimeMs: number;
-    points: FormHeightPoint[];
-    cSnap: RepCounterSnapshot | null;
-    fSnap: FormSnapshot | null;
-  } | null>(null);
-  const lastLiveCue = useRef<string | null>(null);
-  const lastLiveCount = useRef(0);
+  const replayRef = useRef<FormReplay | null>(null);
 
   const cachedList = exerciseId
     ? queryClient.getQueryData<MovementGuideListResponse>(
@@ -223,92 +212,55 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
         );
   const simKey = `${activeFrames.length}:${activeFrames[0]?.timeMs ?? 0}:${view}:${joint}:${side}:${slowMotion}:${matchedGuide?.id ?? ''}`;
 
-  const resetSim = () => {
-    const simCounter = createRepCounter({
-      ...defaults,
-      joint,
-      aspectRatio: recording?.aspectRatio ?? 0.5625,
-    });
-    simCounter.start({ ready: true });
+  const getReplayConfig = (): FormReplayConfig => {
     const savedForm =
       matchedGuide?.guide.kind === 'camera'
         ? matchedGuide.guide.form
         : undefined;
-    const simEngine = formExercise
-      ? createFormEngine({
-          exercise: formExercise,
-          view,
-          aspectRatio: recording?.aspectRatio ?? 0.5625,
-          references: savedForm
-            ? [{ source: 'guide', value: savedForm }]
-            : undefined,
-          disabledChecks: formDisabledChecksByExercise[formExercise],
-          depthGoal: formDepthGoalByExercise[formExercise],
-          wideStance: isWideStanceExercise(exerciseName),
-        })
-      : null;
-    lastLiveCue.current = null;
-    lastLiveCount.current = 0;
-    simRef.current = {
+    return {
       key: simKey,
-      counter: simCounter,
-      engine: simEngine,
-      idx: 0,
-      lastTimeMs: -Infinity,
-      points: [],
-      cSnap: null,
-      fSnap: null,
+      frames: activeFrames,
+      counterOptions: {
+        ...defaults,
+        joint,
+        aspectRatio: recording?.aspectRatio ?? 0.5625,
+      },
+      engineOptions: formExercise
+        ? {
+            exercise: formExercise,
+            view,
+            aspectRatio: recording?.aspectRatio ?? 0.5625,
+            references: savedForm
+              ? [{ source: 'guide', value: savedForm }]
+              : undefined,
+            disabledChecks: formDisabledChecksByExercise[formExercise],
+            depthGoal: formDepthGoalByExercise[formExercise],
+            wideStance: isWideStanceExercise(exerciseName),
+          }
+        : null,
     };
   };
 
   const stepSimTo = (targetMs: number, speak: boolean) => {
-    if (
-      !simRef.current ||
-      simRef.current.key !== simKey ||
-      targetMs < simRef.current.lastTimeMs
-    ) {
-      resetSim();
+    const cfg = getReplayConfig();
+    if (!replayRef.current) {
+      replayRef.current = createFormReplay(cfg);
     }
-    const sim = simRef.current!;
-    sim.lastTimeMs = targetMs;
-    let advanced = false;
-    while (sim.idx < activeFrames.length) {
-      const f = activeFrames[sim.idx]!;
-      if (f.timeMs > targetMs) break;
-      sim.idx += 1;
-      advanced = true;
-      sim.cSnap = sim.counter.update(f);
-      if (sim.engine) {
-        try {
-          sim.fSnap = sim.engine.update(f, sim.cSnap);
-          sim.points.push({ timeMs: f.timeMs, height: sim.fSnap.height });
-        } catch {
-          // Ignore playback simulation errors.
-        }
-      }
-      if (speak) {
-        if (sim.fSnap?.latestCue) {
-          const key = `${sim.fSnap.latestCue.rep}:${sim.fSnap.latestCue.id}`;
-          if (key !== lastLiveCue.current) {
-            lastLiveCue.current = key;
-            speakFormCue(
-              getFormCueText(sim.fSnap.latestCue.id, t),
-              Date.now(),
-              false
-            );
-          }
-        }
-        if (sim.cSnap && sim.cSnap.count > lastLiveCount.current) {
-          lastLiveCount.current = sim.cSnap.count;
-          speakFormRepCount(sim.cSnap.count, false);
+    const step = replayRef.current.stepTo(targetMs, cfg);
+    if (speak) {
+      for (const ev of step.newEvents) {
+        if (ev.type === 'cue') {
+          speakFormCue(getFormCueText(ev.id, t), Date.now(), false);
+        } else {
+          speakFormRepCount(ev.count, false);
         }
       }
     }
-    if (advanced) {
+    if (step.advanced || step.reset) {
       setLivePlayback({
-        cSnap: sim.cSnap,
-        fSnap: sim.fSnap,
-        points: [...sim.points],
+        cSnap: step.cSnap,
+        fSnap: step.form,
+        points: step.points,
       });
     }
   };
@@ -567,7 +519,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
           setFormSafetyNoticeVersion(FORM_SAFETY_NOTICE_VERSION);
           setSafetyModalOpen(false);
           setPlayAsLive(true);
-          resetSim();
+          replayRef.current?.reset(getReplayConfig());
           stepSimTo(playhead, false);
         }}
         onDecline={() => {
@@ -648,7 +600,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                       return;
                     }
                     setPlayAsLive(true);
-                    resetSim();
+                    replayRef.current?.reset(getReplayConfig());
                     stepSimTo(playhead, false);
                   }}
                 >

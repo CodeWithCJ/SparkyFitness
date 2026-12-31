@@ -7,8 +7,7 @@ import {
   addMark,
   analyzeRecording,
   buildCameraGuide,
-  createFormEngine,
-  createRepCounter,
+  createFormReplay,
   formExerciseFor,
   guessRepExercise,
   isWideStanceExercise,
@@ -23,9 +22,10 @@ import {
   type CameraView,
   type FormCheckId,
   type FormPhase,
+  type FormReplay,
+  type FormReplayConfig,
   type FormSnapshot,
   type MovementGuideResponse,
-  type RepCounter,
   type RepCounterSnapshot,
   type RepJoint,
   poseSkeleton,
@@ -213,16 +213,7 @@ export default function MovementGuideDialog({
     points: { timeMs: number; height: number }[];
   }>({ cSnap: null, fSnap: null, points: [] });
 
-  const simRef = useRef<{
-    key: string;
-    counter: RepCounter;
-    engine: ReturnType<typeof createFormEngine> | null;
-    idx: number;
-    lastTimeMs: number;
-    points: { timeMs: number; height: number }[];
-    cSnap: RepCounterSnapshot | null;
-    fSnap: FormSnapshot | null;
-  } | null>(null);
+  const replayRef = useRef<FormReplay | null>(null);
 
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(
@@ -254,78 +245,51 @@ export default function MovementGuideDialog({
   const matchedGuide = cameraGuides.find((g) => g.view === view);
   const simKey = `${activeFrames.length}:${activeFrames[0]?.timeMs ?? 0}:${view}:${joint}:${side}:${slowMotion}:${matchedGuide?.id ?? ''}`;
 
-  const resetSim = () => {
-    const simCounter = createRepCounter({
-      ...defaults,
-      joint,
-      aspectRatio: result?.aspectRatio ?? 0.5625,
-    });
-    simCounter.start({ ready: true });
+  const getReplayConfig = (): FormReplayConfig => {
     const savedForm =
       matchedGuide?.guide.kind === 'camera'
         ? matchedGuide.guide.form
         : undefined;
-    const simEngine = formExercise
-      ? createFormEngine({
-          exercise: formExercise,
-          view,
-          aspectRatio: result?.aspectRatio ?? 0.5625,
-          references: savedForm
-            ? [{ source: 'guide', value: savedForm }]
-            : undefined,
-          wideStance: isWideStanceExercise(exerciseName),
-        })
-      : null;
-    simRef.current = {
+    return {
       key: simKey,
-      counter: simCounter,
-      engine: simEngine,
-      idx: 0,
-      lastTimeMs: -Infinity,
-      points: [],
-      cSnap: null,
-      fSnap: null,
+      frames: activeFrames,
+      counterOptions: {
+        ...defaults,
+        joint,
+        aspectRatio: result?.aspectRatio ?? 0.5625,
+      },
+      engineOptions: formExercise
+        ? {
+            exercise: formExercise,
+            view,
+            aspectRatio: result?.aspectRatio ?? 0.5625,
+            references: savedForm
+              ? [{ source: 'guide', value: savedForm }]
+              : undefined,
+            wideStance: isWideStanceExercise(exerciseName),
+          }
+        : null,
     };
   };
 
   const stepSimTo = (targetMs: number) => {
-    if (
-      !simRef.current ||
-      simRef.current.key !== simKey ||
-      targetMs < simRef.current.lastTimeMs
-    ) {
-      resetSim();
+    const cfg = getReplayConfig();
+    if (!replayRef.current) {
+      replayRef.current = createFormReplay(cfg);
     }
-    const sim = simRef.current!;
-    sim.lastTimeMs = targetMs;
-    let advanced = false;
-    while (sim.idx < activeFrames.length) {
-      const f = activeFrames[sim.idx]!;
-      if (f.timeMs > targetMs) break;
-      sim.idx += 1;
-      advanced = true;
-      sim.cSnap = sim.counter.update(f);
-      if (sim.engine) {
-        try {
-          sim.fSnap = sim.engine.update(f, sim.cSnap);
-          sim.points.push({ timeMs: f.timeMs, height: sim.fSnap.height });
-        } catch {
-          // Ignore playback simulation errors.
-        }
-      }
-    }
-    if (advanced) {
+    const step = replayRef.current.stepTo(targetMs, cfg);
+    if (step.advanced || step.reset) {
       setLivePlayback({
-        cSnap: sim.cSnap,
-        fSnap: sim.fSnap,
-        points: [...sim.points],
+        cSnap: step.cSnap,
+        fSnap: step.form,
+        points: step.points,
       });
     }
   };
 
   useEffect(() => {
     if (!playAsLive) return;
-    resetSim();
+    replayRef.current?.reset(getReplayConfig());
     stepSimTo(playheadMs);
     // Re-simulate when view, joint, side, slowMotion, part, or guide changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1024,7 +988,7 @@ export default function MovementGuideDialog({
                       const next = !playAsLive;
                       setPlayAsLive(next);
                       if (next) {
-                        resetSim();
+                        replayRef.current?.reset(getReplayConfig());
                         stepSimTo(playheadMs);
                       }
                     }}
