@@ -73,6 +73,11 @@ const programProgress = (
     ? { id: program.program_id, next: program.next_index }
     : null;
 
+type TrainingRow = Parameters<typeof isPlannedEntryRow>[0] & {
+  exercise_name?: string;
+  exercise_source?: string | null;
+};
+
 /** Local days with a workout someone really did. */
 async function trainingDays(
   userId: string,
@@ -85,14 +90,11 @@ async function trainingDays(
     start,
     today
   );
+  // Synced calorie summaries are no workout, and a plan nobody started is no
+  // training.
   const lifted = filterEntriesByModality(
     entries.filter(
-      (row: Parameters<typeof isPlannedEntryRow>[0] & {
-        exercise_name?: string;
-        exercise_source?: string | null;
-      }) =>
-        // Synced calorie summaries are no workout, and a plan nobody started
-        // is no training.
+      (row: TrainingRow) =>
         row.exercise_name !== 'Active Calories' &&
         !isPlannedEntryRow({
           ...row,

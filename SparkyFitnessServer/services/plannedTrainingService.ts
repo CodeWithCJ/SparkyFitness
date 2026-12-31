@@ -200,23 +200,23 @@ export async function loadPlannedTraining(
 
   const [windowRows, todayRows, templates, program, zones, pauses] =
     await Promise.all([
-    reportRepository.getCalendarEntries(targetUserId, entryStart, entryEnd),
-    todayOutside
-      ? reportRepository.getCalendarEntries(targetUserId, today, today)
-      : Promise.resolve([]),
-    workoutPlanTemplateRepository.getPlanTemplatesForCalendar(
-      targetUserId,
-      planStart,
-      planEnd
-    ),
-    getRunProgram(targetUserId, authenticatedUserId),
-    heartRateZoneService.resolveZonesForUser(targetUserId),
-    // Dates only. For anyone but the owner the dates as typed, since the
-    // extension of an unanswered sick break would show the reason.
-    authenticatedUserId === targetUserId
-      ? getTimeOffDays(targetUserId, today)
-      : getRecordedTimeOffDays(targetUserId, today),
-  ]);
+      reportRepository.getCalendarEntries(targetUserId, entryStart, entryEnd),
+      todayOutside
+        ? reportRepository.getCalendarEntries(targetUserId, today, today)
+        : Promise.resolve([]),
+      workoutPlanTemplateRepository.getPlanTemplatesForCalendar(
+        targetUserId,
+        planStart,
+        planEnd
+      ),
+      getRunProgram(targetUserId, authenticatedUserId),
+      heartRateZoneService.resolveZonesForUser(targetUserId),
+      // Dates only. For anyone but the owner the dates as typed, since the
+      // extension of an unanswered sick break would show the reason.
+      authenticatedUserId === targetUserId
+        ? getTimeOffDays(targetUserId, today)
+        : getRecordedTimeOffDays(targetUserId, today),
+    ]);
   const loggedAssignments = await reportRepository.getPlanAssignmentsLoggedOn(
     targetUserId,
     today
