@@ -445,6 +445,7 @@ async function settlePerson(
       ...weeks,
     ].map((w) => w.quests),
     challengesFinished: state.challengesFinished,
+    racesFinished: state.racesFinished,
     rules: achievementRules(),
   });
   // An event stays open for late syncs; after that its badge is settled either way.

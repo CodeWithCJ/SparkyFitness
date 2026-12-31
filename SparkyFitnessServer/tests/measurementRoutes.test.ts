@@ -24,6 +24,7 @@ vi.mock('../services/measurementService.js', () => ({
     getCustomMeasurementsByDateRange: vi.fn(),
     createCustomCategory: vi.fn(),
     updateCustomCategory: vi.fn(),
+    deleteCustomCategory: vi.fn(),
     getRoutinesForDay: vi.fn(),
     logRoutine: vi.fn(),
   },
@@ -975,4 +976,49 @@ describe('check-in row identity', () => {
       );
     }
   );
+});
+
+describe('custom category visibility', () => {
+  const id = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
+  const path = '/api/measurements/custom-categories/' + id;
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  it.each([
+    ['', 'hide'],
+    ['?mode=hide', 'hide'],
+    ['?mode=delete_with_history', 'delete_with_history'],
+  ])('passes the mode for DELETE %s', async (query, mode) => {
+    await request(createApp('delegate'))
+      .delete(path + query)
+      .expect(200);
+    expect(measurementService.deleteCustomCategory).toHaveBeenCalledWith(
+      'test-user-id',
+      id,
+      'delegate',
+      mode
+    );
+  });
+  it.each(['', 'delete', 'hide&mode=delete_with_history'])(
+    'rejects invalid mode %s',
+    async (mode) => {
+      await request(app)
+        .delete(path + '?mode=' + mode)
+        .expect(400, {
+          error: 'mode must be one of: hide, delete_with_history.',
+        });
+      expect(measurementService.deleteCustomCategory).not.toHaveBeenCalled();
+    }
+  );
+  it('accepts a restore alone and rejects string flags', async () => {
+    vi.mocked(measurementService.updateCustomCategory).mockReset();
+    await request(app).put(path).send({ is_archived: 'false' }).expect(400);
+    await request(app).put(path).send({ is_archived: false }).expect(200);
+    expect(measurementService.updateCustomCategory).toHaveBeenCalledWith(
+      'test-user-id',
+      id,
+      { is_archived: false },
+      'test-user-id'
+    );
+  });
 });

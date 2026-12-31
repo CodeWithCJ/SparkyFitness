@@ -189,7 +189,7 @@ async function updateDelivery(
 
 export async function enableBackgroundDeliveryForMetric(
   recordType: string,
-  owner?: WritebackAccount
+  owner?: ObserverScope
 ): Promise<void> {
   const generation = deliveryGeneration;
   const frequency = getBackgroundDeliveryFrequency(recordType);
@@ -216,7 +216,7 @@ export async function enableBackgroundDeliveryForMetric(
 
 export async function disableBackgroundDeliveryForMetric(
   recordType: string,
-  owner?: WritebackAccount
+  owner?: ObserverScope
 ): Promise<void> {
   const generation = deliveryGeneration;
   const identifiers = resolveHKIdentifiers(recordType);
@@ -394,10 +394,14 @@ async function clearBackgroundDelivery(): Promise<void> {
  * succeed in either direction, so rebuild from the persisted settings.
  */
 export function refreshSubscriptions(
-  owner: WritebackAccount,
+  verified: WritebackAccount | null,
   change?: { recordType: string; enabled: boolean }
 ): void {
-  if (!storedCallback || !owner.current()) return;
+  // Offline opt-outs can remove observers restored at startup. The cached
+  // scope is only for notifications and never authorizes a new import.
+  if (!verified && change?.enabled) return;
+  const owner = verified ?? activeScope;
+  if (!storedCallback || !owner?.current()) return;
   rebuildSubscriptions(owner);
   const generation = deliveryGeneration;
   deliveryUpdates = deliveryUpdates
@@ -422,6 +426,7 @@ export function refreshSubscriptions(
     });
 }
 
+let activeScope: ObserverScope | undefined;
 let stopWatching: (() => void) | undefined;
 let deliveryUpdates = Promise.resolve();
 
@@ -444,18 +449,17 @@ export function startObservers(
 ): void {
   if (stopWatching) stopObservers('unmount');
   storedCallback = onDataAvailable;
-  let active: ObserverScope | undefined;
   const register = (owner: ObserverScope) => {
     if (
       !owner.current() ||
       (!retryRegistration &&
         !retryNativeCleanup &&
-        active?.current() &&
-        owner.importKey('') === active.importKey(''))
+        activeScope?.current() &&
+        owner.importKey('') === activeScope.importKey(''))
     )
       return;
-    if (active) resetObservers();
-    active = owner;
+    if (activeScope) resetObservers();
+    activeScope = owner;
     const generation = deliveryGeneration;
     rebuildSubscriptions(owner);
     deliveryUpdates = deliveryUpdates
@@ -470,13 +474,16 @@ export function startObservers(
   };
   const onVerified = (owner: WritebackAccount) => {
     if (!owner.current()) return;
-    if (!active?.current() || active.importKey('') !== owner.importKey('')) {
+    if (
+      !activeScope?.current() ||
+      activeScope.importKey('') !== owner.importKey('')
+    ) {
       void rememberObserverScope(owner);
     }
     register(owner);
   };
   const unsubscribe = subscribeAccountChanged(() => {
-    active = undefined;
+    activeScope = undefined;
     resetObservers();
     void forgetObserverScope();
     void writebackAccount();
@@ -495,7 +502,7 @@ export function startObservers(
   // that may be offline. A newer verification, switch or stop takes priority.
   const generation = deliveryGeneration;
   void loadObserverScope().then((cached) => {
-    if (generation !== deliveryGeneration || active) return;
+    if (generation !== deliveryGeneration || activeScope) return;
     if (cached === 'changed') {
       resetObservers();
       void forgetObserverScope();
@@ -511,6 +518,7 @@ export function stopObservers(
 ): void {
   stopWatching?.();
   stopWatching = undefined;
+  activeScope = undefined;
   storedCallback = null;
   // Unmounting the JS tree does not turn off the user's background sync.
   resetObservers(reason === 'disabled');

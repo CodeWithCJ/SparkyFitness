@@ -538,6 +538,10 @@ data class ActiveWorkoutPlan(
   val setOrder: List<String>,
   val workoutFormat: String? = null,
   val timeCapSeconds: Int? = null,
+  /** Timed part by part: each set is one part, with no rest between. */
+  val splitClock: Boolean = false,
+  /** When the race clock started, after the countdown. */
+  val splitStartedAtMs: Long? = null,
   val startedAtMs: Long? = null,
   val armedAtMs: Long? = null,
   val capEndsAtMs: Long? = null,
@@ -971,4 +975,11 @@ fun formatWaterAmount(
   }
   "liter", "l" -> String.format(locale, "%.2fL", ml / 1000.0)
   else -> String.format(locale, "%d ml", ml.roundToInt())
+}
+
+/** Seconds from the session start to the race clock's start (the countdown). */
+fun ActiveWorkoutPlan?.splitOffsetSec(): Int {
+  val split = this?.splitStartedAtMs ?: return 0
+  val started = this.startedAtMs ?: return 0
+  return maxOf(0, ((split - started) / 1000).toInt())
 }

@@ -3080,6 +3080,7 @@ CREATE TABLE public.check_in_measurements (
     body_water_percentage numeric(5,2),
     bmr numeric(6,1),
     resting_heart_rate smallint,
+    body_water_mass_kg numeric,
     CONSTRAINT check_in_measurements_bmr_check CHECK (((bmr IS NULL) OR ((bmr >= (600)::numeric) AND (bmr <= (6000)::numeric)))),
     CONSTRAINT check_in_measurements_resting_heart_rate_check CHECK (((resting_heart_rate IS NULL) OR ((resting_heart_rate >= 25) AND (resting_heart_rate <= 250))))
 );
@@ -3090,6 +3091,13 @@ CREATE TABLE public.check_in_measurements (
 --
 
 COMMENT ON COLUMN public.check_in_measurements.bmr IS 'Basal Metabolic Rate (BMR) in kcal, measured from smart weight scale or synced from health provider. Applies only to its own entry_date; days without a reading fall back to the user''s BMR formula.';
+
+
+--
+-- Name: COLUMN check_in_measurements.body_water_mass_kg; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.check_in_measurements.body_water_mass_kg IS 'Water mass in kg, as received or calculated once from the paired or same-day weight. NULL when unknown. Independent of later weight edits.';
 
 
 --
@@ -3227,6 +3235,7 @@ CREATE TABLE public.custom_categories (
     schedule_interval_days integer,
     schedule_start_date date,
     reminder_times text[],
+    is_archived boolean DEFAULT false NOT NULL,
     CONSTRAINT custom_categories_frequency_check CHECK ((frequency = ANY (ARRAY['All'::text, 'Daily'::text, 'Hourly'::text]))),
     CONSTRAINT custom_categories_notes_length_check CHECK (((notes IS NULL) OR (char_length(notes) <= 500))),
     CONSTRAINT custom_categories_routine_boolean_check CHECK (((NOT is_routine) OR (data_type = 'boolean'::text))),
@@ -5341,7 +5350,11 @@ CREATE TABLE public.lab_reports (
     updated_by_user_id uuid,
     client_request_id uuid,
     origin text DEFAULT 'imported'::text NOT NULL,
-    CONSTRAINT lab_reports_origin_check CHECK ((origin = ANY (ARRAY['imported'::text, 'manual'::text, 'csv'::text])))
+    collected_time time without time zone,
+    revision integer DEFAULT 1 NOT NULL,
+    CONSTRAINT lab_reports_origin_check CHECK ((origin = ANY (ARRAY['imported'::text, 'manual'::text, 'csv'::text]))),
+    CONSTRAINT lab_reports_revision_check CHECK ((revision > 0)),
+    CONSTRAINT lab_reports_time_check CHECK (((collected_time IS NULL) OR ((collected_time < '24:00:00'::time without time zone) AND (EXTRACT(second FROM collected_time) = (0)::numeric))))
 );
 
 
@@ -5356,7 +5369,7 @@ COMMENT ON TABLE public.lab_reports IS 'One group of lab results. The original d
 -- Name: COLUMN lab_reports.client_request_id; Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON COLUMN public.lab_reports.client_request_id IS 'Key the client sent with the import, so a retried save returns this report instead of saving it again. NULL for imports without one.';
+COMMENT ON COLUMN public.lab_reports.client_request_id IS 'Per-user key for retrying a report save. Older imports may omit it.';
 
 
 --
@@ -5364,6 +5377,13 @@ COMMENT ON COLUMN public.lab_reports.client_request_id IS 'Key the client sent w
 --
 
 COMMENT ON COLUMN public.lab_reports.origin IS 'Import deletion covers imported and csv reports. Manual reports are kept.';
+
+
+--
+-- Name: COLUMN lab_reports.collected_time; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.lab_reports.collected_time IS 'Local collection time to the minute as printed, NULL if unknown.';
 
 
 --
@@ -5389,8 +5409,10 @@ CREATE TABLE public.lab_results (
     created_by_user_id uuid,
     updated_by_user_id uuid,
     report_id uuid,
+    report_position integer,
     fasting boolean,
     CONSTRAINT lab_results_one_marker_check CHECK (((marker_key IS NOT NULL) <> (custom_marker_id IS NOT NULL))),
+    CONSTRAINT lab_results_position_check CHECK (((report_position IS NULL) OR ((report_id IS NOT NULL) AND (report_position >= 0)))),
     CONSTRAINT lab_results_ref_range_check CHECK (((ref_range_low IS NULL) OR (ref_range_high IS NULL) OR (ref_range_low <= ref_range_high))),
     CONSTRAINT lab_results_source_check CHECK ((source = ANY (ARRAY['manual'::text, 'report'::text, 'fhir'::text]))),
     CONSTRAINT lab_results_value_check CHECK (((value_numeric IS NOT NULL) OR (value_text IS NOT NULL)))
@@ -5423,6 +5445,13 @@ COMMENT ON COLUMN public.lab_results.source IS 'How the result got here: manual,
 --
 
 COMMENT ON COLUMN public.lab_results.report_id IS 'The report this result belongs to. NULL for standalone results. Deleting a report deletes its results.';
+
+
+--
+-- Name: COLUMN lab_results.report_position; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.lab_results.report_position IS 'Zero-based row within a report, NULL for older or standalone results.';
 
 
 --

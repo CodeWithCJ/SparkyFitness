@@ -23,6 +23,7 @@ import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { EXERCISE_ENTRY_TELEMETRY_COLUMNS } from '../models/exerciseEntry.js';
 import { SPORT_DETAIL_LATERAL_SQL } from '../models/activityDetailsRepository.js';
+import { splitClockLegPredicateSql } from '../utils/splitClockLegs.js';
 
 /** Convert a pg date value to a YYYY-MM-DD string, or return null. */
 function _dateToString(value: unknown): string | null {
@@ -318,7 +319,8 @@ export async function getActivitySportsByEntryId(
      WHERE ee.id = ANY($1::uuid[])
        AND ee.distance > 0
        AND ee.duration_minutes > 0
-       AND ee.exercise_name != 'Active Calories'`,
+       AND ee.exercise_name != 'Active Calories'
+       AND NOT ${splitClockLegPredicateSql('ee')}`,
     [entryIds]
   );
   for (const row of result.rows as Array<{

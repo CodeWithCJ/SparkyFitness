@@ -128,6 +128,12 @@ struct ActiveWorkoutPlan: Codable, Equatable {
     /// The workout was started from a saved one, so Finish asks whether to
     /// update it when the exercises or sets changed. Nil from an older phone.
     let fromPreset: Bool?
+    /// Timed part by part: each set is one part, with no rest between. Nil
+    /// from an older phone.
+    let splitClock: Bool?
+    /// When the race clock started: after the countdown, so later than
+    /// startedAt. Nil from an older phone.
+    let splitStartedAt: Date?
 
     init(
         sessionId: String,
@@ -142,7 +148,9 @@ struct ActiveWorkoutPlan: Codable, Equatable {
         pausedAt: Date? = nil,
         excludedPauseSeconds: Int? = nil,
         intervalRevision: Int? = nil,
-        fromPreset: Bool? = nil
+        fromPreset: Bool? = nil,
+        splitClock: Bool? = nil,
+        splitStartedAt: Date? = nil
     ) {
         self.sessionId = sessionId
         self.workoutName = workoutName
@@ -157,6 +165,8 @@ struct ActiveWorkoutPlan: Codable, Equatable {
         self.excludedPauseSeconds = excludedPauseSeconds
         self.intervalRevision = intervalRevision
         self.fromPreset = fromPreset
+        self.splitClock = splitClock
+        self.splitStartedAt = splitStartedAt
     }
 }
 

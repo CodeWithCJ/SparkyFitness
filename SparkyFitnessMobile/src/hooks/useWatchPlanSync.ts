@@ -59,6 +59,8 @@ function watchPlanStructureKey(plan: WatchWorkoutStartPayload): string {
       ]),
     ]),
     plan.setOrder,
+    // Turning the split clock on or off changes the watch's display and rest.
+    plan.splitClock ?? false,
   ]);
 }
 
@@ -255,7 +257,8 @@ export function useWatchPlanSync(
       if (
         state.session === prev.session &&
         state.steps === prev.steps &&
-        state.watchArmedAt === prev.watchArmedAt
+        state.watchArmedAt === prev.watchArmedAt &&
+        state.splitClockEnabled === prev.splitClockEnabled
       ) {
         return;
       }

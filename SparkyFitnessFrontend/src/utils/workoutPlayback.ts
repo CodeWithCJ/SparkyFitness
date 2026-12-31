@@ -34,6 +34,13 @@ import {
   type WorkoutFormat,
   emomRoundCount,
 } from '@workspace/shared';
+// Function-only cycle: the split clock reads drafts, the builders read it.
+import {
+  draftSplitClockKind,
+  draftSplitSummary,
+  splitDurationMinutes,
+  withSplitClockDefaults,
+} from '@/utils/workoutSplitClock';
 import type { WorkoutPreset, WorkoutPresetSet } from '@/types/workout';
 import type { Exercise } from '@/types/exercises';
 import { defaultSetForModality } from '@/constants/exercises';
@@ -66,6 +73,8 @@ export interface WorkoutPlaybackExerciseDraft {
    */
   entry_id?: string;
   modality?: ExerciseModality;
+  /** Library category; tells the split clock a run from a station. */
+  category?: string | null;
   /** How logged weight and reps count toward volume (#3157); absent = total. */
   load_convention?: string | null;
   /** Own distance unit (#4307); absent or null follows the account. */
@@ -148,6 +157,8 @@ export interface WorkoutPlaybackSetDraft extends WorkoutPresetSet {
   completed: boolean;
   /** ISO timestamp of when the set was checked off; null while incomplete. */
   completed_at: string | null;
+  /** ISO timestamp the set's split started; only the split clock sets it. */
+  started_at?: string | null;
   /**
    * Epoch ms a timed/hold set's stopwatch was started. Lives on the draft so a
    * running stopwatch survives re-renders and a page reload; never sent to
@@ -168,6 +179,11 @@ export type WorkoutSetEditableField =
   | 'notes'
   | 'timer_started_at_ms';
 
+interface SavedSplitScore {
+  provider_name: string;
+  detail_data: Record<string, unknown>;
+}
+
 export interface WorkoutPlaybackDraft {
   version: 1;
   preset_id: string;
@@ -183,6 +199,16 @@ export interface WorkoutPlaybackDraft {
   interval_reps_completed?: number;
   interval_status?: 'rx' | 'scaled';
   interval_scaling_notes?: string | null;
+  /** For Time only: time each set as a part against one clock. */
+  split_clock?: boolean;
+  /** Time the move between parts too: a tap to end one, a tap to start. */
+  split_transitions?: boolean;
+  /** When the race clock started; null until Start is pressed. */
+  split_started_at?: string | null;
+  /** The finish time aimed for, in seconds. */
+  split_target_seconds?: number | null;
+  /** The score a resumed race was saved with, rewritten on finish. */
+  split_saved_score?: SavedSplitScore;
   active_exercise_index: number;
   active_set_index: number;
   rest_timer: WorkoutPlaybackRestTimer;
@@ -504,6 +530,7 @@ export function createWorkoutPlaybackDraftFromPreset(
         images: exercise.exercise?.images ?? undefined,
         instructions: exercise.exercise?.instructions ?? undefined,
         mechanic: exercise.exercise?.mechanic ?? null,
+        category: exercise.category ?? exercise.exercise?.category ?? null,
         // The presets API sends equipment on the preset exercise, with no
         // nested `exercise`; without it playback hides the plate calculator.
         equipment:
@@ -678,7 +705,7 @@ export function createWorkoutPlaybackDraftFromPreset(
       : exercise
   );
 
-  return draft;
+  return withSplitClockDefaults(draft);
 }
 
 export function createWorkoutPlaybackRouteState(
@@ -1416,6 +1443,7 @@ export function replaceExerciseInWorkoutDraft(
     ramp_increment: null,
     ramp_base_weight: null,
     mechanic: exercise.mechanic ?? null,
+    category: exercise.category ?? null,
     equipment: exercise.equipment ?? undefined,
     adaptive: null,
     suggest_variation: false,
@@ -1522,6 +1550,7 @@ export function addRoundToWorkoutDraft(
       set_number: exercise.sets.length + idx + 1,
       completed: false,
       completed_at: null,
+      started_at: undefined,
     }));
 
     return {
@@ -1597,7 +1626,11 @@ function buildSessionExercisesFromDraft(
         ...(exercise.entry_id ? { id: exercise.entry_id } : {}),
         exercise_id: exercise.exercise_id,
         sort_order: exerciseIndex,
-        duration_minutes: deriveExerciseDurationMinutes(exercise),
+        // A split-clock exercise lasted as long as its splits, not from when
+        // the player opened until the save.
+        duration_minutes:
+          splitDurationMinutes(draft, exercise) ??
+          deriveExerciseDurationMinutes(exercise),
         notes: exercise.notes ?? null,
         entry_time: entryTime,
         workout_plan_assignment_id: exercise.workout_plan_assignment_id ?? null,
@@ -1619,6 +1652,8 @@ function buildSessionExercisesFromDraft(
           ...(set.planned ? { planned: set.planned } : {}),
           // `?? null` also covers persisted drafts that predate the field.
           completed_at: set.completed_at ?? null,
+          // Sent only for a set that has one, as older servers refuse the key.
+          ...(set.started_at ? { started_at: set.started_at } : {}),
           // Web playback makes no PR claims — drafts never carry PRs, and the
           // server owns PR detection. Always false on create.
           is_pr: false,
@@ -1650,12 +1685,17 @@ export function buildPresetSessionCreateRequestFromDraft(
     CreatePresetSessionRequest['activity_details']
   > = [];
   if (draft.workout_format && draft.workout_format !== 'standard') {
-    const elapsedSeconds = draft.started_at
-      ? Math.max(
-          0,
-          Math.floor((Date.now() - Date.parse(draft.started_at)) / 1000)
-        )
-      : 0;
+    const split = draftSplitSummary(draft);
+    // A finished split clock is the time; saving later must not add to it.
+    const elapsedSeconds = split?.finished
+      ? split.totalSeconds
+      : draft.started_at
+        ? Math.max(
+            0,
+            Math.floor((Date.now() - Date.parse(draft.started_at)) / 1000)
+          )
+        : 0;
+    const splitKind = draftSplitClockKind(draft);
 
     let scoreType: 'time' | 'rounds_reps' | 'total_reps' | 'completion' =
       'completion';
@@ -1682,6 +1722,10 @@ export function buildPresetSessionCreateRequestFromDraft(
         elapsed_seconds: elapsedSeconds,
         status: draft.interval_status ?? 'rx',
         scaling_notes: draft.interval_scaling_notes ?? null,
+        ...(splitKind ? { kind: splitKind } : {}),
+        ...(splitKind && draft.split_target_seconds
+          ? { target_seconds: draft.split_target_seconds }
+          : {}),
       },
     });
   }
@@ -1721,7 +1765,49 @@ export function buildPresetSessionUpdateRequestFromDraft(
   if (draft.revision != null) {
     update.revision = Number(draft.revision);
   }
+  // A resumed race keeps its saved score's status and notes but takes the new
+  // total, under the provider it was saved with so the old row is replaced.
+  const saved = draft.split_saved_score;
+  if (saved) {
+    const split = draftSplitSummary(draft);
+    const elapsed = split?.finished
+      ? split.totalSeconds
+      : draft.started_at
+        ? Math.max(
+            0,
+            Math.floor((Date.now() - Date.parse(draft.started_at)) / 1000)
+          )
+        : null;
+    update.activity_details = [
+      {
+        provider_name: saved.provider_name,
+        detail_type: 'wod_score',
+        detail_data: {
+          ...saved.detail_data,
+          ...(elapsed != null ? { elapsed_seconds: elapsed } : {}),
+        },
+      },
+    ];
+  }
   return update;
+}
+
+type SavedSplitData = { kind?: string; target_seconds?: number | null };
+
+/** The split-clock score saved with a session, when it has one. */
+function savedSplitClock(
+  session: PresetSessionResponse
+): SavedSplitScore | null {
+  const detail = (session.activity_details ?? []).find(
+    (d) => d.detail_type === 'wod_score'
+  );
+  const data = detail?.detail_data as SavedSplitData | undefined;
+  if (!detail || !data) return null;
+  if (data.kind !== 'split_clock' && data.kind !== 'hybrid_race') return null;
+  return {
+    provider_name: detail.provider_name,
+    detail_data: data as Record<string, unknown>,
+  };
 }
 
 /**
@@ -1778,6 +1864,7 @@ export function createWorkoutPlaybackDraftFromSession(
       rir: (set as { rir?: number | null }).rir ?? null,
       completed: set.completed_at != null,
       completed_at: set.completed_at ?? null,
+      ...(set.started_at ? { started_at: set.started_at } : {}),
     })),
     round_sets_count: Math.max(1, (exercise.sets ?? []).length),
   }));
@@ -1792,6 +1879,15 @@ export function createWorkoutPlaybackDraftFromSession(
     .filter((value): value is string => value != null)
     .sort()[0];
 
+  // A saved split-clock race resumes on its clock, so the parts still to do
+  // can be timed too. Only the kind and target are saved with the score.
+  const split = savedSplitClock(session);
+  const splitStartedAt = exercises
+    .flatMap((exercise) => exercise.sets)
+    .map((set) => set.started_at)
+    .filter((value): value is string => value != null)
+    .sort()[0];
+
   const draft: WorkoutPlaybackDraft = {
     version: 1,
     preset_id: String(session.workout_preset_id ?? ''),
@@ -1801,7 +1897,16 @@ export function createWorkoutPlaybackDraftFromSession(
     notes: session.notes ?? null,
     location: session.location ?? null,
     source: 'sparky',
-    workout_format: 'standard',
+    workout_format: split ? 'for_time' : 'standard',
+    ...(split
+      ? {
+          split_clock: true,
+          split_started_at: splitStartedAt ?? null,
+          split_target_seconds:
+            (split.detail_data as SavedSplitData).target_seconds ?? null,
+          split_saved_score: split,
+        }
+      : {}),
     active_exercise_index: 0,
     active_set_index: 0,
     rest_timer: DEFAULT_REST_TIMER,
