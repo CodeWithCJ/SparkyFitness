@@ -1355,7 +1355,12 @@ async function getStrengthVolume(
     const volume = buildMuscleVolume(entries, today, firstDayOfWeek);
     // Time off and the way back already ease the training, and sessions done
     // light on purpose are not a sign of tiredness.
-    const timeOff = await getTimeOffStateOrNone(targetUserId);
+    // Only the owner's own view reflects time off, so the result cannot tell
+    // another viewer what kind of break it is.
+    const timeOff =
+      authenticatedUserId === targetUserId
+        ? await getTimeOffStateOrNone(targetUserId)
+        : { quiet: false, lightDays: [] };
     const deloadEntries = timeOff.quiet
       ? []
       : entries.filter(
