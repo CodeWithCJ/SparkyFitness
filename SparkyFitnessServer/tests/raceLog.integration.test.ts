@@ -134,6 +134,31 @@ describe.runIf(RUN)('race log', () => {
     ]);
   });
 
+  it('keeps the picked race its own name and distance', async () => {
+    await upsertRunGoals(
+      OWNER,
+      { race_date: SOON, race_name: 'City 10K', race_distance_km: 10 },
+      TODAY
+    );
+    await createRace(OWNER, {
+      name: 'Harbour Half',
+      race_date: LATER,
+      distance_km: 21.0975,
+    });
+    // A form that changes only the day still sends the old name and distance.
+    await upsertRunGoals(
+      OWNER,
+      { race_date: LATER, race_name: 'City 10K', race_distance_km: 10 },
+      TODAY
+    );
+    expect(
+      (await races()).map((race) => [race.name, race.is_countdown])
+    ).toEqual([
+      ['Harbour Half', true],
+      ['City 10K', false],
+    ]);
+  });
+
   it('keeps the official distance when a miles app saves it rounded', async () => {
     await createRace(OWNER, { race_date: SOON, distance_km: 21.0975 });
     await upsertRunGoals(OWNER, { race_distance_km: 21.08 }, TODAY);

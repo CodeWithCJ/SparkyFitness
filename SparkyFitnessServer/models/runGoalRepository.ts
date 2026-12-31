@@ -135,12 +135,17 @@ async function applyRaceChange(
   // No race on that day yet: the same race moved, unless it is a new one.
   if (!target && !movesOn) target = current;
 
+  // Another race was picked: what still matches the old countdown was not
+  // edited, so it must not overwrite the picked race's own name or distance.
+  const switched = !!target && !!current && target.id !== current.id;
+  let name = body.race_name;
+  if (switched && name !== undefined && name === current?.name) {
+    name = undefined;
+  }
   let distance = body.race_distance_km;
-  if (
-    distance &&
-    target?.distance &&
-    Math.abs(distance - Number(target.distance)) < ROUNDING_KM
-  ) {
+  const sameAs = (kept: string | null | undefined) =>
+    !!distance && !!kept && Math.abs(distance - Number(kept)) < ROUNDING_KM;
+  if (sameAs(target?.distance) || (switched && sameAs(current?.distance))) {
     distance = undefined;
   }
 
@@ -158,8 +163,8 @@ async function applyRaceChange(
         raceId,
         userId,
         day,
-        body.race_name !== undefined,
-        body.race_name ?? null,
+        name !== undefined,
+        name ?? null,
         distance !== undefined,
         distance ?? null,
       ]
