@@ -2998,13 +2998,18 @@ export function buildPresetUpdateExercises(
   const changes = opts.sessionChanges ?? [];
   const repeats = (id: string) =>
     fromPreset.filter((exercise) => exercise.exercise_id === id).length > 1;
+  const replacedTwice = (id: string | null) =>
+    id !== null &&
+    fromSession.filter((exercise) => exercise.exercise_id === id).length > 1;
   if (
     changes.some(
       (change) =>
         change.exerciseId === undefined ||
         fromPreset[change.position]?.exercise_id !== change.exerciseId ||
         // Two rows of one exercise cannot be told apart once one is removed.
-        repeats(change.exerciseId)
+        repeats(change.exerciseId) ||
+        // Nor which of two rows of the suggested exercise was the suggestion.
+        replacedTwice(change.replacementExerciseId)
     )
   ) {
     return null;

@@ -139,14 +139,27 @@ export function todayInZone(tz: string): string {
  * locales — format 'en-CA' as MM/DD/YYYY, which would leak a non-ISO date into
  * API params and date parsing. Reading named parts is ordering-independent.
  */
-export function instantToDay(ts: Date | string | number, tz: string): string {
-  const date = ts instanceof Date ? ts : new Date(ts);
-  const parts = Intl.DateTimeFormat('en-US', {
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+const MAX_DAY_FORMATTERS = 50;
+
+function dayFormatter(tz: string): Intl.DateTimeFormat {
+  const known = dayFormatters.get(tz);
+  if (known) return known;
+  const made = Intl.DateTimeFormat('en-US', {
     timeZone: tz,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).formatToParts(date);
+  });
+  // Building one is the costly part, so it is kept, within a bound.
+  if (dayFormatters.size >= MAX_DAY_FORMATTERS) dayFormatters.clear();
+  dayFormatters.set(tz, made);
+  return made;
+}
+
+export function instantToDay(ts: Date | string | number, tz: string): string {
+  const date = ts instanceof Date ? ts : new Date(ts);
+  const parts = dayFormatter(tz).formatToParts(date);
   let year = '';
   let month = '';
   let day = '';
