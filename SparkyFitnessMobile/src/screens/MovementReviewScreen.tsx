@@ -1,7 +1,20 @@
 import { formatLocalizedNumber } from '../localization/i18n';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Line, Path, Rect } from 'react-native-svg';
 import { VideoView, useVideoPlayer, type VideoPlayer } from 'expo-video';
@@ -12,23 +25,53 @@ import {
   addMark,
   analyzeRecording,
   buildCameraGuide,
+  createFormEngine,
+  createRepCounter,
+  formExerciseFor,
+  isWideStanceExercise,
+  mergeCameraGuides,
   removeMark,
+  splitByView,
   type BodySide,
+  type CameraGuide,
   type CameraView,
+  type FormSnapshot,
+  type MovementGuideListResponse,
+  type RepCounter,
+  type RepCounterSnapshot,
   type RepJoint,
 } from '@workspace/shared';
 
+import FormHeightGraph, {
+  type FormHeightPoint,
+} from '../components/repCounting/FormHeightGraph';
 import PoseOverlay from '../components/repCounting/PoseOverlay';
 import SegmentedControl from '../components/SegmentedControl';
 import Button from '../components/ui/Button';
+import { queryClient } from '../hooks/queryClient';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useMovementGuideMutations } from '../hooks/useMovementGuides';
+import {
+  movementGuidesQueryKey,
+  useMovementGuideMutations,
+} from '../hooks/useMovementGuides';
+import {
+  speakFormCue,
+  speakFormRepCount,
+  stopFormSpeech,
+} from '../services/formSpeech';
 import {
   heldRecording,
   holdRecording,
   subscribeRecording,
 } from '../services/repRecordingHolder';
 import { addLog } from '../services/LogService';
+import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import {
+  getFormCheckLabel,
+  getFormCueText,
+  getFormPhaseLabels,
+  getFormSafetyNoticeCopy,
+} from '../utils/formFeedbackCopy';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'MovementReview'>;
@@ -49,9 +92,19 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { exerciseId } = route.params;
+  const { exerciseId, mode, existingGuide } = route.params;
   const recording = useSyncExternalStore(subscribeRecording, heldRecording);
+  const exerciseName =
+    route.params.exerciseName ?? recording?.exerciseName ?? '';
   const defaults = REP_EXERCISE_DEFAULTS[recording?.exercise ?? 'squat'];
+  const formExercise = formExerciseFor(exerciseName);
+  const safetyCopy = getFormSafetyNoticeCopy(t);
+  const formDisabledChecksByExercise = useAppPreferencesStore(
+    (s) => s.formDisabledChecksByExercise
+  );
+  const formDepthGoalByExercise = useAppPreferencesStore(
+    (s) => s.formDepthGoalByExercise
+  );
   const [accent, warning, text] = useCSSVariable([
     '--color-accent-primary',
     '--color-text-warning',
@@ -61,15 +114,39 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const [joint, setJoint] = useState<RepJoint>(defaults.joint);
   const [side, setSide] = useState<BodySide | 'clearer'>('clearer');
   const [view, setView] = useState<CameraView>(defaults.view);
+  const [slowMotion, setSlowMotion] = useState(false);
+  const [playAsLive, setPlayAsLive] = useState(false);
+  const [selectedPartIdx, setSelectedPartIdx] = useState(0);
+
+  const angleParts = useMemo(
+    () =>
+      splitByView(recording?.frames ?? [], recording?.aspectRatio ?? 0.5625),
+    [recording]
+  );
+  const activePart =
+    angleParts.length > 1
+      ? (angleParts[selectedPartIdx] ?? angleParts[0])
+      : undefined;
+  const activeFrames = useMemo(
+    () =>
+      activePart
+        ? (recording?.frames ?? []).filter(
+            (f) =>
+              f.timeMs >= activePart.startMs && f.timeMs <= activePart.endMs
+          )
+        : (recording?.frames ?? []),
+    [recording, activePart]
+  );
+
   const analysis = useMemo(
     () =>
-      analyzeRecording(recording?.frames ?? [], {
+      analyzeRecording(activeFrames, {
         ...defaults,
         joint,
         side,
         aspectRatio: recording?.aspectRatio,
       }),
-    [recording, defaults, joint, side]
+    [activeFrames, defaults, joint, side, recording?.aspectRatio]
   );
   const [edited, setEdited] = useState<number[] | null>(null);
   const marks = edited ?? analysis.marksMs;
@@ -77,13 +154,132 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const count =
     trueCount ?? recording?.confirmedReps ?? analysis.marksMs.length;
 
-  const start = recording?.frames[0]?.timeMs ?? 0;
-  const end = recording?.frames.at(-1)?.timeMs ?? 0;
+  const start = activeFrames[0]?.timeMs ?? 0;
+  const end = activeFrames.at(-1)?.timeMs ?? 0;
   const length = Math.max(end - start, 1);
   const [playhead, setPlayhead] = useState(start);
   const [playing, setPlaying] = useState(false);
   const [slow, setSlow] = useState(false);
   const [adjust, setAdjust] = useState(false);
+  const [livePlayback, setLivePlayback] = useState<{
+    cSnap: RepCounterSnapshot | null;
+    fSnap: FormSnapshot | null;
+    points: FormHeightPoint[];
+  }>({ cSnap: null, fSnap: null, points: [] });
+  const liveCounterSnap = livePlayback.cSnap;
+  const liveFormSnap = livePlayback.fSnap;
+  const liveHeightGraph = livePlayback.points;
+
+  const simRef = useRef<{
+    counter: RepCounter;
+    engine: ReturnType<typeof createFormEngine> | null;
+    idx: number;
+    lastTimeMs: number;
+    points: FormHeightPoint[];
+    cSnap: RepCounterSnapshot | null;
+    fSnap: FormSnapshot | null;
+  } | null>(null);
+  const lastLiveCue = useRef<string | null>(null);
+  const lastLiveCount = useRef(0);
+
+  const resetSim = () => {
+    const simCounter = createRepCounter({
+      ...defaults,
+      joint,
+      aspectRatio: recording?.aspectRatio ?? 0.5625,
+    });
+    simCounter.start({ ready: true });
+    const cachedList = exerciseId
+      ? queryClient.getQueryData<MovementGuideListResponse>(
+          movementGuidesQueryKey
+        )
+      : undefined;
+    const matchedGuide =
+      existingGuide?.view === view
+        ? existingGuide
+        : cachedList?.guides.find(
+            (g) =>
+              g.exercise_id === exerciseId &&
+              g.source === 'camera' &&
+              g.view === view
+          );
+    const savedForm =
+      matchedGuide?.guide.kind === 'camera'
+        ? matchedGuide.guide.form
+        : undefined;
+    const simEngine = formExercise
+      ? createFormEngine({
+          exercise: formExercise,
+          view,
+          aspectRatio: recording?.aspectRatio ?? 0.5625,
+          references: savedForm
+            ? [{ source: 'guide', value: savedForm }]
+            : undefined,
+          disabledChecks: formDisabledChecksByExercise[formExercise],
+          depthGoal: formDepthGoalByExercise[formExercise],
+          wideStance: isWideStanceExercise(exerciseName),
+        })
+      : null;
+    lastLiveCue.current = null;
+    lastLiveCount.current = 0;
+    simRef.current = {
+      counter: simCounter,
+      engine: simEngine,
+      idx: 0,
+      lastTimeMs: -Infinity,
+      points: [],
+      cSnap: null,
+      fSnap: null,
+    };
+  };
+
+  const stepSimTo = (targetMs: number, speak: boolean) => {
+    if (!simRef.current || targetMs < simRef.current.lastTimeMs) {
+      resetSim();
+    }
+    const sim = simRef.current!;
+    sim.lastTimeMs = targetMs;
+    let advanced = false;
+    while (sim.idx < activeFrames.length) {
+      const f = activeFrames[sim.idx]!;
+      if (f.timeMs > targetMs) break;
+      sim.idx += 1;
+      advanced = true;
+      sim.cSnap = sim.counter.update(f);
+      if (sim.engine) {
+        try {
+          sim.fSnap = sim.engine.update(f, sim.cSnap);
+          sim.points.push({ timeMs: f.timeMs, height: sim.fSnap.height });
+        } catch {
+          // Ignore playback simulation errors.
+        }
+      }
+      if (speak) {
+        if (sim.fSnap?.latestCue) {
+          const key = `${sim.fSnap.latestCue.rep}:${sim.fSnap.latestCue.id}`;
+          if (key !== lastLiveCue.current) {
+            lastLiveCue.current = key;
+            speakFormCue(
+              getFormCueText(sim.fSnap.latestCue.id, t),
+              Date.now(),
+              false
+            );
+          }
+        }
+        if (sim.cSnap && sim.cSnap.count > lastLiveCount.current) {
+          lastLiveCount.current = sim.cSnap.count;
+          speakFormRepCount(sim.cSnap.count, false);
+        }
+      }
+    }
+    if (advanced) {
+      setLivePlayback({
+        cSnap: sim.cSnap,
+        fSnap: sim.fSnap,
+        points: [...sim.points],
+      });
+    }
+  };
 
   // Only a picked video can be watched back: camera sets are never recorded.
   const videoUri = recording?.videoUri ?? null;
@@ -97,22 +293,29 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     playVideo(player, slow ? 0.5 : 1);
     const timer = setInterval(() => {
       const now = player.currentTime * 1000;
+      const clamped = now >= end ? start : now;
       if (now >= end) {
         seekVideo(player, start);
         player.play();
       }
-      setPlayhead(now >= end ? start : now);
+      setPlayhead(clamped);
+      if (playAsLive) {
+        stepSimTo(clamped, true);
+      }
     }, TICK_MS);
     return () => {
       clearInterval(timer);
       player.pause();
     };
-  }, [playing, slow, start, end, player, videoUri]);
+  });
+
+  useEffect(() => () => stopFormSpeech(), []);
 
   const seek = (timeMs: number) => {
     const next = Math.min(Math.max(timeMs, start), end);
     setPlayhead(next);
     if (videoUri) seekVideo(player, next);
+    if (playAsLive) stepSimTo(next, false);
   };
 
   const graphWidth = width - 32;
@@ -139,13 +342,57 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const { save } = useMovementGuideMutations();
   const canSave = !!exerciseId && UUID.test(exerciseId);
 
+  const commitGuide = async (guideToSave: CameraGuide) => {
+    // Leaving and coming back keeps the number the person confirmed.
+    if (recording) holdRecording({ ...recording, confirmedReps: count });
+    try {
+      const outcome = await save.mutateAsync({
+        exercise_id: exerciseId as string,
+        source: 'camera',
+        view,
+        guide: guideToSave,
+      });
+      if (outcome === 'kept') {
+        Toast.show({
+          type: 'info',
+          text1: t('repCounting.review.savedOffline', {
+            defaultValue: 'Saved on this phone',
+          }),
+          text2: t('repCounting.review.uploadsLater', {
+            defaultValue: 'It uploads when your server can be reached.',
+          }),
+        });
+      } else if (useAppPreferencesStore.getState().formGuideOutdatedBanner) {
+        Toast.show({
+          type: 'info',
+          text1: t('repCounting.guide.serverOutdated', {
+            defaultValue:
+              'Saved for counting. Update your server to save form checks.',
+          }),
+        });
+      }
+      navigation.goBack();
+    } catch (error) {
+      addLog(`Saving a movement guide failed: ${String(error)}`, 'ERROR');
+      Toast.show({
+        type: 'error',
+        text1: t('repCounting.review.saveFailed', {
+          defaultValue: 'Could not save. Try again.',
+        }),
+      });
+    }
+  };
+
   const onSave = async () => {
-    const result = buildCameraGuide(recording?.frames ?? [], marks, {
+    const result = buildCameraGuide(activeFrames, marks, {
       ...defaults,
       joint,
       view,
       side,
       aspectRatio: recording?.aspectRatio,
+      formExercise: formExercise ?? undefined,
+      wideStance: isWideStanceExercise(exerciseName),
+      slowMotion,
     });
     if (!result.ok) {
       Toast.show({
@@ -161,36 +408,56 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
       });
       return;
     }
-    // Leaving and coming back keeps the number the person confirmed.
-    if (recording) holdRecording({ ...recording, confirmedReps: count });
-    try {
-      const outcome = await save.mutateAsync({
-        exercise_id: exerciseId as string,
-        source: 'camera',
-        view,
-        guide: result.guide,
-      });
-      if (outcome === 'kept') {
+
+    const oldGuide =
+      existingGuide?.guide.kind === 'camera' ? existingGuide.guide : null;
+    if (mode === 'add' && oldGuide && existingGuide) {
+      if (existingGuide.view !== view) {
+        await commitGuide(result.guide);
         Toast.show({
           type: 'info',
-          text1: t('repCounting.review.savedOffline', {
-            defaultValue: 'Saved on this phone',
-          }),
-          text2: t('repCounting.review.uploadsLater', {
-            defaultValue: 'It uploads when your server can be reached.',
+          text1: t('repCounting.review.savedAsNewAngle', {
+            defaultValue: 'Saved as a new {{view}} guide',
+            view,
           }),
         });
+        return;
       }
-      navigation.goBack();
-    } catch (error) {
-      addLog(`Saving a movement guide failed: ${String(error)}`, 'ERROR');
-      Toast.show({
-        type: 'error',
-        text1: t('repCounting.review.saveFailed', {
-          defaultValue: 'Could not save. Try again.',
-        }),
-      });
+      const merged = mergeCameraGuides(oldGuide, result.guide);
+      if (merged.depthDiffers) {
+        Alert.alert(
+          t('repCounting.review.depthDiffersTitle', {
+            defaultValue: 'Depth differs from your saved guide',
+          }),
+          t('repCounting.review.depthDiffersBody', {
+            defaultValue:
+              'These reps reach a different depth than your existing guide. Add them together or replace the old guide?',
+          }),
+          [
+            {
+              text: t('repCounting.review.addToExisting', {
+                defaultValue: 'Add reps',
+              }),
+              onPress: () => void commitGuide(merged.guide),
+            },
+            {
+              text: t('repCounting.review.replaceExisting', {
+                defaultValue: 'Replace',
+              }),
+              onPress: () => void commitGuide(result.guide),
+            },
+            {
+              text: t('common.cancel', { defaultValue: 'Cancel' }),
+              style: 'cancel',
+            },
+          ]
+        );
+        return;
+      }
+      await commitGuide(merged.guide);
+      return;
     }
+    await commitGuide(result.guide);
   };
 
   const header = useScreenHeader({
@@ -264,14 +531,21 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                     joint={joint}
                     width={pictureWidth}
                     height={pictureHeight}
+                    offChecks={
+                      playAsLive && liveFormSnap
+                        ? liveFormSnap.checks
+                            .filter((c) => c.state === 'off')
+                            .map((c) => c.id)
+                        : undefined
+                    }
                   />
                 </View>
               </View>
             </View>
-            <View className="flex-row gap-3">
+            <View className="flex-row flex-wrap gap-2">
               <Button
                 variant="secondary"
-                className="px-6 py-2"
+                className="px-5 py-2"
                 onPress={() => setPlaying((p) => !p)}
               >
                 {playing
@@ -280,14 +554,156 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
               </Button>
               <Button
                 variant="secondary"
-                className="px-5 py-2"
+                className="px-4 py-2"
                 onPress={() => setSlow((s) => !s)}
               >
                 {`${formatLocalizedNumber(slow ? 0.5 : 1)}×`}
               </Button>
+              {formExercise && (
+                <Button
+                  variant={playAsLive ? 'primary' : 'secondary'}
+                  className="px-4 py-2"
+                  onPress={() => {
+                    const next = !playAsLive;
+                    setPlayAsLive(next);
+                    if (next) {
+                      resetSim();
+                      stepSimTo(playhead, false);
+                    } else {
+                      stopFormSpeech();
+                    }
+                  }}
+                >
+                  {t('repCounting.review.playAsLive', {
+                    defaultValue: 'Play as live',
+                  })}
+                </Button>
+              )}
             </View>
+
+            {playAsLive && formExercise && liveFormSnap && (
+              <View className="bg-raised rounded-2xl p-3 gap-2">
+                <View className="flex-row justify-between gap-1">
+                  {getFormPhaseLabels(formExercise, t).map((item) => {
+                    const active = liveFormSnap.phase === item.key;
+                    return (
+                      <View
+                        key={item.key}
+                        className={`flex-1 py-1 rounded-full items-center ${
+                          active ? 'bg-primary' : 'bg-background'
+                        }`}
+                      >
+                        <Text
+                          className={`text-xs font-semibold ${
+                            active ? 'text-white' : 'text-text-secondary'
+                          }`}
+                        >
+                          {item.label}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-text-primary text-2xl font-bold">
+                    {formatLocalizedNumber(liveCounterSnap?.count ?? 0)}{' '}
+                    {t('repCounting.counting', { defaultValue: 'reps' })}
+                  </Text>
+                  <FormHeightGraph
+                    points={liveHeightGraph}
+                    width={130}
+                    height={44}
+                  />
+                </View>
+                <View className="flex-row flex-wrap gap-1.5">
+                  {liveFormSnap.checks.map((c) => (
+                    <Text
+                      key={c.id}
+                      className={`text-xs px-2 py-0.5 rounded bg-background ${
+                        c.state === 'off'
+                          ? 'text-amber-400'
+                          : c.state === 'ok'
+                            ? 'text-emerald-400'
+                            : 'text-text-secondary'
+                      }`}
+                    >
+                      {getFormCheckLabel(c.id, t)}
+                    </Text>
+                  ))}
+                </View>
+                {liveFormSnap.latestCue && (
+                  <Text className="text-amber-300 text-xs font-semibold">
+                    {getFormCueText(liveFormSnap.latestCue.id, t)}
+                  </Text>
+                )}
+              </View>
+            )}
           </>
         ) : null}
+
+        {angleParts.length > 1 && (
+          <View className="bg-raised rounded-xl p-3 gap-2">
+            <Text className="text-text-primary text-sm font-semibold">
+              {t('repCounting.review.twoAnglesTitle', {
+                defaultValue:
+                  'This video shows more than one camera angle. Pick one part to save:',
+              })}
+            </Text>
+            <View className="flex-row flex-wrap gap-2">
+              {angleParts.map((part, idx) => (
+                <Pressable
+                  key={part.startMs}
+                  onPress={() => {
+                    setSelectedPartIdx(idx);
+                    setView(part.suggestedView);
+                    setEdited(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-full ${
+                    selectedPartIdx === idx ? 'bg-primary' : 'bg-background'
+                  }`}
+                >
+                  <Text
+                    className={`text-xs font-medium ${
+                      selectedPartIdx === idx
+                        ? 'text-white'
+                        : 'text-text-primary'
+                    }`}
+                  >
+                    {t('repCounting.review.anglePart', {
+                      defaultValue: 'Part {{num}} ({{view}})',
+                      num: idx + 1,
+                      view: part.suggestedView,
+                    })}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+
+        <View className="flex-row items-center justify-between bg-raised rounded-xl px-3 py-2">
+          <Text className="text-text-primary text-sm">
+            {t('repCounting.review.slowMotion', {
+              defaultValue: 'Was this slow motion?',
+            })}
+          </Text>
+          <Pressable
+            onPress={() => setSlowMotion((v) => !v)}
+            className={`px-3 py-1 rounded-full ${
+              slowMotion ? 'bg-primary' : 'bg-background'
+            }`}
+          >
+            <Text
+              className={`text-xs font-semibold ${
+                slowMotion ? 'text-white' : 'text-text-secondary'
+              }`}
+            >
+              {slowMotion
+                ? t('common.yes', { defaultValue: 'Yes' })
+                : t('common.no', { defaultValue: 'No' })}
+            </Text>
+          </Pressable>
+        </View>
 
         <Text className="text-text-primary text-lg font-bold">
           {t('repCounting.review.counted', {
@@ -440,29 +856,74 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
               activeKey={side}
               onSelect={setSide}
             />
-            <SegmentedControl<CameraView>
-              segments={[
-                {
-                  key: 'front',
-                  label: t('repCounting.view.front', { defaultValue: 'Front' }),
-                },
-                {
-                  key: 'diagonal',
-                  label: t('repCounting.view.diagonal', {
-                    defaultValue: 'Diagonal',
-                  }),
-                },
-                {
-                  key: 'side',
-                  label: t('repCounting.view.side', { defaultValue: 'Side' }),
-                },
-              ]}
-              activeKey={view}
-              onSelect={setView}
-            />
           </>
         ) : null}
 
+        <SegmentedControl<CameraView>
+          segments={[
+            {
+              key: 'front',
+              label: t('repCounting.view.front', { defaultValue: 'Front' }),
+            },
+            {
+              key: 'diagonal',
+              label: t('repCounting.view.diagonal', {
+                defaultValue: 'Diagonal',
+              }),
+            },
+            {
+              key: 'side',
+              label: t('repCounting.view.side', { defaultValue: 'Side' }),
+            },
+          ]}
+          activeKey={view}
+          onSelect={setView}
+        />
+
+        {mode === 'replace' && existingGuide?.guide.kind === 'camera' && (
+          <View className="bg-raised rounded-xl p-3 gap-2">
+            <Text className="text-text-primary text-sm font-semibold">
+              {t('repCounting.review.replaceCompareTitle', {
+                defaultValue: 'Replacing saved guide',
+              })}
+            </Text>
+            <View className="flex-row gap-3">
+              <View className="flex-1 bg-background rounded-lg p-2.5 gap-1">
+                <Text className="text-text-secondary text-xs font-semibold">
+                  {t('repCounting.review.oldGuide', {
+                    defaultValue: 'Previous',
+                  })}
+                </Text>
+                <Text className="text-text-primary text-xs">
+                  {t('repCounting.guide.learned', {
+                    count: existingGuide.reps_taught,
+                    defaultValue: 'Learned from {{count}} reps',
+                    defaultValue_one: 'Learned from {{count}} rep',
+                    defaultValue_other: 'Learned from {{count}} reps',
+                  })}
+                </Text>
+              </View>
+              <View className="flex-1 bg-background rounded-lg p-2.5 gap-1">
+                <Text className="text-text-secondary text-xs font-semibold">
+                  {t('repCounting.review.newGuide', { defaultValue: 'New' })}
+                </Text>
+                <Text className="text-text-primary text-xs">
+                  {t('repCounting.guide.learned', {
+                    count: marks.length,
+                    defaultValue: 'Learned from {{count}} reps',
+                    defaultValue_one: 'Learned from {{count}} rep',
+                    defaultValue_other: 'Learned from {{count}} reps',
+                  })}
+                </Text>
+              </View>
+            </View>
+          </View>
+        )}
+        {formExercise && (
+          <Text className="text-text-secondary text-xs text-center">
+            {safetyCopy.shortLine}
+          </Text>
+        )}
         <Button
           variant="primary"
           className="py-3"

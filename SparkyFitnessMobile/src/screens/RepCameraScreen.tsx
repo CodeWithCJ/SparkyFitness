@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import {
   AppState,
   Linking,
+  Pressable,
+  ScrollView,
   Text,
   View,
   useWindowDimensions,
@@ -17,12 +19,21 @@ import {
   REP_EXERCISE_DEFAULTS,
   checkFraming,
   compareWithGuide,
+  createFormEngine,
   createRepCounter,
+  formCheckSetResultSchema,
+  formExerciseFor,
   guessRepExercise,
+  isWideStanceExercise,
+  mirrorFrontCameraPose,
   type BodyAnchor,
   type CameraGuide,
-  type FramingReason,
+  type FormCheckId,
+  type FormSetResult,
+  type FormSnapshot,
   type FormTips,
+  type FormView,
+  type FramingReason,
   type PoseFrame,
   type RepCounter,
   type RepCounterSnapshot,
@@ -35,8 +46,17 @@ import {
   type RawPoseFrame,
 } from '../../modules/pose-tracking';
 import { addLog } from '../services/LogService';
+import {
+  speakFormCue,
+  speakFormRepCount,
+  stopFormSpeech,
+} from '../services/formSpeech';
 import { formatLocalizedNumber } from '../localization/i18n';
 import Button from '../components/ui/Button';
+import FormHeightGraph, {
+  type FormHeightPoint,
+} from '../components/repCounting/FormHeightGraph';
+import FormSafetyNoticeModal from '../components/repCounting/FormSafetyNoticeModal';
 import PoseOverlay from '../components/repCounting/PoseOverlay';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useMovementGuides } from '../hooks/useMovementGuides';
@@ -45,10 +65,22 @@ import {
   resolveLiveSetId,
   useActiveWorkoutStore,
 } from '../stores/activeWorkoutStore';
+import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import {
+  FORM_SAFETY_NOTICE_VERSION,
+  formatFormSummaryLines,
+  getFormCheckLabel,
+  getFormCueText,
+  getFormPhaseLabels,
+  getFormReferenceLabel,
+  getFormSafetyNoticeCopy,
+  getFormViewLabel,
+} from '../utils/formFeedbackCopy';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'RepCamera'>;
 type Phase = 'check' | 'countdown' | 'counting' | 'confirm';
+type FormEngine = ReturnType<typeof createFormEngine>;
 
 const DARK_BELOW = 50;
 /** Two minutes of frames; older ones are dropped from the review. */
@@ -63,14 +95,53 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   useKeepAwake();
 
   const exercise = guessRepExercise(exerciseName);
+  const formExercise = formExerciseFor(exerciseName);
   const defaults = REP_EXERCISE_DEFAULTS[exercise ?? 'squat'];
   const { guides } = useMovementGuides(exerciseId);
   const guide = guides.find((g) => g.source === 'camera')?.guide as
     CameraGuide | undefined;
   const joint = guide?.joint ?? defaults.joint;
 
+  const formCuesEnabled = useAppPreferencesStore((s) => s.formCuesEnabled);
+  const formSpokenCuesEnabled = useAppPreferencesStore(
+    (s) => s.formSpokenCuesEnabled
+  );
+  const formSafetyNoticeVersion = useAppPreferencesStore(
+    (s) => s.formSafetyNoticeVersion
+  );
+  const formDisabledChecksByExercise = useAppPreferencesStore(
+    (s) => s.formDisabledChecksByExercise
+  );
+  const formDepthGoalByExercise = useAppPreferencesStore(
+    (s) => s.formDepthGoalByExercise
+  );
+  const formLastViewByExercise = useAppPreferencesStore(
+    (s) => s.formLastViewByExercise
+  );
+  const setFormSafetyNoticeVersion = useAppPreferencesStore(
+    (s) => s.setFormSafetyNoticeVersion
+  );
+  const setFormCuesEnabled = useAppPreferencesStore(
+    (s) => s.setFormCuesEnabled
+  );
+  const setFormCheckDisabled = useAppPreferencesStore(
+    (s) => s.setFormCheckDisabled
+  );
+  const setFormLastView = useAppPreferencesStore((s) => s.setFormLastView);
+
   const [permission, requestPermission] = useCameraPermissions();
   const [facing, setFacing] = useState<'front' | 'back'>('front');
+  const [view, setView] = useState<FormView>(
+    formExercise ? (formLastViewByExercise[formExercise] ?? 'front') : 'front'
+  );
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const [safetyModalOpen, setSafetyModalOpen] = useState(
+    Boolean(
+      formExercise &&
+      formCuesEnabled &&
+      formSafetyNoticeVersion < FORM_SAFETY_NOTICE_VERSION
+    )
+  );
   const [phase, setPhase] = useState<Phase>('check');
   const [countdown, setCountdown] = useState(3);
   const [foreground, setForeground] = useState(true);
@@ -79,16 +150,29 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   const [reasons, setReasons] = useState<FramingReason[]>(['no_person']);
   const [dark, setDark] = useState(false);
   const [snapshot, setSnapshot] = useState<RepCounterSnapshot | null>(null);
+  const [formSnapshot, setFormSnapshot] = useState<FormSnapshot | null>(null);
+  const [formGraph, setFormGraph] = useState<FormHeightPoint[]>([]);
+  const [formResult, setFormResult] = useState<FormSetResult | null>(null);
+  const [confirmedGraph, setConfirmedGraph] = useState<FormHeightPoint[]>([]);
+  const [dismissedCueIds, setDismissedCueIds] = useState<FormCheckId[]>([]);
   const [reps, setReps] = useState(0);
   const [tips, setTips] = useState<FormTips | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
   const counter = useRef<RepCounter | null>(null);
+  const formEngine = useRef<FormEngine | null>(null);
+  const viewGuide = formExercise
+    ? (guides.find((g) => g.source === 'camera' && g.view === view)?.guide as
+        CameraGuide | undefined)
+    : undefined;
   const frames = useRef<PoseFrame[]>([]);
+  const formGraphPoints = useRef<FormHeightPoint[]>([]);
   const readySince = useRef<number | null>(null);
   const anchor = useRef<BodyAnchor | null>(null);
   const roll = useRef<number | undefined>(undefined);
   const spoken = useRef(0);
+  const lastSpokenCueKey = useRef<string | null>(null);
+  const lastGraphUpdateMs = useRef(0);
   const targetSet = useRef<string | null>(null);
 
   useEffect(() => {
@@ -110,19 +194,63 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       setForeground(state === 'active');
-      if (state !== 'active') counter.current?.pause();
-      else counter.current?.unpause();
+      if (state !== 'active') {
+        counter.current?.pause();
+        stopFormSpeech();
+      } else {
+        counter.current?.unpause();
+      }
     });
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+      stopFormSpeech();
+    };
   }, []);
 
   const beginCountdown = useCallback(
     (ready: boolean) => {
+      if (
+        formExercise &&
+        formCuesEnabled &&
+        formSafetyNoticeVersion < FORM_SAFETY_NOTICE_VERSION
+      ) {
+        setSafetyModalOpen(true);
+        return;
+      }
       counter.current = createRepCounter({
-        ...(guide ?? defaults),
+        ...defaults,
+        ...guide,
         aspectRatio,
         range: guide?.range,
       });
+      formEngine.current = null;
+      formGraphPoints.current = [];
+      setFormSnapshot(null);
+      setFormGraph([]);
+      setFormResult(null);
+      setConfirmedGraph([]);
+      setDismissedCueIds([]);
+      lastSpokenCueKey.current = null;
+      lastGraphUpdateMs.current = 0;
+
+      if (formExercise && formCuesEnabled) {
+        try {
+          formEngine.current = createFormEngine({
+            exercise: formExercise,
+            view,
+            aspectRatio,
+            references: viewGuide?.form
+              ? [{ source: 'guide', value: viewGuide.form }]
+              : undefined,
+            disabledChecks: formDisabledChecksByExercise[formExercise],
+            wideStance: isWideStanceExercise(exerciseName),
+            depthGoal: formDepthGoalByExercise[formExercise],
+          });
+        } catch (error) {
+          addLog(`Failed to start form engine: ${String(error)}`, 'ERROR');
+        }
+      }
+
       frames.current = [];
       spoken.current = 0;
       // The set being counted now; the watch may complete it before saving.
@@ -135,7 +263,20 @@ export default function RepCameraScreen({ navigation, route }: Props) {
       setCountdown(3);
       setPhase('countdown');
     },
-    [guide, defaults, aspectRatio, entryId]
+    [
+      guide,
+      viewGuide,
+      defaults,
+      aspectRatio,
+      entryId,
+      formExercise,
+      formCuesEnabled,
+      formSafetyNoticeVersion,
+      view,
+      formDisabledChecksByExercise,
+      exerciseName,
+      formDepthGoalByExercise,
+    ]
   );
 
   useEffect(() => {
@@ -153,7 +294,8 @@ export default function RepCameraScreen({ navigation, route }: Props) {
 
   const onPose = useCallback(
     ({ nativeEvent }: { nativeEvent: RawPoseFrame }) => {
-      const next = toPoseFrame(nativeEvent);
+      const raw = toPoseFrame(nativeEvent);
+      const next = facing === 'front' ? mirrorFrontCameraPose(raw) : raw;
       setFrame(next);
       setAspectRatio(nativeEvent.aspectRatio);
       setDark(nativeEvent.brightness < DARK_BELOW);
@@ -179,17 +321,101 @@ export default function RepCameraScreen({ navigation, route }: Props) {
       if (frames.current.length > MAX_HELD_FRAMES) frames.current.shift();
       const state = counter.current.update(next);
       setSnapshot(state);
+
+      let nextFormSnap: FormSnapshot | null = null;
+      if (formEngine.current) {
+        try {
+          nextFormSnap = formEngine.current.update(next, state);
+          formGraphPoints.current.push({
+            timeMs: next.timeMs,
+            height: nextFormSnap.height,
+          });
+          if (nextFormSnap.latestCue) {
+            const cueKey = `${nextFormSnap.latestCue.rep}:${nextFormSnap.latestCue.id}`;
+            if (cueKey !== lastSpokenCueKey.current) {
+              lastSpokenCueKey.current = cueKey;
+              if (formSpokenCuesEnabled) {
+                speakFormCue(
+                  getFormCueText(nextFormSnap.latestCue.id, t),
+                  Date.now(),
+                  voiceMuted
+                );
+              }
+            }
+          }
+          const nowMs = Date.now();
+          if (nowMs - lastGraphUpdateMs.current >= 200) {
+            lastGraphUpdateMs.current = nowMs;
+            setFormGraph([...formGraphPoints.current]);
+          }
+          const lastRepSpeed =
+            nextFormSnap.finishedReps.at(-1)?.speedVsFirst ?? null;
+          setFormSnapshot((prev) => {
+            const prevLastSpeed =
+              prev?.finishedReps.at(-1)?.speedVsFirst ?? null;
+            if (
+              prev &&
+              prev.phase === nextFormSnap!.phase &&
+              prev.latestCue?.id === nextFormSnap!.latestCue?.id &&
+              prev.latestCue?.rep === nextFormSnap!.latestCue?.rep &&
+              prevLastSpeed === lastRepSpeed &&
+              prev.referenceSource === nextFormSnap!.referenceSource &&
+              prev.cameraMoved === nextFormSnap!.cameraMoved &&
+              prev.checks.length === nextFormSnap!.checks.length &&
+              prev.checks.every(
+                (c, idx) =>
+                  c.id === nextFormSnap!.checks[idx]?.id &&
+                  c.state === nextFormSnap!.checks[idx]?.state
+              )
+            ) {
+              return prev;
+            }
+            return nextFormSnap;
+          });
+        } catch (error) {
+          addLog(`Form engine update failed: ${String(error)}`, 'ERROR');
+          formEngine.current = null;
+        }
+      }
+
       if (state.count > spoken.current) {
         spoken.current = state.count;
-        Speech.speak(String(state.count));
+        if (formExercise && formCuesEnabled) {
+          speakFormRepCount(state.count, voiceMuted);
+        } else {
+          Speech.speak(String(state.count));
+        }
       }
     },
-    [phase, defaults, guide, joint, beginCountdown]
+    [
+      phase,
+      facing,
+      defaults,
+      guide,
+      joint,
+      beginCountdown,
+      formExercise,
+      formCuesEnabled,
+      formSpokenCuesEnabled,
+      voiceMuted,
+      t,
+    ]
   );
 
   const finish = () => {
+    stopFormSpeech();
     const result = counter.current?.finish();
     const count = result?.count ?? 0;
+    let nextFormResult: FormSetResult | null = null;
+    if (formEngine.current) {
+      try {
+        nextFormResult = formEngine.current.finish();
+      } catch (error) {
+        addLog(`Form engine finish failed: ${String(error)}`, 'ERROR');
+      }
+    }
+    setConfirmedGraph([...formGraphPoints.current]);
+    setFormResult(nextFormResult);
     setSnapshot(result ?? null);
     setReps(count);
     setTips(result && guide ? compareWithGuide(result.reps, guide) : null);
@@ -235,6 +461,54 @@ export default function RepCameraScreen({ navigation, route }: Props) {
     if (setId && reps > 0) {
       store.updateSetField(setId, { reps });
       if (store.completedSetIds[setId] == null) store.completeSet(setId);
+      if (formResult && formExercise) {
+        try {
+          const candidate = {
+            set_id:
+              Number.isInteger(Number(setId)) && Number(setId) > 0
+                ? Number(setId)
+                : null,
+            set_number: 1,
+            reference: formResult.referenceSource,
+            reps: formResult.reps.map((r) => ({
+              lower_ms:
+                r.lowerMs !== null
+                  ? Math.max(1, Math.min(60_000, Math.round(r.lowerMs)))
+                  : null,
+              lift_ms:
+                r.liftMs !== null
+                  ? Math.max(1, Math.min(60_000, Math.round(r.liftMs)))
+                  : null,
+              depth: r.depth != null ? Math.max(0, Math.min(1, r.depth)) : null,
+              speed_vs_first:
+                r.speedVsFirst != null
+                  ? Math.max(0, Math.min(20, r.speedVsFirst))
+                  : null,
+              off: r.off,
+            })),
+            cues: formResult.cues.map((c) => ({ rep: c.rep, id: c.id })),
+          };
+          const parsed = formCheckSetResultSchema.safeParse(candidate);
+          if (parsed.success) {
+            store.setFormCheckForSet(setId, {
+              exercise: formExercise,
+              view: formResult.view,
+              setResult: {
+                reference: parsed.data.reference,
+                reps: parsed.data.reps,
+                cues: parsed.data.cues,
+              },
+            });
+          } else {
+            addLog('Skipping invalid form check result before save');
+          }
+        } catch (error) {
+          addLog(
+            `Failed to attach form check result: ${String(error)}`,
+            'ERROR'
+          );
+        }
+      }
     }
     navigation.goBack();
   };
@@ -332,12 +606,36 @@ export default function RepCameraScreen({ navigation, route }: Props) {
     );
   }
 
+  const offChecks =
+    phase === 'counting' && formSnapshot
+      ? formSnapshot.checks.filter((c) => c.state === 'off').map((c) => c.id)
+      : undefined;
+
+  const safetyCopy = getFormSafetyNoticeCopy(t);
+  const phaseLabels = formExercise ? getFormPhaseLabels(formExercise, t) : null;
+  const lastFinishedRep = formSnapshot?.finishedReps.at(-1);
+  const refBadge =
+    formSnapshot && formExercise
+      ? getFormReferenceLabel(formSnapshot.referenceSource, view, t)
+      : null;
+
   return (
     <View
       className="flex-1 bg-background"
       style={{ paddingBottom: insets.bottom + 12 }}
     >
       {header}
+      <FormSafetyNoticeModal
+        visible={safetyModalOpen}
+        onAcknowledge={() => {
+          setFormSafetyNoticeVersion(FORM_SAFETY_NOTICE_VERSION);
+          setSafetyModalOpen(false);
+        }}
+        onDecline={() => {
+          setFormCuesEnabled(false);
+          setSafetyModalOpen(false);
+        }}
+      />
       {phase !== 'confirm' && (
         <View
           className="self-center overflow-hidden bg-black"
@@ -364,6 +662,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                 joint={joint}
                 width={boxWidth}
                 height={boxHeight}
+                offChecks={offChecks}
               />
             )}
           </View>
@@ -396,6 +695,40 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                     'Nothing is recorded or uploaded. Please do not film other people.',
                 })}
               </Text>
+              {formExercise && formCuesEnabled && (
+                <View className="mt-3 gap-2">
+                  <View className="flex-row items-center gap-2">
+                    <Text className="text-text-secondary text-sm">
+                      {t('repCounting.form.viewLabel', {
+                        defaultValue: 'Camera angle:',
+                      })}
+                    </Text>
+                    {(['front', 'side'] as const).map((option) => (
+                      <Pressable
+                        key={option}
+                        onPress={() => {
+                          setView(option);
+                          setFormLastView(formExercise, option);
+                        }}
+                        className={`px-3 py-1.5 rounded-full ${
+                          view === option ? 'bg-primary' : 'bg-raised'
+                        }`}
+                      >
+                        <Text
+                          className={`text-sm font-medium ${
+                            view === option ? 'text-white' : 'text-text-primary'
+                          }`}
+                        >
+                          {getFormViewLabel(option, t)}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <Text className="text-text-secondary text-xs">
+                    {safetyCopy.shortLine}
+                  </Text>
+                </View>
+              )}
             </View>
             <View className="flex-row gap-3">
               <Button
@@ -431,25 +764,141 @@ export default function RepCameraScreen({ navigation, route }: Props) {
         )}
         {phase === 'counting' && (
           <>
-            <View className="items-center">
-              <Text
-                className="text-text-primary font-bold text-9xl"
-                style={TABULAR}
-              >
-                {formatLocalizedNumber(snapshot?.count ?? 0)}
-              </Text>
-              <Text className="text-text-secondary text-lg">
-                {pausedText ??
-                  (snapshot?.shortReps
-                    ? t('repCounting.shortReps', {
-                        count: snapshot.shortReps,
-                        defaultValue: '{{count}} short, not counted',
-                        defaultValue_one: '{{count}} short, not counted',
-                        defaultValue_other: '{{count}} short, not counted',
-                      })
-                    : t('repCounting.counting', { defaultValue: 'reps' }))}
-              </Text>
-            </View>
+            {formExercise && formCuesEnabled && formSnapshot ? (
+              <View className="gap-2">
+                {phaseLabels && (
+                  <View className="flex-row justify-between gap-1.5">
+                    {phaseLabels.map((item) => {
+                      const active = formSnapshot.phase === item.key;
+                      return (
+                        <View
+                          key={item.key}
+                          className={`flex-1 py-1 rounded-full items-center ${
+                            active ? 'bg-primary' : 'bg-raised'
+                          }`}
+                        >
+                          <Text
+                            className={`text-xs font-semibold ${
+                              active ? 'text-white' : 'text-text-secondary'
+                            }`}
+                          >
+                            {item.label}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+
+                <View className="flex-row items-center justify-between gap-3">
+                  <View>
+                    <Text
+                      className="text-text-primary font-bold text-7xl"
+                      style={TABULAR}
+                    >
+                      {formatLocalizedNumber(snapshot?.count ?? 0)}
+                    </Text>
+                    <Text className="text-text-secondary text-xs">
+                      {pausedText ??
+                        (lastFinishedRep?.speedVsFirst != null
+                          ? t('repCounting.form.speedVsRep1', {
+                              defaultValue: '{{percent}}% vs rep 1',
+                              percent: `${Math.round((lastFinishedRep.speedVsFirst - 1) * 100) > 0 ? '+' : ''}${formatLocalizedNumber(Math.round((lastFinishedRep.speedVsFirst - 1) * 100))}`,
+                            })
+                          : t('repCounting.counting', {
+                              defaultValue: 'reps',
+                            }))}
+                    </Text>
+                  </View>
+                  <FormHeightGraph points={formGraph} />
+                </View>
+
+                <View className="flex-row flex-wrap gap-1.5">
+                  {formSnapshot.checks.map((c) => {
+                    const color =
+                      c.state === 'ok'
+                        ? 'text-emerald-400'
+                        : c.state === 'off'
+                          ? 'text-amber-400'
+                          : 'text-text-secondary';
+                    return (
+                      <View
+                        key={c.id}
+                        className="bg-raised px-2.5 py-1 rounded-lg flex-row items-center gap-1"
+                      >
+                        <Text className={`text-xs font-semibold ${color}`}>
+                          {c.state === 'ok'
+                            ? '✓'
+                            : c.state === 'off'
+                              ? '!'
+                              : '·'}
+                        </Text>
+                        <Text className="text-text-primary text-xs">
+                          {getFormCheckLabel(c.id, t)}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+
+                {formSnapshot.latestCue && (
+                  <View className="bg-amber-500/20 border border-amber-500/50 rounded-xl px-3 py-2">
+                    <Text className="text-amber-300 font-semibold text-sm text-center">
+                      {getFormCueText(formSnapshot.latestCue.id, t)}
+                    </Text>
+                  </View>
+                )}
+
+                <View className="flex-row items-center justify-between">
+                  <Pressable
+                    onPress={() => {
+                      const nextMuted = !voiceMuted;
+                      setVoiceMuted(nextMuted);
+                      if (nextMuted) stopFormSpeech();
+                    }}
+                    className="bg-raised px-3 py-1 rounded-full"
+                  >
+                    <Text className="text-text-primary text-xs">
+                      {voiceMuted
+                        ? t('repCounting.form.unmuteVoice', {
+                            defaultValue: 'Unmute voice',
+                          })
+                        : t('repCounting.form.muteVoice', {
+                            defaultValue: 'Mute voice',
+                          })}
+                    </Text>
+                  </Pressable>
+                  {refBadge && (
+                    <Text className="text-text-secondary text-xs">
+                      {refBadge}
+                    </Text>
+                  )}
+                </View>
+                <Text className="text-text-secondary text-xs text-center">
+                  {safetyCopy.shortLine}
+                </Text>
+              </View>
+            ) : (
+              <View className="items-center">
+                <Text
+                  className="text-text-primary font-bold text-9xl"
+                  style={TABULAR}
+                >
+                  {formatLocalizedNumber(snapshot?.count ?? 0)}
+                </Text>
+                <Text className="text-text-secondary text-lg">
+                  {pausedText ??
+                    (snapshot?.shortReps
+                      ? t('repCounting.shortReps', {
+                          count: snapshot.shortReps,
+                          defaultValue: '{{count}} short, not counted',
+                          defaultValue_one: '{{count}} short, not counted',
+                          defaultValue_other: '{{count}} short, not counted',
+                        })
+                      : t('repCounting.counting', { defaultValue: 'reps' }))}
+                </Text>
+              </View>
+            )}
             {snapshot?.pauseReason === 'person_changed' && (
               <Button
                 variant="secondary"
@@ -467,8 +916,11 @@ export default function RepCameraScreen({ navigation, route }: Props) {
           </>
         )}
         {phase === 'confirm' && (
-          <>
-            <View className="bg-raised rounded-2xl p-6 items-center gap-3">
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerClassName="gap-3 pb-4"
+          >
+            <View className="bg-raised rounded-2xl p-5 items-center gap-3">
               <Text className="text-text-secondary">
                 {snapshot?.certain
                   ? t('repCounting.confirm.counted', {
@@ -506,12 +958,154 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                   +
                 </Button>
               </View>
-              {tips && (
+              {tips && !formResult && (
                 <Text className="text-text-secondary text-center">
                   {tipText(tips)}
                 </Text>
               )}
             </View>
+
+            {formResult && formExercise && (
+              <View className="bg-raised rounded-2xl p-4 gap-3">
+                <View className="items-center">
+                  <FormHeightGraph
+                    points={confirmedGraph}
+                    width={Math.min(280, window.width - 72)}
+                    height={64}
+                  />
+                </View>
+
+                {formResult.reps.length > 0 && (
+                  <View className="gap-1">
+                    <View className="flex-row border-b border-border pb-1">
+                      <Text className="flex-1 text-text-secondary text-xs font-semibold">
+                        {t('repCounting.form.table.rep', {
+                          defaultValue: 'Rep',
+                        })}
+                      </Text>
+                      <Text className="flex-1 text-text-secondary text-xs font-semibold text-right">
+                        {t('repCounting.form.table.lift', {
+                          defaultValue: 'Lift',
+                        })}
+                      </Text>
+                      <Text className="flex-1 text-text-secondary text-xs font-semibold text-right">
+                        {t('repCounting.form.table.lower', {
+                          defaultValue: 'Lower',
+                        })}
+                      </Text>
+                      <Text className="flex-1 text-text-secondary text-xs font-semibold text-right">
+                        {t('repCounting.form.table.speed', {
+                          defaultValue: 'Vs 1',
+                        })}
+                      </Text>
+                      <Text className="flex-1 text-text-secondary text-xs font-semibold text-right">
+                        {t('repCounting.form.table.checks', {
+                          defaultValue: 'Checks',
+                        })}
+                      </Text>
+                    </View>
+                    {formResult.reps.map((r) => {
+                      const pct =
+                        r.speedVsFirst !== null
+                          ? Math.round((r.speedVsFirst - 1) * 100)
+                          : null;
+                      return (
+                        <View key={r.rep} className="flex-row py-1">
+                          <Text
+                            className="flex-1 text-text-primary text-xs"
+                            style={TABULAR}
+                          >
+                            {formatLocalizedNumber(r.rep)}
+                          </Text>
+                          <Text
+                            className="flex-1 text-text-primary text-xs text-right"
+                            style={TABULAR}
+                          >
+                            {r.liftMs !== null
+                              ? t('repCounting.form.secondsShort', {
+                                  defaultValue: '{{sec}}s',
+                                  sec: formatLocalizedNumber(r.liftMs / 1000, {
+                                    minimumFractionDigits: 1,
+                                    maximumFractionDigits: 1,
+                                  }),
+                                })
+                              : '—'}
+                          </Text>
+                          <Text
+                            className="flex-1 text-text-primary text-xs text-right"
+                            style={TABULAR}
+                          >
+                            {r.lowerMs !== null
+                              ? t('repCounting.form.secondsShort', {
+                                  defaultValue: '{{sec}}s',
+                                  sec: formatLocalizedNumber(r.lowerMs / 1000, {
+                                    minimumFractionDigits: 1,
+                                    maximumFractionDigits: 1,
+                                  }),
+                                })
+                              : '—'}
+                          </Text>
+                          <Text
+                            className="flex-1 text-text-primary text-xs text-right"
+                            style={TABULAR}
+                          >
+                            {pct !== null
+                              ? `${pct > 0 ? '+' : ''}${pct}%`
+                              : '—'}
+                          </Text>
+                          <Text className="flex-1 text-text-primary text-xs text-right">
+                            {r.off.length === 0
+                              ? '✓'
+                              : r.off
+                                  .map((id) => getFormCheckLabel(id, t))
+                                  .join(', ')}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+
+                <View className="gap-1">
+                  {formatFormSummaryLines(formResult, t).map((line, idx) => (
+                    <Text key={idx} className="text-text-primary text-xs">
+                      {line}
+                    </Text>
+                  ))}
+                </View>
+
+                {formResult.cues.length > 0 && (
+                  <View className="gap-1.5 pt-1">
+                    {Array.from(new Set(formResult.cues.map((c) => c.id)))
+                      .filter((id) => !dismissedCueIds.includes(id))
+                      .map((cueId) => (
+                        <Pressable
+                          key={cueId}
+                          onPress={() => {
+                            setFormCheckDisabled(formExercise, cueId, true);
+                            setDismissedCueIds((prev) => [...prev, cueId]);
+                          }}
+                          className="bg-background px-3 py-2 rounded-lg"
+                        >
+                          <Text className="text-text-secondary text-xs text-center">
+                            {t('repCounting.form.cueWrong', {
+                              defaultValue:
+                                'This cue was wrong ({{check}}) — turn off for {{exercise}}',
+                              check: getFormCheckLabel(cueId, t),
+                              exercise: exerciseName,
+                            })}
+                          </Text>
+                        </Pressable>
+                      ))}
+                  </View>
+                )}
+
+                <Text className="text-text-secondary text-xs text-center">
+                  {safetyCopy.shortLine}
+                </Text>
+              </View>
+            )}
+
             <View className="gap-3">
               <Button
                 variant="secondary"
@@ -534,7 +1128,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                   : t('repCounting.confirm.done', { defaultValue: 'Done' })}
               </Button>
             </View>
-          </>
+          </ScrollView>
         )}
       </View>
     </View>

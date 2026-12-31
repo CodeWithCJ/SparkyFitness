@@ -20,6 +20,7 @@ import type {
   IndividualSessionResponse,
   MedicationEntry,
   MindfulnessSessionResponse,
+  MovementGuideResponse,
   OralCareSessionResponse,
   OralCareType,
   PresetSessionResponse,
@@ -681,7 +682,12 @@ export type RootStackParamList = {
     teach?: boolean;
   };
   MovementGuide: { exerciseId: string; exerciseName: string };
-  MovementReview: { exerciseId?: string; exerciseName: string };
+  MovementReview: {
+    exerciseId?: string;
+    exerciseName?: string;
+    mode?: 'add' | 'replace';
+    existingGuide?: MovementGuideResponse;
+  };
   Machines: undefined;
   MachineForm: { machineId?: string };
   FoodSettings: SettingsTargetParams;

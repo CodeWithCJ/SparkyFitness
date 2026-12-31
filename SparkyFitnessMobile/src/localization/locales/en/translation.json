@@ -16601,7 +16601,19 @@
       "counted_one": "We counted {{count}} rep. Is that right?",
       "counted_other": "We counted {{count}} reps. Is that right?",
       "adjust": "Adjust",
-      "hideAdjust": "Hide adjustments"
+      "hideAdjust": "Hide adjustments",
+      "depthDiffersTitle": "Depth differs from your saved guide",
+      "depthDiffersBody": "These reps reach a different depth than your existing guide. Add them together or replace the old guide?",
+      "addToExisting": "Add reps",
+      "replaceExisting": "Replace",
+      "playAsLive": "Play as live",
+      "twoAnglesTitle": "This video shows more than one camera angle. Pick one part to save:",
+      "anglePart": "Part {{num}} ({{view}})",
+      "slowMotion": "Was this slow motion?",
+      "replaceCompareTitle": "Replacing saved guide",
+      "oldGuide": "Previous",
+      "newGuide": "New",
+      "savedAsNewAngle": "Saved as a new {{view}} guide"
     },
     "joint": {
       "knee": "Knee",
@@ -16617,7 +16629,8 @@
     "view": {
       "front": "Front",
       "diagonal": "Diagonal",
-      "side": "Side"
+      "side": "Side",
+      "wrist": "Wrist"
     },
     "video": {
       "noPerson": "No person was found in that video",
@@ -16636,7 +16649,103 @@
       "record": "Record",
       "pickVideo": "Pick video",
       "privacy": "Videos stay on this phone and are not kept by SparkyFitness. Only the movement guide is saved. Only use videos you may use.",
-      "summary": "Joint: {{joint}}. Filmed from: {{view}}."
+      "summary": "Joint: {{joint}}. Filmed from: {{view}}.",
+      "deleteAngleTitle": "Remove {{angle}} guide?",
+      "deleteAngleConfirm": "This removes the saved {{angle}} movement guide.",
+      "anglesCount_one": "{{count}} angle guide saved",
+      "anglesCount_other": "{{count}} angle guides saved",
+      "legacyPrompt": "This guide was saved before form tracking. Record or pick a new video to add form reference checks.",
+      "formIncluded": "Form checks included",
+      "addReps": "Add reps",
+      "replace": "Replace",
+      "serverOutdated": "Saved for counting. Update your server to save form checks.",
+      "factDepth": "Depth: {{usual}}% (varied by {{varied}}%)",
+      "factPace": "Pace: {{lower}}s down, {{lift}}s up",
+      "factLean": "Lean: {{usual}}° (varied by {{varied}}°)",
+      "factHeels": "Heels: {{usual}}° lift (varied by {{varied}}°)",
+      "factStraight": "Standing straight: {{usual}}° (varied by {{varied}}°)",
+      "legacyFacts": "Bend range: {{deg}}°{{pace}}",
+      "legacyPace": "{{sec}}s per rep"
+    },
+    "form": {
+      "viewLabel": "Camera angle:",
+      "unmuteVoice": "Unmute voice",
+      "muteVoice": "Mute voice",
+      "speedVsRep1": "{{percent}}% vs rep 1",
+      "secondsShort": "{{sec}}s",
+      "cueWrong": "This cue was wrong ({{check}}) — turn off for {{exercise}}",
+      "detailTitle": "Form check",
+      "removeDetails": "Remove form details",
+      "detailSet_one": "Set {{num}} ({{count}} rep)",
+      "detailSet_other": "Set {{num}} ({{count}} reps)",
+      "detailClean": "In range",
+      "settingsTitle": "Form feedback settings",
+      "enableCues": "Live form cues",
+      "enableSpokenCues": "Spoken form cues",
+      "depthGoalLabel": "Depth goal",
+      "depthUsual": "Usual",
+      "depthParallel": "Parallel",
+      "depthDeeper": "Deeper",
+      "disabledChecksLabel": "Turned off checks (tap to turn back on)",
+      "table": {
+        "rep": "Rep",
+        "lift": "Lift",
+        "lower": "Lower",
+        "speed": "Vs 1",
+        "checks": "Checks"
+      },
+      "safetyNotice": {
+        "title": "Use this as a reference only.",
+        "body": "These cues are estimates from your camera. They can be wrong or miss a problem, and following them blindly could lead to injury. The app cannot see a rounded back or tell whether a lift is safe for you. Learn the movement from a qualified trainer. Ask a doctor or physiotherapist first if you have an injury or health condition. Stop if you feel pain.",
+        "shortLine": "Estimates only. Stop if it hurts.",
+        "confirm": "Got it",
+        "decline": "Not now"
+      },
+      "phase": {
+        "floor": "Floor",
+        "lift": "Lift",
+        "top": "Top",
+        "lower": "Lower",
+        "start": "Start",
+        "down": "Down",
+        "bottom": "Bottom",
+        "up": "Up"
+      },
+      "check": {
+        "hands": "Hands",
+        "shoulders": "Shoulders",
+        "hips": "Hips",
+        "knees": "Knees",
+        "depth": "Depth",
+        "lean": "Lean",
+        "heels": "Heels",
+        "straight": "Lockout",
+        "slowing": "Speed"
+      },
+      "cue": {
+        "depth": "Go a bit deeper",
+        "knees": "Keep knees tracking over toes",
+        "shoulders": "Keep shoulders level",
+        "hips": "Keep hips level",
+        "straight": "Finish tall at the top",
+        "hands": "Keep hands steady",
+        "lean": "Stay balanced over midfoot",
+        "heels": "Keep heels down",
+        "slowing": "Pace slowed down"
+      },
+      "ref": {
+        "frontGuide": "Using your front guide",
+        "sideGuide": "Using your side guide",
+        "firstReps": "Using your first reps",
+        "library": "Using exercise reference"
+      },
+      "summary": {
+        "noReps": "No full reps detected in this set.",
+        "cameraMoved": "The camera angle shifted mid-set, so live form cues were paused.",
+        "noOffChecks": "All tracked checks stayed within your reference range.",
+        "offCheck": "{{check}} drifted on rep {{reps}}.",
+        "speedDrop": "The last rep slowed down by {{percent}}% compared with rep 1."
+      }
     },
     "export": {
       "failed": "Could not export",
