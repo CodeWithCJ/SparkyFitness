@@ -1083,7 +1083,7 @@ async function getCustomCategories(userId: string) {
   try {
     const result = await client.query(
       `SELECT id, name, display_name, frequency, measurement_type, data_type,
-              is_routine, routine_group, notes, schedule_type,
+              is_archived, is_routine, routine_group, notes, schedule_type,
               schedule_days_of_week, schedule_interval_days,
               schedule_start_date::TEXT AS schedule_start_date,
               reminder_times
@@ -1102,6 +1102,7 @@ interface CustomCategoryRow {
   frequency: string;
   measurement_type: string;
   data_type: string | null;
+  is_archived?: boolean;
   is_routine?: boolean;
   routine_group?: string | null;
   notes?: string | null;
@@ -1120,7 +1121,7 @@ export interface CreateCustomCategoryData extends DatabaseCustomCategoriesMutato
 
 export type UpdateCustomCategoryData = DatabaseCustomCategoriesMutator;
 
-const ROUTINE_COLUMNS = [
+const OPTIONAL_CATEGORY_COLUMNS = [
   'is_routine',
   'routine_group',
   'notes',
@@ -1129,6 +1130,7 @@ const ROUTINE_COLUMNS = [
   'schedule_interval_days',
   'schedule_start_date',
   'reminder_times',
+  'is_archived',
 ] as const;
 
 async function createCustomCategoryWithClient(
@@ -1140,7 +1142,7 @@ async function createCustomCategoryWithClient(
   // caller never applies its own defaults to a category someone else made.
   const columns =
     'id, name, display_name, frequency, measurement_type, data_type, ' +
-    'is_routine, routine_group, notes, schedule_type, schedule_days_of_week, ' +
+    'is_archived, is_routine, routine_group, notes, schedule_type, schedule_days_of_week, ' +
     'schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date, ' +
     'reminder_times';
   const result = await client.query(
@@ -1197,7 +1199,8 @@ async function updateCustomCategory(
   id: string,
   userId: string,
   actingUserId: string,
-  updateData: UpdateCustomCategoryData
+  updateData: UpdateCustomCategoryData,
+  options?: { requireArchived?: boolean }
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
@@ -1211,11 +1214,11 @@ async function updateCustomCategory(
       id,
       userId,
     ];
-    // Routine columns are set only when the update carries a defined value: an
+    // Optional columns are set only when the update carries a defined value: an
     // omitted key or an explicit undefined keeps the stored value, and an
     // explicit null clears it, which COALESCE cannot do.
-    const routineSets: string[] = [];
-    for (const column of ROUTINE_COLUMNS) {
+    const optionalSets: string[] = [];
+    for (const column of OPTIONAL_CATEGORY_COLUMNS) {
       if (
         !Object.prototype.hasOwnProperty.call(updateData, column) ||
         updateData[column] === undefined
@@ -1227,23 +1230,29 @@ async function updateCustomCategory(
           ? (updateData.is_routine ?? false)
           : updateData[column];
       params.push(value);
-      routineSets.push(`${column} = $${params.length}`);
+      optionalSets.push(`${column} = $${params.length}`);
     }
-    const routineSql =
-      routineSets.length > 0
-        ? `,\n        ${routineSets.join(',\n        ')}`
+    const clearDisplayName =
+      Object.prototype.hasOwnProperty.call(updateData, 'display_name') &&
+      updateData.display_name === null;
+    const optionalSql =
+      optionalSets.length > 0
+        ? `,\n        ${optionalSets.join(',\n        ')}`
         : '';
+    const archivedGuard = options?.requireArchived
+      ? ' AND is_archived = true'
+      : '';
     const result = await client.query(
       `UPDATE custom_categories SET
         name = COALESCE($1, name),
-        display_name = COALESCE($2, display_name),
+        display_name = ${clearDisplayName ? '$2::text' : 'COALESCE($2, display_name)'},
         frequency = COALESCE($3, frequency),
         measurement_type = COALESCE($4, measurement_type),
         data_type = COALESCE($5, data_type),
         updated_at = now(),
-        updated_by_user_id = $6${routineSql}
-      WHERE id = $7 AND user_id = $8
-      RETURNING id, name, display_name, frequency, measurement_type, data_type,
+        updated_by_user_id = $6${optionalSql}
+      WHERE id = $7 AND user_id = $8${archivedGuard}
+      RETURNING id, name, display_name, frequency, measurement_type, data_type, is_archived,
         is_routine, routine_group, notes, schedule_type, schedule_days_of_week,
         schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date,
         reminder_times`,
@@ -1254,18 +1263,47 @@ async function updateCustomCategory(
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCustomCategory(id: any, userId: any) {
-  const client = await getClient(userId); // User-specific operation
+async function archiveCustomCategory(
+  id: string,
+  userId: string,
+  actingUserId: string
+): Promise<boolean> {
+  const client = await getClient(userId, actingUserId);
   try {
     const result = await client.query(
-      'DELETE FROM custom_categories WHERE id = $1 AND user_id = $2 RETURNING id',
-      [id, userId]
+      `UPDATE custom_categories SET is_archived = true, updated_at = now(), updated_by_user_id = $3
+       WHERE id = $1 AND user_id = $2 RETURNING id`,
+      [id, userId, actingUserId]
     );
-    return result.rowCount > 0;
+    return result.rows.length > 0;
   } finally {
     client.release();
   }
+}
+async function deleteCustomCategory(
+  id: string,
+  userId: string,
+  actingUserId: string = userId
+): Promise<boolean> {
+  return withTransaction(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const category = await client.query(
+        'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        [id, userId]
+      );
+      if (!category.rowCount) return false;
+      await client.query(
+        'DELETE FROM custom_measurements WHERE category_id = $1 AND user_id = $2',
+        [id, userId]
+      );
+      await client.query(
+        'DELETE FROM custom_categories WHERE id = $1 AND user_id = $2',
+        [id, userId]
+      );
+      return true;
+    }
+  );
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function getCustomCategoryOwnerId(id: any, userId: any) {
@@ -1496,14 +1534,13 @@ async function getCustomMeasurementsByDateRange(
   const client = await getClient(userId); // User-specific operation
   try {
     let query =
-      'SELECT category_id, entry_date, entry_timestamp, entry_date AS date, entry_hour AS hour, value, entry_timestamp AS timestamp FROM custom_measurements WHERE user_id = $1 AND category_id = $2 AND entry_date BETWEEN $3 AND $4';
+      'SELECT cm.category_id, cm.entry_date, cm.entry_timestamp, cm.entry_date AS date, cm.entry_hour AS hour, cm.value, cm.entry_timestamp AS timestamp FROM custom_measurements cm JOIN custom_categories cc ON cc.id = cm.category_id AND cc.user_id = cm.user_id WHERE cm.user_id = $1 AND cm.category_id = $2 AND cm.entry_date BETWEEN $3 AND $4';
     const queryParams = [userId, categoryId, startDate, endDate];
     if (source) {
-      query += ' AND source = $5';
+      query += ' AND cm.source = $5';
       queryParams.push(source);
     }
-    query +=
-      ' ORDER BY custom_measurements.entry_date, custom_measurements.entry_timestamp';
+    query += ' ORDER BY cm.entry_date, cm.entry_timestamp';
     const result = await client.query(query, queryParams);
     return result.rows;
   } finally {
@@ -1536,6 +1573,52 @@ async function lockCustomMeasurementDaysWithClient(
      ) ordered`,
     [userId, categoryIds, entryDates]
   );
+}
+
+async function lockWritableCustomCategoriesWithClient(
+  client: PoolClient,
+  userId: string,
+  categoryIds: string[]
+) {
+  const uniqueIds = [...new Set(categoryIds)].sort();
+  if (uniqueIds.length === 0) return;
+  const locked =
+    uniqueIds.length === 1
+      ? await client.query(
+          'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2 FOR SHARE',
+          [uniqueIds[0], userId]
+        )
+      : await client.query(
+          'SELECT id FROM custom_categories WHERE user_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR SHARE',
+          [userId, uniqueIds]
+        );
+  const lockedCount = locked.rowCount ?? locked.rows.length;
+  if (lockedCount !== uniqueIds.length) {
+    // FOR SHARE enforces the UPDATE RLS policy, so a read-only delegate sees
+    // fewer rows here than under plain SELECT. Surface 42501/403 instead of
+    // masking permission denial as a missing category.
+    const readable =
+      uniqueIds.length === 1
+        ? await client.query(
+            'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2',
+            [uniqueIds[0], userId]
+          )
+        : await client.query(
+            'SELECT id FROM custom_categories WHERE user_id = $1 AND id = ANY($2::uuid[])',
+            [userId, uniqueIds]
+          );
+    const readableCount = readable.rowCount ?? readable.rows.length;
+    if (readableCount > lockedCount) {
+      throw Object.assign(
+        new Error('Not allowed to change this measurement.'),
+        {
+          code: '42501',
+          statusCode: 403,
+        }
+      );
+    }
+    throw new Error('Custom category not found.');
+  }
 }
 
 /**
@@ -1593,6 +1676,7 @@ async function upsertCustomMeasurementWithClient(
   // For 'Unlimited' and 'All' frequencies, always insert a new entry.
   // For 'Daily' and 'Hourly', check for existing entries to update.
   if (frequency === 'Unlimited' || frequency === 'All') {
+    await lockWritableCustomCategoriesWithClient(client, userId, [categoryId]);
     // Add updated_by_user_id and created_by_user_id to insert query
     query = `
         INSERT INTO custom_measurements (user_id, category_id, value, entry_date, entry_hour, entry_timestamp, notes, created_by_user_id, updated_by_user_id, created_at, updated_at, source)
@@ -1611,12 +1695,15 @@ async function upsertCustomMeasurementWithClient(
       source,
     ];
   } else {
+    // Acquire the day advisory lock before the category FOR SHARE lock so
+    // lock order matches bodyCompositionImportService and avoids deadlocks.
     await lockCustomMeasurementDaysWithClient(
       client,
       userId,
       [categoryId],
       [entryDate]
     );
+    await lockWritableCustomCategoriesWithClient(client, userId, [categoryId]);
     // For 'Daily' and 'Hourly', check if an entry already exists for the given user, category, date, hour (if applicable) and source
     let existingEntryQuery = `
         SELECT id FROM custom_measurements
@@ -1702,9 +1789,8 @@ async function upsertCustomMeasurement(
   userTimezone?: string | null
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
-  const inTransaction = frequency !== 'Unlimited' && frequency !== 'All';
   try {
-    if (inTransaction) await client.query('BEGIN');
+    await client.query('BEGIN');
     const row = await upsertCustomMeasurementWithClient(
       client,
       userId,
@@ -1719,10 +1805,10 @@ async function upsertCustomMeasurement(
       source,
       userTimezone
     );
-    if (inTransaction) await client.query('COMMIT');
+    await client.query('COMMIT');
     return row;
   } catch (error) {
-    if (inTransaction) await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally {
     client.release();
@@ -1832,9 +1918,8 @@ async function bulkUpsertCustomMeasurements(
       winnerByKey.set(key, i); // last row in payload order wins
     }
     const keyedWinnerIndexes = [...winnerByKey.values()];
-    // One superset SELECT for all keyed rows, then exact per-key matching in
-    // JS (mirrors the per-record existence SELECT semantics).
-    const existingByKey = new Map<string, Record<string, unknown>>();
+    // Acquire day advisory locks before category FOR SHARE locks so lock order
+    // matches bodyCompositionImportService and avoids deadlocks.
     if (keyedWinnerIndexes.length > 0) {
       await lockCustomMeasurementDaysWithClient(
         client,
@@ -1842,6 +1927,16 @@ async function bulkUpsertCustomMeasurements(
         keyedWinnerIndexes.map((i) => prepared[i].categoryId),
         keyedWinnerIndexes.map((i) => prepared[i].entryDate)
       );
+    }
+    await lockWritableCustomCategoriesWithClient(
+      client,
+      userId,
+      rows.map((row) => row.categoryId)
+    );
+    // One superset SELECT for all keyed rows, then exact per-key matching in
+    // JS (mirrors the per-record existence SELECT semantics).
+    const existingByKey = new Map<string, Record<string, unknown>>();
+    if (keyedWinnerIndexes.length > 0) {
       const categoryIds = [
         ...new Set(keyedWinnerIndexes.map((i) => prepared[i].categoryId)),
       ];
@@ -2211,6 +2306,7 @@ export { deleteCheckInMeasurements };
 export { getCustomCategories };
 export { createCustomCategory };
 export { updateCustomCategory };
+export { archiveCustomCategory };
 export { deleteCustomCategory };
 export { getCustomMeasurementEntries };
 export { getCustomMeasurementEntriesByDate };
@@ -2897,7 +2993,7 @@ async function getFirstMeasurementDay(userId: string): Promise<string | null> {
     const result = await client.query(
       `SELECT TO_CHAR(LEAST(
          (SELECT MIN(entry_date) FROM check_in_measurements WHERE user_id = $1),
-         (SELECT MIN(entry_date) FROM custom_measurements WHERE user_id = $1)
+         (SELECT MIN(cm.entry_date) FROM custom_measurements cm JOIN custom_categories cc ON cc.id = cm.category_id AND cc.user_id = cm.user_id WHERE cm.user_id = $1)
        ), 'YYYY-MM-DD') AS day`,
       [userId]
     );
@@ -2939,6 +3035,7 @@ export default {
   getCustomCategories,
   createCustomCategory,
   updateCustomCategory,
+  archiveCustomCategory,
   deleteCustomCategory,
   getCustomMeasurementEntries,
   getCustomMeasurementEntriesByDate,

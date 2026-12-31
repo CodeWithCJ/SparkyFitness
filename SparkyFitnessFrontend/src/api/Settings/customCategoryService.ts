@@ -1,6 +1,7 @@
 import { apiCall } from '@/api/api';
 import {
   CreateCustomCategoriesRequest,
+  CustomCategoryDeleteMode,
   CustomCategoriesResponse,
   UpdateCustomCategoriesRequest,
 } from '@workspace/shared';
@@ -58,8 +59,14 @@ export const updateCategory = async (
   return { ...response, id: id };
 };
 
-export const deleteCategory = async (categoryId: string): Promise<void> => {
-  return apiCall(`/measurements/custom-categories/${categoryId}`, {
-    method: 'DELETE',
-  });
+export const deleteCategory = async (
+  categoryId: string,
+  mode: CustomCategoryDeleteMode = 'hide'
+): Promise<void> => {
+  return apiCall(
+    `/measurements/custom-categories/${encodeURIComponent(categoryId)}?mode=${mode}`,
+    {
+      method: 'DELETE',
+    }
+  );
 };

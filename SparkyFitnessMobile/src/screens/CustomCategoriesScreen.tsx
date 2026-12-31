@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
-  FlatList,
+  SectionList,
   Pressable,
   RefreshControl,
   Text,
@@ -11,7 +11,10 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { useCSSVariable } from 'uniwind';
-import { routineSummary as buildRoutineSummary } from '@workspace/shared';
+import {
+  routineSummary as buildRoutineSummary,
+  type CustomCategoryDeleteMode,
+} from '@workspace/shared';
 import FooterActionBar from '../components/FooterActionBar';
 import Icon from '../components/Icon';
 import StatusView from '../components/StatusView';
@@ -20,11 +23,13 @@ import Button from '../components/ui/Button';
 import {
   useCustomCategories,
   useDeleteCustomCategory,
+  useUpdateCustomCategory,
 } from '../hooks/useCustomMeasurements';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useAppLocale } from '../localization';
+import { CustomCategoryArchiveUnsupportedError } from '../services/api/measurementsApi';
 import { getCalendarWeekdayShortNames } from '../utils/calendarLocalization';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import type { CustomCategory } from '../types/customMeasurements';
@@ -37,7 +42,10 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const [accentColor] = useCSSVariable(['--color-accent-primary']) as [string];
+  const [accentColor, dangerColor] = useCSSVariable([
+    '--color-accent-primary',
+    '--color-icon-danger',
+  ]) as [string, string];
   const [refreshing, setRefreshing] = useState(false);
   const {
     data: categories = [],
@@ -47,6 +55,9 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
   } = useCustomCategories();
   const { mutateAsync: deleteCategory, isPending: isDeleting } =
     useDeleteCustomCategory();
+  const { mutateAsync: updateCategory, isPending: isUpdating } =
+    useUpdateCustomCategory();
+  const busy = isDeleting || isUpdating;
   const { isEnabled: isFeatureOn } = useMobileFeatures();
   const routinesFeatureOn = isFeatureOn('routines');
   const { preferences } = usePreferences();
@@ -62,51 +73,118 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
     setRefreshing(false);
   }, [refetch]);
 
-  const confirmDelete = useCallback(
-    (category: CustomCategory) => {
-      const label = category.display_name || category.name;
+  const changeVisibility = async (
+    id: string,
+    action: CustomCategoryDeleteMode | 'restore'
+  ) => {
+    try {
+      if (action === 'restore') {
+        await updateCategory({ id, payload: { is_archived: false } });
+      } else {
+        await deleteCategory({ id, mode: action });
+      }
+      Toast.show({
+        type: 'success',
+        text1:
+          action === 'restore'
+            ? t('customCategories.restoreSuccess', {
+                defaultValue: 'Category restored',
+              })
+            : action === 'hide'
+              ? t('customCategories.hiddenSuccess', {
+                  defaultValue: 'Category hidden',
+                })
+              : t('customCategories.deleteSuccess', {
+                  defaultValue: 'Category deleted',
+                }),
+      });
+    } catch (error) {
+      if (error instanceof CustomCategoryArchiveUnsupportedError) {
+        Toast.show({
+          type: 'error',
+          text1: t('customCategories.hideServerUpdateTitle', {
+            defaultValue: 'Server update required',
+          }),
+          text2: t('customCategories.hideServerUpdateMessage', {
+            defaultValue:
+              'Update your server before hiding categories so logged history is kept.',
+          }),
+        });
+        return;
+      }
+      Toast.show({
+        type: 'error',
+        text1:
+          action === 'delete_with_history'
+            ? t('customCategories.deleteFailed', {
+                defaultValue: 'Failed to delete category',
+              })
+            : t('customCategories.changeFailed', {
+                defaultValue: 'Failed to update category',
+              }),
+        text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
+      });
+    }
+  };
+
+  const confirmDelete = (category: CustomCategory) => {
+    const name = category.display_name || category.name;
+    const cancel = {
+      text: t('common.cancel', { defaultValue: 'Cancel' }),
+      style: 'cancel' as const,
+    };
+    const confirmPermanent = () =>
       Alert.alert(
-        t('customCategories.deleteTitle', { defaultValue: 'Delete category' }),
-        t('customCategories.deleteMessage', {
+        t('customCategories.permanentTitle', {
+          defaultValue: 'Delete permanently?',
+        }),
+        t('customCategories.permanentMessage', {
           defaultValue:
-            'Delete {{name}}? Measurements logged under it will no longer be available.',
-          name: label,
+            'This permanently deletes {{name}} and all measurements logged under it. This cannot be undone.',
+          name,
         }),
         [
+          cancel,
           {
-            text: t('common.cancel', { defaultValue: 'Cancel' }),
-            style: 'cancel',
-          },
-          {
-            text: t('common.delete', { defaultValue: 'Delete' }),
+            text: t('customCategories.deletePermanently', {
+              defaultValue: 'Delete permanently',
+            }),
             style: 'destructive',
-            onPress: async () => {
-              try {
-                await deleteCategory(category.id);
-                Toast.show({
-                  type: 'success',
-                  text1: t('customCategories.deleteSuccess', {
-                    defaultValue: 'Category deleted',
-                  }),
-                });
-              } catch {
-                Toast.show({
-                  type: 'error',
-                  text1: t('customCategories.deleteFailed', {
-                    defaultValue: 'Failed to delete category',
-                  }),
-                  text2: t('common.tryAgain', {
-                    defaultValue: 'Please try again.',
-                  }),
-                });
-              }
-            },
+            onPress: () => changeVisibility(category.id, 'delete_with_history'),
           },
         ]
       );
-    },
-    [deleteCategory, t]
-  );
+    if (category.is_archived) {
+      confirmPermanent();
+      return;
+    }
+    Alert.alert(
+      t('customCategories.removeTitle', {
+        defaultValue: 'Hide or delete {{name}}?',
+        name,
+      }),
+      t('customCategories.removeMessage', {
+        defaultValue:
+          'Hide this category to keep its history and remove it from new check-ins. You can show it again later. Deleting it also removes its history.',
+      }),
+      [
+        cancel,
+        {
+          text: t('customCategories.hide', {
+            defaultValue: 'Hide (keep history)',
+          }),
+          onPress: () => changeVisibility(category.id, 'hide'),
+        },
+        {
+          text: t('customCategories.deleteWithHistory', {
+            defaultValue: 'Delete including history',
+          }),
+          style: 'destructive',
+          onPress: confirmPermanent,
+        },
+      ]
+    );
+  };
 
   const header = useScreenHeader({
     title: t('customCategories.title', { defaultValue: 'Custom measurements' }),
@@ -183,6 +261,48 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
 
   const renderCategory = ({ item }: { item: CustomCategory }) => {
     const label = item.display_name || item.name;
+    if (item.is_archived) {
+      return (
+        <View className="bg-surface rounded-xl mb-3 px-4 flex-row items-center gap-3">
+          <Text
+            numberOfLines={1}
+            className="text-base text-text-muted flex-1 py-4"
+          >
+            {label}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('customCategories.showNamed', {
+              defaultValue: 'Show {{name}} again',
+              name: label,
+            })}
+            disabled={busy}
+            className="py-4 shrink-0"
+            onPress={() => changeVisibility(item.id, 'restore')}
+          >
+            <Text
+              numberOfLines={1}
+              className="text-sm font-semibold text-accent-primary"
+            >
+              {t('customCategories.showAgain', { defaultValue: 'Show again' })}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('customCategories.deleteNamed', {
+              defaultValue: 'Delete {{name}}',
+              name: label,
+            })}
+            disabled={busy}
+            hitSlop={{ top: 8, bottom: 8, left: 10, right: 10 }}
+            className="py-4 shrink-0"
+            onPress={() => confirmDelete(item)}
+          >
+            <Icon name="trash" size={20} color={dangerColor} />
+          </Pressable>
+        </View>
+      );
+    }
     const routine = routineSummary(item);
     const editLabel = t('customCategories.editNamed', {
       defaultValue: 'Edit {{name}}',
@@ -233,11 +353,11 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
             defaultValue: 'Delete {{name}}',
             name: label,
           })}
-          disabled={isDeleting}
+          disabled={busy}
           className="p-4"
           onPress={() => confirmDelete(item)}
         >
-          <Icon name="trash" size={20} color="#dc2626" />
+          <Icon name="trash" size={20} color={dangerColor} />
         </Pressable>
       </View>
     );
@@ -274,8 +394,25 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
       );
     }
     return (
-      <FlatList
-        data={categories}
+      <SectionList
+        sections={[
+          {
+            key: 'active',
+            data: categories.filter((category) => !category.is_archived),
+          },
+          {
+            key: 'hidden',
+            data: categories.filter((category) => category.is_archived),
+          },
+        ].filter((section) => section.data.length > 0)}
+        stickySectionHeadersEnabled={false}
+        renderSectionHeader={({ section }) =>
+          section.key === 'hidden' ? (
+            <Text className="text-xs font-bold text-text-muted uppercase tracking-wider mb-3">
+              {t('customCategories.hidden', { defaultValue: 'Hidden' })}
+            </Text>
+          ) : null
+        }
         keyExtractor={(item) => item.id}
         renderItem={renderCategory}
         contentContainerStyle={{
