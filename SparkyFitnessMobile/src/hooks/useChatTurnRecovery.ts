@@ -135,6 +135,8 @@ export function useChatTurnRecovery(
   owner: ServerConfig,
   /** The coach whose thread this is; null is the main Sparky chat. */
   coachId: string | null,
+  /** The chat it is saved in, which a new one has only once it was sent. */
+  getChatId: () => string | null,
   seed: Seed,
   settledTurnId: string | undefined,
   onRecovered: (history: Seed, turnId: string) => void,
@@ -198,7 +200,7 @@ export function useChatTurnRecovery(
         return;
       const readHistory = async () =>
         mapHistoryToInitialMessages(
-          await loadChatHistory(owner, signal, coachId)
+          await loadChatHistory(owner, signal, coachId, getChatId())
         );
       const result =
         terminal.current ??
@@ -249,7 +251,7 @@ export function useChatTurnRecovery(
     } finally {
       if (reader.current === controller) reader.current = undefined;
     }
-  }, [owner, coachId, onRecovered, onError]);
+  }, [owner, coachId, getChatId, onRecovered, onError]);
 
   useEffect(() => {
     function stopReader() {

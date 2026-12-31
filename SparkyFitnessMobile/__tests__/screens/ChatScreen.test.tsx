@@ -23,6 +23,7 @@ import {
   pickChatImagesFromLibrary,
 } from '../../src/utils/pickImage';
 import * as chatApi from '../../src/services/api/chatApi';
+import * as coachesApi from '../../src/services/api/coachesApi';
 import {
   chatFetch,
   NativeChatTransport,
@@ -454,6 +455,29 @@ jest.mock('../../src/hooks/useCoaches', () => ({
   useMarkCoachThreadRead: () => ({ mutate: mockCoaches.markRead }),
 }));
 
+const mockChats: {
+  data:
+    | { id: string | null; title: string | null; last_message_at: string }[]
+    | null
+    | undefined;
+  rename: jest.Mock;
+  remove: jest.Mock;
+  refetch: jest.Mock;
+} = { data: null, rename: jest.fn(), remove: jest.fn(), refetch: jest.fn() };
+jest.mock('../../src/hooks/useSparkyChats', () => ({
+  useSparkyChats: () => ({
+    data: mockChats.data,
+    isPending: false,
+    refetch: mockChats.refetch,
+  }),
+  useRenameSparkyChat: () => ({ mutate: mockChats.rename }),
+  useDeleteSparkyChat: () => ({ mutate: mockChats.remove }),
+}));
+const mockCreateChat = jest.fn();
+jest.mock('../../src/services/api/sparkyChatsApi', () => ({
+  createSparkyChat: () => mockCreateChat(),
+}));
+
 jest.mock('../../src/components/Icon', () => {
   const React = require('react');
   const { Text } = require('react-native');
@@ -538,6 +562,8 @@ beforeEach(() => {
   mockAuiListeners.clear();
   mockVoicePreferences.enabled = true;
   mockCoaches.available = false;
+  // A server with only the one chat.
+  mockChats.data = null;
   (global as any).__mockChatIsRunning = false;
   (global as any).__mockChatIsEmpty = true;
   (global as any).__mockCapturedOnError = undefined;
@@ -1376,7 +1402,12 @@ describe('ChatScreen history seeding', () => {
       expect(Toast.show).not.toHaveBeenCalled();
       expect(expoFetch).toHaveBeenCalledTimes(1);
       expect(mockReconnect).not.toHaveBeenCalled();
-      expect(load).toHaveBeenCalledWith(SERVER_CONFIG, expect.anything(), null);
+      expect(load).toHaveBeenCalledWith(
+        SERVER_CONFIG,
+        expect.anything(),
+        null,
+        null
+      );
     } finally {
       load.mockRestore();
     }
@@ -3007,5 +3038,236 @@ describe('ChatScreen coach thread after recovering a turn', () => {
       coachId: 'c1',
       upToMessageId: 'newer',
     });
+  });
+});
+
+describe('ChatScreen with several chats', () => {
+  const chats = [
+    { id: 'c1', title: 'Race week', last_message_at: '2026-12-30T10:00:00Z' },
+    { id: null, title: 'First', last_message_at: '2026-12-29T10:00:00Z' },
+  ];
+  const historyFor = () => mockUseChatHistory.mock.lastCall?.[0];
+  // A new chat is saved first, so its request comes as a promise.
+  const send = async () =>
+    (await mockTransportOptions.prepareSendMessagesRequest!({
+      messages: [{ role: 'user' }],
+    })) as { body: Record<string, unknown> };
+  const confirm = (alert: jest.SpyInstance) =>
+    alert.mock.lastCall[2][1].onPress();
+  let alert: jest.SpyInstance;
+  const trash = () =>
+    mockNavigation.setOptions.mock.calls
+      .at(-1)[0]
+      .unstable_headerRightItems()[0];
+
+  beforeEach(() => {
+    mockChats.data = chats;
+    mockCreateChat.mockResolvedValue({ id: 'c2' });
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => alert.mockRestore());
+
+  it('opens the chat used last and sends to it', async () => {
+    const screen = renderScreen();
+    expect(
+      await screen.findByLabelText('Race week. Show your chats')
+    ).toBeTruthy();
+    expect(historyFor()).toEqual({
+      enabled: true,
+      coachId: null,
+      chatId: 'c1',
+    });
+    const { body } = await send();
+    expect(body.chatId).toBe('c1');
+    expect(body.conversationId).toMatch(/:c1$/);
+  });
+
+  it('sends to the original chat as before', async () => {
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    fireEvent.press(screen.getByTestId('chat-row-original'));
+    expect(historyFor()).toEqual({
+      enabled: true,
+      coachId: null,
+      chatId: null,
+    });
+    const { body } = await send();
+    expect(body).not.toHaveProperty('chatId');
+    expect(body).not.toHaveProperty('conversationId');
+  });
+
+  it('saves a new chat once, with its first message, and keeps the thread', async () => {
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    fireEvent.press(screen.getByTestId('chat-list-new'));
+    expect(screen.getByLabelText('New chat. Show your chats')).toBeTruthy();
+    expect(mockCreateChat).not.toHaveBeenCalled();
+    expect(trash().disabled).toBe(true);
+    expect(historyFor()).toMatchObject({ enabled: false });
+    const mounted = mockRuntimeMount.mock.calls.length;
+
+    await act(async () => {
+      expect((await send()).body.chatId).toBe('c2');
+    });
+    await act(async () => {
+      expect((await send()).body.chatId).toBe('c2');
+    });
+    expect(mockCreateChat).toHaveBeenCalledTimes(1);
+    expect(mockRuntimeMount).toHaveBeenCalledTimes(mounted);
+    // Loading its history now would replace the thread.
+    expect(historyFor()).toMatchObject({ enabled: false, chatId: 'c2' });
+
+    fireEvent.press(screen.getByTestId('chat-row-c1'));
+    expect(historyFor()).toMatchObject({ enabled: true, chatId: 'c1' });
+  });
+
+  it('leaves a newer chat alone when an older one is saved late', async () => {
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    let saveFirst: (chat: { id: string }) => void = () => {};
+    mockCreateChat.mockReturnValueOnce(
+      new Promise((resolve) => (saveFirst = resolve))
+    );
+    fireEvent.press(screen.getByTestId('chat-list-new'));
+    const first = send();
+    fireEvent.press(screen.getByTestId('chat-list-new'));
+    mockCreateChat.mockResolvedValueOnce({ id: 'c3' });
+    await act(async () => {
+      expect((await send()).body.chatId).toBe('c3');
+    });
+    const mounted = mockRuntimeMount.mock.calls.length;
+    await act(async () => {
+      saveFirst({ id: 'c2' });
+      await first;
+    });
+    expect(historyFor()).toMatchObject({ enabled: false, chatId: 'c3' });
+    expect(mockRuntimeMount).toHaveBeenCalledTimes(mounted);
+  });
+
+  it('starts a new chat empty, whatever the original has cached', async () => {
+    mockUseChatHistory.mockReturnValue({
+      data: [{ id: 'old', role: 'user', parts: [] }],
+      isLoading: false,
+    } as any);
+    const captured = () => Reflect.get(globalThis, '__mockCapturedMessages');
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    expect(captured()).toHaveLength(1);
+    fireEvent.press(screen.getByTestId('chat-list-new'));
+    expect(captured()).toEqual([]);
+  });
+
+  it('starts a new conversation in the original chat once it was deleted', async () => {
+    const conversation = () =>
+      (mockTransportOptions as unknown as { body: { conversationId: string } })
+        .body.conversationId;
+    mockChats.data = [chats[1]!];
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    const before = conversation();
+    expect(before).toBeTruthy();
+    act(() => trash().onPress());
+    act(() => confirm(alert));
+    act(() => mockChats.remove.mock.lastCall[1].onSuccess());
+    fireEvent.press(screen.getByTestId('chat-row-original'));
+    expect(conversation()).toBeTruthy();
+    expect(conversation()).not.toBe(before);
+  });
+
+  it('tries to save a new chat again after a failure', async () => {
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    fireEvent.press(screen.getByTestId('chat-list-new'));
+    mockCreateChat.mockRejectedValueOnce(new Error('offline'));
+    await expect(send()).rejects.toThrow('offline');
+    await act(async () => {
+      expect((await send()).body.chatId).toBe('c2');
+    });
+  });
+
+  it('deletes only the open chat, then opens a new one', async () => {
+    const clearAll = jest.spyOn(chatApi, 'clearAllChatHistory');
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    expect(trash().accessibilityLabel).toBe('Delete chat');
+    act(() => trash().onPress());
+    expect(alert.mock.lastCall[0]).toBe('Delete this chat?');
+    expect(alert.mock.lastCall[1]).toContain('“Race week”');
+    act(() => confirm(alert));
+    expect(mockChats.remove.mock.lastCall[0]).toBe('c1');
+    act(() => mockChats.remove.mock.lastCall[1].onSuccess());
+    expect(screen.getByLabelText('New chat. Show your chats')).toBeTruthy();
+    expect(clearAll).not.toHaveBeenCalled();
+  });
+
+  it('stays in the open chat when another one is deleted', async () => {
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    fireEvent.press(screen.getByLabelText('Options for First'));
+    fireEvent.press(screen.getByText('Delete'));
+    act(() => confirm(alert));
+    expect(mockChats.remove.mock.lastCall[0]).toBeNull();
+    act(() => mockChats.remove.mock.lastCall[1].onSuccess());
+    expect(screen.getByLabelText('Race week. Show your chats')).toBeTruthy();
+  });
+
+  it('never clears everything when the list did not load', async () => {
+    mockChats.data = undefined;
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    expect(trash().accessibilityLabel).toBe('Delete chat');
+    act(() => trash().onPress());
+    act(() => confirm(alert));
+    expect(mockChats.remove.mock.lastCall[0]).toBeNull();
+  });
+
+  it("clears only the coach's messages in its thread", async () => {
+    mockCoaches.available = true;
+    const clearAll = jest.spyOn(chatApi, 'clearAllChatHistory');
+    const clearCoach = jest
+      .spyOn(coachesApi, 'clearCoachThread')
+      .mockResolvedValue(undefined);
+    const screen = renderScreen('coach-1');
+    await screen.findByTestId('composer-send');
+    expect(screen.queryByTestId('chat-list-open')).toBeNull();
+    const { body } = await send();
+    expect(body).not.toHaveProperty('chatId');
+    expect(trash().accessibilityLabel).toBe('Clear chat');
+    act(() => trash().onPress());
+    const mounted = mockRuntimeMount.mock.calls.length;
+    await act(async () => confirm(alert));
+    expect(clearCoach).toHaveBeenCalledWith('coach-1');
+    expect(clearAll).not.toHaveBeenCalled();
+    expect(mockRuntimeMount.mock.calls.length).toBeGreaterThan(mounted);
+  });
+
+  it('says so when the messages do not load', async () => {
+    const refetch = jest.fn();
+    mockUseChatHistory.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch,
+    } as any);
+    const screen = renderScreen();
+    fireEvent.press((await screen.findAllByText('Retry'))[0]);
+    expect(refetch).toHaveBeenCalled();
+    expect(screen.queryByTestId('composer-send')).toBeNull();
+  });
+
+  it('keeps the one chat of an older server as it was', async () => {
+    mockChats.data = null;
+    const clearAll = jest
+      .spyOn(chatApi, 'clearAllChatHistory')
+      .mockResolvedValue(undefined);
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    expect(screen.queryByTestId('chat-list-open')).toBeNull();
+    const { body } = await send();
+    expect(body).not.toHaveProperty('chatId');
+    expect(trash().accessibilityLabel).toBe('Clear chat');
+    act(() => trash().onPress());
+    await act(async () => confirm(alert));
+    expect(clearAll).toHaveBeenCalledTimes(1);
   });
 });

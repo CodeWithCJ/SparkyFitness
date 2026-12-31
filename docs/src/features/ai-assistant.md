@@ -7,9 +7,22 @@ Ask for a food, a workout, a measurement or an opinion on your data in plain wor
 1. Press the chat button in the bottom right corner, on any page.
 2. Type the request, or press the microphone and speak it.
 3. Read the answer. New entries are saved right away; before anything is replaced or deleted, choose **Allow** or **Deny** on the card.
-4. Press the trash icon to clear the thread.
+4. Press **New** to start another chat. The name beside it shows your earlier ones.
 
 If the reply says no AI service is set, check **Settings → Developer & Integrations → AI Service** for an active provider; that is the one thing to check.
+
+### Your chats
+
+The website and the app show the same chats, and Sparky opens the one you used last. A chat is named after its first message until you rename it.
+
+| Control | What it does |
+| --- | --- |
+| The chat's name | Lists your chats, the one used last first |
+| **New** | Opens an empty chat. It is saved with its first message |
+| **⋯** on a chat | **Rename** or **Delete** |
+| Trash icon | Deletes the open chat, after asking. In a coach's thread it deletes the messages with that coach; the coach and its settings stay |
+
+You can open another chat, or close Sparky, while an answer is being written. Sparky finishes it, and it is there when you come back. The stop button ends the answer and keeps what was written so far.
 
 ### Core AI Features
 
@@ -28,7 +41,7 @@ If the reply says no AI service is set, check **Settings → Developer & Integra
 - **Image Upload**: Send photos for food analysis
 - **Meal description**: Describe a meal in words (or dictate it on mobile) and review the estimate card before logging. See [Food Search](/features/food/food-search#describe-a-meal)
 - **Text Input**: Natural language food descriptions, questions, and commands
-- **History**: Persistent chat conversation history with session grouping
+- **History**: Every chat is kept until you delete it. See [Your chats](#your-chats)
 - **Metadata Storage**: Stores structured data like food options, exercise suggestions within chat history
 - **Settings**: Direct access to AI service configuration
 - **Chatbot tools** (web): choose which kinds of tools the assistant may use. While Medications is turned off on the website (**Settings → Features**), its chip is left out, with one "Some features are turned off · Manage" line. Only the chip leaves: your selection stays as it was, and turning Medications off does not take the assistant's medication tools away

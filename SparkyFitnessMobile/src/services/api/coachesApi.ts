@@ -77,6 +77,15 @@ export const markCoachThreadRead = (
     body: { coach_id: coachId, up_to_message_id: upToMessageId },
   });
 
+/** Deletes the thread's messages; the coach and its settings stay. */
+export const clearCoachThread = (coachId: string): Promise<void> =>
+  apiFetch<void>({
+    endpoint: `${BASE}/${encodeURIComponent(coachId)}/messages`,
+    serviceName: SERVICE,
+    operation: 'clear coach messages',
+    method: 'DELETE',
+  });
+
 /** Unread messages with their text, newest first, for notifications. */
 export const fetchUnreadCoachMessages = (
   since?: string | null

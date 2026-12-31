@@ -70,11 +70,13 @@ export default function OutsideSourceLine({
     setFailed(false);
     try {
       await deleteChatMessage(saved);
-      await queryClient.cancelQueries({ queryKey: chatHistoryQueryKey });
       queryClient.setQueriesData<{ id: string }[]>(
         { queryKey: chatHistoryQueryKey },
         (entries) => entries?.filter((entry) => entry.id !== saved)
       );
+      // Loads again what was on its way with the message still in it. Cancelling
+      // instead would also end the first load of a chat opened meanwhile.
+      void queryClient.invalidateQueries({ queryKey: chatHistoryQueryKey });
       await aui.message().delete();
     } catch {
       setFailed(true);
@@ -137,7 +139,9 @@ export default function OutsideSourceLine({
           disabled={deleting || running}
           onPress={onClearChat}
         >
-          {t('chat.outsideSource.clear', { defaultValue: 'Clear chat' })}
+          {t('chat.outsideSource.clear', {
+            defaultValue: 'Delete this conversation',
+          })}
         </SourceLink>
       </View>
       {deleting && (

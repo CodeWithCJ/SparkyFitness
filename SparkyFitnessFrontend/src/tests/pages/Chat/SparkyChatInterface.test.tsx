@@ -1,9 +1,28 @@
-import { render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import {
+  AssistantChatTransport,
+  useChatRuntime,
+} from '@assistant-ui/react-ai-sdk';
 import SparkyChatInterface from '@/pages/Chat/SparkyChatInterface';
 
 const mockMarkRead = jest.fn();
+const startChat = jest.fn();
+const reload = jest.fn();
+const mockTakeDraft = jest.fn();
+const mockComposer = {
+  getState: () => ({ text: 'half a thought', attachments: [] }),
+  setText: jest.fn(),
+  addAttachment: jest.fn(),
+};
+const mockEndTurn = jest.fn();
 let mockCoachId: string | null = 'coach-1';
-let mockHistory: { data?: unknown[]; isLoading: boolean };
+const mockUseHistory = jest.fn((..._args: unknown[]) => mockHistory);
+let mockHistory: {
+  data?: unknown[];
+  dataUpdatedAt: number;
+  isError?: boolean;
+  refetch?: () => void;
+};
 
 jest.mock('@workspace/shared', () => ({
   chatApprovalResponsesReady: jest.fn(),
@@ -11,7 +30,7 @@ jest.mock('@workspace/shared', () => ({
 }));
 jest.mock('@assistant-ui/react-ai-sdk', () => ({
   AssistantChatTransport: jest.fn(),
-  useChatRuntime: () => ({}),
+  useChatRuntime: jest.fn(() => ({ thread: { composer: mockComposer } })),
 }));
 jest.mock('@/components/thread', () => ({ Thread: () => null }));
 jest.mock('@/components/ai/FoodAssistantState', () => ({
@@ -19,25 +38,27 @@ jest.mock('@/components/ai/FoodAssistantState', () => ({
 }));
 jest.mock('@/utils/imageResize', () => ({ resizeImageBase64: jest.fn() }));
 jest.mock('@/utils/chatConversationId', () => ({
-  getChatConversationId: jest.fn(),
+  chatConversationKey: (userId: string, threadId: string | null) =>
+    `${userId}:${threadId}`,
+  getChatConversationId: async (key: string) => `conversation ${key}`,
 }));
-jest.mock('@/lib/utils', () => ({ formatDateToYYYYMMDD: () => '2026-12-28' }));
+jest.mock('@/lib/utils', () => ({
+  ...jest.requireActual('@/lib/utils'),
+  formatDateToYYYYMMDD: () => '2026-12-28',
+}));
 jest.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'me' } }),
 }));
-jest.mock('@/hooks/useInvalidateKeys', () => ({
-  useChatInvalidation: () => jest.fn(),
-  useDiaryInvalidation: () => jest.fn(),
-}));
 jest.mock('@/hooks/AI/useAIServiceSettings', () => ({
   useActiveAIService: () => ({ data: null, isLoading: false }),
 }));
 jest.mock('@/hooks/AI/useSparkyChat', () => ({
   useChatPreferencesQuery: () => ({ data: undefined, isLoading: false }),
-  useChatHistoryQuery: () => mockHistory,
+  useEndChatTurn: () => mockEndTurn,
+  useChatHistoryQuery: (...args: unknown[]) => mockUseHistory(...args),
 }));
 jest.mock('@/hooks/Coaches/useCoaches', () => ({
   useCoachesAvailable: () => true,
@@ -66,16 +87,37 @@ describe('SparkyChatInterface marking a coach thread read', () => {
   beforeEach(() => {
     mockMarkRead.mockClear();
     mockCoachId = 'coach-1';
-    mockHistory = { data: [message('m1'), message('m2')], isLoading: false };
+    mockHistory = {
+      data: [message('m1'), message('m2')],
+      dataUpdatedAt: Infinity,
+    };
   });
 
   it('waits for the messages, then marks up to the newest one', () => {
-    mockHistory = { data: undefined, isLoading: true };
-    const view = render(<SparkyChatInterface />);
+    // What it had before a change, still cached.
+    mockHistory = { data: [message('old')], dataUpdatedAt: 0 };
+    const view = render(
+      <SparkyChatInterface
+        chatId={null}
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
     expect(mockMarkRead).not.toHaveBeenCalled();
 
-    mockHistory = { data: [message('m1'), message('m2')], isLoading: false };
-    view.rerender(<SparkyChatInterface />);
+    mockHistory = {
+      data: [message('m1'), message('m2')],
+      dataUpdatedAt: Infinity,
+    };
+    view.rerender(
+      <SparkyChatInterface
+        chatId={null}
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
     expect(mockMarkRead).toHaveBeenCalledTimes(1);
     expect(mockMarkRead).toHaveBeenCalledWith({
       coachId: 'coach-1',
@@ -84,21 +126,360 @@ describe('SparkyChatInterface marking a coach thread read', () => {
   });
 
   it('leaves a message unread that a refetch brings in behind the open thread', () => {
-    const view = render(<SparkyChatInterface />);
+    const view = render(
+      <SparkyChatInterface
+        chatId={null}
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
     mockHistory = {
       data: [message('m1'), message('m2'), message('m3')],
-      isLoading: false,
+      dataUpdatedAt: Infinity,
     };
-    view.rerender(<SparkyChatInterface />);
+    view.rerender(
+      <SparkyChatInterface
+        chatId={null}
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
     expect(mockMarkRead).toHaveBeenCalledTimes(1);
   });
 
   it('marks nothing when loading failed or in the Sparky chat', () => {
-    mockHistory = { data: undefined, isLoading: false };
-    render(<SparkyChatInterface />);
+    mockHistory = { data: undefined, dataUpdatedAt: Infinity };
+    render(
+      <SparkyChatInterface
+        chatId={null}
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
     mockCoachId = null;
-    mockHistory = { data: [message('m1')], isLoading: false };
-    render(<SparkyChatInterface />);
+    mockHistory = { data: [message('m1')], dataUpdatedAt: Infinity };
+    render(
+      <SparkyChatInterface
+        chatId={null}
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
     expect(mockMarkRead).not.toHaveBeenCalled();
   });
+});
+
+describe('which chat a message is sent to', () => {
+  const send = async () => {
+    const { prepareSendMessagesRequest } = jest
+      .mocked(AssistantChatTransport)
+      .mock.calls.at(-1)![0] as unknown as {
+      prepareSendMessagesRequest: (options: object) => Promise<{
+        body: { chatId?: string; conversationId: string };
+      }>;
+    };
+    const { body } = await prepareSendMessagesRequest({
+      messages: [],
+      body: {},
+    });
+    return { chatId: body.chatId, conversationId: body.conversationId };
+  };
+
+  beforeEach(() => {
+    startChat.mockReset();
+    mockUseHistory.mockClear();
+    mockCoachId = null;
+    mockHistory = { data: [], dataUpdatedAt: Infinity };
+  });
+
+  it('saves a new chat once, with its first message', async () => {
+    startChat
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue('new-chat');
+    const view = render(
+      <SparkyChatInterface
+        chatId={undefined}
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
+    expect(startChat).not.toHaveBeenCalled();
+
+    await expect(send()).rejects.toThrow('offline');
+    const sent = {
+      chatId: 'new-chat',
+      conversationId: 'conversation me:new-chat',
+    };
+    expect(await send()).toEqual(sent);
+    view.rerender(
+      <SparkyChatInterface
+        chatId="new-chat"
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
+    expect(await send()).toEqual(sent);
+    expect(startChat).toHaveBeenCalledTimes(2);
+    // Loading it now would take the answer being written off the screen.
+    expect(mockUseHistory.mock.calls.every(([, , enabled]) => !enabled)).toBe(
+      true
+    );
+  });
+
+  it('starts a new chat empty, whatever the original has cached', () => {
+    mockHistory = { data: [message('original')], dataUpdatedAt: Infinity };
+    render(
+      <SparkyChatInterface
+        chatId={undefined}
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
+    expect(jest.mocked(useChatRuntime).mock.lastCall![0]!.messages).toEqual([]);
+  });
+
+  it('names the profile it is for', () => {
+    render(
+      <SparkyChatInterface
+        chatId={null}
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
+    expect(
+      jest.mocked(AssistantChatTransport).mock.lastCall![0]!.headers
+    ).toEqual({ 'x-on-behalf-of-user-id': 'me' });
+  });
+
+  it('names the chat, but neither the original nor beside a coach', async () => {
+    render(
+      <SparkyChatInterface
+        chatId="chat-1"
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
+    expect(await send()).toEqual({
+      chatId: 'chat-1',
+      conversationId: 'conversation me:chat-1',
+    });
+    expect(mockUseHistory).toHaveBeenLastCalledWith(
+      'me',
+      'never',
+      true,
+      null,
+      'chat-1'
+    );
+
+    render(
+      <SparkyChatInterface
+        chatId={null}
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
+    expect((await send()).chatId).toBeUndefined();
+
+    mockCoachId = 'coach-1';
+    render(
+      <SparkyChatInterface
+        chatId="chat-1"
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
+    expect(await send()).toEqual({
+      chatId: undefined,
+      conversationId: 'conversation me:coach-1',
+    });
+    expect(startChat).not.toHaveBeenCalled();
+  });
+});
+
+describe('leaving a thread while its answer is written', () => {
+  type Transport = {
+    resumeStreamIsReplay: boolean;
+    resumable: { storage: { getStreamId: () => string | null } };
+    fetch: typeof fetch;
+    prepareSendMessagesRequest: (
+      options: object
+    ) => Promise<{ body: { turnId: string } }>;
+  };
+  const transport = () =>
+    jest
+      .mocked(AssistantChatTransport)
+      .mock.calls.at(-1)![0] as unknown as Transport;
+  const finish = (how: { isAbort: boolean }) =>
+    (
+      jest.mocked(useChatRuntime).mock.calls.at(-1)![0] as unknown as {
+        onFinish: (event: typeof how) => void;
+      }
+    ).onFinish(how);
+  const open = () =>
+    render(
+      <SparkyChatInterface
+        chatId={null}
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
+  const send = async () =>
+    (await transport().prepareSendMessagesRequest({ messages: [], body: {} }))
+      .body.turnId;
+  const waiting = (turnId: string) => ({
+    data: [{ ...message('m1'), isUser: true, metadata: { turnId } }],
+    dataUpdatedAt: Infinity,
+  });
+
+  beforeEach(() => {
+    mockEndTurn.mockClear();
+    reload.mockClear();
+    mockCoachId = null;
+    mockHistory = { data: [], dataUpdatedAt: Infinity };
+  });
+
+  it('stops the answer on Stop, but not on leaving', async () => {
+    const view = open();
+    const first = await send();
+    expect(transport().resumable.storage.getStreamId()).toBe(first);
+    finish({ isAbort: true });
+    expect(mockEndTurn).toHaveBeenLastCalledWith(first, true, false);
+    expect(transport().resumable.storage.getStreamId()).toBeNull();
+
+    const second = await send();
+    expect(second).not.toBe(first);
+    view.unmount();
+    finish({ isAbort: true });
+    expect(mockEndTurn).toHaveBeenLastCalledWith(second, true, true);
+  });
+
+  it('knows that only the rest of an answer is sent after an approval', () => {
+    mockHistory = waiting('turn-0');
+    open();
+    expect(transport().resumeStreamIsReplay).toBe(true);
+
+    mockHistory = {
+      data: [{ ...message('m2'), metadata: { pendingTurnId: 'turn-0' } }],
+      dataUpdatedAt: Infinity,
+    };
+    open();
+    expect(transport().resumable.storage.getStreamId()).toBe('turn-0');
+    expect(transport().resumeStreamIsReplay).toBe(false);
+  });
+
+  it('joins the answer it opens on, and loads a finished one once', async () => {
+    const original = { fetch: globalThis.fetch, Response: globalThis.Response };
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 410,
+      headers: new Map(),
+    });
+    globalThis.Response = class {} as unknown as typeof Response;
+    try {
+      mockHistory = waiting('turn-1');
+      const view = open();
+      const { resumable, fetch: join } = transport();
+      expect(resumable.storage.getStreamId()).toBe('turn-1');
+      await join('/turn', { method: 'GET' });
+      expect(reload.mock.calls).toEqual([
+        [{ text: 'half a thought', attachments: [] }],
+      ]);
+      view.unmount();
+
+      open();
+      expect(transport().resumable.storage.getStreamId()).toBeNull();
+    } finally {
+      Object.assign(globalThis, original);
+    }
+  });
+});
+
+it('offers to try again when the messages do not load', () => {
+  const refetch = jest.fn();
+  mockCoachId = null;
+  mockHistory = { data: undefined, dataUpdatedAt: 0, isError: true, refetch };
+  jest.mocked(useChatRuntime).mockClear();
+  render(
+    <SparkyChatInterface
+      chatId="chat-1"
+      onStartChat={startChat}
+      onReload={reload}
+      takeDraft={mockTakeDraft}
+    />
+  );
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(useChatRuntime).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button'));
+  expect(refetch).toHaveBeenCalledTimes(1);
+});
+
+it('takes over what was not sent when it was loaded again', () => {
+  mockCoachId = null;
+  mockHistory = { data: [], dataUpdatedAt: Infinity };
+  const file = { name: 'meal.png' };
+  mockTakeDraft.mockReturnValueOnce({ text: 'half', attachments: [{ file }] });
+  render(
+    <SparkyChatInterface
+      chatId="chat-1"
+      onStartChat={startChat}
+      onReload={reload}
+      takeDraft={mockTakeDraft}
+    />
+  );
+  expect(mockComposer.setText).toHaveBeenCalledWith('half');
+  expect(mockComposer.addAttachment).toHaveBeenCalledWith(file);
+});
+
+it('can stop an answer it cannot show', async () => {
+  jest.useFakeTimers();
+  const original = globalThis.fetch;
+  globalThis.fetch = jest.fn().mockResolvedValue({
+    ok: false,
+    status: 503,
+    headers: new Map([['Retry-After', '2']]),
+  });
+  mockCoachId = null;
+  mockEndTurn.mockReset().mockResolvedValue(undefined);
+  reload.mockClear();
+  mockHistory = {
+    data: [{ ...message('m1'), isUser: true, metadata: { turnId: 'slow' } }],
+    dataUpdatedAt: Infinity,
+  };
+  try {
+    render(
+      <SparkyChatInterface
+        chatId="chat-1"
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
+    const { fetch: join } = jest.mocked(AssistantChatTransport).mock
+      .lastCall![0] as unknown as { fetch: typeof fetch };
+    const closing = new AbortController();
+    const joined = join('/turn', { method: 'GET', signal: closing.signal });
+    const ended = expect(joined).rejects.toBeDefined();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole('status')).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole('button')));
+    expect(mockEndTurn).toHaveBeenCalledWith('slow', true, false);
+    expect(reload).toHaveBeenCalledTimes(1);
+    closing.abort();
+    await ended;
+  } finally {
+    globalThis.fetch = original;
+    jest.useRealTimers();
+  }
 });

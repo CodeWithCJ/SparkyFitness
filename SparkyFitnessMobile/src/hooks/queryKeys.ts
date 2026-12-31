@@ -481,6 +481,18 @@ export const nutrientDisplayPreferencesQueryKey = [
 ] as const;
 
 export const chatHistoryQueryKey = ['chatHistory'] as const;
+/** The original chat (null) keeps the root key; the other threads sit under it. */
+export const chatThreadQueryKey = (
+  coachId: string | null,
+  /** Undefined is a chat not saved yet, which has no messages to load. */
+  chatId: string | null | undefined
+) =>
+  coachId
+    ? ([...chatHistoryQueryKey, 'coach', coachId] as const)
+    : chatId === null
+      ? chatHistoryQueryKey
+      : ([...chatHistoryQueryKey, 'chat', chatId ?? 'new'] as const);
+export const sparkyChatsQueryKey = ['sparkyChats'] as const;
 
 export const coachSettingsQueryKey = ['coaches', 'settings'] as const;
 export const coachUnreadQueryKey = ['coaches', 'unread'] as const;

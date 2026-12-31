@@ -143,6 +143,9 @@ export const checkInNow = (): Promise<CoachCheckInNowResponse> =>
     body: JSON.stringify({}),
   });
 
+export const clearCoachThread = (coachId: string): Promise<void> =>
+  apiCall(`${BASE}/${coachId}/messages`, { method: 'DELETE' });
+
 export const resetTodayCheckin = (): Promise<{ cleared: number }> =>
   apiCall(`${BASE}/reset-today`, {
     method: 'POST',

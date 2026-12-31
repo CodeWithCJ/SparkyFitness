@@ -49,21 +49,31 @@ const answered: ChatHistoryEntry[] = [
 
 // The server keeps each coach's thread apart from the main Sparky chat.
 it.each([
-  ["a coach's thread", 'c1'],
-  ['the main Sparky chat', null],
-])('recovers a saved answer from %s', async (_thread, coachId) => {
+  ["a coach's thread", 'c1', null],
+  ['the original Sparky chat', null, null],
+  ['another Sparky chat', null, 'chat-1'],
+])('recovers a saved answer from %s', async (_thread, coachId, chatId) => {
   jest.mocked(getActiveServerConfig).mockResolvedValue(OWNER);
   jest
     .mocked(loadChatHistory)
-    .mockImplementation(async (_config, _signal, requested) =>
-      (requested ?? null) === coachId ? answered : []
+    .mockImplementation(async (_config, _signal, coach, chat) =>
+      (coach ?? null) === coachId && (chat ?? null) === chatId ? answered : []
     );
   const seed = mapHistoryToInitialMessages([prompt]);
   const onRecovered = jest.fn();
   const onError = jest.fn();
+  const getChatId = () => chatId;
 
   renderHook(() =>
-    useChatTurnRecovery(OWNER, coachId, seed, undefined, onRecovered, onError)
+    useChatTurnRecovery(
+      OWNER,
+      coachId,
+      getChatId,
+      seed,
+      undefined,
+      onRecovered,
+      onError
+    )
   );
 
   await waitFor(() =>

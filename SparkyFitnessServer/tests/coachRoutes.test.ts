@@ -16,6 +16,7 @@ import {
   dismissSuggestion,
 } from '../services/coachSuggestionService.js';
 import aiCoachRepository from '../models/aiCoachRepository.js';
+import { clearCoachThread } from '../models/chatRepository.js';
 import { runCheckinNow } from '../services/coachCheckinService.js';
 
 vi.mock('../services/coachService.js', () => {
@@ -66,6 +67,7 @@ vi.mock('../services/coachSuggestionService.js', () => {
 vi.mock('../models/aiCoachRepository.js', () => ({
   default: { listNudgeStates: vi.fn(), listUnreadMessages: vi.fn() },
 }));
+vi.mock('../models/chatRepository.js', () => ({ clearCoachThread: vi.fn() }));
 
 let actingAs = 'test-user-id';
 const app = express();
@@ -101,6 +103,19 @@ describe('coach routes', () => {
     expect(coachService.getCoachSettings).toHaveBeenCalledWith('test-user-id');
   });
 
+  it("clears one coach's thread", async () => {
+    const coach = '11111111-1111-4111-8111-111111111111';
+    const cleared = await request(app).delete(
+      `/api/v2/coaches/${coach}/messages`
+    );
+    expect(cleared.status).toBe(204);
+    expect(clearCoachThread).toHaveBeenCalledWith('test-user-id', coach);
+
+    const invalid = await request(app).delete('/api/v2/coaches/all/messages');
+    expect(invalid.status).toBe(400);
+    expect(clearCoachThread).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses someone acting for the owner on every route', async () => {
     actingAs = 'delegate-id';
     for (const [method, path] of [
@@ -108,6 +123,7 @@ describe('coach routes', () => {
       ['put', '/api/v2/coaches/profile'],
       ['put', '/api/v2/coaches/builtin/recovery'],
       ['post', '/api/v2/coaches/builtin/recovery/preview'],
+      ['delete', '/api/v2/coaches/any/messages'],
       ['get', '/api/v2/coaches/unread'],
       ['post', '/api/v2/coaches/read'],
       ['post', '/api/v2/coaches/custom'],

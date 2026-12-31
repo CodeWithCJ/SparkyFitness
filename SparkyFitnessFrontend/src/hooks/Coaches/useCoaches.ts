@@ -9,6 +9,7 @@ import type {
   UpdateCoachProfileBody,
 } from '@workspace/shared';
 import {
+  clearCoachThread,
   answerCoachNudge,
   checkInNow,
   resetTodayCheckin,
@@ -386,6 +387,21 @@ export function useCheckInNow() {
     },
     meta: {
       errorMessage: t('coaches.checkInNow.failed', 'Could not run a check-in.'),
+    },
+  });
+}
+
+/** Clears one coach's thread; the coach and its settings stay. */
+export function useClearCoachThread() {
+  const queryClient = useQueryClient();
+  const { t } = useTranslation();
+  return useMutation({
+    mutationFn: clearCoachThread,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: coachKeys.all });
+    },
+    meta: {
+      errorMessage: t('chat.clearCoach.failed'),
     },
   });
 }

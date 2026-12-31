@@ -65,11 +65,20 @@ import {
   CoachMessageFooter,
   CoachMessageHeader,
 } from '../components/chat/CoachMessageExtras';
+import ChatList from '../components/chat/ChatList';
 import CoachThreadChips from '../components/chat/CoachThreadChips';
 import {
   useCoachesAvailable,
+  useCoachSettings,
   useMarkCoachThreadRead,
 } from '../hooks/useCoaches';
+import {
+  useDeleteSparkyChat,
+  useRenameSparkyChat,
+  useSparkyChats,
+} from '../hooks/useSparkyChats';
+import { chatThreadQueryKey, sparkyChatsQueryKey } from '../hooks/queryKeys';
+import { coachName } from '../utils/coachLabels';
 import { useCoachTemplateText } from '../hooks/useCoachTemplateText';
 import Icon from '../components/Icon';
 import ActionSheet, { type ActionSheetRef } from '../components/ActionSheet';
@@ -99,6 +108,8 @@ import {
 import { getAuthHeaders } from '../services/api/authService';
 import { normalizeUrl } from '../services/api/apiClient';
 import { clearAllChatHistory } from '../services/api/chatApi';
+import { clearCoachThread } from '../services/api/coachesApi';
+import { createSparkyChat } from '../services/api/sparkyChatsApi';
 import { addLog } from '../services/LogService';
 import {
   MAX_CHAT_ATTACHMENTS,
@@ -188,6 +199,9 @@ function ChatKeyboardAvoidingView(
  * active AI provider — the server requires it to build the model.
  */
 
+/** null is the original chat, undefined a new one that is not saved yet. */
+type ChatId = string | null | undefined;
+
 /** Builds the assistant-ui runtime bound to our streaming endpoint. */
 function useSparkyChatRuntime({
   serverConfig,
@@ -196,6 +210,8 @@ function useSparkyChatRuntime({
   serviceConfigId,
   conversationId,
   coachId,
+  chatId,
+  onStartChat,
   initialMessages,
 }: {
   serverConfig: ServerConfig;
@@ -205,9 +221,23 @@ function useSparkyChatRuntime({
   conversationId: string | null;
   /** The coach whose thread this is; null is the main Sparky chat. */
   coachId: string | null;
+  chatId: ChatId;
+  /** Saves a new chat; it exists from its first message on. */
+  onStartChat: () => Promise<string>;
   initialMessages: InitialMessages;
 }) {
   const { t } = useTranslation();
+  // A new chat gets its ID with the first message, while the thread stays.
+  const [savedChat] = useState(() => {
+    let id = chatId;
+    return {
+      getId: () => id ?? null,
+      isSaved: () => id !== undefined,
+      save: async (create: () => Promise<string>) => {
+        id = await create();
+      },
+    };
+  });
   const reportError = useCallback(
     (error: Error) => {
       addLog('Chat stream error', 'ERROR', [error?.message ?? String(error)]);
@@ -226,6 +256,7 @@ function useSparkyChatRuntime({
   const { begin, finish, handleError, stop } = useChatTurnRecovery(
     serverConfig,
     coachId,
+    savedChat.getId,
     initialMessages ?? [],
     settledTurnId,
     onRecovered,
@@ -255,21 +286,34 @@ function useSparkyChatRuntime({
           messageId,
           requestMetadata,
         }) => {
-          const turnId = begin(
-            messages.at(-1)?.role === 'user' ||
-              chatApprovalResponsesReady({ messages })
-          );
-          return {
-            body: {
-              ...body,
-              id,
-              messages,
-              trigger,
-              messageId,
-              metadata: requestMetadata,
-              ...(turnId && { turnId }),
-            },
+          const prepare = () => {
+            const turnId = begin(
+              messages.at(-1)?.role === 'user' ||
+                chatApprovalResponsesReady({ messages })
+            );
+            // A coach's thread is not a chat; the server refuses both together.
+            const savedId = coachId ? null : savedChat.getId();
+            return {
+              body: {
+                ...body,
+                id,
+                messages,
+                trigger,
+                messageId,
+                metadata: requestMetadata,
+                // A message ends the approvals waiting under its conversation,
+                // so each chat has its own.
+                ...(savedId && {
+                  chatId: savedId,
+                  conversationId: `${conversationId}:${savedId}`,
+                }),
+                ...(turnId && { turnId }),
+              },
+            };
           };
+          return coachId || savedChat.isSaved()
+            ? prepare()
+            : savedChat.save(onStartChat).then(prepare);
         },
         // Merged into the request body alongside `messages`; the server reads it.
         body: {
@@ -282,7 +326,16 @@ function useSparkyChatRuntime({
           ...(coachId ? { coachId } : {}),
         },
       }),
-    [serverConfig, serviceConfigId, conversationId, coachId, begin, t]
+    [
+      serverConfig,
+      serviceConfigId,
+      conversationId,
+      coachId,
+      savedChat,
+      onStartChat,
+      begin,
+      t,
+    ]
   );
 
   // Thread-level safety net: a per-message error box can't render if the stream
@@ -1423,6 +1476,8 @@ function ChatThread({
   voiceInputEnabled,
   conversationId,
   coachId,
+  chatId,
+  onStartChat,
   readOnly,
   timeFormat,
   initialMessages,
@@ -1431,6 +1486,8 @@ function ChatThread({
   onClearChat,
 }: {
   coachId: string | null;
+  chatId: ChatId;
+  onStartChat: () => Promise<string>;
   /** No AI provider: coach messages can be read but not answered. */
   readOnly: boolean;
   timeFormat?: EntryTimeFormat | null;
@@ -1456,6 +1513,8 @@ function ChatThread({
     serviceConfigId,
     conversationId,
     coachId,
+    chatId,
+    onStartChat,
     initialMessages,
   });
 
@@ -1649,15 +1708,29 @@ export default function ChatScreen({
   const baseUrl = serverConfig ? normalizeUrl(serverConfig.url) : null;
   const coachesAvailable = useCoachesAvailable();
   const coachId = coachesAvailable ? (route.params?.coachId ?? null) : null;
+  // The chat on screen: first the one used last, or the original when there is
+  // none. `visit` tells two new chats in a row apart.
+  const [opened, setOpened] = useState<{
+    chatId: ChatId;
+    visit: number;
+    /** The thread it was started in, whose messages are here already. */
+    startedIn?: string;
+  }>();
+  const chatId = opened?.chatId;
+  const visit = opened?.visit ?? 0;
   const [restoredHistory, setRestoredHistory] = useState<{
     messages: NonNullable<InitialMessages>;
     turnId: string;
     /** The thread it was recovered in; another thread starts afresh. */
     coachId: string | null;
+    visit: number;
   }>();
   // Dropped when the thread changes: coming back loads the history again, and
   // by then this one may lack what was said since.
-  if (restoredHistory && restoredHistory.coachId !== coachId) {
+  if (
+    restoredHistory &&
+    (restoredHistory.coachId !== coachId || restoredHistory.visit !== visit)
+  ) {
     setRestoredHistory(undefined);
   }
   const [loadingConfig, setLoadingConfig] = useState(true);
@@ -1695,7 +1768,7 @@ export default function ChatScreen({
   const onRecovered = useCallback(
     (messages: NonNullable<InitialMessages>, turnId: string) => {
       recoveryDraft.current = activeComposer.current?.getState();
-      setRestoredHistory({ messages, turnId, coachId });
+      setRestoredHistory({ messages, turnId, coachId, visit });
       setThreadKey((k) => k + 1);
       // The recovered history is on screen now, with any message that came in
       // since the thread was opened.
@@ -1704,7 +1777,7 @@ export default function ChatScreen({
         markCoachRead({ coachId, upToMessageId: newestId });
       }
     },
-    [coachId, markCoachRead]
+    [coachId, visit, markCoachRead]
   );
   // Kept across reopening the chat so session-affine providers keep their
   // session; rotated when the history is cleared or the provider changes.
@@ -1717,6 +1790,10 @@ export default function ChatScreen({
   const startChatConversation = useAppPreferencesStore(
     (s) => s.startChatConversation
   );
+  const threadConversationIds = useAppPreferencesStore(
+    (s) => s.chatThreadConversationIds
+  );
+  const restartChatThread = useAppPreferencesStore((s) => s.restartChatThread);
   const { data: setting, isLoading: loadingSetting } =
     useActiveAiServiceSetting();
   const { preferences, refetch: refetchPreferences } = usePreferences({
@@ -1758,15 +1835,60 @@ export default function ChatScreen({
     };
   }, []);
 
-  // Clearing needs only an authenticated server, not an active AI provider.
+  // Reading and deleting need only an authenticated server, no AI provider.
   const {
-    data: historyData,
-    isLoading: loadingHistory,
+    data: chats,
+    isPending: loadingChats,
+    refetch: refetchChats,
+  } = useSparkyChats(!!baseUrl);
+  // An older server has only the one chat and answers null. After any other
+  // failure it is the original, and deleting it leaves the rest alone.
+  const hasChats = chats !== null;
+  if (!opened && !!baseUrl && !loadingChats) {
+    setOpened({ chatId: chats?.[0]?.id ?? null, visit: 0 });
+  }
+  const openChat = (next: ChatId) =>
+    setOpened({ chatId: next, visit: visit + 1 });
+  const threadId = `${threadKey}:${visit}:${coachId ?? ''}:${chatConversationId ?? ''}`;
+  // A chat started on this screen has its messages here already. Loading them
+  // would replace the thread, so that waits until it is opened again.
+  if (opened?.startedIn !== undefined && opened.startedIn !== threadId) {
+    setOpened({ chatId, visit });
+  }
+  const startChat = useCallback(async () => {
+    const { id } = await createSparkyChat();
+    // Unless another chat was opened meanwhile.
+    setOpened((prev) =>
+      prev?.visit === visit ? { chatId: id, visit, startedIn: threadId } : prev
+    );
+    return id;
+  }, [visit, threadId]);
+  const { mutate: renameChat } = useRenameSparkyChat();
+  const { mutate: deleteChat } = useDeleteSparkyChat();
+  const wasRunning = useRef(false);
+  const handleRunningChange = useCallback(
+    (next: boolean) => {
+      setRunning(next);
+      // An answer gives a new chat its name and moves the chat to the top.
+      if (wasRunning.current && !next)
+        void queryClient.invalidateQueries({ queryKey: sparkyChatsQueryKey });
+      wasRunning.current = next;
+    },
+    [queryClient]
+  );
+
+  const loadsHistory =
+    !!coachId || (chatId !== undefined && opened?.startedIn === undefined);
+  const {
+    data: loadedHistory,
+    isLoading: isHistoryLoading,
+    isError: isHistoryError,
     refetch: refetchHistory,
-  } = useChatHistory({
-    enabled: !!baseUrl,
-    coachId,
-  });
+  } = useChatHistory({ enabled: !!baseUrl && loadsHistory, coachId, chatId });
+  // A chat not saved yet shares the original's cache entry.
+  const historyData = loadsHistory ? loadedHistory : undefined;
+  const loadingHistory = loadsHistory && isHistoryLoading;
+  const historyFailed = loadsHistory && isHistoryError;
 
   const initialMessages = restoredHistory?.messages ?? historyData ?? [];
 
@@ -1826,53 +1948,109 @@ export default function ChatScreen({
     startChatConversation,
   ]);
 
-  const handleClear = useCallback(() => {
-    Alert.alert(
-      t('chat.clearConfirm.title', {
-        defaultValue: 'Clear chat?',
-      }),
-      t('chat.clearMessage', {
+  const confirmDelete = (
+    title: string,
+    message: string,
+    action: string,
+    onConfirm: () => void
+  ) =>
+    Alert.alert(title, message, [
+      {
+        text: t('common.cancel', { defaultValue: 'Cancel' }),
+        style: 'cancel',
+      },
+      { text: action, style: 'destructive', onPress: onConfirm },
+    ]);
+  const askToDelete = (chat: { id: string | null; title: string | null }) =>
+    confirmDelete(
+      t('chat.deleteChat.title', { defaultValue: 'Delete this chat?' }),
+      t('chat.deleteChat.body', {
         defaultValue:
-          'This permanently deletes your Sparky chat history. This cannot be undone.',
+          'This permanently deletes “{{name}}” and its messages. This cannot be undone.',
+        name:
+          chat.title ??
+          t('chat.list.untitled', { defaultValue: 'Untitled chat' }),
       }),
-      [
-        {
-          text: t('common.cancel', { defaultValue: 'Cancel' }),
-          style: 'cancel',
-        },
-        {
-          text: t('common.clear', { defaultValue: 'Clear' }),
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await clearAllChatHistory();
-              // Reset the raw (pre-select) cache so a remount seeds an empty thread.
-              queryClient.setQueryData(chatHistoryQueryKey, []);
-              recoveryDraft.current = undefined;
-              setRestoredHistory(undefined);
-              startChatConversation(serviceConfigId);
-              setThreadKey((k) => k + 1);
-            } catch (error) {
-              addLog('Failed to clear chat history', 'ERROR', [
-                error instanceof Error ? error.message : String(error),
-              ]);
-              Toast.show({
-                type: 'error',
-                text1: t('chat.clearFailed', {
-                  defaultValue: 'Could not clear chat',
-                }),
-                text2: t('common.tryAgain', {
-                  defaultValue: 'Please try again.',
-                }),
-              });
-            }
+      t('chat.list.delete', { defaultValue: 'Delete' }),
+      () =>
+        deleteChat(chat.id, {
+          onSuccess: () => {
+            if (chat.id === null) restartChatThread('original');
+            // Unless another chat was opened meanwhile.
+            setOpened((prev) =>
+              prev && prev.chatId === chat.id
+                ? { chatId: undefined, visit: prev.visit + 1 }
+                : prev
+            );
           },
-        },
-      ]
+        })
     );
-  }, [queryClient, serviceConfigId, startChatConversation, t]);
+  const shownThreadId = useRef(threadId);
+  useEffect(() => {
+    shownThreadId.current = threadId;
+  }, [threadId]);
+  /** Empties the thread on screen once `clear` deleted its messages. */
+  const clearThread = async (clear: () => Promise<void>) => {
+    try {
+      await clear();
+      // Reset the raw (pre-select) cache so a remount seeds an empty thread.
+      queryClient.setQueryData(chatThreadQueryKey(coachId, null), []);
+      if (hasChats && coachId) restartChatThread(coachId);
+      // Another thread was opened meanwhile, and an older server clears all.
+      if (hasChats && shownThreadId.current !== threadId) return;
+      recoveryDraft.current = undefined;
+      setRestoredHistory(undefined);
+      if (!hasChats) startChatConversation(serviceConfigId);
+      setThreadKey((k) => k + 1);
+    } catch (error) {
+      addLog('Failed to clear chat history', 'ERROR', [
+        error instanceof Error ? error.message : String(error),
+      ]);
+      Toast.show({
+        type: 'error',
+        text1: t('chat.clearFailed', { defaultValue: 'Could not clear chat' }),
+        text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
+      });
+    }
+  };
+  const { data: coachSettings } = useCoachSettings();
+  const handleClear = () => {
+    const clear = t('common.clear', { defaultValue: 'Clear' });
+    if (!hasChats) {
+      confirmDelete(
+        t('chat.clearConfirm.title', { defaultValue: 'Clear chat?' }),
+        t('chat.clearMessage', {
+          defaultValue:
+            'This permanently deletes your Sparky chat history. This cannot be undone.',
+        }),
+        clear,
+        () => void clearThread(clearAllChatHistory)
+      );
+    } else if (coachId) {
+      const coach = coachSettings?.coaches.find((c) => c.id === coachId);
+      confirmDelete(
+        t('chat.clearCoach.title', { defaultValue: 'Clear this chat?' }),
+        t('chat.clearCoach.body', {
+          defaultValue:
+            'This permanently deletes your messages with {{name}}. The coach and its settings stay. This cannot be undone.',
+          name: coach
+            ? coachName(t, coach.builtin_key, coach.name)
+            : t('chat.clearCoach.unnamed', { defaultValue: 'this coach' }),
+        }),
+        clear,
+        () => void clearThread(() => clearCoachThread(coachId))
+      );
+    } else if (chatId !== undefined) {
+      askToDelete(
+        chats?.find((chat) => chat.id === chatId) ?? {
+          id: chatId,
+          title: null,
+        }
+      );
+    }
+  };
 
-  // Clear chat is disabled while a stream runs so the server's in-flight
+  // It is disabled while a stream runs so an older server's in-flight
   // onFinish save can't resurrect the exchange after the DELETE.
   const header = useScreenHeader({
     title: t('chat.title', { defaultValue: 'Sparky' }),
@@ -1883,11 +2061,12 @@ export default function ChatScreen({
           sfSymbol: 'trash',
           ionicon: 'trash-outline',
           role: 'secondary',
-          disabled: running,
+          disabled: running || (hasChats && !coachId && chatId === undefined),
           onPress: handleClear,
-          accessibilityLabel: t('chat.clearAccessibility', {
-            defaultValue: 'Clear chat',
-          }),
+          accessibilityLabel:
+            hasChats && !coachId
+              ? t('chat.deleteChat.button', { defaultValue: 'Delete chat' })
+              : t('chat.clearAccessibility', { defaultValue: 'Clear chat' }),
           identifier: 'chat-clear',
         }
       : null,
@@ -1908,6 +2087,19 @@ export default function ChatScreen({
           onSelect={(next) => navigation.setParams({ coachId: next })}
         />
       )}
+      {!!baseUrl && opened && hasChats && !coachId && (
+        <ChatList
+          chats={chats}
+          openChatId={chatId}
+          onShow={() => void refetchChats()}
+          onOpen={(chat) => {
+            if (chat.id !== chatId) openChat(chat.id);
+          }}
+          onNew={() => openChat(undefined)}
+          onRename={(chat, title) => renameChat({ id: chat.id, title })}
+          onDelete={askToDelete}
+        />
+      )}
 
       {/* Padding shrinks the message list by the keyboard height so the composer
           stays pinned just above the keyboard. On iOS, RN core's
@@ -1920,7 +2112,10 @@ export default function ChatScreen({
         behavior="padding"
         keyboardVerticalOffset={keyboardVerticalOffset}
       >
-        {loadingConfig || loadingSetting || loadingHistory ? (
+        {loadingConfig ||
+        loadingSetting ||
+        loadingHistory ||
+        (!!serverConfig && !coachId && !opened) ? (
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator color={accent} />
           </View>
@@ -1942,7 +2137,9 @@ export default function ChatScreen({
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator color={accent} />
           </View>
-        ) : readOnly && historyData === undefined ? (
+        ) : historyData === undefined &&
+          !restoredHistory &&
+          (readOnly || (hasChats && historyFailed)) ? (
           <View className="flex-1 items-center justify-center gap-4 p-8">
             <Text className="text-text-muted text-center text-base">
               {t('chat.errorRetry', {
@@ -1962,8 +2159,10 @@ export default function ChatScreen({
         ) : (
           <ChatThread
             connectComposer={connectComposer}
-            key={`${threadKey}:${coachId ?? ''}`}
+            key={`${threadKey}:${visit}:${coachId ?? ''}`}
             coachId={coachId}
+            chatId={chatId}
+            onStartChat={startChat}
             readOnly={readOnly}
             timeFormat={preferences?.time_format}
             serverConfig={serverConfig}
@@ -1974,9 +2173,13 @@ export default function ChatScreen({
             voiceInputEnabled={
               !!preferences && preferences.voice_input_enabled !== false
             }
-            conversationId={chatConversationId}
+            conversationId={
+              (coachId || chatId === null
+                ? threadConversationIds[coachId ?? 'original']
+                : undefined) ?? chatConversationId
+            }
             initialMessages={initialMessages}
-            onRunningChange={setRunning}
+            onRunningChange={handleRunningChange}
             onClearChat={handleClear}
             autoFocusReady={transitionComplete}
           />

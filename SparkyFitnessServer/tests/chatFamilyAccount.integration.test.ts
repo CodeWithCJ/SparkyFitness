@@ -771,6 +771,12 @@ describe.runIf(RUN)("chat in a family member's account", () => {
       const parts = [
         { state: 'output-available', output: { diaryEntry: 'saved' } },
       ];
+      const allParts = [...parts, { type: 'text', text: ', and more' }];
+      // Only Stop keeps the unfinished words.
+      const saved =
+        terminal === 'cancelled'
+          ? { content: 'Original reply, and more', parts: allParts }
+          : { content: 'Original reply', parts };
       const failure = 'The provider failed after the diary write.';
       await signedInAs(DIARY, async () => {
         await chatRepository.saveChatHistory({
@@ -832,6 +838,7 @@ describe.runIf(RUN)("chat in a family member's account", () => {
           await settleFailedApprovalTurn(id, DIARY, failure, {
             id: assistant,
             parts,
+            stopped: { content: 'Original reply, and more', parts: allParts },
           })
         ).toEqual(expected);
         expect(
@@ -844,8 +851,7 @@ describe.runIf(RUN)("chat in a family member's account", () => {
         expect(
           await chatRepository.getChatHistoryEntryById(assistant, DIARY)
         ).toMatchObject({
-          content: 'Original reply',
-          parts,
+          ...saved,
           metadata,
         });
         const history = await chatRepository.getChatHistoryByUserId(
@@ -855,8 +861,7 @@ describe.runIf(RUN)("chat in a family member's account", () => {
         expect(history).toContainEqual(
           expect.objectContaining({
             id: assistant,
-            content: 'Original reply',
-            parts,
+            ...saved,
             metadata:
               terminal === 'cancelled'
                 ? metadata
