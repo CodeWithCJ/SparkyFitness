@@ -195,6 +195,15 @@ describe('music ducking during cues (#1560)', () => {
         interruptionMode: 'duckOthers',
         shouldPlayInBackground: true,
       });
+      const player = mockCreatePlayer.mock.results[0].value;
+      Object.defineProperty(AppState, 'currentState', {
+        get: () => 'background',
+        configurable: true,
+      });
+      appStateListeners.forEach((listener) => listener('background'));
+      expect(player.pause).not.toHaveBeenCalled();
+      endCueDucking();
+      expect(player.pause).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the music low between cues, but not once the screen locks', async () => {
