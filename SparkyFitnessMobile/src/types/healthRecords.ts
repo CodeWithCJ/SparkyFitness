@@ -466,6 +466,8 @@ export interface SyncError {
  * }
  */
 export interface SyncResult {
+  errorCode?: 'verification-failed' | 'sync-cancelled';
+  importScope?: string;
   success: boolean;
   apiResponse?: unknown;
   error?: string;

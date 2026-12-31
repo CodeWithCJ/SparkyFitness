@@ -22,7 +22,7 @@ When exercise calories are earned back, the goal shows the base plus the credit,
 
 With [Workout refuel](/features/settings/calculation-settings#workout-refuel) on, a line such as **+200 kcal from your workouts** shows what the day's workouts added to the goal.
 
-A day moved by calorie cycling carries a badge: **High day +210** or **Low day −180**.
+A day moved by calorie cycling carries a badge: **High day +210** or **Low day −180**. With the [weekly calorie budget](/features/settings/calculation-settings#weekly-calorie-budget) on, a **Weekly budget** box shows what the week has used and why today's target moved, and the target steps below include it.
 
 ## Energy Burned Breakdown
 

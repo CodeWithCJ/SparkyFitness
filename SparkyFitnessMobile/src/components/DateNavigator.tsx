@@ -1,5 +1,10 @@
-import React from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
@@ -24,6 +29,7 @@ interface DateNavigatorProps {
   skipTopInset?: boolean;
   skipHorizontalPadding?: boolean;
   compact?: boolean;
+  reduceBottomPadding?: boolean;
   action?: {
     icon: IconName;
     accessibilityLabel: string;
@@ -53,6 +59,7 @@ const DateNavigator: React.FC<DateNavigatorProps> = ({
   skipTopInset,
   skipHorizontalPadding,
   compact,
+  reduceBottomPadding,
   action,
   dateControls,
 }) => {
@@ -85,6 +92,8 @@ const DateNavigator: React.FC<DateNavigatorProps> = ({
     }),
   };
   const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const [navigatorWidth, setNavigatorWidth] = useState(0);
   const secondaryTextColor = useCSSVariable('--color-text-secondary') as string;
   const primaryTextColor = useCSSVariable('--color-text-primary') as string;
   const datePastColor =
@@ -124,18 +133,39 @@ const DateNavigator: React.FC<DateNavigatorProps> = ({
 
   const paddingTop = compact ? 0 : skipTopInset ? 16 : insets.top + 16;
   const hasHeader = Boolean(title) || Boolean(action);
+  const horizontalPadding = skipHorizontalPadding ? 0 : 16;
+  const stackHeader =
+    !compact &&
+    hasHeader &&
+    fontScale > 1 &&
+    ((navigatorWidth || width) - 2 * horizontalPadding) / fontScale < 300;
+  const alignment = stackHeader
+    ? 'flex-col items-start gap-2'
+    : hasHeader
+      ? 'flex-row items-center justify-between'
+      : 'flex-row items-center justify-end';
 
   return (
     <View
-      style={{ paddingTop, paddingHorizontal: skipHorizontalPadding ? 0 : 16 }}
-      className={`flex-row items-center ${
-        hasHeader ? 'justify-between' : 'justify-end'
-      } ${compact ? 'pb-0' : 'pb-5'}`}
+      onLayout={({ nativeEvent }) =>
+        setNavigatorWidth(nativeEvent.layout.width)
+      }
+      style={{ paddingTop, paddingHorizontal: horizontalPadding }}
+      className={`${alignment} ${compact ? 'pb-0' : reduceBottomPadding ? 'pb-2.5' : 'pb-5'}`}
     >
       {hasHeader ? (
-        <View className="flex-row items-center">
+        <View
+          className={
+            stackHeader
+              ? 'flex-row flex-wrap items-center self-stretch gap-x-2 gap-y-1'
+              : 'flex-row items-center'
+          }
+        >
           {title ? (
-            <Text className="text-2xl font-bold text-text-primary">
+            <Text
+              maxFontSizeMultiplier={stackHeader ? 2.4 : undefined}
+              className={`text-2xl font-bold text-text-primary ${stackHeader ? 'max-w-full' : ''}`}
+            >
               {title}
             </Text>
           ) : null}
@@ -144,7 +174,7 @@ const DateNavigator: React.FC<DateNavigatorProps> = ({
               onPress={action.onPress}
               accessibilityRole="button"
               accessibilityLabel={action.accessibilityLabel}
-              className="ml-2 items-center justify-center"
+              className={`items-center justify-center ${stackHeader ? '' : 'ml-2'}`}
               style={{ width: 44, height: 44 }}
             >
               <Icon name={action.icon} size={22} color={primaryTextColor} />
@@ -152,7 +182,13 @@ const DateNavigator: React.FC<DateNavigatorProps> = ({
           ) : null}
         </View>
       ) : null}
-      <View className="flex-row items-center">
+      <View
+        className={
+          stackHeader
+            ? 'flex-row items-center justify-between self-stretch'
+            : 'flex-row items-center'
+        }
+      >
         {!hideChevrons && (
           <TouchableOpacity
             onPress={onPreviousDay}
@@ -178,12 +214,12 @@ const DateNavigator: React.FC<DateNavigatorProps> = ({
               ? resolvedDateControls.chooseDateHint
               : resolvedDateControls.goToTodayHint
           }
-          className="flex-row items-center justify-center px-2.5 py-1 rounded-full"
+          className={`flex-row items-center justify-center px-2.5 py-1 rounded-full ${stackHeader ? 'shrink' : ''}`}
           style={[{ minWidth: 44, minHeight: 44 }, pillContainerStyle]}
         >
           <Text
             style={{ color: dateTextColor }}
-            className="text-lg font-medium"
+            className={`text-lg font-medium ${stackHeader ? 'shrink' : ''}`}
           >
             {dateLabel}
           </Text>

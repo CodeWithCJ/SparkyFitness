@@ -16,6 +16,7 @@ import type {
   WaterIntakeBreakdown,
   AdjustedGoals,
   CalorieCyclingDay,
+  WeeklyCalorieBudgetDay,
   LactationEnergy,
   WorkoutRefuelDay,
   MacroGrams,
@@ -37,6 +38,8 @@ export interface DailySummaryApiResponse {
   adjustedGoals?: AdjustedGoals | null;
   /** How calorie cycling set the day's goal (#2327); absent when off or on older servers. */
   calorieCycling?: CalorieCyclingDay;
+  /** The weekly calorie budget on this day; absent when off or on older servers. */
+  weeklyCalorieBudget?: WeeklyCalorieBudgetDay;
   /** Extra calories while breastfeeding (#1929); absent when off. */
   breastfeeding?: LactationEnergy;
   /** Macro grams that came from exercise (#1955); absent when none. */

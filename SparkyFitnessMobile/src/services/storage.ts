@@ -1,5 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
+import { normalizeUrl } from '../utils/serverUrl';
+import {
+  forgetImportDestination,
+  suspendImportDestination,
+} from './shared/importDestination';
 import { CATEGORY_ORDER } from '../HealthMetrics';
 import { addLog } from './LogService';
 import { getErrorMessage } from '../utils/errors';
@@ -35,7 +40,7 @@ export const versionWarningStorageKey = (configId: string) =>
 const SERVER_CONFIGS_KEY = 'serverConfigs';
 const ACTIVE_SERVER_CONFIG_ID_KEY = 'activeServerConfigId';
 const TIME_RANGE_KEY = 'timeRange';
-const LAST_SYNCED_TIME_KEY = 'lastSyncedTime';
+export const LAST_SYNCED_TIME_KEY = 'lastSyncedTime';
 const LAST_WRITEBACK_TIME_KEY = 'lastWritebackTime';
 const BACKGROUND_SYNC_ENABLED_KEY = 'backgroundSyncEnabled';
 const SYNC_ON_OPEN_ENABLED_KEY = 'syncOnOpenEnabled';
@@ -114,16 +119,29 @@ export const getSavedServerUrls = async (): Promise<string[]> => {
  */
 export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
   activeServerConfigTransitions += 1;
-  configGeneration += 1;
+  const generation = ++configGeneration;
+  const exclusive = activeServerConfigTransitions === 1;
   try {
+    const stored = await getRawStoredConfigs();
+    const index = stored.findIndex((c) => c.id === config.id);
+    const previous = stored[index];
+    // Only an edit to the active connection can be a reauthentication.
+    // Suspend or forget consent before writing any replacement credentials.
+    if (
+      exclusive &&
+      typeof previous?.url === 'string' &&
+      normalizeUrl(previous.url) === normalizeUrl(config.url) &&
+      (await AsyncStorage.getItem(ACTIVE_SERVER_CONFIG_ID_KEY)) === config.id
+    ) {
+      await suspendImportDestination(() => generation === configGeneration);
+    } else {
+      await forgetImportDestination();
+    }
     // Persist the coach-notification cleanup marker before writing replacement
     // credentials so an exit or failed write before notifyIdentityChanged
     // never lets a successor inherit previous-account cursors or banners.
     await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
-    const stored = await getRawStoredConfigs();
-    const index = stored.findIndex((c) => c.id === config.id);
-    const existingAuthType = index > -1 ? stored[index].authType : undefined;
-    const authType = config.authType ?? existingAuthType;
+    const authType = config.authType ?? previous?.authType;
 
     const stripped: StoredServerConfig = {
       id: config.id,
@@ -271,10 +289,18 @@ export const getActiveServerConfig = async (): Promise<ServerConfig | null> => {
     return activeServerConfigCache;
   }
 
+  // A slow lookup that started under the previous credentials must never
+  // repopulate the shared cache after a switch has cleared it.
+  // A read started during a switch can still see the outgoing ID and
+  // finish after the transition flag has cleared.
+  const generation = hasActiveServerConfigTransition()
+    ? null
+    : configGeneration;
   try {
     const activeId = await AsyncStorage.getItem(ACTIVE_SERVER_CONFIG_ID_KEY);
     if (!activeId) {
-      activeServerConfigCache = null;
+      if (generation === configGeneration && !hasActiveServerConfigTransition())
+        activeServerConfigCache = null;
       return null;
     }
 
@@ -282,7 +308,11 @@ export const getActiveServerConfig = async (): Promise<ServerConfig | null> => {
     const result = configs.find((config) => config.id === activeId) || null;
     // Only cache non-null results; getAllServerConfigs swallows errors and returns [],
     // so a transient failure would otherwise be cached as "no config" permanently.
-    if (result !== null) {
+    if (
+      result !== null &&
+      generation === configGeneration &&
+      !hasActiveServerConfigTransition()
+    ) {
       activeServerConfigCache = result;
     }
     return result;
@@ -391,9 +421,10 @@ const outgoingServerConfigIds = new Set<string>();
 
 const rememberOutgoingServerConfig = async (
   nextId: string | null
-): Promise<void> => {
+): Promise<boolean> => {
   const current = await AsyncStorage.getItem(ACTIVE_SERVER_CONFIG_ID_KEY);
   if (current && current !== nextId) outgoingServerConfigIds.add(current);
+  return current !== nextId;
 };
 
 /**
@@ -415,13 +446,14 @@ export const takeIdentityChangeServerConfigIds = async (): Promise<
 
 const setActiveServerConfigInternal = async (
   configId: string,
-  markCoachCleanupPending: boolean
+  explicitSwitch: boolean
 ): Promise<void> => {
   activeServerConfigTransitions += 1;
   configGeneration += 1;
   try {
-    await rememberOutgoingServerConfig(configId);
-    if (markCoachCleanupPending) {
+    const changed = await rememberOutgoingServerConfig(configId);
+    if (explicitSwitch) {
+      if (changed) await forgetImportDestination();
       await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
     }
     await AsyncStorage.setItem(ACTIVE_SERVER_CONFIG_ID_KEY, configId);
@@ -494,6 +526,7 @@ export const deleteServerConfig = async (configId: string): Promise<void> => {
       activeServerConfigTransitions += 1;
       configGeneration += 1;
       trackingTransition = true;
+      await forgetImportDestination();
       await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
     }
     let stored = await getRawStoredConfigs();
@@ -570,21 +603,25 @@ export const loadTimeRange = async (): Promise<TimeRange | null> => {
   }
 };
 
-export const loadLastSyncedTime = async (): Promise<string | null> => {
+export const loadLastSyncedTime = async (
+  scope: string
+): Promise<string | null | undefined> => {
   try {
-    const synced = await AsyncStorage.getItem(LAST_SYNCED_TIME_KEY);
+    const synced = await AsyncStorage.getItem(scope + LAST_SYNCED_TIME_KEY);
     return synced;
   } catch (error) {
     const message = getErrorMessage(error);
     addLog(`[Storage] Failed to retrieve sync time: ${message}`, 'ERROR');
-    return null;
+    return undefined;
   }
 };
 
-export const saveLastSyncedTime = async (): Promise<string | null> => {
+export const saveLastSyncedTime = async (
+  scope: string
+): Promise<string | null> => {
   try {
     const timestamp = new Date().toISOString();
-    await AsyncStorage.setItem(LAST_SYNCED_TIME_KEY, timestamp);
+    await AsyncStorage.setItem(scope + LAST_SYNCED_TIME_KEY, timestamp);
     return timestamp;
   } catch (error) {
     const message = getErrorMessage(error);
@@ -621,7 +658,7 @@ export const saveLastWritebackTime = async (
   }
 };
 
-const HEALTH_WATER_SYNC_TOKEN_KEY = (
+export const HEALTH_WATER_SYNC_TOKEN_KEY = (
   platform: 'ios' | 'android',
   configId?: string | null
 ) =>
@@ -639,7 +676,8 @@ export const loadHealthWaterSyncToken = async (
     const scoped = await AsyncStorage.getItem(
       HEALTH_WATER_SYNC_TOKEN_KEY(platform, resolvedConfigId)
     );
-    if (scoped != null) return scoped;
+    // A legacy device-wide deletion token cannot establish this profile's history.
+    if (scoped != null || resolvedConfigId.startsWith('wb:')) return scoped;
   }
   return await AsyncStorage.getItem(HEALTH_WATER_SYNC_TOKEN_KEY(platform));
 };

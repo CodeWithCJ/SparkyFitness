@@ -46,6 +46,7 @@ import {
   WARMUP_DAYS,
   type FitnessFatigue,
   type Readiness,
+  type ReadinessInput,
   LOAD_WEEKS,
   type TrainingLoad,
   weekStartOf,
@@ -1076,26 +1077,46 @@ const READINESS_BASELINE_DAYS = 60;
 const RUNNING_RESTING_HR_BASELINE_DAYS = 14;
 
 /**
- * The fitness / fatigue / form curve over the 90 days up to `day` (logged
- * workouts plus walking outside them, as the training load) and that
- * morning's readiness score: the last seven nights of HRV and resting heart
- * rate against the person's usual from the 60 nights before them, recent sleep
- * against their need, and last night's respiration and skin temperature as
- * warnings. Form is context only. Intensity uses the person's resolved heart
- * rate zones, the same as the training load. `sleepNeedHours` stands in for
- * the stored daily sleep need, for a caller that has just worked it out.
+ * The fitness / fatigue / form curve over the 90 days up to `day`: logged
+ * workouts plus walking outside them, as the training load. Intensity uses the
+ * person's resolved heart rate zones, the same as the training load. It reads
+ * 174 days of workouts and step samples, so ask for it only when it is needed.
  */
-async function buildFitnessFatigue(
+async function loadFitnessFatigue(
+  userId: string,
+  day: string
+): Promise<FitnessFatigue> {
+  const curveStart = addDays(day, -(CURVE_DAYS + WARMUP_DAYS - 1));
+  const timezone = await loadUserTimezone(userId);
+  const [sessions, zones, walking] = await Promise.all([
+    reportRepository.getTrainingLoadSessions(userId, curveStart, day),
+    heartRateZoneService.resolveZonesForUser(userId),
+    getDailyWalkingLoads(userId, curveStart, day, timezone),
+  ]);
+  return computeFitnessFatigue(
+    sessions,
+    day,
+    zones.floors,
+    CURVE_DAYS,
+    walking
+  );
+}
+
+/**
+ * What the readiness score for the morning of `day` is worked out from: the
+ * last seven nights of HRV and resting heart rate against the person's usual
+ * from the 60 nights before them, recent sleep against their need, and last
+ * night's respiration and skin temperature as warnings. `sleepNeedHours`
+ * stands in for the stored daily sleep need, for a caller that has just worked
+ * it out.
+ */
+async function loadReadinessInput(
   userId: string,
   day: string,
   sleepNeedHours?: number | null
-): Promise<{ fitnessFatigue: FitnessFatigue; readiness: Readiness }> {
+): Promise<Omit<ReadinessInput, 'fitnessFatigue'>> {
   const recentStart = addDays(day, -(RECENT_NIGHTS - 1));
-  const curveStart = addDays(day, -(CURVE_DAYS + WARMUP_DAYS - 1));
-  const timezone = await loadUserTimezone(userId);
-  const [sessions, zones, vitals, storedNeed, walking] = await Promise.all([
-    reportRepository.getTrainingLoadSessions(userId, curveStart, day),
-    heartRateZoneService.resolveZonesForUser(userId),
+  const [vitals, storedNeed] = await Promise.all([
     reportRepository.getReadinessVitals(
       userId,
       day,
@@ -1105,17 +1126,8 @@ async function buildFitnessFatigue(
     sleepNeedHours === undefined
       ? sleepScienceRepository.getDailyNeed(userId, day)
       : null,
-    getDailyWalkingLoads(userId, curveStart, day, timezone),
   ]);
-  const fitnessFatigue = computeFitnessFatigue(
-    sessions,
-    day,
-    zones.floors,
-    CURVE_DAYS,
-    walking
-  );
-  const readiness = computeReadiness({
-    fitnessFatigue,
+  return {
     ...vitals,
     sleepNeedHours:
       sleepNeedHours !== undefined
@@ -1123,8 +1135,63 @@ async function buildFitnessFatigue(
         : storedNeed?.total_need
           ? Number(storedNeed.total_need)
           : null,
+  };
+}
+
+/** The curve and that morning's readiness score. Form is context only. */
+async function buildFitnessFatigue(
+  userId: string,
+  day: string
+): Promise<{ fitnessFatigue: FitnessFatigue; readiness: Readiness }> {
+  const [fitnessFatigue, input] = await Promise.all([
+    loadFitnessFatigue(userId, day),
+    loadReadinessInput(userId, day),
+  ]);
+  return {
+    fitnessFatigue,
+    readiness: computeReadiness({ fitnessFatigue, ...input }),
+  };
+}
+
+/**
+ * Stands in for a curve that was not read. Training never changes the score:
+ * `computeReadiness` reads the curve only for `overreachingPattern`, which
+ * needs a tired status, so this one says whether the real curve matters.
+ */
+const ASSUMED_TIRED: FitnessFatigue = {
+  points: [],
+  today: null,
+  status: 'tired',
+};
+
+/**
+ * The readiness for the morning of `day`, the same as `buildFitnessFatigue`
+ * gives, without reading the curve unless the overreaching note depends on it.
+ */
+async function buildReadiness(userId: string, day: string): Promise<Readiness> {
+  const input = await loadReadinessInput(userId, day);
+  const readiness = computeReadiness({
+    fitnessFatigue: ASSUMED_TIRED,
+    ...input,
   });
-  return { fitnessFatigue, readiness };
+  if (!readiness.overreachingPattern) return readiness;
+  return computeReadiness({
+    fitnessFatigue: await loadFitnessFatigue(userId, day),
+    ...input,
+  });
+}
+
+/** Recovery's headline for the morning of `day`: never reads the curve. */
+async function getReadinessHeadline(
+  userId: string,
+  day: string,
+  sleepNeedHours?: number | null
+): Promise<Pick<Readiness, 'score' | 'learning'>> {
+  const { score, learning } = computeReadiness({
+    fitnessFatigue: ASSUMED_TIRED,
+    ...(await loadReadinessInput(userId, day, sleepNeedHours)),
+  });
+  return { score, learning };
 }
 
 /** Today's fitness / fatigue / form curve and readiness score. */
@@ -1154,8 +1221,7 @@ async function getRecoveryScore(
   day: string,
   sleepNeedHours: number
 ): Promise<number | null> {
-  const { readiness } = await buildFitnessFatigue(userId, day, sleepNeedHours);
-  return readiness.score;
+  return (await getReadinessHeadline(userId, day, sleepNeedHours)).score;
 }
 
 /**
@@ -1318,10 +1384,14 @@ export { getTrainingConsistency };
 export { getTrainingLoad };
 export { getFitnessFatigue };
 export { buildFitnessFatigue };
+export { buildReadiness };
+export { getReadinessHeadline };
 export { getRecoveryScore };
 export { getRunningEstimates };
 export default {
   buildFitnessFatigue,
+  buildReadiness,
+  getReadinessHeadline,
   getReportsData,
   getMiniNutritionTrends,
   getNutritionTrendsWithGoals,

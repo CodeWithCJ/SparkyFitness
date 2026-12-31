@@ -84,6 +84,12 @@ export function badgeName(t: TFunction, id: AchievementBadgeId): string {
       return t('achievements.badge.variety', 'Mix It Up');
     case 'challenges':
       return t('achievements.badge.challenges', 'Challenges');
+    case 'races':
+      return t('achievements.badge.races', 'Races');
+    case 'first_half_marathon':
+      return t('achievements.badge.firstHalfMarathon', 'First Half Marathon');
+    case 'first_marathon':
+      return t('achievements.badge.firstMarathon', 'First Marathon');
     case 'first_workout':
       return t('achievements.badge.firstWorkout', 'First Workout');
     case 'first_step_goal':
@@ -139,6 +145,21 @@ export function badgeDescription(t: TFunction, id: AchievementBadgeId): string {
         'achievements.about.challenges',
         'Finish challenges with other people.'
       );
+    case 'races':
+      return t(
+        'achievements.about.races',
+        'Finish races and add your official time to the race log.'
+      );
+    case 'first_half_marathon':
+      return t(
+        'achievements.about.firstHalfMarathon',
+        'Finish your first half marathon.'
+      );
+    case 'first_marathon':
+      return t(
+        'achievements.about.firstMarathon',
+        'Finish your first marathon.'
+      );
     case 'first_workout':
       return t('achievements.about.firstWorkout', 'Log your first workout.');
     case 'first_step_goal':
@@ -188,6 +209,14 @@ export function badgeAmount(
         defaultValue: '{{number}} workouts',
         defaultValue_one: '{{number}} workout',
         defaultValue_other: '{{number}} workouts',
+      });
+    case 'races':
+      return t('achievements.amount.races', {
+        count,
+        number,
+        defaultValue: '{{number}} races',
+        defaultValue_one: '{{number}} race',
+        defaultValue_other: '{{number}} races',
       });
     case 'active_weeks':
       return t('achievements.amount.weeks', {

@@ -317,6 +317,7 @@ export const UpdateCustomCategoryBodySchema = z
       customCategoryFrequency.optional()
     ),
     measurement_type: optionalLegacyString,
+    is_archived: z.boolean().optional(),
     data_type: nullableOptionalLegacyString,
     ...routineFieldsShape,
   })

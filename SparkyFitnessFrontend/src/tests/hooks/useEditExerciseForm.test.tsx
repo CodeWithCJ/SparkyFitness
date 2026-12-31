@@ -19,6 +19,18 @@ jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1' } }),
 }));
 
+const mockLinkEdit = jest.fn();
+const mockLinkSave = jest.fn();
+jest.mock('@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks', () => ({
+  useExerciseEquipmentLinkChoice: () => ({
+    choice: 'automatic',
+    setChoice: jest.fn(),
+    edit: mockLinkEdit,
+    save: mockLinkSave,
+    copyTo: jest.fn(),
+  }),
+}));
+
 const exercise: Exercise = {
   id: 'exercise-1',
   name: 'Running',
@@ -53,3 +65,17 @@ it.each([
     });
   }
 );
+
+it('follows the edited exercise and saves its bar or machine after the exercise', async () => {
+  mockUpdateExercise.mockClear();
+  mockLinkSave.mockClear();
+  const order: string[] = [];
+  mockUpdateExercise.mockImplementationOnce(async () => order.push('exercise'));
+  mockLinkSave.mockImplementationOnce(async () => order.push('link'));
+  const { result } = renderHook(() => useEditExerciseForm());
+  act(() => result.current.openEditDialog(exercise));
+  expect(mockLinkEdit).toHaveBeenCalledWith('exercise-1');
+  await act(() => result.current.handleEditExercise());
+  expect(mockLinkSave).toHaveBeenCalledWith('exercise-1');
+  expect(order).toEqual(['exercise', 'link']);
+});

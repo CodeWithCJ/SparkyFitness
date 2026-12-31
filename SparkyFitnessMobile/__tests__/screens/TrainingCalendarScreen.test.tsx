@@ -134,9 +134,14 @@ const state = (overrides: Record<string, unknown> = {}) =>
     ...overrides,
   } as never);
 const navigate = jest.fn();
-const renderScreen = () =>
+const renderScreen = (date?: string) =>
   render(
-    <TrainingCalendarScreen {...({ navigation: { navigate } } as never)} />
+    <TrainingCalendarScreen
+      {...({
+        navigation: { navigate },
+        route: { params: date ? { date } : undefined },
+      } as never)}
+    />
   );
 
 beforeAll(async () => {
@@ -151,6 +156,15 @@ test('asks for the month grid from the first day of the week', () => {
   state();
   renderScreen();
   expect(useTrainingCalendar).toHaveBeenCalledWith('2026-09-28', '2026-11-01');
+});
+
+test('opens the month containing the day requested by the Dashboard', () => {
+  state();
+  renderScreen('2026-09-10');
+  expect(useTrainingCalendar).toHaveBeenLastCalledWith(
+    '2026-08-31',
+    '2026-10-04'
+  );
 });
 
 test('draws a sport icon per planned item, coloured by status, and extras', () => {

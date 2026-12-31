@@ -16,6 +16,8 @@
 | A routine ticked, a mood logged, mindfulness             | 5 each                                                   |
 | Weekly quests                                            | 50 for 4 active days, 30 for each of two personal quests |
 
+Finished [races](./exercises/races.md) earn badges (races run, first half marathon, first marathon), but no XP.
+
 A day earns at most 150 XP, quests not included. Supplement protein counts. A goal under 3,000 steps, 40 g of protein or 1,000 ml of water is scored as that. Weight change, eating less, fasting length, medication, cycle, symptoms and lab results never earn XP, and missing a day never takes XP away.
 
 ## The page

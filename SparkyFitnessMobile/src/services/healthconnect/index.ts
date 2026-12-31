@@ -1,3 +1,4 @@
+import { loadSleepBiometricPreferences } from '../shared/sleepBiometricPreferences';
 import {
   initialize,
   requestPermission,
@@ -17,10 +18,10 @@ import {
   type HCZoneOffset,
   type ReadResult,
 } from '../../types/healthRecords';
+import { canDeriveActiveCalories } from '../../utils/healthPermissionGrants';
 import { toLocalDateString } from '../../utils/dateUtils';
 import {
   getOwnPackageName,
-  isOwnWrittenExerciseRecord,
   mapHealthConnectSleepStage,
 } from './dataTransformation';
 import { EXERCISE_FILTER_OWN_PREF } from './exerciseWriteback';
@@ -30,16 +31,8 @@ import {
   isQuotaExceededError,
   isRetryableHealthReadError,
 } from '../shared/quotaError';
-import {
-  createGraceWindowClaimLimiter,
-  type TelemetryRunContext,
-} from '../shared/telemetryBudget';
-import {
-  enrichedSessionOrder,
-  hasEnrichedSession,
-  isWithinTelemetryGracePeriod,
-  shouldCacheEnrichedSession,
-} from '../shared/enrichedSessionCache';
+import type { TelemetryRunContext } from '../shared/telemetryBudget';
+import { shouldCacheEnrichedSession } from '../shared/enrichedSessionCache';
 import {
   createConcurrencyLimiter,
   runTasksInBatches,
@@ -50,6 +43,7 @@ import { loadHealthPreference } from './preferences';
 import {
   collectSessionTelemetry,
   embeddedRouteDistanceMeters,
+  selectTelemetrySessions,
   sessionCacheKey,
 } from './workoutTelemetry';
 import {
@@ -143,11 +137,9 @@ export const requestGrantedHealthPermissions = async (
   // Android has no medication record type, so the flag is unused here.
   _options?: { requireMedicationGrant?: boolean }
 ): Promise<PermissionRequest[]> => {
-  // Native grants belong to the app. Reaffirm existing writes even when
-  // another profile is active, without asking for its ungranted permissions.
-  const existing = (await getGrantedHealthPermissions()).filter(
-    (p) => p.accessType === 'write'
-  );
+  // Native grants belong to the app. Preserve previously granted reads and
+  // writes without enabling uploads for any other profile.
+  const existing = await getGrantedHealthPermissions();
   const uniquePermissions = uniquePermissionRequests([
     ...permissionsToRequest,
     ...existing,
@@ -323,6 +315,26 @@ const buildFallbackWindows = (
   return windows;
 };
 
+// Splitting a read cannot grant a missing permission. Match record access
+// specifically so a restriction on older history can still yield recent data.
+const isReadPermissionDenied = (error: unknown, message: string): boolean => {
+  if (
+    /READ_HEALTH_DATA_HISTORY|history|older than|before the permitted/i.test(
+      message
+    )
+  )
+    return false;
+  return (
+    (typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'PERMISSION_ERROR') ||
+    /android\.permission\.health\.READ_|permission denied|permission not granted|missing (?:read )?permission|does not hold .*permission/i.test(
+      message
+    )
+  );
+};
+
 const readHealthRecordsOnce = async (
   recordType: string,
   startDate: Date,
@@ -330,7 +342,7 @@ const readHealthRecordsOnce = async (
 ): Promise<
   HealthConnectReadResult & {
     failedOnFirstPage: boolean;
-    quotaExceeded?: boolean;
+    stopSplitting?: boolean;
     clientUnavailable?: boolean;
   }
 > => {
@@ -386,7 +398,6 @@ const readHealthRecordsOnce = async (
     return { records: allRecords, failedOnFirstPage: false };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const quotaExceeded = isQuotaExceededError(error);
     const clientUnavailable = isClientUnavailableError(error);
     addLog(
       `[HealthConnectService] Failed reading ${recordType} on page ${page}: ${message}. Returning ${allRecords.length} records collected so far.`,
@@ -396,7 +407,10 @@ const readHealthRecordsOnce = async (
       records: allRecords,
       error: message,
       failedOnFirstPage: page <= 1 && allRecords.length === 0,
-      quotaExceeded,
+      stopSplitting:
+        clientUnavailable ||
+        isQuotaExceededError(error) ||
+        isReadPermissionDenied(error, message),
       clientUnavailable,
     };
   }
@@ -426,6 +440,12 @@ const readHealthRecordsFallback = async (
       dayWindow.start,
       dayWindow.end
     );
+    if (dayResult.stopSplitting) {
+      return {
+        records: [...records, ...dayResult.records],
+        error: dayResult.error,
+      };
+    }
     if (!dayResult.error) {
       records.push(...dayResult.records);
       continue;
@@ -445,6 +465,8 @@ const readHealthRecordsFallback = async (
           hourWindow.end
         );
         records.push(...hourResult.records);
+        if (hourResult.stopSplitting)
+          return { records, error: hourResult.error };
         if (hourResult.error) {
           errors.push(
             `${formatDateForLog(hourWindow.start)}-${formatDateForLog(hourWindow.end)}: ${hourResult.error}`
@@ -715,30 +737,10 @@ const readHealthRecordsDetailedInner = async (
     }
   }
 
-  if (!result.error || !result.failedOnFirstPage) {
-    return { records: result.records, error: result.error };
-  }
-
-  // Splitting into smaller windows would multiply the call rate and keep us
-  // pinned against the quota. Surface the original error instead.
-  if (result.quotaExceeded) {
-    addLog(
-      `[HealthConnectService] Skipping fallback split for ${recordType}: Health Connect quota exceeded.`,
-      'WARNING'
-    );
-    return { records: result.records, error: result.error };
-  }
-
-  // Still dead after the reconnect above. Splitting would turn one error into
-  // one per window per metric — hundreds of identical log lines and the
-  // AsyncStorage churn that comes with them, for no recovered records (#2191).
-  // The error reaches syncErrors, which holds the cursor so the window is
-  // retried next cycle.
-  if (result.clientUnavailable) {
-    addLog(
-      `[HealthConnectService] Skipping fallback split for ${recordType}: Health Connect client is unavailable.`,
-      'WARNING'
-    );
+  // A smaller range cannot fix a missing grant, exhausted quota or dead
+  // client. Surface the error so the sync cursor stays put, even if we
+  // encountered it partway through a fallback read.
+  if (!result.error || !result.failedOnFirstPage || result.stopSplitting) {
     return { records: result.records, error: result.error };
   }
 
@@ -840,6 +842,7 @@ export type CumulativeMetricRecordType =
 
 export interface CumulativeMetricSpec {
   recordType: CumulativeMetricRecordType;
+  previewGrants?: ReadonlySet<string>;
   /** Pulls the scalar total out of HC's aggregateRecord result envelope. */
   extractValue: (result: unknown) => number;
   /** Value emitted as AggregatedHealthRecord.type. */
@@ -1194,10 +1197,11 @@ const EXERCISE_WRITTEN_DAILY_TYPES: ReadonlySet<string> = new Set([
  * records, so the records there are read to find them.
  */
 const aggregateWithoutOwnWrites = async <B extends { result: unknown }>(
-  recordType: string,
+  spec: CumulativeMetricSpec,
   range: { startTime: string; endTime: string },
   run: (dataOriginFilter?: string[]) => Promise<B[]>
 ): Promise<B[]> => {
+  const { recordType } = spec;
   const buckets = await run();
   if (!EXERCISE_WRITTEN_DAILY_TYPES.has(recordType)) return buckets;
   const own = getOwnPackageName();
@@ -1218,7 +1222,7 @@ const aggregateWithoutOwnWrites = async <B extends { result: unknown }>(
     }
   }
   if (!origins.has(own)) return buckets;
-  for (const origin of await originsUnderOwnWrites(recordType, range, own)) {
+  for (const origin of await originsUnderOwnWrites(spec, range, own)) {
     origins.add(origin);
   }
   origins.delete(own);
@@ -1278,19 +1282,23 @@ const readAllPages = async (
  * fails and the sync retries, instead of reporting a day without them.
  */
 const originsUnderOwnWrites = async (
-  recordType: string,
+  { recordType, previewGrants }: CumulativeMetricSpec,
   range: { startTime: string; endTime: string },
   own: string
 ): Promise<Set<string>> => {
   const found = new Set<string>();
-  const ownRecords = await readAllPages(
-    OWN_WRITTEN_TYPE[recordType] ?? recordType,
-    {
-      timeRangeFilter: { operator: 'between', ...range },
-      dataOriginFilter: [own],
-    }
-  );
-  for (const record of ownRecords) {
+  const writtenType = OWN_WRITTEN_TYPE[recordType] ?? recordType;
+  // Sparky writes active calories, but the preview may only be allowed to
+  // read totals. Look for hidden sources over the whole permitted range
+  // when we cannot narrow it to our own workout windows.
+  const windows =
+    previewGrants && !previewGrants.has(writtenType)
+      ? [range]
+      : await readAllPages(writtenType, {
+          timeRangeFilter: { operator: 'between', ...range },
+          dataOriginFilter: [own],
+        });
+  for (const record of windows) {
     if (!record.startTime || !record.endTime) continue;
     const others = await readAllPages(recordType, {
       timeRangeFilter: {
@@ -1321,7 +1329,7 @@ const aggregateByDeviceZone = async (
   let buckets: PeriodBucket[];
   try {
     buckets = await aggregateWithoutOwnWrites(
-      spec.recordType,
+      spec,
       { startTime: startDate.toISOString(), endTime: endDate.toISOString() },
       async (dataOriginFilter) =>
         (await withClientRecovery(() =>
@@ -1394,7 +1402,7 @@ const aggregateByRecordOffsets = async (
     let buckets: DurationBucket[];
     try {
       buckets = await aggregateWithoutOwnWrites(
-        spec.recordType,
+        spec,
         {
           startTime: new Date(segment.startMs).toISOString(),
           endTime: new Date(segment.endMs).toISOString(),
@@ -1659,11 +1667,19 @@ const getAggregatedBasalCaloriesByDateDetailed = (
 /** Prefer reported active energy per day; derive total minus basal only for missing days. */
 export const getAggregatedActiveCaloriesByDateDetailed = async (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  previewGrants?: ReadonlySet<string>
 ): Promise<HealthConnectAggregateResult> => {
+  // Sync omits grants and still needs native failures to hold its cursor.
+  const active: Promise<HealthConnectAggregateResult> =
+    previewGrants && !previewGrants.has('ActiveCaloriesBurned')
+      ? Promise.resolve({ records: [] })
+      : getNativeActiveCaloriesByDateDetailed(startDate, endDate);
+  if (previewGrants && !canDeriveActiveCalories(previewGrants)) return active;
+
   const [activeResult, totalResult] = await Promise.all([
-    getNativeActiveCaloriesByDateDetailed(startDate, endDate),
-    getAggregatedTotalCaloriesByDateDetailed(startDate, endDate),
+    active,
+    getAggregatedTotalCaloriesByDateDetailed(startDate, endDate, previewGrants),
   ]);
 
   const activeDates = new Set(
@@ -1722,21 +1738,29 @@ export const getAggregatedActiveCaloriesByDateDetailed = async (
   return { records, ...(error ? { error } : {}) };
 };
 
-export const getAggregatedActiveCaloriesByDate = (
+export const getAggregatedActiveCaloriesByDate = async (
   startDate: Date,
-  endDate: Date
-): Promise<AggregatedHealthRecord[]> =>
-  getAggregatedActiveCaloriesByDateDetailed(startDate, endDate).then(
-    (result) => result.records
-  );
+  endDate: Date,
+  readable?: ReadonlySet<string>
+): Promise<AggregatedHealthRecord[]> => {
+  return (
+    await getAggregatedActiveCaloriesByDateDetailed(
+      startDate,
+      endDate,
+      readable
+    )
+  ).records;
+};
 
 export const getAggregatedTotalCaloriesByDateDetailed = (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  previewGrants?: ReadonlySet<string>
 ): Promise<HealthConnectAggregateResult> =>
   aggregateCumulativeMetricByDayDetailed(
     {
       recordType: 'TotalCaloriesBurned',
+      previewGrants,
       outputType: 'total_calories',
       extractValue: (r) =>
         (r as { ENERGY_TOTAL?: { inKilocalories?: number } }).ENERGY_TOTAL
@@ -1749,9 +1773,10 @@ export const getAggregatedTotalCaloriesByDateDetailed = (
 
 export const getAggregatedTotalCaloriesByDate = (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  readable?: ReadonlySet<string>
 ): Promise<AggregatedHealthRecord[]> =>
-  getAggregatedTotalCaloriesByDateDetailed(startDate, endDate).then(
+  getAggregatedTotalCaloriesByDateDetailed(startDate, endDate, readable).then(
     (result) => result.records
   );
 
@@ -2134,16 +2159,6 @@ const readOptionalSleepBiometric = async (
   return result.records;
 };
 
-const isSleepBiometricSyncEnabled = async (
-  preferenceKey: string
-): Promise<boolean> => {
-  try {
-    return (await loadHealthPreference<boolean>(preferenceKey)) === true;
-  } catch {
-    return false;
-  }
-};
-
 const selectSleepWindowReadings = (
   readings: readonly { ms: number; value: number }[],
   primary: SleepEnrichmentWindow
@@ -2187,7 +2202,8 @@ const extractOxygenPercent = (rec: Record<string, unknown>): number | null => {
  */
 export const enrichSleepSessions = async (
   records: unknown[],
-  telemetry: TelemetryRunContext
+  telemetry: TelemetryRunContext,
+  importScope?: string
 ): Promise<unknown[]> => {
   void telemetry;
   if (records.length === 0) return records;
@@ -2230,11 +2246,9 @@ export const enrichSleepSessions = async (
     // A metric switched off in the app keeps its Health Connect permission, so
     // both the permission and the in-app sync toggle must be on.
     const [hrvEnabled, rhrEnabled, respEnabled, spo2Enabled] =
-      await Promise.all([
-        isSleepBiometricSyncEnabled('syncHeartRateVariabilityEnabled'),
-        isSleepBiometricSyncEnabled('syncRestingHeartRateEnabled'),
-        isSleepBiometricSyncEnabled('syncRespiratoryRateEnabled'),
-        isSleepBiometricSyncEnabled('syncBloodOxygenSaturationEnabled'),
+      await loadSleepBiometricPreferences(loadHealthPreference, importScope, [
+        'syncRespiratoryRateEnabled',
+        'syncBloodOxygenSaturationEnabled',
       ]);
     const enabled = new Set<string>();
     if (hrvEnabled && granted.has('HeartRateVariabilityRmssd')) {
@@ -2689,101 +2703,18 @@ export const clipSkinTemperatureToSleep = async (
  * #1296, #2295).
  */
 export const enrichExerciseSessions = async (
-  records: unknown[],
-  telemetry: TelemetryRunContext
+  input: unknown[],
+  ctx: TelemetryRunContext
 ): Promise<unknown[]> => {
-  // Sessions exercise write-back saved from the diary (#1750) are already in
-  // Sparky; drop them before they claim telemetry-budget slots.
-  records = records.filter((r) => !isOwnWrittenExerciseRecord(r));
+  const startedAtMs = Date.now();
+  const { records, telemetryAllowed, skippedInvalid, skippedAlreadyCollected } =
+    await selectTelemetrySessions(input, ctx);
   if (records.length === 0) return records;
 
   addLog(
     `[HealthConnectService] Enriching ${records.length} exercise session(s) with calories/distance`,
     'DEBUG'
   );
-
-  const ctx = telemetry;
-
-  // Budget slots are assigned newest-first before any read starts. Claiming
-  // inside the concurrent map below would award them in Promise completion
-  // order instead — whichever session's aggregate reads happen to resolve
-  // first — so a capped background run could spend its budget on old sessions
-  // while the newest go unenriched.
-  const telemetryAllowed = new Set<unknown>();
-  const byNewest = [...records].sort((a, b) => {
-    const aStart = (a as { startTime?: string }).startTime ?? '';
-    const bStart = (b as { startTime?: string }).startTime ?? '';
-    return bStart.localeCompare(aStart);
-  });
-  const startedAtMs = Date.now();
-  let skippedInvalid = 0;
-  let skippedAlreadyCollected = 0;
-  const allowGraceWindowClaim = createGraceWindowClaimLimiter(ctx.budget);
-  const deferredGraceSessions: unknown[] = [];
-  // A forced run re-reads cached sessions, so the cache no longer thins the
-  // candidates and the budget alone decides. Taken newest-first that would
-  // pick the same few every run and never reach the rest of the range, so
-  // order by how long ago each was collected: never-collected first, then
-  // least recently collected. Re-read sessions are re-committed to the back
-  // of the cache, so the next forced run continues where this one stopped.
-  const selectionOrder = ctx.force ? await enrichedSessionOrder() : null;
-  const collectionRank = (record: unknown): number => {
-    const key = sessionCacheKey(record);
-    if (!key || !selectionOrder) return -1;
-    return selectionOrder.get(key) ?? -1;
-  };
-  const candidates = selectionOrder
-    ? [...byNewest].sort((a, b) => collectionRank(a) - collectionRank(b))
-    : byNewest;
-  for (const record of candidates) {
-    const rec = record as Record<string, unknown>;
-    if (typeof rec.startTime !== 'string' || typeof rec.endTime !== 'string') {
-      skippedInvalid++;
-      continue;
-    }
-    // Claimed slots are never refunded, so a record the enrichment loop below
-    // would reject for an invalid window must not consume one.
-    const startMs = Date.parse(rec.startTime);
-    const endMs = Date.parse(rec.endTime);
-    if (
-      !Number.isFinite(startMs) ||
-      !Number.isFinite(endMs) ||
-      endMs <= startMs
-    ) {
-      skippedInvalid++;
-      continue;
-    }
-    // Already-collected sessions neither consume a slot nor get re-read, so a
-    // bounded budget works through the backlog across syncs instead of
-    // re-picking the same newest few every run (#2191). A forced run re-reads
-    // them anyway — that is the user asking for exactly this window again.
-    if (!ctx.force && (await hasEnrichedSession(sessionCacheKey(record)))) {
-      skippedAlreadyCollected++;
-      continue;
-    }
-    // Sessions inside the grace window come back every sync until their heart
-    // rate lands (#2300), and this loop runs newest-first — so they are capped
-    // at a share of the budget rather than allowed to take all of it, or the
-    // older backlog behind them would never advance (#2191). Deferred, not
-    // dropped: the second pass below returns the reservation if the backlog it
-    // was held for turned out to be empty.
-    if (!allowGraceWindowClaim(isWithinTelemetryGracePeriod(rec.endTime))) {
-      deferredGraceSessions.push(record);
-      continue;
-    }
-    if (!ctx.claim()) break;
-    telemetryAllowed.add(record);
-  }
-
-  // The reservation is a floor for the backlog, not a ceiling on the run. Once
-  // the walk above has offered every backlog session a slot, anything still
-  // unspent goes back to the sessions the cap deferred — otherwise a user with
-  // a drained backlog would collect fewer per run than before the cap existed.
-  // Still newest-first, since that is the order they were deferred in.
-  for (const record of deferredGraceSessions) {
-    if (!ctx.claim()) break;
-    telemetryAllowed.add(record);
-  }
 
   // Bounded fan-out. An unbounded Promise.all over a busy window issued well
   // over a hundred concurrent native calls, whose results are deserialized and
@@ -3006,9 +2937,7 @@ export const enrichExerciseSessions = async (
       // foreground range) and upserted in place server-side.
       if (telemetryAllowed.has(record)) {
         const bundle = await limitTelemetry(() =>
-          collectSessionTelemetry(rec, {
-            interactive: ctx.interactive,
-          })
+          collectSessionTelemetry(rec, ctx)
         );
         if (bundle.gps_points) enrichedFields.gps_points = bundle.gps_points;
         if (bundle.hr_samples) enrichedFields.hr_samples = bundle.hr_samples;

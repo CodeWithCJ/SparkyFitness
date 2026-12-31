@@ -3,6 +3,23 @@ import { render } from '@testing-library/react-native';
 import NutrientPill from '../../src/components/NutrientPill';
 
 describe('NutrientPill', () => {
+  it('allows long labels, values and exercise notes to wrap', () => {
+    const label = 'Polyunsaturated fatty acids';
+    const note = '+123 g from exercise';
+    const { getByText } = render(
+      <NutrientPill
+        label={label}
+        consumed={12345}
+        goal={67890}
+        unit="mg"
+        note={note}
+      />
+    );
+    for (const text of [label, '12345mg / 67890mg', note]) {
+      expect(getByText(text).props.numberOfLines).toBeUndefined();
+    }
+  });
+
   it('renders label and consumed/goal/unit text', () => {
     const { getByText } = render(
       <NutrientPill label="Protein" consumed={34} goal={97} />

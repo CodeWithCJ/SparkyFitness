@@ -12,6 +12,7 @@ import { scheduleDemoMidnightReset } from './demoSeedService.js';
 import { log } from '../config/logging.js';
 import { scheduledJobsDisabled } from '../utils/scheduledJobs.js';
 import { backfillSleepScores } from '../models/sleepScoreRepository.js';
+import { backfillActivityMapLines } from './activityMapService.js';
 import { runRecoveryV4MorningJob } from './recoveryV4MorningJob.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
 import { runNightlyWeightPush } from '../integrations/garminconnect/garminWeightPush.js';
@@ -25,6 +26,7 @@ import {
 import { processXpQueue, queueRecentDays } from './achievementService.js';
 import { refreshAwardEvents } from './awardEventService.js';
 import { sweepOrphanPhotos } from './social/photoService.js';
+import { cleanupExpired as cleanupExpiredMealShares } from './mealShareService.js';
 
 // Backup scheduling is handled by services/backupScheduler.ts
 // Session cleanup scheduling
@@ -63,6 +65,13 @@ const scheduleSessionCleanup = async () => {
       await purgeOldAccountEvents();
     } catch (error) {
       log('error', '[CRON] Account history cleanup failed:', error);
+    }
+  });
+  scheduleJob('meal-share-cleanup', '50 3 * * *', async () => {
+    try {
+      await cleanupExpiredMealShares();
+    } catch (error) {
+      log('error', '[CRON] Meal share cleanup failed:', error);
     }
   });
   scheduleJob('lab-scan-job-cleanup', '*/15 * * * *', async () => {
@@ -156,6 +165,29 @@ const scheduleSleepScoreBackfill = () => {
   );
 };
 
+// Activity map: works out the thinned line of every stored GPS track that has
+// none or an outdated one, newest first. Safe to run twice; it resumes where it
+// stopped.
+const MAX_ACTIVITY_MAP_BATCHES_PER_TICK = 20;
+const scheduleActivityMapBackfill = () => {
+  scheduleJob(
+    'activity-map-backfill',
+    '5-59/10 * * * *',
+    async () => {
+      try {
+        for (let i = 0; i < MAX_ACTIVITY_MAP_BATCHES_PER_TICK; i += 1) {
+          if (isShuttingDown()) break;
+          const filled = await backfillActivityMapLines();
+          if (filled === 0) break;
+        }
+      } catch (error) {
+        log('error', '[CRON] Activity map backfill failed:', error);
+      }
+    },
+    { noOverlap: true }
+  );
+};
+
 /** Registers every scheduled background job after the database is initialized. */
 export async function scheduleBackgroundJobs(): Promise<void> {
   if (scheduledJobsDisabled()) {
@@ -189,6 +221,7 @@ export async function scheduleBackgroundJobs(): Promise<void> {
   scheduleChallengeJobs();
   scheduleAchievementJobs();
   scheduleSleepScoreBackfill();
+  scheduleActivityMapBackfill();
   scheduleJob('recovery-v4-morning', '*/5 * * * *', runRecoveryV4MorningJob, {
     noOverlap: true,
   });

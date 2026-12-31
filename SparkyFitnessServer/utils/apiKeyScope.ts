@@ -12,6 +12,8 @@ const READ_ONLY_POST_ALLOWLIST = new Set([
   '/api/foods/scan-label',
   // Only works out suggestions; applying and undoing stay blocked.
   '/api/v2/training-planner/suggest',
+  // Only reads the saved workouts to find the attempt to compare with.
+  '/api/v2/hybrid-race/last-attempt',
 ]);
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

@@ -13,6 +13,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import habitRepository from '../models/habitRepository.js';
 import measurementRepository from '../models/measurementRepository.js';
+import measurementService from '../services/measurementService.js';
 import { raceWrites } from './helpers/raceGate.js';
 
 function ownerClient() {
@@ -116,6 +117,44 @@ describe.runIf(RUN)('one custom measurement reading per slot', () => {
     await db.end();
     await gate.end();
     await endPool();
+  });
+
+  it('deletes readings and hides old orphans after a category is recreated', async () => {
+    const category = await createCategory('Deleted category', 'Daily');
+    await upsert(category, 'Daily', '80');
+    await db.query(
+      "INSERT INTO public.custom_measurements (user_id, category_id, value, entry_date) VALUES ($1, $2, '81', '2026-09-21'), ($1, $2, '82', '2026-09-22')",
+      [userId, category]
+    );
+    expect(await readings(category)).toHaveLength(3);
+    await measurementService.deleteCustomCategory(
+      userId,
+      category,
+      userId,
+      'delete_with_history'
+    );
+    expect(await readings(category)).toEqual([]);
+    const range = (actor: string, id: string) =>
+      measurementService.getCustomMeasurementsByDateRange(
+        actor,
+        userId,
+        id,
+        '2026-09-20',
+        '2026-09-20'
+      );
+    expect(await range(userId, category)).toEqual([]);
+    expect(await range(randomUUID(), category)).toEqual([]);
+
+    // Simulate a leftover row from a database upgraded after an older deletion.
+    await db.query(
+      "INSERT INTO public.custom_measurements (user_id, category_id, value, entry_date) VALUES ($1, $2, '80', '2026-09-20')",
+      [userId, category]
+    );
+    expect(await range(userId, category)).toEqual([]);
+    const replacement = await createCategory('Deleted category', 'Daily');
+    expect(replacement).not.toBe(category);
+    expect(await range(userId, replacement)).toEqual([]);
+    expect(await range(userId, category)).toEqual([]);
   });
 
   it('keeps one Daily reading when two writes for the day overlap', async () => {

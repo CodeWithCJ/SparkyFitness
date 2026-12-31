@@ -48,6 +48,9 @@ import ExerciseDistanceUnitField from '@/pages/Exercises/ExerciseDistanceUnitFie
 import ExerciseLoadConventionField from '@/pages/Exercises/ExerciseLoadConventionField';
 import BodyweightPercentageField from '@/pages/Exercises/BodyweightPercentageField';
 import { TagInput } from '@/components/ui/TagInput';
+import { ExerciseEquipmentLinkField } from '@/pages/Exercises/ExerciseEquipmentLinkField';
+import { useExerciseEquipmentLinkChoice } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
+import { useSubmitGuard } from '@/hooks/useSubmitGuard';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
 interface EditExerciseDatabaseDialogProps {
@@ -76,6 +79,8 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
   const { t } = useTranslation();
   const { loggingLevel } = usePreferences();
   const { mutateAsync: updateExercise } = useUpdateExerciseMutation();
+  // The bar or plate-loaded machine the plate calculator loads for it.
+  const equipmentLink = useExerciseEquipmentLinkChoice();
 
   // 1. Alle Hooks MÜSSEN am Anfang stehen
   const [prevId, setPrevId] = useState<string | undefined>(undefined);
@@ -86,6 +91,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
   // 2. Derived State Sync (statt useEffect und ohne Early Return davor)
   if (exerciseToEdit && exerciseToEdit.id !== prevId) {
     setPrevId(exerciseToEdit.id);
+    equipmentLink.edit(exerciseToEdit.id);
     setFormData({
       name: exerciseToEdit.name || '',
       category: exerciseToEdit.category || '',
@@ -119,7 +125,12 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
     setImageUrls([]);
   }
 
-  const handleSaveExerciseDatabaseEdit = async () => {
+  const { isSubmitting, run: runSubmit } = useSubmitGuard();
+
+  const handleSaveExerciseDatabaseEdit = () =>
+    runSubmit(saveExerciseDatabaseEdit);
+
+  const saveExerciseDatabaseEdit = async () => {
     if (!exerciseToEdit) return;
 
     try {
@@ -145,6 +156,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
       imageFiles.forEach((file) => data.append('images', file));
 
       await updateExercise({ id: exerciseToEdit.id, payload: data });
+      await equipmentLink.save(exerciseToEdit.id);
       onOpenChange(false);
       onSaveSuccess();
     } catch (err) {
@@ -461,6 +473,12 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
             </div>
           </div>
 
+          <ExerciseEquipmentLinkField
+            id="db-equipment-link"
+            value={equipmentLink.choice}
+            onChange={equipmentLink.setChoice}
+          />
+
           {/* Instructions */}
           <div className="grid grid-cols-4 items-start gap-4">
             <Label className="text-right mt-1">
@@ -568,7 +586,10 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
           </div>
         </div>
 
-        <Button onClick={handleSaveExerciseDatabaseEdit}>
+        <Button
+          onClick={handleSaveExerciseDatabaseEdit}
+          disabled={isSubmitting}
+        >
           {t('exerciseCard.saveChanges', 'Save Changes')}
         </Button>
       </DialogContent>

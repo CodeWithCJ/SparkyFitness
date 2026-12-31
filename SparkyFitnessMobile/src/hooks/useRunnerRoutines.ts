@@ -90,6 +90,7 @@ export function useStartRunnerRoutine(
           exercises: buildPresetStartExercisesPayload(preset),
           exerciseConfigs: buildPresetLiveExerciseConfigs(preset),
           sourcePresetId: preset.id,
+          presetDescription: preset.description ?? null,
           workoutFormat: preset.workout_format ?? 'standard',
           timeCapSeconds: preset.time_cap_seconds ?? null,
         });

@@ -152,6 +152,9 @@ export const shoesQueryKey = ['shoes'] as const;
 /** Root of every bike query (list and detail); invalidate it to refresh all. */
 export const bikesQueryKey = ['bikes'] as const;
 export const plateInventoryQueryKey = ['plateInventory'] as const;
+export const exerciseEquipmentLinksQueryKey = [
+  'exerciseEquipmentLinks',
+] as const;
 export const gymMachinesQueryKey = ['gymMachines'] as const;
 export const allergenPreferencesQueryKey = ['allergenPreferences'] as const;
 
@@ -160,6 +163,8 @@ export const goalsQueryKey = (date: string) => ['goals', date] as const;
 export const goalPresetsQueryKey = ['goalPresets'] as const;
 
 export const weeklyGoalPlansQueryKey = ['weeklyGoalPlans'] as const;
+
+export const goalsRangeRootQueryKey = ['goalsRange'] as const;
 
 export const goalsRangeQueryKey = (
   startDate: string,
@@ -690,6 +695,10 @@ export const fitnessTestCandidatesQueryKey = (exerciseEntryId: string) =>
 
 /** The person's weekly running distance target and race (server-backed). */
 export const runGoalsQueryKey = ['runGoals'] as const;
+/** The race log, and the runs of one day to link to a race. */
+export const racesQueryKey = ['races'] as const;
+export const raceRunsQueryKey = (date: string) =>
+  ['races', 'runs', date] as const;
 /** The blocks of training that lead up to the person's race. */
 export const seasonPlanQueryKey = ['seasonPlan'] as const;
 /** The person's own saved run programs. */
@@ -777,3 +786,18 @@ export const yearInReviewQueryKey = (year: number) =>
 export const mealPlannerQueryKeyRoot = ['mealPlanner'] as const;
 export const mealPlannerQueryKey = (start: string, end: string) =>
   [...mealPlannerQueryKeyRoot, start, end] as const;
+
+export const achievementsQueryKeyRoot = ['achievements'] as const;
+
+export const hybridRaceLastAttemptQueryKeyRoot = [
+  'hybridRaceLastAttempt',
+] as const;
+export const hybridRaceLastAttemptQueryKey = (
+  partNames: readonly string[],
+  beforeSessionId: string | undefined
+) =>
+  [
+    ...hybridRaceLastAttemptQueryKeyRoot,
+    partNames,
+    beforeSessionId ?? null,
+  ] as const;

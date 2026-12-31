@@ -47,6 +47,8 @@ This is what a connected Google Health provider syncs. Health Connect on the pho
 | All-day heart rate | Heart rate samples, under the source `Google Health` |
 | Heart rate during a workout you logged here | The workout's average, maximum, zones and graph |
 
+You'll see one weight per day in [Measurements](/features/measurements#when-two-sources-record-the-same-value), even when Google Health sends several weigh-ins.
+
 A day's heart rate is replaced on each sync, so a second sync adds no duplicates. A workout you log in SparkyFitness gets its heart rate from the tracker's own readings, with nothing to start on the watch. Calories are not changed.
 
 ## Limits

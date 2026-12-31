@@ -382,6 +382,9 @@ export function allDayActivityLoad(
  * and the training load and the fitness / fatigue curve count it per day, so
  * all three see the same walking. `workoutWindows` are left out, so a walk
  * logged as a workout is counted once, by the workout.
+ *
+ * The server saves these per day: a change that gives different loads must raise
+ * `WALKING_LOAD_VERSION` in its `walkingLoadCache.ts`.
  */
 export function dayWalkingLoad(
   steps: readonly StepsIntervalSample[],

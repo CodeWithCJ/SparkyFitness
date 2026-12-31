@@ -88,6 +88,7 @@ import {
   SafeWorkoutSplits,
   SafeWorkoutFinder,
   SafeRunnerRoutines,
+  SafeHybridRace,
   SafeWorkoutSplitImport,
   SafeWorkoutProgramImport,
   SafeRunProgramEdit,
@@ -100,6 +101,8 @@ import {
   SafeRunProgramBrowse,
   SafeFitnessTest,
   SafeFitnessTestResult,
+  SafeRaces,
+  SafeRaceDetail,
   SafeRunProgramWorkout,
   SafeMealPlanForm,
   SafeWorkoutPlans,
@@ -181,12 +184,15 @@ import {
   SafeNutrientDisplaySettings,
   SafeAllergenSettings,
   SafeDashboardSettings,
+  SafeDashboardPages,
+  SafeDashboardPageEditor,
   SafeHealthTrendsSettings,
   SafeCoachSettings,
   SafeWatchSettings,
   SafeWatchComplications,
   SafeWatchComplicationEdit,
   SafeAddMenuSettings,
+  SafeAppIconShortcutsSettings,
   SafeDiarySettings,
   SafeOfflineSettings,
   SafeCustomCategories,
@@ -252,6 +258,7 @@ import {
   SafeManageSymptoms,
   SafeSymptomDefinitionEditor,
 } from './src/navigation/safeScreens';
+import HealthImportConsent from './src/components/HealthImportConsent';
 import ReauthModal from './src/components/ReauthModal';
 import ServerConfigModal from './src/components/ServerConfigModal';
 import { useAuth } from './src/hooks/useAuth';
@@ -618,7 +625,11 @@ function AppContent() {
         // The medication widgets.
         MedicationsList: 'medications',
         ChatSettings: 'settings/voice',
+        DashboardSettings: 'settings/dashboard',
+        DashboardPages: 'settings/dashboard/pages',
+        DashboardPageEditor: 'settings/dashboard/pages/edit/:pageId?',
         HeartRateZonesSettings: 'settings/heart-rate-zones',
+        AppIconShortcutsSettings: 'settings/app-icon-shortcuts',
         // Tapping the workout Live Activity opens its associated URL.
         ActiveWorkout: 'active-workout',
         // The run Live Activity opens the recording screen.
@@ -629,6 +640,8 @@ function AppContent() {
         RouteGenerate: 'routes/generate',
         // Planned against completed training: sparkyfitnessmobile://training-calendar
         TrainingCalendar: 'training-calendar',
+        // The hybrid race screen: sparkyfitnessmobile://hybrid-race
+        HybridRace: 'hybrid-race',
         // An NFC tag tap: https://tag.sparkyfitness.com/t/<code> (#941).
         ActionTagScan: 't/:code',
       },
@@ -825,6 +838,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.runnerRoutines', { defaultValue: 'For runners' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
+            name="HybridRace"
+            component={SafeHybridRace}
+            options={createStackScreenOptions(t('splitClock.hybridRace', { defaultValue: 'Hybrid race' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="WorkoutFinder"
             component={SafeWorkoutFinder}
             options={createStackScreenOptions(t('workoutSplits.finder.title', { defaultValue: 'Find my program' }), { headerBackTitle: t('screens.workoutSplits', { defaultValue: 'Workout programs' }) })}
@@ -858,6 +876,16 @@ function AppContent() {
             name="FitnessTest"
             component={SafeFitnessTest}
             options={createStackScreenOptions(t('screens.fitnessTest', { defaultValue: 'Fitness tests' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
+          />
+          <Stack.Screen
+            name="Races"
+            component={SafeRaces}
+            options={createStackScreenOptions(t('screens.races', { defaultValue: 'Races' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="RaceDetail"
+            component={SafeRaceDetail}
+            options={createStackScreenOptions(t('screens.raceDetail', { defaultValue: 'Race' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="FitnessTestResult"
@@ -1689,6 +1717,16 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.dashboardSettings', { defaultValue: 'Dashboard Settings' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
           />
           <Stack.Screen
+            name="DashboardPages"
+            component={SafeDashboardPages}
+            options={createStackScreenOptions(t('dashboardPages.title', { defaultValue: 'Dashboard pages' }), { headerBackTitle: t('screens.dashboardSettings', { defaultValue: 'Dashboard Settings' }) })}
+          />
+          <Stack.Screen
+            name="DashboardPageEditor"
+            component={SafeDashboardPageEditor}
+            options={createStackScreenOptions(t('dashboardPages.edit', { defaultValue: 'Edit page' }), { headerBackTitle: t('dashboardPages.title', { defaultValue: 'Dashboard pages' }) })}
+          />
+          <Stack.Screen
             name="CoachSettings"
             component={SafeCoachSettings}
             options={createStackScreenOptions(t('coaches.settings.title', { defaultValue: 'Coaches' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
@@ -1732,6 +1770,11 @@ function AppContent() {
             name="AddMenuSettings"
             component={SafeAddMenuSettings}
             options={createStackScreenOptions(t('screens.addMenuSettings', { defaultValue: 'Quick Actions' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="AppIconShortcutsSettings"
+            component={SafeAppIconShortcutsSettings}
+            options={createStackScreenOptions(t('screens.appIconShortcutsSettings', { defaultValue: 'App Icon Shortcuts' }), { headerBackTitle: t('settings.app', { defaultValue: 'App Settings' }) })}
           />
           <Stack.Screen
             name="WorkoutSettings"
@@ -1999,6 +2042,9 @@ function AppContent() {
           isPending={copyFromYesterdayPending}
           onCopy={copyFromYesterday}
         />
+        {!showSetupModal && !showApiKeySwitchModal && !showReauthModal && (
+          <HealthImportConsent />
+        )}
         <ReauthModal
           visible={showReauthModal}
           expiredConfigId={expiredConfigId}

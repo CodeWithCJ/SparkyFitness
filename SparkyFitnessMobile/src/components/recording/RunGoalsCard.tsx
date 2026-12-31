@@ -56,6 +56,8 @@ const RunGoalsCard: React.FC<{
   onSave: (body: UpsertRunGoalsBody) => Promise<void>;
   /** Two side-by-side tiles (weekly goal, race countdown) instead of one card. */
   layout?: 'card' | 'tiles';
+  /** Opens the race log, where the countdown's race lives with the others. */
+  onOpenRaces?: () => void;
 }> = ({
   data,
   distanceUnit,
@@ -63,6 +65,7 @@ const RunGoalsCard: React.FC<{
   saving = false,
   onSave,
   layout = 'card',
+  onOpenRaces,
 }) => {
   const { t } = useTranslation();
   const { goals, progress } = data;
@@ -304,6 +307,14 @@ const RunGoalsCard: React.FC<{
               defaultValue_other: '{{count}} days ago',
             });
 
+  const racesLink = onOpenRaces ? (
+    <Pressable accessibilityRole="button" onPress={onOpenRaces} hitSlop={8}>
+      <Text className="text-accent-primary text-xs font-semibold">
+        {t('runPrograms.goals.allRaces', { defaultValue: 'All races' })}
+      </Text>
+    </Pressable>
+  ) : null;
+
   if (layout === 'tiles') {
     const editLink = (
       <Pressable accessibilityRole="button" onPress={startEditing} hitSlop={8}>
@@ -334,7 +345,10 @@ const RunGoalsCard: React.FC<{
             <>
               <Text className="text-text-primary text-2xl font-bold">
                 {shown(progress.week_distance_km, distanceUnit)}{' '}
-                <Text className="text-text-muted text-sm font-normal">
+                <Text
+                  className="text-text-muted font-normal"
+                  style={{ fontSize: 14 }}
+                >
                   {t('runPrograms.goals.ofTarget', {
                     target: shown(target, distanceUnit),
                     unit: unitLabel,
@@ -382,6 +396,7 @@ const RunGoalsCard: React.FC<{
             <Text className="text-text-secondary text-xs font-semibold">
               {t('runPrograms.goals.raceTile', { defaultValue: 'Race' })}
             </Text>
+            {racesLink}
           </View>
           {raceLine !== null ? (
             <>
@@ -498,6 +513,7 @@ const RunGoalsCard: React.FC<{
           </Text>
         </View>
       ) : null}
+      {racesLink ? <View className="mt-3 self-start">{racesLink}</View> : null}
     </View>
   );
 };

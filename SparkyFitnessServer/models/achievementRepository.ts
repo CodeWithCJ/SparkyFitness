@@ -670,6 +670,8 @@ export interface PersonState {
   badges: UserBadgeRow[];
   /** The day each challenge the person finished was closed. */
   challengesFinished: string[];
+  /** Each race with an official time, from the start day on. */
+  racesFinished: { day: string; distanceKm: number | null }[];
 }
 
 const BADGE_COLUMNS = `badge, tier, source, year, TO_CHAR(earned_on, 'YYYY-MM-DD') AS earned_on,
@@ -708,7 +710,18 @@ async function getPersonState(
       ORDER BY c.ended_at`,
     [userId, startDay]
   );
+  const races = await lock.query<{ day: string; distance_km: string | null }>(
+    `SELECT TO_CHAR(race_date, 'YYYY-MM-DD') AS day, distance_km
+       FROM races
+      WHERE user_id = $1 AND race_date >= $2 AND official_seconds IS NOT NULL
+      ORDER BY race_date`,
+    [userId, startDay]
+  );
   return {
+    racesFinished: races.rows.map((row) => ({
+      day: row.day,
+      distanceKm: row.distance_km === null ? null : Number(row.distance_km),
+    })),
     days: days.rows,
     weeks: weeks.rows,
     badges: badges.rows,

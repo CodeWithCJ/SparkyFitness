@@ -840,7 +840,15 @@
     "calorieBurnDedupModeHint": "同一運動在此記錄、又由手錶或健康 App 同步時，只計所選來源。關閉則兩邊相加。",
     "calorieBurnDedupModeOff": "關閉",
     "calorieBurnDedupModePreferSparky": "優先採用 SparkyFitness 記錄的運動",
-    "calorieBurnDedupModePreferWearable": "優先採用穿戴裝置／同步的運動"
+    "calorieBurnDedupModePreferWearable": "優先採用穿戴裝置／同步的運動",
+    "workoutRefuel": {
+      "title": "訓練補充",
+      "hint": "將當日已記錄訓練的一部分，以碳水化合物形式加入熱量目標。手錶記錄的全日活動熱量不會計入。變更自今日起生效；較早日期保留原有設定。",
+      "amount": "要加回多少",
+      "effect": "範例：每週 {{workouts}} 次訓練，每次 {{workout}}，{{percentage}}% 會在每個訓練日增加 {{added}}。吃下這部分，每週約少減 {{rate}} {{rateUnit}}。",
+      "unavailable": "目前設定不會生效。此項適用於自適應目標；動態、百分比和裝置目標已加入活動量，固定目標則維持不變。",
+      "pausedCycling": "熱量循環開啟期間會暫停，因為循環已讓部分日子獲得較多熱量。"
+    }
   },
   "aboutDialog": {
     "title": "關於 SparkyFitness",
@@ -3572,7 +3580,9 @@
         "description": "在食物上顯示 Nutri-Score 營養評分 等級（A 至 E）。這是歐洲標籤，因此預設關閉。"
       },
       "routines": {
-        "description": "每日要勾選的個人護理習慣，手機 App 會顯示連續紀錄與提醒。"
+        "description": "每日要勾選的個人護理習慣，手機 App 會顯示連續紀錄與提醒。",
+        "setupAction": "新增常規項目",
+        "setupNote": "常規項目是「是／否」的自訂分類。可在「設定 → 自訂分類」新增和編輯。"
       },
       "recipesTab": {
         "label": "食譜分頁"
@@ -3593,6 +3603,9 @@
       "repCounting": {
         "description": "從影片教導您自己的動作，供 App 計數使用。測試版。",
         "title": "次數計算"
+      },
+      "injuries": {
+        "description": "在跑步和力量訓練旁邊，以 0 至 10 分追蹤受傷的疼痛程度。"
       }
     },
     "foodProviders": {
@@ -3849,12 +3862,81 @@
     "matvaretabellen": {
       "dialogTitle": "挪威食物資料庫（Matvaretabellen）匯入",
       "dialogDescription": "在此執行個體匯入或更新 Matvaretabellen 食物目錄，之後即可像其他食物供應商一樣搜尋。",
-      "noCatalog": "此執行個體尚未匯入任何 Matvaretabellen 版本。按「開始匯入」會從 matvaretabellen.no 下載最新版本。",
+      "noCatalog": "此實例尚未匯入任何 Matvaretabellen 版本。按「開始匯入」會從 matvaretabellen.no 下載最新版本，或上傳下方的 ZIP 壓縮檔。",
       "clearCatalog": "刪除目錄",
       "confirmDeleteTitle": "刪除 Matvaretabellen 目錄？",
       "confirmDeleteDesc": "這會從此執行個體移除已匯入的 Matvaretabellen 版本。已記錄於日誌中的食物會保留為快照。",
       "release": "版本 {{version}}。",
-      "credit": "食物資料：<site>Matvaretabellen</site>，挪威食品安全局。授權：<licence>創用 CC 姓名標示 4.0（CC BY 4.0）</licence>。已為 SparkyFitness 調整：將纖維加入碳水化合物."
+      "credit": "食物資料：<site>Matvaretabellen</site>，挪威食品安全局。授權：<licence>創用 CC 姓名標示 4.0（CC BY 4.0）</licence>。已為 SparkyFitness 調整：將纖維加入碳水化合物.",
+      "openApiLink": "Matvaretabellen API 檔案",
+      "zipFileLabel": "Matvaretabellen ZIP 壓縮檔",
+      "uploadHelp": "上傳包含 foods-nb.json、foods-en.json、nutrients-nb.json 和 nutrients-en.json 的 ZIP 檔。"
+    },
+    "cofid": {
+      "uploadSource": "上傳本機 XLSX 檔",
+      "dialogTitle": "英國食物成分表（CoFID）匯入",
+      "dialogDescription": "匯入或更新此實例的英國 CoFID 食物目錄，讓它可以像其他食物資料來源一樣被搜尋。",
+      "noCatalog": "此實例尚未匯入任何 CoFID 版本。按「開始匯入」會從 GOV.UK 下載最新工作簿，或上傳下方的 .xlsx 檔。",
+      "downloadFileLink": "下載官方 CoFID XLSX（4.6 MB）",
+      "xlsxFileLabel": "CoFID XLSX 工作簿",
+      "uploadHelp": "選擇從 GOV.UK 下載的官方 CoFID .xlsx 工作簿。",
+      "clearCatalog": "刪除目錄",
+      "confirmDeleteTitle": "刪除 CoFID 目錄？",
+      "confirmDeleteDesc": "會從此實例移除已匯入的 CoFID 版本。已記錄於日誌的食物會保留為快照。",
+      "release": "版本：{{version}}。",
+      "credit": "食物資料：<site>McCance and Widdowson's Composition of Foods Integrated Dataset（CoFID）</site>，Public Health England／Quadram Institute。包含依<licence>Open Government Licence v3.0</licence>授權的公共部門資訊。為 SparkyFitness 調整：將膳食纖維加入可利用碳水化合物。"
+    },
+    "frida": {
+      "dialogTitle": "丹麥食物成分資料庫（Frida）匯入",
+      "dialogDescription": "匯入或更新此實例的 DTU Frida 食物目錄，讓它可以像其他食物資料來源一樣被搜尋。",
+      "noCatalog": "此實例尚未匯入任何 Frida 版本。按「開始匯入」會從 DTU Data 下載資料集，或上傳下方的 .xlsx 檔。",
+      "downloadFileLink": "下載官方 Frida XLSX（12.6 MB）",
+      "xlsxFileLabel": "Frida XLSX 資料集",
+      "uploadHelp": "選擇從 DTU Data 下載的官方 Frida .xlsx 資料集。",
+      "clearCatalog": "刪除目錄",
+      "confirmDeleteTitle": "刪除 Frida 目錄？",
+      "confirmDeleteDesc": "會從此實例移除已匯入的 Frida 版本。已記錄於日誌的食物會保留為快照。",
+      "release": "版本：{{version}}。",
+      "credit": "食物資料：<site>Frida Food Data</site>，丹麥技術大學（DTU）國家食品研究所。依<licence>Creative Commons Attribution 4.0（CC BY 4.0）</licence>授權。為 SparkyFitness 調整：將膳食纖維加入可利用碳水化合物。"
+    },
+    "ausnut": {
+      "dialogTitle": "澳洲食物及營養資料庫（AUSNUT）匯入",
+      "dialogDescription": "匯入或更新此實例的 AUSNUT 2023 食物目錄，讓它可以像其他食物資料來源一樣被搜尋。",
+      "noCatalog": "此實例尚未匯入任何 AUSNUT 版本。按「開始匯入」會從 foodstandards.gov.au 下載營養概況和食物分量，或上傳下方的營養概況 .xlsx 檔。",
+      "downloadFileLink": "下載官方 AUSNUT XLSX（1.5 MB）",
+      "xlsxFileLabel": "AUSNUT 食物營養概況 XLSX",
+      "uploadHelp": "選擇從 foodstandards.gov.au 下載的官方 AUSNUT 2023 食物營養概況 .xlsx 檔。",
+      "clearCatalog": "刪除目錄",
+      "confirmDeleteTitle": "刪除 AUSNUT 目錄？",
+      "confirmDeleteDesc": "會從此實例移除已匯入的 AUSNUT 版本。已記錄於日誌的食物會保留為快照。",
+      "release": "版本：{{version}}。",
+      "credit": "食物資料：<site>AUSNUT</site>，澳洲紐西蘭食品標準局（FSANZ）。依<licence>Creative Commons Attribution 3.0 Australia（CC BY 3.0 AU）</licence>授權。為 SparkyFitness 調整：能量由 kJ 轉為 kcal，反式脂肪由 mg 轉為 g，並將膳食纖維加入可利用碳水化合物。"
+    },
+    "ciqual": {
+      "dialogTitle": "法國食物成分表（Ciqual）匯入",
+      "dialogDescription": "匯入或更新此實例的 ANSES Ciqual 食物目錄，讓它可以像其他食物資料來源一樣被搜尋。",
+      "noCatalog": "此實例尚未匯入任何 Ciqual 版本。按「開始匯入」會下載官方 XML ZIP 壓縮檔，或上傳下方的 XML ZIP 檔。",
+      "downloadFileLink": "下載官方 Ciqual XML ZIP（7.1 MB）",
+      "zipFileLabel": "Ciqual XML ZIP 壓縮檔",
+      "uploadHelp": "選擇包含 alim_*.xml、const_*.xml 和 compo_*.xml 的 Ciqual XML ZIP 壓縮檔。",
+      "clearCatalog": "刪除目錄",
+      "confirmDeleteTitle": "刪除 Ciqual 目錄？",
+      "confirmDeleteDesc": "會從此實例移除已匯入的 Ciqual 版本。已記錄於日誌的食物會保留為快照。",
+      "release": "版本：{{version}}。",
+      "credit": "食物資料：<site>Table de composition nutritionnelle des aliments Ciqual</site>，ANSES。依<licence>Etalab Open Licence 2.0</licence>授權。為 SparkyFitness 調整：將膳食纖維加入可利用碳水化合物。"
+    },
+    "opennutrition": {
+      "dialogTitle": "OpenNutrition 批量匯入",
+      "dialogDescription": "匯入或更新此實例的 OpenNutrition 食物目錄，讓它可以像其他食物資料來源一樣被搜尋。",
+      "noCatalog": "此實例尚未匯入任何 OpenNutrition 資料集。按「開始匯入」會下載官方資料集壓縮檔，或上傳下方的 ZIP 檔。",
+      "downloadFileLink": "下載官方 OpenNutrition ZIP（60 MB）",
+      "archiveFileLabel": "OpenNutrition ZIP 壓縮檔",
+      "uploadHelp": "選擇官方 OpenNutrition 資料集 ZIP 壓縮檔。",
+      "clearCatalog": "刪除目錄",
+      "confirmDeleteTitle": "刪除 OpenNutrition 目錄？",
+      "confirmDeleteDesc": "會從此實例移除已匯入的 OpenNutrition 資料集。已記錄於日誌的食物會保留為快照。",
+      "release": "資料集版本：{{version}}。",
+      "credit": "食物資料：<site>OpenNutrition</site>。依<odbl>Open Database License（ODbL v1.0）</odbl>和<dbcl>Database Contents License（DbCL v1.0）</dbcl>授權。"
     }
   },
   "admin": {
@@ -4505,7 +4587,8 @@
     "value": "數值",
     "apply": "套用",
     "servingUnit_other": "份",
-    "done": "完成"
+    "done": "完成",
+    "clear": "清除"
   },
   "diary": {
     "nutritionSummary": "營養攝取總覽",
@@ -5000,6 +5083,10 @@
     "customReport": {
       "days": "顯示天數",
       "dayCount_other": "{{count}} 日"
+    },
+    "workoutRefuel": {
+      "added": "訓練減去 {{amount}} {{unit}}",
+      "stepLabel": "訓練補充（{{workout}} {{unit}} 的 {{percentage}}%）："
     }
   },
   "foodDiary": {
@@ -5328,7 +5415,8 @@
       "selectAll": "全選",
       "selectNone": "全部不選",
       "resetSelection": "重設"
-    }
+    },
+    "chooseYesNoForNote": "選擇「是」或「否」以儲存備註。"
   },
   "sleepTimelineEditor": {
     "sleepTimeline": "睡眠階段時間軸",
@@ -7771,7 +7859,8 @@
       "offOnWebsite": "網站目前關閉",
       "skip": "略過此步驟",
       "recipeBook": "食譜與烹調步驟",
-      "social": "與此伺服器的使用者分享餐食與訓練"
+      "social": "與此伺服器的使用者分享餐食與訓練",
+      "injuries": "受傷記錄與疼痛感受"
     }
   },
   "cycle": {
@@ -9318,7 +9407,10 @@
     },
     "durationClock": "時長（分:秒）",
     "durationClockPlaceholder": "分:秒",
-    "distanceSet": "第 {{setNumber}} 組距離（{{distanceUnit}}）"
+    "distanceSet": "第 {{setNumber}} 組距離（{{distanceUnit}}）",
+    "targetPace": "目標配速（分:秒／{{unit}}）",
+    "targetRpe": "目標 RPE",
+    "rpeSet": "RPE 第 {{setNumber}} 組"
   },
   "food": {
     "imagesLabel": "圖片",
@@ -9872,6 +9964,13 @@
         "faster_other": "相同強度下變快（{{count}} 個月變化 {{change}}）",
         "slower_other": "相同強度下變慢（{{count}} 個月變化 {{change}}）",
         "steady_other": "{{count}} 個月內維持穩定"
+      },
+      "zone2Trend": {
+        "title": "過去 12 週在第 2 區跑步",
+        "split": "{{inZone}}% 在第 2 區，{{above}}% 高於，{{below}}% 低於",
+        "latest": "{{week}} 那週：{{split}}",
+        "runs_other": "{{count}} 次跑步",
+        "note": "只計有分段標記的跑步，並按您目前的第 2 區（{{lower}} 至 {{upper}} bpm）計算。沒有標記分段的跑步不會計入。"
       }
     },
     "moreAnalysis": "更多分析",
@@ -11128,6 +11227,31 @@
       "import": "Matvaretabellen 匯入",
       "catalogDeleted": "已刪除 Matvaretabellen 目錄",
       "catalogRemoved": "Matvaretabellen 目錄已從此實例移除。"
+    },
+    "useCofid": {
+      "import": "CoFID 匯入",
+      "catalogDeleted": "CoFID 目錄已刪除",
+      "catalogRemoved": "CoFID 目錄已從此實例移除。"
+    },
+    "useFrida": {
+      "import": "Frida 匯入",
+      "catalogDeleted": "Frida 目錄已刪除",
+      "catalogRemoved": "Frida 目錄已從此實例移除。"
+    },
+    "useAusnut": {
+      "import": "AUSNUT 匯入",
+      "catalogDeleted": "AUSNUT 目錄已刪除",
+      "catalogRemoved": "AUSNUT 目錄已從此實例移除。"
+    },
+    "useCiqual": {
+      "import": "Ciqual 匯入",
+      "catalogDeleted": "Ciqual 目錄已刪除",
+      "catalogRemoved": "Ciqual 目錄已從此實例移除。"
+    },
+    "useOpenNutrition": {
+      "import": "OpenNutrition 匯入",
+      "catalogDeleted": "OpenNutrition 目錄已刪除",
+      "catalogRemoved": "OpenNutrition 目錄已從此實例移除。"
     }
   },
   "allergenBadges": {
@@ -12723,7 +12847,8 @@
       "lh": "LH",
       "progesterone": "黃體酮",
       "prolactin": "催乳素",
-      "tpo_antibodies": "TPO 抗體"
+      "tpo_antibodies": "TPO 抗體",
+      "glucose": "血糖"
     },
     "rangeFromReport": "請使用您報告上印的範圍。會與此結果一同儲存。",
     "import": {
@@ -12752,7 +12877,7 @@
       "lockedAfterFailedSave": "儲存未完成，因此此檢視已鎖定：再次儲存會送出完全相同的報告，僅會存一次。若要變更數值，請重新選擇報告。",
       "chooseFile": "選擇 PDF 或相片",
       "introWeb": "選擇一份檢驗報告 PDF，或報告的相片／截圖。您的 AI 供應商會讀取，儲存前您會先檢視結果。報告本身不會儲存。",
-      "editHintWeb": "對住報告核對數值。每個結果會同呢度顯示嘅單位同參考範圍一齊儲存：報告印嘅，或者報告冇印就用指標預設.",
+      "editHintWeb": "請對照報告核實數值。每項結果會連同此處顯示的單位和參考範圍儲存：即報告印出的資料；若報告未印出，則使用標記的預設值。",
       "tooLarge": "此檔案過大無法讀取（上限 14 MB）。",
       "nothingFound": "該報告中找不到結果。",
       "readFailed": "無法開啟該檔案。",
@@ -12767,7 +12892,8 @@
       "editRow": "編輯 {{name}}",
       "marker": "標記",
       "readAs": "報告上：{{text}}",
-      "valueInvalid": "請以數字輸入結果。"
+      "valueInvalid": "請以數字輸入結果。",
+      "dateNotRead": "無法讀取檢測日期，因此暫時視為今日。請對照報告核實。"
     },
     "moreActions": "更多操作",
     "deleteMarker": "刪除指標與所有結果",
@@ -12780,7 +12906,65 @@
     "historyCutOff": "歷史最多顯示最新 {{count}} 個結果。",
     "dateInvalid": "請輸入檢驗日期。",
     "refRange": "參考範圍",
-    "testName": "檢驗名稱"
+    "testName": "檢驗名稱",
+    "fasting": {
+      "reportLabel": "這些樣本是空腹採集的嗎？",
+      "all": "全部",
+      "yes": "空腹",
+      "no": "非空腹",
+      "label": "空腹採集？",
+      "unknown": "未記錄",
+      "rowHint": "報告會標示部分結果是否空腹，並按原狀儲存。上方選擇會套用至所有結果。",
+      "filter": "顯示結果"
+    },
+    "rename": {
+      "title": "重新命名標記",
+      "name": "名稱",
+      "taken": "已經有同名標記。",
+      "mergeInstead": "改為合併",
+      "failed": "無法重新命名標記。",
+      "builtinHint": "只有您會看到這個名稱。印有這個名稱的報告會對應到這個標記。",
+      "reset": "使用「{{name}}」"
+    },
+    "move": {
+      "title": "移動結果",
+      "description": "將 {{date}} 的 {{value}} 移至另一個標記，單位和範圍維持不變。",
+      "to": "移至",
+      "pick": "選擇標記",
+      "confirm": "移動",
+      "done": "已移至 {{name}}",
+      "failed": "無法移動結果。"
+    },
+    "merge": {
+      "withThis": "將此標記合併至另一個標記",
+      "done_other": "已將 {{count}} 項結果移至 {{name}}",
+      "failed": "合併可能尚未完成。標記已重新整理，請先檢查再重試。",
+      "previewMoved_other": "{{count}} 項結果將移至 {{name}}。",
+      "unitConflict_other": "{{count}} 項結果使用 {{unit}}，屬於另一個單位。系統不會轉換單位，圖表每次只顯示一個單位。",
+      "sameDay": "以下日期會有多於一項結果：{{days}}。之後可刪除多餘項目。",
+      "cannotUndo": "此操作無法復原。",
+      "confirm": "合併",
+      "preview": "預覽",
+      "title": "合併標記",
+      "description": "將所有勾選標記的結果移至保留的標記。被合併的自訂標記會刪除，但其名稱會保留，日後匯入時會使用保留標記。",
+      "keep": "保留此標記",
+      "pickTarget": "選擇標記",
+      "sources": "合併至該標記",
+      "previewDeleted_other": "您的 {{count}} 個自訂標記會被刪除。",
+      "menu": "合併標記…"
+    },
+    "view": {
+      "byMarker": "按標記",
+      "byDate": "按日期"
+    },
+    "byDate": {
+      "days": "有結果的日期",
+      "limit": "顯示最新 5,000 項結果；較早日期不會列出。",
+      "unknownMarker": "未知標記",
+      "pick": "檢測日期",
+      "none": "這一天沒有結果。",
+      "resultsOn": "{{date}} 的結果"
+    }
   },
   "recipeImport": {
     "inactive": "未啟用",
@@ -14212,7 +14396,10 @@
       "empty": "此期間尚無分數。",
       "rangeLabel": "顯示天數",
       "sevenDays": "7 天",
-      "thirtyDays": "30 天"
+      "thirtyDays": "30 天",
+      "viewHistory": "查看歷史記錄",
+      "refreshFailed": "無法更新歷史記錄。目前顯示上次載入的資料。",
+      "showDailyValues": "顯示每日數值"
     },
     "scoreStages": {
       "recovery": {
@@ -14272,7 +14459,8 @@
       "dailyAverageShort": "當日平均.",
       "lateAverage": "與已儲存的晨間輸入分開顯示。",
       "currentReference": "目前參考範圍",
-      "laterSync": "日後睡眠數據更新後可能變為 {{score}}。您的晨間評分已儲存。"
+      "laterSync": "日後睡眠數據更新後可能變為 {{score}}。您的晨間評分已儲存。",
+      "scaleShort": "您的正常水平大約是 50。"
     },
     "recoveryV4": {
       "days": "{{count}} 日",
@@ -14312,7 +14500,31 @@
     "componentScore": "{{score}} / 100",
     "accessibleScore": "滿分 100，得分 {{score}}。{{status}}",
     "sparkySleepContributors": "Sparky 睡眠分析",
-    "sleepDeviceShort": "裝置評分"
+    "sleepDeviceShort": "裝置評分",
+    "strainComparison": {
+      "scale": "兩項分數均採用 0–100 分制，並分別計算。",
+      "noRecovery": "這段期間沒有晨間恢復分數。",
+      "select": "與負荷比較",
+      "title": "晨間恢復與每日負荷",
+      "dailyStrain": "每日負荷",
+      "rangeLimit": "選擇 7 天或 30 天，與負荷比較。",
+      "noStrain": "這段期間沒有每日負荷分數。",
+      "loading": "正在載入每日負荷…",
+      "loadFailed": "無法載入每日負荷。",
+      "refreshFailed": "無法更新每日負荷。",
+      "day": "日期"
+    },
+    "vitalTrend": {
+      "latestInPeriod": "這段期間最新讀數",
+      "value": "{{value}} {{unit}}",
+      "latestReading": "最新讀數 · {{date}}",
+      "dayAverages": "前一日平均值 · 按恢復日期顯示",
+      "nightMeasurements": "夜間量測",
+      "personalRange": "個人範圍",
+      "empty": "這段期間沒有可比較的讀數。",
+      "measuredOn": "量測日期：{{date}}",
+      "chooseMetric": "選擇歷史指標"
+    }
   },
   "bikes": {
     "title": "單車",
@@ -14426,7 +14638,8 @@
     },
     "goal": {
       "muscle": "增肌",
-      "strength": "增強力量"
+      "strength": "增強力量",
+      "running": "跑步力量訓練"
     },
     "import": {
       "activate": "設為我的進行中計畫",
@@ -14469,7 +14682,9 @@
       "upper_a": "上肢 A",
       "upper_b": "上肢 B",
       "workout_a": "運動 A",
-      "workout_b": "運動 B"
+      "workout_b": "運動 B",
+      "runner_a": "力量 A",
+      "runner_b": "力量 B"
     },
     "splits": {
       "body_part_5": {
@@ -14519,11 +14734,25 @@
       "upper_lower_4_home": {
         "description": "上肢與下肢，一週四天。需要啞鈴、臥推凳與引體上升架。",
         "name": "上／下肢，4 天"
+      },
+      "runner_strength_2": {
+        "name": "跑者力量訓練，每週 2 天",
+        "description": "每週在跑步之外安排兩節短訓練：低次數大重量舉重和少量快速跳躍，讓您用同樣力度跑得更快。前三週較輕鬆，比賽前會減量。使用槓鈴、啞鈴、器械和鋼索。"
+      },
+      "runner_strength_2_garage": {
+        "name": "跑者力量訓練，每週 2 天",
+        "description": "每週在跑步之外安排兩節短訓練：低次數大重量舉重和少量快速跳躍，讓您用同樣力度跑得更快。前三週較輕鬆，比賽前會減量。需要槓鈴、深蹲架、啞鈴和踏板。"
+      },
+      "runner_strength_2_home": {
+        "name": "跑者力量訓練，每週 2 天",
+        "description": "每週在跑步之外安排兩節短訓練，主要單腿進行，因此啞鈴已足夠。每次下放用三秒，保持訓練強度。前三週較輕鬆，比賽前會減量。需要啞鈴和長凳或踏板。"
       }
     },
     "target": {
       "hold": "{{sets}} x {{seconds}} 秒",
-      "reps": "{{sets}} x {{reps}}"
+      "reps": "{{sets}} x {{reps}}",
+      "repsEachSide": "每側 {{sets}} 組 × {{reps}} 次",
+      "holdEachSide": "每側 {{sets}} 組 × {{seconds}} 秒"
     },
     "venue": {
       "garage": "車庫健身房",
@@ -14554,6 +14783,42 @@
       "arms": "手臂",
       "shoulders": "肩部",
       "legs": "腿部"
+    },
+    "runner": {
+      "daysFit": "依您的跑步安排挑選：不會安排在長跑當天或前一天。",
+      "daysOne": "您的跑步安排只能容納一節訓練，因此建議一節。",
+      "daysNone": "您的跑步安排沒有空位加入訓練，請選擇最適合您的日子。",
+      "daysNoRuns": "您尚未設定跑步日，因此以下只會盡量拉開間隔。請選擇不在高強度跑步或長跑前一天的日子。",
+      "daysUnknown": "無法核對您的跑步安排。可先留空日期，新增計劃時再自動挑選。",
+      "newToLifting": "我是力量訓練新手",
+      "newToLiftingHint": "前三週不安排跳躍動作。",
+      "message": "會將動作加入您的動作庫，並為以下各部分建立有日期的計劃及預設值。首次記錄訓練時，可設定起始重量。",
+      "schedule": "運作方式",
+      "from": "{{phase}}：從 {{start}} 開始",
+      "range": "{{phase}}：{{start}} 至 {{end}}",
+      "raceWeek": "比賽週不安排力量訓練。您的比賽日期為 {{date}}。",
+      "afterRace": "您的比賽在 {{date}}，距離不足三週，因此計劃會在比賽後開始。",
+      "raceLater": "如果之後設定或變更比賽日期，請重新新增計劃，以便在比賽前減量。",
+      "phase": {
+        "learn": {
+          "name": "最初幾週",
+          "note": "以 8 次輕量組學習動作，每組都應覺得輕鬆。"
+        },
+        "build": {
+          "name": "完整計劃",
+          "note": "低次數大重量。每組做到大約還剩 2 次時停止。"
+        },
+        "taper": {
+          "name": "比賽前",
+          "note": "每週一節，組數減半。"
+        }
+      },
+      "hint": {
+        "title": "新增跑者力量訓練",
+        "text": "每週兩節短訓練，安排在跑步前後。",
+        "dismiss": "隱藏此建議",
+        "open": "查看計劃"
+      }
     }
   },
   "workoutPrograms": {
@@ -14869,7 +15134,10 @@
     "notDueToday": "今日未到期（{{count}}）",
     "streak": "🔥 {{count}}",
     "streakAria": "連續 {{count}} 天",
-    "showNotes": "備註"
+    "showNotes": "備註",
+    "none": "尚無常規項目。常規項目是「是／否」的自訂分類。",
+    "add": "新增常規項目",
+    "editLink": "於「自訂分類」編輯"
   },
   "fueling": {
     "title": "補給計畫",
@@ -16034,5 +16302,105 @@
     "chooseDetail": "開啟您想分享的項目。",
     "showAll": "顯示全部",
     "postDetails": "發布日誌詳情"
+  },
+  "cardioTargets": {
+    "distance": "距離",
+    "duration": "時間",
+    "pace": "配速",
+    "rpe": "自覺用力程度（RPE）",
+    "target": "目標：{{targets}}",
+    "plannedActual": "計劃 → 實際",
+    "notLogged": "未記錄"
+  },
+  "injuries": {
+    "saveFailed": "無法儲存",
+    "howWas": "您的{{injury}}感覺如何？",
+    "rate": "疼痛 {{pain}}／10",
+    "scaleHint": "0 分代表無痛，10 分代表最痛。",
+    "saved": "已儲存：{{pain}}／10",
+    "safety": {
+      "title": "若出現以下任何情況，請先就醫：",
+      "disclaimer": "此功能只記錄您輸入的資料，不會診斷，也不代表您適合訓練。"
+    },
+    "edit": "編輯受傷記錄",
+    "add": "新增受傷記錄",
+    "fields": {
+      "area": "部位",
+      "side": "側",
+      "started": "開始日期",
+      "feeling": "感覺如何（可選）",
+      "advice": "專業人士建議（可選）",
+      "note": "備註（可選）"
+    },
+    "delete": "刪除受傷記錄",
+    "deleteConfirm": "會刪除該受傷記錄和所有疼痛評分。",
+    "deleteRating": "刪除評分",
+    "title": "受傷記錄",
+    "loadFailed": "無法載入您的受傷記錄。",
+    "range": "{{from}} 至 {{to}}",
+    "since": "自 {{date}} 起",
+    "adviceTitle": "收到的建議",
+    "ratings": "評分",
+    "noRatings": "尚無評分。",
+    "pain": "疼痛",
+    "outOfTen": "{{pain}}／10",
+    "runChart": "每週跑步量（{{unit}}）",
+    "liftChart": "每週力量訓練組數",
+    "togetherNote": "並排顯示。同一週疼痛和訓練都有變化，只代表兩者同時發生，不代表其中一項導致另一項。",
+    "markRecovered": "標記為已康復",
+    "reopen": "重新開啟",
+    "empty": "尚無受傷記錄。新增一項，即可持續追蹤疼痛變化。",
+    "status": {
+      "open": "開啟",
+      "recovered": "已康復"
+    },
+    "lastRating": "最近一次 {{pain}}／10，日期：{{date}}",
+    "area": {
+      "neck": "頸部",
+      "shoulder": "肩部",
+      "elbow": "手肘",
+      "wrist": "手腕",
+      "hand": "手部",
+      "upperBack": "上背",
+      "lowerBack": "下背",
+      "chest": "胸部",
+      "abdomen": "腹部",
+      "hip": "髖部",
+      "groin": "腹股溝",
+      "glute": "臀部",
+      "quadriceps": "股四頭肌",
+      "hamstring": "膕繩肌",
+      "knee": "膝蓋",
+      "shin": "脛骨",
+      "calf": "小腿",
+      "achilles": "阿基里斯腱",
+      "ankle": "腳踝",
+      "foot": "腳部",
+      "other": "其他"
+    },
+    "side": {
+      "left": "左側",
+      "right": "右側",
+      "both": "兩側"
+    },
+    "moment": {
+      "during": "訓練期間",
+      "after": "訓練後",
+      "nextMorning": "翌日早上",
+      "other": "其他時間"
+    },
+    "warning": {
+      "fever": "發燒",
+      "suddenSwelling": "突然腫脹",
+      "numbness": "麻痺",
+      "bonePain": "骨頭疼痛",
+      "cannotBearWeight": "無法負重"
+    },
+    "private": "只有您可以看到。",
+    "overTime": "疼痛與訓練",
+    "painChart": "疼痛，0 至 10",
+    "sets": "組數",
+    "ownerOnly": "受傷記錄僅對記錄者本人可見。",
+    "view": "檢視"
   }
 }

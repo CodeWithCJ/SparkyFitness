@@ -27,7 +27,7 @@ async function resolveDestination(
   db: PoolClient,
   userId: string,
   actingUserId: string,
-  categories: readonly BodyScanCategory[],
+  categories: BodyScanCategory[],
   { field, destination }: ImportBodyCompositionBody['items'][number]
 ): Promise<string> {
   const target = BODY_SCAN_TARGETS[field];
@@ -52,7 +52,7 @@ async function resolveDestination(
   if (match.kind === 'existing') return match.category.id;
 
   const { name, displayName } = bodyScanNewCategory(field, destination);
-  const { id, created, category } = await createCustomCategoryWithClient(db, {
+  const createPayload = {
     user_id: userId,
     created_by_user_id: actingUserId,
     name,
@@ -60,9 +60,82 @@ async function resolveDestination(
     frequency: 'Daily',
     measurement_type: unit,
     data_type: 'numeric',
-  });
-  // A concurrent request made it first, with settings of its own.
-  if (!created && !usable(id, [category])) throw unusable(name);
+  };
+  const recordActive = (resolvedId: string, row?: BodyScanCategory) => {
+    if (!categories.some((c) => c.id === resolvedId)) {
+      categories.push({
+        ...(row ?? {
+          id: resolvedId,
+          name,
+          display_name: displayName,
+          measurement_type: unit,
+          data_type: 'numeric',
+          frequency: 'Daily',
+        }),
+        is_archived: false,
+      });
+    }
+  };
+  const { id, created, category } = await createCustomCategoryWithClient(
+    db,
+    createPayload
+  );
+  // A concurrent request made it first, or an archived category already owns
+  // this name. Restore a compatible hidden category so the scan does not save
+  // into an invisible one; refuse incompatible settings with a clear message.
+  if (!created) {
+    if (category.is_archived) {
+      if (!usable(id, [{ ...category, is_archived: false }])) {
+        throw new ValidationError(
+          `The hidden custom measurement "${category.display_name || name}" cannot take a daily number in ${unit}. Show it again to update it or delete it in Settings, or choose a different destination.`
+        );
+      }
+      const restored = await db.query(
+        `UPDATE custom_categories
+         SET is_archived = false,
+             updated_by_user_id = $1,
+             updated_at = now()
+         WHERE id = $2 AND user_id = $3 AND is_archived = true
+         RETURNING id`,
+        [actingUserId, id, userId]
+      );
+      if (restored.rowCount === 0) {
+        const fresh = await db.query(
+          `SELECT id, name, display_name, measurement_type, data_type, frequency, is_archived
+           FROM custom_categories
+           WHERE id = $1 AND user_id = $2`,
+          [id, userId]
+        );
+        const row = fresh.rows[0] as BodyScanCategory | undefined;
+        if (!row) {
+          // Concurrent permanent delete removed the hidden row; retry create once.
+          const retry = await createCustomCategoryWithClient(db, createPayload);
+          if (
+            !retry.created &&
+            (retry.category.is_archived || !usable(retry.id, [retry.category]))
+          ) {
+            throw unusable(name);
+          }
+          recordActive(retry.id, retry.category);
+          return retry.id;
+        }
+        if (row.is_archived) {
+          throw Object.assign(
+            new Error('Not allowed to change this measurement.'),
+            { code: '42501', statusCode: 403 }
+          );
+        }
+        if (!usable(id, [row])) {
+          throw unusable(name);
+        }
+        recordActive(id, row);
+        return id;
+      }
+    } else if (!usable(id, [category])) {
+      throw unusable(name);
+    }
+  }
+  recordActive(id, category);
   return id;
 }
 
@@ -96,7 +169,7 @@ export async function importBodyComposition(
     await lockCheckInSourcesWithClient(db, userId);
     const categories: BodyScanCategory[] = (
       await db.query(
-        'SELECT id, name, display_name, measurement_type, data_type, frequency FROM custom_categories WHERE user_id = $1',
+        'SELECT id, name, display_name, measurement_type, data_type, frequency FROM custom_categories WHERE user_id = $1 AND NOT is_archived',
         [userId]
       )
     ).rows;

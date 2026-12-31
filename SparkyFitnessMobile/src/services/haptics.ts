@@ -1,5 +1,15 @@
 import * as Haptics from 'expo-haptics';
+import { Platform } from 'react-native';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+
+export function fireLongPressHaptic(): void {
+  if (!useAppPreferencesStore.getState().hapticsEnabled) return;
+  const feedback =
+    Platform.OS === 'android'
+      ? Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Long_Press)
+      : Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  feedback.catch(() => {});
+}
 
 export function fireSuccessHaptic(): void {
   if (!useAppPreferencesStore.getState().hapticsEnabled) return;

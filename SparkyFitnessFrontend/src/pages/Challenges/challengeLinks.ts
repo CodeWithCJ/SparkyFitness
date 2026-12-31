@@ -24,16 +24,18 @@ export const PENDING_INVITE_MAX_AGE_MS = 30 * 60 * 1000;
  * stamped and dropped after PENDING_INVITE_MAX_AGE_MS, and sign-out clears it,
  * so someone else signing in later in the same tab does not get it.
  */
-export function rememberPendingInvite(hash: string, now = Date.now()): void {
+export function rememberPendingInvite(hash: string, now = Date.now()): boolean {
   const code = parseChallengeInviteCode(hash);
-  if (!code) return;
+  if (!code) return false;
   try {
     sessionStorage.setItem(
       PENDING_INVITE_KEY,
       JSON.stringify({ code, savedAt: now })
     );
+    return true;
   } catch {
     // Storage blocked: the person opens the link again after signing in.
+    return false;
   }
 }
 

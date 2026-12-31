@@ -1,5 +1,6 @@
 import React from 'react';
-import { Linking } from 'react-native';
+import { mockWindowSize } from '../../helpers/mockWindowSize';
+import { Linking, TouchableOpacity } from 'react-native';
 import {
   fireEvent,
   render as rtlRender,
@@ -19,7 +20,9 @@ const render = (ui: React.ReactElement) =>
   rtlRender(
     <QueryClientProvider
       client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        new QueryClient({
+          defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+        })
       }
     >
       {ui}
@@ -54,6 +57,68 @@ const createExternalFood = (
 });
 
 describe('OnlineResultRow', () => {
+  it.each([
+    [360, 1, false],
+    [360, 1.15, false],
+    [360, 1.6, true],
+    [360, 3.571, true],
+    [1024, 2.6, false],
+    [1024, 3.2, true],
+  ])(
+    'keeps provider results legible and selectable at %i dp / %fx',
+    (width, fontScale, stacked) => {
+      const dimensions = mockWindowSize(width, fontScale);
+      try {
+        const onSelect = jest.fn();
+        const item = createExternalFood({ brand: 'Example brand' });
+        render(
+          <OnlineResultRow
+            item={item}
+            badge="Example provider"
+            providerId="example"
+            accentColor="#007AFF"
+            loadingFoodId={null}
+            getProviderColor={() => '#007AFF'}
+            onSelect={onSelect}
+          />
+        );
+        expect(
+          screen.root.findByType(TouchableOpacity).props.style
+        ).toMatchObject({ flexDirection: stacked ? 'column' : 'row' });
+        fireEvent.press(screen.getByText('89 kcal'));
+        expect(onSelect).toHaveBeenCalledWith(item, 'example');
+      } finally {
+        dimensions.mockRestore();
+      }
+    }
+  );
+
+  it('responds to narrower and wider rows inside the tablet column', () => {
+    const dimensions = mockWindowSize(1024, 2.6);
+    try {
+      render(
+        <OnlineResultRow
+          item={createExternalFood()}
+          accentColor="#007AFF"
+          loadingFoodId={null}
+          getProviderColor={() => '#007AFF'}
+          onSelect={jest.fn()}
+        />
+      );
+      const row = screen.root.findByType(TouchableOpacity);
+      fireEvent(screen.root, 'layout', {
+        nativeEvent: { layout: { width: 688 } },
+      });
+      expect(row.props.style).toMatchObject({ flexDirection: 'column' });
+      fireEvent(screen.root, 'layout', {
+        nativeEvent: { layout: { width: 720 } },
+      });
+      expect(row.props.style).toMatchObject({ flexDirection: 'row' });
+    } finally {
+      dimensions.mockRestore();
+    }
+  });
+
   it('renders calories and "Tap for full nutrition" when has_core_nutrition is false but has_calories is true', () => {
     render(
       <OnlineResultRow

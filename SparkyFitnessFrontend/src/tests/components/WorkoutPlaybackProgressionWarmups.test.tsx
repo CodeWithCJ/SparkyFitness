@@ -40,6 +40,12 @@ jest.mock('react-router-dom', () => ({
 // standard set stands in for it here.
 jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
   useLoadPlateInventory: () => async () => null,
+  usePlateInventory: () => ({ data: null }),
+  usePlateMachines: () => undefined,
+}));
+jest.mock('@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks', () => ({
+  useLoadExerciseEquipmentLinks: () => async () => [],
+  useExerciseEquipmentLinks: () => ({ data: undefined }),
 }));
 
 jest.mock('@/contexts/ActiveUserContext', () => ({

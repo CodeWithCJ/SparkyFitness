@@ -42,6 +42,7 @@ import {
   isLoggedWorkoutSource,
   workoutWeightUnit,
   type LinkedWorkoutStats,
+  summarizeSavedSplits,
 } from '@workspace/shared';
 import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
@@ -54,6 +55,7 @@ import {
   createWorkoutPlaybackDraftFromSession,
   saveWorkoutPlaybackDraftToStorage,
 } from '@/utils/workoutPlayback';
+import SplitResult from '@/components/SplitResult';
 import WorkoutFeedbackPanel from './WorkoutFeedbackPanel';
 import { ShareButton } from '@/components/share/ShareButton';
 import { SessionShare } from '@/components/share/DiaryShares';
@@ -358,6 +360,18 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   const hasExercises =
     presetEntry.exercises && presetEntry.exercises.length > 0;
   const exerciseCount = presetEntry.exercises?.length ?? 0;
+
+  // Only a workout timed with the split clock carries the kind.
+  const splitScore = presetEntry.activity_details?.find(
+    (d) =>
+      d.detail_type === 'wod_score' &&
+      typeof d.detail_data === 'object' &&
+      d.detail_data !== null &&
+      'kind' in d.detail_data
+  )?.detail_data as { target_seconds?: number } | undefined;
+  const splitSummary = splitScore
+    ? summarizeSavedSplits(presetEntry.exercises ?? [])
+    : null;
 
   return (
     <Card className="overflow-hidden border-0 shadow-md bg-white dark:bg-gray-900 rounded-xl">
@@ -691,6 +705,15 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
       {/* Expanded exercise list */}
       {isExpanded && (
         <CardContent className="px-4 pb-4 pt-0 space-y-2 border-t border-gray-100 dark:border-gray-800">
+          {splitSummary && (
+            <div className="pt-3">
+              <SplitResult
+                summary={splitSummary}
+                sessionId={presetEntry.id}
+                targetSeconds={splitScore?.target_seconds}
+              />
+            </div>
+          )}
           <div className="pt-3 space-y-2">
             {hasExercises ? (
               presetEntry.exercises!.map((exerciseEntry) => (

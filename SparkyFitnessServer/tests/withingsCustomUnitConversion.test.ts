@@ -75,6 +75,17 @@ describe('Withings custom category unit changes (#4703)', () => {
     const query = vi.fn(async (sql: string, params: unknown[] = []) => {
       if (sql.startsWith('SELECT id, name, display_name'))
         return { rows: [category] };
+      if (sql.startsWith('SELECT id FROM custom_categories')) {
+        if (sql.includes('ANY($2::uuid[])')) {
+          const ids = params[1] as string[];
+          const matched = ids.includes(category.id)
+            ? [{ id: category.id }]
+            : [];
+          return { rows: matched, rowCount: matched.length };
+        }
+        const matched = params[0] === category.id ? [{ id: category.id }] : [];
+        return { rows: matched, rowCount: matched.length };
+      }
       if (sql.startsWith('SELECT id, name, measurement_type, data_type'))
         return {
           rows: [
@@ -579,6 +590,260 @@ describe('Withings custom category unit changes (#4703)', () => {
       36.5,
       2
     );
+  });
+
+  it.each([
+    ['basal_body_temperature', '°F', '°C', ['36.5', '36.7']],
+    ['Skin Temperature Variation', '°F', '°C', ['-0.4', '0.3']],
+    ['basal_body_temperature', 'fahrenheit', 'celsius', ['36.8']],
+  ])(
+    'allows locked temperature category "%s" to relabel from "%s" back to "%s" while readings exist without converting values',
+    async (lockedName, brokenUnit, targetCelsius, existingValues) => {
+      category.name = lockedName;
+      category.measurement_type = brokenUnit;
+      category.data_type = 'numeric';
+      rows = existingValues.map((value, idx) => ({
+        id: `row-${idx + 1}`,
+        category_id: 'category',
+        value,
+        date: `2025-06-${String(10 + idx).padStart(2, '0')}`,
+        source: 'health_connect',
+      }));
+
+      // Switching from broken °F back to °C succeeds as a relabel without touching values.
+      const relabeled = await measurementRepository.updateCustomCategory(
+        'category',
+        'user',
+        'user',
+        { measurement_type: targetCelsius }
+      );
+      expect(relabeled?.measurement_type).toBe(targetCelsius);
+      expect(rows.map((r) => r.value)).toEqual(existingValues);
+
+      // Previously skipped syncs resume storing readings once relabeled back to °C.
+      const synced = await measurementRepository.upsertCustomMeasurement(
+        'user',
+        'user',
+        'category',
+        lockedName === 'Skin Temperature Variation' ? -0.25 : 98.6,
+        '2025-06-20',
+        0,
+        '2025-06-20T00:00:00Z',
+        null,
+        'Daily',
+        'health_connect',
+        undefined,
+        lockedName === 'Skin Temperature Variation' ? '°C' : '°F'
+      );
+      expect(synced).not.toBeNull();
+      expect(Number((synced as { value: string }).value)).toBeCloseTo(
+        lockedName === 'Skin Temperature Variation' ? -0.25 : 37,
+        2
+      );
+
+      // Once back on °C, changing away to °F is still refused.
+      await expect(
+        measurementRepository.updateCustomCategory('category', 'user', 'user', {
+          measurement_type: '°F',
+        })
+      ).rejects.toMatchObject({ name: 'ValidationError' });
+      expect(category.measurement_type).toBe(targetCelsius);
+    }
+  );
+
+  it('keeps non-Celsius targets, data-type changes, and unrelated category renames blocked for locked temperature categories with readings', async () => {
+    // Switching a broken °F locked category to 'health' or 'K' is refused even when empty.
+    category.name = 'basal_body_temperature';
+    category.measurement_type = '°F';
+    rows = [];
+    for (const invalidTarget of ['health', 'K', 'kg']) {
+      await expect(
+        measurementRepository.updateCustomCategory('category', 'user', 'user', {
+          measurement_type: invalidTarget,
+        })
+      ).rejects.toMatchObject({ name: 'ValidationError' });
+    }
+
+    // Legacy 'health' locked category can be relabeled to °C without converting values.
+    category.measurement_type = 'health';
+    rows = [
+      {
+        id: 'bbt-1',
+        category_id: 'category',
+        value: '36.6',
+        date: '2025-06-15',
+        source: 'manual',
+      },
+    ];
+    const fromHealth = await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: '°C' }
+    );
+    expect(fromHealth?.measurement_type).toBe('°C');
+    expect(rows[0].value).toBe('36.6');
+
+    // Changing data_type alongside °F -> °C relabel while readings exist is still refused.
+    category.measurement_type = '°F';
+    await expect(
+      measurementRepository.updateCustomCategory('category', 'user', 'user', {
+        measurement_type: '°C',
+        data_type: 'text',
+      })
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+
+    // Renaming an unrelated °F category with readings into a locked name while switching to °C is refused.
+    category.name = 'my_temp';
+    category.measurement_type = '°F';
+    await expect(
+      measurementRepository.updateCustomCategory('category', 'user', 'user', {
+        name: 'basal_body_temperature',
+        measurement_type: '°C',
+      })
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(rows[0].value).toBe('36.6');
+  });
+
+  it('preserves requireArchived undefined return on concurrent restore and enforces 42501/403 for read-only delegates on skipped or mismatched unit writes', async () => {
+    // Concurrent restore: FOR UPDATE sees the row, UPDATE ... AND is_archived = true returns 0 rows -> must return undefined.
+    const concurrentClient = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('SELECT name, measurement_type, data_type')) {
+          return {
+            rows: [
+              {
+                name: 'Fat Free Mass',
+                measurement_type: 'kg',
+                data_type: 'numeric',
+              },
+            ],
+          };
+        }
+        if (sql.startsWith('UPDATE custom_categories SET')) {
+          return { rows: [], rowCount: 0 };
+        }
+        return { rows: [], rowCount: 0 };
+      }),
+      release: vi.fn(),
+    };
+    vi.mocked(getClient).mockResolvedValueOnce(concurrentClient as never);
+    const concurrentResult = await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { name: 'Fat Free Mass', measurement_type: 'kg', is_archived: false },
+      { requireArchived: true }
+    );
+    expect(concurrentResult).toBeUndefined();
+
+    // Read-only delegate can plain-SELECT custom_categories, but FOR SHARE returns 0 rows -> 42501/403.
+    const makeReadOnlyClient = () => ({
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('FROM custom_categories') && sql.includes('FOR SHARE'))
+          return { rows: [], rowCount: 0 };
+        if (sql.startsWith('SELECT id, name, measurement_type, data_type'))
+          return {
+            rows: [
+              {
+                id: 'category',
+                name: 'Fat Free Mass',
+                measurement_type: 'kg',
+                data_type: 'numeric',
+              },
+            ],
+            rowCount: 1,
+          };
+        if (sql.startsWith('SELECT name, measurement_type, data_type'))
+          return {
+            rows: [
+              {
+                name: 'Fat Free Mass',
+                measurement_type: 'kg',
+                data_type: 'numeric',
+              },
+            ],
+            rowCount: 1,
+          };
+        if (sql.startsWith('SELECT id FROM custom_categories'))
+          return { rows: [{ id: 'category' }], rowCount: 1 };
+        return { rows: [], rowCount: 0 };
+      }),
+      release: vi.fn(),
+    });
+
+    vi.mocked(getClient).mockResolvedValueOnce(makeReadOnlyClient() as never);
+    await expect(
+      measurementRepository.upsertCustomMeasurement(
+        'user',
+        'delegate-readonly',
+        'category',
+        100,
+        '2025-06-15',
+        0,
+        '2025-06-15T00:00:00Z',
+        null,
+        'Daily',
+        'Withings',
+        undefined,
+        'cm'
+      )
+    ).rejects.toMatchObject({ code: '42501', statusCode: 403 });
+
+    vi.mocked(getClient).mockResolvedValueOnce(makeReadOnlyClient() as never);
+    await expect(
+      measurementRepository.upsertCustomMeasurement(
+        'user',
+        'delegate-readonly',
+        'category',
+        100,
+        '2025-06-15',
+        0,
+        '2025-06-15T00:00:00Z',
+        null,
+        'Daily',
+        'manual',
+        undefined,
+        undefined,
+        'lb'
+      )
+    ).rejects.toMatchObject({ code: '42501', statusCode: 403 });
+
+    vi.mocked(getClient).mockResolvedValueOnce(makeReadOnlyClient() as never);
+    await expect(
+      measurementRepository.bulkUpsertCustomMeasurements(
+        'user',
+        'delegate-readonly',
+        [
+          {
+            categoryId: 'category',
+            value: 100,
+            entryDate: '2025-06-15',
+            frequency: 'Daily',
+            source: 'Withings',
+            incomingUnit: 'cm',
+          },
+        ]
+      )
+    ).rejects.toMatchObject({ code: '42501', statusCode: 403 });
+
+    vi.mocked(getClient).mockResolvedValueOnce(makeReadOnlyClient() as never);
+    await expect(
+      measurementRepository.bulkUpsertCustomMeasurements(
+        'user',
+        'delegate-readonly',
+        [
+          {
+            categoryId: 'category',
+            value: 100,
+            entryDate: '2025-06-15',
+            frequency: 'Daily',
+            source: 'manual',
+            expectedCategoryUnit: 'lb',
+          },
+        ]
+      )
+    ).rejects.toMatchObject({ code: '42501', statusCode: 403 });
   });
 
   it('converts provider imports (Google Health, Fitbit, and shared Oura/Huawei helper) after category unit edits', async () => {

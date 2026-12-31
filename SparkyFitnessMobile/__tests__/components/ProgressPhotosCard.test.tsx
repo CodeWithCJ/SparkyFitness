@@ -5,7 +5,6 @@ import ProgressPhotosCard from '../../src/components/ProgressPhotosCard';
 import { useCheckInPhotoGallery } from '../../src/hooks/useCheckInPhotos';
 import { useCheckInPhotoSource } from '../../src/hooks/useCheckInPhotoSource';
 import { usePreferences } from '../../src/hooks/usePreferences';
-import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 import type { ProgressPhotoDay } from '../../src/types/checkInPhotos';
 
 jest.mock('../../src/hooks/useCheckInPhotos', () => ({
@@ -78,7 +77,6 @@ const renderCard = (date = DATE) =>
 describe('ProgressPhotosCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    useAppPreferencesStore.setState({ progressPhotosCardVisible: true });
     mockUseSource.mockReturnValue({
       getPhotoSource: jest.fn(() => ({ uri: 'https://x/1', headers: {} })),
       isReady: true,
@@ -144,17 +142,6 @@ describe('ProgressPhotosCard', () => {
 
     const { queryByText } = renderCard();
 
-    expect(queryByText('Progress')).toBeNull();
-  });
-
-  it('does not query the gallery when the card is hidden', () => {
-    useAppPreferencesStore.setState({ progressPhotosCardVisible: false });
-
-    const { queryByText } = renderCard();
-
-    // The hook takes `enabled`; passing false is what keeps a hidden card from
-    // costing a request at app open.
-    expect(mockUseGallery).toHaveBeenCalledWith(false);
     expect(queryByText('Progress')).toBeNull();
   });
 

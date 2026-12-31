@@ -1,4 +1,5 @@
 import React from 'react';
+import { mockWindowSize } from '../helpers/mockWindowSize';
 import { Alert } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import DiaryCalorieMacroSummary from '../../src/components/DiaryCalorieMacroSummary';
@@ -73,6 +74,42 @@ describe('DiaryCalorieMacroSummary', () => {
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
   });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    [320, 288, 1, '23%'],
+    [320, 288, 1.15, '23%'],
+    [360, 328, 1.12, '23%'],
+    [360, 328, 1.15, '23%'],
+    [360, 328, 1.35, '48%'],
+    [360, 328, 3.2, '100%'],
+    [402, 370, 3.571, '100%'],
+    [1024, 688, 1.3, '23%'],
+    [1024, 288, 3.571, '100%'],
+  ])(
+    'sizes nutrient pills at window %i, grid %i and scale %f',
+    (width, gridWidth, fontScale, expected) => {
+      mockWindowSize(width, fontScale);
+      useAppPreferencesStore.setState({
+        diarySummaryVisible: true,
+        diarySummaryExpanded: true,
+      });
+      const { getByTestId, getByText, getAllByTestId } = renderWidget({
+        customNutrientKeys: ['Magnesium'],
+        customNutrients: [{ id: '1', name: 'Magnesium', unit: 'mg' }],
+      });
+      fireEvent(getByTestId('diary-nutrient-grid'), 'layout', {
+        nativeEvent: { layout: { width: gridWidth } },
+      });
+      fireEvent.press(getByText('Show full nutrient breakdown'));
+      const pills = getAllByTestId('diary-nutrient-pill');
+      expect(pills).toHaveLength(19);
+      for (const pill of pills) expect(pill).toHaveStyle({ width: expected });
+    }
+  );
 
   it('shows the food budget including credited activity beside eaten calories', () => {
     useAppPreferencesStore.setState({ diarySummaryVisible: true });
