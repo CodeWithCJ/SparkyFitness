@@ -6,6 +6,7 @@
     android:targetCellHeight="2"
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/sparky_bowel_widget_initial_layout"
+    android:previewLayout="@layout/sparky_bowel_widget_preview"
     android:resizeMode="horizontal|vertical"
     android:minResizeWidth="180dp"
     android:minResizeHeight="110dp"

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:background="#FFFFFFFF"
+    android:padding="10dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="@string/widget_bowel_title"
+        android:textSize="13sp"
+        android:textColor="#FF5F5F5F"
+        android:maxLines="1" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1"
+            android:gravity="center" android:background="#FFDCE3F9" android:text="1"
+            android:textSize="17sp" android:textStyle="bold" android:textColor="#FF1F1F1F" />
+        <TextView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:gravity="center" android:background="#FFDCE3F9" android:text="2"
+            android:textSize="17sp" android:textStyle="bold" android:textColor="#FF1F1F1F" />
+        <TextView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:gravity="center" android:background="#FFDCE3F9" android:text="3"
+            android:textSize="17sp" android:textStyle="bold" android:textColor="#FF1F1F1F" />
+        <TextView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:gravity="center" android:background="#FFDCE3F9" android:text="4"
+            android:textSize="17sp" android:textStyle="bold" android:textColor="#FF1F1F1F" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1"
+            android:gravity="center" android:background="#FFDCE3F9" android:text="5"
+            android:textSize="17sp" android:textStyle="bold" android:textColor="#FF1F1F1F" />
+        <TextView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:gravity="center" android:background="#FFDCE3F9" android:text="6"
+            android:textSize="17sp" android:textStyle="bold" android:textColor="#FF1F1F1F" />
+        <TextView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:gravity="center" android:background="#FFDCE3F9" android:text="7"
+            android:textSize="17sp" android:textStyle="bold" android:textColor="#FF1F1F1F" />
+    </LinearLayout>
+</LinearLayout>
