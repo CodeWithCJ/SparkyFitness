@@ -38,6 +38,7 @@ import {
 } from '../models/runProgramRepository.js';
 import { InvalidRunGoalsError } from '../models/runGoalRepository.js';
 import { buildRunProgramTools } from '../ai/tools/runProgramTools.js';
+import { normalizeToolArguments } from '../ai/tools/normalizeToolArguments.js';
 import { getChatApprovalSummary } from '../ai/chatApprovalSummary.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
@@ -316,6 +317,7 @@ describe('running goals', () => {
     expect(mocks.upsertRunGoals).toHaveBeenCalledWith(
       'user-1',
       { race_date: '2027-05-09' },
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       'user-1'
     );
     expect(await run({ action: 'set_running_goals' })).toContain('Error [');
@@ -330,6 +332,7 @@ describe('running goals', () => {
     expect(mocks.upsertRunGoals).toHaveBeenCalledWith(
       'user-1',
       { race_date: null, race_name: null, race_distance_km: null },
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       'user-1'
     );
   });
@@ -344,6 +347,26 @@ describe('running goals', () => {
     });
     expect(await run({ ...set, race_date: '' })).toContain('Error [');
     expect(mocks.upsertRunGoals).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the race with none once the normalizer has dropped the nulls', async () => {
+    const normalized = normalizeToolArguments('sparky_manage_run_program', {
+      action: 'set_running_goals',
+      race_date: 'none',
+      race_name: null,
+      confirmed: true,
+    });
+    expect(normalized).toEqual({
+      action: 'set_running_goals',
+      race_date: 'none',
+      confirmed: true,
+    });
+    await run(normalized as Record<string, unknown>);
+    expect(mocks.upsertRunGoals.mock.calls[0]?.[1]).toEqual({
+      race_date: null,
+      race_name: null,
+      race_distance_km: null,
+    });
   });
 
   it('says when a race has no day', async () => {

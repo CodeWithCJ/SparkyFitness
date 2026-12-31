@@ -148,6 +148,26 @@ async function mergePhrase(
   return `Delete ${removed}, merged into ${kept}`;
 }
 
+/** The new values of a running goals change, for its approval card. */
+function runningGoalsChange(args: Record<string, unknown>): string {
+  const fields: [string, unknown, string][] = [
+    ['weekly distance', args.weekly_distance_km, ' km'],
+    ['race day', args.race_date, ''],
+    ['race name', args.race_name, ''],
+    ['race distance', args.race_distance_km, ' km'],
+  ];
+  const parts = fields.flatMap(([label, value, unit]) =>
+    (typeof value === 'number' || typeof value === 'string') &&
+    !asksToClear(value) &&
+    value !== ''
+      ? [`${label} ${String(value)}${unit}`]
+      : []
+  );
+  return parts.length > 0
+    ? `Change your running goals: ${parts.join(', ')}`
+    : 'Change your running goals';
+}
+
 // Only database-owned names become an approval summary. A failed read must never
 // turn model-provided arguments into a claim about what will be deleted.
 export async function getChatApprovalSummary(
@@ -552,7 +572,9 @@ async function summarize(
           kind = 'change';
           phrase = asksToClear(args.race_date)
             ? 'Clear the race in your running goals'
-            : 'Clear part of your running goals';
+            : clearsRunningGoals(name, args)
+              ? 'Clear part of your running goals'
+              : runningGoalsChange(args);
           break;
         }
         if (

@@ -78,8 +78,7 @@ const ADD_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   ],
   sparky_manage_habits: ['log_habit'],
   sparky_manage_meal_plans: ['duplicate_meal_plan'],
-  // Setting goals asks only when it clears one (clearsRunningGoals).
-  sparky_manage_run_program: ['create_own_run_program', 'set_running_goals'],
+  sparky_manage_run_program: ['create_own_run_program'],
   sparky_manage_medications: [
     'log',
     'log_injection',

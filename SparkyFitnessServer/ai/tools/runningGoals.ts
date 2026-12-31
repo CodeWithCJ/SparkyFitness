@@ -1,4 +1,4 @@
-import type { GetRunGoalsResponse } from '@workspace/shared';
+import { todayInZone, type GetRunGoalsResponse } from '@workspace/shared';
 import { actorUserIdFor } from '../../db/poolManager.js';
 import {
   InvalidRunGoalsError,
@@ -49,7 +49,8 @@ function describeGoals({ goals, progress }: GetRunGoalsResponse): string {
 /** Reads and changes the running goals for sparky_manage_run_program. */
 export async function manageRunningGoals(
   userId: string,
-  args: RunningGoalsInput
+  args: RunningGoalsInput,
+  tz: string
 ): Promise<string> {
   const actor = actorUserIdFor(userId);
   if (args.action === 'get_running_goals') {
@@ -77,7 +78,7 @@ export async function manageRunningGoals(
     );
   }
   try {
-    await upsertRunGoals(userId, body, actor);
+    await upsertRunGoals(userId, body, todayInZone(tz), actor);
   } catch (error) {
     if (error instanceof InvalidRunGoalsError) {
       return ERRORS.VALIDATION(error.message);

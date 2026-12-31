@@ -93,6 +93,12 @@ describe('classifyByKeywords', () => {
     expect(classifyByKeywords('has my squat stalled?')).toContain('exercise');
   });
 
+  it('routes a multi-week plan request to exercise', () => {
+    expect(classifyByKeywords('Write me a 6-week hill plan')).toContain(
+      'exercise'
+    );
+  });
+
   it('adds the training-review guidance only when exercise is active', () => {
     const withExercise = getSystemPrompt('UTC', '', 'full', ['exercise']);
     expect(withExercise).toContain('training_review');
@@ -469,6 +475,8 @@ describe('heldBackChatTools', () => {
       'sparky_plan_training_week',
     ],
     ['Am I ready for a longer run?', 'sparky_manage_run_program'],
+    ['What is my training this week?', 'sparky_plan_training_week'],
+    ['Write me a 6-week hill plan', 'sparky_manage_run_program'],
     ['I missed my run yesterday', 'sparky_manage_run_program'],
     ['move my long run to Sunday', 'sparky_manage_run_program'],
   ])('sends the tool when asked: %s', (text, name) => {

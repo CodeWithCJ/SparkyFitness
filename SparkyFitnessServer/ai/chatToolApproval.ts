@@ -258,6 +258,7 @@ export const OVERRIDE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
     'move_run_program',
     'adjust_run_program_running',
     'set_run_program_schedule',
+    'set_running_goals',
   ],
   sparky_manage_symptoms: ['update_definition'],
   sparky_manage_water_containers: ['update_water_container'],
