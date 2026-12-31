@@ -112,13 +112,7 @@ async function applyRaceChange(
       'UPDATE run_goals SET race_id = NULL WHERE user_id = $1',
       [userId]
     );
-    // A race removed before it is run, with nothing else on it, is gone.
-    if (current.day >= today && !current.kept) {
-      await client.query('DELETE FROM races WHERE id = $1 AND user_id = $2', [
-        current.id,
-        userId,
-      ]);
-    }
+    // Only the countdown moves on: the race stays in the log.
     return;
   }
 
@@ -127,7 +121,7 @@ async function applyRaceChange(
     current.day !== day &&
     (newDayIsNewRace ||
       ((current.day < today || current.finished) && day >= today));
-  let target = movesOn ? null : current;
+  let target = current?.day === day ? current : null;
   if (!target) {
     // A race already logged on that day is the one meant.
     const logged = await client.query(
@@ -138,6 +132,8 @@ async function applyRaceChange(
     );
     target = (logged.rows[0] as CountdownRace | undefined) ?? null;
   }
+  // No race on that day yet: the same race moved, unless it is a new one.
+  if (!target && !movesOn) target = current;
 
   let distance = body.race_distance_km;
   if (

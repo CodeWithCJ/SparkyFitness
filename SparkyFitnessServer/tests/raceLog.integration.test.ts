@@ -111,15 +111,27 @@ describe.runIf(RUN)('race log', () => {
     ]);
   });
 
-  it('removes a bare coming race, and keeps one with a goal', async () => {
+  it('keeps every race when the countdown is removed', async () => {
     await setRace(SOON);
-    await setRace(null);
-    expect(await races()).toEqual([]);
-
-    await createRace(OWNER, { race_date: SOON, goal_seconds: 2700 });
     await setRace(null);
     expect(await races()).toMatchObject([{ is_countdown: false }]);
     expect((await getRunGoals(OWNER))?.race_date).toBeNull();
+
+    await createRace(OWNER, { race_date: LATER, goal_seconds: 2700 });
+    await setRace(null);
+    expect(await races()).toHaveLength(2);
+  });
+
+  it('points the countdown at a race already logged on the new day', async () => {
+    await setRace(SOON, 'June 10K');
+    await createRace(OWNER, { name: 'September 10K', race_date: LATER });
+    await setRace(LATER, 'September 10K');
+    expect(
+      (await races()).map((race) => [race.name, race.is_countdown])
+    ).toEqual([
+      ['September 10K', true],
+      ['June 10K', false],
+    ]);
   });
 
   it('keeps the official distance when a miles app saves it rounded', async () => {
