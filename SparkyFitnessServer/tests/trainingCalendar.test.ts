@@ -414,7 +414,7 @@ describe('programSlots', () => {
       doneDay: '2026-10-13',
       schedule: {
         ...base.schedule,
-        pauses: [{ start: '2026-10-10', end: '2026-10-12' }],
+        pauses: [{ start: '2026-10-08', end: '2026-10-12' }],
       },
       completions: [
         { index: 0, entryId: 'a', day: '2026-10-05' },
