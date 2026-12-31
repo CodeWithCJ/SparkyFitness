@@ -14766,12 +14766,7 @@
       "percent": "%",
       "hours": "h",
       "minutes": "min",
-      "days": "days",
-      "ratio": "",
-      "direction": "",
-      "count": "",
-      "flag": "",
-      "phase": ""
+      "days": "days"
     },
     "directions": {
       "toward": "toward your goal",
