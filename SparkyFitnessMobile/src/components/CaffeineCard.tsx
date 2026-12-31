@@ -168,7 +168,7 @@ const CaffeineCard: React.FC<CaffeineCardProps> = ({
           </Text>
           <Text className="text-text-primary text-2xl font-bold">
             {Math.round(activeNowMg)}
-            <Text className="text-text-muted text-xs">
+            <Text className="text-text-muted" style={{ fontSize: 12 }}>
               {' '}
               {t('caffeine.unitMg', { defaultValue: 'mg' })}
             </Text>
@@ -186,7 +186,7 @@ const CaffeineCard: React.FC<CaffeineCardProps> = ({
           </Text>
           <Text className="text-text-primary text-2xl font-bold">
             {Math.round(kinetics.at_bedtime_mg)}
-            <Text className="text-text-muted text-xs">
+            <Text className="text-text-muted" style={{ fontSize: 12 }}>
               {' '}
               {t('caffeine.unitMg', { defaultValue: 'mg' })}
             </Text>

@@ -21,6 +21,7 @@ export const checkInMeasurementsResponseSchema = checkInMeasurementsSchema
     muscle_mass_kg: z.number().nullish(),
     bone_mass_kg: z.number().nullish(),
     body_water_percentage: z.number().nullish(),
+    body_water_mass_kg: z.number().nullish(),
     bmr: z.number().nullish(),
     // Whole beats per minute, matching the column's CHECK (25 to 250)
     resting_heart_rate: z.number().int().min(25).max(250).nullish(),
@@ -53,6 +54,7 @@ export const updateCheckInMeasurementsRequestSchema =
       entry_date: z.string(),
     })
     .omit({
+      body_water_mass_kg: true,
       created_at: true,
       updated_at: true,
     });

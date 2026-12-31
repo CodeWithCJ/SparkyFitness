@@ -3,7 +3,11 @@ import Toast from 'react-native-toast-message';
 import { useTranslation } from 'react-i18next';
 import { syncHealthData as healthConnectSyncData } from '../services/healthConnectService';
 import { markSyncInFlight } from '../services/autoSyncCoordinator';
-import { saveLastSyncedTime } from '../services/storage';
+import { accountGeneration } from '../offline/accountGeneration';
+import {
+  saveLastSyncedTime,
+  serverConfigGeneration,
+} from '../services/storage';
 import { addLog } from '../services/LogService';
 import type { TimeRange } from '../services/storage';
 import { serverConnectionQueryKey } from './queryKeys';
@@ -35,6 +39,8 @@ export function useSyncHealthData(options?: {
       healthMetricStates,
       forceTelemetry = false,
     }: SyncHealthDataParams) => {
+      const account = accountGeneration();
+      const config = serverConfigGeneration();
       const syncDone = markSyncInFlight();
       try {
         const result = await healthConnectSyncData(
@@ -46,15 +52,32 @@ export function useSyncHealthData(options?: {
           // Only read errors block the cursor; server-rejected records
           // (uploadErrors) are logged and reported but never re-synced.
           const hadSyncErrors = result.syncErrors.length > 0;
-          const newSyncedTime = hadSyncErrors
-            ? null
-            : await saveLastSyncedTime();
+          const newSyncedTime =
+            hadSyncErrors || !result.importScope
+              ? null
+              : await saveLastSyncedTime(result.importScope);
           return {
+            account,
+            config,
             lastSyncedTime: newSyncedTime,
             syncErrors: result.syncErrors,
             uploadErrors: result.uploadErrors ?? [],
           };
         }
+        if (result.errorCode === 'verification-failed')
+          throw new Error(
+            t('syncHealth.verifyAccount', {
+              defaultValue:
+                'Couldn’t verify the active account. Check your connection and try again.',
+            })
+          );
+        if (result.errorCode === 'sync-cancelled')
+          throw new Error(
+            t('syncHealth.cancelled', {
+              defaultValue:
+                'Sync stopped because the account or sync settings changed. Start sync again.',
+            })
+          );
         throw new Error(
           result.error ||
             t('syncHealth.unknownError', { defaultValue: 'Unknown sync error' })
@@ -75,6 +98,13 @@ export function useSyncHealthData(options?: {
       }
     },
     onSuccess: (data) => {
+      // The scoped timestamp belongs to the original account even if it
+      // finished saving after a switch. Never display it under the next one.
+      if (
+        data.account !== accountGeneration() ||
+        data.config !== serverConfigGeneration()
+      )
+        return;
       refreshHealthSyncCache(queryClient);
       queryClient.invalidateQueries({ queryKey: serverConnectionQueryKey });
       if (showToasts) {

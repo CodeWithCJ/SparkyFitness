@@ -651,6 +651,16 @@ export interface WatchWorkoutStartPayload {
    */
   workoutFormat?: string | null;
   timeCapSeconds?: number | null;
+  /**
+   * The workout is timed part by part: each set is one part, the watch shows
+   * the current part's time and takes no rest between parts.
+   */
+  splitClock?: boolean;
+  /**
+   * When the race clock started, ISO 8601: after the countdown, so later than
+   * startedAt. The watch counts the split total and the first part from it.
+   */
+  splitStartedAt?: string;
   /** When the phone started the live session, ISO 8601. */
   startedAt?: string | null;
   /**
@@ -1515,6 +1525,11 @@ declare class WatchConnectivityModuleType extends NativeModule<WatchConnectivity
      * celebrates one it logged itself, once.
      */
     prSetIds?: string[];
+    /**
+     * Split clock only: when the part still to do began, epoch ms. The watch
+     * counts that part from it instead of from when this update arrived.
+     */
+    partStartedAt?: number;
     /**
      * The phone's rest timer. The watch's rest follows it (+15s, pause,
      * Skip), except from an update that does not yet list a set logged on

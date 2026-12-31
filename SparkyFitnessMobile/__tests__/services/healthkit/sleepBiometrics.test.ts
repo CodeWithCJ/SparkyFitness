@@ -250,6 +250,33 @@ describe('enrichSleepSessions', () => {
     });
   });
 
+  test('uses the verified import scope to gate overnight readings', async () => {
+    const scope = 'wb:profile:';
+    setPreferences({ [scope + HRV_KEY]: false, [scope + RHR_KEY]: true });
+    mockLoadPreference.mockClear();
+    mockQueryQuantitySamples.mockResolvedValue([
+      rhr('2026-10-15', '09:00', 57),
+    ]);
+    const [night] = await postProcessRaw(
+      { recordType: 'SleepSession' },
+      [
+        {
+          startTime: atLocal('2026-10-14', '23:00').toISOString(),
+          endTime: atLocal('2026-10-15', '07:00').toISOString(),
+          value: 'HKCategoryValueSleepAnalysisAsleepDeep',
+        },
+      ],
+      undefined,
+      scope
+    );
+    expect(mockLoadPreference.mock.calls.map(([key]) => key)).toEqual([
+      scope + HRV_KEY,
+      scope + RHR_KEY,
+    ]);
+    expect(night).toHaveProperty('resting_heart_rate', 57);
+    expect(night).not.toHaveProperty('avg_overnight_hrv');
+  });
+
   test('postProcessRaw enriches an aggregated HealthKit night', async () => {
     mockQueryQuantitySamples.mockImplementation(async (identifier: string) =>
       identifier === HRV_ID ? [hrv('2026-10-15', '02:00', 50)] : []

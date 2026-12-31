@@ -7,23 +7,18 @@ import {
   View,
 } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   dailyScoreStage,
   sourceDisplayName,
   type DailyScoresResponse,
 } from '@workspace/shared';
 
-import Icon from './Icon';
-import DailyScoreSummary from './DailyScoreSummary';
-import { RecoveryScoreMetrics } from './DailyScoreMetrics';
-import { formatLocalizedNumber } from '../localization';
-import { useDailyScores } from '../hooks/useDailyScores';
-import { useMorningRecovery } from '../hooks/useMorningRecovery';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import { useDiaryDateStore } from '../stores/diaryDateStore';
+import Icon from '../../../Icon';
+import DailyScoreSummary from '../../../DailyScoreSummary';
+import { RecoveryScoreMetrics } from '../../../DailyScoreMetrics';
+import { formatLocalizedNumber } from '../../../../localization';
+import { useDailyScores } from '../../../../hooks/useDailyScores';
+import { useMorningRecovery } from '../../../../hooks/useMorningRecovery';
 import {
   DAILY_SCORE_COLOR_VARS,
   morningRecoveryScore,
@@ -35,15 +30,11 @@ import {
   sleepAssessment,
   strainSubLabel,
   type DailyScoreTone,
-} from '../utils/dailyScoreCopy';
-import type { RootStackParamList, TabParamList } from '../types/navigation';
-
-export type DailyScoresDashboardCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
+} from '../../../../utils/dailyScoreCopy';
+import type { DashboardCardProps } from '../defineDashboardCard';
 
 interface DailyScoresViewProps {
+  showTitle?: boolean;
   scores: DailyScoresResponse;
   morning: ReturnType<typeof useMorningRecovery>;
   onPressDetails?: (tone?: DailyScoreTone) => void;
@@ -54,6 +45,7 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   scores,
   morning,
   onPressDetails,
+  showTitle = true,
 }) => {
   const { t } = useTranslation();
   const accentPrimary = useCSSVariable('--color-accent-primary') as string;
@@ -133,13 +125,15 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
       }
       className="mb-3 rounded-2xl border border-border-subtle bg-surface px-3 py-2"
     >
-      <View className="flex-row items-center justify-between gap-2">
-        <Text
-          className="min-w-0 flex-1 text-base font-semibold text-text-primary"
-          accessibilityRole="header"
-        >
-          {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
-        </Text>
+      <View className="flex-row items-center justify-end gap-2">
+        {showTitle && (
+          <Text
+            className="min-w-0 flex-1 text-base font-semibold text-text-primary"
+            accessibilityRole="header"
+          >
+            {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
+          </Text>
+        )}
         <TouchableOpacity
           testID="daily-scores-open-details"
           activeOpacity={0.7}
@@ -279,11 +273,13 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
  * The card's outline with empty rings while the first answer loads, about the
  * size of the loaded card so what is below it moves little.
  */
-const DailyScoresPlaceholder: React.FC = () => {
+function DailyScoresPlaceholder({ showTitle = true }: { showTitle?: boolean }) {
   const { t } = useTranslation();
   const track = useCSSVariable('--color-progress-track') as string;
   const { width, fontScale } = useWindowDimensions();
-  const inline = Math.min(width - 48, 380) / fontScale >= 252;
+  const [contentWidth, setContentWidth] = useState(0);
+  const availableWidth = contentWidth || Math.min(width - 48, 380);
+  const inline = availableWidth / fontScale >= 252;
   const ringSize = Math.round((inline ? 66 : 54) * Math.max(1, fontScale));
   const cards = [
     {
@@ -305,6 +301,9 @@ const DailyScoresPlaceholder: React.FC = () => {
   return (
     <View
       testID="daily-scores-dashboard-card-loading"
+      onLayout={(event) =>
+        setContentWidth(Math.max(0, event.nativeEvent.layout.width - 26))
+      }
       accessible
       accessibilityLabel={`${t('dailyScores.title', {
         defaultValue: 'Daily Scores',
@@ -313,9 +312,11 @@ const DailyScoresPlaceholder: React.FC = () => {
       className="mb-3 rounded-2xl border border-border-subtle bg-surface px-3 py-2"
     >
       <View className="min-h-11 justify-center">
-        <Text className="text-base font-semibold text-text-primary">
-          {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
-        </Text>
+        {showTitle && (
+          <Text className="text-base font-semibold text-text-primary">
+            {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
+          </Text>
+        )}
       </View>
       <View className={inline ? 'flex-row gap-1' : 'gap-1'}>
         {cards.map((card) => (
@@ -347,10 +348,6 @@ const DailyScoresPlaceholder: React.FC = () => {
       </View>
     </View>
   );
-};
-
-interface DailyScoresDashboardCardProps {
-  navigation?: DailyScoresDashboardCardNavigation;
 }
 
 /**
@@ -358,14 +355,12 @@ interface DailyScoresDashboardCardProps {
  * shows, so going back a day there shows that day's scores. A failed first
  * request says so; while it loads, empty rings hold the card's place.
  */
-const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
-  navigation,
-}) => {
+const DailyScoresDashboardCard: React.FC<
+  DashboardCardProps<{ showTitle: boolean } | undefined>
+> = ({ date, navigation, isConnected, settings }) => {
   const { t } = useTranslation();
-  const visible = useAppPreferencesStore((s) => s.dailyScoresCardVisible);
-  const date = useDiaryDateStore((s) => s.selectedDate);
-  const { scores, isLoading, isError } = useDailyScores(date, visible);
-  const morning = useMorningRecovery(date, 7, visible);
+  const { scores, isLoading, isError } = useDailyScores(date, isConnected);
+  const morning = useMorningRecovery(date, 7, isConnected);
 
   if (!scores && isError) {
     return (
@@ -373,9 +368,11 @@ const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
         testID="daily-scores-dashboard-card-error"
         className="bg-surface rounded-xl p-4 mb-3 shadow-sm"
       >
-        <Text className="font-bold text-text-secondary">
-          {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
-        </Text>
+        {settings?.showTitle !== false && (
+          <Text className="font-bold text-text-secondary">
+            {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
+          </Text>
+        )}
         <Text className="text-text-secondary text-sm mt-1">
           {t('dailyScores.loadFailed', {
             defaultValue: 'Could not load your daily scores.',
@@ -384,11 +381,16 @@ const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
       </View>
     );
   }
-  if (!scores) return isLoading ? <DailyScoresPlaceholder /> : null;
+  if (!scores) {
+    return isLoading ? (
+      <DailyScoresPlaceholder showTitle={settings?.showTitle} />
+    ) : null;
+  }
   return (
     <DailyScoresView
       scores={scores}
       morning={morning}
+      showTitle={settings?.showTitle}
       onPressDetails={
         navigation
           ? (initialTab) =>

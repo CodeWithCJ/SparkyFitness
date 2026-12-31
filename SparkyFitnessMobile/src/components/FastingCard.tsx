@@ -8,9 +8,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import Icon from './Icon';
 import FastingProtocolSheet, {
@@ -34,19 +31,14 @@ import {
   METABOLIC_STAGES,
   getMetabolicStageIndex,
 } from '../constants/fasting';
-import type { RootStackParamList, TabParamList } from '../types/navigation';
+import type { DashboardNavigation } from './dashboard/cards/defineDashboardCard';
 import {
   localizeFastingStage,
   localizeProtocolBadge,
 } from '../utils/fastingLocalization';
 
-type FastingCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
-
 interface FastingCardProps {
-  navigation: FastingCardNavigation;
+  navigation: DashboardNavigation;
 }
 
 function presetIdForType(type: string | null | undefined): string {
@@ -295,70 +287,90 @@ const FastingCard: React.FC<FastingCardProps> = ({ navigation }) => {
 
   return (
     <>
-      <Pressable
-        className="bg-surface rounded-xl p-4 mb-3 shadow-sm"
-        onPress={openProtocolSheet}
-        accessibilityRole="button"
-        accessibilityLabel={t('fastingCard.startFast', {
-          defaultValue: 'Start a fast',
-        })}
-      >
-        <View className="flex-row items-center justify-between mb-2">
-          <Text className="text-md font-bold text-text-secondary">
-            {t('fastingCard.title', { defaultValue: 'Fasting' })}
-          </Text>
-          <TouchableOpacity
-            onPress={() => navigation.navigate('FastingDetail')}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessibilityRole="button"
-            accessibilityLabel={t('fastingCard.details', {
-              defaultValue: 'Details',
-            })}
-            className="flex-row items-center"
-          >
-            <Text className="text-md text-accent-primary font-medium">
-              {t('fastingCard.details', { defaultValue: 'Details' })}
-            </Text>
-            <Icon
-              name="chevron-forward"
-              size={14}
-              color={accentPrimary}
-              style={{ marginLeft: 2 }}
-            />
-          </TouchableOpacity>
-        </View>
-
-        <View className="flex-row items-center justify-between">
-          <View className="flex-1 pr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('fastingCard.readyToStart', {
-                defaultValue: 'Ready to start',
-              })}
-            </Text>
-            {lastFastLine && (
-              <Text className="text-sm text-text-muted mt-0.5">
-                {lastFastLine}
-              </Text>
-            )}
-          </View>
-          <View className="flex-row items-center">
-            <Text className="text-base text-accent-primary font-semibold">
-              {t('fastingCard.startFastAction', { defaultValue: 'Start Fast' })}
-            </Text>
-            <Icon
-              name="chevron-forward"
-              size={16}
-              color={accentPrimary}
-              style={{ marginLeft: 2 }}
-            />
-          </View>
-        </View>
-      </Pressable>
+      <FastingIdleCardView
+        lastFastLine={lastFastLine}
+        onStart={openProtocolSheet}
+        onDetails={() => navigation.navigate('FastingDetail')}
+      />
 
       <FastingProtocolSheet ref={protocolSheetRef} />
       <FastingHistorySheet ref={historyRef} />
     </>
   );
 };
+
+export function FastingIdleCardView({
+  lastFastLine,
+  onStart,
+  onDetails,
+}: {
+  lastFastLine?: string | null;
+  onStart?: () => void;
+  onDetails?: () => void;
+}) {
+  const { t } = useTranslation();
+  const accentPrimary = useCSSVariable('--color-accent-primary') as string;
+  return (
+    <Pressable
+      className="bg-surface rounded-xl p-4 mb-3 shadow-sm"
+      onPress={onStart}
+      accessibilityRole="button"
+      accessibilityLabel={t('fastingCard.startFast', {
+        defaultValue: 'Start a fast',
+      })}
+    >
+      <View className="flex-row items-center justify-between mb-2">
+        <Text className="text-md font-bold text-text-secondary">
+          {t('fastingCard.title', { defaultValue: 'Fasting' })}
+        </Text>
+        <TouchableOpacity
+          onPress={onDetails}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={t('fastingCard.details', {
+            defaultValue: 'Details',
+          })}
+          className="flex-row items-center"
+        >
+          <Text className="text-md text-accent-primary font-medium">
+            {t('fastingCard.details', { defaultValue: 'Details' })}
+          </Text>
+          <Icon
+            name="chevron-forward"
+            size={14}
+            color={accentPrimary}
+            style={{ marginLeft: 2 }}
+          />
+        </TouchableOpacity>
+      </View>
+
+      <View className="flex-row items-center justify-between">
+        <View className="flex-1 pr-3">
+          <Text className="text-base font-semibold text-text-primary">
+            {t('fastingCard.readyToStart', {
+              defaultValue: 'Ready to start',
+            })}
+          </Text>
+          {lastFastLine && (
+            <Text className="text-sm text-text-muted mt-0.5">
+              {lastFastLine}
+            </Text>
+          )}
+        </View>
+        <View className="flex-row items-center">
+          <Text className="text-base text-accent-primary font-semibold">
+            {t('fastingCard.startFastAction', { defaultValue: 'Start Fast' })}
+          </Text>
+          <Icon
+            name="chevron-forward"
+            size={16}
+            color={accentPrimary}
+            style={{ marginLeft: 2 }}
+          />
+        </View>
+      </View>
+    </Pressable>
+  );
+}
 
 export default FastingCard;

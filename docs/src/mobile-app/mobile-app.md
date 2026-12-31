@@ -52,6 +52,22 @@ The Android version is available as a Google Play Store beta. You can join the b
 
 Opening the Play Store link before accepting the tester invite returns a 404 page.
 
+## Health imports on Android and iPhone
+
+Choose what to import from **Health Connect** on Android or **Apple Health** on iPhone in **Settings → Health Data Sync**. Your choices stay on this phone.
+
+**After upgrading**, if you already selected metrics, imports pause, including in the background. Open the app and check the profile, server address and list of metrics under **Send health data to this account?** The app asks again when you switch profiles or change the server address.
+
+**Signing in again.** If your session expires or you edit proxy headers, imports pause while the app verifies the profile and server address. If both match, the app keeps your previous choice. Switching away and back or saving the connection again before verification finishes requires a new choice.
+
+| Choice | What happens |
+| --- | --- |
+| **Allow imports** | The selected metrics can sync to the account shown. |
+| **Turn off imports** | Imports stay off for this account. The phone keeps your selections. |
+| **Dismiss** (tap outside the prompt) | Imports stay paused. The app asks again the next time you open it. |
+
+**Resume imports.** Go to **Settings → Health Data Sync**, check your selections and tap **Review and enable imports**. Confirm the account and tap **Allow imports**. You can turn individual metrics off even when the server is unreachable. Your [export settings](./health-writeback.md) are separate.
+
 ### Health Connect sync
 
 Overnight HRV and resting heart rate appear on sleep entries when HRV and Resting Heart Rate sync are enabled.
@@ -77,6 +93,28 @@ Type in **Search settings** at the top to find a single setting. Tapping a setti
 The **Library** tab lists its pages under **Food & drink**, **Training**, **Health** and **Progress**.
 
 The bottom bar and the title row get out of the way as you scroll down the Dashboard, Diary, Library or Settings, and return when you scroll up. Short pages keep them. They stay while a screen reader is on, and the bottom bar also stays while a workout or recording is running. With Liquid Glass on iPhone, iOS hides the header and shrinks the bottom bar, during a workout too.
+
+## Customize the Dashboard
+
+Open **Settings → App Settings → Dashboard** to manage your pages. Edit a page and choose **Add card** to see previews of the available cards. You can add each card once per page and give copies on different pages their own settings. The cards below use sample data in the layout editor and **Card settings**, so you can preview them offline or before logging any data. Your saved Dashboard shows your own data.
+
+| Card | What it shows |
+| --- | --- |
+| Activity Heart | Steps and logged exercise against your goals |
+| Body Composition | Weight, body fat, muscle mass and body water |
+| Goal Progress | Your daily calories, protein or water target |
+| Sleep Snapshot | The selected night's duration, score and stages |
+| Training Calendar | Planned and completed sessions in a week or month |
+| Next Workout | Training for the selected day and upcoming sessions, with **Start workout** for today’s ready workout |
+| Weekly Training | Sessions, minutes and plan completion by sport |
+| Muscle Map | Working sets by primary muscle. Tap the card to open Exercise Statistics. |
+| Training Readiness | Today's recovery signals and training guidance |
+| Live Workout Heart Rate | Current workout heart rate and zone |
+| Daily Scores | Recovery, Strain and Sleep with a trend at larger sizes |
+
+Use **Card settings** to change what an added card shows, including its **Show title** switch. Drag its resize handle to see more detail. The Training Calendar shows a month when it fills four columns and four rows. **Daily Scores** opens the score details for the selected day.
+
+**Back up your layout.** Use **Export layout** to save your pages and their card settings. **Import layout** can add those pages or replace the current layout. Backups with a resized **Daily Scores** card or custom score settings use version 3 and require an app version that supports it. Other layouts export as version 1. Older apps skip individual cards they don't recognize in a version 1 backup.
 
 ## Watch apps
 

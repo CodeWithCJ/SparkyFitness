@@ -1,5 +1,6 @@
 import type { ActiveWorkoutState } from '../stores/activeWorkoutStore';
 import type { RootStackParamList } from '../types/navigation';
+import { splitSummaryOf } from './splitClock';
 
 export type WorkoutCelebration = RootStackParamList['WorkoutComplete'];
 
@@ -39,5 +40,7 @@ export function buildWorkoutCelebration(
     intervalRepsCompleted: state.intervalRepsCompleted,
     intervalStatus: state.intervalStatus,
     intervalScalingNotes: state.intervalScalingNotes,
+    splitSummary: splitSummaryOf(state) ?? undefined,
+    splitTargetSeconds: state.splitTargetSeconds ?? undefined,
   };
 }

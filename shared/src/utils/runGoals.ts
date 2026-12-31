@@ -12,6 +12,11 @@ export interface RunGoalEntry {
   notes?: string | null;
   /** Kilometres; null when the entry has no distance. */
   distanceKm?: number | null;
+  /**
+   * Set on a leg of a split-clock race: the race it belongs to. A race is one
+   * run in the weekly count, while every leg's distance still counts.
+   */
+  raceKey?: string | null;
 }
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
@@ -32,6 +37,7 @@ export function buildRunGoalProgress(
   const weekEnd = addDays(weekStart, 6);
   let meters = 0;
   let runCount = 0;
+  const racesCounted = new Set<string>();
   for (const entry of entries) {
     if (entry.day < weekStart || entry.day > today) continue;
     if (!entry.distanceKm || entry.distanceKm <= 0) continue;
@@ -42,6 +48,10 @@ export function buildRunGoalProgress(
     });
     if (sport !== 'running') continue;
     meters += entry.distanceKm * 1000;
+    if (entry.raceKey) {
+      if (racesCounted.has(entry.raceKey)) continue;
+      racesCounted.add(entry.raceKey);
+    }
     runCount += 1;
   }
   const weekDistanceKm = round1(meters / 1000);

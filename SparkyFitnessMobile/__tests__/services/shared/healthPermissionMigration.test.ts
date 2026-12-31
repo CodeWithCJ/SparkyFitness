@@ -60,6 +60,41 @@ describe('migrateEnabledMetricPermissionsIfNeeded', () => {
     );
   });
 
+  test('a paused upgrade still requests missing workout permissions on approval', async () => {
+    let version = 5;
+    loadHealthPreference.mockImplementation(async () => version);
+    saveHealthPreference.mockImplementation(async (_, next) => {
+      version = next;
+    });
+    requestHealthPermissions.mockResolvedValue(true);
+    const optional = {
+      accessType: 'read' as const,
+      recordType: 'ElevationGained',
+    };
+    const params = {
+      metrics: [{ ...metrics[0]!, optionalPermissions: [optional] }],
+      loadHealthPreference,
+      saveHealthPreference,
+      requestHealthPermissions,
+      getGrantedHealthPermissions: async () => metrics[0]!.permissions,
+      logTag: '[test]',
+    };
+    await migrateEnabledMetricPermissionsIfNeeded({
+      ...params,
+      healthMetricStates: null,
+    });
+    expect(version).toBe(5);
+    expect(requestHealthPermissions).not.toHaveBeenCalled();
+    await migrateEnabledMetricPermissionsIfNeeded({
+      ...params,
+      healthMetricStates: { isExerciseSessionSyncEnabled: true },
+    });
+    expect(requestHealthPermissions).toHaveBeenCalledWith(
+      expect.arrayContaining([optional])
+    );
+    expect(version).toBe(6);
+  });
+
   test('skips migration when the stored version is current', async () => {
     loadHealthPreference.mockResolvedValue(6);
 
