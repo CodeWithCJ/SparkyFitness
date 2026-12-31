@@ -1,4 +1,3 @@
-import type { PoolClient } from 'pg';
 import { labReportOriginSchema } from '@workspace/shared';
 import { UnknownLabMarkerError } from '../utils/errors.js';
 import { withTransaction, type TransactionClient } from '../db/clientScope.js';
@@ -319,7 +318,7 @@ export async function getLabResultById(
   }
 }
 
-type QueryClient = PoolClient;
+type QueryClient = TransactionClient;
 
 /**
  * The id of the user's marker with this name (any case), creating it with the
@@ -369,7 +368,7 @@ async function findOrCreateMarker(
 }
 
 async function insertResult(
-  client: PoolClient,
+  client: TransactionClient,
   userId: string,
   actor: string,
   data: CreateLabResultBody & { explicit_marker?: boolean },
@@ -645,10 +644,9 @@ async function saveReport(
   origin: 'manual' | 'imported',
   authenticatedUserId?: string
 ): Promise<ImportLabReportResponse & { replayed: boolean }> {
-  const client: PoolClient = await getClient(userId, authenticatedUserId);
+  const context = { targetUserId: userId, actorUserId: authenticatedUserId };
   const actor = authenticatedUserId ?? userId;
-  try {
-    await client.query('BEGIN');
+  return withTransaction(context, async (client) => {
     await lockLabMarkers(client, userId);
     const inserted = await client.query(
       `INSERT INTO lab_reports (user_id,lab_name,collected_on,client_request_id,created_by_user_id,updated_by_user_id,origin,collected_time)
@@ -681,7 +679,6 @@ async function saveReport(
     ORDER BY r.report_position NULLS LAST,r.created_at,r.id`,
         [userId, report.id]
       );
-      await client.query('COMMIT');
       return { report, results: rows.rows.map(mapRowToResult), replayed: true };
     }
     const report = mapRowToReport(inserted.rows[0]);
@@ -714,14 +711,8 @@ async function saveReport(
       if (!saved) throw new UnknownLabMarkerError(position);
       results[position] = saved;
     }
-    await client.query('COMMIT');
     return { report, results, replayed: false };
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 /**
