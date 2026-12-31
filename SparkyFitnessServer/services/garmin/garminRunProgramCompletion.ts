@@ -147,7 +147,8 @@ export async function rateRunProgramFromGarmin(
         index,
         effort,
         undefined,
-        program.program_id
+        program.program_id,
+        completion.at
       );
       if (saved) rated++;
     }
