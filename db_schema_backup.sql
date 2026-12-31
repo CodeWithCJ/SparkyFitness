@@ -3523,6 +3523,22 @@ COMMENT ON TABLE public.daily_sleep_need IS 'Daily sleep need cache with WHOOP-s
 
 
 --
+-- Name: daily_walking_loads; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.daily_walking_loads (
+    user_id uuid NOT NULL,
+    kind text NOT NULL,
+    entry_date date NOT NULL,
+    walking_load double precision NOT NULL,
+    inputs_key text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT daily_walking_loads_kind_check CHECK ((kind = ANY (ARRAY['training'::text, 'strain'::text]))),
+    CONSTRAINT daily_walking_loads_load_check CHECK ((walking_load >= (0)::double precision))
+);
+
+
+--
 -- Name: day_classification_cache; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -9843,6 +9859,14 @@ ALTER TABLE ONLY public.daily_sleep_need
 
 
 --
+-- Name: daily_walking_loads daily_walking_loads_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.daily_walking_loads
+    ADD CONSTRAINT daily_walking_loads_pkey PRIMARY KEY (user_id, kind, entry_date);
+
+
+--
 -- Name: day_classification_cache day_classification_cache_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15249,6 +15273,14 @@ ALTER TABLE ONLY public.daily_sleep_need
 
 
 --
+-- Name: daily_walking_loads daily_walking_loads_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.daily_walking_loads
+    ADD CONSTRAINT daily_walking_loads_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: day_classification_cache day_classification_cache_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -18274,6 +18306,12 @@ ALTER TABLE public.daily_health_metrics ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.daily_sleep_need ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: daily_walking_loads; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.daily_walking_loads ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: day_classification_cache; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -19714,6 +19752,13 @@ CREATE POLICY owner_policy ON public.cycle_test_entries USING ((user_id = public
 --
 
 CREATE POLICY owner_policy ON public.cycles USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: daily_walking_loads owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.daily_walking_loads USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -22505,6 +22550,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.daily_health_metrics TO sparky
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.daily_sleep_need TO sparky_app;
+
+
+--
+-- Name: TABLE daily_walking_loads; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.daily_walking_loads TO sparky_app;
 
 
 --
