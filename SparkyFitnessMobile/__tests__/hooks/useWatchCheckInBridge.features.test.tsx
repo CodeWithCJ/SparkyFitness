@@ -4,7 +4,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity, {
   type WatchContextPayload,
 } from '../../modules/watch-connectivity';
-import { todayInZone, type FeatureChoicesResponse } from '@workspace/shared';
+import {
+  instantToDay,
+  todayInZone,
+  type FeatureChoicesResponse,
+} from '@workspace/shared';
 import { useWatchCheckInBridge } from '../../src/hooks/useWatchCheckInBridge';
 import { queryClient } from '../../src/hooks/queryClient';
 import { useDailySummary } from '../../src/hooks/useDailySummary';
@@ -55,7 +59,11 @@ import {
   notifyAccountChanged,
   notifyUploadsConfirmed,
 } from '../../src/offline/events';
-import { addDays, getTodayDate } from '../../src/utils/dateUtils';
+import {
+  getDeviceTimezone,
+  addDays,
+  getTodayDate,
+} from '../../src/utils/dateUtils';
 import { createQueryWrapper, createTestQueryClient } from './queryTestUtils';
 
 const mockWatchListeners = new Map<string, (payload: unknown) => void>();
@@ -280,7 +288,8 @@ describe('useWatchCheckInBridge and a movement tapped on the watch', () => {
     await waitFor(() =>
       expect(logBowelMovement).toHaveBeenCalledWith(
         expect.objectContaining({
-          entry_date: '2026-05-10',
+          // The day depends on the time zone the test machine is in.
+          entry_date: instantToDay(new Date(at), getDeviceTimezone()),
           occurred_at: '2026-05-10T12:00:00.000Z',
           bristol_type: 4,
         }),

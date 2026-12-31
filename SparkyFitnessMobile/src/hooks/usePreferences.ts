@@ -10,6 +10,7 @@ export function usePreferences({ enabled = true }: UsePreferencesOptions = {}) {
   const query = useQuery({
     queryKey: preferencesQueryKey,
     queryFn: fetchPreferences,
+    networkMode: 'always',
     staleTime: 1000 * 60 * 30, // 30 minutes - preferences rarely change
     enabled,
   });

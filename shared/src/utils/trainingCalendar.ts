@@ -884,7 +884,7 @@ export interface DayItems {
 
 /** What the training calendar holds for each day that has anything. */
 export function calendarItemsByDay(
-  data: TrainingCalendarResponse | undefined
+  data: Pick<TrainingCalendarResponse, 'planned' | 'completed'> | undefined
 ): Map<string, DayItems> {
   const days = new Map<string, DayItems>();
   const at = (day: string) => {

@@ -359,7 +359,7 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
                 ? EXPENDITURE_PAGER_HEIGHT
                 : PAGER_HEIGHT,
         }}
-        initialPage={0}
+        initialPage={clampedPage}
         onPageSelected={handlePageSelected}
       >
         {pages.map((page) => (

@@ -2,46 +2,44 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { BristolType } from '@workspace/shared';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { BowelDaySummaryResponse, BristolType } from '@workspace/shared';
 import Icon from '../Icon';
+import type { DashboardNavigation } from '../dashboard/cards/defineDashboardCard';
 import { useBowelDay } from '../../hooks/useBowelTracking';
 import { usePreferences } from '../../hooks/usePreferences';
 import { useDeviceTimezone } from '../../hooks/useDeviceClock';
 import { bowelTime, bowelTypeTitle } from '../../utils/bowel';
-import type { RootStackParamList, TabParamList } from '../../types/navigation';
 import { BowelWeekRow } from './BowelWeekRow';
 import { BristolDrawing } from './BristolDrawing';
 
-type BowelCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
-
 interface Props {
-  navigation: BowelCardNavigation;
+  navigation: DashboardNavigation;
   selectedDate: string;
 }
 
-/** The selected day's movements, the last one and the last seven days. */
-const BowelCard: React.FC<Props> = ({ navigation, selectedDate }) => {
+interface ViewProps {
+  day: Pick<
+    BowelDaySummaryResponse,
+    'entries' | 'count' | 'no_movement' | 'week'
+  >;
+  onPress?: () => void;
+  onLog?: () => void;
+}
+
+/** The card's picture, also used for the card gallery's example. */
+export function BowelCardView({ day, onPress, onLog }: ViewProps) {
   const { t } = useTranslation();
   const [accentPrimary] = useCSSVariable(['--color-accent-primary']) as [
     string,
   ];
   const { preferences } = usePreferences();
-  const { data: day } = useBowelDay(selectedDate);
   const timezone = useDeviceTimezone();
-  if (!day) return null;
-
   const last = day.entries[0];
   const lastType = last?.bristol_type as BristolType | null | undefined;
   return (
     <Pressable
       className="bg-surface rounded-xl p-4 mb-3 shadow-sm gap-2"
-      onPress={() => navigation.navigate('Bowel', { date: selectedDate })}
+      onPress={onPress}
       accessibilityRole="button"
     >
       <View className="flex-row items-center justify-between">
@@ -50,9 +48,7 @@ const BowelCard: React.FC<Props> = ({ navigation, selectedDate }) => {
         </Text>
         <View className="flex-row items-center gap-3">
           <Pressable
-            onPress={() =>
-              navigation.navigate('BowelLog', { date: selectedDate })
-            }
+            onPress={onLog}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={t('bowel.log', { defaultValue: 'Log' })}
@@ -99,6 +95,19 @@ const BowelCard: React.FC<Props> = ({ navigation, selectedDate }) => {
       </View>
       <BowelWeekRow week={day.week} entries={day.entries} />
     </Pressable>
+  );
+}
+
+/** The selected day's movements, the last one and the last seven days. */
+const BowelCard: React.FC<Props> = ({ navigation, selectedDate }) => {
+  const { data: day } = useBowelDay(selectedDate);
+  if (!day) return null;
+  return (
+    <BowelCardView
+      day={day}
+      onPress={() => navigation.navigate('Bowel', { date: selectedDate })}
+      onLog={() => navigation.navigate('BowelLog', { date: selectedDate })}
+    />
   );
 };
 

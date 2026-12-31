@@ -332,7 +332,7 @@ export function buildSettingsSearchIndex(
       }),
       route: 'WatchSettings',
     },
-    a.connected && {
+    {
       id: 'dashboard',
       title: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
       path: t('settings.rows.app', { defaultValue: 'App Settings' }),
@@ -2065,7 +2065,7 @@ export function buildSettingsSearchIndex(
       route: 'DiarySettings',
       settingId: 'diaryNutrients',
     },
-    a.connected && {
+    {
       id: 'dashboardCards',
       title: t('dashboardSettings.title', {
         defaultValue: 'Dashboard Settings',
@@ -2075,6 +2075,58 @@ export function buildSettingsSearchIndex(
         defaultValue: 'reorder hide cards',
       }),
       route: 'DashboardSettings',
+    },
+    {
+      id: 'dashboardPages',
+      title: t('dashboardPages.title', { defaultValue: 'Dashboard pages' }),
+      path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardPages', {
+        defaultValue: 'pages tabs layout add edit rename reorder icons cards',
+      }),
+      route: 'DashboardSettings',
+      settingId: 'dashboardPages',
+    },
+    {
+      id: 'dashboardOpeningMode',
+      title: t('dashboardPages.opening', { defaultValue: 'Starting page' }),
+      path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardOpeningMode', {
+        defaultValue: 'first last used launch',
+      }),
+      route: 'DashboardSettings',
+      settingId: 'dashboardOpeningMode',
+    },
+    {
+      id: 'dashboardExport',
+      title: t('dashboardPages.export', { defaultValue: 'Export layout' }),
+      path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardExport', {
+        defaultValue: 'backup share file json',
+      }),
+      route: 'DashboardSettings',
+      settingId: 'dashboardExport',
+    },
+    {
+      id: 'dashboardImport',
+      title: t('dashboardPages.import', { defaultValue: 'Import layout' }),
+      path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardImport', {
+        defaultValue: 'restore append replace backup file',
+      }),
+      route: 'DashboardSettings',
+      settingId: 'dashboardImport',
+    },
+    {
+      id: 'dashboardReset',
+      title: t('dashboardPages.reset', {
+        defaultValue: 'Reset Dashboard layout',
+      }),
+      path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardReset', {
+        defaultValue: 'default restore clear pages',
+      }),
+      route: 'DashboardSettings',
+      settingId: 'dashboardReset',
     },
     a.connected && {
       id: 'dashboardNutrients',

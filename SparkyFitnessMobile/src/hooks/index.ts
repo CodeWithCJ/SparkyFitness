@@ -11,7 +11,6 @@ export { useServerConfigs } from './useServerConfigs';
 export { useSyncHealthData } from './useSyncHealthData';
 export { useDailySummary } from './useDailySummary';
 export { useFamilyUsers, useFamilyDailySummary } from './useFamilyDiary';
-export { useMeasurements } from './useMeasurements';
 
 // Only `useWatchCheckInBridge`/`useWatchWorkoutBridge`/`useWatchSetTargetsSync`/`useWatchPlanSync`
 // are re-exported here:

@@ -19,7 +19,7 @@ import { useRefetchOnFocus } from './useRefetchOnFocus';
  * day's edges and `timeZone` for its clock labels are that zone's.
  */
 export function useBodyBatteryStress(date: string, enabled = true) {
-  const { preferences } = usePreferences();
+  const { preferences } = usePreferences({ enabled });
   const profileZone = preferences?.timezone;
   // Read through the clock hook, so a changed device zone moves the day.
   const deviceZone = useDeviceTimezone();

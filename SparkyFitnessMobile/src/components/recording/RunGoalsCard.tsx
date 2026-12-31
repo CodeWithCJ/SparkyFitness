@@ -334,7 +334,10 @@ const RunGoalsCard: React.FC<{
             <>
               <Text className="text-text-primary text-2xl font-bold">
                 {shown(progress.week_distance_km, distanceUnit)}{' '}
-                <Text className="text-text-muted text-sm font-normal">
+                <Text
+                  className="text-text-muted font-normal"
+                  style={{ fontSize: 14 }}
+                >
                   {t('runPrograms.goals.ofTarget', {
                     target: shown(target, distanceUnit),
                     unit: unitLabel,

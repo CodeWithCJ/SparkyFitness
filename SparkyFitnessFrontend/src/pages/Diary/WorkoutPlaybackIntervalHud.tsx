@@ -46,6 +46,8 @@ interface WorkoutPlaybackIntervalHudProps {
   onAddRound: () => void;
   onDecrementRound: () => void;
   onSetReps: (reps: number) => void;
+  /** The split clock has its own clock, so only the scoring stays. */
+  hideClock?: boolean;
   onSetStatus: (status: 'rx' | 'scaled') => void;
   onCompletePhaseWork?: (phase: {
     kind: string;
@@ -80,6 +82,7 @@ export default function WorkoutPlaybackIntervalHud({
   onSetReps,
   onSetStatus,
   onCompletePhaseWork,
+  hideClock = false,
 }: WorkoutPlaybackIntervalHudProps) {
   const { t, i18n } = useTranslation();
   const { enabled: guidedEnabled } = useGuidedWorkoutPreferences();
@@ -224,7 +227,9 @@ export default function WorkoutPlaybackIntervalHud({
         }
       }
 
-      if (guidedEnabled) {
+      // The split clock hides this clock and its voice control, so it stays
+      // silent too.
+      if (guidedEnabled && !hideClock) {
         speakGuided(
           renderGuidedCues(
             buildGuidedIntervalPhaseCues(phase, intervalPhases, getGuidedStep),
@@ -260,6 +265,7 @@ export default function WorkoutPlaybackIntervalHud({
     intervalPhases,
     onCompletePhaseWork,
     guidedEnabled,
+    hideClock,
     getGuidedStep,
     t,
     i18n.language,
@@ -344,93 +350,97 @@ export default function WorkoutPlaybackIntervalHud({
 
   return (
     <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 mb-6 border border-gray-200 dark:border-gray-800 shadow-sm transition-all">
-      {/* Top Bar: Format Header, Round badge, and Pause/Resume */}
-      <div className="flex items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-2.5">
-          <span className="px-2.5 py-1 text-xs font-bold rounded-lg bg-blue-50 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900 tracking-wider">
-            {formatTitle}
-          </span>
-          <span className="text-sm font-medium text-gray-500 dark:text-gray-400">
-            {roundLabel}
-          </span>
-        </div>
+      {!hideClock && (
+        <>
+          {/* Top Bar: Format Header, Round badge, and Pause/Resume */}
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2.5">
+              <span className="px-2.5 py-1 text-xs font-bold rounded-lg bg-blue-50 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900 tracking-wider">
+                {formatTitle}
+              </span>
+              <span className="text-sm font-medium text-gray-500 dark:text-gray-400">
+                {roundLabel}
+              </span>
+            </div>
 
-        <div className="flex items-center gap-2">
-          {guidedEnabled && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setGuidedSpeechMuted(!guidedMuted)}
-              aria-label={
-                guidedMuted
-                  ? t('guidedWorkout.card.unmute', 'Unmute voice')
-                  : t('guidedWorkout.card.mute', 'Mute voice')
-              }
-              aria-pressed={guidedMuted}
-              className="h-8 w-8 p-0 rounded-lg"
-            >
-              {guidedMuted ? (
-                <VolumeX className="w-3.5 h-3.5 text-gray-400" />
-              ) : (
-                <Volume2 className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-2">
+              {guidedEnabled && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setGuidedSpeechMuted(!guidedMuted)}
+                  aria-label={
+                    guidedMuted
+                      ? t('guidedWorkout.card.unmute', 'Unmute voice')
+                      : t('guidedWorkout.card.mute', 'Mute voice')
+                  }
+                  aria-pressed={guidedMuted}
+                  className="h-8 w-8 p-0 rounded-lg"
+                >
+                  {guidedMuted ? (
+                    <VolumeX className="w-3.5 h-3.5 text-gray-400" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  )}
+                </Button>
               )}
-            </Button>
-          )}
-          <Button
-            variant={isPaused ? 'default' : 'outline'}
-            size="sm"
-            onClick={handleTogglePause}
-            className={`gap-1.5 font-semibold text-xs h-8 px-3 rounded-lg ${
-              isPaused
-                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                : 'text-gray-700 dark:text-gray-300'
-            }`}
-          >
-            {isPaused ? (
-              <>
-                <Play className="w-3.5 h-3.5 fill-current" />
-                {t('interval.resume', 'Resume')}
-              </>
-            ) : (
-              <>
-                <Pause className="w-3.5 h-3.5 fill-current" />
-                {t('interval.pause', 'Pause')}
-              </>
-            )}
-          </Button>
-        </div>
-      </div>
-
-      {/* Main HUD: Countdown Clock & Phase Pill */}
-      <div className="flex flex-col items-center justify-center my-3 text-center">
-        <div
-          className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-bold border mb-2 ${pillClasses}`}
-        >
-          <Flame className="w-3.5 h-3.5" />
-          <span>{pillLabel}</span>
-        </div>
-
-        <div className="text-5xl sm:text-6xl font-black text-gray-900 dark:text-gray-50 font-mono tracking-tight my-1">
-          {formatClock(displayClockSec)}
-        </div>
-
-        {timeCapSeconds != null && (
-          <div className="text-xs font-medium text-gray-400 dark:text-gray-500 mt-1">
-            {t('interval.timeCapLabel', 'Cap: {{cap}}', {
-              cap: formatClock(timeCapSeconds),
-            })}
+              <Button
+                variant={isPaused ? 'default' : 'outline'}
+                size="sm"
+                onClick={handleTogglePause}
+                className={`gap-1.5 font-semibold text-xs h-8 px-3 rounded-lg ${
+                  isPaused
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'text-gray-700 dark:text-gray-300'
+                }`}
+              >
+                {isPaused ? (
+                  <>
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    {t('interval.resume', 'Resume')}
+                  </>
+                ) : (
+                  <>
+                    <Pause className="w-3.5 h-3.5 fill-current" />
+                    {t('interval.pause', 'Pause')}
+                  </>
+                )}
+              </Button>
+            </div>
           </div>
-        )}
-      </div>
 
-      {/* Progress Bar */}
-      <div className="w-full h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden mb-5">
-        <div
-          className="h-full bg-blue-600 dark:bg-blue-500 transition-all duration-300 rounded-full"
-          style={{ width: `${progressPercent}%` }}
-        />
-      </div>
+          {/* Main HUD: Countdown Clock & Phase Pill */}
+          <div className="flex flex-col items-center justify-center my-3 text-center">
+            <div
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-bold border mb-2 ${pillClasses}`}
+            >
+              <Flame className="w-3.5 h-3.5" />
+              <span>{pillLabel}</span>
+            </div>
+
+            <div className="text-5xl sm:text-6xl font-black text-gray-900 dark:text-gray-50 font-mono tracking-tight my-1">
+              {formatClock(displayClockSec)}
+            </div>
+
+            {timeCapSeconds != null && (
+              <div className="text-xs font-medium text-gray-400 dark:text-gray-500 mt-1">
+                {t('interval.timeCapLabel', 'Cap: {{cap}}', {
+                  cap: formatClock(timeCapSeconds),
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Progress Bar */}
+          <div className="w-full h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden mb-5">
+            <div
+              className="h-full bg-blue-600 dark:bg-blue-500 transition-all duration-300 rounded-full"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+        </>
+      )}
 
       {guidedStep && (
         <div
@@ -476,8 +486,21 @@ export default function WorkoutPlaybackIntervalHud({
         </div>
       )}
 
+      {/* The cap still ends the race with its cues, so it stays on screen. */}
+      {hideClock && timeCapSeconds != null && (
+        <div className="text-xs font-medium text-gray-400 dark:text-gray-500 mb-3 text-center">
+          {t('interval.timeCapLabel', 'Cap: {{cap}}', {
+            cap: formatClock(timeCapSeconds),
+          })}
+        </div>
+      )}
+
       {/* WOD Scoring Controls */}
-      <div className="pt-4 border-t border-gray-100 dark:border-gray-800 flex flex-col gap-3">
+      <div
+        className={`flex flex-col gap-3 ${
+          hideClock ? '' : 'pt-4 border-t border-gray-100 dark:border-gray-800'
+        }`}
+      >
         {/* Rx / Scaled Toggle */}
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">

@@ -2,9 +2,6 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import Icon from './Icon';
 import DoseRow from './medications/DoseRow';
@@ -17,7 +14,7 @@ import { usePreferences } from '../hooks/usePreferences';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import { getDueDosesForDate } from '@workspace/shared';
 import { getDeviceTimezone } from '../utils/dateUtils';
-import type { RootStackParamList, TabParamList } from '../types/navigation';
+import type { DashboardNavigation } from './dashboard/cards/defineDashboardCard';
 import { formatLocalizedTimeOfDay } from '../utils/medicationScheduleLocalization';
 
 import { medicationDoseSubtitle } from '../utils/medicationLocalization';
@@ -28,13 +25,8 @@ import {
 } from '../utils/medications';
 import { selectPrnMedications } from '../utils/medicationAdherence';
 
-type MedicationsCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
-
 interface MedicationsCardProps {
-  navigation: MedicationsCardNavigation;
+  navigation: DashboardNavigation;
 }
 
 const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
@@ -104,32 +96,9 @@ const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
   if (groups.length === 0 && prnMeds.length === 0) return null;
 
   return (
-    <View className="bg-surface rounded-xl p-4 mb-3 shadow-sm">
-      <TouchableOpacity
-        onPress={() => navigation.navigate('MedicationsList')}
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        accessibilityRole="button"
-        accessibilityLabel={t('medications.card.viewAllA11y', {
-          defaultValue: 'View all medications',
-        })}
-        className="flex-row items-center justify-between mb-2"
-      >
-        <Text className="font-bold text-text-secondary">
-          {t('medications.card.title', { defaultValue: 'Medications' })}
-        </Text>
-        <View className="flex-row items-center">
-          <Text className="text-accent-primary font-medium">
-            {t('medications.card.viewAll', { defaultValue: 'View all' })}
-          </Text>
-          <Icon
-            name="chevron-forward"
-            size={14}
-            color={accentPrimary}
-            style={{ marginLeft: 2 }}
-          />
-        </View>
-      </TouchableOpacity>
-
+    <MedicationsCardFrame
+      onPress={() => navigation.navigate('MedicationsList')}
+    >
       {groups.map((group) => {
         const pendingCount = group.pending.length;
         const timeLabel =
@@ -268,8 +237,49 @@ const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
           />
         );
       })}
-    </View>
+    </MedicationsCardFrame>
   );
 };
+
+export function MedicationsCardFrame({
+  children,
+  onPress,
+}: {
+  children: React.ReactNode;
+  onPress?: () => void;
+}) {
+  const { t } = useTranslation();
+  const accentPrimary = useCSSVariable('--color-accent-primary') as string;
+  return (
+    <View className="bg-surface rounded-xl p-4 mb-3 shadow-sm">
+      <TouchableOpacity
+        onPress={onPress}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        accessibilityRole="button"
+        accessibilityLabel={t('medications.card.viewAllA11y', {
+          defaultValue: 'View all medications',
+        })}
+        className="flex-row items-center justify-between mb-2"
+      >
+        <Text className="font-bold text-text-secondary">
+          {t('medications.card.title', { defaultValue: 'Medications' })}
+        </Text>
+        <View className="flex-row items-center">
+          <Text className="text-accent-primary font-medium">
+            {t('medications.card.viewAll', { defaultValue: 'View all' })}
+          </Text>
+          <Icon
+            name="chevron-forward"
+            size={14}
+            color={accentPrimary}
+            style={{ marginLeft: 2 }}
+          />
+        </View>
+      </TouchableOpacity>
+
+      {children}
+    </View>
+  );
+}
 
 export default MedicationsCard;

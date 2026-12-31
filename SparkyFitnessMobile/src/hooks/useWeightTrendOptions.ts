@@ -12,8 +12,8 @@ import { usePreferences } from './usePreferences';
  * Preferences). A server older than the setting, or one not loaded yet, gives the
  * long-standing 7-day average, so no chart moves until the person chooses otherwise.
  */
-export function useWeightTrendOptions(): WeightTrendOptions {
-  const { preferences } = usePreferences();
+export function useWeightTrendOptions(enabled = true): WeightTrendOptions {
+  const { preferences } = usePreferences({ enabled });
   const method = preferences?.weight_trend_smoothing;
   const alpha = preferences?.weight_trend_ema_alpha;
   return useMemo(
