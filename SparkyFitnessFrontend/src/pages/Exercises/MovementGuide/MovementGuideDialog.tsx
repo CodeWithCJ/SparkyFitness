@@ -19,8 +19,10 @@ import {
   toRecordingPoint,
   type BodySide,
   type CameraGuide,
+  type CameraGuideSummaryFacts,
   type CameraView,
   type FormCheckId,
+  type FormPhase,
   type FormSnapshot,
   type MovementGuideResponse,
   type RepCounter,
@@ -29,7 +31,7 @@ import {
   poseSkeleton,
   type PoseLandmark,
 } from '@workspace/shared';
-import { ChevronDown } from 'lucide-react';
+import { AlertTriangle, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -172,6 +174,8 @@ export default function MovementGuideDialog({
   const [problem, setProblem] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const [joint, setJoint] = useState<RepJoint>(defaults.joint);
   const [side, setSide] = useState<BodySide | 'clearer'>('clearer');
@@ -447,6 +451,152 @@ export default function MovementGuideDialog({
     side: t('repCounting.view.side', 'Side'),
   };
 
+  const phaseLabel = (phase: FormPhase): string => {
+    if (formExercise === 'deadlift') {
+      if (phase === 'bottom') return t('repCounting.form.phase.floor', 'Floor');
+      if (phase === 'lift') return t('repCounting.form.phase.lift', 'Lift');
+      if (phase === 'top') return t('repCounting.form.phase.top', 'Top');
+      return t('repCounting.form.phase.lower', 'Lower');
+    }
+    if (phase === 'top') return t('repCounting.form.phase.start', 'Start');
+    if (phase === 'lower') return t('repCounting.form.phase.down', 'Down');
+    if (phase === 'bottom') return t('repCounting.form.phase.bottom', 'Bottom');
+    return t('repCounting.form.phase.up', 'Up');
+  };
+
+  const checkLabel = (id: FormCheckId): string => {
+    switch (id) {
+      case 'hands':
+        return t('repCounting.form.check.hands', 'Hands');
+      case 'shoulders':
+        return t('repCounting.form.check.shoulders', 'Shoulders');
+      case 'hips':
+        return t('repCounting.form.check.hips', 'Hips');
+      case 'knees':
+        return t('repCounting.form.check.knees', 'Knees');
+      case 'depth':
+        return t('repCounting.form.check.depth', 'Depth');
+      case 'lean':
+        return t('repCounting.form.check.lean', 'Lean');
+      case 'heels':
+        return t('repCounting.form.check.heels', 'Heels');
+      case 'straight':
+        return t('repCounting.form.check.straight', 'Lockout');
+      case 'slowing':
+        return t('repCounting.form.check.slowing', 'Speed');
+    }
+  };
+
+  const cueText = (id: FormCheckId): string => {
+    switch (id) {
+      case 'depth':
+        return t('repCounting.form.cue.depth', 'Go a bit deeper');
+      case 'knees':
+        return t('repCounting.form.cue.knees', 'Keep knees tracking over toes');
+      case 'shoulders':
+        return t('repCounting.form.cue.shoulders', 'Keep shoulders level');
+      case 'hips':
+        return t('repCounting.form.cue.hips', 'Keep hips level');
+      case 'straight':
+        return t('repCounting.form.cue.straight', 'Finish tall at the top');
+      case 'hands':
+        return t('repCounting.form.cue.hands', 'Keep hands steady');
+      case 'lean':
+        return t('repCounting.form.cue.lean', 'Stay balanced over midfoot');
+      case 'heels':
+        return t('repCounting.form.cue.heels', 'Keep heels down');
+      case 'slowing':
+        return t('repCounting.form.cue.slowing', 'Pace slowed down');
+    }
+  };
+
+  const renderGuideFacts = (facts: CameraGuideSummaryFacts) =>
+    facts.hasForm ? (
+      <div className="text-muted-foreground space-y-0.5">
+        {facts.depth && (
+          <div>
+            {t(
+              'repCounting.guide.factDepth',
+              'Depth: {{usual}}% (varied by {{varied}}%)',
+              {
+                usual: facts.depth.usualPct,
+                varied: facts.depth.variedPct,
+              }
+            )}
+          </div>
+        )}
+        {facts.formPace && (
+          <div>
+            {t(
+              'repCounting.guide.factPace',
+              'Pace: {{lower}}s down, {{lift}}s up',
+              {
+                lower: facts.formPace.lowerSec,
+                lift: facts.formPace.liftSec,
+              }
+            )}
+          </div>
+        )}
+        {facts.lean && (
+          <div>
+            {t(
+              'repCounting.guide.factLean',
+              'Lean: {{usual}}° (varied by {{varied}}°)',
+              {
+                usual: facts.lean.usualDeg,
+                varied: facts.lean.variedDeg,
+              }
+            )}
+          </div>
+        )}
+        {facts.heels && (
+          <div>
+            {t(
+              'repCounting.guide.factHeels',
+              'Heels: {{usual}}° lift (varied by {{varied}}°)',
+              {
+                usual: facts.heels.usualDeg,
+                varied: facts.heels.variedDeg,
+              }
+            )}
+          </div>
+        )}
+        {facts.straight && (
+          <div>
+            {t(
+              'repCounting.guide.factStraight',
+              'Standing straight: {{usual}}° (varied by {{varied}}°)',
+              {
+                usual: facts.straight.usualDeg,
+                varied: facts.straight.variedDeg,
+              }
+            )}
+          </div>
+        )}
+      </div>
+    ) : (
+      <div className="text-muted-foreground space-y-0.5">
+        <div>
+          {t('repCounting.guide.legacyFacts', 'Bend range: {{deg}}°', {
+            deg: facts.bendRangeDeg,
+          })}
+          {facts.paceSec != null
+            ? ` · ${t(
+                'repCounting.guide.factPaceSec',
+                'Pace: {{sec}}s per rep',
+                { sec: facts.paceSec }
+              )}`
+            : ''}
+        </div>
+        <div>
+          {t(
+            'repCounting.guide.legacyPrompt',
+            'Add a new video to also get form checks.'
+          )}
+        </div>
+      </div>
+    );
+
   const commitSave = async (guideToSave: CameraGuide) => {
     try {
       await save.mutateAsync({
@@ -634,61 +784,9 @@ export default function MovementGuideDialog({
                       })}
                       {dateText ? ` · ${dateText}` : ''}
                     </div>
-                    {facts.hasForm ? (
-                      <div className="text-muted-foreground space-y-0.5">
-                        {facts.depth && (
-                          <div>
-                            {t(
-                              'repCounting.guide.factDepth',
-                              'Depth: {{usual}}% (varied by {{varied}}%)',
-                              {
-                                usual: facts.depth.usualPct,
-                                varied: facts.depth.variedPct,
-                              }
-                            )}
-                          </div>
-                        )}
-                        {facts.formPace && (
-                          <div>
-                            {t(
-                              'repCounting.guide.factPace',
-                              'Pace: {{lower}}s down, {{lift}}s up',
-                              {
-                                lower: facts.formPace.lowerSec,
-                                lift: facts.formPace.liftSec,
-                              }
-                            )}
-                          </div>
-                        )}
-                        {facts.lean && (
-                          <div>
-                            {t(
-                              'repCounting.guide.factLean',
-                              'Lean: {{usual}}° (varied by {{varied}}°)',
-                              {
-                                usual: facts.lean.usualDeg,
-                                varied: facts.lean.variedDeg,
-                              }
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="text-muted-foreground">
-                        {t(
-                          'repCounting.guide.legacyFacts',
-                          'Bend range: {{deg}}°',
-                          { deg: facts.bendRangeDeg }
-                        )}
-                        {' · '}
-                        {t(
-                          'repCounting.guide.legacyPrompt',
-                          'Add a new video to also get form checks.'
-                        )}
-                      </div>
-                    )}
+                    {renderGuideFacts(facts)}
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     <Button
                       variant="secondary"
                       size="sm"
@@ -698,6 +796,7 @@ export default function MovementGuideDialog({
                         if (entry.guide.kind === 'camera') {
                           setJoint(entry.guide.joint);
                         }
+                        fileInputRef.current?.click();
                       }}
                     >
                       {t('repCounting.guide.addReps', 'Add reps')}
@@ -711,17 +810,46 @@ export default function MovementGuideDialog({
                         if (entry.guide.kind === 'camera') {
                           setJoint(entry.guide.joint);
                         }
+                        fileInputRef.current?.click();
                       }}
                     >
                       {t('repCounting.guide.replace', 'Replace')}
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => remove.mutate([entry.id])}
-                    >
-                      {t('common.delete', 'Delete')}
-                    </Button>
+                    {confirmDeleteId === entry.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-destructive font-medium">
+                          {t(
+                            'repCounting.guide.confirmDelete',
+                            'Delete this movement guide?'
+                          )}
+                        </span>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            remove.mutate([entry.id]);
+                          }}
+                        >
+                          {t('common.delete', 'Delete')}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          {t('common.cancel', 'Cancel')}
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setConfirmDeleteId(entry.id)}
+                      >
+                        {t('common.delete', 'Delete')}
+                      </Button>
+                    )}
                   </div>
                 </div>
               );
@@ -729,9 +857,48 @@ export default function MovementGuideDialog({
           </div>
         )}
 
+        {guideAction && (
+          <div className="flex items-center justify-between rounded-md border bg-muted/40 px-3 py-2 text-xs">
+            <span className="font-medium">
+              {guideAction.mode === 'add'
+                ? t(
+                    'repCounting.guide.addingTo',
+                    'Adding reps to {{view}} guide',
+                    {
+                      view:
+                        guideAction.existing.view !== 'wrist'
+                          ? viewName[guideAction.existing.view]
+                          : guideAction.existing.view,
+                    }
+                  )
+                : t(
+                    'repCounting.guide.replacingGuide',
+                    'Replacing {{view}} guide',
+                    {
+                      view:
+                        guideAction.existing.view !== 'wrist'
+                          ? viewName[guideAction.existing.view]
+                          : guideAction.existing.view,
+                    }
+                  )}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setGuideAction(null);
+                setPendingMergeConfirm(null);
+              }}
+            >
+              {t('common.cancel', 'Cancel')}
+            </Button>
+          </div>
+        )}
+
         <label className="text-sm font-medium">
           {t('repCounting.video.choose', 'Video of about 10 reps')}
           <Input
+            ref={fileInputRef}
             type="file"
             accept="video/*"
             className="mt-1"
@@ -886,9 +1053,9 @@ export default function MovementGuideDialog({
             )}
             {playAsLive && livePlayback.fSnap && (
               <div className="rounded-md border bg-muted/20 p-3 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold">
-                    {livePlayback.fSnap.phase} ·{' '}
+                    {phaseLabel(livePlayback.fSnap.phase)} ·{' '}
                     {livePlayback.cSnap?.count ?? 0}{' '}
                     {t('repCounting.counting', 'reps')}
                   </span>
@@ -896,7 +1063,7 @@ export default function MovementGuideDialog({
                     {livePlayback.fSnap.checks.map((c) => (
                       <span
                         key={c.id}
-                        className={`rounded px-1.5 py-0.5 ${
+                        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
                           c.state === 'off'
                             ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
                             : c.state === 'ok'
@@ -904,15 +1071,56 @@ export default function MovementGuideDialog({
                               : 'bg-muted text-muted-foreground'
                         }`}
                       >
-                        {c.id}
+                        {c.state === 'off' && (
+                          <AlertTriangle
+                            className="h-3 w-3 shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span>{checkLabel(c.id)}</span>
+                        {c.state === 'off' && (
+                          <span className="font-semibold">
+                            · {t('repCounting.form.offState', 'Off')}
+                          </span>
+                        )}
                       </span>
                     ))}
                   </div>
                 </div>
                 {livePlayback.fSnap.latestCue && (
                   <div className="rounded bg-amber-500/20 px-2 py-1 font-medium text-amber-700 dark:text-amber-300">
-                    {livePlayback.fSnap.latestCue.id}
+                    {cueText(livePlayback.fSnap.latestCue.id)}
                   </div>
+                )}
+                {livePlayback.points.length > 1 && (
+                  <svg
+                    viewBox="0 0 240 48"
+                    className="h-12 w-full rounded bg-background/60"
+                    role="img"
+                    aria-label={t(
+                      'repCounting.form.heightGraph',
+                      'Height over time'
+                    )}
+                  >
+                    <polyline
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      className="text-primary"
+                      points={livePlayback.points
+                        .map((pt, idx) => {
+                          const x =
+                            (idx /
+                              Math.max(1, livePlayback.points.length - 1)) *
+                              236 +
+                            2;
+                          const y =
+                            44 - Math.max(0, Math.min(1, pt.height)) * 40;
+                          return `${x.toFixed(1)},${y.toFixed(1)}`;
+                        })
+                        .join(' ')}
+                    />
+                  </svg>
                 )}
               </div>
             )}
@@ -1124,6 +1332,47 @@ export default function MovementGuideDialog({
                 </div>
               </>
             )}
+            {guideAction?.mode === 'replace' &&
+              guideAction.existing.guide.kind === 'camera' &&
+              (() => {
+                const candidate = buildCameraGuide(activeFrames, marks, {
+                  ...defaults,
+                  joint,
+                  view,
+                  side,
+                  aspectRatio: result.aspectRatio,
+                  formExercise: formExercise ?? undefined,
+                  wideStance: isWideStanceExercise(exerciseName),
+                  slowMotion,
+                });
+                if (!candidate.ok) return null;
+                const prevFacts = summarizeCameraGuide(
+                  guideAction.existing.guide,
+                  guideAction.existing.guide.reps ?? 0,
+                  guideAction.existing.updated_at
+                );
+                const nextFacts = summarizeCameraGuide(
+                  candidate.guide,
+                  candidate.guide.reps ?? marks.length,
+                  new Date().toISOString()
+                );
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-md border p-3 text-xs">
+                    <div className="space-y-1">
+                      <div className="font-semibold">
+                        {t('repCounting.guide.previousGuide', 'Previous guide')}
+                      </div>
+                      {renderGuideFacts(prevFacts)}
+                    </div>
+                    <div className="space-y-1">
+                      <div className="font-semibold">
+                        {t('repCounting.guide.newGuide', 'New guide')}
+                      </div>
+                      {renderGuideFacts(nextFacts)}
+                    </div>
+                  </div>
+                );
+              })()}
             {pendingMergeConfirm && (
               <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs space-y-2">
                 <div className="font-semibold">
