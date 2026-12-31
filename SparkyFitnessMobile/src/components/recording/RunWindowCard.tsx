@@ -185,7 +185,7 @@ const RunWindowCard: React.FC<{
               </Text>
               <Text className="text-text-secondary text-sm flex-1">
                 {[
-                  rainWords(t, hour.rain),
+                  rainWords(t, hour.rain, hour.temperatureCelsius),
                   hour.dark
                     ? t('runWindow.dark', { defaultValue: 'dark' })
                     : null,
