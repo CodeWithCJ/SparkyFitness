@@ -97,16 +97,15 @@ export const enabledReadPermissionsForRecordType = (
       healthMetricStates[metric.stateKey] === true
   ).flatMap((metric) => healthMetricPermissions(metric));
 
-// Local read setup also works without a verified export profile. Native
-// request adapters preserve existing OS write grants independently.
 async function loadEnabledReads(
-  loadHealthPreference: PreferenceFunctions['loadHealthPreference']
+  loadHealthPreference: PreferenceFunctions['loadHealthPreference'],
+  account: WritebackAccount
 ) {
   const read: PermissionRequest[] = [];
   for (const metric of HEALTH_METRICS) {
     if (
       (await loadHealthPreference<boolean>(
-        metric.preferenceKey,
+        account.importKey(metric.preferenceKey),
         'permission'
       )) === true
     ) {
@@ -117,16 +116,14 @@ async function loadEnabledReads(
   return read;
 }
 
-// Device reads are independent of the current profile. Profile preferences
-// can only add requests for that verified account. Native adapters separately
-// preserve granted write types even when the profile is unavailable.
+// Use the phone's selected reads only for the approved destination. Exports stay per profile.
 export const loadAllEnabledPermissions = async (
   loadHealthPreference: PreferenceFunctions['loadHealthPreference'],
   account: WritebackAccount | null
 ): Promise<PermissionRequest[]> => {
-  account?.check();
-  const read = await loadEnabledReads(loadHealthPreference);
-  if (!account) return read;
+  if (!account) return [];
+  account.check();
+  const read = await loadEnabledReads(loadHealthPreference, account);
   const write: PermissionRequest[] = [];
   for (const metric of WRITEBACK_METRICS) {
     if (

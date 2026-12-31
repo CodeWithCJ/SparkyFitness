@@ -145,6 +145,25 @@ class CheckInStore(private val context: Context) {
 
   var session: WearSessionTransport? = null
 
+  /**
+   * A movement tapped on the Bowel page. The transport keeps it until the phone
+   * takes it; the phone owns the write.
+   */
+  /** False when the tap was dropped: the phone has not named its server yet. */
+  fun logBowel(bristolType: Int): Boolean {
+    val ownerId = activeOwnerId() ?: return false
+    val clientId = UUID.randomUUID().toString()
+    val payload = OutboundPayloads.bowelLog(
+      clientId = clientId,
+      bristolType = bristolType,
+      atMs = System.currentTimeMillis(),
+      ownerId = ownerId
+    )
+    session?.sendMessageOrQueue(payload, "bowelLog")
+    Haptics.success()
+    return true
+  }
+
   private val _watchContext = MutableStateFlow(WatchContext.empty)
   val watchContext: StateFlow<WatchContext> = _watchContext.asStateFlow()
 
@@ -5316,6 +5335,9 @@ class WorkoutSessionStore(private val context: Context) {
 
   private val _elapsedSeconds = MutableStateFlow(0)
   val elapsedSeconds: StateFlow<Int> = _elapsedSeconds.asStateFlow()
+  /** The elapsed seconds at which the step on screen became current. */
+  private val _partStartSeconds = MutableStateFlow(0)
+  val partStartSeconds: StateFlow<Int> = _partStartSeconds.asStateFlow()
 
   private val _workoutStartedAtMs = MutableStateFlow<Long?>(null)
   val workoutStartedAtMs: StateFlow<Long?> = _workoutStartedAtMs.asStateFlow()
@@ -5615,7 +5637,19 @@ class WorkoutSessionStore(private val context: Context) {
     )
   }
 
-  private fun setStepIndex(index: Int, nowMs: Long = SystemClock.elapsedRealtime()) {
+  /** keepPart: the same set moved to another place, so its clock runs on. */
+  private fun setStepIndex(
+    index: Int,
+    nowMs: Long = SystemClock.elapsedRealtime(),
+    keepPart: Boolean = false
+  ) {
+    if (keepPart) {
+      // The baseline stays with the set.
+    } else if (index == 0) {
+      _partStartSeconds.value = 0
+    } else if (index != _stepIndex.value) {
+      _partStartSeconds.value = _elapsedSeconds.value
+    }
     _stepIndex.value = index
     observeTelemetryStep(nowMs)
   }
@@ -6509,6 +6543,7 @@ class WorkoutSessionStore(private val context: Context) {
       _prBannerSetId.value = null
       _activePrBanner.value = null
       _stepIndex.value = 0
+      _partStartSeconds.value = 0
       pendingLocalFinish = null
       pendingLocalFinishRef = null
       _localFinishStatus.value = LocalFinishStatus.NONE
@@ -6628,7 +6663,17 @@ class WorkoutSessionStore(private val context: Context) {
           if (firstOpen >= 0) firstOpen else builtSteps.size
         }
       }
-      setStepIndex(nextIdx)
+      val sameSet = keptIdx != null && keptIdx >= 0
+      // A set the wearer added on the watch gets its phone id in the same
+      // place: the part carries on instead of starting again.
+      val replacedWatchSet = !sameSet &&
+        prevStepId?.startsWith("watch_set_") == true &&
+        nextIdx == _stepIndex.value
+      setStepIndex(nextIdx, keepPart = sameSet || replacedWatchSet)
+      // Another set now at the same place starts its own part.
+      if (!sameSet && !replacedWatchSet && nextIdx > 0) {
+        _partStartSeconds.value = _elapsedSeconds.value
+      }
       syncLoggedOrder(builtSteps)
       // Cancel Get Ready if its set was removed or is no longer current.
       val grId = _getReadySetId.value
@@ -6909,9 +6954,25 @@ class WorkoutSessionStore(private val context: Context) {
       }
     }
 
+    // The phone knows when the part still to do truly began, which can be well
+    // before this update arrived. A part the wrist advanced keeps its own clock.
+    val phonePartStart = update.partStartedAtMs
+    if (
+      phonePartStart != null &&
+      phonePartStart != lastPhonePartStartedAtMs &&
+      curPlan.splitClock &&
+      (curStepBefore == null || curStepBefore.setId !in prevWristLogged)
+    ) {
+      val agoSec = max(0L, (System.currentTimeMillis() - phonePartStart) / 1000L).toInt()
+      _partStartSeconds.value = max(0, _elapsedSeconds.value - agoSec)
+    }
+    lastPhonePartStartedAtMs = phonePartStart
+
     checkAndCelebratePrs(update.prSetIds)
     seedDraftsForCurrentStep()
   }
+
+  private var lastPhonePartStartedAtMs: Long? = null
 
   private fun syncLoggedOrder(allSteps: List<WorkoutStep> = _steps.value) {
     _loggedSetOrder.value = LoggedSetOrder.synced(
@@ -8274,6 +8335,7 @@ class WorkoutSessionStore(private val context: Context) {
     _plan.value = null
     _steps.value = emptyList()
     _stepIndex.value = 0
+    _partStartSeconds.value = 0
     _completedSummary.value = null
     _workoutStartedAtMs.value = null
     _phase.value = Phase.IDLE
@@ -8326,6 +8388,7 @@ class WorkoutSessionStore(private val context: Context) {
     latestArmedAtBySession.clear()
     _steps.value = emptyList()
     _stepIndex.value = 0
+    _partStartSeconds.value = 0
     _completedSummary.value = null
     _workoutStartedAtMs.value = null
     _elapsedSeconds.value = 0
@@ -8428,6 +8491,7 @@ class WorkoutSessionStore(private val context: Context) {
     _plan.value = null
     _steps.value = emptyList()
     _stepIndex.value = 0
+    _partStartSeconds.value = 0
     _completedSummary.value = null
     _workoutStartedAtMs.value = null
     _phase.value = Phase.IDLE

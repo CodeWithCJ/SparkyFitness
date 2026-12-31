@@ -205,6 +205,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     // owner-only (no delegation)
     api_key: 'owner',
     sparky_chat_history: 'owner',
+    sparky_chats: 'owner',
     user_ignored_updates: 'owner',
     recovery_v4_morning_snapshots: 'owner',
     user_oidc_links: 'owner',
@@ -229,6 +230,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     pregnancy_photos: 'owner',
     run_programs: 'owner',
     run_goals: 'owner',
+    races: 'owner',
     training_blocks: 'owner',
     routes: 'owner',
     user_cycle_display_preferences: 'owner',
@@ -258,6 +260,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     shopping_list_items: 'owner',
     daily_walking_loads: 'owner',
     injuries: 'owner',
+    exercise_entry_map_lines: 'owner',
     injury_checkins: 'owner',
     // diary
     exercise_entries: 'diary',
@@ -321,6 +324,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     symptom_entry_photos: 'symptom',
     symptom_entry_treatments: 'symptom',
     symptom_free_days: 'symptom',
+    bowel_movements: 'symptom',
+    bowel_no_movement_days: 'symptom',
     user_custom_symptoms: 'symptom',
     user_symptom_options: 'symptom',
     // library (read shared, write owner-only)

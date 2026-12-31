@@ -524,7 +524,10 @@ const CalorieCyclingCard: React.FC<CalorieCyclingCardProps> = ({
                 className="text-accent-primary text-3xl font-bold mt-1"
               >
                 {formatEnergyNumber(selectedCycled.target, energyUnit)}{' '}
-                <Text className="text-base font-medium text-text-secondary">
+                <Text
+                  className="font-medium text-text-secondary"
+                  style={{ fontSize: 16 }}
+                >
                   {unit}
                 </Text>
               </Text>

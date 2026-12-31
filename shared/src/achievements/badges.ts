@@ -1,4 +1,5 @@
 /** Badge ids and thresholds. Names and pictures belong to the apps. */
+import { raceStandardOf } from '../utils/raceLog.ts';
 import { daysBetween } from '../utils/timezone.ts';
 import { weekStartOf } from '../utils/trainingConsistency.ts';
 import type { AchievementRules } from './rules.ts';
@@ -26,6 +27,9 @@ export const ACHIEVEMENT_BADGE_IDS = [
   'records',
   'variety',
   'challenges',
+  'races',
+  'first_half_marathon',
+  'first_marathon',
   'first_workout',
   'first_step_goal',
   'first_quest',
@@ -48,6 +52,8 @@ export const ACHIEVEMENT_BADGE_TIERS = {
   variety: [3, 5, 7],
   /** Challenges finished. */
   challenges: [1, 5, 15],
+  /** Races finished, by the official times in the race log. */
+  races: [1, 5, 10, 25, 50, 100],
 } as const satisfies Partial<Record<AchievementBadgeId, readonly number[]>>;
 export type AchievementTieredBadge = keyof typeof ACHIEVEMENT_BADGE_TIERS;
 
@@ -67,6 +73,8 @@ export interface AchievementBadgeInput {
   quests: readonly (readonly AchievementQuestProgress[])[];
   /** The day each finished challenge was finalised. */
   challengesFinished: readonly string[];
+  /** Each race with an official time, in the race log. */
+  racesFinished?: readonly { day: string; distanceKm: number | null }[];
   rules: AchievementRules;
 }
 
@@ -81,6 +89,7 @@ export function evaluateAchievementBadges({
   facts,
   quests,
   challengesFinished,
+  racesFinished = [],
   rules,
 }: AchievementBadgeInput): AchievementBadgeResult {
   const earned: EarnedAchievementBadge[] = [];
@@ -93,6 +102,7 @@ export function evaluateAchievementBadges({
     records: 0,
     variety: 0,
     challenges: 0,
+    races: 0,
   };
   const reach = (badge: AchievementTieredBadge, value: number, day: string) => {
     const before = progress[badge];
@@ -142,6 +152,15 @@ export function evaluateAchievementBadges({
         reach('active_weeks', progress.active_weeks + 1, day);
     }
   }
+
+  [...racesFinished]
+    .sort((a, b) => (a.day < b.day ? -1 : 1))
+    .forEach((race, i) => {
+      reach('races', i + 1, race.day);
+      const standard = raceStandardOf(race.distanceKm);
+      if (standard === 'half_marathon') once('first_half_marathon', race.day);
+      if (standard === 'marathon') once('first_marathon', race.day);
+    });
 
   const done = (q: AchievementQuestProgress) => q.completedOn;
   const completions = quests.flatMap((w) => w.flatMap((q) => done(q) ?? []));

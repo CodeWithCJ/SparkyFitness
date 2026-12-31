@@ -121,7 +121,7 @@ export const loadStringPreference =
 export const saveSyncDuration = HealthConnectPreferences.saveSyncDuration;
 export const loadSyncDuration = HealthConnectPreferences.loadSyncDuration;
 export const refreshEnabledMetricPermissions = async (
-  healthMetricStates: HealthMetricStates,
+  healthMetricStates: HealthMetricStates | null,
   writebackStates: Record<string, boolean> | null = {}
 ): Promise<boolean> =>
   migrateEnabledMetricPermissionsIfNeeded({
@@ -162,11 +162,17 @@ export const setupBackgroundDeliveryForEnabledMetrics =
 export const subscribeToEnabledMetricChanges =
   (_onDataAvailable: () => void): (() => void) =>
   () => {};
-export const refreshSubscriptions = (): void => {};
+export const refreshSubscriptions = (
+  _owner: WritebackAccount | null,
+  _change?: { recordType: string; enabled: boolean }
+): void => {};
 export const cleanupAllSubscriptions = (): void => {};
 export const disableAllBackgroundDelivery = async (): Promise<boolean> => true;
-export const startObservers = (_onDataAvailable: () => void): void => {};
-export const stopObservers = (): void => {};
+export const startObservers = (
+  _onDataAvailable: () => void,
+  _owner?: WritebackAccount
+): void => {};
+export const stopObservers = (_reason?: 'disabled' | 'unmount'): void => {};
 
 export const syncHealthData = (
   syncDuration: SyncDuration,

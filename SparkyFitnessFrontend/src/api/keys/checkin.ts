@@ -64,6 +64,17 @@ export const oralCareKeys = {
     [...oralCareKeys.all, 'history', startDate, endDate] as const,
 };
 
+export const bowelTrackingKeys = {
+  all: ['bowelTracking'] as const,
+  daySummary: (date: string) =>
+    [...bowelTrackingKeys.all, 'daySummary', date] as const,
+  history: (startDate: string, endDate: string) =>
+    [...bowelTrackingKeys.all, 'history', startDate, endDate] as const,
+  context: (ids: string[]) =>
+    [...bowelTrackingKeys.all, 'context', ...ids] as const,
+  importPreview: () => [...bowelTrackingKeys.all, 'importPreview'] as const,
+};
+
 export const bloodPressureKeys = {
   all: ['bloodPressure'] as const,
   range: (startDate: string, endDate: string) =>

@@ -24,11 +24,13 @@ import {
   isSyncClaimed,
   subscribeSyncClaimed,
 } from '../services/autoSyncCoordinator';
-import { useBackfillRunner } from '../hooks/useBackfillRunner';
+import {
+  useBackfillRunner,
+  type BackfillRunner,
+} from '../hooks/useBackfillRunner';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { countLocalDays } from '../utils/syncUtils';
-import type { BackfillOutcome } from '../services/backfillService';
 import type { RootStackScreenProps } from '../types/navigation';
 import Icon, { type IconName } from '../components/Icon';
 import { useCSSVariable } from 'uniwind';
@@ -45,14 +47,23 @@ const KeepAwakeLock: React.FC = () => {
 const healthSourceName =
   Platform.OS === 'android' ? 'Health Connect' : 'Apple Health';
 
-/** Why the run stopped, for abnormal stops only; a plain manual pause needs no
- *  explanation beyond the paused UI itself. */
+/** Problems that need attention while a paused or completed import is shown. */
 const pausedReasonCopy = (
   t: TFunction,
-  outcome: BackfillOutcome | null,
+  outcome: BackfillRunner['lastOutcome'],
   error?: string
 ): string | null => {
   switch (outcome) {
+    case 'clear-failed':
+      return t('importHistory.paused.clearFailed', {
+        defaultValue:
+          'Couldn’t clear your saved import progress. Tap Start Over to try again.',
+      });
+    case 'no-server':
+      return t('importHistory.paused.verifyAccount', {
+        defaultValue:
+          'Couldn’t verify the active account. Check your connection and account, then try again. Your progress is saved.',
+      });
     case 'quota':
       return t('importHistory.paused.quota', {
         defaultValue:
@@ -68,6 +79,11 @@ const pausedReasonCopy = (
       return t('importHistory.paused.appInactive', {
         defaultValue:
           'The app went to the background during the import. Keep it open and unlocked, then resume.',
+      });
+    case 'consent-changed':
+      return t('importHistory.paused.consentChanged', {
+        defaultValue:
+          'Import paused because your sync settings changed. Review your choices before resuming.',
       });
     case 'server-changed':
       return t('importHistory.paused.serverChanged', {
@@ -98,7 +114,7 @@ const pausedReasonCopy = (
 
 const idleNoticeCopy = (
   t: TFunction,
-  outcome: BackfillOutcome | null
+  outcome: BackfillRunner['lastOutcome']
 ): string | null => {
   switch (outcome) {
     case 'no-history':
@@ -113,8 +129,14 @@ const idleNoticeCopy = (
           'No metrics are enabled. Turn on the metrics you want under Health Sync first.',
       });
     case 'no-server':
-      return t('importHistory.idle.noServer', {
-        defaultValue: 'No active server is configured.',
+      return t('importHistory.idle.verifyAccount', {
+        defaultValue:
+          'Couldn’t verify the active account. Check your connection and try again.',
+      });
+    case 'consent-changed':
+      return t('importHistory.idle.consentChanged', {
+        defaultValue:
+          'Sync settings changed. Review your choices and start the import again.',
       });
     case 'server-changed':
       return t('importHistory.idle.serverChanged', {
@@ -297,6 +319,8 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
     lastOutcome,
     lastError,
     frozenSelectionDiffers,
+    preferencesUnavailable,
+    noResumableMetrics,
     enabledMetricCount,
     estimatedMsRemaining,
     start,
@@ -331,7 +355,10 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
   });
 
   const startDisabled = !isHealthStoreInitialized || syncClaimed;
-  const idleNotice = idleNoticeCopy(t, lastOutcome);
+  const idleNotice =
+    preferencesUnavailable && lastOutcome === 'no-metrics'
+      ? null
+      : idleNoticeCopy(t, lastOutcome);
   const locale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
 
   // Live progress while a run is importing; the checkpoint carries the same
@@ -361,6 +388,9 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
           }
         : null;
 
+  const noOverlap =
+    !preferencesUnavailable &&
+    (noResumableMetrics || lastOutcome === 'no-metrics');
   const pausedReason = pausedReasonCopy(t, lastOutcome, lastError);
   const iconWarning = useCSSVariable('--color-icon-warning') as string;
 
@@ -382,6 +412,16 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
           </View>
         )}
 
+        {preferencesUnavailable &&
+          status !== 'loading' &&
+          status !== 'done' && (
+            <Text accessibilityRole="alert" className="text-text-warning">
+              {t('syncHealth.readSettings', {
+                defaultValue:
+                  'Couldn’t load your sync settings. Please try again.',
+              })}
+            </Text>
+          )}
         {status === 'idle' && (
           <View>
             <Text className="text-text-primary text-xl py-4 font-semibold">
@@ -439,9 +479,11 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
               disabled={startDisabled}
             >
               <Text className="text-white text-lg font-semibold">
-                {t('importHistory.actions.start', {
-                  defaultValue: 'Start Import',
-                })}
+                {preferencesUnavailable
+                  ? t('common.retry', { defaultValue: 'Retry' })
+                  : t('importHistory.actions.start', {
+                      defaultValue: 'Start Import',
+                    })}
               </Text>
             </Button>
             {syncClaimed && (
@@ -546,6 +588,17 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
           </View>
         )}
 
+        {(status === 'interrupted' || status === 'done') && pausedReason && (
+          <View
+            testID="paused-reason-callout"
+            className="flex-row items-center gap-2.5 bg-bg-warning rounded-xl p-3.5 mt-5"
+          >
+            <Icon name="warning" size={20} color={iconWarning} />
+            <Text className="text-text-warning text-sm flex-1">
+              {pausedReason}
+            </Text>
+          </View>
+        )}
         {status === 'interrupted' && (
           <View>
             {importStats && (
@@ -557,27 +610,25 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
                 t={t}
               />
             )}
-            {pausedReason && (
-              <View
-                testID="paused-reason-callout"
-                className="flex-row items-center gap-2.5 bg-bg-warning rounded-xl p-3.5 mt-5"
-              >
-                <Icon name="warning" size={20} color={iconWarning} />
-                <Text className="text-text-warning text-sm flex-1">
-                  {pausedReason}
-                </Text>
-              </View>
-            )}
-            {frozenSelectionDiffers && (
-              <Text
-                testID="metric-selection-notice"
-                className="text-text-muted text-xs mt-3"
-              >
-                {t('importHistory.interrupted.selectionChanged', {
+            {noOverlap ? (
+              <Text className="text-text-muted text-sm mt-3">
+                {t('importHistory.paused.noOverlap', {
                   defaultValue:
-                    'Your metric selection has changed since this import started. Resume continues with the original selection and Start Over uses the current one.',
+                    'None of the metrics from this import are enabled. Turn one back on in Health Sync to resume, or choose Start Over to use your current selection.',
                 })}
               </Text>
+            ) : (
+              frozenSelectionDiffers && (
+                <Text
+                  testID="metric-selection-notice"
+                  className="text-text-muted text-xs mt-3"
+                >
+                  {t('importHistory.interrupted.resumeEnabledMetricsOnly', {
+                    defaultValue:
+                      'Your metric selection has changed since this import started. Resume skips metrics you turned off. Choose Start Over to include newly enabled metrics.',
+                  })}
+                </Text>
+              )
             )}
             <InfoNote
               text={t('importHistory.interrupted.savedDays', {
@@ -588,14 +639,16 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
             <Button
               className="mt-6"
               onPress={handleStart}
-              disabled={startDisabled}
+              disabled={startDisabled || noOverlap}
             >
               <View className="flex-row items-center gap-2">
                 <Icon name="play" size={18} color="#fff" />
                 <Text className="text-white text-lg font-semibold">
-                  {t('importHistory.actions.resume', {
-                    defaultValue: 'Resume',
-                  })}
+                  {preferencesUnavailable
+                    ? t('common.retry', { defaultValue: 'Retry' })
+                    : t('importHistory.actions.resume', {
+                        defaultValue: 'Resume',
+                      })}
                 </Text>
               </View>
             </Button>

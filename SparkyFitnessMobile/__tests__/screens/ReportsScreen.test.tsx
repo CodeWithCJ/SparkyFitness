@@ -98,6 +98,7 @@ describe('ReportsScreen', () => {
       'measurements',
       'heartRate',
       'oralCare',
+      'bowel',
       'compare',
       'custom',
     ]);
@@ -141,6 +142,7 @@ describe('ReportsScreen', () => {
         'mood',
         'exercise',
         'heartRate',
+        'bowel',
         'compare',
         'custom',
       ],

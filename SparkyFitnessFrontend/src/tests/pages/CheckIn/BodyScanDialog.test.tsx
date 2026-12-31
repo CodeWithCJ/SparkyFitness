@@ -189,3 +189,56 @@ it('shows BMR in kJ and saves it in kcal', async () => {
     )
   );
 });
+
+it('ignores archived custom categories and omits them from the destination picker', async () => {
+  mockScan.mockResolvedValue({
+    scan: {
+      test_date: '2025-05-02',
+      alternative_date: null,
+      mass_unit: 'kg',
+      values: { skeletal_muscle_mass: 40 },
+    },
+    page_image: null,
+  });
+  render(
+    <MemoryRouter>
+      <BodyScanDialog
+        onClose={jest.fn()}
+        categories={[
+          {
+            id: 'hidden-smm',
+            name: 'skeletal_muscle_mass',
+            display_name: 'Hidden Muscle',
+            measurement_type: 'kg',
+            data_type: 'numeric',
+            frequency: 'Daily',
+            is_archived: true,
+          } as never,
+          {
+            id: 'active-mass',
+            name: 'Active Mass',
+            display_name: 'Active Mass',
+            measurement_type: 'kg',
+            data_type: 'numeric',
+            frequency: 'Daily',
+            is_archived: false,
+          } as never,
+        ]}
+        selectedDate="2025-06-01"
+      />
+    </MemoryRouter>
+  );
+  fireEvent.change(screen.getByTestId('body-scan-file'), {
+    target: {
+      files: [new File(['x'], 'sheet.png', { type: 'image/png' })],
+    },
+  });
+  await screen.findByText('Check the values');
+  const destBtn = screen.getByRole('button', {
+    name: 'Save Skeletal muscle mass to',
+  });
+  expect(destBtn).toHaveTextContent('New: Skeletal Muscle Mass');
+  fireEvent.click(destBtn);
+  expect(screen.getByText('Active Mass')).toBeInTheDocument();
+  expect(screen.queryByText('Hidden Muscle')).not.toBeInTheDocument();
+});

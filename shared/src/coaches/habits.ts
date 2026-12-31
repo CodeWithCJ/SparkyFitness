@@ -10,10 +10,15 @@ const FEATURE_OWNED_CATEGORIES: ReadonlySet<string> = new Set(
  * person made, never a feature's own synced data.
  */
 export function coachHabitCategories<
-  T extends { name: string; data_type?: string | null },
+  T extends {
+    name: string;
+    data_type?: string | null;
+    is_archived?: boolean | null;
+  },
 >(categories: readonly T[]): T[] {
   return categories.filter(
     (category) =>
+      !category.is_archived &&
       category.data_type === 'boolean' &&
       !FEATURE_OWNED_CATEGORIES.has(category.name)
   );

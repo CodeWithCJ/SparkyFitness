@@ -29,6 +29,7 @@ import format from 'pg-format';
 import {
   canReplaceMeasurement,
   isUserOriginatedSource,
+  measurementSourceKey,
   resolveBackgroundStepCalories,
   isDayString,
   isValidTimeZone,
@@ -106,6 +107,7 @@ const CHECK_IN_COLUMN_TYPES: Record<string, string> = {
   muscle_mass_kg: 'numeric',
   bone_mass_kg: 'numeric',
   body_water_percentage: 'numeric',
+  body_water_mass_kg: 'numeric',
   bmr: 'numeric',
   resting_heart_rate: 'integer',
 };
@@ -119,6 +121,81 @@ const LATEST_CHECK_IN_ROWS_SQL = ALLOWED_CHECK_IN_COLUMNS.map(
     `('${column}', (SELECT id FROM check_in_measurements WHERE user_id = $1 AND entry_date ${EXACT_DAY_CHECK_IN_COLUMNS.has(column) ? '=' : '<='} $2 AND ${column} IS NOT NULL${column === 'steps' ? '' : ` AND ${column} > 0`} ORDER BY entry_date DESC LIMIT 1))`
 ).join(', ');
 
+// Match PostgreSQL NUMERIC(5, 2) rounding, including decimal ties, without
+// rounding the incoming percentage used to calculate the original mass.
+const storedWaterPercentage = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 2,
+});
+
+// A percentage can arrive before the day's first weight. Estimate once under
+// the check-in lock. Older rows that already had a weight but no known mass
+// have no reliable pairing, so a weight edit must leave those alone.
+function massFromFirstWeight(
+  previous: Record<string, unknown> | undefined,
+  weight: unknown
+): number | undefined {
+  if (
+    previous?.weight !== null ||
+    previous.body_water_mass_kg !== null ||
+    previous.body_water_percentage === null ||
+    previous.body_water_percentage === undefined ||
+    !(Number(weight) > 0)
+  )
+    return undefined;
+  return (Number(previous.body_water_percentage) * Number(weight)) / 100;
+}
+
+/**
+ * The mass belongs to the water reading, never to a later weight edit. An unchanged
+ * percentage echoed by a manual form is still the old reading. Prefer a
+ * weight supplied with the reading. Otherwise estimate the mass once from
+ * the weight this day will keep, while the check-in lock is held.
+ */
+function waterMassForReading(
+  reading: Record<string, unknown>,
+  source: string,
+  previous?: Record<string, unknown>,
+  previousSource?: string,
+  dailyWeight: unknown = reading.weight === undefined
+    ? previous?.weight
+    : reading.weight
+): number | null {
+  const percentage = reading.body_water_percentage;
+  if (percentage === null || percentage === undefined) return null;
+  if (
+    isUserOriginatedSource(source) &&
+    previous?.body_water_percentage !== null &&
+    previous?.body_water_percentage !== undefined &&
+    Number(previous.body_water_percentage) === Number(percentage)
+  ) {
+    return previous.body_water_mass_kg === null ||
+      previous.body_water_mass_kg === undefined
+      ? (massFromFirstWeight(previous, dailyWeight) ?? null)
+      : Number(previous.body_water_mass_kg);
+  }
+  // Without a paired weight or a reading ID, a repeat of the same provider's
+  // percentage is indistinguishable from a retry. Keep the known conversion
+  // even if a manual edit has changed the day's weight in the meantime.
+  if (
+    reading.weight === undefined &&
+    previous?.body_water_mass_kg !== undefined &&
+    previous.body_water_mass_kg !== null &&
+    previous.body_water_percentage !== undefined &&
+    previous.body_water_percentage !== null &&
+    previousSource &&
+    measurementSourceKey(previousSource) === measurementSourceKey(source) &&
+    storedWaterPercentage.format(Number(previous.body_water_percentage)) ===
+      storedWaterPercentage.format(Number(percentage))
+  ) {
+    return Number(previous.body_water_mass_kg);
+  }
+  // An explicit clear must not reuse the weight being removed.
+  const weight = Number(
+    reading.weight === undefined ? dailyWeight : reading.weight
+  );
+  return weight > 0 ? (Number(percentage) * weight) / 100 : null;
+}
+
 /**
  * The source rows for values just written to one check-in. A form saves every
  * field it shows, so a value the person did not change keeps the source it had:
@@ -128,10 +205,13 @@ function checkInSourceWrites(
   checkInId: string,
   before: Record<string, unknown> | undefined,
   written: Record<string, unknown>,
-  sourceOf: (field: string) => string
+  sourceOf: (field: string) => string,
+  suppliedWaterMass = false
 ): CheckInSourceWrite[] {
   return Object.entries(written).flatMap(
     ([field, value]): CheckInSourceWrite[] => {
+      // Mass always follows the percentage's source and ranking.
+      if (field === 'body_water_mass_kg') return [];
       if (value === null || value === undefined) {
         return [{ checkInId, field, source: null }];
       }
@@ -140,8 +220,15 @@ function checkInSourceWrites(
         previous !== null &&
         previous !== undefined &&
         Number(previous) === Number(value);
+      // An explicitly supplied mass can change even at the same percentage.
+      // Filling an estimate on a form echo does not change the water source.
+      const changedMass =
+        suppliedWaterMass &&
+        field === 'body_water_percentage' &&
+        written.body_water_mass_kg !== before?.body_water_mass_kg;
       const source = sourceOf(field);
-      if (unchanged && isUserOriginatedSource(source)) return [];
+      if (unchanged && !changedMass && isUserOriginatedSource(source))
+        return [];
       return [{ checkInId, field, source }];
     }
   );
@@ -464,10 +551,16 @@ async function upsertCheckInMeasurementsWithClient(
   // With a source ranking, a value a higher source wrote stays; the other
   // fields of this write still land.
   let measurementKeys = allowedKeys;
+  const providerWater =
+    allowedKeys.includes('body_water_percentage') &&
+    !isUserOriginatedSource(source);
+  const sources =
+    existing && (priority.length > 0 || providerWater)
+      ? (await getCheckInSourcesWithClient(client, [existing.id])).get(
+          existing.id
+        )
+      : undefined;
   if (existing && priority.length > 0) {
-    const sources = (
-      await getCheckInSourcesWithClient(client, [existing.id])
-    ).get(existing.id);
     measurementKeys = allowedKeys.filter(
       (key) =>
         existing[key] === null ||
@@ -477,6 +570,18 @@ async function upsertCheckInMeasurementsWithClient(
     if (measurementKeys.length === 0) {
       return existing;
     }
+  }
+  const mass = measurementKeys.includes('body_water_percentage')
+    ? waterMassForReading(
+        filteredMeasurements,
+        source,
+        existing,
+        sources?.body_water_percentage
+      )
+    : massFromFirstWeight(existing, filteredMeasurements.weight);
+  if (mass !== undefined) {
+    filteredMeasurements.body_water_mass_kg = mass;
+    measurementKeys.push('body_water_mass_kg');
   }
   if (existing) {
     const id = existing.id;
@@ -580,6 +685,8 @@ export interface CheckInWrite {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   measurements: Record<string, any>;
   source: string;
+  /** Water mass in kg supplied directly or derived from a matched weight. */
+  bodyWaterMassKg?: number;
   /**
    * Values that depend on the day's weight, worked out under the write's lock
    * from the weight the day will keep (undefined when it has none). Null when
@@ -673,6 +780,7 @@ async function bulkUpsertCheckInMeasurements(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const mergedByDate = new Map<string, Record<string, any>>();
     const sourcesByDate = new Map<string, Record<string, string>>();
+    const waterByDate = new Map<string, CheckInWrite>();
     // The fields each entry brought that no higher source has won (so far).
     const standingFields = entries.map(() => new Set<string>());
     const seenSources = new Set<string>();
@@ -728,6 +836,7 @@ async function bulkUpsertCheckInMeasurements(
         ) {
           continue;
         }
+        if (key === 'body_water_percentage') waterByDate.set(entryDate, entry);
         merged[key] = filteredMeasurements[key];
         sources[key] = source;
       }
@@ -751,11 +860,18 @@ async function bulkUpsertCheckInMeasurements(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         existing.rows.map((row: any) => [String(row.entry_date), row])
       );
+      // Unranked syncs also need the previous water source to detect replays.
+      const sourceIds: string[] = [];
+      for (const [date, row] of existingByDate) {
+        if (
+          priority.length > 0 ||
+          (waterByDate.has(date) && row.body_water_mass_kg !== null)
+        ) {
+          sourceIds.push(row.id);
+        }
+      }
+      const recorded = await getCheckInSourcesWithClient(client, sourceIds);
       if (priority.length > 0) {
-        const recorded = await getCheckInSourcesWithClient(
-          client,
-          existing.rows.map((row: { id: string }) => row.id)
-        );
         for (const [date, row] of existingByDate) {
           const merged = mergedByDate.get(date);
           for (const key of Object.keys(merged ?? {})) {
@@ -779,6 +895,47 @@ async function bulkUpsertCheckInMeasurements(
         }
         writableDates = writableDates.filter(hasMeasurements);
       }
+      // Apply this only after ranking. If only the weight wins, use the
+      // stored percentage, never a rejected water reading.
+      for (const date of writableDates) {
+        const values = mergedByDate.get(date)!;
+        const previous = existingByDate.get(date);
+        const reading = waterByDate.get(date);
+        if (!reading || values.body_water_percentage === undefined) {
+          const estimate = massFromFirstWeight(previous, values.weight);
+          if (estimate !== undefined) values.body_water_mass_kg = estimate;
+          continue;
+        }
+        if (values.body_water_percentage === null) continue;
+        values.body_water_mass_kg =
+          reading.bodyWaterMassKg ??
+          waterMassForReading(
+            reading.measurements,
+            reading.source,
+            previous,
+            recorded.get(previous?.id)?.body_water_percentage,
+            values.weight
+          );
+      }
+      // A new percentage without a usable weight clears a stale mass.
+      // Weight-only batches can supply an estimate with no percentage column.
+      const mergeColumn = (
+        column: string,
+        incoming: string,
+        columns: string[]
+      ) => {
+        if (column === 'steps')
+          return `steps = GREATEST(${incoming}.steps, cm.steps)`;
+        if (
+          column === 'body_water_mass_kg' &&
+          columns.includes('body_water_percentage')
+        ) {
+          return `body_water_mass_kg = CASE WHEN ${incoming}.body_water_percentage IS NULL
+            AND ${incoming}.body_water_mass_kg IS NULL
+            THEN cm.body_water_mass_kg ELSE ${incoming}.body_water_mass_kg END`;
+        }
+        return `${column} = COALESCE(${incoming}.${column}, cm.${column})`;
+      };
       const updateDates = writableDates.filter((date) =>
         existingByDate.has(date)
       );
@@ -799,11 +956,7 @@ async function bulkUpsertCheckInMeasurements(
           ),
         ];
         const setClauses = updateColumns
-          .map((column) =>
-            column === 'steps'
-              ? 'steps = GREATEST(u.steps, cm.steps)'
-              : `${column} = COALESCE(u.${column}, cm.${column})`
-          )
+          .map((column) => mergeColumn(column, 'u', updateColumns))
           .join(', ');
         const unnestParams = updateColumns
           .map(
@@ -850,11 +1003,7 @@ async function bulkUpsertCheckInMeasurements(
         // A concurrent write may have created a day since the lookup; merge
         // into it exactly as the batch UPDATE above does.
         const conflictUpdates = insertColumns
-          .map((column) =>
-            column === 'steps'
-              ? 'steps = GREATEST(EXCLUDED.steps, cm.steps)'
-              : `${column} = COALESCE(EXCLUDED.${column}, cm.${column})`
-          )
+          .map((column) => mergeColumn(column, 'EXCLUDED', insertColumns))
           .join(', ');
         const insertResult = await client.query(
           format(
@@ -886,7 +1035,8 @@ async function bulkUpsertCheckInMeasurements(
           row.id,
           before,
           written,
-          (field) => sourcesByDate.get(date)![field]
+          (field) => sourcesByDate.get(date)![field],
+          waterByDate.get(date)?.bodyWaterMassKg !== undefined
         );
       });
       await recordCheckInSourcesWithClient(client, userId, sourceWrites);
@@ -1036,6 +1186,10 @@ async function updateCheckInMeasurements(
       );
       if (!before.rows[0]) return null;
 
+      const mass = fields.some(([key]) => key === 'body_water_percentage')
+        ? waterMassForReading(updateData, source, before.rows[0])
+        : massFromFirstWeight(before.rows[0], updateData.weight);
+      if (mass !== undefined) fields.push(['body_water_mass_kg', mass]);
       const assignments = fields.map(([key], i) => `${key} = $${i + 5}`);
       const result = await client.query(
         `UPDATE check_in_measurements
@@ -1083,7 +1237,7 @@ async function getCustomCategories(userId: string) {
   try {
     const result = await client.query(
       `SELECT id, name, display_name, frequency, measurement_type, data_type,
-              is_routine, routine_group, notes, schedule_type,
+              is_archived, is_routine, routine_group, notes, schedule_type,
               schedule_days_of_week, schedule_interval_days,
               schedule_start_date::TEXT AS schedule_start_date,
               reminder_times
@@ -1102,6 +1256,7 @@ interface CustomCategoryRow {
   frequency: string;
   measurement_type: string;
   data_type: string | null;
+  is_archived?: boolean;
   is_routine?: boolean;
   routine_group?: string | null;
   notes?: string | null;
@@ -1120,7 +1275,7 @@ export interface CreateCustomCategoryData extends DatabaseCustomCategoriesMutato
 
 export type UpdateCustomCategoryData = DatabaseCustomCategoriesMutator;
 
-const ROUTINE_COLUMNS = [
+const OPTIONAL_CATEGORY_COLUMNS = [
   'is_routine',
   'routine_group',
   'notes',
@@ -1129,6 +1284,7 @@ const ROUTINE_COLUMNS = [
   'schedule_interval_days',
   'schedule_start_date',
   'reminder_times',
+  'is_archived',
 ] as const;
 
 async function createCustomCategoryWithClient(
@@ -1140,7 +1296,7 @@ async function createCustomCategoryWithClient(
   // caller never applies its own defaults to a category someone else made.
   const columns =
     'id, name, display_name, frequency, measurement_type, data_type, ' +
-    'is_routine, routine_group, notes, schedule_type, schedule_days_of_week, ' +
+    'is_archived, is_routine, routine_group, notes, schedule_type, schedule_days_of_week, ' +
     'schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date, ' +
     'reminder_times';
   const result = await client.query(
@@ -1197,7 +1353,8 @@ async function updateCustomCategory(
   id: string,
   userId: string,
   actingUserId: string,
-  updateData: UpdateCustomCategoryData
+  updateData: UpdateCustomCategoryData,
+  options?: { requireArchived?: boolean }
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
@@ -1211,11 +1368,11 @@ async function updateCustomCategory(
       id,
       userId,
     ];
-    // Routine columns are set only when the update carries a defined value: an
+    // Optional columns are set only when the update carries a defined value: an
     // omitted key or an explicit undefined keeps the stored value, and an
     // explicit null clears it, which COALESCE cannot do.
-    const routineSets: string[] = [];
-    for (const column of ROUTINE_COLUMNS) {
+    const optionalSets: string[] = [];
+    for (const column of OPTIONAL_CATEGORY_COLUMNS) {
       if (
         !Object.prototype.hasOwnProperty.call(updateData, column) ||
         updateData[column] === undefined
@@ -1227,23 +1384,29 @@ async function updateCustomCategory(
           ? (updateData.is_routine ?? false)
           : updateData[column];
       params.push(value);
-      routineSets.push(`${column} = $${params.length}`);
+      optionalSets.push(`${column} = $${params.length}`);
     }
-    const routineSql =
-      routineSets.length > 0
-        ? `,\n        ${routineSets.join(',\n        ')}`
+    const clearDisplayName =
+      Object.prototype.hasOwnProperty.call(updateData, 'display_name') &&
+      updateData.display_name === null;
+    const optionalSql =
+      optionalSets.length > 0
+        ? `,\n        ${optionalSets.join(',\n        ')}`
         : '';
+    const archivedGuard = options?.requireArchived
+      ? ' AND is_archived = true'
+      : '';
     const result = await client.query(
       `UPDATE custom_categories SET
         name = COALESCE($1, name),
-        display_name = COALESCE($2, display_name),
+        display_name = ${clearDisplayName ? '$2::text' : 'COALESCE($2, display_name)'},
         frequency = COALESCE($3, frequency),
         measurement_type = COALESCE($4, measurement_type),
         data_type = COALESCE($5, data_type),
         updated_at = now(),
-        updated_by_user_id = $6${routineSql}
-      WHERE id = $7 AND user_id = $8
-      RETURNING id, name, display_name, frequency, measurement_type, data_type,
+        updated_by_user_id = $6${optionalSql}
+      WHERE id = $7 AND user_id = $8${archivedGuard}
+      RETURNING id, name, display_name, frequency, measurement_type, data_type, is_archived,
         is_routine, routine_group, notes, schedule_type, schedule_days_of_week,
         schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date,
         reminder_times`,
@@ -1254,18 +1417,47 @@ async function updateCustomCategory(
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCustomCategory(id: any, userId: any) {
-  const client = await getClient(userId); // User-specific operation
+async function archiveCustomCategory(
+  id: string,
+  userId: string,
+  actingUserId: string
+): Promise<boolean> {
+  const client = await getClient(userId, actingUserId);
   try {
     const result = await client.query(
-      'DELETE FROM custom_categories WHERE id = $1 AND user_id = $2 RETURNING id',
-      [id, userId]
+      `UPDATE custom_categories SET is_archived = true, updated_at = now(), updated_by_user_id = $3
+       WHERE id = $1 AND user_id = $2 RETURNING id`,
+      [id, userId, actingUserId]
     );
-    return result.rowCount > 0;
+    return result.rows.length > 0;
   } finally {
     client.release();
   }
+}
+async function deleteCustomCategory(
+  id: string,
+  userId: string,
+  actingUserId: string = userId
+): Promise<boolean> {
+  return withTransaction(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const category = await client.query(
+        'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        [id, userId]
+      );
+      if (!category.rowCount) return false;
+      await client.query(
+        'DELETE FROM custom_measurements WHERE category_id = $1 AND user_id = $2',
+        [id, userId]
+      );
+      await client.query(
+        'DELETE FROM custom_categories WHERE id = $1 AND user_id = $2',
+        [id, userId]
+      );
+      return true;
+    }
+  );
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function getCustomCategoryOwnerId(id: any, userId: any) {
@@ -1496,14 +1688,13 @@ async function getCustomMeasurementsByDateRange(
   const client = await getClient(userId); // User-specific operation
   try {
     let query =
-      'SELECT category_id, entry_date, entry_timestamp, entry_date AS date, entry_hour AS hour, value, entry_timestamp AS timestamp FROM custom_measurements WHERE user_id = $1 AND category_id = $2 AND entry_date BETWEEN $3 AND $4';
+      'SELECT cm.category_id, cm.entry_date, cm.entry_timestamp, cm.entry_date AS date, cm.entry_hour AS hour, cm.value, cm.entry_timestamp AS timestamp FROM custom_measurements cm JOIN custom_categories cc ON cc.id = cm.category_id AND cc.user_id = cm.user_id WHERE cm.user_id = $1 AND cm.category_id = $2 AND cm.entry_date BETWEEN $3 AND $4';
     const queryParams = [userId, categoryId, startDate, endDate];
     if (source) {
-      query += ' AND source = $5';
+      query += ' AND cm.source = $5';
       queryParams.push(source);
     }
-    query +=
-      ' ORDER BY custom_measurements.entry_date, custom_measurements.entry_timestamp';
+    query += ' ORDER BY cm.entry_date, cm.entry_timestamp';
     const result = await client.query(query, queryParams);
     return result.rows;
   } finally {
@@ -1536,6 +1727,52 @@ async function lockCustomMeasurementDaysWithClient(
      ) ordered`,
     [userId, categoryIds, entryDates]
   );
+}
+
+async function lockWritableCustomCategoriesWithClient(
+  client: PoolClient,
+  userId: string,
+  categoryIds: string[]
+) {
+  const uniqueIds = [...new Set(categoryIds)].sort();
+  if (uniqueIds.length === 0) return;
+  const locked =
+    uniqueIds.length === 1
+      ? await client.query(
+          'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2 FOR SHARE',
+          [uniqueIds[0], userId]
+        )
+      : await client.query(
+          'SELECT id FROM custom_categories WHERE user_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR SHARE',
+          [userId, uniqueIds]
+        );
+  const lockedCount = locked.rowCount ?? locked.rows.length;
+  if (lockedCount !== uniqueIds.length) {
+    // FOR SHARE enforces the UPDATE RLS policy, so a read-only delegate sees
+    // fewer rows here than under plain SELECT. Surface 42501/403 instead of
+    // masking permission denial as a missing category.
+    const readable =
+      uniqueIds.length === 1
+        ? await client.query(
+            'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2',
+            [uniqueIds[0], userId]
+          )
+        : await client.query(
+            'SELECT id FROM custom_categories WHERE user_id = $1 AND id = ANY($2::uuid[])',
+            [userId, uniqueIds]
+          );
+    const readableCount = readable.rowCount ?? readable.rows.length;
+    if (readableCount > lockedCount) {
+      throw Object.assign(
+        new Error('Not allowed to change this measurement.'),
+        {
+          code: '42501',
+          statusCode: 403,
+        }
+      );
+    }
+    throw new Error('Custom category not found.');
+  }
 }
 
 /**
@@ -1593,6 +1830,7 @@ async function upsertCustomMeasurementWithClient(
   // For 'Unlimited' and 'All' frequencies, always insert a new entry.
   // For 'Daily' and 'Hourly', check for existing entries to update.
   if (frequency === 'Unlimited' || frequency === 'All') {
+    await lockWritableCustomCategoriesWithClient(client, userId, [categoryId]);
     // Add updated_by_user_id and created_by_user_id to insert query
     query = `
         INSERT INTO custom_measurements (user_id, category_id, value, entry_date, entry_hour, entry_timestamp, notes, created_by_user_id, updated_by_user_id, created_at, updated_at, source)
@@ -1611,12 +1849,15 @@ async function upsertCustomMeasurementWithClient(
       source,
     ];
   } else {
+    // Acquire the day advisory lock before the category FOR SHARE lock so
+    // lock order matches bodyCompositionImportService and avoids deadlocks.
     await lockCustomMeasurementDaysWithClient(
       client,
       userId,
       [categoryId],
       [entryDate]
     );
+    await lockWritableCustomCategoriesWithClient(client, userId, [categoryId]);
     // For 'Daily' and 'Hourly', check if an entry already exists for the given user, category, date, hour (if applicable) and source
     let existingEntryQuery = `
         SELECT id FROM custom_measurements
@@ -1702,9 +1943,8 @@ async function upsertCustomMeasurement(
   userTimezone?: string | null
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
-  const inTransaction = frequency !== 'Unlimited' && frequency !== 'All';
   try {
-    if (inTransaction) await client.query('BEGIN');
+    await client.query('BEGIN');
     const row = await upsertCustomMeasurementWithClient(
       client,
       userId,
@@ -1719,10 +1959,10 @@ async function upsertCustomMeasurement(
       source,
       userTimezone
     );
-    if (inTransaction) await client.query('COMMIT');
+    await client.query('COMMIT');
     return row;
   } catch (error) {
-    if (inTransaction) await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally {
     client.release();
@@ -1832,9 +2072,8 @@ async function bulkUpsertCustomMeasurements(
       winnerByKey.set(key, i); // last row in payload order wins
     }
     const keyedWinnerIndexes = [...winnerByKey.values()];
-    // One superset SELECT for all keyed rows, then exact per-key matching in
-    // JS (mirrors the per-record existence SELECT semantics).
-    const existingByKey = new Map<string, Record<string, unknown>>();
+    // Acquire day advisory locks before category FOR SHARE locks so lock order
+    // matches bodyCompositionImportService and avoids deadlocks.
     if (keyedWinnerIndexes.length > 0) {
       await lockCustomMeasurementDaysWithClient(
         client,
@@ -1842,6 +2081,16 @@ async function bulkUpsertCustomMeasurements(
         keyedWinnerIndexes.map((i) => prepared[i].categoryId),
         keyedWinnerIndexes.map((i) => prepared[i].entryDate)
       );
+    }
+    await lockWritableCustomCategoriesWithClient(
+      client,
+      userId,
+      rows.map((row) => row.categoryId)
+    );
+    // One superset SELECT for all keyed rows, then exact per-key matching in
+    // JS (mirrors the per-record existence SELECT semantics).
+    const existingByKey = new Map<string, Record<string, unknown>>();
+    if (keyedWinnerIndexes.length > 0) {
       const categoryIds = [
         ...new Set(keyedWinnerIndexes.map((i) => prepared[i].categoryId)),
       ];
@@ -2211,6 +2460,7 @@ export { deleteCheckInMeasurements };
 export { getCustomCategories };
 export { createCustomCategory };
 export { updateCustomCategory };
+export { archiveCustomCategory };
 export { deleteCustomCategory };
 export { getCustomMeasurementEntries };
 export { getCustomMeasurementEntriesByDate };
@@ -2897,7 +3147,7 @@ async function getFirstMeasurementDay(userId: string): Promise<string | null> {
     const result = await client.query(
       `SELECT TO_CHAR(LEAST(
          (SELECT MIN(entry_date) FROM check_in_measurements WHERE user_id = $1),
-         (SELECT MIN(entry_date) FROM custom_measurements WHERE user_id = $1)
+         (SELECT MIN(cm.entry_date) FROM custom_measurements cm JOIN custom_categories cc ON cc.id = cm.category_id AND cc.user_id = cm.user_id WHERE cm.user_id = $1)
        ), 'YYYY-MM-DD') AS day`,
       [userId]
     );
@@ -2939,6 +3189,7 @@ export default {
   getCustomCategories,
   createCustomCategory,
   updateCustomCategory,
+  archiveCustomCategory,
   deleteCustomCategory,
   getCustomMeasurementEntries,
   getCustomMeasurementEntriesByDate,

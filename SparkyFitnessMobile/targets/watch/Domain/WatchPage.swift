@@ -7,7 +7,7 @@ import Foundation
 /// `src/constants/watchPages.ts`), so renaming a case on one side alone makes
 /// the other drop it. Case order is the factory swipe order.
 enum WatchPage: String, CaseIterable {
-    case goals, water, medications, entry, trend, workout, fasting, steps
+    case goals, water, medications, entry, trend, workout, fasting, steps, bowel
     /// System Now Playing. Not arrangeable: it sits right after the Workout
     /// page, and only while a workout is running.
     case nowPlaying
@@ -23,6 +23,7 @@ enum WatchPage: String, CaseIterable {
         switch self {
         case .medications: return "medications"
         case .fasting: return "fasting"
+        case .bowel: return "bowelTracking"
         default: return nil
         }
     }

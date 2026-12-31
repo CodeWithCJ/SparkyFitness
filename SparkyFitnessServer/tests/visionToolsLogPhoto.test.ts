@@ -206,7 +206,12 @@ describe('sparky_log_food_photo', () => {
       {} as never
     );
     expect(createPhotoLoggedMealMock).toHaveBeenCalled();
-    expect(getChatHistoryByUserIdMock).toHaveBeenCalledWith(USER, USER);
+    expect(getChatHistoryByUserIdMock).toHaveBeenCalledWith(
+      USER,
+      USER,
+      null,
+      undefined
+    );
   });
 
   it("reads the signed-in person's conversation in a family member's account", async () => {
@@ -217,7 +222,12 @@ describe('sparky_log_food_photo', () => {
         {} as never
       )
     );
-    expect(getChatHistoryByUserIdMock).toHaveBeenCalledWith('delegate-1', USER);
+    expect(getChatHistoryByUserIdMock).toHaveBeenCalledWith(
+      'delegate-1',
+      USER,
+      null,
+      undefined
+    );
   });
 
   it('asks for a photo when there is no analysis to log', async () => {

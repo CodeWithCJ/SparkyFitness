@@ -623,6 +623,14 @@ export const customMoodsQueryKey = ['customMoods'] as const;
 
 export const symptomEntriesQueryKey = (fromDate: string, toDate: string) =>
   ['symptomEntries', fromDate, toDate] as const;
+export const bowelTrackingQueryKeyRoot = ['bowelTracking'] as const;
+export const bowelDayQueryKey = (date: string) =>
+  [...bowelTrackingQueryKeyRoot, 'day', date] as const;
+export const bowelHistoryQueryKey = (startDate: string, endDate: string) =>
+  [...bowelTrackingQueryKeyRoot, 'history', startDate, endDate] as const;
+export const bowelContextQueryKey = (ids: string[]) =>
+  [...bowelTrackingQueryKeyRoot, 'context', ...ids] as const;
+
 export const symptomEntriesRootQueryKey = ['symptomEntries'] as const;
 // Overlapping lists get their own key: the same range without the flag holds
 // fewer entries (the history screen's 30 days can match a calendar month).
@@ -695,6 +703,10 @@ export const fitnessTestCandidatesQueryKey = (exerciseEntryId: string) =>
 
 /** The person's weekly running distance target and race (server-backed). */
 export const runGoalsQueryKey = ['runGoals'] as const;
+/** The race log, and the runs of one day to link to a race. */
+export const racesQueryKey = ['races'] as const;
+export const raceRunsQueryKey = (date: string) =>
+  ['races', 'runs', date] as const;
 /** The blocks of training that lead up to the person's race. */
 export const seasonPlanQueryKey = ['seasonPlan'] as const;
 /** The person's own saved run programs. */
@@ -782,3 +794,18 @@ export const yearInReviewQueryKey = (year: number) =>
 export const mealPlannerQueryKeyRoot = ['mealPlanner'] as const;
 export const mealPlannerQueryKey = (start: string, end: string) =>
   [...mealPlannerQueryKeyRoot, start, end] as const;
+
+export const achievementsQueryKeyRoot = ['achievements'] as const;
+
+export const hybridRaceLastAttemptQueryKeyRoot = [
+  'hybridRaceLastAttempt',
+] as const;
+export const hybridRaceLastAttemptQueryKey = (
+  partNames: readonly string[],
+  beforeSessionId: string | undefined
+) =>
+  [
+    ...hybridRaceLastAttemptQueryKeyRoot,
+    partNames,
+    beforeSessionId ?? null,
+  ] as const;

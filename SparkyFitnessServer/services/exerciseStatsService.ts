@@ -61,6 +61,7 @@ import {
   mobilityPredicateSql,
   syncedMobilityPredicateSql,
 } from '../utils/mobilityActivities.js';
+import { splitClockLegPredicateSql } from '../utils/splitClockLegs.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 
 interface SqlRow {
@@ -1011,6 +1012,7 @@ async function getPersonalRecordMatrix(
         AND ee.duration_minutes > 0
         AND ee.exercise_name != 'Active Calories'
         AND NOT ${mobilityPredicateSql('ee')}
+        AND NOT ${splitClockLegPredicateSql('ee')}
       ORDER BY ee.entry_date DESC
       LIMIT ${PR_MAX_ACTIVITIES}
     `;
@@ -1265,6 +1267,7 @@ async function getPersonalRecordMatrix(
         ) d ON TRUE
         WHERE ee.user_id = $1 AND ee.distance > 0.5 AND ee.duration_minutes > 0
           AND NOT ${mobilityPredicateSql('ee')}
+          AND NOT ${splitClockLegPredicateSql('ee')}
           AND ee.exercise_name != 'Active Calories'
         ORDER BY ee.distance DESC, ee.duration_minutes ASC
         LIMIT ${BEST_EFFORT_MAX_ACTIVITIES}
@@ -1395,7 +1398,8 @@ async function getMatchedCourses(
   const eligibleSql = (alias: string) =>
     `${alias}.distance > 0.5 AND ${alias}.duration_minutes > 0
         AND ${alias}.exercise_name != 'Active Calories'
-        AND NOT ${mobilityPredicateSql(alias)}`;
+        AND NOT ${mobilityPredicateSql(alias)}
+        AND NOT ${splitClockLegPredicateSql(alias)}`;
   const courseActivitySql = `${eligibleSql('exercise_entries')}
         AND NOT ${coveredByLinkedSyncSql('exercise_entries', 'distance', eligibleSql)}`;
   try {
@@ -1593,6 +1597,7 @@ async function getBestEfforts(
            AND ee.distance >= $2
            AND ee.exercise_name != 'Active Calories'
            AND NOT ${mobilityPredicateSql('ee')}
+           AND NOT ${splitClockLegPredicateSql('ee')}
            AND EXISTS (SELECT 1 FROM public.exercise_entry_gps_points g
                        WHERE g.exercise_entry_id = ee.id)
          ORDER BY ee.entry_date DESC, ee.id

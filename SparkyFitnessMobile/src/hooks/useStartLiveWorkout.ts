@@ -34,6 +34,7 @@ import type {
   ActiveWorkoutRunKey,
   PendingSessionCreate,
 } from '../stores/activeWorkoutStore';
+import { isSplitClockOn, splitOriginMs } from '../utils/splitClock';
 import { newUuid } from '../utils/ids';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { withTimeout } from '../utils/concurrency';
@@ -173,6 +174,8 @@ export interface StartLiveWorkoutArgs {
   sourcePresetId?: number;
   /** Plan assignment id if starting from a workout plan session. */
   workoutPlanAssignmentId?: number;
+  /** The preset's description, kept on a workout started offline. */
+  presetDescription?: string | null;
   workoutFormat?: WorkoutFormat;
   timeCapSeconds?: number | null;
 }
@@ -417,6 +420,9 @@ export function buildWatchWorkoutStartPayload(
       ? Math.max(...finitePhaseEnds)
       : null;
   const repCounting = isRepCountingOn();
+  // Timed part by part: the clock runs through, so the watch must not rest.
+  const splitClock = isSplitClockOn(state);
+  const splitOrigin = splitClock ? splitOriginMs(state) : null;
   const supersetRunByEntryId = new Map<string, number>();
   getSupersetRuns(session.exercises).forEach((run, index) => {
     for (const entryId of run.entryIds) {
@@ -482,13 +488,17 @@ export function buildWatchWorkoutStartPayload(
           ...(carry ? { carry: true } : {}),
           ...(isWeightDurationModality(modality) ? { weighted: true } : {}),
           targetDistanceKm: finiteNumberOrNull(target?.distanceKm),
-          restSeconds: finiteNumberOr(restSecBySetId.get(setId), 0),
+          restSeconds: splitClock
+            ? 0
+            : finiteNumberOr(restSecBySetId.get(setId), 0),
           // No rest between the two sides of a pair; the full rest follows the
           // second side.
-          restAfterSeconds: finiteNumberOr(
-            set.rest_time,
-            finiteNumberOr(getDefaultRestSec(), 0)
-          ),
+          restAfterSeconds: splitClock
+            ? 0
+            : finiteNumberOr(
+                set.rest_time,
+                finiteNumberOr(getDefaultRestSec(), 0)
+              ),
           sideSwitchSetId,
           setType: set.set_type ?? null,
           side: set.side ?? null,
@@ -498,6 +508,10 @@ export function buildWatchWorkoutStartPayload(
     setOrder: steps.map((step) => step.setId),
     workoutFormat,
     timeCapSeconds: safeTimeCapSeconds,
+    ...(splitClock ? { splitClock: true } : {}),
+    ...(splitOrigin != null
+      ? { splitStartedAt: new Date(splitOrigin).toISOString() }
+      : {}),
     startedAt:
       startedAt != null && Number.isFinite(startedAt)
         ? new Date(startedAt).toISOString()
@@ -1255,6 +1269,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       exerciseConfigs,
       sourcePresetId,
       workoutPlanAssignmentId,
+      presetDescription,
       workoutFormat,
       timeCapSeconds,
     }: StartLiveWorkoutArgs) => {
@@ -1385,6 +1400,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
             entryDate,
             workoutPresetId: sourcePresetId ?? null,
             workoutPlanAssignmentId: workoutPlanAssignmentId ?? null,
+            description: presetDescription ?? null,
             exercises: createBody.exercises ?? [],
           });
           if (!offline.ok) {

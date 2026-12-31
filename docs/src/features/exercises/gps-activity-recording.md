@@ -204,7 +204,7 @@ This is a common beginner structure, not medical advice: if you are unsure about
 At the top of **Library → Training programs** the **Running goals** card holds two optional goals. They are separate from the training program, so you can set either, both, or use them without a program.
 
 - **Weekly distance.** Type the distance you want to run each week, in kilometers or miles to match your distance setting. The card shows how far you have run this week, a progress bar, and how much a day the rest of the week needs to reach the goal (or that you have reached it). The week starts on the day set in your preferences. Only runs count: walks, rides, gym cardio and entries with no distance are left out. A run is recognized by its activity name, the same way personal records do it, so a run logged as "Morning workout" will not count until it is named as a run.
-- **Race.** Give a race a day, and optionally a name and a distance. The card counts down the days ("31 days to go", "Race day is today") and, once the day has passed, says how long ago it was. Choosing **Remove race** clears the name, distance and day together.
+- **Race.** Give a race a day, and optionally a name and a distance. The card counts down the days ("31 days to go", "Race day is today") and, once the day has passed, says how long ago it was. Choosing **Remove race** clears the countdown. Every race you add, coming or past, is kept in your [race log](/features/exercises/races).
 
 Goals belong to your account and sync between devices. They are private: they are not shared with family or friends you delegate access to. Sparky's AI assistant does not read or change them yet.
 
@@ -283,7 +283,7 @@ Once you have a provider, the server looks the weather up after the route is sav
 
 ## VO2 max trend
 
-If your Apple Watch or Health Connect source records **VO2 max**, turn on VO2 max sync and a **VO2 max** graph joins the Dashboard's Health Trends (7, 30 or 90 days, one reading per day). Garmin and other providers that store VO2 max with your daily metrics show up too. It is a good way to see whether your training is working. The graph only appears once a reading has synced; hide it or move it in Dashboard Settings → Health Trends.
+If your Apple Watch or Health Connect source records **VO2 max**, turn on VO2 max sync and a **VO2 max** graph joins the Dashboard's Health Trends (7, 30 or 90 days, one reading per day). Garmin and other providers that store VO2 max with your daily metrics show up too. It is a good way to see whether your training is working. If you have no readings, the graph can show a run-based estimate. See [VO2 max](/features/vo2-max#where-to-see-it) for how to find or hide the graph.
 
 If you have no readings, SparkyFitness can estimate VO2 max from your runs instead (pace, heart rate and climb, from at least two runs in the last six weeks). It is a model, not a measurement. To keep one run out of it, such as a race, a trail run or a run with a bad heart rate reading, open the run and turn off **Use in VO₂ max estimate**. The run still counts as a run everywhere else.
 

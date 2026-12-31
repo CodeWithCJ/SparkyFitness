@@ -92,6 +92,7 @@ describe('WatchSettingsScreen', () => {
       'trend',
       'fasting',
       'steps',
+      'bowel',
     ]);
     expect(orderedRowKeys()).toHaveLength(WATCH_PAGE_KEYS.length);
   });
@@ -227,6 +228,7 @@ describe('WatchSettingsScreen', () => {
       'workout',
       'fasting',
       'steps',
+      'bowel',
     ]);
   });
 
@@ -240,6 +242,7 @@ describe('WatchSettingsScreen', () => {
         'trend',
         'fasting',
         'steps',
+        'bowel',
       ],
     });
 
@@ -293,6 +296,7 @@ describe('WatchSettingsScreen', () => {
         'workout',
         'fasting',
         'steps',
+        'bowel',
       ]);
     });
 
@@ -305,6 +309,7 @@ describe('WatchSettingsScreen', () => {
           'trend',
           'fasting',
           'steps',
+          'bowel',
         ],
       });
 
@@ -346,6 +351,7 @@ describe('WatchSettingsScreen', () => {
         'trend',
         'workout',
         'steps',
+        'bowel',
       ]);
       expect(screen.getAllByTestId('features-off-notice')).toHaveLength(1);
     });
@@ -368,6 +374,7 @@ describe('WatchSettingsScreen', () => {
         'steps',
         'fasting',
         'workout',
+        'bowel',
       ]);
     });
 

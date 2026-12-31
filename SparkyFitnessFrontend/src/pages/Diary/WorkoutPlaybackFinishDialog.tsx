@@ -11,6 +11,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { formatSecondsClock } from '@/utils/timeFormatters';
+import SplitResult from '@/components/SplitResult';
+import type { SessionSplitSummary } from '@workspace/shared';
 import WorkoutFeedbackPanel from './WorkoutFeedbackPanel';
 
 export interface WorkoutFinishSummary {
@@ -21,6 +23,9 @@ export interface WorkoutFinishSummary {
   completedSets: number;
   totalSets: number;
   volume: number;
+  /** Parts of a split-clock workout. */
+  splitSummary?: SessionSplitSummary | null;
+  splitTargetSeconds?: number | null;
   /** The saved session, for end-of-workout feedback (#1560). */
   sessionId?: string;
   exercises?: { id: string; name: string }[];
@@ -97,6 +102,13 @@ export default function WorkoutPlaybackFinishDialog({
             </div>
           ))}
         </div>
+        {summary?.splitSummary && (
+          <SplitResult
+            summary={summary.splitSummary}
+            sessionId={summary.sessionId}
+            targetSeconds={summary.splitTargetSeconds}
+          />
+        )}
         {summary?.sessionId && (
           <WorkoutFeedbackPanel
             presetEntryId={summary.sessionId}

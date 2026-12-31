@@ -1,3 +1,6 @@
+jest.mock('../../../src/services/shared/writebackAccount', () =>
+  jest.requireActual('../../helpers/healthImportAccount')
+);
 jest.mock('@kingstinct/react-native-healthkit', () => ({
   authorizationStatusFor: jest.fn(() => 0),
   requestAuthorization: jest.fn().mockResolvedValue(true),

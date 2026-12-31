@@ -682,7 +682,7 @@ describe('sparky_compare_metrics list_metrics', () => {
       '- meditationSessions7d: Meditation sessions (7 days) (meditation, sessions, read over the 7 days ending each day, day only)'
     );
     expect(result).toContain('- meditated: Meditated (meditation, yes or no)');
-    expect(result.match(/^- \w+: /gm)).toHaveLength(28);
+    expect(result.match(/^- \w+: /gm)).toHaveLength(30);
   });
 
   it('is what an empty call gets', async () => {

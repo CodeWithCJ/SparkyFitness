@@ -38,7 +38,6 @@ import {
   isWeightDurationModality,
   resolveExerciseModality,
   setVolumeKg as sharedSetVolumeKg,
-  volumeMultiplier,
   setsDurationMinutes,
   scaleSavedWarmupKg,
   sourceDisplayName,
@@ -380,12 +379,7 @@ export function buildSessionSubtitle(
         continue;
       }
       totalSets += ex.sets.length;
-      const convention = ex.exercise_snapshot?.load_convention;
-      for (const set of ex.sets)
-        totalVolumeKg +=
-          (set.weight ?? 0) *
-          (set.reps ?? 0) *
-          volumeMultiplier(convention, set.side);
+      totalVolumeKg += getExerciseVolumeKg(ex);
     }
 
     const parts: string[] = [];
@@ -497,15 +491,7 @@ export function buildSessionSubtitle(
   );
   if (!cardio && session.sets.length > 0) {
     const totalSets = session.sets.length;
-    const convention = session.exercise_snapshot?.load_convention;
-    const totalVolumeKg = session.sets.reduce(
-      (sum, set) =>
-        sum +
-        (set.weight ?? 0) *
-          (set.reps ?? 0) *
-          volumeMultiplier(convention, set.side),
-      0
-    );
+    const totalVolumeKg = getExerciseVolumeKg(session);
     const parts: string[] = [];
     parts.push(
       t('workout.setCount', {

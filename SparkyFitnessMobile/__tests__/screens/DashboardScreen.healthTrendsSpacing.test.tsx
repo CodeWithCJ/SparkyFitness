@@ -1,5 +1,6 @@
 import React from 'react';
 import { RefreshControl, ScrollView } from 'react-native';
+import { NavigationContext } from '@react-navigation/native';
 import {
   act,
   fireEvent,
@@ -16,7 +17,7 @@ import appI18n, { RESOURCE_MAP } from '../../src/localization/i18n';
 import { catalogText } from '../helpers/catalogText';
 import {
   useDailySummary,
-  useMeasurements,
+  useHealthTrends,
   useNutrientDisplayPreferences,
   usePreferences,
   useServerConnection,
@@ -24,16 +25,19 @@ import {
 } from '../../src/hooks';
 import { useWaitingWaterSummary } from '../../src/hooks/useWaitingWaterSummary';
 import * as apiClient from '../../src/services/api/apiClient';
+import { type DashboardInstanceKey } from '../../src/constants/dashboardCards';
+import { newDashboardCard } from '../../src/utils/dashboardLayout';
 import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
 import DashboardScreen from '../../src/screens/DashboardScreen';
 import {
   cycleSettingsQueryKey,
   cyclesQueryKey,
+  dailySummaryQueryKey,
   pregnancyCurrentQueryKey,
   pregnancyOverviewQueryKey,
   serverConnectionQueryKey,
+  sleepDayQueryKey,
   waterContainersQueryKey,
-  externalProvidersQueryKey,
 } from '../../src/hooks/queryKeys';
 import {
   useAppPreferencesStore,
@@ -41,6 +45,7 @@ import {
 } from '../../src/stores/appPreferencesStore';
 import type { DailySummary } from '../../src/types/dailySummary';
 import type { UserPreferences } from '../../src/types/preferences';
+import { getTodayDate } from '../../src/utils/dateUtils';
 
 // Inlined rather than imported from `@workspace/shared`'s `EMPTY_SUPPLEMENT_TOTALS`:
 // babel-plugin-jest-hoist moves the `jest.mock('../../src/hooks', ...)` call below in this
@@ -75,6 +80,11 @@ const mockNavigation = {
   goBack: jest.fn(),
   setOptions: jest.fn(),
   setParams: jest.fn(),
+  getState: jest.fn(() => ({
+    type: 'tab',
+    index: 0,
+    routes: [{ name: 'Dashboard' }],
+  })),
   addListener: jest.fn(() => jest.fn()),
   isFocused: jest.fn(() => true),
 } as unknown as DashboardScreenProps['navigation'];
@@ -175,11 +185,6 @@ jest.mock('../../src/hooks', () => ({
     isError: false,
     refetch: jest.fn(),
   })),
-  useMeasurements: jest.fn(() => ({
-    isLoading: false,
-    isError: false,
-    refetch: jest.fn(),
-  })),
   useWaterIntakeMutation: jest.fn(() => ({
     increment: jest.fn(),
     decrement: jest.fn(),
@@ -226,10 +231,12 @@ jest.mock('../../src/hooks', () => ({
 }));
 
 jest.mock('../../src/components/CalorieRingCard', () => {
-  const { View } = require('react-native');
+  const { Text, View } = require('react-native');
   return {
     __esModule: true,
-    default: () => <View testID="calorie-ring-card" />,
+    default: ({ note }: { note?: string | null }) => (
+      <View testID="calorie-ring-card">{note && <Text>{note}</Text>}</View>
+    ),
   };
 });
 // Shown only from Dec 26 to Jan 15; it has its own tests.
@@ -264,6 +271,9 @@ jest.mock('../../src/components/SymptomsCard', () => {
 jest.mock('../../src/components/YearInReviewCard', () => ({
   __esModule: true,
   default: () => null,
+}));
+jest.mock('../../src/hooks/useBodyBatteryStress', () => ({
+  useBodyBatteryStress: () => ({ day: null, timeZone: 'UTC' }),
 }));
 jest.mock('../../src/hooks/useWaitingWaterSummary', () => ({
   useWaitingWaterSummary: jest.fn(() => undefined),
@@ -331,35 +341,229 @@ const renderDashboard = (
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider initialMetrics={{ frame, insets }}>
         <I18nextProvider i18n={i18n}>
-          <DashboardScreen navigation={mockNavigation} route={dashboardRoute} />
+          <NavigationContext.Provider value={mockNavigation}>
+            <DashboardScreen
+              navigation={mockNavigation}
+              route={dashboardRoute}
+            />
+          </NavigationContext.Provider>
         </I18nextProvider>
       </SafeAreaProvider>
     </QueryClientProvider>
   );
 };
 
+function seedLayout(
+  update: Parameters<
+    ReturnType<typeof useAppPreferencesStore.getState>['updateDashboardLayout']
+  >[0]
+) {
+  useAppPreferencesStore.setState(({ dashboardLayout }) => ({
+    dashboardLayout: update(dashboardLayout),
+  }));
+}
+
+function setCards(...keys: DashboardInstanceKey[]) {
+  seedLayout((layout) => ({
+    ...layout,
+    isCustomized: true,
+    pages: [
+      {
+        ...layout.pages[0],
+        cards: keys.map((key, row) => newDashboardCard(key, row)),
+      },
+    ],
+  }));
+}
+
+describe('DashboardScreen calorie ring', () => {
+  it.each([true, false])(
+    'shows the weekly budget only when it is returned for the selected day (%s)',
+    (hasBudget) => {
+      __resetAppPreferencesStoreForTests();
+      setCards('calorieRing');
+      (useDailySummary as jest.Mock).withImplementation(
+        () => ({
+          summary: {
+            ...summary,
+            calorieBalance: { ...summary.calorieBalance, eaten: 500 },
+            weeklyCalorieBudget: hasBudget
+              ? {
+                  weekStart: '2026-09-28',
+                  weekEnd: '2026-10-04',
+                  daysLeft: 2,
+                  baseTarget: 2000,
+                  target: 2120,
+                  shift: 120,
+                  uncappedShift: 120,
+                  limitedBy: 'none',
+                  maxShift: 400,
+                  maxShiftPercent: 20,
+                  floor: 1500,
+                  carryover: 240,
+                  allowanceSoFar: 10000,
+                  eatenSoFar: 9760,
+                  countedDays: 5,
+                  unloggedDays: 0,
+                  weekBudget: 14000,
+                  followsCycling: false,
+                }
+              : undefined,
+          } satisfies DailySummary,
+          isLoading: false,
+          isError: false,
+          refetch: jest.fn(),
+        }),
+        () => {
+          renderDashboard();
+
+          expect(screen.getByTestId('calorie-ring-card')).toBeOnTheScreen();
+          if (hasBudget) {
+            expect(screen.getByTestId('weekly-budget-used')).toHaveTextContent(
+              /10,?260/
+            );
+          } else {
+            expect(
+              screen.queryByTestId('weekly-calorie-budget-card')
+            ).toBeNull();
+          }
+        }
+      );
+    }
+  );
+
+  it.each(['connected', 'unreachable'])(
+    'shows breastfeeding and workout refueling when the server is %s',
+    (status) => {
+      __resetAppPreferencesStoreForTests();
+      setCards('calorieRing');
+      (useServerConnection as jest.Mock).withImplementation(
+        () => ({
+          isConnected: status === 'connected',
+          isLoading: false,
+          status,
+          refetch: jest.fn(),
+        }),
+        () => {
+          (useDailySummary as jest.Mock).withImplementation(
+            () => ({
+              summary: {
+                ...summary,
+                breastfeeding: {
+                  status: 'added',
+                  calculatedKcal: 400,
+                  addedKcal: 400,
+                  source: 'calculated',
+                  stage: 'months0to6',
+                },
+                workoutRefuel: {
+                  percentage: 50,
+                  workoutKcal: 400,
+                  addedKcal: 200,
+                },
+              } satisfies DailySummary,
+              isLoading: false,
+              isError: false,
+              refetch: jest.fn(),
+            }),
+            () => {
+              renderDashboard();
+
+              expect(
+                screen.getByText(
+                  '+400 kcal breastfeeding · +200 kcal from your workouts'
+                )
+              ).toBeOnTheScreen();
+            }
+          );
+        }
+      );
+    }
+  );
+});
+
 describe('DashboardScreen cards', () => {
   beforeEach(() => {
     mockFamilyUsers.length = 0;
     __resetAppPreferencesStoreForTests();
-    const store = useAppPreferencesStore.getState();
     // askSparky is the cheapest sibling card to render directly below Health
     // Trends (a bare Pressable, no data of its own) so the regression --
     // Health Trends missing its own bottom margin, unlike every other card --
     // is observable without mocking every other card's data dependencies.
-    // Every other card is hidden so it cannot render (`resolveDashboardCardOrder`
-    // appends unlisted keys to the end regardless of order).
-    store.setDashboardCardOrder(['healthTrends', 'askSparky']);
-    store.setCalorieRingCardVisible(false);
-    store.setMacrosCardVisible(false);
-    store.setExerciseCardVisible(false);
-    store.setHydrationCardVisible(false);
-    store.setCaffeineCardVisible(false);
-    store.setBloodAlcoholCardVisible(false);
-    store.setFastingCardVisible(false);
-    store.setCycleCardVisible(false);
-    store.setMedicationsCardVisible(false);
-    store.setProgressPhotosCardVisible(false);
+    setCards('healthTrends', 'askSparky');
+  });
+
+  it('inspects every sample chart size without changing the saved Dashboard', async () => {
+    const savedLayout = useAppPreferencesStore.getState().dashboardLayout;
+    renderDashboard();
+
+    fireEvent.press(
+      screen.getByRole('button', { name: 'Inspect cards (dev)' })
+    );
+    fireEvent.press(await screen.findByRole('tab', { name: 'Sample chart' }));
+    const lineChart = await screen.findByRole('switch', { name: 'Line chart' });
+    for (const columns of [2, 3, 4]) {
+      for (const rows of [1, 2, 3]) {
+        expect(
+          screen.getByRole('header', { name: `${columns} × ${rows}` })
+        ).toBeOnTheScreen();
+      }
+    }
+
+    fireEvent(lineChart, 'valueChange', true);
+    expect(
+      screen.getByRole('button', { name: 'Reset preview settings' })
+    ).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('tab', { name: 'Calorie Summary' }));
+    fireEvent.press(screen.getByRole('tab', { name: 'Sample chart' }));
+    expect(
+      screen.getByRole('button', { name: 'Reset preview settings' })
+    ).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('button', { name: 'Back to Dashboard' }));
+
+    expect(screen.queryByRole('tab', { name: 'Sample chart' })).toBeNull();
+    expect(useAppPreferencesStore.getState().dashboardLayout).toBe(savedLayout);
+  });
+
+  it('does not expose the card inspector in production', () => {
+    const development = global.__DEV__;
+    try {
+      global.__DEV__ = false;
+      renderDashboard();
+      expect(
+        screen.queryByRole('button', { name: 'Inspect cards (dev)' })
+      ).toBeNull();
+    } finally {
+      global.__DEV__ = development;
+    }
+  });
+
+  it('offers editing when the only card has no Body Battery or stress readings', () => {
+    setCards('bodyBatteryStress');
+    renderDashboard();
+
+    expect(screen.getByRole('button', { name: 'Edit page' })).toBeOnTheScreen();
+  });
+
+  it('opens the share screen from the logging streak card', () => {
+    setCards('shareLoggingStreak');
+    renderDashboard();
+
+    fireEvent.press(
+      screen.getByRole('button', { name: 'Share logging streak' })
+    );
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('ShareCard', {
+      request: { kind: 'streak' },
+    });
+  });
+
+  it('hides the logging streak action when the page has no share card', () => {
+    setCards();
+    renderDashboard();
+
+    expect(
+      screen.queryByRole('button', { name: 'Share logging streak' })
+    ).toBeNull();
   });
 
   it.each([
@@ -390,43 +594,61 @@ describe('DashboardScreen cards', () => {
           },
         },
       });
-      useAppPreferencesStore.getState().setMacrosCardVisible(true);
+      setCards('macros');
       const loaded = {
         isLoading: false,
         isError: false,
         error: null,
         refetch: jest.fn(),
       };
-      jest.mocked(usePreferences).mockReturnValueOnce({
-        ...loaded,
-        preferences: { ...preferences, show_net_carbs: true },
-      });
-      jest.mocked(useNutrientDisplayPreferences).mockReturnValueOnce({
-        ...loaded,
-        preferences: [],
-        summaryNutrients: ['protein', 'carbs'],
-      });
-      jest.mocked(useDailySummary).mockReturnValueOnce({
-        ...loaded,
-        dataUpdatedAt: 0,
-        summary: {
-          ...summary,
-          supplementTotals: { ...emptySupplementTotals, carbs: 140 },
-          carbs: { consumed: 140, goal: 240 },
-          fiber: { consumed: 11, goal: 25 },
-        },
-      });
+      const previousPreferences = jest
+        .mocked(usePreferences)
+        .getMockImplementation()!;
+      const previousNutrients = jest
+        .mocked(useNutrientDisplayPreferences)
+        .getMockImplementation()!;
+      const previousSummary = jest
+        .mocked(useDailySummary)
+        .getMockImplementation()!;
+      try {
+        jest.mocked(usePreferences).mockReturnValue({
+          ...loaded,
+          preferences: { ...preferences, show_net_carbs: true },
+        });
+        jest.mocked(useNutrientDisplayPreferences).mockReturnValue({
+          ...loaded,
+          preferences: [],
+          summaryNutrients: ['protein', 'carbs'],
+        });
+        jest.mocked(useDailySummary).mockReturnValue({
+          ...loaded,
+          dataUpdatedAt: 0,
+          summary: {
+            ...summary,
+            supplementTotals: { ...emptySupplementTotals, carbs: 140 },
+            carbs: { consumed: 140, goal: 240 },
+            fiber: { consumed: 11, goal: 25 },
+          },
+        });
 
-      renderDashboard(createQueryClient(), i18n);
+        renderDashboard(createQueryClient(), i18n);
 
-      expect(screen.getByText(label)).toBeTruthy();
-      expect(screen.getByText('129g / 215g')).toBeTruthy();
+        expect(screen.getByText(label)).toBeTruthy();
+        expect(screen.getByText('129g / 215g')).toBeTruthy();
+      } finally {
+        jest.mocked(usePreferences).mockImplementation(previousPreferences);
+        jest
+          .mocked(useNutrientDisplayPreferences)
+          .mockImplementation(previousNutrients);
+        jest.mocked(useDailySummary).mockImplementation(previousSummary);
+      }
     }
   );
 
-  it.each(['summary', 'preferences', 'measurements'])(
-    'retries all three dashboard queries when %s fails',
+  it.each(['summary', 'preferences'])(
+    'retries the active Dashboard dependencies when %s fails',
     (failed) => {
+      setCards('calorieRing', 'macros');
       const query = (name: string) => ({
         isLoading: false,
         isError: failed === name,
@@ -435,27 +657,31 @@ describe('DashboardScreen cards', () => {
       });
       const daily = query('summary');
       const prefs = query('preferences');
-      const measurements = query('measurements');
-      jest.mocked(useDailySummary).mockReturnValueOnce({
-        ...daily,
-        summary: daily.isError ? undefined : summary,
-        dataUpdatedAt: 0,
-      });
-      jest.mocked(usePreferences).mockReturnValueOnce({
-        ...prefs,
-        preferences: prefs.isError ? undefined : preferences,
-      });
-      jest.mocked(useMeasurements).mockReturnValueOnce({
-        ...measurements,
-        measurements: undefined,
-      });
+      const previousPreferences = jest
+        .mocked(usePreferences)
+        .getMockImplementation()!;
+      const previousSummary = jest
+        .mocked(useDailySummary)
+        .getMockImplementation()!;
+      try {
+        jest.mocked(useDailySummary).mockReturnValue({
+          ...daily,
+          summary: daily.isError ? undefined : summary,
+          dataUpdatedAt: 0,
+        });
+        jest.mocked(usePreferences).mockReturnValue({
+          ...prefs,
+          preferences: prefs.isError ? undefined : preferences,
+        });
+        renderDashboard();
+        fireEvent.press(screen.getByText('Retry'));
 
-      renderDashboard();
-      fireEvent.press(screen.getByText('Retry'));
-
-      expect(daily.refetch).toHaveBeenCalledTimes(1);
-      expect(prefs.refetch).toHaveBeenCalledTimes(1);
-      expect(measurements.refetch).toHaveBeenCalledTimes(1);
+        expect(daily.refetch).toHaveBeenCalledTimes(1);
+        expect(prefs.refetch).toHaveBeenCalledTimes(1);
+      } finally {
+        jest.mocked(usePreferences).mockImplementation(previousPreferences);
+        jest.mocked(useDailySummary).mockImplementation(previousSummary);
+      }
     }
   );
 
@@ -464,6 +690,7 @@ describe('DashboardScreen cards', () => {
     const previousConnection = connection.getMockImplementation();
     const daily = useDailySummary as jest.Mock;
     const previousSummary = daily.getMockImplementation();
+    setCards('calorieRing', 'healthTrends');
     const fetch = jest
       .spyOn(apiClient, 'apiFetch')
       .mockResolvedValue({ version: '2.0.0' });
@@ -503,6 +730,7 @@ describe('DashboardScreen cards', () => {
     const previousConnection = connection.getMockImplementation();
     const daily = useDailySummary as jest.Mock;
     const previousSummary = daily.getMockImplementation();
+    setCards('calorieRing', 'healthTrends');
     const originalDate = useDiaryDateStore.getState().selectedDate;
     const fetch = jest
       .spyOn(apiClient, 'apiFetch')
@@ -533,6 +761,78 @@ describe('DashboardScreen cards', () => {
       daily.mockImplementation(previousSummary);
       act(() => useDiaryDateStore.getState().setSelectedDate(originalDate));
     }
+  });
+
+  it('switches page data without changing the date and leaves inactive queries disabled', () => {
+    seedLayout((layout) => ({
+      ...layout,
+      isCustomized: true,
+      pages: [
+        { ...layout.pages[0], cards: [newDashboardCard('askSparky')] },
+        {
+          ...layout.pages[0],
+          id: 'training',
+          name: 'Training',
+          cards: [newDashboardCard('healthTrends')],
+        },
+      ],
+    }));
+    const date = useDiaryDateStore.getState().selectedDate;
+    renderDashboard();
+    expect(screen.queryByText('Health Trends')).toBeNull();
+    expect(jest.mocked(useHealthTrends)).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: false })
+    );
+    fireEvent.press(screen.getByRole('tab', { name: 'Training' }));
+    expect(screen.getByText('Health Trends')).toBeTruthy();
+    expect(jest.mocked(useHealthTrends)).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: true })
+    );
+    expect(useDiaryDateStore.getState().selectedDate).toBe(date);
+    act(() => useDiaryDateStore.getState().goToPreviousDay());
+    expect(
+      screen.getByRole('tab', { name: 'Training' }).props.accessibilityState
+        .selected
+    ).toBe(true);
+    fireEvent(screen.getByRole('tab', { name: 'Training' }), 'longPress');
+    expect(mockNavigation.navigate).toHaveBeenCalledWith(
+      'DashboardPageEditor',
+      { pageId: 'training' }
+    );
+    act(() => useDiaryDateStore.getState().setSelectedDate(date));
+  });
+
+  it('restores a selected page on launch when Last used page is selected', () => {
+    seedLayout((layout) => ({
+      ...layout,
+      openingMode: 'lastUsed',
+      lastUsedPageId: 'sleep',
+      pages: [
+        { ...layout.pages[0], cards: [newDashboardCard('askSparky')] },
+        {
+          ...layout.pages[0],
+          id: 'sleep',
+          name: 'Sleep',
+          cards: [newDashboardCard('healthTrends')],
+        },
+      ],
+    }));
+    renderDashboard();
+    expect(
+      screen.getByRole('tab', { name: 'Sleep' }).props.accessibilityState
+        .selected
+    ).toBe(true);
+  });
+
+  it('offers editing from an empty Dashboard page', () => {
+    setCards();
+    renderDashboard();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    fireEvent.press(screen.getByRole('button', { name: 'Edit page' }));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith(
+      'DashboardPageEditor',
+      { pageId: 'home' }
+    );
   });
 
   it('wraps the Health Trends card in a view carrying the shared card bottom margin', () => {
@@ -595,18 +895,7 @@ describe('DashboardScreen while fasting is turned off in Features', () => {
 
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
-    const store = useAppPreferencesStore.getState();
-    store.setDashboardCardOrder(['fasting', 'askSparky']);
-    store.setCalorieRingCardVisible(false);
-    store.setMacrosCardVisible(false);
-    store.setExerciseCardVisible(false);
-    store.setHydrationCardVisible(false);
-    store.setCaffeineCardVisible(false);
-    store.setBloodAlcoholCardVisible(false);
-    store.setFastingCardVisible(true);
-    store.setCycleCardVisible(false);
-    store.setMedicationsCardVisible(false);
-    store.setProgressPhotosCardVisible(false);
+    setCards('fasting', 'askSparky');
   });
 
   it('shows the Fasting card while fasting is on', () => {
@@ -616,7 +905,7 @@ describe('DashboardScreen while fasting is turned off in Features', () => {
   });
 
   it('reads the running fast again when shown, with the Fasting card hidden too', () => {
-    useAppPreferencesStore.getState().setFastingCardVisible(false);
+    setCards('askSparky');
     setFastingChoice(true);
     const queryClient = createQueryClient();
     const refetch = jest.spyOn(queryClient, 'refetchQueries');
@@ -635,18 +924,17 @@ describe('DashboardScreen while fasting is turned off in Features', () => {
 
     expect(screen.queryByTestId('fasting-card')).toBeNull();
     const state = useAppPreferencesStore.getState();
-    expect(state.fastingCardVisible).toBe(true);
-    expect(state.dashboardCardOrder.indexOf('fasting')).toBe(0);
+    expect(state.dashboardLayout.pages[0].cards[0]).toMatchObject({
+      cardKey: 'fasting',
+      row: 0,
+    });
   });
 });
 
 describe('DashboardScreen with the server unreachable', () => {
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
-    const store = useAppPreferencesStore.getState();
-    store.setDashboardCardOrder(['hydration']);
-    store.setHydrationCardVisible(true);
-    store.setCalorieRingCardVisible(false);
+    setCards('hydration');
     (useServerConnection as jest.Mock).mockReturnValue({
       isConnected: false,
       isLoading: false,
@@ -686,7 +974,7 @@ describe('DashboardScreen with the server unreachable', () => {
     };
 
     beforeEach(() => {
-      useAppPreferencesStore.getState().setCalorieRingCardVisible(true);
+      setCards('calorieRing', 'hydration');
       (useDailySummary as jest.Mock).mockReturnValue({
         summary: undefined,
         isLoading: false,
@@ -717,7 +1005,7 @@ describe('DashboardScreen with the server unreachable', () => {
   });
 
   it('still shows the calorie card for a day the phone has saved', () => {
-    useAppPreferencesStore.getState().setCalorieRingCardVisible(true);
+    setCards('calorieRing', 'hydration');
     renderDashboard();
 
     expect(screen.getByTestId('calorie-ring-card')).toBeTruthy();
@@ -727,20 +1015,8 @@ describe('DashboardScreen with the server unreachable', () => {
 describe('DashboardScreen Mindfulness card (#3487)', () => {
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
-    const store = useAppPreferencesStore.getState();
     // Only the Mindfulness card among the cards with data of their own.
-    store.setDashboardCardOrder(['mindfulness']);
-    store.setCalorieRingCardVisible(false);
-    store.setMacrosCardVisible(false);
-    store.setExerciseCardVisible(false);
-    store.setHydrationCardVisible(false);
-    store.setCaffeineCardVisible(false);
-    store.setBloodAlcoholCardVisible(false);
-    store.setFastingCardVisible(false);
-    store.setCycleCardVisible(false);
-    store.setMedicationsCardVisible(false);
-    store.setProgressPhotosCardVisible(false);
-    store.setMindfulnessCardVisible(true);
+    setCards('mindfulness');
     mockMobileChoices = {};
     mockFetchMindfulnessDay.mockReset();
     mockFetchMindfulnessDay.mockResolvedValue({
@@ -768,7 +1044,7 @@ describe('DashboardScreen Mindfulness card (#3487)', () => {
   });
 
   it('does not fetch the day while the card is hidden in Dashboard settings', async () => {
-    useAppPreferencesStore.getState().setMindfulnessCardVisible(false);
+    setCards('askSparky');
     renderDashboard();
     await act(async () => {});
 
@@ -780,21 +1056,8 @@ describe('DashboardScreen Mindfulness card (#3487)', () => {
 describe('DashboardScreen Symptoms card (#3487)', () => {
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
-    const store = useAppPreferencesStore.getState();
     // Only the Symptoms card among the cards with data of their own.
-    store.setDashboardCardOrder(['symptoms']);
-    store.setCalorieRingCardVisible(false);
-    store.setMacrosCardVisible(false);
-    store.setExerciseCardVisible(false);
-    store.setHydrationCardVisible(false);
-    store.setCaffeineCardVisible(false);
-    store.setBloodAlcoholCardVisible(false);
-    store.setFastingCardVisible(false);
-    store.setCycleCardVisible(false);
-    store.setMedicationsCardVisible(false);
-    store.setProgressPhotosCardVisible(false);
-    store.setMindfulnessCardVisible(false);
-    store.setSymptomsCardVisible(true);
+    setCards('symptoms');
     mockMobileChoices = {};
   });
   afterEach(() => {
@@ -812,8 +1075,10 @@ describe('DashboardScreen Symptoms card (#3487)', () => {
 
     expect(screen.queryByTestId('symptoms-card')).toBeNull();
     const state = useAppPreferencesStore.getState();
-    expect(state.symptomsCardVisible).toBe(true);
-    expect(state.dashboardCardOrder.indexOf('symptoms')).toBe(0);
+    expect(state.dashboardLayout.pages[0].cards[0]).toMatchObject({
+      cardKey: 'symptoms',
+      row: 0,
+    });
   });
 });
 
@@ -822,23 +1087,105 @@ describe('DashboardScreen Symptoms card (#3487)', () => {
 describe('DashboardScreen pull to refresh', () => {
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
-    const store = useAppPreferencesStore.getState();
-    store.setDashboardCardOrder(['healthTrends']);
-    store.setCalorieRingCardVisible(false);
-    store.setMacrosCardVisible(false);
-    store.setExerciseCardVisible(false);
-    store.setHydrationCardVisible(false);
-    store.setCaffeineCardVisible(false);
-    store.setBloodAlcoholCardVisible(false);
-    store.setFastingCardVisible(false);
-    store.setCycleCardVisible(false);
-    store.setMedicationsCardVisible(false);
-    store.setProgressPhotosCardVisible(false);
+    setCards('healthTrends', 'cycle');
   });
+
+  it('offsets pull to refresh by the measured header with page tabs', () => {
+    seedLayout((layout) => ({
+      ...layout,
+      pages: [
+        ...layout.pages,
+        { ...layout.pages[0], id: 'training', name: 'Training', cards: [] },
+      ],
+    }));
+    const view = renderDashboard();
+    const header = screen.getByTestId('hideable-header-content');
+
+    expect(
+      within(header).getByRole('tab', { name: 'Training' })
+    ).toBeOnTheScreen();
+    fireEvent(header, 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 140 } },
+    });
+
+    expect(view.UNSAFE_getByType(RefreshControl).props.progressViewOffset).toBe(
+      140
+    );
+  });
+
+  it('refreshes preferences and sleep on a Sleep Snapshot-only page', async () => {
+    setCards('sleepSnapshot');
+    const date = useDiaryDateStore.getState().selectedDate;
+    const queryClient = createQueryClient();
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const refetch = jest.fn();
+
+    await jest.mocked(usePreferences).withImplementation(
+      () => ({
+        preferences,
+        isLoading: false,
+        isError: false,
+        error: null,
+        refetch,
+      }),
+      async () => {
+        const view = renderDashboard(queryClient);
+        await act(async () => {
+          await view.UNSAFE_getByType(RefreshControl).props.onRefresh();
+        });
+
+        expect(refetch).toHaveBeenCalledTimes(1);
+        expect(invalidate).toHaveBeenCalledWith(
+          expect.objectContaining({ queryKey: sleepDayQueryKey(date) })
+        );
+      }
+    );
+  });
+
+  it.each([
+    ['askSparky', 'past', false],
+    ['calorieRing', 'today', false],
+    ['calorieRing', 'past', true],
+    ['bodyBatteryStress', 'today', false],
+  ] as const)(
+    'refreshes the summary queries once on a %s page showing %s',
+    async (card, day, refreshPastDay) => {
+      const today = getTodayDate();
+      const past = '2024-06-15';
+      const previousDate = useDiaryDateStore.getState().selectedDate;
+      useDiaryDateStore
+        .getState()
+        .setSelectedDate(day === 'today' ? today : past);
+      setCards(card);
+      const queryClient = createQueryClient();
+      const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+      const view = renderDashboard(queryClient);
+
+      try {
+        await act(async () => {
+          await view.UNSAFE_getByType(RefreshControl).props.onRefresh();
+        });
+
+        const refreshedSummaries = invalidate.mock.calls
+          .map(([filters]) => filters)
+          .filter((filters) => filters?.queryKey?.[0] === 'dailySummary');
+        expect(refreshedSummaries).toEqual([
+          { queryKey: dailySummaryQueryKey(today), type: 'active' },
+          ...(refreshPastDay
+            ? [{ queryKey: dailySummaryQueryKey(past), type: 'active' }]
+            : []),
+        ]);
+      } finally {
+        view.unmount();
+        useDiaryDateStore.getState().setSelectedDate(previousDate);
+      }
+    }
+  );
 
   it('reloads the cycle settings and what the cycle card shows', async () => {
     const queryClient = createQueryClient();
     queryClient.setQueryData(serverConnectionQueryKey, true);
+    queryClient.setQueryData(cycleSettingsQueryKey, { enabled: true });
     const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
     const { UNSAFE_getByType } = renderDashboard(queryClient);
 
@@ -848,6 +1195,9 @@ describe('DashboardScreen pull to refresh', () => {
     });
 
     expect(invalidate).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: waterContainersQueryKey })
+    );
+    expect(invalidate).toHaveBeenCalledWith(
       { queryKey: cycleSettingsQueryKey, exact: true },
       { cancelRefetch: false }
     );
@@ -855,10 +1205,8 @@ describe('DashboardScreen pull to refresh', () => {
       cyclesQueryKey,
       pregnancyCurrentQueryKey,
       pregnancyOverviewQueryKey,
-      waterContainersQueryKey,
-      externalProvidersQueryKey,
     ]) {
-      expect(invalidate).toHaveBeenCalledWith({ queryKey });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey, type: 'active' });
     }
   });
 });

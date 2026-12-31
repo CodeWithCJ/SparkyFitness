@@ -86,6 +86,45 @@ describe('enrichSleepSessions', () => {
     grant('HeartRateVariabilityRmssd', 'RestingHeartRate');
   });
 
+  test('uses the verified import scope for all sleep switches, without a second account lookup', async () => {
+    const scope = 'wb:profile:';
+    grant(
+      'HeartRateVariabilityRmssd',
+      'RestingHeartRate',
+      'RespiratoryRate',
+      'OxygenSaturation'
+    );
+    setPreferences({
+      [scope + HRV_KEY]: true,
+      [scope + RHR_KEY]: false,
+      [scope + RESP_KEY]: true,
+      [scope + SPO2_KEY]: false,
+    });
+    setReads({
+      HeartRateVariabilityRmssd: { records: [hrv('2026-10-15', '02:00', 50)] },
+      RespiratoryRate: {
+        records: [{ time: atLocalTime('2026-10-15', '01:00'), rate: 14.5 }],
+      },
+    });
+    mockLoadPreference.mockClear();
+    const [night] = await postProcessRaw(
+      { recordType: 'SleepSession' },
+      [mainSleep()],
+      createTelemetryRunContext(),
+      scope
+    );
+    expect(mockLoadPreference.mock.calls.map(([key]) => key)).toEqual([
+      scope + HRV_KEY,
+      scope + RHR_KEY,
+      scope + RESP_KEY,
+      scope + SPO2_KEY,
+    ]);
+    expect(night).toHaveProperty('avg_overnight_hrv', 50);
+    expect(night).toHaveProperty('average_respiration_value', 14.5);
+    expect(readsOf('RestingHeartRate')).toHaveLength(0);
+    expect(readsOf('OxygenSaturation')).toHaveLength(0);
+  });
+
   test('averages only HRV readings inside the session window', async () => {
     setReads({
       HeartRateVariabilityRmssd: {

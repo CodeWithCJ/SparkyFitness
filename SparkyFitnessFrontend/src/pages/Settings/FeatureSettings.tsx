@@ -15,6 +15,7 @@ import {
   ToggleRight,
   type LucideIcon,
   Video,
+  Toilet,
 } from 'lucide-react';
 import {
   FEATURE_GROUPS,
@@ -292,6 +293,21 @@ function OralCareFeatureRow() {
   );
 }
 
+function BowelTrackingFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="bowelTracking"
+      icon={Toilet}
+      label={choiceFeatureLabel(t, 'bowelTracking')}
+      description={t(
+        'settings.features.bowelTracking.description',
+        'Log bowel movements with the Bristol scale and see how often and what kind.'
+      )}
+    />
+  );
+}
+
 function RoutinesFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -514,6 +530,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <BloodPressureFeatureRow />;
     case 'oralCare':
       return <OralCareFeatureRow />;
+    case 'bowelTracking':
+      return <BowelTrackingFeatureRow />;
     case 'routines':
       return <RoutinesFeatureRow />;
     case 'symptoms':
