@@ -6,6 +6,7 @@ import {
   Text,
   TouchableOpacity,
   LayoutAnimation,
+  useWindowDimensions,
 } from 'react-native';
 import Animated, {
   useSharedValue,
@@ -116,11 +117,11 @@ const CalorieBar: React.FC<CalorieBarProps> = ({
 
   return (
     <View>
-      <View className="flex-row justify-between items-baseline mb-3">
-        <Text className="text-lg font-bold text-text-primary">
+      <View className="flex-row flex-wrap justify-between items-baseline gap-x-2 gap-y-1 mb-3">
+        <Text className="max-w-full text-lg font-bold text-text-primary">
           {formatEnergyNumber(eaten, energyUnit)}
           {hasGoal && (
-            <Text className="text-lg font-semibold text-text-muted">
+            <Text className="text-lg font-semibold text-text-secondary">
               {/* i18n-audit-ignore-next-line hardcoded-ui-text -- slash and spacing are numeric presentation punctuation. */}
               {t('nutrition.goalSeparator', {
                 defaultValue: ' / {{value}}',
@@ -128,15 +129,15 @@ const CalorieBar: React.FC<CalorieBarProps> = ({
               })}
             </Text>
           )}
-          <Text className="text-sm font-normal text-text-muted">
+          <Text className="text-sm font-normal text-text-secondary">
             {' '}
             {energyUnitLabel(energyUnit, t)}
           </Text>
         </Text>
         {hasGoal && (
-          <Text className="text-sm font-bold text-text-primary">
+          <Text className="max-w-full text-sm font-bold text-text-primary">
             {formatEnergyNumber(Math.abs(remaining), energyUnit)}
-            <Text className="text-sm font-normal text-text-muted">
+            <Text className="text-sm font-normal text-text-secondary">
               {' '}
               {remaining >= 0
                 ? t('diarySummary.remaining', { defaultValue: 'remaining' })
@@ -209,6 +210,12 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
   const { t } = useTranslation();
   const navigation = useContext(NavigationContext) as
     NativeStackNavigationProp<RootStackParamList> | undefined;
+  const { width, fontScale } = useWindowDimensions();
+  const [gridWidth, setGridWidth] = useState(0);
+  // Match the Diary gutters before the grid reports its actual width.
+  const scaledWidth = (gridWidth || width - 32) / fontScale;
+  const pillWidth =
+    scaledWidth >= 250 ? '23%' : scaledWidth >= 180 ? '48%' : '100%';
   const [showFullBreakdown, setShowFullBreakdown] = useState(false);
   const energyUnit = useEnergyUnit();
   const diarySummaryVisible = useAppPreferencesStore(
@@ -370,13 +377,13 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
         }
       >
         <View className="flex-row justify-between items-center mb-2">
-          <View className="flex-row items-center">
-            <Text className="text-md font-bold text-text-secondary">
+          <View className="flex-1 flex-row flex-wrap items-center gap-x-2 gap-y-1">
+            <Text className="max-w-full text-md font-bold text-text-secondary">
               {t('diarySummary.title', { defaultValue: 'Summary' })}
             </Text>
             {cyclingLabel && (
               <Text
-                className="ml-2 text-xs font-semibold text-accent-primary"
+                className="max-w-full text-xs font-semibold text-accent-primary"
                 testID="calorie-cycling-label"
               >
                 {cyclingLabel}
@@ -496,7 +503,13 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
       )}
       {diarySummaryExpanded && (
         <View className="mt-3 gap-2">
-          <View className="flex-row flex-wrap justify-between gap-y-2">
+          <View
+            testID="diary-nutrient-grid"
+            className="flex-row flex-wrap justify-between gap-y-2"
+            onLayout={({ nativeEvent }) =>
+              setGridWidth(nativeEvent.layout.width)
+            }
+          >
             {CORE_MACROS.map((key) => {
               const {
                 label,
@@ -506,7 +519,8 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
               return (
                 <TouchableOpacity
                   key={key}
-                  className="w-[23%]"
+                  testID="diary-nutrient-pill"
+                  style={{ width: pillWidth }}
                   activeOpacity={0.7}
                   onPress={() =>
                     navigation?.navigate('NutrientTrends', {
@@ -525,7 +539,6 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                     consumed={consumed}
                     goal={macroGoal}
                     accentColor={nutrientColorMap[key]}
-                    fullWidth
                     note={
                       key === 'dietary_fiber'
                         ? undefined
@@ -551,7 +564,8 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
               return (
                 <TouchableOpacity
                   key={name}
-                  className="w-[23%]"
+                  testID="diary-nutrient-pill"
+                  style={{ width: pillWidth }}
                   activeOpacity={0.7}
                   onPress={() =>
                     navigation?.navigate('NutrientTrends', {
@@ -569,7 +583,6 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                     goal={nutrientGoal}
                     unit={unit}
                     accentColor={nutrientColorMap[name] ?? accentPrimary}
-                    fullWidth
                   />
                 </TouchableOpacity>
               );
@@ -583,7 +596,8 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                 return (
                   <TouchableOpacity
                     key={key}
-                    className="w-[23%]"
+                    testID="diary-nutrient-pill"
+                    style={{ width: pillWidth }}
                     activeOpacity={0.7}
                     onPress={() =>
                       navigation?.navigate('NutrientTrends', {
@@ -599,7 +613,6 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                       consumed={consumed}
                       unit={unit}
                       accentColor={nutrientColorMap[key]}
-                      fullWidth
                     />
                   </TouchableOpacity>
                 );

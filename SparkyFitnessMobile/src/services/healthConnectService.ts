@@ -36,6 +36,17 @@ export const requestGrantedHealthPermissions =
   HealthConnect.requestGrantedHealthPermissions;
 export const ensureHistoryReadPermission =
   HealthConnect.ensureHistoryReadPermission;
+// Preview reads each record type directly. A workout's extra sync permissions
+// (e.g. cadence) are not needed to display the number of sessions.
+export const getReadableRecordTypes = async (): Promise<Set<string> | null> => {
+  const grants = await HealthConnect.getGrantedHealthPermissions();
+  return new Set(
+    grants
+      .filter((grant) => grant.accessType === 'read')
+      .map((grant) => grant.recordType)
+  );
+};
+
 export const readHealthRecords = HealthConnect.readHealthRecords;
 export const readHealthRecordsDetailed =
   HealthConnect.readHealthRecordsDetailed;

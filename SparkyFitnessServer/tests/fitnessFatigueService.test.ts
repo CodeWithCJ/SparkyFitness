@@ -41,7 +41,10 @@ import sleepScienceRepository from '../models/sleepScienceRepository.js';
 import { addDays, CURVE_DAYS, WARMUP_DAYS } from '@workspace/shared';
 import { getDailyWalkingLoads } from '../services/walkingLoadService.js';
 import {
+  buildFitnessFatigue,
+  buildReadiness,
   getFitnessFatigue,
+  getReadinessHeadline,
   getRecoveryScore,
 } from '../services/reportService.js';
 
@@ -164,6 +167,9 @@ describe('getRecoveryScore', () => {
       '2026-10-29',
       '2026-08-30'
     );
+    // Training never changes the score, so its long history is not read.
+    expect(repo.getTrainingLoadSessions).not.toHaveBeenCalled();
+    expect(getDailyWalkingLoads).not.toHaveBeenCalled();
     // The caller's need wins over the stored one, which it is replacing.
     expect(sleep.getDailyNeed).not.toHaveBeenCalled();
   });
@@ -177,4 +183,71 @@ describe('getRecoveryScore', () => {
     repo.getReadinessVitals.mockResolvedValue(noVitals);
     expect(await getRecoveryScore('user-1', '2026-11-04', 8)).toBeNull();
   });
+});
+
+describe('buildReadiness', () => {
+  const DAY = '2026-11-04';
+  /** HRV above the usual with resting heart rate below it. */
+  const overreaching = {
+    ...noVitals,
+    sleepHours: 7,
+    hrv: { ...usualHrv, current: 75, lastNight: 75 },
+    restingHeartRate: {
+      ...usualHrv,
+      current: 44,
+      lastNight: 44,
+      baseline: 52,
+      spread: 2,
+    },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    zones.resolveZonesForUser.mockResolvedValue({
+      floors: [95, 114, 133, 152, 171],
+    } as Awaited<ReturnType<typeof zones.resolveZonesForUser>>);
+    sleep.getDailyNeed.mockResolvedValue({ total_need: '8' });
+    repo.getTrainingLoadSessions.mockResolvedValue([]);
+    vi.mocked(getDailyWalkingLoads).mockResolvedValue([]);
+  });
+
+  it('gives the same readiness as the full curve without reading it', async () => {
+    repo.getReadinessVitals.mockResolvedValue({
+      ...noVitals,
+      sleepHours: 6,
+      hrv: usualHrv,
+    });
+    const readiness = await buildReadiness('u1', DAY);
+    expect(repo.getTrainingLoadSessions).not.toHaveBeenCalled();
+    expect(getDailyWalkingLoads).not.toHaveBeenCalled();
+    expect(readiness).toEqual((await buildFitnessFatigue('u1', DAY)).readiness);
+  });
+
+  it.each([
+    ['tired', 60, true],
+    ['not tired', 0, undefined],
+  ])(
+    'reads the curve for the overreaching note when training is %s',
+    async (_label, walkingDays, expected) => {
+      repo.getReadinessVitals.mockResolvedValue(overreaching);
+      vi.mocked(getDailyWalkingLoads).mockResolvedValue(
+        Array.from({ length: walkingDays }, (_, i) => ({
+          day: addDays(DAY, -i),
+          load: i < 7 ? 300 : 60,
+        }))
+      );
+      const readiness = await buildReadiness('u1', DAY);
+      expect(readiness.overreachingPattern).toBe(expected);
+      expect(repo.getTrainingLoadSessions).toHaveBeenCalledTimes(1);
+      const full = await buildFitnessFatigue('u1', DAY);
+      expect(readiness).toEqual(full.readiness);
+      // The headline never needs the curve, and agrees all the same.
+      vi.mocked(repo.getTrainingLoadSessions).mockClear();
+      expect(await getReadinessHeadline('u1', DAY)).toEqual({
+        score: full.readiness.score,
+        learning: full.readiness.learning,
+      });
+      expect(repo.getTrainingLoadSessions).not.toHaveBeenCalled();
+    }
+  );
 });

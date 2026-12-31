@@ -4,33 +4,49 @@ import {
   type HealthMetricSamples,
   type HealthMetricSamplesWriteBody,
   type HealthMetricSamplesWriteResponse,
+  packHealthMetricSamplesBody,
 } from '@workspace/shared';
 import type { SleepEntry } from '../../types/sleep';
 import { apiFetch } from './apiClient';
 import { fetchSleepEntries } from './sleepApi';
-import type { ServerConfig } from '../storage';
+import { getActiveServerConfig, type ServerConfig } from '../storage';
+import { serverReadsPackedSeries } from './healthDataCapabilities';
+
+export type HealthSampleAccount = ServerConfig & { current?: () => boolean };
 
 /**
  * Stores passive readings (all-day heart rate and glucose) the server has no integration
  * for. A `merge` write replaces only this source's samples inside `window`, so
- * sending the same window again never duplicates.
+ * sending the same window again never duplicates. A server that can read it gets
+ * the readings as one text value, which a firewall counts as one (#4789).
  */
-export const postHealthMetricSamples = (
+export const postHealthMetricSamples = async (
   body: HealthMetricSamplesWriteBody,
   signal?: AbortSignal,
-  serverConfig?: ServerConfig
-): Promise<HealthMetricSamplesWriteResponse> =>
-  apiFetch<HealthMetricSamplesWriteResponse>({
+  serverConfig?: HealthSampleAccount
+): Promise<HealthMetricSamplesWriteResponse> => {
+  const server = serverConfig ?? (await getActiveServerConfig());
+  const packed =
+    server &&
+    body.samples.length > 0 &&
+    (await serverReadsPackedSeries(server));
+  // The profile or import consent can change while the server answers.
+  // Check again before sending either the packed or the plain readings.
+  if (serverConfig?.current?.() === false)
+    throw new Error('Health sync account or consent changed');
+  if (signal?.aborted) throw new Error('Health samples upload was stopped.');
+  return apiFetch<HealthMetricSamplesWriteResponse>({
     endpoint: '/api/generic-health/samples',
     serviceName: 'Health Samples API',
     operation: 'upload health samples',
     method: 'POST',
-    body,
+    body: packed ? packHealthMetricSamplesBody(body) : body,
     signal,
     serverConfig,
     // A failed response can quote the readings; keep them out of the app log.
     logResponseBody: false,
   });
+};
 
 /** Reads stored samples on either platform, regardless of the device that uploaded them. */
 export async function fetchGlucoseSamples(startDate: string, endDate: string) {

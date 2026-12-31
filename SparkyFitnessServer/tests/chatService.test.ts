@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { getChatApprovalSummary } from '../ai/chatApprovalSummary.js';
 vi.mock('../ai/chatApprovalSummary.js', () => ({
   getChatApprovalSummary: vi.fn(async () => undefined),
@@ -14,6 +16,7 @@ import chatService, {
   inlineImageData,
 } from '../services/chatService.js';
 import { ASK_USER_TOOL_NAME } from '@workspace/shared';
+import { getChatWriteMode } from '../models/chatWriteModeRepository.js';
 import chatRepository, {
   completeChatTurn,
   getChatTurnStatus,
@@ -384,6 +387,7 @@ describe('chatService', () => {
       expect(chatRepository.getChatHistoryByUserId).toHaveBeenCalledWith(
         mockUserId,
         mockTargetUserId,
+        null,
         null
       );
     });
@@ -540,14 +544,17 @@ describe('chatService', () => {
       outputTokens: { total: 5, text: 5, reasoning: 0 },
     };
 
-    const toolCallStep = (input: Record<string, unknown>) => ({
+    const toolCallStep = (
+      input: Record<string, unknown>,
+      toolName = 'sparky_manage_food'
+    ) => ({
       finishReason: { unified: 'tool-calls' as const, raw: undefined },
       usage,
       content: [
         {
           type: 'tool-call' as const,
           toolCallId: 'call-1',
-          toolName: 'sparky_manage_food',
+          toolName,
           input: JSON.stringify(input),
         },
       ],
@@ -794,6 +801,64 @@ describe('chatService', () => {
       }
     );
 
+    it('saves both messages in the chat they were sent in', async () => {
+      scriptModel([textStep('Sure.')]);
+
+      await chatService.processChatMessage(
+        [{ role: 'user', content: 'Hello' }],
+        'svc-1',
+        activeUserId,
+        actorUserId,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        'chat-2'
+      );
+
+      expect(
+        vi
+          .mocked(chatRepository.saveChatHistory)
+          .mock.calls.map(([saved]) => [saved.messageType, saved.chat_id])
+      ).toEqual([
+        ['user', 'chat-2'],
+        ['assistant', 'chat-2'],
+      ]);
+    });
+
+    it('looks for a photo to log in the chat it was sent in', async () => {
+      scriptModel([
+        toolCallStep(
+          {
+            meal_type: 'lunch',
+            entry_date: '2026-06-10',
+            save_mode: 'one_food',
+          },
+          'sparky_log_food_photo'
+        ),
+        textStep('No photo yet.'),
+      ]);
+
+      await chatService.processChatMessage(
+        [{ role: 'user', content: 'Log that photo' }],
+        'svc-1',
+        activeUserId,
+        actorUserId,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        'chat-2'
+      );
+
+      expect(chatRepository.getChatHistoryByUserId).toHaveBeenCalledWith(
+        actorUserId,
+        activeUserId,
+        null,
+        'chat-2'
+      );
+    });
+
     it('limits the tool set passed to the model when toolCategories is provided', async () => {
       const model = scriptModel([textStep('Sure.')]);
 
@@ -1025,7 +1090,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 34\/62 active tools for chatbot \(profile=core/
+          /Loaded 24\/62 active tools for chatbot \(profile=core/
         )
       );
       // The core profile is the mitigation, so no context-window warning.
@@ -1107,7 +1172,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 59\/62 active tools for chatbot \(profile=full/
+          /Loaded 49\/62 active tools for chatbot \(profile=full/
         )
       );
       // Ollama + full profile is the risky combo, so warn about the 4096 default.
@@ -1140,7 +1205,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 59\/62 active tools for chatbot \(profile=full/
+          /Loaded 49\/62 active tools for chatbot \(profile=full/
         )
       );
     });
@@ -1168,7 +1233,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 59\/62 active tools for chatbot \(profile=full/
+          /Loaded 49\/62 active tools for chatbot \(profile=full/
         )
       );
       // The context-window warning is Ollama-only; cloud providers never see it.
@@ -1286,6 +1351,82 @@ describe('chatService', () => {
       // selection must not strip the model's ability to offer chips.
       expect(sentTools).toContain(ASK_USER_TOOL_NAME);
     });
+
+    it('adds the rules of the tools sparky_enable_tools brings in', async () => {
+      const enable = toolCallStep({ categories: ['exercise'] });
+      enable.content[0].toolName = 'sparky_enable_tools';
+      const model = scriptModel([enable, textStep('Done.')]);
+
+      await chatService.processChatMessage(
+        [{ role: 'user', content: 'log my lunch' }],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+
+      const system = (step: number) =>
+        String(
+          model.doGenerateCalls[step].prompt.find((m) => m.role === 'system')
+            ?.content
+        );
+      const planRules = readFileSync(
+        path.join(__dirname, '../prompts/chatbot-full-exercise-plans.md'),
+        'utf-8'
+      )
+        .trim()
+        .split('\n')[0];
+      expect(system(0)).not.toContain(planRules);
+      expect(system(1)).toContain(planRules);
+      // Nothing it started with is lost.
+      expect(system(1)).toContain('sparky_manage_food');
+    });
+
+    it.each([
+      ['ask_for_edit_delete', false],
+      ['read_only', true],
+    ] as const)(
+      'swaps in the full food tool after sparky_enable_tools and keeps its rules (%s)',
+      async (mode, refused) => {
+        vi.mocked(getChatWriteMode).mockResolvedValueOnce(mode);
+        const enable = toolCallStep({ categories: ['food'] });
+        enable.content[0].toolName = 'sparky_enable_tools';
+        const rename = toolCallStep({
+          action: 'update_food',
+          food_name: 'Oatmel',
+          new_name: 'Oatmeal',
+        });
+        rename.content[0].toolCallId = 'call-2';
+        const model = scriptModel([enable, rename, textStep('Done.')]);
+
+        await chatService.processChatMessage(
+          [{ role: 'user', content: 'I ate an apple' }],
+          'svc-1',
+          activeUserId,
+          actorUserId
+        );
+
+        const foodTool = (step: number) =>
+          JSON.stringify(
+            (model.doGenerateCalls[step].tools as Array<{ name: string }>).find(
+              (t) => t.name === 'sparky_manage_food'
+            )
+          );
+        expect(foodTool(0)).not.toContain('merge_foods');
+        expect(foodTool(1)).toContain('merge_foods');
+        expect(foodTool(0).length).toBeLessThan(foodTool(1).length);
+        // The renamed call got past the published schema and into the tool,
+        // where the write rules still apply.
+        const last = JSON.stringify(model.doGenerateCalls[2].prompt);
+        expect(last).not.toContain('Invalid input for tool');
+        expect(last.includes('Chat is set to read only')).toBe(refused);
+        // No Allow / Deny card on this path, so an edit is refused either way.
+        if (!refused) {
+          expect(last).toContain(
+            'This call requires approval in streaming chat with approval support.'
+          );
+        }
+      }
+    );
 
     // Quick replies are full-profile only: the small local models the 'core'
     // profile exists for pick tools unreliably from a wider surface.
@@ -2093,6 +2234,9 @@ describe('chatService', () => {
       beforeEach(() => {
         vi.mocked(loadMcpServerTools).mockReset().mockResolvedValue(tools());
         vi.mocked(chatRepository.claimChatApproval).mockResolvedValue(true);
+        vi.mocked(chatRepository.saveApprovalContinuation).mockResolvedValue(
+          true
+        );
       });
       it('stops publishing hosted web_search after an outside result', async () => {
         vi.mocked(loadMcpServerTools).mockResolvedValue({
@@ -2830,6 +2974,17 @@ describe('chatService', () => {
             );
         }
       );
+      it('says so when the reply it continues was deleted', async () => {
+        scripted([doneStep]);
+        vi.mocked(
+          chatRepository.saveApprovalContinuation
+        ).mockResolvedValueOnce(false);
+        expect((await resume(true)).at(-1)).toEqual({
+          type: 'error',
+          errorText:
+            'This answer may not have been saved, so it could be gone after a reload.',
+        });
+      });
       it('settles a claim when setup throws before streaming', async () => {
         scripted([doneStep]);
         vi.mocked(getChatToolServerNames).mockImplementationOnce(() => {
@@ -3281,6 +3436,71 @@ describe('chatService', () => {
         expect(chatRepository.claimChatApproval).not.toHaveBeenCalled();
         expect(writeExecute).not.toHaveBeenCalled();
       });
+      it('looks for a photo to log in the chat it was streamed in', async () => {
+        scripted([
+          callStep(
+            'sparky_log_food_photo',
+            'photo-1',
+            JSON.stringify({
+              meal_type: 'lunch',
+              entry_date: '2026-06-10',
+              save_mode: 'one_food',
+            })
+          ),
+          doneStep,
+        ]);
+        const { stream } = await chatService.processChatMessageStream(
+          [{ role: 'user', content: 'Log that photo' }],
+          'svc-1',
+          actorUserId,
+          actorUserId,
+          false,
+          undefined,
+          undefined,
+          true,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          'chat-2'
+        );
+        await drainStream(stream);
+
+        expect(chatRepository.getChatHistoryByUserId).toHaveBeenCalledWith(
+          actorUserId,
+          actorUserId,
+          null,
+          'chat-2'
+        );
+      });
+      it('rejects an approval answered from another chat', async () => {
+        scripted([doneStep]);
+        vi.mocked(chatRepository.getChatHistoryEntryById).mockResolvedValue({
+          id: 'row-1',
+          user_id: actorUserId,
+          chat_id: 'chat-2',
+          message_type: 'assistant',
+          parts: [pending],
+        });
+        await expect(
+          run([
+            userMessage,
+            {
+              role: 'assistant',
+              id: 'row-1',
+              parts: [
+                {
+                  ...pending,
+                  state: 'approval-responded',
+                  approval: { id: 'approval-1', approved: true },
+                },
+              ],
+            },
+          ])
+        ).rejects.toThrow('Invalid approval continuation');
+        expect(chatRepository.claimChatApproval).not.toHaveBeenCalled();
+        expect(writeExecute).not.toHaveBeenCalled();
+      });
       it('cancels pending approvals when a new user message arrives', async () => {
         scripted([doneStep]);
         await run([
@@ -3293,6 +3513,7 @@ describe('chatService', () => {
         expect(chatRepository.cancelChatApprovals).toHaveBeenCalledWith(
           actorUserId,
           actorUserId,
+          undefined,
           undefined
         );
         vi.mocked(chatRepository.getChatHistoryEntryById).mockResolvedValue({
@@ -3408,6 +3629,83 @@ describe('chatService', () => {
       expect(supportsTemperature('openai_compatible', 'reasoning-1')).toBe(
         false
       );
+    });
+
+    const answer = [
+      { type: 'text-start', id: 'text' },
+      { type: 'text-delta', id: 'text', delta: 'Eat a banana.' },
+    ];
+    const errorsFor = async () => {
+      const { stream } = await chatService.processChatMessageStream(
+        [{ role: 'user', content: 'hello' }],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+      return (await drainStream(stream)).filter(({ type }) => type === 'error');
+    };
+
+    it('says so when the answer could not be saved', async () => {
+      streamModel([
+        ...answer,
+        { type: 'text-end', id: 'text' },
+        {
+          type: 'finish',
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage,
+        },
+      ]);
+      vi.mocked(chatRepository.saveChatHistory).mockRejectedValueOnce(
+        new Error('chat deleted')
+      );
+      expect(await errorsFor()).toEqual([
+        {
+          type: 'error',
+          errorText:
+            'This answer may not have been saved, so it could be gone after a reload.',
+        },
+      ]);
+    });
+
+    it('sends one error when an empty answer could not be saved', async () => {
+      streamModel([
+        {
+          type: 'finish',
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage,
+        },
+      ]);
+      vi.mocked(chatRepository.saveChatHistory).mockRejectedValueOnce(
+        new Error('chat deleted')
+      );
+      expect(await errorsFor()).toEqual([
+        {
+          type: 'error',
+          errorText:
+            'The AI service returned an empty response. Please try again.',
+        },
+      ]);
+    });
+
+    it('says so when the connection drops during the answer', async () => {
+      const parts = [...answer];
+      mockModelHolder.current = new MockLanguageModelV3({
+        doStream: async () => ({
+          stream: new ReadableStream({
+            pull(controller) {
+              const part = parts.shift();
+              if (part) controller.enqueue(part as never);
+              else controller.error(new Error('terminated'));
+            },
+          }),
+        }),
+      });
+      expect(await errorsFor()).toEqual([
+        {
+          type: 'error',
+          errorText: 'The AI service could not complete the request.',
+        },
+      ]);
     });
 
     // APICallError.requestBodyValues holds the whole request — the user's chat
@@ -3678,6 +3976,46 @@ describe('chatService', () => {
           content: 'Show my goal timeline',
         })
       );
+    });
+
+    it('saves both streamed messages in the chat they were sent in', async () => {
+      streamModel([
+        { type: 'stream-start', warnings: [] },
+        { type: 'text-start', id: 't1' },
+        { type: 'text-delta', id: 't1', delta: 'Sure.' },
+        { type: 'text-end', id: 't1' },
+        {
+          type: 'finish',
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage,
+        },
+      ]);
+
+      const { stream } = await chatService.processChatMessageStream(
+        [{ role: 'user', content: 'Hello' }],
+        'svc-1',
+        activeUserId,
+        actorUserId,
+        false,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'chat-2'
+      );
+      await drainStream(stream);
+
+      expect(
+        vi
+          .mocked(chatRepository.saveChatHistory)
+          .mock.calls.map(([saved]) => [saved.messageType, saved.chat_id])
+      ).toEqual([
+        ['user', 'chat-2'],
+        ['assistant', 'chat-2'],
+      ]);
     });
 
     it('injects guarded fetch for streamed local custom providers', async () => {

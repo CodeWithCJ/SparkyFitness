@@ -1,5 +1,6 @@
 import {
   getSyncStartDate,
+  getReadableRecordTypes,
   readHealthRecords,
   getAggregatedStepsByDate,
   getAggregatedActiveCaloriesByDate,
@@ -8,6 +9,7 @@ import {
   getAggregatedFloorsClimbedByDate,
   getAggregatedBasalEnergyByDate,
 } from './healthConnectService';
+import { canDeriveActiveCalories } from '../utils/healthPermissionGrants';
 import { HEALTH_METRICS } from '../HealthMetrics';
 import { addLog } from './LogService';
 import { isAuthorizationNotDeterminedError } from '../utils/healthErrors';
@@ -289,21 +291,31 @@ function energyText(kcal: number, energyUnit: EnergyUnit): string {
   });
 }
 
+type AggregatedFormatter = (
+  start: Date,
+  end: Date,
+  energyUnit: EnergyUnit,
+  readable: ReadonlySet<string> | null
+) => Promise<string>;
+
 function makeAggregatedFormatter(
-  fetchFn: (start: Date, end: Date) => Promise<{ value: number }[]>,
+  fetchFn: (
+    start: Date,
+    end: Date,
+    readable?: ReadonlySet<string>
+  ) => Promise<{ value: number }[]>,
   format: (total: number, energyUnit: EnergyUnit) => string
-): (start: Date, end: Date, energyUnit: EnergyUnit) => Promise<string> {
-  return async (start, end, energyUnit) => {
-    const records = await fetchFn(start, end);
+): AggregatedFormatter {
+  return async (start, end, energyUnit, readable) => {
+    const records = readable
+      ? await fetchFn(start, end, readable)
+      : await fetchFn(start, end);
     const total = records.reduce((sum, r) => sum + r.value, 0);
     return format(total, energyUnit);
   };
 }
 
-const AGGREGATED_FORMATTERS: Record<
-  string,
-  (start: Date, end: Date, energyUnit: EnergyUnit) => Promise<string>
-> = {
+const AGGREGATED_FORMATTERS: Record<string, AggregatedFormatter> = {
   Steps: makeAggregatedFormatter(getAggregatedStepsByDate, (value) =>
     number(value)
   ),
@@ -823,14 +835,43 @@ export async function fetchHealthDisplayData(
   const startDate = getSyncStartDate(timeRange);
   const result: HealthDataDisplayState = {};
 
+  let readable: Set<string> | null;
+  try {
+    readable = await getReadableRecordTypes();
+  } catch (error) {
+    // An unavailable permission list is not a reason to probe every metric.
+    addLog(
+      `[healthDataDisplay] Cannot check read permissions: ${String(error)}`,
+      'WARNING'
+    );
+    const message = i18n.t('healthDataDisplay.error', {
+      defaultValue: 'Error',
+    });
+    for (const metric of HEALTH_METRICS) result[metric.id] = message;
+    return result;
+  }
+
   for (const metric of HEALTH_METRICS) {
+    if (
+      readable !== null &&
+      !readable.has(metric.recordType) &&
+      !(
+        metric.recordType === 'ActiveCaloriesBurned' &&
+        canDeriveActiveCalories(readable)
+      )
+    ) {
+      result[metric.id] = NO_DATA_DISPLAY;
+      continue;
+    }
+
     try {
       const aggregatedFormatter = AGGREGATED_FORMATTERS[metric.recordType];
       if (aggregatedFormatter) {
         result[metric.id] = await aggregatedFormatter(
           startDate,
           endDate,
-          energyUnit
+          energyUnit,
+          readable
         );
         continue;
       }

@@ -24,6 +24,8 @@ Only Garmin's global site works. Garmin China accounts can't use a key.
 
 Workouts, plus sleep, steps, weight and the daily health summary. Laps, the route, heart rate zones and sets are imported when a usable original activity file contains them. If the file can't be downloaded or read, the activity summary is kept without those details.
 
+If Garmin sends several weigh-ins for the same day, SparkyFitness saves one weight for that day in [Measurements](/features/measurements#when-two-sources-record-the-same-value).
+
 The key only reads data, so **Send to Garmin** for workouts isn't offered while this connection is in use. Use **Garmin Connect (unofficial)** if you need it.
 
 ## If a sync says Garmin's rate limit was hit

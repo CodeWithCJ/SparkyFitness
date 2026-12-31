@@ -38,6 +38,7 @@ export type SettingsSearchRoute =
   | 'DiarySettings'
   | 'ReportsSettings'
   | 'AddMenuSettings'
+  | 'AppIconShortcutsSettings'
   | 'WarmupSettings'
   | 'HeartRateZonesSettings'
   | 'HealthTrendsSettings'
@@ -360,6 +361,17 @@ export function buildSettingsSearchIndex(
         defaultValue: 'plus button add menu',
       }),
       route: 'AddMenuSettings',
+    },
+    {
+      id: 'appIconShortcuts',
+      title: t('settings.rows.appIconShortcuts', {
+        defaultValue: 'App Icon Shortcuts',
+      }),
+      path: t('settings.rows.app', { defaultValue: 'App Settings' }),
+      keywords: t('settings.search.keywords.appIconShortcuts', {
+        defaultValue: 'launcher long press home screen pin quick actions',
+      }),
+      route: 'AppIconShortcutsSettings',
     },
     a.connected &&
       a.sessionAuth && {
@@ -2109,6 +2121,32 @@ export function buildSettingsSearchIndex(
       }),
       route: 'AddMenuSettings',
       settingId: 'quickActionTiles',
+    },
+    a.connected && {
+      id: 'weeklyBudget',
+      title: t('calorieSettings.weeklyBudget.title', {
+        defaultValue: 'Weekly calorie budget',
+      }),
+      keywords: t('settings.search.keywords.weeklyBudget', {
+        defaultValue: 'carry over carryover largest daily change cap percent',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      route: 'CalorieSettings',
+      settingId: 'weeklyBudget',
+    },
+    {
+      id: 'appIconShortcutsMenu',
+      title: t('appIconShortcuts.searchMenuTitle', {
+        defaultValue: 'Menu shortcuts',
+      }),
+      path: t('settings.rows.appIconShortcuts', {
+        defaultValue: 'App Icon Shortcuts',
+      }),
+      keywords: t('settings.search.keywords.appIconShortcutsMenu', {
+        defaultValue: 'launcher long press home screen pin reorder',
+      }),
+      route: 'AppIconShortcutsSettings',
+      settingId: 'appIconShortcutsMenu',
     },
     ...FEATURE_KEYS.filter(
       (key) => a.connected && isFeatureOffered(key, 'mobile')

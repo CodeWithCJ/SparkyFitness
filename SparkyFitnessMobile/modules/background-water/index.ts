@@ -15,6 +15,31 @@ export interface BackgroundWaterNativeModule {
    */
   refreshShortcut?(shortLabel: string, longLabel: string): boolean;
   /**
+   * Android only: atomically sets the dynamic launcher shortcuts in exact slot
+   * order (including the native background Log water shortcut when present).
+   */
+  setLauncherShortcuts?(itemsJson: string): boolean;
+  /**
+   * Android only: returns a JSON array of shortcut IDs currently pinned to the
+   * home screen.
+   */
+  getPinnedShortcutIds?(): string;
+  /**
+   * Android only: updates existing pinned home-screen shortcuts across the
+   * full shortcut catalog without adding dynamic menu slots.
+   */
+  updatePinnedShortcuts?(itemsJson: string): boolean;
+  /**
+   * Android only: true when the current launcher supports pinning shortcuts
+   * directly to the home screen.
+   */
+  isPinShortcutSupported?(): boolean;
+  /**
+   * Android only: requests the launcher to pin a single shortcut directly to
+   * the home screen.
+   */
+  pinLauncherShortcut?(itemJson: string): boolean;
+  /**
    * iOS only: the Snooze button's wait, which the native medication reminder
    * handler cannot read from the JavaScript store. Absent in an older build.
    */

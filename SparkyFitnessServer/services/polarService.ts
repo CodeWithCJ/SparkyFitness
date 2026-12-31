@@ -4,13 +4,52 @@ import polarIntegrationService from '../integrations/polar/polarService.js';
 import polarDataProcessor from '../integrations/polar/polarDataProcessor.js';
 import { getSystemClient } from '../db/poolManager.js';
 import { loadRawBundle } from '../utils/diagnosticLogger.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { addDays, compareDays, todayInZone } from '@workspace/shared';
+
+const MANUAL_SYNC_LOOKBACK_DAYS = 7;
+/**
+ * How many days before today a scheduled sync asks for again, so a day the
+ * watch uploads late is completed by a later run.
+ */
+const SCHEDULED_SYNC_LOOKBACK_DAYS = 3;
+/**
+ * Polar refuses a start older than 365 days. One day less, because a person's
+ * day can be behind Polar's.
+ */
+const MAX_HISTORY_DAYS = 364;
+
+/** The days of heart rate a sync covers. */
+function resolveHeartRateRange(
+  syncType: string,
+  today: string,
+  customStartDate: string | null,
+  customEndDate: string | null
+): { startDate: string; endDate: string } {
+  if (customStartDate) {
+    return { startDate: customStartDate, endDate: customEndDate || today };
+  }
+  if (syncType === 'manual') {
+    return {
+      startDate: addDays(today, -MANUAL_SYNC_LOOKBACK_DAYS),
+      endDate: today,
+    };
+  }
+  if (syncType === 'scheduled') {
+    return {
+      startDate: addDays(today, -SCHEDULED_SYNC_LOOKBACK_DAYS),
+      endDate: today,
+    };
+  }
+  throw new Error("Invalid syncType. Must be 'manual' or 'scheduled'.");
+}
 
 /**
  * Orchestrate a full Polar data sync for a user
  * @param {number} userId - The ID of the user to sync data for
  * @param {string} syncType - 'manual' or 'scheduled'
  * @param {string} providerId - Optional provider ID
- * @param {string} [startDate] - Optional custom start date (YYYY-MM-DD)
+ * @param {string} [startDate] - Optional custom start date (YYYY-MM-DD), for daily activity and heart rate
  * @param {string} [endDate] - Optional custom end date (YYYY-MM-DD)
  * @param {string} [dataSource] - Optional data source ('local' vs 'polar')
  * @param {boolean} [saveMockData] - Optional flag to capture raw API responses
@@ -21,8 +60,8 @@ async function syncPolarData(
   syncType = 'manual',
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   providerId: any,
-  startDate = null,
-  endDate = null,
+  startDate: string | null = null,
+  endDate: string | null = null,
   dataSource: string | null = null,
   saveMockData = false
 ) {
@@ -158,11 +197,13 @@ async function syncPolarData(
           responses['raw_cardio_load'].data
         );
       }
-      if (responses['raw_continuous_heart_rate']) {
+      // One response per requested range.
+      for (const key of Object.keys(responses)) {
+        if (!key.startsWith('raw_continuous_heart_rate')) continue;
         await polarDataProcessor.processPolarContinuousHeartRate(
           userId,
           userId,
-          responses['raw_continuous_heart_rate'].data
+          responses[key].data
         );
       }
       if (responses['raw_spo2']) {
@@ -226,6 +267,39 @@ async function syncPolarData(
     // Get access token and external user ID
     const { accessToken, externalUserId } =
       await polarIntegrationService.getValidAccessToken(userId, providerId);
+    const today = todayInZone(await loadUserTimezone(userId));
+    const oldest = addDays(today, -MAX_HISTORY_DAYS);
+    // A request can send '' for a date that was left out. An end sent alone
+    // covers the usual manual window before it.
+    const customEnd = endDate || null;
+    const requestedStart =
+      startDate ||
+      (customEnd && addDays(customEnd, -MANUAL_SYNC_LOOKBACK_DAYS));
+    const customStart =
+      requestedStart && compareDays(requestedStart, oldest) < 0
+        ? oldest
+        : requestedStart;
+    const heartRateRange = resolveHeartRateRange(
+      syncType,
+      today,
+      customStart,
+      customEnd
+    );
+    // Shown to the user: parts of the range that were not synced.
+    const warnings: string[] = [];
+    if (customStart && customEnd && compareDays(customStart, customEnd) > 0) {
+      warnings.push(
+        `Polar only keeps one year of data, so nothing was synced up to ${customEnd}. Choose dates from ${oldest}.`
+      );
+    } else if (
+      // "Last 365 days" starts one day too early; that needs no warning.
+      requestedStart &&
+      compareDays(requestedStart, addDays(oldest, -1)) < 0
+    ) {
+      warnings.push(
+        `Polar only keeps one year of data, so days before ${oldest} were not synced.`
+      );
+    }
     // Helper to safely fetch raw data (logging is handled inside the integration methods)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     async function safeFetch(dataType: any, fetchFn: any) {
@@ -258,14 +332,18 @@ async function syncPolarData(
           accessToken
         )
       )) || [];
-    const newActivities =
-      (await safeFetch('activities', () =>
-        polarIntegrationService.fetchDailyActivity(
-          userId,
-          externalUserId,
-          accessToken
-        )
-      )) || [];
+    const { activities: newActivities, failed: failedActivityRanges } =
+      await polarIntegrationService.fetchDailyActivity(
+        userId,
+        accessToken,
+        customStart,
+        customEnd
+      );
+    for (const { from, to } of failedActivityRanges) {
+      warnings.push(
+        `Polar daily activity from ${from} to ${to} could not be synced. Sync these dates again.`
+      );
+    }
     let allExercises = [...newExercises];
     let allActivities = [...newActivities];
     if (syncType === 'manual') {
@@ -300,12 +378,6 @@ async function syncPolarData(
       (await safeFetch('cardio_load', () =>
         polarIntegrationService.fetchRecentCardioLoad(userId, accessToken)
       )) || [];
-    const newContinuousHr = await safeFetch('continuous_heart_rate', () =>
-      polarIntegrationService.fetchRecentContinuousHeartRate(
-        userId,
-        accessToken
-      )
-    );
     const newSpO2 = await safeFetch('spo2', () =>
       polarIntegrationService.fetchRecentSpO2(userId, accessToken)
     );
@@ -334,7 +406,8 @@ async function syncPolarData(
       const existing = activitiesByDate.get(date);
       const steps = polarDataProcessor.resolvePolarActivitySteps(act) ?? -1;
       const existingSteps =
-        polarDataProcessor.resolvePolarActivitySteps(existing) ?? -1;
+        (existing && polarDataProcessor.resolvePolarActivitySteps(existing)) ??
+        -1;
       if (!existing || steps > existingSteps) {
         activitiesByDate.set(date, act);
       }
@@ -386,12 +459,31 @@ async function syncPolarData(
         newCardioLoad
       );
     }
-    if (newContinuousHr) {
-      await polarDataProcessor.processPolarContinuousHeartRate(
-        userId,
-        userId,
-        newContinuousHr
+    // Fetched and saved one range at a time: a year holds hundreds of thousands
+    // of readings, too many to keep in memory together.
+    for (const { from, to } of polarIntegrationService.splitPolarRange(
+      heartRateRange.startDate,
+      heartRateRange.endDate
+    )) {
+      const heartRate = await safeFetch('continuous_heart_rate', () =>
+        polarIntegrationService.fetchContinuousHeartRate(
+          userId,
+          accessToken,
+          from,
+          to
+        )
       );
+      if (heartRate) {
+        await polarDataProcessor.processPolarContinuousHeartRate(
+          userId,
+          userId,
+          heartRate
+        );
+      } else {
+        warnings.push(
+          `Polar heart rate from ${from} to ${to} could not be synced. Sync these dates again.`
+        );
+      }
     }
     if (newSpO2) {
       await polarDataProcessor.processPolarSpO2(userId, userId, newSpO2);
@@ -430,7 +522,7 @@ async function syncPolarData(
       'info',
       `[polarService] Full Polar live sync completed for user ${userId}.`
     );
-    return { success: true, source: 'live_api' };
+    return { success: true, source: 'live_api', warnings };
   } catch (error) {
     log(
       'error',

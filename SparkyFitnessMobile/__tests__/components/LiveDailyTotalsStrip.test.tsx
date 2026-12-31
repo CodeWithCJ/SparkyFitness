@@ -1,6 +1,7 @@
 import React from 'react';
+import { Dimensions, TouchableOpacity } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
 import LiveDailyTotalsStrip from '../../src/components/LiveDailyTotalsStrip';
 import {
   useAppPreferencesStore,
@@ -78,7 +79,7 @@ function buildSummary(overrides: Partial<DailySummary> = {}): DailySummary {
 
 function renderStrip(ui: React.ReactElement) {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
   return render(
     <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
@@ -109,6 +110,51 @@ describe('LiveDailyTotalsStrip', () => {
     expect(getByText('42/70g')).toBeTruthy();
     expect(getByText('16/30g')).toBeTruthy();
   });
+
+  it.each([
+    { fontScale: 1, expectedWidth: 'flex-1' },
+    { fontScale: 3.2, expectedWidth: 'w-1/2' },
+  ])(
+    'keeps totals and macros readable at font scale $fontScale',
+    async ({ fontScale, expectedWidth }) => {
+      const dimensions = { width: 360, height: 800, scale: 3, fontScale };
+      const getDimensions = jest
+        .spyOn(Dimensions, 'get')
+        .mockReturnValue(dimensions);
+      try {
+        const { findByTestId, getByTestId, UNSAFE_getByType } = renderStrip(
+          <LiveDailyTotalsStrip
+            date="2026-12-04"
+            delta={{ calories: 350 }}
+            className="-mx-4 -mt-4 mb-4"
+          />
+        );
+
+        await findByTestId('live-daily-totals-strip');
+        expect(UNSAFE_getByType(TouchableOpacity).props.className).toContain(
+          '-mx-4 -mt-4 mb-4'
+        );
+        const secondaryCalories = getByTestId(
+          'live-daily-totals-secondary-calories'
+        );
+        expect(secondaryCalories.parent?.parent?.props.className).toContain(
+          'flex-wrap'
+        );
+        expect(secondaryCalories).toHaveTextContent('650 left');
+
+        const carbs = getByTestId('live-daily-totals-macro-carbs');
+        expect(carbs.props.className).toContain(expectedWidth);
+        expect(
+          within(carbs).getByText('Carbs').props.numberOfLines
+        ).toBeUndefined();
+        expect(
+          within(carbs).getByText('100/220g').props.numberOfLines
+        ).toBeUndefined();
+      } finally {
+        getDimensions.mockRestore();
+      }
+    }
+  );
 
   it('toggles between Consumed and Remaining modes on press', async () => {
     const { findByTestId, getByTestId, getByText } = renderStrip(
@@ -148,9 +194,9 @@ describe('LiveDailyTotalsStrip', () => {
 
   it('returns null when disabled via prop or store preference', async () => {
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
     });
-    const { queryByTestId, rerender } = render(
+    const { queryByTestId, rerender, toJSON } = render(
       <QueryClientProvider client={queryClient}>
         <LiveDailyTotalsStrip
           date="2026-12-04"
@@ -166,19 +212,30 @@ describe('LiveDailyTotalsStrip', () => {
     });
     rerender(
       <QueryClientProvider client={queryClient}>
-        <LiveDailyTotalsStrip date="2026-12-04" delta={{ calories: 100 }} />
+        <LiveDailyTotalsStrip
+          date="2026-12-04"
+          delta={{ calories: 100 }}
+          className="-mx-4 -mt-4 mb-4"
+        />
       </QueryClientProvider>
     );
     expect(queryByTestId('live-daily-totals-strip')).toBeNull();
+    expect(toJSON()).toBeNull();
   });
 
   it('renders loading indicator while daily summary is loading', () => {
     mockedLoadRaw.mockReturnValue(new Promise(() => {}));
 
     const { getByTestId } = renderStrip(
-      <LiveDailyTotalsStrip date="2026-12-04" delta={{ calories: 100 }} />
+      <LiveDailyTotalsStrip
+        date="2026-12-04"
+        delta={{ calories: 100 }}
+        className="-mx-4 -mt-4 mb-4"
+      />
     );
-    expect(getByTestId('live-daily-totals-loading')).toBeTruthy();
+    expect(getByTestId('live-daily-totals-loading').props.className).toContain(
+      '-mx-4 -mt-4 mb-4'
+    );
   });
 
   it('shows macro remaining values even when calorie goal is zero', async () => {

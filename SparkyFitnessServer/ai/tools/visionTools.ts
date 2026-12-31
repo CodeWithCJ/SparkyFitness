@@ -159,7 +159,8 @@ const LogFoodPhotoSchema = z.object({
 async function loadLatestFoodPhotoEstimate(
   historyUserId: string,
   accountUserId: string,
-  sink?: FoodPhotoEstimateSink
+  sink?: FoodPhotoEstimateSink,
+  chatId?: string
 ): Promise<FoodPhotoEstimateCapture | null> {
   const fromThisTurn = sink?.get();
   if (fromThisTurn) return fromThisTurn;
@@ -167,7 +168,9 @@ async function loadLatestFoodPhotoEstimate(
   try {
     const history = await chatRepository.getChatHistoryByUserId(
       historyUserId,
-      accountUserId
+      accountUserId,
+      null,
+      chatId
     );
     for (let i = history.length - 1; i >= 0; i -= 1) {
       const parts = history[i]?.parts;
@@ -304,6 +307,7 @@ export function buildVisionTools(
     latestImageDataUrl?: string | null;
     serviceConfigId?: string | null;
     actorIsAdmin?: boolean;
+    chatId?: string;
   }
 ) {
   return {
@@ -432,7 +436,8 @@ Only call this when the user explicitly asks to log the plate in a message AFTER
           const captured = await loadLatestFoodPhotoEstimate(
             actorUserIdFor(userId),
             userId,
-            estimateSink
+            estimateSink,
+            imageSource?.chatId
           );
           if (!captured) {
             return '❌ No recent food photo analysis to log. Call sparky_analyze_food_image with the photo or sparky_estimate_meal_description with a description first, then log its result.';

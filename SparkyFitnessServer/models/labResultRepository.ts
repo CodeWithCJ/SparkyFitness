@@ -1,3 +1,4 @@
+import { withTransaction, type TransactionClient } from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 import {
   LAB_MARKER_PRESETS,
@@ -123,19 +124,24 @@ const nameTakenError = (name: string) =>
  * merge is moving away, before either commits. It is released at commit.
  */
 async function lockLabMarkers(
-  client: QueryClient,
+  client: TransactionClient,
   userId: string
 ): Promise<void> {
+  if (client.getTransactionStatus() !== 'T') {
+    throw new Error('Lab marker locks require an active transaction');
+  }
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
     `lab-markers:${userId}`,
   ]);
 }
-/** Refuses a custom marker name the user already gave a built-in marker. */
-async function assertNotBuiltInName(
-  client: QueryClient,
+
+/** Serialize the name check with built-in renames through the caller's commit. */
+async function lockAndCheckCustomMarkerName(
+  client: TransactionClient,
   userId: string,
   name: string
 ): Promise<void> {
+  await lockLabMarkers(client, userId);
   const taken = await client.query(
     'SELECT 1 FROM lab_marker_names WHERE user_id = $1 AND lower(display_name) = lower($2)',
     [userId, name]
@@ -151,8 +157,7 @@ export async function createLabMarker(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
-    await lockLabMarkers(client, userId);
-    await assertNotBuiltInName(client, userId, data.name);
+    await lockAndCheckCustomMarkerName(client, userId, data.name);
     const result = await client.query(
       `INSERT INTO lab_markers (
         user_id, name, unit, ref_range_low, ref_range_high,
@@ -185,8 +190,8 @@ export async function updateLabMarker(
   data: UpdateLabMarkerBody,
   authenticatedUserId?: string
 ): Promise<LabMarkerResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
-  try {
+  const context = { targetUserId: userId, actorUserId: authenticatedUserId };
+  return withTransaction(context, async (client) => {
     const { assignments, values } = buildUpdate(
       {
         name: data.name,
@@ -196,9 +201,8 @@ export async function updateLabMarker(
       },
       4
     );
-    await client.query('BEGIN');
     if (data.name !== undefined) {
-      await assertNotBuiltInName(client, userId, data.name);
+      await lockAndCheckCustomMarkerName(client, userId, data.name);
     }
     const result = await client.query(
       `UPDATE lab_markers
@@ -210,14 +214,8 @@ export async function updateLabMarker(
     if (result.rows[0] && data.name !== undefined) {
       await dropNameAlias(client, userId, data.name);
     }
-    await client.query('COMMIT');
     return result.rows[0] ? mapRowToMarker(result.rows[0]) : null;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 /** Deleting a marker also deletes its results (ON DELETE CASCADE). */
@@ -678,63 +676,77 @@ export async function importLabReport(
 }
 
 /**
- * Deletes imported lab reports with the results they saved: every report of the
+ * Deletes imported lab reports with the results they saved: all imports of the
  * user, or just `reportId`. A custom marker that the delete leaves with no
  * results is deleted too; a marker the user keeps results in is left alone.
- * Null when `reportId` is not one of the user's reports.
+ * Null when `reportId` is not one of the user's imports.
  */
 export async function deleteLabReports(
   userId: string,
   reportId: string | null,
   authenticatedUserId?: string
 ): Promise<DeleteLabImportsResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
-  try {
-    await client.query('BEGIN');
-    const affected = await client.query(
-      `SELECT custom_marker_id FROM lab_results
-       WHERE user_id = $1 AND report_id IS NOT NULL
-         AND ($2::uuid IS NULL OR report_id = $2::uuid)`,
+  const context = { targetUserId: userId, actorUserId: authenticatedUserId };
+  return withTransaction(context, async (client) => {
+    await lockLabMarkers(client, userId);
+    // Pin the same set for result counts, marker cleanup and deletion.
+    // A concurrent import may finish between statements.
+    const eligible = await client.query<{ id: string }>(
+      `SELECT id FROM lab_reports
+       WHERE user_id = $1 AND origin IN ('imported', 'csv')
+         AND ($2::uuid IS NULL OR id = $2)
+       ORDER BY id FOR UPDATE`,
       [userId, reportId]
+    );
+    const ids = eligible.rows.map(({ id }) => id);
+    if (ids.length === 0) {
+      return reportId === null ? { reports: 0, results: 0, markers: 0 } : null;
+    }
+    // Lock markers before touching their results, in the same order as
+    // cascading marker deletion. Wait for pending FK references to settle.
+    await client.query(
+      `SELECT id FROM lab_markers WHERE user_id=$1 AND id IN (
+         SELECT custom_marker_id FROM lab_results WHERE user_id=$1 AND report_id=ANY($2::uuid[])
+       ) ORDER BY id FOR UPDATE`,
+      [userId, ids]
+    );
+    const affected = await client.query<{ custom_marker_id: string | null }>(
+      `DELETE FROM lab_results WHERE user_id = $1 AND report_id = ANY($2::uuid[])
+       RETURNING custom_marker_id`,
+      [userId, ids]
     );
     const reports = await client.query(
-      `DELETE FROM lab_reports
-       WHERE user_id = $1 AND ($2::uuid IS NULL OR id = $2::uuid)`,
-      [userId, reportId]
+      'DELETE FROM lab_reports WHERE user_id = $1 AND id = ANY($2::uuid[])',
+      [userId, ids]
     );
-    if (reportId !== null && (reports.rowCount ?? 0) === 0) {
-      await client.query('ROLLBACK');
-      return null;
+    if (reports.rowCount !== ids.length) {
+      throw new Error('Lab report deletion did not remove every locked import');
     }
+
     const markerIds = [
       ...new Set(
-        (affected.rows as { custom_marker_id: string | null }[])
-          .map((row) => row.custom_marker_id)
-          .filter((id): id is string => typeof id === 'string')
+        affected.rows.flatMap(({ custom_marker_id: id }) => (id ? [id] : []))
       ),
     ];
-    const emptied = markerIds.length
-      ? await client.query(
-          `DELETE FROM lab_markers m
-           WHERE m.user_id = $1 AND m.id = ANY($2::uuid[])
-             AND NOT EXISTS (
-               SELECT 1 FROM lab_results r WHERE r.custom_marker_id = m.id
-             )`,
-          [userId, markerIds]
-        )
-      : { rowCount: 0 };
-    await client.query('COMMIT');
+    let removedMarkers = 0;
+    if (markerIds.length) {
+      // A fresh snapshot sees any insert that committed while we waited.
+      const emptied = await client.query(
+        `DELETE FROM lab_markers m
+         WHERE m.user_id = $1 AND m.id = ANY($2::uuid[])
+           AND NOT EXISTS (
+             SELECT 1 FROM lab_results r WHERE r.custom_marker_id = m.id
+           )`,
+        [userId, markerIds]
+      );
+      removedMarkers = emptied.rowCount ?? 0;
+    }
     return {
       reports: reports.rowCount ?? 0,
       results: affected.rowCount ?? 0,
-      markers: emptied.rowCount ?? 0,
+      markers: removedMarkers,
     };
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 /** Deletes every result the user has for one built-in marker. */
@@ -904,7 +916,7 @@ async function dropKeyAlias(
  * marker's alias: what the person named on purpose wins.
  */
 async function dropNameAlias(
-  client: QueryClient,
+  client: TransactionClient,
   userId: string,
   name: string
 ): Promise<void> {

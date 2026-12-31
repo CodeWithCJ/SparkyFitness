@@ -16,6 +16,8 @@ import { pipeUIMessageStreamToResponse } from 'ai';
 export const CHAT_STREAM_KEEP_ALIVE_MS = 15_000;
 import { authenticate } from '../middleware/authMiddleware.js';
 import { getClientIp } from '../utils/clientIp.js';
+import { describeError } from '../utils/errors.js';
+import { log } from '../config/logging.js';
 import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
 import {
@@ -25,6 +27,7 @@ import {
 import {
   cancelChatTurn,
   getChatTurnStatus,
+  isOwnChat,
   markChatTurnFailed,
 } from '../models/chatRepository.js';
 import chatService, {
@@ -366,6 +369,10 @@ router.post(
  *               service_config_id:
  *                 type: string
  *                 format: uuid
+ *               chatId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: The chat to save to; leave out for the original chat.
  *               action:
  *                 type: string
  *                 enum: [save_ai_service_settings]
@@ -481,6 +488,8 @@ router.post('/', authenticate, async (req, res, next) => {
       );
       return res.status(200).json(result);
     }
+    const chat = await chatIdFor(req, res, req.body?.chatId, coachId.data);
+    if (!chat) return;
     const isAdmin = await resolveIsAdmin(req.user, req.authenticatedUserId);
     const {
       content,
@@ -496,7 +505,8 @@ router.post('/', authenticate, async (req, res, next) => {
       typeof req.body?.conversationId === 'string'
         ? req.body.conversationId
         : undefined,
-      coachId.data
+      coachId.data,
+      chat.chatId
     );
     return res.status(200).json({ content, action: actionType, executedTools });
   } catch (error) {
@@ -553,6 +563,31 @@ router.post('/', authenticate, async (req, res, next) => {
 // The coach whose thread a request is about; absent for the main Sparky chat.
 const coachIdSchema = z.uuid().optional();
 const coachIdFrom = (value: unknown) => coachIdSchema.safeParse(value);
+
+// The chat a request names; absent for the original chat. Answers the request
+// itself and returns null when the chat cannot be used.
+const chatIdSchema = z.uuid().toLowerCase().optional();
+async function chatIdFor(
+  req: express.Request,
+  res: express.Response,
+  value: unknown,
+  coachId?: string
+): Promise<{ chatId?: string } | null> {
+  const parsed = chatIdSchema.safeParse(value);
+  if (!parsed.success || (parsed.data && coachId)) {
+    res.status(400).json({ error: 'Invalid chat.' });
+    return null;
+  }
+  const chatId = parsed.data;
+  if (
+    chatId &&
+    !(await isOwnChat(chatId, req.authenticatedUserId, req.userId))
+  ) {
+    res.status(404).json({ error: 'Chat not found.' });
+    return null;
+  }
+  return { chatId };
+}
 
 const chatTurns = new ChatTurnStreams();
 const turnParams = z.object({ turnId: z.uuid() });
@@ -681,6 +716,73 @@ router.post('/turns/:turnId/stop', authenticate, async (req, res) => {
   return res.sendStatus(204);
 });
 
+/**
+ * @swagger
+ * /chat/stream:
+ *   post:
+ *     summary: Send a chat message and stream the answer
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [messages, service_config_id]
+ *             properties:
+ *               messages:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *               service_config_id:
+ *                 type: string
+ *                 format: uuid
+ *               chatId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: The chat to save to; leave out for the original chat. Not with coachId.
+ *               coachId:
+ *                 type: string
+ *                 format: uuid
+ *               conversationId:
+ *                 type: string
+ *               turnId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Lets the answer be picked up again after a dropped connection. The last message must then be the prompt or an answered approval.
+ *               approvals:
+ *                 type: boolean
+ *                 description: Whether the app can show approval cards.
+ *               toolCategories:
+ *                 type: array
+ *                 description: Limits the tools to these categories; leave out to let the server choose.
+ *                 items:
+ *                   type: string
+ *                   enum: [food, exercise, checkin, goals, reports, coaching, vision, profile, medications]
+ *     responses:
+ *       200:
+ *         description: The answer, as an event stream.
+ *         content:
+ *           text/event-stream:
+ *             schema:
+ *               type: string
+ *       400:
+ *         description: Invalid chat, coach, approval setting or turn.
+ *       404:
+ *         description: Chat or turn not found.
+ *       410:
+ *         description: The turn was stopped, or its answer is already saved.
+ *       422:
+ *         description: The turn failed.
+ *       429:
+ *         description: Too many active turns; try again after Retry-After.
+ *       500:
+ *         description: Server error.
+ *       503:
+ *         description: The turn is still running; try again after Retry-After.
+ */
 router.post('/stream', authenticate, async (req, res, next) => {
   const { messages, service_config_id, turnId } = req.body;
   const toolCategories = normalizeChatToolCategories(req.body?.toolCategories);
@@ -702,7 +804,9 @@ router.post('/stream', authenticate, async (req, res, next) => {
     });
   }
   try {
-    // Refuse a coach that is not the person's before a turn is claimed.
+    // Refuse a chat or coach that is not the person's before a turn is claimed.
+    const chat = await chatIdFor(req, res, req.body.chatId, coachId.data);
+    if (!chat) return;
     if (coachId.data) {
       await getCoachChatContext(
         req.userId,
@@ -724,7 +828,8 @@ router.post('/stream', authenticate, async (req, res, next) => {
         turnId,
         signal,
         key,
-        coachId.data
+        coachId.data,
+        chat.chatId
       );
     if (turnId) {
       const key = turnRowId(req.authenticatedUserId, req.userId, turnId);
@@ -755,7 +860,8 @@ router.post('/stream', authenticate, async (req, res, next) => {
             req.userId,
             conversationId,
             deadline,
-            coachId.data
+            coachId.data,
+            chat.chatId
           );
           if (!claimed) return null;
           if (signal.aborted) {
@@ -774,14 +880,24 @@ router.post('/stream', authenticate, async (req, res, next) => {
       return sendChatTurn(res, key, req.authenticatedUserId, replay);
     }
     const { stream } = await generate();
+    // Unhandled, a failed save (the chat was deleted) would stop the server.
     pipeUIMessageStreamToResponse({
       response: res,
       stream,
       keepAliveMs: CHAT_STREAM_KEEP_ALIVE_MS,
-    });
+    }).catch((error: unknown) =>
+      log('error', 'Could not finish a chat answer:', describeError(error))
+    );
   } catch (error) {
     if (error instanceof CoachChatError) {
       return res.status(400).json({ error: error.message });
+    }
+    // The chat was deleted after chatIdFor checked it.
+    if (
+      (error as { constraint?: unknown } | null)?.constraint ===
+      'sparky_chat_history_chat_fkey'
+    ) {
+      return res.status(404).json({ error: 'Chat not found.' });
     }
     next(error);
   }
@@ -1119,11 +1235,22 @@ router.delete(
  *     tags: [AI & Insights]
  *     security:
  *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: chatId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: The chat to read; leave out for the original chat.
  *     responses:
  *       200:
  *         description: Chat history.
+ *       400:
+ *         description: Invalid chat or coach.
  *       403:
  *         description: Forbidden.
+ *       404:
+ *         description: Chat not found.
  *       500:
  *         description: Server error.
  */
@@ -1139,10 +1266,13 @@ router.get('/sparky-chat-history', authenticate, async (req, res, next) => {
         .status(403)
         .json({ error: 'Coaches are only for the account owner.' });
     }
+    const chat = await chatIdFor(req, res, req.query.chatId, coachId.data);
+    if (!chat) return;
     const history = await chatService.getSparkyChatHistory(
       req.authenticatedUserId,
       req.userId,
-      coachId.data ?? null
+      coachId.data ?? null,
+      chat.chatId
     );
     res.status(200).json(history);
   } catch (error) {

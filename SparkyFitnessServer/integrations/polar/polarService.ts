@@ -2,9 +2,12 @@ import axios from 'axios';
 import { getClient, getSystemClient } from '../../db/poolManager.js';
 import { encrypt, decrypt, ENCRYPTION_KEY } from '../../security/encryption.js';
 import { log } from '../../config/logging.js';
-import polarDataProcessor from './polarDataProcessor.js';
+import polarDataProcessor, {
+  type PolarActivityRecord,
+} from './polarDataProcessor.js';
+import { describeError } from '../../utils/errors.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
-import { todayInZone, addDays } from '@workspace/shared';
+import { todayInZone, addDays, compareDays } from '@workspace/shared';
 import { logRawResponse } from '../../utils/diagnosticLogger.js';
 import { claimOAuthState, persistOAuthState } from '../../utils/oauthState.js';
 const POLAR_AUTH_URL = 'https://flow.polar.com/oauth2/authorization';
@@ -584,62 +587,80 @@ async function fetchRecentExercises(userId: any, accessToken: any) {
     return [];
   }
 }
-/**
- * Fetch new Daily Activity data (steps, calories) using Transaction API.
- */
+/** Polar rejects a range whose `from` and `to` are more than 28 days apart. */
+const POLAR_MAX_RANGE_DAYS = 28;
 
-async function fetchDailyActivity(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  externalUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  accessToken: any
-) {
-  return await fetchRecentDailyActivity(userId, accessToken);
+export interface PolarDateRange {
+  from: string;
+  to: string;
 }
+
 /**
- * Fetch recent Daily Activity data using List API (last 28 days).
+ * Splits [startDate, endDate] into ranges Polar accepts, oldest first.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function fetchRecentDailyActivity(userId: any, accessToken: any) {
-  try {
-    log(
-      'info',
-      `Fetching recent Polar daily activity (List API) for user ${userId}...`
-    );
-    // Calculate date range: Last 28 days (max allowed by API)
-    const tz = await loadUserTimezone(userId);
-    const to = todayInZone(tz);
-    const from = addDays(to, -28);
-    log('debug', `Requesting Polar activity from ${from} to ${to}`);
-    const response = await axios.get(
-      `${POLAR_API_BASE_URL}/users/activities?from=${from}&to=${to}`,
-      {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: 'application/json',
-        },
-      }
-    );
-    logRawResponse('polar', 'raw_activity_list', response.data);
-    const activitiesData = response.data || {};
-    const activities = Array.isArray(activitiesData)
-      ? activitiesData
-      : activitiesData.activities || activitiesData['activity-log'] || [];
-    log(
-      'info',
-      `Fetched ${activities.length} days of recent daily activity (List API) for user ${userId}.`
-    );
-    return activities;
-  } catch (error) {
-    log(
-      'error',
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      `Error fetching recent Polar daily activity (List API) for user ${userId}: ${error.message}`
-    );
-    return [];
+export function splitPolarRange(
+  startDate: string,
+  endDate: string
+): PolarDateRange[] {
+  const ranges: PolarDateRange[] = [];
+  let from = startDate;
+  while (compareDays(from, endDate) <= 0) {
+    const last = addDays(from, POLAR_MAX_RANGE_DAYS);
+    const to = compareDays(last, endDate) > 0 ? endDate : last;
+    ranges.push({ from, to });
+    from = addDays(to, 1);
   }
+  return ranges;
+}
+
+/**
+ * Fetch daily activity for a range, or the last 28 days without one. A failed
+ * part of a long range is skipped and listed in `failed`, so the rest is still
+ * returned.
+ */
+async function fetchDailyActivity(
+  userId: string,
+  accessToken: string | null | undefined,
+  startDate?: string | null,
+  endDate?: string | null
+): Promise<{ activities: PolarActivityRecord[]; failed: PolarDateRange[] }> {
+  const today = todayInZone(await loadUserTimezone(userId));
+  const end = endDate ?? today;
+  const start = startDate ?? addDays(end, -POLAR_MAX_RANGE_DAYS);
+  const activities: PolarActivityRecord[] = [];
+  const failed: PolarDateRange[] = [];
+  for (const { from, to } of splitPolarRange(start, end)) {
+    try {
+      log('debug', `Requesting Polar activity from ${from} to ${to}`);
+      const response = await axios.get(
+        `${POLAR_API_BASE_URL}/users/activities?from=${from}&to=${to}`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            Accept: 'application/json',
+          },
+        }
+      );
+      const data = response.data || {};
+      activities.push(
+        ...(Array.isArray(data)
+          ? data
+          : data.activities || data['activity-log'] || [])
+      );
+    } catch (error: unknown) {
+      failed.push({ from, to });
+      log(
+        'error',
+        `Error fetching Polar daily activity from ${from} to ${to} for user ${userId}: ${describeError(error)}`
+      );
+    }
+  }
+  logRawResponse('polar', 'raw_activity_list', activities);
+  log(
+    'info',
+    `Fetched ${activities.length} days of Polar daily activity for user ${userId}.`
+  );
+  return { activities, failed };
 }
 /**
  * Fetch Polar User Profile (for weight/height).
@@ -785,20 +806,23 @@ async function fetchRecentCardioLoad(
 }
 
 /**
- * Fetch recent Continuous Heart Rate data.
+ * Fetch continuous heart rate for one range from `splitPolarRange`. Polar
+ * requires both dates.
  */
-async function fetchRecentContinuousHeartRate(
+async function fetchContinuousHeartRate(
   userId: string,
-  accessToken: string | null | undefined
+  accessToken: string | null | undefined,
+  from: string,
+  to: string
 ): Promise<unknown> {
   if (!accessToken) return null;
   try {
     log(
       'info',
-      `Fetching recent Polar continuous heart rate data for user ${userId}...`
+      `Fetching Polar continuous heart rate from ${from} to ${to} for user ${userId}...`
     );
     const response = await axios.get(
-      `${POLAR_API_BASE_URL}/users/continuous-heart-rate`,
+      `${POLAR_API_BASE_URL}/users/continuous-heart-rate?from=${from}&to=${to}`,
       {
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -806,13 +830,12 @@ async function fetchRecentContinuousHeartRate(
         },
       }
     );
-    logRawResponse('polar', 'raw_continuous_heart_rate', response.data);
+    logRawResponse('polar', `raw_continuous_heart_rate_${from}`, response.data);
     return response.data;
   } catch (error: unknown) {
-    const errMessage = error instanceof Error ? error.message : String(error);
     log(
       'error',
-      `Error fetching recent Polar continuous heart rate data for user ${userId}: ${errMessage}`
+      `Error fetching Polar continuous heart rate from ${from} to ${to} for user ${userId}: ${describeError(error)}`
     );
     return null;
   }
@@ -1027,11 +1050,10 @@ export { fetchRecentPhysicalInfo };
 export { fetchExercises };
 export { fetchRecentExercises };
 export { fetchDailyActivity };
-export { fetchRecentDailyActivity };
 export { fetchRecentSleepData };
 export { fetchRecentNightlyRecharge };
 export { fetchRecentCardioLoad };
-export { fetchRecentContinuousHeartRate };
+export { fetchContinuousHeartRate };
 export { fetchRecentSpO2 };
 export { fetchRecentBodyTemperature };
 export { fetchRecentSkinTemperature };
@@ -1051,11 +1073,11 @@ export default {
   fetchExercises,
   fetchRecentExercises,
   fetchDailyActivity,
-  fetchRecentDailyActivity,
   fetchRecentSleepData,
   fetchRecentNightlyRecharge,
   fetchRecentCardioLoad,
-  fetchRecentContinuousHeartRate,
+  fetchContinuousHeartRate,
+  splitPolarRange,
   fetchRecentSpO2,
   fetchRecentBodyTemperature,
   fetchRecentSkinTemperature,

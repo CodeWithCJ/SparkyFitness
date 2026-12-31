@@ -11,6 +11,7 @@ import {
   needAdjustmentDirection,
   wordDeviceCode,
 } from '../../src/utils/sleepNight';
+import { expectScalableSleepText } from '../helpers/sleepLayout';
 
 /** The Skia plot is a stub that still hands the render prop a real layout. */
 jest.mock('victory-native', () => {
@@ -204,6 +205,27 @@ describe('SleepNightSection', () => {
     );
     expect(screen.getByTestId('sleep-night-training-load')).toHaveTextContent(
       /87$/
+    );
+  });
+
+  it('allows the sleep need and overnight time captions to wrap below their labels', () => {
+    renderSection();
+    for (const id of ['sleep-night-need', 'sleep-night-chart-heart_rate']) {
+      expect(
+        screen
+          .getByTestId(id)
+          .findAll((node) => node.props.className?.includes('flex-wrap')).length
+      ).toBeGreaterThan(0);
+    }
+    expect(screen.getByTestId('sleep-night-need')).toHaveTextContent(
+      /Sleep need7h 40m/
+    );
+    const value = screen.getByText('7h 40m');
+    expect(value.props.className).toContain('max-w-full');
+    expectScalableSleepText(
+      screen.getByText('Sleep need'),
+      value,
+      screen.getByTestId('sleep-night-chart-heart_rate-caption')
     );
   });
 
