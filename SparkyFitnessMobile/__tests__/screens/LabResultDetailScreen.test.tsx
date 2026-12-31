@@ -47,6 +47,7 @@ const marker = {
   markerId: null,
   name: 'HbA1c',
   unit: '%',
+  ref_range_unit: '%',
   ref_range_low: 4,
   ref_range_high: 5.6,
   latest: null,

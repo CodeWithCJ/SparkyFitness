@@ -22,6 +22,7 @@ const marker = (
   markerId: id,
   name,
   unit: 'mg/dL',
+  ref_range_unit: 'mg/dL',
   ref_range_low: null,
   ref_range_high: high,
   latest: latest && {

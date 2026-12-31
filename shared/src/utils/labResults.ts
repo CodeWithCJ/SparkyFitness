@@ -39,6 +39,16 @@ export interface LabMarker {
   latest: LabResultResponse | null;
 }
 
+/** Warning context only. Older servers return just the latest result. */
+export const labComparisonUnit = (
+  latest: LabResultResponse | null | undefined
+): string | null => {
+  if (!latest) return null;
+  if (latest.latest_numeric_unit !== undefined)
+    return latest.latest_numeric_unit;
+  return latest.value_numeric !== null ? latest.unit.trim() || null : null;
+};
+
 export const builtinMarkerId = (key: string) => `builtin:${key}`;
 export const customMarkerId = (id: string) => `custom:${id}`;
 
@@ -108,31 +118,21 @@ export const parseRangeBound = (
  * normalisation below. Only exact equivalences belong here: a value in one
  * spelling is numerically identical in the other, so no conversion is needed.
  */
-const UNIT_EQUIVALENTS: Readonly<Record<string, string>> = {
-  // 1 uIU/mL = 1 mIU/L
-  'uiu/ml': 'miu/l',
-  // Enzyme activity: IU/L and U/L are the same.
-  'iu/l': 'u/l',
-  // 1 ng/mL = 1 ug/L
-  'ug/l': 'ng/ml',
-  'mcg/dl': 'ug/dl',
-  // Blood counts: x10E3/uL, K/uL, thousand/uL are 10^3 per uL.
-  'x10e3/ul': '103/ul',
-  '10e3/ul': '103/ul',
-  'x10^3/ul': '103/ul',
-  '10^3/ul': '103/ul',
-  'k/ul': '103/ul',
-  'thousand/ul': '103/ul',
-  'x10e6/ul': '106/ul',
-  '10e6/ul': '106/ul',
-  'x10^6/ul': '106/ul',
-  '10^6/ul': '106/ul',
-  'm/ul': '106/ul',
-  'million/ul': '106/ul',
-  // eGFR is per 1.73 m2 of body surface whether or not the report prints it.
-  'ml/min/1.73': 'ml/min/1.73m2',
-  'ml/min/1.73m^2': 'ml/min/1.73m2',
-};
+const UNIT_EQUIVALENTS = new Map([
+  // Explicit legacy spellings. Never lowercase arbitrary prefixes (mIU vs MIU).
+  ['MG/DL', 'mg/dL'],
+  ['MEQ/L', 'mEq/L'],
+  ['uIU/mL', 'mIU/L'],
+  ['IU/L', 'U/L'],
+  ['ug/L', 'ng/mL'],
+  ['mcg/dL', 'ug/dL'],
+  ['K/uL', '10^3/uL'],
+  ['thousand/uL', '10^3/uL'],
+  ['M/uL', '10^6/uL'],
+  ['million/uL', '10^6/uL'],
+  ['mL/min/1.73', 'mL/min/1.73m2'],
+  ['mL/min/1.73m^2', 'mL/min/1.73m2'],
+]);
 
 /**
  * Markers whose ions carry one charge, where 1 mEq/L is exactly 1 mmol/L. It
@@ -146,22 +146,25 @@ const MONOVALENT_MARKER_KEYS: ReadonlySet<string> = new Set([
   'bicarbonate',
 ]);
 
-/** "mg/dL" and "MG/DL " are the same unit; "µ" and "u" are interchangeable. */
+// Only normalize notation. No arithmetic or changes to the stored unit.
 const normalizeUnit = (
   unit: string | null | undefined,
   markerKey: string | null | undefined
 ): string => {
-  let base = (unit ?? '')
-    .toLowerCase()
+  const spelling = (unit ?? '')
+    .trim()
     .replace(/\s+/g, '')
     .replace(/[µμ]/g, 'u')
-    .replace(/²/g, '2')
-    .replace(/³/g, '3')
-    .replace(/⁶/g, '6');
-  if (base === 'meq/l' && markerKey && MONOVALENT_MARKER_KEYS.has(markerKey)) {
-    base = 'mmol/l';
+    .replace(/(^|\/)([fmunpdkM]?)l(?=$|\/)/g, '$1$2L')
+    .replace(/²/g, '^2')
+    .replace(/³/g, '^3')
+    .replace(/⁶/g, '^6')
+    .replace(/^[xX]?10[eE^]([36])\/uL$/, '10^$1/uL');
+  const base = UNIT_EQUIVALENTS.get(spelling) ?? spelling;
+  if (base === 'mEq/L' && markerKey && MONOVALENT_MARKER_KEYS.has(markerKey)) {
+    return 'mmol/L';
   }
-  return UNIT_EQUIVALENTS[base] ?? base;
+  return base;
 };
 
 /**
@@ -233,11 +236,14 @@ export const effectiveLabRange = (
   if (own) {
     return { low: result.ref_range_low, high: result.ref_range_high };
   }
-  const otherUnit =
-    result?.unit &&
-    fallback.ref_range_unit &&
-    !sameLabUnit(result.unit, fallback.ref_range_unit, fallback.markerKey);
-  if (otherUnit) return { low: null, high: null };
+  if (
+    result &&
+    (!result.unit?.trim() ||
+      !fallback.ref_range_unit?.trim() ||
+      !sameLabUnit(result.unit, fallback.ref_range_unit, fallback.markerKey))
+  ) {
+    return { low: null, high: null };
+  }
   return {
     low: fallback.ref_range_low ?? null,
     high: fallback.ref_range_high ?? null,
@@ -277,31 +283,18 @@ export type LabHistoryPoint = {
  * values in different units do not share a scale. On a given day, timed results
  * follow date-only results. Break ties in reverse of the newest-first API.
  *
- * A result saved without a unit is read in the marker's unit, as its range
- * is. So with a known chart unit it is plotted only when it carries no range
- * of its own (a range would be in an unknown unit) and the marker's range is
- * in the chart unit. With a blank chart unit, blank-unit results all belong.
- * `markerRangeUnit` is that unit; leave it out while the marker is unknown.
+ * Missing units stay in history, outside every chart. If no scale was
+ * requested, use the first numeric result with a recorded unit.
  */
 export const labPlottedResults = (
   results: LabResultResponse[],
-  unit?: string,
-  markerRangeUnit?: string
+  unit = results.find((r) => r.value_numeric !== null && r.unit.trim())?.unit,
+  // Older callers pass the marker range unit. It cannot supply a result unit.
+  _markerRangeUnit?: string
 ): LabResultResponse[] =>
   results
     .filter((r) => {
-      if (r.value_numeric === null) return false;
-      if (unit === undefined) return true;
-      if (r.unit.trim() === '') {
-        if (unit.trim() === '') return true;
-        const hasOwnRange =
-          r.ref_range_low !== null || r.ref_range_high !== null;
-        return (
-          !hasOwnRange &&
-          (markerRangeUnit === undefined ||
-            sameLabUnit(markerRangeUnit, unit, r.marker_key))
-        );
-      }
+      if (r.value_numeric === null || !r.unit.trim()) return false;
       return sameLabUnit(r.unit, unit, r.marker_key);
     })
     .sort(compareLabResults);

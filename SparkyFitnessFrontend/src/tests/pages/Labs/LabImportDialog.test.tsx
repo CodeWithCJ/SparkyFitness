@@ -766,6 +766,57 @@ describe('LabImportDialog', () => {
     expect(screen.getByText('New marker')).toBeInTheDocument();
   });
 
+  it('keeps edited sodium bounds through typing and reopening equivalent units', async () => {
+    api.scanLabReport.mockResolvedValue({
+      report: {
+        ...scanResponse.report,
+        results: [
+          {
+            name: 'Sodium',
+            marker_key: 'sodium',
+            value: 140,
+            unit: 'mEq/L',
+            ref_low: 135,
+            ref_high: 145,
+          },
+        ],
+      },
+    });
+    api.importLabReport.mockResolvedValue({
+      report: {} as never,
+      results: [result()],
+    });
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+    const edit = async () =>
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Edit Sodium' })
+      );
+    const apply = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    const type = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await edit();
+    type('Low', '136');
+    type('High', '144');
+    type('Unit', 'm');
+    expect(screen.getByLabelText('Low')).toHaveValue('');
+    type('Unit', 'mmol/L');
+    expect(screen.getByLabelText('Low')).toHaveValue('136');
+    apply();
+    await edit();
+    type('Unit', 'mEq/L');
+    expect(screen.getByLabelText('High')).toHaveValue('144');
+    apply();
+    fireEvent.click(screen.getByRole('button', { name: /Save 1 result/ }));
+    await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(1));
+    expect(first(api.importLabReport.mock.calls)[0].results[0]).toMatchObject({
+      unit: 'mEq/L',
+      ref_range_low: 136,
+      ref_range_high: 144,
+    });
+  });
+
   it('moves a result to a built-in marker and saves the corrected range', async () => {
     api.scanLabReport.mockResolvedValue(scanResponse);
     api.importLabReport.mockResolvedValue({

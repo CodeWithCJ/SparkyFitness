@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  sameLabUnit,
   labImportEditFromForm,
   labImportMarkerSource,
   labImportSearchStart,
@@ -85,16 +86,41 @@ const LabImportRowEditor = ({
   // range follow the marker, so a range filled in for one unit is not kept
   // under another.
   const [unit, setUnit] = useState<string | undefined>();
-  const [range, setRange] = useState<{ low: string; high: string }>();
-
-  const next = labImportEditFromForm(edit, { marker, unit, range });
+  const [draftRange, setDraftRange] = useState<{
+    unit: string;
+    low: string;
+    high: string;
+  }>();
+  const markerKey = marker
+    ? marker.kind === 'builtin'
+      ? marker.key
+      : null
+    : row.target.kind === 'builtin'
+      ? row.target.preset.key
+      : null;
+  // Keep the typed bounds while the user is midway through typing another
+  // spelling. Only show and apply them in their own unit.
+  const range =
+    draftRange &&
+    (!draftRange.unit.trim() ||
+      sameLabUnit(draftRange.unit, unit ?? row.unit, markerKey))
+      ? draftRange
+      : undefined;
+  const previous = edit.range ? { ...edit, unit: row.unit } : edit;
+  const next = labImportEditFromForm(
+    previous,
+    { marker, unit, range },
+    markerKey
+  );
   // While the typed range is not valid, the rest still shows what it brings.
   const preview = previewLabImportRow(
     row,
     markers,
     labels,
     sex,
-    next ?? labImportEditFromForm(edit, { marker, unit }) ?? edit,
+    next ??
+      labImportEditFromForm(previous, { marker, unit }, markerKey) ??
+      edit,
     aliases
   );
   const shownRange = range ?? {
@@ -188,7 +214,13 @@ const LabImportRowEditor = ({
             id={`${id}-low`}
             inputMode="decimal"
             value={shownRange.low}
-            onChange={(e) => setRange({ ...shownRange, low: e.target.value })}
+            onChange={(e) =>
+              setDraftRange({
+                ...shownRange,
+                unit: preview.unit,
+                low: e.target.value,
+              })
+            }
           />
         </div>
         <div className="space-y-1">
@@ -197,7 +229,13 @@ const LabImportRowEditor = ({
             id={`${id}-high`}
             inputMode="decimal"
             value={shownRange.high}
-            onChange={(e) => setRange({ ...shownRange, high: e.target.value })}
+            onChange={(e) =>
+              setDraftRange({
+                ...shownRange,
+                unit: preview.unit,
+                high: e.target.value,
+              })
+            }
           />
         </div>
       </div>

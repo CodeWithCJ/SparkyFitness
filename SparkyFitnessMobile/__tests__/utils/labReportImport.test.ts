@@ -120,9 +120,23 @@ describe('planLabImport', () => {
     expect(row?.range).toEqual({ low: null, high: null });
   });
 
-  it('uses the marker unit when the report prints none', () => {
-    const [row] = planLabImport([scanned({ unit: null })], noMarkers, {}, null);
-    expect(row?.unit).toBe('mg/dL');
+  it('leaves a missing unit blank and only keeps ranges from the report', () => {
+    const [row] = planLabImport(
+      [scanned({ unit: null, ref_low: null, ref_high: null })],
+      noMarkers,
+      {},
+      null
+    );
+    expect(row?.unit).toBe('');
+    expect(row?.range).toEqual({ low: null, high: null });
+    const [printed] = planLabImport(
+      [scanned({ unit: ' ', ref_low: 1, ref_high: 5 })],
+      noMarkers,
+      {},
+      null
+    );
+    expect(printed?.unit).toBe('');
+    expect(printed?.range).toEqual({ low: 1, high: 5 });
   });
 
   it('matches an unrecognised name to one of the user markers, ignoring case', () => {
@@ -180,6 +194,30 @@ describe('planLabImport', () => {
     expect(row?.warning).toBe('unit_differs');
     expect(row?.earlierUnit).toBe('mg/dL');
     expect(row?.blocked).toBeNull();
+  });
+
+  it('checks the last numeric unit of built-in and custom markers across blank units', () => {
+    const history = { unit: '', latest_numeric_unit: 'mmol/L' };
+    const markers = buildLabMarkers(
+      [custom('ApoB')],
+      [
+        latest({ ...history, marker_key: 'ldl' }),
+        latest({ ...history, custom_marker_id: 'm1' }),
+      ]
+    );
+    const rows = planLabImport(
+      [scanned({}), scanned({ name: 'ApoB', marker_key: null })],
+      markers,
+      {},
+      null
+    );
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        warning: 'unit_differs',
+        earlierUnit: 'mmol/L',
+        unit: 'mg/dL',
+      });
+    }
   });
 
   it('does not flag the same unit spelled differently', () => {
@@ -355,6 +393,86 @@ describe('planLabImport with corrections', () => {
     );
     expect(row?.unit).toBe('mmol/L');
     expect(row?.range).toEqual({ low: 1, high: 3 });
+  });
+
+  it('never relabels printed bounds when correcting a known unit', () => {
+    const rows = [scanned({ unit: 'mg/dL', ref_low: 70, ref_high: 99 })];
+    const [changed] = planLabImport(rows, noMarkers, {}, null, {
+      0: { unit: 'mmol/L' },
+    });
+    expect(changed?.range).toEqual({ low: null, high: null });
+    expect(changed?.reportRange).toEqual({ low: 70, high: 99 });
+    const replacement = { low: 4, high: 6 };
+    const [corrected] = planLabImport(rows, noMarkers, {}, null, {
+      0: { unit: 'mmol/L', range: replacement },
+    });
+    expect(corrected?.range).toEqual(replacement);
+    expect(
+      labImportEditFromForm(
+        { unit: 'mg/dL', range: replacement },
+        { unit: 'mmol/L' }
+      )
+    ).toEqual({ unit: 'mmol/L', firstUnit: 'mg/dL' });
+  });
+
+  it('ties previously unitless printed bounds to the first accepted unit across edits', () => {
+    const scan = [scanned({ unit: null, ref_low: 70, ref_high: 99 })];
+    const first = labImportEditFromForm({}, { unit: 'mg/dL' })!;
+    const second = labImportEditFromForm(first, { unit: 'mmol/L' })!;
+    const cleared = labImportEditFromForm(second, { unit: '' })!;
+    const third = labImportEditFromForm(cleared, { unit: 'mmol/L' })!;
+    for (const edit of [first, second, cleared, third]) {
+      const rows = planLabImport(scan, noMarkers, {}, null, { 0: edit });
+      const keep = edit === first;
+      expect(rows[0]?.range).toEqual({
+        low: keep ? 70 : null,
+        high: keep ? 99 : null,
+      });
+      const saved = labImportBody(rows, {
+        labName: null,
+        date: '2026-09-12',
+        values: { 0: 95 },
+      });
+      expect(saved.results[0]).toMatchObject({
+        unit: edit.unit,
+        ref_range_low: keep ? 70 : null,
+        ref_range_high: keep ? 99 : null,
+      });
+    }
+  });
+
+  it('previews and saves a compatible fallback after correcting a unit when no bounds were printed', () => {
+    const scan = [
+      scanned({ ...fasting, marker_key: 'fasting_glucose', unit: 'mmol/L' }),
+    ];
+    const row = planLabImport(scan, noMarkers, {}, null)[0]!;
+    const edit = { unit: 'mg/dL' };
+    const preview = previewLabImportRow(row, noMarkers, {}, null, edit);
+    expect(preview.reportRange).toBeNull();
+    expect(preview.range).toEqual({ low: 70, high: 99 });
+    const rows = planLabImport(scan, noMarkers, {}, null, { 0: edit });
+    expect(rows[0]?.range).toEqual(preview.range);
+    expect(
+      labImportBody(rows, {
+        labName: null,
+        date: '2026-09-12',
+        values: { 0: 95 },
+      }).results[0]
+    ).toMatchObject({ unit: 'mg/dL', ref_range_low: 70, ref_range_high: 99 });
+  });
+
+  it('uses the resolved marker for equivalent units on an edited interval', () => {
+    const current = { unit: 'mEq/L', range: { low: 136, high: 144 } };
+    expect(
+      labImportEditFromForm(current, { unit: 'mmol/L' }, 'sodium')?.range
+    ).toEqual(current.range);
+    expect(
+      labImportEditFromForm(
+        current,
+        { unit: 'mmol/L', marker: { kind: 'builtin', key: 'magnesium' } },
+        'sodium'
+      )?.range
+    ).toBeUndefined();
   });
 
   it('drops a marker range that does not fit a corrected unit', () => {

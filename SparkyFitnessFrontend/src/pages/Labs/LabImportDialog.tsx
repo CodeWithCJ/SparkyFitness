@@ -290,7 +290,7 @@ const LabImportDialog = ({
             {rows
               ? t(
                   'labs.import.editHintWeb',
-                  "Check the values against your report. Click a name to change its marker, unit or range. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none."
+                  'Check each value, unit and reference range against your report. Select a measurement to correct it. Results without a unit stay in history and are left off the chart.'
                 )
               : t(
                   'labs.import.introWeb',
@@ -515,7 +515,7 @@ const LabImportDialog = ({
                     }
                   />
                   <span className="w-20 text-sm text-muted-foreground">
-                    {row.unit}
+                    {row.unit || t('labs.unknownUnit', 'Unit missing')}
                   </span>
                   {editing === row.key && !frozen && (
                     <LabImportRowEditor

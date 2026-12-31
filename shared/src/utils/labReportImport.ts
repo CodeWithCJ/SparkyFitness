@@ -13,6 +13,7 @@ import {
 import type { LabReportScanResult } from '../schemas/api/LabReportScan.api.zod.ts';
 import {
   buildLabPickerOptions,
+  labComparisonUnit,
   labPresetName,
   parseRangeBound,
   resolveLabMarkerAlias,
@@ -47,6 +48,8 @@ export type LabImportMarkerChoice =
 export interface LabImportEdit {
   marker?: LabImportMarkerChoice;
   unit?: string;
+  /** First accepted unit for printed bounds when the scan had no unit. */
+  firstUnit?: string;
   range?: RangeBounds;
 }
 
@@ -60,7 +63,7 @@ export interface LabImportRow {
   target:
     | { kind: 'builtin'; preset: LabMarkerPreset }
     | { kind: 'custom'; name: string; existing: boolean };
-  /** The unit saved with the result: the one the report prints, else the marker's. */
+  /** The unit saved with the result: the printed or corrected unit, blank if unknown. */
   unit: string;
   /** The unit of the marker's earlier results, when it has any. */
   earlierUnit: string | null;
@@ -136,7 +139,7 @@ const planRow = (
     title = labPresetName(preset, labels);
     target = { kind: 'builtin', preset };
     identity = `key:${preset.key}`;
-    earlierUnit = earlier?.latest ? earlier.unit : null;
+    earlierUnit = labComparisonUnit(earlier?.latest);
     const range = labPresetRange(preset, sex);
     defaultRange = { low: range.low, high: range.high };
     defaultRangeUnit = preset.unit;
@@ -148,7 +151,7 @@ const planRow = (
       existing: !!custom,
     };
     identity = `name:${(custom?.name ?? name).toLowerCase()}`;
-    earlierUnit = custom?.latest ? custom.unit : null;
+    earlierUnit = labComparisonUnit(custom?.latest);
     defaultRange = {
       low: custom?.ref_range_low ?? null,
       high: custom?.ref_range_high ?? null,
@@ -156,16 +159,14 @@ const planRow = (
     defaultRangeUnit = custom?.ref_range_unit ?? '';
   }
 
-  const unit =
-    edit.unit?.trim() ?? (printedUnit || (preset?.unit ?? custom?.unit ?? ''));
-  // The marker's own range is in the marker's unit, so a result in another
-  // unit, or with its unit cleared, takes none rather than a range that may
-  // not fit it.
+  const unit = edit.unit?.trim() ?? printedUnit;
+  const rangeUnit = printedUnit || edit.firstUnit;
+  const printedRangeApplies =
+    !rangeUnit || sameLabUnit(rangeUnit, unit, preset?.key);
   const fallbackRange =
-    defaultRangeUnit !== '' &&
-    (unit === '' || !sameLabUnit(unit, defaultRangeUnit, preset?.key))
-      ? { low: null, high: null }
-      : defaultRange;
+    unit && sameLabUnit(unit, defaultRangeUnit, preset?.key)
+      ? defaultRange
+      : { low: null, high: null };
 
   return {
     key,
@@ -176,7 +177,13 @@ const planRow = (
     target,
     unit,
     earlierUnit,
-    range: edit.range ?? reportRange ?? fallbackRange,
+    range:
+      edit.range ??
+      (reportRange === null
+        ? fallbackRange
+        : printedRangeApplies
+          ? reportRange
+          : { low: null, high: null }),
     reportRange,
     fasting:
       result.fasting ??
@@ -312,9 +319,23 @@ export function labImportEditFromForm(
     marker?: LabImportMarkerChoice;
     unit?: string;
     range?: { low: string; high: string };
-  }
+  },
+  resolvedMarkerKey?: string | null
 ): LabImportEdit | null {
+  const marker = form.marker ?? current.marker;
+  const markerKey = marker
+    ? marker.kind === 'builtin'
+      ? marker.key
+      : null
+    : resolvedMarkerKey;
   let range = current.range;
+  if (
+    form.unit !== undefined &&
+    current.unit &&
+    !sameLabUnit(current.unit, form.unit, markerKey)
+  ) {
+    range = undefined;
+  }
   if (form.range) {
     const low = parseRangeBound(form.range.low);
     const high = parseRangeBound(form.range.high);
@@ -327,10 +348,17 @@ export function labImportEditFromForm(
     }
     range = { low: low.value, high: high.value };
   }
-  const marker = form.marker ?? current.marker;
   const unit = form.unit ?? current.unit;
+  // The first accepted unit already lives in edit.unit. Remember it
+  // separately only when it would be overwritten, even by a blank.
+  const firstUnit =
+    current.firstUnit ??
+    (form.unit !== undefined && current.unit?.trim() !== form.unit.trim()
+      ? current.unit?.trim()
+      : undefined);
   return {
     ...(marker ? { marker } : {}),
+    ...(firstUnit ? { firstUnit } : {}),
     ...(unit !== undefined ? { unit: unit.trim() } : {}),
     ...(range ? { range } : {}),
   };
