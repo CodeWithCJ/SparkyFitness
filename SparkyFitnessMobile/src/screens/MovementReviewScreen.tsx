@@ -297,7 +297,6 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
 
   useEffect(() => {
     if (!playAsLive) return;
-    replayRef.current?.reset(getReplayConfig());
     stepSimTo(playhead, false);
     // Re-simulate immediately when view, joint, side, slowMotion, part, or guide changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -695,7 +694,8 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                     setSelectedPartIdx(idx);
                     setView(part.suggestedView);
                     setEdited(null);
-                    seek(part.startMs);
+                    setPlayhead(part.startMs);
+                    if (videoUri) seekVideo(player, part.startMs);
                   }}
                   className={`px-3 py-1.5 rounded-full ${
                     selectedPartIdx === idx ? 'bg-accent-fill' : 'bg-background'

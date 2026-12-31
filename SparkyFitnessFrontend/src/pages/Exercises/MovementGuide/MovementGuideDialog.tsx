@@ -289,7 +289,6 @@ export default function MovementGuideDialog({
 
   useEffect(() => {
     if (!playAsLive) return;
-    replayRef.current?.reset(getReplayConfig());
     stepSimTo(playheadMs);
     // Re-simulate when view, joint, side, slowMotion, part, or guide changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
