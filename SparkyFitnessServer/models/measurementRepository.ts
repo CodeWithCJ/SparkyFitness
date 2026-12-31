@@ -1575,10 +1575,6 @@ async function lockCustomMeasurementDaysWithClient(
   );
 }
 
-/**
- * The custom measurement upsert on a caller's client. A 'Daily' or 'Hourly'
- * write reads before it writes, so those need a transaction already begun.
- */
 async function lockWritableCustomCategoriesWithClient(
   client: PoolClient,
   userId: string,
@@ -1625,6 +1621,10 @@ async function lockWritableCustomCategoriesWithClient(
   }
 }
 
+/**
+ * The custom measurement upsert on a caller's client. A 'Daily' or 'Hourly'
+ * write reads before it writes, so those need a transaction already begun.
+ */
 async function upsertCustomMeasurementWithClient(
   client: PoolClient,
   userId: string,
@@ -1789,9 +1789,8 @@ async function upsertCustomMeasurement(
   userTimezone?: string | null
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
-  const inTransaction = true;
   try {
-    if (inTransaction) await client.query('BEGIN');
+    await client.query('BEGIN');
     const row = await upsertCustomMeasurementWithClient(
       client,
       userId,
@@ -1806,10 +1805,10 @@ async function upsertCustomMeasurement(
       source,
       userTimezone
     );
-    if (inTransaction) await client.query('COMMIT');
+    await client.query('COMMIT');
     return row;
   } catch (error) {
-    if (inTransaction) await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally {
     client.release();

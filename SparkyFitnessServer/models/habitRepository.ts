@@ -340,6 +340,7 @@ async function getRoutineAnswers(
        FROM custom_categories c
        WHERE c.user_id = $1
          AND c.is_routine = true
+         AND NOT c.is_archived
          AND c.data_type = 'boolean'
          AND c.name <> ALL($2::text[])
        ORDER BY c.name ASC`,
