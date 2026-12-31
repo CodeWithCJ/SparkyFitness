@@ -343,6 +343,13 @@ const options = {
               format: 'uuid',
               nullable: true,
             },
+            report_id: { type: 'string', format: 'uuid', nullable: true },
+            report_position: { type: 'integer', minimum: 0, nullable: true },
+            collected_time: {
+              type: 'string',
+              example: '08:30',
+              nullable: true,
+            },
             entry_date: { type: 'string', format: 'date' },
             value_numeric: { type: 'number', nullable: true },
             value_text: { type: 'string', nullable: true },
@@ -493,6 +500,95 @@ const options = {
             },
           },
         },
+        CreateLabReportInput: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['client_request_id', 'entry_date', 'results'],
+          properties: {
+            client_request_id: {
+              type: 'string',
+              format: 'uuid',
+              description: 'Reuse only to retry this save.',
+            },
+            entry_date: { type: 'string', format: 'date' },
+            collected_time: {
+              type: 'string',
+              example: '08:30',
+              pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$',
+              nullable: true,
+              description: 'Local collection time (HH:mm)',
+            },
+            lab_name: { type: 'string', maxLength: 200, nullable: true },
+            results: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 200,
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                description:
+                  'Provide one marker identifier or custom name and one numeric or text value.',
+                allOf: [
+                  {
+                    oneOf: [
+                      {
+                        required: ['marker_key'],
+                        properties: { marker_key: { type: 'string' } },
+                      },
+                      {
+                        required: ['custom_marker_id'],
+                        properties: { custom_marker_id: { type: 'string' } },
+                      },
+                      {
+                        required: ['custom_marker_name'],
+                        properties: { custom_marker_name: { type: 'string' } },
+                      },
+                    ],
+                  },
+                  {
+                    oneOf: [
+                      {
+                        required: ['value_numeric'],
+                        properties: { value_numeric: { type: 'number' } },
+                      },
+                      {
+                        required: ['value_text'],
+                        properties: { value_text: { type: 'string' } },
+                      },
+                    ],
+                  },
+                ],
+                properties: {
+                  marker_key: { type: 'string', nullable: true },
+                  custom_marker_id: {
+                    type: 'string',
+                    format: 'uuid',
+                    nullable: true,
+                  },
+                  custom_marker_name: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 120,
+                    nullable: true,
+                  },
+                  value_numeric: { type: 'number', nullable: true },
+                  value_text: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200,
+                    nullable: true,
+                  },
+                  unit: { type: 'string', maxLength: 40 },
+                  ref_range_low: { type: 'number', nullable: true },
+                  ref_range_high: { type: 'number', nullable: true },
+                  fasting: { type: 'boolean', nullable: true },
+                  explicit_marker: { type: 'boolean' },
+                  notes: { type: 'string', maxLength: 2000, nullable: true },
+                },
+              },
+            },
+          },
+        },
         MergeLabMarkersInput: z.toJSONSchema(mergeLabMarkersBodySchema, {
           target: 'openapi-3.0',
           io: 'input',
@@ -521,6 +617,13 @@ const options = {
                 id: { type: 'string', format: 'uuid' },
                 user_id: { type: 'string', format: 'uuid' },
                 lab_name: { type: 'string', nullable: true },
+                collected_time: {
+                  type: 'string',
+                  example: '08:30',
+                  nullable: true,
+                },
+                origin: { type: 'string', enum: ['manual', 'imported', 'csv'] },
+                revision: { type: 'integer', minimum: 1 },
                 collected_on: {
                   type: 'string',
                   format: 'date',
