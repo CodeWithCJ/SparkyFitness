@@ -111,7 +111,7 @@ function scoreHour(
     rain,
     dark,
     good:
-      slower <= 1 &&
+      slower <= 5 &&
       rain !== 'likely' &&
       penalties.wind < 4 &&
       temperature > -10,

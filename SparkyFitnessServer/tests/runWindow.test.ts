@@ -64,6 +64,12 @@ describe('chooseRunWindow', () => {
     });
   });
 
+  it('does not call a mild summer day hot', () => {
+    const mild = { temperatureCelsius: 19, dewPointCelsius: 13 };
+    const window = choose([hour(10, mild), hour(11, mild), hour(12, mild)]);
+    expect(window?.kind).not.toBe('leastBad');
+  });
+
   it('never picks a cool hour with a thunderstorm', () => {
     const window = choose([hour(7, { weatherCode: 95 }), hour(14, hot)]);
     expect(window).toMatchObject({

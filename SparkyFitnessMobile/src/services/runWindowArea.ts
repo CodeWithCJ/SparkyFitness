@@ -2,6 +2,9 @@ import * as Location from 'expo-location';
 import type { RunWindowArea } from '../stores/appPreferencesStore';
 import { addLog } from './LogService';
 
+/** The phone would not look a place up because location access is off. */
+export class RunWindowPermissionError extends Error {}
+
 const COORDINATES = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
 
 /** Two decimals, about a kilometre: all the forecast needs. */
@@ -30,6 +33,10 @@ export async function findRunWindowArea(
       lon = found.longitude;
     } catch (error) {
       addLog(`[Run Window] Could not look up the area: ${error}`, 'WARNING');
+      const code = (error as { code?: string } | null)?.code ?? '';
+      if (/unauthorized|permission/i.test(`${code} ${error}`)) {
+        throw new RunWindowPermissionError();
+      }
       return null;
     }
   }

@@ -16,7 +16,10 @@ import Switch from '../components/ui/Switch';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
-import { findRunWindowArea } from '../services/runWindowArea';
+import {
+  findRunWindowArea,
+  RunWindowPermissionError,
+} from '../services/runWindowArea';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { formatHourLabel } from '../utils/entryTimeDisplay';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -43,6 +46,7 @@ const RunWindowSettingsScreen: React.FC<Props> = () => {
   const [typed, setTyped] = useState(area?.label ?? '');
   const [finding, setFinding] = useState(false);
   const [notFound, setNotFound] = useState(false);
+  const [needsPermission, setNeedsPermission] = useState(false);
 
   const header = useScreenHeader({
     title: t('runWindowSettings.title', {
@@ -67,9 +71,16 @@ const RunWindowSettingsScreen: React.FC<Props> = () => {
       return;
     }
     setFinding(true);
-    const found = await findRunWindowArea(typed);
+    let found: Awaited<ReturnType<typeof findRunWindowArea>> = null;
+    let denied = false;
+    try {
+      found = await findRunWindowArea(typed);
+    } catch (error) {
+      denied = error instanceof RunWindowPermissionError;
+    }
     setFinding(false);
-    setNotFound(found === null);
+    setNeedsPermission(denied);
+    setNotFound(found === null && !denied);
     if (found) setArea(found);
   };
 
@@ -157,7 +168,7 @@ const RunWindowSettingsScreen: React.FC<Props> = () => {
             <Text className="text-text-secondary text-sm mt-1 mb-3">
               {t('runWindowSettings.areaSubtitle', {
                 defaultValue:
-                  'Used when the phone has no last known place. A town, postcode or "latitude, longitude". It stays on this phone, and only the rounded place goes to your weather provider.',
+                  'Used when the phone has no last known place. A town, postcode or "latitude, longitude". Coordinates stay on this phone; a town or postcode is looked up by the map service on the phone. Only the rounded place goes to your weather provider.',
               })}
             </Text>
             <FormInput
@@ -169,6 +180,7 @@ const RunWindowSettingsScreen: React.FC<Props> = () => {
               onChangeText={(text) => {
                 setTyped(text);
                 setNotFound(false);
+                setNeedsPermission(false);
               }}
               autoCorrect={false}
               returnKeyType="done"
@@ -179,6 +191,14 @@ const RunWindowSettingsScreen: React.FC<Props> = () => {
                 {t('runWindowSettings.areaNotFound', {
                   defaultValue:
                     'That place was not found. Try a town or coordinates.',
+                })}
+              </Text>
+            ) : null}
+            {needsPermission ? (
+              <Text className="text-icon-danger text-sm mt-2">
+                {t('runWindowSettings.areaNeedsPermission', {
+                  defaultValue:
+                    'Looking up a town needs location access. Allow location for this app, or type coordinates.',
                 })}
               </Text>
             ) : null}

@@ -16916,8 +16916,9 @@
     "avoidDark": "Avoid the dark",
     "avoidDarkSubtitle": "Offers daylight hours when there are any.",
     "area": "My area",
-    "areaSubtitle": "Used when the phone has no last known place. A town, postcode or \"latitude, longitude\". It stays on this phone, and only the rounded place goes to your weather provider.",
+    "areaSubtitle": "Used when the phone has no last known place. A town, postcode or \"latitude, longitude\". Coordinates stay on this phone; a town or postcode is looked up by the map service on the phone. Only the rounded place goes to your weather provider.",
     "areaNotFound": "That place was not found. Try a town or coordinates.",
+    "areaNeedsPermission": "Looking up a town needs location access. Allow location for this app, or type coordinates.",
     "saveArea": "Save area"
   }
 }
