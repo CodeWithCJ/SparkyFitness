@@ -190,7 +190,10 @@ export async function getTrimState(
     if (!entry) throw notFound();
     const edit = await edits.getEditByEntry(client, entryId);
     const parts = edit ? edit.original : await edits.readParts(client, entryId);
-    const canTrim = hasRoute(parts) && parts.points.length > 2;
+    // Only the owner is offered the controls and the full recording: a viewer
+    // acting for them would otherwise get the part a trim removed.
+    const canTrim =
+      actingUserId === userId && hasRoute(parts) && parts.points.length > 2;
     const distance = parts.entry.distance;
     const duration = parts.entry.duration_minutes;
     return {
