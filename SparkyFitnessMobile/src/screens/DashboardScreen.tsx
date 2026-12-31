@@ -35,7 +35,9 @@ import ActionSheet, {
   type ActionSheetRef,
 } from '../components/ActionSheet';
 import DateNavigator from '../components/DateNavigator';
-import HideableHeader from '../components/HideableHeader';
+import HideableHeader, {
+  DEFAULT_HIDEABLE_HEADER_HEIGHT,
+} from '../components/HideableHeader';
 import { useHideNativeHeaderOnScroll } from '../hooks/useHideNativeHeaderOnScroll';
 import FamilyDashboardView from '../components/FamilyDashboardView';
 import HydrationReminderReconciler from '../components/HydrationReminderReconciler';
@@ -465,8 +467,15 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
 
   const accentColor = useCSSVariable('--color-accent-primary') as string;
   const [refreshing, setRefreshing] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(
+    DEFAULT_HIDEABLE_HEADER_HEIGHT
+  );
+  const showHideableHeader =
+    !usesNativeTabs &&
+    (showCardGallery || (!isConnectionLoading && (isConnected || isOffline)));
+  const topHeaderOffset = showHideableHeader ? headerHeight : 0;
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
-  const onTabBarScroll = useHideTabBarOnScroll();
+  const onTabBarScroll = useHideTabBarOnScroll(topHeaderOffset);
 
   useLayoutEffect(() => {
     syncNativeHeaderDatePicker();
@@ -572,7 +581,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: 16,
-          paddingTop: nativePageTopPadding,
+          paddingTop: nativePageTopPadding + topHeaderOffset,
           paddingBottom: 80 + activeWorkoutBarPadding,
         }}
         showsVerticalScrollIndicator={false}
@@ -584,6 +593,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           <RefreshControl
             refreshing={false}
             onRefresh={() => void recheckConnection()}
+            progressViewOffset={topHeaderOffset}
             tintColor={accentColor || '#3B82F6'}
           />
         }
@@ -603,7 +613,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   };
 
   // Render content based on state
-  const dashboardView = `${selectedDate}|${connectionStatus}|${showCardGallery}`;
+  const dashboardView = `${selectedDate}|${connectionStatus}|${showCardGallery}|${viewingFamilyUser?.userId ?? activePage.id}`;
   useHideNativeHeaderOnScroll({
     active: usesNativeTabs && !verticalBar,
     enabled: true,
@@ -619,7 +629,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           className="flex-1 bg-background"
           contentContainerStyle={{
             paddingHorizontal: 16,
-            paddingTop: nativePageTopPadding,
+            paddingTop: nativePageTopPadding + topHeaderOffset,
             paddingBottom: 80 + activeWorkoutBarPadding,
           }}
           onScroll={onTabBarScroll}
@@ -672,6 +682,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           scrollRef={scrollViewRef}
           date={selectedDate}
           bottomPadding={80 + activeWorkoutBarPadding}
+          topPadding={topHeaderOffset}
         />
       );
     }
@@ -690,7 +701,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           contentInsetAdjustmentBehavior={
             usesNativeTabs ? 'automatic' : 'never'
           }
-          contentContainerStyle={{ flexGrow: 1 }}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingTop: nativePageTopPadding + topHeaderOffset,
+          }}
         >
           {usesNativeTabs && pageBar}
           <AccountNoticeCard />
@@ -712,6 +726,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           className="flex-1 px-4"
           contentContainerStyle={{
             flexGrow: 1,
+            paddingTop: nativePageTopPadding + topHeaderOffset,
             paddingBottom: 80 + activeWorkoutBarPadding,
           }}
           contentInsetAdjustmentBehavior={
@@ -753,8 +768,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: 16,
-          // Room under the large title when a side bar is present.
-          paddingTop: nativePageTopPadding,
+          // Reserve space for the title and page controls.
+          paddingTop: nativePageTopPadding + topHeaderOffset,
           paddingBottom: 80 + activeWorkoutBarPadding,
         }}
         showsVerticalScrollIndicator={false}
@@ -766,6 +781,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
+            progressViewOffset={topHeaderOffset}
             tintColor={accentColor || '#3B82F6'}
           />
         }
@@ -822,32 +838,37 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   return (
     <View className="flex-1 bg-background">
       <HydrationReminderReconciler />
-      {showCardGallery ||
-      (!isConnectionLoading && (isConnected || isOffline)) ? (
-        <HideableHeader>
-          <DateNavigator
-            skipTopInset
-            reduceBottomPadding={showPageBar}
-            title={t('navigation.dashboard', { defaultValue: 'Dashboard' })}
-            selectedDate={selectedDate}
-            onPreviousDay={goToPreviousDay}
-            onNextDay={goToNextDay}
-            onToday={goToToday}
-            onDatePress={openCalendar}
-            action={
-              hasFamilyUsers
-                ? {
-                    icon: 'people',
-                    accessibilityLabel: familyToggleLabel,
-                    onPress: toggleFamilyDashboard,
-                  }
-                : undefined
-            }
-          />
-        </HideableHeader>
-      ) : null}
-      {(showCardGallery || isConnected || isOffline) && pageBar}
-      {renderedContent}
+      <HideableHeader
+        header={
+          showHideableHeader ? (
+            <>
+              <DateNavigator
+                skipTopInset
+                reduceBottomPadding={showPageBar}
+                title={t('navigation.dashboard', { defaultValue: 'Dashboard' })}
+                selectedDate={selectedDate}
+                onPreviousDay={goToPreviousDay}
+                onNextDay={goToNextDay}
+                onToday={goToToday}
+                onDatePress={openCalendar}
+                action={
+                  hasFamilyUsers
+                    ? {
+                        icon: 'people',
+                        accessibilityLabel: familyToggleLabel,
+                        onPress: toggleFamilyDashboard,
+                      }
+                    : undefined
+                }
+              />
+              {pageBar}
+            </>
+          ) : null
+        }
+        onHeightChange={setHeaderHeight}
+      >
+        {renderedContent}
+      </HideableHeader>
       <ActionSheet
         ref={familySheetRef}
         title={t('dashboard.chooseProfile', {

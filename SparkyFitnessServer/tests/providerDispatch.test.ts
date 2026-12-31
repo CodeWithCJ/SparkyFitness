@@ -957,6 +957,61 @@ describe('dispatchAiRequest — text-only structured request shapes', () => {
     expect(gc.responseSchema.propertyOrdering).toEqual(['answer', 'nested']);
   });
 
+  // Gemini answers 400 INVALID_ARGUMENT to a `type` array (#4779).
+  it('gemini rewrites nullable type arrays at every level as nullable: true', async () => {
+    const jsonSchema: JsonSchemaNode = {
+      type: 'object',
+      properties: {
+        name: { type: ['string', 'null'] },
+        tags: { type: 'array', items: { type: 'string' } },
+        steps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              text: { type: 'string' },
+              section: { type: ['string', 'null'] },
+            },
+            required: ['text', 'section'],
+          },
+        },
+      },
+      required: ['name', 'tags', 'steps'],
+    };
+    const original = structuredClone(jsonSchema);
+    const m = mockFetch(googleBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({ service_type: 'google', api_key: 'gem-key' }),
+        jsonSchema,
+      })
+    );
+    const gc = captured(m).body.generationConfig as {
+      responseSchema: JsonSchemaNode;
+    };
+    expect(gc.responseSchema).toEqual({
+      type: 'object',
+      properties: {
+        name: { type: 'string', nullable: true },
+        tags: { type: 'array', items: { type: 'string' } },
+        steps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              text: { type: 'string' },
+              section: { type: 'string', nullable: true },
+            },
+            required: ['text', 'section'],
+          },
+        },
+      },
+      required: ['name', 'tags', 'steps'],
+    });
+    // The caller's schema is shared with the other providers.
+    expect(jsonSchema).toEqual(original);
+  });
+
   // Claude Opus 5.5, Sonnet 5.5 and Fable 5.1 reject a forced `tool_choice`
   // with a 400, so structured requests must not depend on one.
   it('anthropic requests JSON outputs with a strict schema, not a forced tool call', async () => {

@@ -31,6 +31,7 @@ import type {
   WorkoutFormat,
   WorkoutProgramFile,
   SocialPost,
+  SessionSplitSummary,
 } from '@workspace/shared';
 import type { FoodFormData } from '../components/FoodForm';
 import type { NutritionLabelScan } from '../utils/labelScanFood';
@@ -167,6 +168,7 @@ export type RootStackParamList = {
   WorkoutSplits: { goal?: WorkoutSplitGoal } | undefined;
   WorkoutFinder: undefined;
   RunnerRoutines: undefined;
+  HybridRace: undefined;
   WorkoutSplitImport: {
     splitId: string;
     trainer?: TrainerOptions;
@@ -605,6 +607,8 @@ export type RootStackParamList = {
     intervalRepsCompleted?: number;
     intervalStatus?: 'rx' | 'scaled';
     intervalScalingNotes?: string;
+    splitSummary?: SessionSplitSummary;
+    splitTargetSeconds?: number;
     /** Finished from the focus view: the summary is drawn as the Phone-Summary board. */
     focusStyle?: boolean;
   };

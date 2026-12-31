@@ -1090,6 +1090,29 @@ describe('DashboardScreen pull to refresh', () => {
     setCards('healthTrends', 'cycle');
   });
 
+  it('offsets pull to refresh by the measured header with page tabs', () => {
+    seedLayout((layout) => ({
+      ...layout,
+      pages: [
+        ...layout.pages,
+        { ...layout.pages[0], id: 'training', name: 'Training', cards: [] },
+      ],
+    }));
+    const view = renderDashboard();
+    const header = screen.getByTestId('hideable-header-content');
+
+    expect(
+      within(header).getByRole('tab', { name: 'Training' })
+    ).toBeOnTheScreen();
+    fireEvent(header, 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 140 } },
+    });
+
+    expect(view.UNSAFE_getByType(RefreshControl).props.progressViewOffset).toBe(
+      140
+    );
+  });
+
   it('refreshes preferences and sleep on a Sleep Snapshot-only page', async () => {
     setCards('sleepSnapshot');
     const date = useDiaryDateStore.getState().selectedDate;

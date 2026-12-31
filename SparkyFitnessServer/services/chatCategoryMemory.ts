@@ -26,11 +26,12 @@ export function chatCategoryKey(
   authenticatedUserId: string,
   userId: string,
   serviceConfigId: string,
-  conversationId?: string
+  conversationId?: string,
+  chatId?: string
 ): string | null {
   const id = conversationId?.trim();
   return id
-    ? `${authenticatedUserId}|${userId}|${serviceConfigId}|${id}`
+    ? `${authenticatedUserId}|${userId}|${serviceConfigId}|${chatId ?? 'original'}|${id}`
     : null;
 }
 

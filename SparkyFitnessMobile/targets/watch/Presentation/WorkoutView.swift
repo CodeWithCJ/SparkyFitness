@@ -288,7 +288,13 @@ private struct WaitingForWorkoutView: View {
 /// Format name and time left on the cap. Nil for an ordinary set workout.
 /// Rounds added on the phone are not in this yet: the watch still has only
 /// the sets it was armed with.
-private func intervalCaption(plan: ActiveWorkoutPlan?, now: Date) -> String? {
+private func intervalCaption(plan: ActiveWorkoutPlan?, partStartedAt: Date?, now: Date) -> String? {
+    if plan?.splitClock == true, let started = plan?.splitStartedAt ?? plan?.startedAt {
+        // Part time, then the race clock, both from when the race clock began.
+        let part = max(0, Int(now.timeIntervalSince(partStartedAt ?? started)))
+        let total = max(0, Int(now.timeIntervalSince(started)))
+        return String(format: "%d:%02d · %d:%02d", part / 60, part % 60, total / 60, total % 60)
+    }
     guard let format = plan?.workoutFormat?.lowercased(), format != "standard" else {
         return nil
     }
@@ -329,10 +335,11 @@ private func intervalCaption(plan: ActiveWorkoutPlan?, now: Date) -> String? {
 /// struct and with it a fresh publisher that never gets to fire.
 private struct IntervalCaptionView: View {
     let plan: ActiveWorkoutPlan?
+    let partStartedAt: Date?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            if let caption = intervalCaption(plan: plan, now: context.date) {
+            if let caption = intervalCaption(plan: plan, partStartedAt: partStartedAt, now: context.date) {
                 Text(caption)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.yellow)
@@ -596,7 +603,7 @@ private struct ActiveWorkoutView: View {
                 WorkoutTopLine()
             }
             if let format = store.plan?.workoutFormat?.lowercased(), format != "standard" {
-                IntervalCaptionView(plan: store.plan)
+                IntervalCaptionView(plan: store.plan, partStartedAt: store.partStartedAt)
             }
 
             Group {

@@ -172,6 +172,7 @@ function ScoresView({
   const start = addDays(date, -(days - 1));
   const byDay = new Map(range.days?.map((row) => [row.date, row]));
   const primary = settings.primary;
+  const waitingForScores = !scores && loading && !error && isConnected;
   const trend = Array.from(
     { length: days },
     (_, index) => byDay.get(addDays(start, index))?.[primary].score ?? null
@@ -190,7 +191,7 @@ function ScoresView({
       onPress={onPress}
       tone="cat-green"
     >
-      {!scores ? (
+      {!scores && !waitingForScores ? (
         <CardStatus
           label={t('dashboardAdditions.noScores', {
             defaultValue: 'No scores yet',
@@ -202,12 +203,19 @@ function ScoresView({
       ) : (
         <>
           <View
+            accessible={waitingForScores}
+            accessibilityLabel={
+              waitingForScores
+                ? t('common.loading', { defaultValue: 'Loading...' })
+                : undefined
+            }
+            accessibilityState={waitingForScores ? { busy: true } : undefined}
             className={
               wide ? 'flex-row gap-1' : 'items-center justify-center flex-1'
             }
           >
             {visible.map((key) => {
-              const value = scores[key].score;
+              const value = scores?.[key].score;
               const diameter = wide ? 51 : 75;
               return (
                 <View
@@ -226,18 +234,22 @@ function ScoresView({
                       size={diameter}
                       strokeWidth={6}
                     />
-                    <View className="absolute">
-                      <Headline compact={wide}>
-                        {value == null ? '—' : number(value)}
-                      </Headline>
-                    </View>
+                    {!waitingForScores && (
+                      <View className="absolute">
+                        <Headline compact={wide}>
+                          {value == null ? '—' : number(value)}
+                        </Headline>
+                      </View>
+                    )}
                   </View>
                   <Caption>
                     {key === 'recovery' && recoveryLabel
                       ? recoveryLabel
                       : additionLabels[key](t)}
                   </Caption>
-                  {value == null && <Caption>{reasons?.[key]}</Caption>}
+                  {!waitingForScores && value == null && (
+                    <Caption>{reasons?.[key]}</Caption>
+                  )}
                 </View>
               );
             })}

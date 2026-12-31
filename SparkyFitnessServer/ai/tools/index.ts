@@ -106,6 +106,8 @@ export interface ToolBuildContext {
   latestImageDataUrl?: string | null;
   /** The active AI service config ID from the current chat session, if known. */
   serviceConfigId?: string | null;
+  /** The chat this turn is in; absent for the original chat and over MCP. */
+  chatId?: string;
   /**
    * The signed-in person is an admin, so their own AI service may be on a
    * private network. The estimate tools pass it on, as the chat call does.

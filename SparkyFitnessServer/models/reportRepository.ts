@@ -24,6 +24,7 @@ import {
 } from '../utils/plannedEntrySql.js';
 import { CHECK_IN_SOURCES_SQL } from './measurementSourceRepository.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
+import { splitClockLegPredicateSql } from '../utils/splitClockLegs.js';
 import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
   effectiveLinkSql,
@@ -2042,6 +2043,7 @@ async function getRunCandidates(
          AND ee.distance > 0
          AND ee.duration_minutes > 0
          AND ee.exercise_name != 'Active Calories'
+         AND NOT ${splitClockLegPredicateSql('ee')}
        ORDER BY ee.entry_date ASC`,
       [userId, startDate, endDate]
     );

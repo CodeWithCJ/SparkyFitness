@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from functools import lru_cache
 from typing import Any
 
 from garminconnect.exercises import BY_NAME, EXERCISES
@@ -62,7 +63,7 @@ _PENALISED = {
 _PREFERRED = ("barbell", "dumbbell", "cable", "machine")
 
 # One word in Sparky, two in Garmin's names (or the other way round).
-_SPLIT_WORDS = {"pulldown": "pull down", "pullup": "pull up", "pushup": "push up", "situp": "sit up", "chinup": "chin up", "pushdown": "press down"}
+_SPLIT_WORDS = {"pulldown": "pull down", "pullup": "pull up", "pushup": "push up", "situp": "sit up", "chinup": "chin up", "pushdown": "press down", "pressdown": "press down"}
 
 
 def _tokens(text: str) -> list[str]:
@@ -105,6 +106,7 @@ _GENERIC_ALIASES = {
 _BY_CATEGORY_AND_KEY = {(e["category"], e["exercise"]): e for e in EXERCISES}
 
 
+@lru_cache(maxsize=1024)
 def match_garmin_exercise(name: str) -> dict[str, str] | None:
     """The Garmin catalog entry that best fits a Sparky exercise name, or None."""
     return _match(name)
@@ -139,6 +141,19 @@ def _match(name: str) -> dict[str, str] | None:
         if best is None or score < best[0]:
             best = (score, entry)
     return best[1] if best else None
+
+
+def garmin_matches(names: list[str]) -> list[dict[str, str] | None]:
+    """What each exercise is on Garmin, in order; None goes up as a generic step.
+
+    The server keeps these, so an exercise that comes back from Garmin under
+    its code is logged as the one that was sent.
+    """
+    hits = [match_garmin_exercise(name) for name in names]
+    return [
+        {"category": hit["category"], "exercise": hit["exercise"]} if hit else None
+        for hit in hits
+    ]
 
 
 def _int(value: Any, default: int) -> int:

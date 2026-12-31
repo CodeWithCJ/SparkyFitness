@@ -10,6 +10,7 @@ import chatRoutes from '../routes/chatRoutes.js';
 import {
   cancelChatTurn,
   getChatTurnStatus,
+  isOwnChat,
   markChatTurnFailed,
 } from '../models/chatRepository.js';
 import chatService, { claimChatTurn } from '../services/chatService.js';
@@ -28,13 +29,18 @@ vi.mock('../middleware/authMiddleware.js', () => ({
   },
 }));
 vi.mock('../services/chatService.js', () => ({
-  default: { processChatMessageStream: vi.fn() },
+  default: {
+    getSparkyChatHistory: vi.fn(async () => []),
+    processChatMessage: vi.fn(async () => ({ content: 'Hi' })),
+    processChatMessageStream: vi.fn(),
+  },
   claimChatTurn: vi.fn(),
   CHAT_REQUEST_TIMEOUT_MS: 300_000,
 }));
 vi.mock('../models/chatRepository.js', () => ({
   getChatTurnStatus: vi.fn(),
   cancelChatTurn: vi.fn(),
+  isOwnChat: vi.fn(),
   markChatTurnFailed: vi.fn(),
 }));
 vi.mock('../utils/adminCheck.js', () => ({
@@ -188,6 +194,7 @@ describe('/api/chat/stream approval capability', () => {
         undefined,
         undefined,
         undefined,
+        undefined,
         undefined
       );
     }
@@ -198,6 +205,65 @@ describe('/api/chat/stream approval capability', () => {
       .send({ messages: [], service_config_id: 'svc-1', approvals: 'true' });
     expect(result.status).toBe(400);
     expect(chatService.processChatMessageStream).not.toHaveBeenCalled();
+  });
+});
+
+describe('a request that names a chat', () => {
+  const messages = [{ role: 'user', content: 'Hello.' }];
+  const send = (path: string, fields: object) =>
+    path === '/sparky-chat-history'
+      ? request(app).get(`/api/chat${path}`).query(fields)
+      : request(app)
+          .post(`/api/chat${path}`)
+          .send({ messages, service_config_id: 'svc', ...fields });
+  const nothingRan = () => {
+    expect(claimChatTurn).not.toHaveBeenCalled();
+    expect(chatService.processChatMessage).not.toHaveBeenCalled();
+    expect(chatService.processChatMessageStream).not.toHaveBeenCalled();
+    expect(chatService.getSparkyChatHistory).not.toHaveBeenCalled();
+  };
+  const paths = ['/', '/stream', '/sparky-chat-history'];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(isOwnChat).mockResolvedValue(true);
+  });
+
+  it.each(paths)('%s refuses a chat that is not theirs', async (path) => {
+    vi.mocked(isOwnChat).mockResolvedValue(false);
+    const result = await send(path, { chatId: second, turnId: first });
+    expect(result.status).toBe(404);
+    expect(isOwnChat).toHaveBeenCalledWith(second, 'owner', 'owner');
+    nothingRan();
+  });
+
+  it.each(paths)('%s refuses an invalid chat or a coach too', async (path) => {
+    for (const fields of [
+      { chatId: 'nope' },
+      { chatId: second, coachId: first },
+    ]) {
+      expect((await send(path, fields)).status).toBe(400);
+    }
+    nothingRan();
+  });
+
+  it('passes the chat on to be read, saved and claimed', async () => {
+    vi.mocked(claimChatTurn).mockResolvedValue(false);
+    await send('/sparky-chat-history', { chatId: second });
+    await send('/', { chatId: second });
+    await send('/stream', { chatId: second, turnId: first });
+    await send('/', { chatId: 'ABCDEF00-0000-4000-8000-000000000003' });
+    // PostgreSQL returns IDs in lower case, and saved IDs are compared to this.
+    expect(
+      vi.mocked(chatService.processChatMessage).mock.calls[1]!.at(-1)
+    ).toBe('abcdef00-0000-4000-8000-000000000003');
+    for (const passed of [
+      chatService.getSparkyChatHistory,
+      chatService.processChatMessage,
+      claimChatTurn,
+    ]) {
+      expect(vi.mocked(passed).mock.calls[0]!.at(-1)).toBe(second);
+    }
   });
 });
 
@@ -298,6 +364,7 @@ describe('resumable chat turns', () => {
       first,
       expect.any(AbortSignal),
       expect.any(String),
+      undefined,
       undefined
     );
     expect(claimChatTurn).toHaveBeenCalledTimes(1);
@@ -448,6 +515,7 @@ it('records a claimed approval continuation setup failure and returns its durabl
     'owner',
     undefined,
     expect.any(Number),
+    undefined,
     undefined
   );
   expect(markChatTurnFailed).toHaveBeenCalledWith(
@@ -457,6 +525,27 @@ it('records a claimed approval continuation setup failure and returns its durabl
   );
   expect(response.status).toBe(422);
   expect(response.body).toEqual({ error });
+});
+
+it('says a chat is gone when it is deleted as a prompt is sent to it', async () => {
+  vi.clearAllMocks();
+  vi.mocked(claimChatTurn).mockRejectedValue(
+    Object.assign(new Error('insert violates foreign key'), {
+      code: '23503',
+      constraint: 'sparky_chat_history_chat_fkey',
+    })
+  );
+  const response = await request(app)
+    .post('/api/chat/stream')
+    .set('x-other-actor', 'true')
+    .send({
+      turnId: '00000000-0000-4000-8000-000000000010',
+      service_config_id: 'svc',
+      messages: [{ role: 'user', content: 'Hello' }],
+    });
+  expect(response.status).toBe(404);
+  expect(response.body).toEqual({ error: 'Chat not found.' });
+  expect(chatService.processChatMessageStream).not.toHaveBeenCalled();
 });
 
 describe('/api/chat/write-mode', () => {

@@ -472,6 +472,12 @@ async function mergeExercises(
        )`,
       [keepId, removeIds, userId]
     );
+    // What was sent to Garmin as a removed exercise comes back as the kept one.
+    await client.query(
+      `UPDATE garmin_exercise_links SET exercise_id = $1
+       WHERE exercise_id = ANY($2::uuid[]) AND user_id = $3`,
+      [keepId, removeIds, userId]
+    );
     const deleted = await client.query(
       'DELETE FROM exercises WHERE id = ANY($1::uuid[]) AND user_id = $2',
       [removeIds, userId]
