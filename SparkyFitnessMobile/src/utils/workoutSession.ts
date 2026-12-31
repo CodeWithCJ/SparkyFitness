@@ -2996,14 +2996,15 @@ export function buildPresetUpdateExercises(
   // since (or a change has no exercise recorded), what it replaced cannot be
   // told from the person's own edit, so nothing is offered.
   const changes = opts.sessionChanges ?? [];
+  const repeats = (id: string) =>
+    fromPreset.filter((exercise) => exercise.exercise_id === id).length > 1;
   if (
     changes.some(
       (change) =>
         change.exerciseId === undefined ||
         fromPreset[change.position]?.exercise_id !== change.exerciseId ||
         // Two rows of one exercise cannot be told apart once one is removed.
-        fromPreset.filter((exercise) => exercise.exercise_id === change.exerciseId)
-          .length > 1
+        repeats(change.exerciseId)
     )
   ) {
     return null;
