@@ -21,6 +21,10 @@ const RAIN_CODES = new Set([51, 53, 55, 61, 63, 65, 80, 81, 82]);
 const GALE_MPS = 17;
 /** The penalty of an hour too hot for any pace target. */
 const NO_TARGETS_HEAT = 15;
+/** An hour slower than this by heat is not a good one. */
+const GOOD_SLOWER_PERCENT = 3;
+/** The heat penalty above which heat alone rules an hour out. */
+const HEAT_BLOCKS = GOOD_SLOWER_PERCENT * 1.5;
 
 export type RunWindowIssue = 'heat' | 'rain' | 'wind' | 'cold';
 /** Null when the forecast says nothing about rain. */
@@ -111,7 +115,7 @@ function scoreHour(
     rain,
     dark,
     good:
-      slower <= 5 &&
+      slower <= GOOD_SLOWER_PERCENT &&
       rain !== 'likely' &&
       penalties.wind < 4 &&
       temperature > -10,
@@ -251,8 +255,13 @@ export function chooseRunWindow(input: RunWindowInput): RunWindow | null {
   }
 
   const issues: RunWindowIssue[] = ['heat', 'rain', 'wind', 'cold'];
+  // Only a problem that made an hour not good can be the one named.
+  const rulesOut = (issue: RunWindowIssue, h: ScoredHour) =>
+    h.penalties[issue] > (issue === 'heat' ? HEAT_BLOCKS : 3.9);
   const weight = (issue: RunWindowIssue) =>
-    Math.max(...best.map((h) => h.penalties[issue]));
+    Math.max(
+      ...best.map((h) => (rulesOut(issue, h) ? h.penalties[issue] : 0))
+    );
   const issue = issues.reduce((a, b) => (weight(b) > weight(a) ? b : a));
   return {
     kind: 'leastBad',

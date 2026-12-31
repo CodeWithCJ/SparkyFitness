@@ -67,7 +67,26 @@ describe('chooseRunWindow', () => {
   it('does not call a mild summer day hot', () => {
     const mild = { temperatureCelsius: 19, dewPointCelsius: 13 };
     const window = choose([hour(10, mild), hour(11, mild), hour(12, mild)]);
+    expect(window).not.toBeNull();
     expect(window?.kind).not.toBe('leastBad');
+  });
+
+  it('does not say any time is fine on a warm, humid day', () => {
+    const humid = { temperatureCelsius: 29, dewPointCelsius: 18 };
+    const window = choose([hour(10, humid), hour(11, humid), hour(12, humid)]);
+    expect(window).not.toBeNull();
+    expect(window?.kind).not.toBe('anyTime');
+  });
+
+  it('blames the rain, not the heat, on a mild rainy day', () => {
+    const wet = {
+      temperatureCelsius: 22,
+      dewPointCelsius: 18,
+      precipitationProbability: 90,
+      weatherCode: 61,
+    };
+    const window = choose([hour(10, wet), hour(11, wet), hour(12, wet)]);
+    expect(window).toMatchObject({ kind: 'leastBad', issue: 'rain' });
   });
 
   it('never picks a cool hour with a thunderstorm', () => {
