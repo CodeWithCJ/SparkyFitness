@@ -794,6 +794,13 @@ export function buildSettingsSearchIndex(
         t('workoutCoaching.settingsTitle', 'Adaptive workout suggestions'),
       ],
       [
+        'session-adjustments-enabled',
+        t(
+          'workoutCoaching.sessionAdjustmentsTitle',
+          "Suggest changes to today's workout"
+        ),
+      ],
+      [
         'variation-suggestions-enabled',
         t('workoutCoaching.variationTitle', 'Variation suggestions'),
         t('settings.search.keywords.variation', 'swap exercise'),
