@@ -1283,9 +1283,13 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         target == null ? null : formatSetLoad(target, unitFor(exercise.id), t);
       // A weighted hold is its load and its length.
       const holdModality = resolveSnapshotModality(exercise.exercise_snapshot);
+      const planned = next != null ? plannedSetValues[String(next.id)] : null;
       const holdSec =
         next != null && isWeightDurationModality(holdModality)
-          ? effectiveSetDurationSec(next, holdModality)
+          ? (effectiveSetDurationSec(next, holdModality) ??
+            (planned != null
+              ? effectiveSetDurationSec(planned, holdModality)
+              : null))
           : null;
       const holdText = holdSec != null ? formatDurationSeconds(holdSec) : null;
       const text = [load, holdText].filter(Boolean).join(' \u00b7 ');
