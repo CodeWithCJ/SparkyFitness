@@ -126,7 +126,12 @@ const UNIT_EQUIVALENTS = new Map([
   ['MMOL/L', 'mmol/L'],
   ['G/DL', 'g/dL'],
   ['NG/ML', 'ng/mL'],
-  ['K/UL', '10^3/uL'],
+  ['NG/DL', 'ng/dL'],
+  ['PG/ML', 'pg/mL'],
+  ['MCG/DL', 'ug/dL'],
+  ['UG/DL', 'ug/dL'],
+  ['UG/L', 'ng/mL'],
+  ['FL', 'fL'],
   ['UIU/ML', 'mIU/L'],
   ['uiu/mL', 'mIU/L'],
   ['iu/L', 'U/L'],
@@ -135,10 +140,16 @@ const UNIT_EQUIVALENTS = new Map([
   ['IU/L', 'U/L'],
   ['ug/L', 'ng/mL'],
   ['mcg/dL', 'ug/dL'],
+  ['K/UL', '10^3/uL'],
   ['K/uL', '10^3/uL'],
   ['thousand/uL', '10^3/uL'],
+  ['Thousand/uL', '10^3/uL'],
+  ['THOUSAND/UL', '10^3/uL'],
+  ['M/UL', '10^6/uL'],
   ['M/uL', '10^6/uL'],
   ['million/uL', '10^6/uL'],
+  ['Million/uL', '10^6/uL'],
+  ['MILLION/UL', '10^6/uL'],
   ['mL/min/1.73', 'mL/min/1.73m2'],
   ['mL/min/1.73m^2', 'mL/min/1.73m2'],
 ]);
@@ -182,7 +193,7 @@ const normalizeUnit = (
     .replace(/²/g, '^2')
     .replace(/³/g, '^3')
     .replace(/⁶/g, '^6')
-    .replace(/^[xX]?10[eE^]([36])\/uL$/, '10^$1/uL');
+    .replace(/^[xX]?10[eE^]([36])\/[uU]L$/, '10^$1/uL');
   const base = UNIT_EQUIVALENTS.get(spelling) ?? spelling;
   if (base === 'mEq/L' && markerKey && MONOVALENT_MARKER_KEYS.has(markerKey)) {
     return 'mmol/L';

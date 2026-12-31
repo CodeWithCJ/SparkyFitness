@@ -200,7 +200,7 @@ describe('formatting', () => {
 });
 
 describe('sameLabUnit', () => {
-  it('ignores case, spaces and the micro sign', () => {
+  it('accepts known uppercase spellings, spaces and the micro sign', () => {
     expect(sameLabUnit('MG/DL ', 'mg/dL')).toBe(true);
     expect(sameLabUnit('µg/dL', 'ug/dL')).toBe(true);
   });
@@ -215,6 +215,11 @@ describe('sameLabUnit', () => {
   it.each([
     ['mIU/L', 'MIU/L'],
     ['M/uL', 'm/uL'],
+    ['M/UL', 'm/UL'],
+    ['NG/DL', 'ng/mL'],
+    ['PG/ML', 'ng/mL'],
+    ['10^3/UL', '10^6/uL'],
+    ['10^3/UL', '103/UL'],
     ['ml', 'ML'],
     ['mg/L', 'Mg/L'],
     ['10³/µL', '10⁶/µL'],
@@ -235,7 +240,26 @@ describe('sameLabUnit', () => {
     ['MMOL/L', 'mmol/L'],
     ['G/DL', 'g/dL'],
     ['NG/ML', 'ng/mL'],
+    ['NG/DL', 'ng/dL'],
+    ['PG/ML', 'pg/mL'],
+    ['MCG/DL', 'µg/dL'],
+    ['UG/DL', 'µg/dL'],
+    ['UG/L', 'ng/mL'],
+    ['FL', 'fL'],
     ['K/UL', '10³/µL'],
+    ['Thousand/uL', '10³/µL'],
+    ['THOUSAND/UL', '10³/µL'],
+    ['X10E3/UL', '10³/µL'],
+    ['10E3/UL', '10³/µL'],
+    ['X10^3/UL', '10³/µL'],
+    ['10^3/UL', '10³/µL'],
+    ['M/UL', '10⁶/µL'],
+    ['Million/uL', '10⁶/µL'],
+    ['MILLION/UL', '10⁶/µL'],
+    ['X10E6/UL', '10⁶/µL'],
+    ['10E6/UL', '10⁶/µL'],
+    ['X10^6/UL', '10⁶/µL'],
+    ['10^6/UL', '10⁶/µL'],
     ['mg/dl', 'mg/dL'],
     ['ng/mL', 'μg/L'],
     [' M / µL ', 'x10E6/uL'],
@@ -284,23 +308,30 @@ describe('sameLabUnit and mEq/L', () => {
 });
 
 describe('labHistoryPoints', () => {
-  it('keeps legacy spellings in history and applies matching preset bounds', () => {
-    const older = result({
-      unit: 'uiu/ml',
-      ref_range_low: null,
-      ref_range_high: null,
-    });
-    expect(labHistoryPoints([result({ unit: 'mIU/L' }), older])).toHaveLength(
-      2
-    );
-    expect(
-      effectiveLabRange(older, {
-        ref_range_unit: 'mIU/L',
-        ref_range_low: 1,
-        ref_range_high: 4,
-      })
-    ).toEqual({ low: 1, high: 4 });
-  });
+  it.each([
+    ['uiu/ml', 'mIU/L'],
+    ['Thousand/uL', '10³/µL'],
+    ['X10E6/UL', '10⁶/µL'],
+  ])(
+    'keeps %s in history and applies matching %s preset bounds',
+    (unit, canonical) => {
+      const older = result({
+        unit,
+        ref_range_low: null,
+        ref_range_high: null,
+      });
+      expect(
+        labHistoryPoints([result({ unit: canonical }), older])
+      ).toHaveLength(2);
+      expect(
+        effectiveLabRange(older, {
+          ref_range_unit: canonical,
+          ref_range_low: 1,
+          ref_range_high: 4,
+        })
+      ).toEqual({ low: 1, high: 4 });
+    }
+  );
 
   it('sorts oldest first and drops text-only results', () => {
     const points = labHistoryPoints([
