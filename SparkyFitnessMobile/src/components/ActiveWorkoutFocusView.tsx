@@ -250,8 +250,8 @@ interface PageProps extends SetEditorProps {
   hold: FocusHold;
   /** The guided card is showing its own photo above this page. */
   guided?: boolean;
-  /** Runs before a hold is started from this page. */
-  onBeforeHoldStart: () => void;
+  /** Runs before a hold is started from this page, with the exercise held. */
+  onBeforeHoldStart: (entryId: string) => void;
   /** Drawn between the media / title block and the sets (the interval HUD). */
   belowMedia?: React.ReactNode;
 }
@@ -674,7 +674,7 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
             setEditorProps.onCommitField(readySetId, { duration: seconds });
           }}
           onStart={() => {
-            onBeforeHoldStart();
+            onBeforeHoldStart(exercise.id);
             hold.start(currentHoldSetId != null ? undefined : readySetId);
           }}
         />
@@ -1021,28 +1021,39 @@ function ActiveWorkoutFocusView({
     if (activeExerciseId != null) showById(activeExerciseId);
   }, [activeExerciseId, showById]);
   // Starting an exercise out of order from its own page (#4825) moves it in
-  // front of the one it interrupts, so that one comes up next. Only while
-  // nothing of it is logged, and never on a tap the rest lock turns away.
+  // front of the one it interrupts, so that one comes up next; a superset
+  // moves as a block. Only while nothing of it is logged, and never on a tap
+  // the rest lock turns away. `entryId` is the exercise about to be done.
   const restLocked = useFocusLogLocked();
-  const moveInFront = useCallback(() => {
-    if (
-      restLocked ||
-      exercise == null ||
-      activeExerciseId == null ||
-      activeExerciseId === exercise.id ||
-      exercise.sets.some((set) => completedSetIds[String(set.id)] != null)
-    ) {
-      return;
-    }
-    useActiveWorkoutStore.getState().doExerciseNow(exercise.id);
-  }, [restLocked, exercise, activeExerciseId, completedSetIds]);
+  const moveInFront = useCallback(
+    (entryId: string) => {
+      if (restLocked || activeExerciseId == null) return;
+      const block = supersetRuns.find((r) => r.entryIds.includes(entryId))
+        ?.entryIds ?? [entryId];
+      if (
+        block.includes(activeExerciseId) ||
+        exercises.some(
+          (e) =>
+            block.includes(e.id) &&
+            e.sets.some((set) => completedSetIds[String(set.id)] != null)
+        )
+      ) {
+        return;
+      }
+      useActiveWorkoutStore.getState().doExerciseNow(entryId);
+    },
+    [restLocked, exercises, supersetRuns, activeExerciseId, completedSetIds]
+  );
   const { onCompleteSet } = setEditorProps;
   const handlePageCompleteSet = useCallback(
     (setId: string) => {
-      moveInFront();
+      const owner = exercises.find((e) =>
+        e.sets.some((set) => String(set.id) === setId)
+      );
+      if (owner != null) moveInFront(owner.id);
       onCompleteSet(setId);
     },
-    [moveInFront, onCompleteSet]
+    [exercises, moveInFront, onCompleteSet]
   );
   const handledShowSeqRef = useRef(showRequest?.seq ?? 0);
   useEffect(() => {
@@ -1184,7 +1195,8 @@ function ActiveWorkoutFocusView({
                     weightUnit={weightUnit}
                     hold={hold}
                     getImageSource={getImageSource}
-                    onCompleteSet={setEditorProps.onCompleteSet}
+                    onBeforeHoldStart={moveInFront}
+                    onCompleteSet={handlePageCompleteSet}
                     onCommitField={setEditorProps.onCommitField}
                     onAddSet={setEditorProps.onAddSet}
                     onDeleteSet={setEditorProps.onDeleteSet}

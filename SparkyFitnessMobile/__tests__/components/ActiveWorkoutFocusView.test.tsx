@@ -661,6 +661,48 @@ describe('ActiveWorkoutFocusView', () => {
       expect(handlers.onCompleteSet).toHaveBeenCalledWith('a-0');
     });
 
+    it('moves a superset opened early in front once, before its first set is logged', () => {
+      const doExerciseNow = jest.fn();
+      useActiveWorkoutStore.setState({ doExerciseNow } as never);
+      const early = (completedSetIds: Record<string, number>) =>
+        viewElement(
+          'c',
+          { supersetBorders: borders, activeSetId: 'c-0', completedSetIds },
+          superset
+        );
+      const view = render(early({}));
+      // Opened from the partner's chip; the set logged is still A1's.
+      fireEvent.press(screen.getByTestId('focus-chip-b'));
+      expect(doExerciseNow).not.toHaveBeenCalled();
+      fireEvent.press(screen.getByTestId('focus-superset-log'));
+      expect(doExerciseNow).toHaveBeenCalledTimes(1);
+      expect(doExerciseNow).toHaveBeenCalledWith('a');
+      expect(handlers.onCompleteSet).toHaveBeenCalledWith('a-0');
+      expect(doExerciseNow.mock.invocationCallOrder[0]).toBeLessThan(
+        handlers.onCompleteSet.mock.invocationCallOrder[0]
+      );
+
+      // Once a member has a logged set, the block keeps its place.
+      view.rerender(early({ 'a-0': 1 }));
+      fireEvent.press(screen.getByTestId('focus-superset-log'));
+      expect(handlers.onCompleteSet).toHaveBeenLastCalledWith('b-0');
+      expect(doExerciseNow).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not move the superset the workout is on', () => {
+      const doExerciseNow = jest.fn();
+      useActiveWorkoutStore.setState({ doExerciseNow } as never);
+      render(
+        viewElement(
+          'a',
+          { supersetBorders: borders, activeSetId: 'a-0' },
+          superset
+        )
+      );
+      fireEvent.press(screen.getByTestId('focus-superset-log'));
+      expect(doExerciseNow).not.toHaveBeenCalled();
+    });
+
     it('lets the round card weight and reps be typed in', () => {
       render(
         viewElement(
@@ -1365,6 +1407,30 @@ describe('ActiveWorkoutFocusView', () => {
         ['p', { color: '#f0a060', isLast: false }],
         ['q', { color: '#f0a060', isLast: true }],
       ]);
+
+      it('moves the superset in front before a hold started early', () => {
+        const doExerciseNow = jest.fn();
+        useActiveWorkoutStore.setState({ doExerciseNow } as never);
+        const start = jest.fn();
+        const base = holdSession(2, 2);
+        render(
+          viewElement(
+            'c',
+            { activeSetId: 'c-0', hold: { ...IDLE_HOLD, start } },
+            {
+              ...base,
+              exercises: [makeExercise('c', 'Deadlift'), ...base.exercises],
+            }
+          )
+        );
+        fireEvent.press(screen.getByTestId('focus-chip-p'));
+        fireEvent.press(screen.getByTestId('focus-hold-start'));
+        expect(doExerciseNow).toHaveBeenCalledWith('p');
+        expect(start).toHaveBeenCalledWith('p-0');
+        expect(doExerciseNow.mock.invocationCallOrder[0]).toBeLessThan(
+          start.mock.invocationCallOrder[0]
+        );
+      });
 
       it('runs the superset on its one page, with Start hold in the round card', () => {
         const start = jest.fn();

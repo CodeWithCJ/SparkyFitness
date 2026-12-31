@@ -830,6 +830,8 @@ interface Props {
   /** The focus view's timed hold, which a timed member's round card runs. */
   hold: FocusHold;
   getImageSource: GetImageSource;
+  /** Runs before a hold is started from this page, with the exercise held. */
+  onBeforeHoldStart: (entryId: string) => void;
   onCompleteSet: (setId: string) => void;
   onCommitField: (setId: string, patch: ActiveSetPatch) => void;
   onAddSet: (entryId: string) => void;
@@ -864,6 +866,7 @@ function FocusSupersetPage({
   weightUnit: preferredWeightUnit,
   hold,
   getImageSource,
+  onBeforeHoldStart,
   onCompleteSet,
   onCommitField,
   onAddSet,
@@ -989,6 +992,7 @@ function FocusSupersetPage({
   const startHold = (s: SupersetStep) => {
     const setId = String(s.set.id);
     flushCurrentRef.current?.();
+    onBeforeHoldStart(s.exercise.id);
     hold.start(hold.setId === setId ? undefined : setId);
   };
 
