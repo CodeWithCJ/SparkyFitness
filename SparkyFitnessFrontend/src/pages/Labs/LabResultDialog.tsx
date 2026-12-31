@@ -5,6 +5,7 @@ import {
   sameLabUnit,
   resolveLabMarkerAlias,
   labMarkerAliasLookups,
+  labPrefillUnitKey,
   labPresetDefaults,
   isDayString,
   todayInZone,
@@ -168,8 +169,7 @@ const LabResultDialog = ({
       : destinationKey;
   const { low, high } =
     !bounds.unit.trim() ||
-    (sameLabUnit(unit, bounds.unit, markerKey) &&
-      sameLabUnit(unit, bounds.unit, rangeKey))
+    sameLabUnit(unit, bounds.unit, labPrefillUnitKey(markerKey, rangeKey))
       ? bounds
       : { low: '', high: '' };
   const [labName, setLabName] = useState(result?.lab_name ?? '');
@@ -353,6 +353,14 @@ const LabResultDialog = ({
                     id="lab-unit"
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
+                    onBlur={() => {
+                      if (
+                        !bounds.unit.trim() &&
+                        unit.trim() &&
+                        (bounds.low || bounds.high)
+                      )
+                        setBounds({ ...bounds, unit: unit.trim() });
+                    }}
                   />
                 </div>
                 <div className="space-y-1">
@@ -368,6 +376,7 @@ const LabResultDialog = ({
                 marker={picked}
                 markers={markers}
                 destinationKey={destinationKey}
+                comparisonKey={rangeKey}
                 customId={
                   alias?.custom_marker_id ??
                   (picked?.kind === 'custom' ? picked.id : null)

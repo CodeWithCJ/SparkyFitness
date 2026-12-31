@@ -88,6 +88,30 @@ const FASTING_PRESET_KEYS = new Set(['fasting_glucose', 'fasting_insulin']);
 const presetByKey = (key: string | null): LabMarkerPreset | undefined =>
   key ? LAB_MARKER_PRESETS.find((p) => p.key === key) : undefined;
 
+// Resolve both the preview and its editable bounds against the current
+// aliases. The row handed to a screen can predate a completed alias lookup.
+function importTarget(
+  result: LabReportScanResult,
+  choice: LabImportMarkerChoice | undefined,
+  aliases: readonly LabMarkerAliasLookup[]
+) {
+  if (choice) {
+    return {
+      key: choice.kind === 'builtin' ? choice.key : null,
+      customId: null,
+    };
+  }
+  const alias = resolveLabMarkerAlias(
+    aliases,
+    result.name.trim(),
+    result.marker_key
+  );
+  return {
+    key: alias ? (alias.marker_key ?? null) : result.marker_key,
+    customId: alias?.custom_marker_id,
+  };
+}
+
 /** One row, before results for the same marker are compared. */
 const planRow = (
   key: string,
@@ -105,20 +129,11 @@ const planRow = (
   const printedUnit = result.unit?.trim() ?? '';
 
   const choice = edit.marker;
-  // A marker picked in the review wins over a name the user merged elsewhere.
-  const alias = choice
-    ? undefined
-    : resolveLabMarkerAlias(aliases, result.name.trim(), result.marker_key);
-  const aliasCustom = alias?.custom_marker_id
-    ? markers.find((m) => m.markerId === alias.custom_marker_id)
+  const resolved = importTarget(result, choice, aliases);
+  const aliasCustom = resolved.customId
+    ? markers.find((m) => m.markerId === resolved.customId)
     : undefined;
-  const preset = choice
-    ? choice.kind === 'builtin'
-      ? presetByKey(choice.key)
-      : undefined
-    : alias
-      ? presetByKey(alias.marker_key ?? null)
-      : presetByKey(result.marker_key);
+  const preset = presetByKey(resolved.key);
   const name = (choice?.kind === 'custom' ? choice.name : result.name).trim();
   const custom = preset
     ? undefined
@@ -373,16 +388,15 @@ export function labImportRowDraft(
     marker?: LabImportMarkerChoice;
     unit?: string;
     range?: { unit: string; low: string; high: string };
-  }
+  },
+  aliases: readonly LabMarkerAliasLookup[]
 ) {
   const { marker, unit, range: draft } = form;
-  const markerKey = marker
-    ? marker.kind === 'builtin'
-      ? marker.key
-      : null
-    : row.target.kind === 'builtin'
-      ? row.target.preset.key
-      : null;
+  const markerKey = importTarget(
+    row.result,
+    marker ?? edit.marker,
+    aliases
+  ).key;
   const range =
     draft &&
     (!draft.unit.trim() || sameLabUnit(draft.unit, unit ?? row.unit, markerKey))

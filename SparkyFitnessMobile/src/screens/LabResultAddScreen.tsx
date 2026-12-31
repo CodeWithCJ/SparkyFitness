@@ -12,6 +12,8 @@ import Toast from 'react-native-toast-message';
 import {
   LAB_MARKER_PRESETS,
   hasSexSpecificRange,
+  labPrefillUnitKey,
+  resolveLabMarkerAlias,
   type LabMarkerPreset,
 } from '@workspace/shared';
 import CalendarSheet, {
@@ -22,7 +24,11 @@ import LabMarkerSearch from '../components/labs/LabMarkerSearch';
 import LabFastingPicker from '../components/labs/LabFastingPicker';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useLabMarkers, useSaveLabResult } from '../hooks/useLabResults';
+import {
+  useLabMarkers,
+  useLabMarkerAliases,
+  useSaveLabResult,
+} from '../hooks/useLabResults';
 import { useProfile } from '../hooks/useProfile';
 import {
   formatDateLabel,
@@ -135,20 +141,21 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   // Changing the unit of a range the form filled in invalidates that range.
+  const aliases = useLabMarkerAliases();
+  const sourceKey = selection?.kind === 'builtin' ? selection.key : null;
+  const alias = resolveLabMarkerAlias(aliases.data ?? [], null, sourceKey);
+  const destinationKey = alias ? alias.marker_key : sourceKey;
   const settledRange = dropStalePrefilledRange(
     { unit, low: lowText, high: highText },
     prefill,
-    selection?.kind === 'builtin' ? selection.key : null
+    labPrefillUnitKey(sourceKey, aliases.isSuccess ? destinationKey : null)
   );
-  const handleUnitCommitted = () => {
-    const base = prefill;
-    const edited =
-      base !== null && (lowText !== base.low || highText !== base.high);
-    setLowText(settledRange.low);
-    setHighText(settledRange.high);
-    // A range the person edited is theirs from here on, so it must never be
-    // taken for the form's own fill-in on a later unit change.
-    setPrefill(edited ? null : { unit, ...settledRange });
+  // A slow lookup can temporarily hide the prefill. Keep its source unit
+  // until the person edits a bound, then take only the visible pair.
+  const editRange = (low: string, high: string) => {
+    setPrefill(null);
+    setLowText(low);
+    setHighText(high);
   };
 
   // The form is filled in from the marker's latest result and the profile's
@@ -429,7 +436,6 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 <TextInput
                   value={unit}
                   onChangeText={setUnit}
-                  onEndEditing={handleUnitCommitted}
                   placeholder={t('labs.unit', { defaultValue: 'Unit' })}
                   placeholderTextColor={textMuted}
                   autoCapitalize="none"
@@ -449,8 +455,8 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
               </Text>
               <View className="flex-row items-center gap-2">
                 <TextInput
-                  value={lowText}
-                  onChangeText={setLowText}
+                  value={settledRange.low}
+                  onChangeText={(low) => editRange(low, settledRange.high)}
                   keyboardType={numberKeyboard}
                   placeholder={t('labs.rangeLow', { defaultValue: 'Low' })}
                   placeholderTextColor={textMuted}
@@ -460,8 +466,8 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
                   })}
                 />
                 <TextInput
-                  value={highText}
-                  onChangeText={setHighText}
+                  value={settledRange.high}
+                  onChangeText={(high) => editRange(settledRange.low, high)}
                   keyboardType={numberKeyboard}
                   placeholder={t('labs.rangeHigh', { defaultValue: 'High' })}
                   placeholderTextColor={textMuted}

@@ -345,13 +345,13 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                     chartBounds.high
                   )}
                 />
-              ) : (
+              ) : points.length > 0 ? (
                 <LabHistoryChart
                   points={points}
                   refRangeLow={chartBounds.low}
                   refRangeHigh={chartBounds.high}
                 />
-              )}
+              ) : null}
               {otherUnitCount > 0 && (
                 <Text className="text-text-muted text-xs">
                   {t('labs.chartOtherUnits', {

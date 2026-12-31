@@ -83,11 +83,16 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
     low: string;
     high: string;
   }>();
-  const { range, next, previewEdit } = labImportRowDraft(row, edit, {
-    marker,
-    unit: unitText,
-    range: draftRange,
-  });
+  const { range, next, previewEdit } = labImportRowDraft(
+    row,
+    edit,
+    {
+      marker,
+      unit: unitText,
+      range: draftRange,
+    },
+    aliasLookups
+  );
   const preview = previewLabImportRow(
     row,
     markers,

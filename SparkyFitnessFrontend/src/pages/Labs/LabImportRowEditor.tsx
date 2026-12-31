@@ -90,11 +90,16 @@ const LabImportRowEditor = ({
     low: string;
     high: string;
   }>();
-  const { range, next, previewEdit } = labImportRowDraft(row, edit, {
-    marker,
-    unit,
-    range: draftRange,
-  });
+  const { range, next, previewEdit } = labImportRowDraft(
+    row,
+    edit,
+    {
+      marker,
+      unit,
+      range: draftRange,
+    },
+    aliases
+  );
   const preview = previewLabImportRow(
     row,
     markers,

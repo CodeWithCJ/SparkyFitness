@@ -122,6 +122,15 @@ const UNIT_EQUIVALENTS = new Map([
   // Explicit legacy spellings. Never lowercase arbitrary prefixes (mIU vs MIU).
   ['MG/DL', 'mg/dL'],
   ['MEQ/L', 'mEq/L'],
+  ['meq/L', 'mEq/L'],
+  ['MMOL/L', 'mmol/L'],
+  ['G/DL', 'g/dL'],
+  ['NG/ML', 'ng/mL'],
+  ['K/UL', '10^3/uL'],
+  ['UIU/ML', 'mIU/L'],
+  ['uiu/mL', 'mIU/L'],
+  ['iu/L', 'U/L'],
+  ['u/L', 'U/L'],
   ['uIU/mL', 'mIU/L'],
   ['IU/L', 'U/L'],
   ['ug/L', 'ng/mL'],
@@ -145,6 +154,20 @@ const MONOVALENT_MARKER_KEYS: ReadonlySet<string> = new Set([
   'chloride',
   'bicarbonate',
 ]);
+
+// A preset's special equivalence can only carry a range to another marker
+// when both accept it. An unknown destination allows spelling changes only.
+export function labPrefillUnitKey(
+  source: string | null,
+  destination: string | null | undefined
+) {
+  return source &&
+    destination &&
+    MONOVALENT_MARKER_KEYS.has(source) &&
+    MONOVALENT_MARKER_KEYS.has(destination)
+    ? source
+    : null;
+}
 
 // Only normalize notation. No arithmetic or changes to the stored unit.
 const normalizeUnit = (

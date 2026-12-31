@@ -227,6 +227,15 @@ describe('sameLabUnit', () => {
   });
 
   it.each([
+    ['iu/l', 'IU/L'],
+    ['u/l', 'IU/L'],
+    ['uiu/ml', 'mIU/L'],
+    ['UIU/ML', 'uIU/mL'],
+    ['meq/l', 'mEq/L'],
+    ['MMOL/L', 'mmol/L'],
+    ['G/DL', 'g/dL'],
+    ['NG/ML', 'ng/mL'],
+    ['K/UL', '10³/µL'],
     ['mg/dl', 'mg/dL'],
     ['ng/mL', 'μg/L'],
     [' M / µL ', 'x10E6/uL'],
@@ -275,6 +284,24 @@ describe('sameLabUnit and mEq/L', () => {
 });
 
 describe('labHistoryPoints', () => {
+  it('keeps legacy spellings in history and applies matching preset bounds', () => {
+    const older = result({
+      unit: 'uiu/ml',
+      ref_range_low: null,
+      ref_range_high: null,
+    });
+    expect(labHistoryPoints([result({ unit: 'mIU/L' }), older])).toHaveLength(
+      2
+    );
+    expect(
+      effectiveLabRange(older, {
+        ref_range_unit: 'mIU/L',
+        ref_range_low: 1,
+        ref_range_high: 4,
+      })
+    ).toEqual({ low: 1, high: 4 });
+  });
+
   it('sorts oldest first and drops text-only results', () => {
     const points = labHistoryPoints([
       result({ id: 'a', entry_date: '2026-09-12', value_numeric: 6.1 }),

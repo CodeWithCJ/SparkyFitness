@@ -11,6 +11,7 @@ export function LabUnitNotice({
   marker,
   markers,
   destinationKey,
+  comparisonKey = destinationKey,
   customId,
   saved,
   unit,
@@ -18,6 +19,7 @@ export function LabUnitNotice({
   marker: LabMarkerSearchChoice | null;
   markers: LabMarker[];
   destinationKey: string | null | undefined;
+  comparisonKey?: string | null;
   customId: string | null;
   saved?: LabResultResponse | null;
   unit: string;
@@ -33,9 +35,9 @@ export function LabUnitNotice({
           m.name.toLowerCase() === marker.name.trim().toLowerCase()
   )?.latest;
   // Opening an older report should not flag an unchanged historical unit.
-  if (saved && sameLabUnit(saved.unit, unit, destinationKey)) return null;
+  if (saved && sameLabUnit(saved.unit, unit, comparisonKey)) return null;
   const previous = saved?.unit.trim() || labComparisonUnit(latest);
-  if (!previous || sameLabUnit(previous, unit, destinationKey)) return null;
+  if (!previous || sameLabUnit(previous, unit, comparisonKey)) return null;
   return (
     <p
       role="status"

@@ -1,5 +1,6 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
+import { useLabMarkerAliases } from '../../src/hooks/useLabResults';
 import LabImportRowEditScreen from '../../src/screens/LabImportRowEditScreen';
 import { planLabImport } from '../../src/utils/labReportImport';
 
@@ -35,7 +36,7 @@ jest.mock('../../src/components/FormScreenChrome', () => {
 });
 jest.mock('../../src/hooks/useLabResults', () => ({
   useLabMarkers: () => ({ markers: [] }),
-  useLabMarkerAliases: () => ({ data: [] }),
+  useLabMarkerAliases: jest.fn(() => ({ data: [] })),
   useLabMarkerNames: () => ({ data: [] }),
 }));
 jest.mock('../../src/hooks/useProfile', () => ({
@@ -70,7 +71,10 @@ const renderScreen = () =>
   );
 
 describe('LabImportRowEditScreen', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(useLabMarkerAliases).mockReturnValue({ data: [] } as never);
+  });
 
   it('starts the marker search empty when the printed name finds nothing', () => {
     const { getByLabelText, getByText } = renderScreen();
@@ -129,6 +133,54 @@ describe('LabImportRowEditScreen', () => {
     fireEvent.press(getByText('done-bar'));
     expect(popTo.mock.calls[0][1].rowEdit.edit).toEqual({ unit: 'mmol/L' });
   });
+
+  it.each([true, false])(
+    'uses the current alias for draft bounds and Done (sodium: %s)',
+    (sodium) => {
+      const alias = {
+        alias_name: 'Serum Na',
+        alias_marker_key: null,
+        marker_key: 'sodium',
+        custom_marker_id: null,
+      };
+      const [scan] = planLabImport(
+        [
+          {
+            name: 'Serum Na',
+            marker_key: null,
+            value: 140,
+            unit: 'mEq/L',
+            ref_low: 135,
+            ref_high: 145,
+          },
+        ],
+        [],
+        {},
+        null,
+        {},
+        sodium ? [] : [alias]
+      );
+      const route = { params: { row: scan, edit: {}, value: '140' } } as never;
+      const screen = () => (
+        <LabImportRowEditScreen navigation={navigation} route={route} />
+      );
+      const lookup = jest.mocked(useLabMarkerAliases);
+      lookup.mockReturnValue({ data: sodium ? [] : [alias] } as never);
+      const { getByLabelText, getByText, rerender } = render(screen());
+      fireEvent.changeText(getByLabelText('Low'), '136');
+      fireEvent.changeText(getByLabelText('High'), '144');
+      lookup.mockReturnValue({ data: sodium ? [alias] : [] } as never);
+      rerender(screen());
+      fireEvent.changeText(getByLabelText('Unit'), 'mmol/L');
+      expect(getByLabelText('Low').props.value).toBe(sodium ? '136' : '');
+      expect(getByLabelText('High').props.value).toBe(sodium ? '144' : '');
+      fireEvent.press(getByText('done-bar'));
+      expect(popTo.mock.calls[0][1].rowEdit.edit).toEqual({
+        unit: 'mmol/L',
+        ...(sodium ? { range: { low: 136, high: 144 } } : {}),
+      });
+    }
+  );
 
   it('keeps a reopened sodium correction through an equivalent unit change', () => {
     const edit = { unit: 'mmol/L', range: { low: 136, high: 144 } };

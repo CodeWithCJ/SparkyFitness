@@ -396,6 +396,14 @@ describe('Labs page', () => {
   it.each(['pending', 'failed', 'unmerged'])(
     'uses marker-specific unit equivalence only after resolving aliases (%s)',
     async (state) => {
+      api.listLatestLabResults.mockResolvedValue([
+        result({
+          marker_key: 'sodium',
+          unit: 'mmol/L',
+          ref_range_low: 135,
+          ref_range_high: 145,
+        }),
+      ]);
       if (state === 'pending') {
         api.listLabMarkerAliases.mockReturnValue(new Promise(() => {}));
       } else if (state === 'failed') {
@@ -417,6 +425,9 @@ describe('Labs page', () => {
       await waitFor(() =>
         expect(screen.getByLabelText('Low')).toHaveValue(resolved ? '135' : '')
       );
+      const warning = /Previous unit: mmol\/L.*mEq\/L/;
+      if (resolved) expect(screen.queryByText(warning)).toBeNull();
+      else expect(await screen.findByText(warning)).toBeInTheDocument();
       fireEvent.change(screen.getByLabelText('Result', { exact: true }), {
         target: { value: '140' },
       });
@@ -461,34 +472,48 @@ describe('Labs page', () => {
     expect(screen.queryByText(/Previous unit:/)).toBeNull();
   });
 
-  it('keeps the printed interval when assigning a saved result its first unit', async () => {
-    const missing = result({
-      unit: '',
-      ref_range_low: 20,
-      ref_range_high: 42,
-      value_numeric: 34,
-    });
-    api.listLabResults.mockResolvedValue([missing]);
-    api.listLatestLabResults.mockResolvedValue([missing]);
-    api.updateLabResult.mockResolvedValue(missing);
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
-    fireEvent.click(
-      first(await screen.findAllByRole('button', { name: 'Edit' }))
-    );
-    fireEvent.change(screen.getByLabelText('Unit'), {
-      target: { value: 'mmol/mol' },
-    });
-    expect(screen.getByLabelText('Low')).toHaveValue('20');
-    expect(screen.getByLabelText('High')).toHaveValue('42');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
-    expect(first(api.updateLabResult.mock.calls)[1]).toMatchObject({
-      unit: 'mmol/mol',
-      ref_range_low: 20,
-      ref_range_high: 42,
-    });
-  });
+  it.each([false, true])(
+    'binds saved bounds on the first completed unit (switch again: %s)',
+    async (changeAgain) => {
+      const missing = result({
+        unit: '',
+        ref_range_low: 20,
+        ref_range_high: 42,
+        value_numeric: 34,
+      });
+      api.listLabResults.mockResolvedValue([missing]);
+      api.listLatestLabResults.mockResolvedValue([missing]);
+      api.updateLabResult.mockResolvedValue(missing);
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+      fireEvent.click(
+        first(await screen.findAllByRole('button', { name: 'Edit' }))
+      );
+      fireEvent.change(screen.getByLabelText('Unit'), {
+        target: { value: 'm' },
+      });
+      fireEvent.change(screen.getByLabelText('Unit'), {
+        target: { value: 'mmol/mol' },
+      });
+      expect(screen.getByLabelText('Low')).toHaveValue('20');
+      expect(screen.getByLabelText('High')).toHaveValue('42');
+      fireEvent.blur(screen.getByLabelText('Unit'));
+      if (changeAgain) {
+        fireEvent.change(screen.getByLabelText('Unit'), {
+          target: { value: '%' },
+        });
+        expect(screen.getByLabelText('Low')).toHaveValue('');
+        expect(screen.getByLabelText('High')).toHaveValue('');
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+      expect(first(api.updateLabResult.mock.calls)[1]).toMatchObject({
+        unit: changeAgain ? '%' : 'mmol/mol',
+        ref_range_low: changeAgain ? null : 20,
+        ref_range_high: changeAgain ? null : 42,
+      });
+    }
+  );
 
   it('drops the saved range when only the unit of a saved result is changed', async () => {
     api.updateLabResult.mockResolvedValue(result());

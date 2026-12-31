@@ -218,7 +218,7 @@ describe('LabResultDetailScreen', () => {
     expect(chart.props.refRangeLow).toBeNull();
   });
 
-  it('leaves the reference band off when nothing plotted has compatible bounds', () => {
+  it('shows history and the exclusion note without an empty chart when every point lacks a unit', () => {
     jest.mocked(useLabMarkers).mockReturnValue({
       markers: [{ ...marker, unit: 'mg/dL', ref_range_unit: 'mg/dL' }],
     } as never);
@@ -237,12 +237,14 @@ describe('LabResultDetailScreen', () => {
       isError: false,
       refetch: jest.fn(),
     } as never);
-    const { UNSAFE_root } = render(
+    const { UNSAFE_root, getByText, getAllByText } = render(
       <LabResultDetailScreen navigation={navigation} route={route} />
     );
-    const chart = UNSAFE_root.findByType('LabHistoryChart' as never);
-    expect(chart.props.refRangeLow).toBeNull();
-    expect(chart.props.refRangeHigh).toBeNull();
+    expect(UNSAFE_root.findAllByType('LabHistoryChart' as never)).toHaveLength(
+      0
+    );
+    expect(getAllByText('2.6')).toHaveLength(2);
+    expect(getByText(/1 result with a missing or different unit/)).toBeTruthy();
   });
 
   it('says nothing when every result shares the unit', () => {

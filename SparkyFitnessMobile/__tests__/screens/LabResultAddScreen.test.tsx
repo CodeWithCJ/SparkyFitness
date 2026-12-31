@@ -1,7 +1,11 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import LabResultAddScreen from '../../src/screens/LabResultAddScreen';
-import { useLabMarkers, useSaveLabResult } from '../../src/hooks/useLabResults';
+import {
+  useLabMarkers,
+  useLabMarkerAliases,
+  useSaveLabResult,
+} from '../../src/hooks/useLabResults';
 import { useProfile } from '../../src/hooks/useProfile';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -18,9 +22,16 @@ jest.mock('../../src/components/CalendarSheet', () => 'CalendarSheet');
 jest.mock('../../src/components/FormScreenChrome', () => {
   const { Pressable } = jest.requireActual('react-native');
   return {
-    FooterSaveBar: ({ disabled }: { disabled?: boolean }) => (
+    FooterSaveBar: ({
+      disabled,
+      onPress,
+    }: {
+      disabled?: boolean;
+      onPress: () => void;
+    }) => (
       <Pressable
         accessibilityRole="button"
+        onPress={onPress}
         accessibilityLabel="save-bar"
         accessibilityState={{ disabled: !!disabled }}
       />
@@ -29,6 +40,7 @@ jest.mock('../../src/components/FormScreenChrome', () => {
 });
 jest.mock('../../src/hooks/useLabResults', () => ({
   useLabMarkers: jest.fn(),
+  useLabMarkerAliases: jest.fn(),
   useSaveLabResult: jest.fn(),
 }));
 jest.mock('../../src/hooks/useProfile', () => ({ useProfile: jest.fn() }));
@@ -81,6 +93,9 @@ const markersState = (
 describe('LabResultAddScreen prefill', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest
+      .mocked(useLabMarkerAliases)
+      .mockReturnValue({ data: [], isSuccess: true } as never);
     jest.mocked(useSaveLabResult).mockReturnValue({
       mutateAsync: jest.fn(),
       isPending: false,
@@ -89,6 +104,104 @@ describe('LabResultAddScreen prefill', () => {
       profile: { gender: 'male' },
       isLoading: false,
     } as never);
+  });
+
+  it.each(['pending', 'failed', 'custom', 'calcium', 'unmerged', 'potassium'])(
+    'uses both source and destination before saving preset bounds (%s)',
+    async (state) => {
+      markersState([], false);
+      const resolved = state !== 'pending' && state !== 'failed';
+      const custom = state === 'custom';
+      jest.mocked(useLabMarkerAliases).mockReturnValue({
+        isSuccess: resolved,
+        isError: state === 'failed',
+        data: !resolved
+          ? undefined
+          : state === 'unmerged'
+            ? []
+            : [
+                {
+                  alias_marker_key: 'sodium',
+                  alias_name: null,
+                  marker_key: custom ? null : state,
+                  custom_marker_id: custom ? 'other' : null,
+                },
+              ],
+      } as never);
+      const mutateAsync = jest.fn();
+      jest
+        .mocked(useSaveLabResult)
+        .mockReturnValue({ mutateAsync, isPending: false } as never);
+      const { getByLabelText } = render(
+        <LabResultAddScreen
+          navigation={navigation}
+          route={{ params: { marker: 'builtin:sodium' } } as never}
+        />
+      );
+      expect(getByLabelText('Low').props.value).toBe('135');
+      fireEvent.changeText(getByLabelText('Result'), '140');
+      fireEvent.changeText(getByLabelText('Unit'), 'mEq/L');
+      fireEvent(getByLabelText('Unit'), 'endEditing');
+      const keep = state === 'unmerged' || state === 'potassium';
+      expect(getByLabelText('Low').props.value).toBe(keep ? '135' : '');
+      expect(getByLabelText('High').props.value).toBe(keep ? '145' : '');
+      await fireEvent.press(getByLabelText('save-bar'));
+      expect(mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          unit: 'mEq/L',
+          value: 140,
+          ref_range_low: keep ? 135 : null,
+          ref_range_high: keep ? 145 : null,
+        })
+      );
+    }
+  );
+
+  it('rechecks the original prefill when aliases arrive and when the destination changes', async () => {
+    markersState([], false);
+    const mutateAsync = jest.fn();
+    jest
+      .mocked(useSaveLabResult)
+      .mockReturnValue({ mutateAsync, isPending: false } as never);
+    const lookup = jest.mocked(useLabMarkerAliases);
+    lookup.mockReturnValue({ isSuccess: false } as never);
+    const form = () => (
+      <LabResultAddScreen
+        navigation={navigation}
+        route={{ params: { marker: 'builtin:sodium' } } as never}
+      />
+    );
+    const { getByLabelText, rerender } = render(form());
+    fireEvent.changeText(getByLabelText('Unit'), 'mEq/L');
+    expect(getByLabelText('High').props.value).toBe('');
+    lookup.mockReturnValue({ isSuccess: true, data: [] } as never);
+    rerender(form());
+    expect(getByLabelText('High').props.value).toBe('145');
+    fireEvent(getByLabelText('Unit'), 'endEditing');
+    lookup.mockReturnValue({
+      isSuccess: true,
+      data: [
+        {
+          alias_marker_key: 'sodium',
+          alias_name: null,
+          marker_key: null,
+          custom_marker_id: 'other',
+        },
+      ],
+    } as never);
+    rerender(form());
+    expect(getByLabelText('High').props.value).toBe('');
+    fireEvent.changeText(getByLabelText('Low'), '130');
+    expect(getByLabelText('High').props.value).toBe('');
+    fireEvent.changeText(getByLabelText('Result'), '140');
+    await fireEvent.press(getByLabelText('save-bar'));
+    expect(mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        unit: 'mEq/L',
+        ref_range_low: 130,
+        ref_range_high: null,
+      })
+    );
   });
 
   it('waits for the markers, then fills in from the latest result', () => {
