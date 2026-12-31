@@ -117,6 +117,7 @@ import reportRoutesV2 from './routes/v2/reportRoutes.js';
 import nutritionKineticsRoutesV2 from './routes/v2/nutritionKineticsRoutes.js';
 import mindfulnessRoutesV2 from './routes/v2/mindfulnessRoutes.js';
 import oralCareRoutesV2 from './routes/v2/oralCareRoutes.js';
+import bowelTrackingRoutesV2 from './routes/v2/bowelTrackingRoutes.js';
 import labResultRoutesV2 from './routes/v2/labResultRoutes.js';
 import labReportRoutesV2 from './routes/v2/labReportRoutes.js';
 import bodyCompositionRoutesV2 from './routes/v2/bodyCompositionRoutes.js';
@@ -994,6 +995,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/nutrition', nutritionKineticsRoutesV2);
   app.use('/api/v2/mindfulness', mindfulnessRoutesV2);
   app.use('/api/v2/oral-care', oralCareRoutesV2);
+  app.use('/api/v2/bowel-tracking', bowelTrackingRoutesV2);
   app.use('/api/v2/lab-results', labResultRoutesV2);
   app.use('/api/v2/lab-reports', labReportRoutesV2);
   app.use('/api/v2/body-composition', bodyCompositionRoutesV2);

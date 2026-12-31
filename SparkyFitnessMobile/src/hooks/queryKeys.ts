@@ -623,6 +623,14 @@ export const customMoodsQueryKey = ['customMoods'] as const;
 
 export const symptomEntriesQueryKey = (fromDate: string, toDate: string) =>
   ['symptomEntries', fromDate, toDate] as const;
+export const bowelTrackingQueryKeyRoot = ['bowelTracking'] as const;
+export const bowelDayQueryKey = (date: string) =>
+  [...bowelTrackingQueryKeyRoot, 'day', date] as const;
+export const bowelHistoryQueryKey = (startDate: string, endDate: string) =>
+  [...bowelTrackingQueryKeyRoot, 'history', startDate, endDate] as const;
+export const bowelContextQueryKey = (ids: string[]) =>
+  [...bowelTrackingQueryKeyRoot, 'context', ...ids] as const;
+
 export const symptomEntriesRootQueryKey = ['symptomEntries'] as const;
 // Overlapping lists get their own key: the same range without the flag holds
 // fewer entries (the history screen's 30 days can match a calendar month).

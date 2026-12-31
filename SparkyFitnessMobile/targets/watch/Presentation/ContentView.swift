@@ -176,6 +176,8 @@ struct ContentView: View {
             FastingView()
         case .steps:
             StepsView()
+        case .bowel:
+            BowelView()
         case .entry:
             CheckInEntryView { self.page = shown(.trend) ?? self.page }
         case .trend:

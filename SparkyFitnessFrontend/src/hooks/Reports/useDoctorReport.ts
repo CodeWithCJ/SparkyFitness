@@ -3,6 +3,7 @@ import { useQueries } from '@tanstack/react-query';
 import {
   medicationDoseMarks,
   schedulesEnded,
+  type BowelHistoryResponse,
   type CompareMetricKey,
   type CompareSinceMedicationQuery,
   type CompareSinceMedicationResponse,
@@ -11,6 +12,7 @@ import { reportKeys } from '@/api/keys/reports';
 import { getCompareSinceMedication } from '@/api/Reports/compareApi';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useBloodPressureRange } from '@/hooks/CheckIn/useBloodPressure';
+import { useBowelHistory } from '@/hooks/CheckIn/useBowelTracking';
 import { useAuth } from '@/hooks/useAuth';
 import { useMedicationEntries, useMedications } from '@/hooks/useMedications';
 import {
@@ -49,6 +51,7 @@ export interface DoctorReportContent {
   comparisons: DoctorReportComparison[];
   /** Earlier changes left out of `comparisons`. */
   notCompared: number;
+  bowel: BowelHistoryResponse | undefined;
 }
 
 /** Everything the doctor report shows, reading only what its chosen sections need. */
@@ -65,6 +68,10 @@ export function useDoctorReport(
   const vitals = useBloodPressureRange(
     sections.bloodPressure ? startDate : '',
     sections.bloodPressure ? endDate : ''
+  );
+  const bowel = useBowelHistory(
+    sections.bowel ? startDate : '',
+    sections.bowel ? endDate : ''
   );
   const medications = useMedications(undefined, { enabled: wantsMedications });
   // Every dose: an earlier one decides whether the first in the range is a start.
@@ -116,6 +123,7 @@ export function useDoctorReport(
 
   const asked = [
     ...(sections.bloodPressure ? [vitals] : []),
+    ...(sections.bowel ? [bowel] : []),
     ...(wantsMedications ? [medications, entries] : []),
     ...answers,
   ];
@@ -123,6 +131,7 @@ export function useDoctorReport(
     isLoading: asked.some((query) => query.isLoading),
     isError: asked.some((query) => query.isError && !query.data),
     readings,
+    bowel: sections.bowel ? bowel.data : undefined,
     // A course whose schedules have all ended is on the timeline as stopped.
     medications: (medications.data ?? []).filter(
       (m) => m.is_active && !schedulesEnded(m, endDate)

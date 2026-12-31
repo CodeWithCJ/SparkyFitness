@@ -170,6 +170,8 @@ BEGIN
     'symptom_entry_treatments',
     'symptom_entry_photos',
     'symptom_free_days',
+    'bowel_movements',
+    'bowel_no_movement_days',
     'cycle_settings',
     'cycle_daily_entries',
     'cycles',
@@ -1484,6 +1486,10 @@ SELECT create_symptom_policy('user_symptom_options');
 SELECT create_symptom_policy('symptom_entry_treatments');
 SELECT create_symptom_policy('symptom_entry_photos');
 SELECT create_symptom_policy('symptom_free_days');
+-- Bowel tracking (#4798) uses the symptom permission: the same data was logged
+-- as symptoms before, and check-in access must not reveal it.
+SELECT create_symptom_policy('bowel_movements');
+SELECT create_symptom_policy('bowel_no_movement_days');
 
 -- symptom_entries also stores cycle-hub symptoms (source = 'cycle'). Cycle data
 -- is owner-only (Tier 1), so those rows are hidden from every delegate even

@@ -84,6 +84,7 @@ interface AddSheetProps {
   onAddMood?: () => void;
   onAddMindfulness?: () => void;
   onAddOralCare?: () => void;
+  onAddBowel?: () => void;
   onCopyFromYesterday?: () => void;
   onDescribeMeal?: () => void;
   onRecordActivity?: () => void;
@@ -125,6 +126,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       onAddMood,
       onAddMindfulness,
       onAddOralCare,
+      onAddBowel,
       onCopyFromYesterday,
       onDescribeMeal,
       onRecordActivity,
@@ -742,6 +744,14 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         }),
         icon: ADD_MENU_ITEM_ICONS.oralCare,
         onPress: onAddOralCare,
+      },
+      bowel: onAddBowel && {
+        label: labelOf('bowel'),
+        hint: t('addSheet.bowelHint', {
+          defaultValue: 'Type and details',
+        }),
+        icon: ADD_MENU_ITEM_ICONS.bowel,
+        onPress: onAddBowel,
       },
       copyFromYesterday: onCopyFromYesterday && {
         label: labelOf('copyFromYesterday'),

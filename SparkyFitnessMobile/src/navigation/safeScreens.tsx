@@ -154,6 +154,9 @@ import MeasurementsAddScreen from '../screens/MeasurementsAddScreen';
 import MindfulnessLogScreen from '../screens/MindfulnessLogScreen';
 import OralCareScreen from '../screens/OralCareScreen';
 import OralCareLogScreen from '../screens/OralCareLogScreen';
+import BowelScreen from '../screens/BowelScreen';
+import BowelLogScreen from '../screens/BowelLogScreen';
+import BowelReportScreen from '../screens/BowelReportScreen';
 import ProgressPhotosScreen from '../screens/ProgressPhotosScreen';
 import ProgressPhotoCompareScreen from '../screens/ProgressPhotoCompareScreen';
 import ProgressPhotoTimelapseScreen from '../screens/ProgressPhotoTimelapseScreen';
@@ -330,6 +333,8 @@ export const SafeMeasurementsAdd = withErrorBoundary(MeasurementsAddScreen, 'Mea
 export const SafeMindfulnessLog = withErrorBoundary(MindfulnessLogScreen, 'MindfulnessLog', { canGoBack: true });
 export const SafeOralCare = withErrorBoundary(OralCareScreen, 'OralCare', { canGoBack: true });
 export const SafeOralCareLog = withErrorBoundary(OralCareLogScreen, 'OralCareLog', { canGoBack: true });
+export const SafeBowel = withErrorBoundary(BowelScreen, 'Bowel', { canGoBack: true });
+export const SafeBowelLog = withErrorBoundary(BowelLogScreen, 'BowelLog', { canGoBack: true });
 export const SafeProgressPhotos = withErrorBoundary(ProgressPhotosScreen, 'ProgressPhotos', { canGoBack: true });
 export const SafeProgressPhotoCompare = withErrorBoundary(ProgressPhotoCompareScreen, 'ProgressPhotoCompare', { canGoBack: true });
 export const SafeProgressPhotoTimelapse = withErrorBoundary(ProgressPhotoTimelapseScreen, 'ProgressPhotoTimelapse', { canGoBack: true });
@@ -395,6 +400,7 @@ export const SafeSleepAnalytics = withErrorBoundary(SleepAnalyticsScreen, 'Sleep
 export const SafeReportsSettings = withErrorBoundary(ReportsSettingsScreen, 'ReportsSettings', { canGoBack: true });
 export const SafeHydrationReport = withErrorBoundary(HydrationReportScreen, 'HydrationReport', { canGoBack: true });
 export const SafeOralCareReport = withErrorBoundary(OralCareReportScreen, 'OralCareReport', { canGoBack: true });
+export const SafeBowelReport = withErrorBoundary(BowelReportScreen, 'BowelReport', { canGoBack: true });
 export const SafeSubstancesReport = withErrorBoundary(SubstancesReportScreen, 'SubstancesReport', { canGoBack: true });
 export const SafeMeasurementsReport = withErrorBoundary(MeasurementsReportScreen, 'MeasurementsReport', { canGoBack: true });
 export const SafeMoodReport = withErrorBoundary(MoodReportScreen, 'MoodReport', { canGoBack: true });

@@ -1541,7 +1541,9 @@ const handleWorkout: RecordHandler = async (
   // order by how long ago each was collected: never-collected first, then
   // least recently collected. Re-read sessions are re-committed to the back
   // of the cache, so the next forced run continues where this one stopped.
-  const selectionOrder = ctx.force ? await enrichedSessionOrder() : null;
+  const selectionOrder = ctx.force
+    ? await enrichedSessionOrder(ctx.importScope)
+    : null;
   const collectionRank = (workout: unknown): number => {
     const key = workoutCacheKey(workout);
     if (!key || !selectionOrder) return -1;
@@ -1557,7 +1559,10 @@ const handleWorkout: RecordHandler = async (
     // bounded budget works through the backlog across syncs instead of
     // re-picking the same newest few every run (#2191). A forced run re-reads
     // them anyway — that is the user asking for exactly this window again.
-    if (!ctx.force && (await hasEnrichedSession(workoutCacheKey(w)))) {
+    if (
+      !ctx.force &&
+      (await hasEnrichedSession(ctx.importScope, workoutCacheKey(w)))
+    ) {
       skippedAlreadyCollected++;
       continue;
     }
