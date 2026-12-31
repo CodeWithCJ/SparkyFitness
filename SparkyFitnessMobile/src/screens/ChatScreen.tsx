@@ -54,6 +54,7 @@ import {
 import { useChatRuntime } from '@assistant-ui/react-ai-sdk';
 import {
   chatFetch,
+  hasArrived,
   NativeChatTransport,
   sendUnwatched,
 } from '../services/api/chatTransport';
@@ -64,6 +65,7 @@ import {
   ASK_USER_TOOL_NAME,
   readChatCoachMessage,
   readChatMessageCreatedAt,
+  type UnsentChatMessage,
 } from '@workspace/shared';
 import ApprovalCard from '../components/chat/ApprovalCard';
 import OutsideSourceLine from '../components/chat/OutsideSourceLine';
@@ -222,6 +224,7 @@ function useSparkyChatRuntime({
   conversationId,
   coachId,
   chatId,
+  hasChats,
   onStartChat,
   initialMessages,
 }: {
@@ -233,6 +236,8 @@ function useSparkyChatRuntime({
   /** The coach whose thread this is; null is the main Sparky chat. */
   coachId: string | null;
   chatId: ChatId;
+  /** An older server may not know about turns, so it is not asked for one. */
+  hasChats: boolean;
   /** Saves a new chat; it exists from its first message on. */
   onStartChat: () => Promise<string>;
   initialMessages: InitialMessages;
@@ -255,6 +260,21 @@ function useSparkyChatRuntime({
   );
   // A new chat gets its ID with the first message, while the thread stays.
   const [savedChat] = useState(() => {
+    const reportUnsent = ({ isLost, reason }: UnsentChatMessage) =>
+      reportError(
+        new Error(
+          isLost
+            ? (reason ??
+                t('chat.messageLost', {
+                  defaultValue:
+                    'Sparky did not get your last message. Please send it again.',
+                }))
+            : t('chat.messageUnsure', {
+                defaultValue:
+                  'Could not check whether Sparky got your last message. Look in its chat before you send it again.',
+              })
+        )
+      );
     let id = chatId;
     let saving: Promise<void> | undefined;
     let turnId: string | undefined;
@@ -280,10 +300,26 @@ function useSparkyChatRuntime({
             { ...init, signal: undefined },
             turnId
           );
-          if (failure) reportError(failure);
+          if (failure) reportUnsent(failure);
           throw init.signal.reason;
         }
-        return chatFetch(input, init);
+        const sentTurnId = turnId;
+        try {
+          return await chatFetch(input, init);
+        } catch (error) {
+          // The thread was left before the server had confirmed the message. It
+          // is not sent again: its chat may be deleted by now, and would come
+          // back.
+          if (hasChats && sentTurnId && init?.signal?.aborted && hasLeft) {
+            const arrived = await hasArrived(
+              String(input),
+              init.headers,
+              sentTurnId
+            );
+            if (!arrived) reportUnsent({ isLost: arrived === false });
+          }
+          throw error;
+        }
       }) as typeof chatFetch,
       getId: () => id ?? null,
       isSaved: () => id !== undefined,
@@ -1532,6 +1568,7 @@ function ChatThread({
   conversationId,
   coachId,
   chatId,
+  hasChats,
   onStartChat,
   readOnly,
   timeFormat,
@@ -1542,6 +1579,7 @@ function ChatThread({
 }: {
   coachId: string | null;
   chatId: ChatId;
+  hasChats: boolean;
   onStartChat: () => Promise<string>;
   /** No AI provider: coach messages can be read but not answered. */
   readOnly: boolean;
@@ -1569,6 +1607,7 @@ function ChatThread({
     conversationId,
     coachId,
     chatId,
+    hasChats,
     onStartChat,
     initialMessages,
   });
@@ -2231,6 +2270,7 @@ export default function ChatScreen({
             key={`${threadKey}:${visit}:${coachId ?? ''}`}
             coachId={coachId}
             chatId={chatId}
+            hasChats={hasChats}
             onStartChat={startChat}
             readOnly={readOnly}
             timeFormat={preferences?.time_format}

@@ -313,7 +313,9 @@
       "closeChat": "Close chat"
     },
     "sparkyChatInterface": {
-      "checkingArrival": "Connection problem. Checking whether Sparky got your message…",
+      "checkingArrival": "Something went wrong. Checking whether Sparky got your message…",
+      "messageLost": "Sparky did not get your last message. Please send it again.",
+      "messageUnsure": "Could not check whether Sparky got your last message. Look in its chat before you send it again.",
       "stillAnswering": "Sparky is still working on this answer…",
       "stopAnswer": "Stop",
       "chatError": "Chat Error",

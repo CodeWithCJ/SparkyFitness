@@ -799,7 +799,7 @@ router.post(
  *       500:
  *         description: Server error.
  *       503:
- *         description: The turn is still running; try again after Retry-After.
+ *         description: With X-Turn-State pending, the turn is still running; try again after Retry-After.
  */
 router.post(
   '/stream',

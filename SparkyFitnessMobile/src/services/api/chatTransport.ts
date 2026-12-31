@@ -1,7 +1,11 @@
 import { AssistantChatTransport } from '@assistant-ui/react-ai-sdk';
 import type { useChatRuntime } from '@assistant-ui/react-ai-sdk';
 import { fetch as expoFetch } from 'expo/fetch';
-import { hasChatTurnArrived, sendChatUnwatched } from '@workspace/shared';
+import {
+  hasChatTurnArrived,
+  sendChatUnwatched,
+  type UnsentChatMessage,
+} from '@workspace/shared';
 
 type Seed = NonNullable<
   NonNullable<Parameters<typeof useChatRuntime>[0]>['messages']
@@ -27,27 +31,35 @@ export const chatFetch: typeof globalThis.fetch = async (input, init) => {
   }
 };
 
-/** Sends a message nobody waits for; resolves to why it did not arrive. */
-export const sendUnwatched = (
+/** Whether the message sent to `url` as this turn reached the server. */
+export const hasArrived = async (
   url: string,
-  init: RequestInit,
+  headers: RequestInit['headers'],
   turnId: string | undefined
-): Promise<Error | null> =>
-  sendChatUnwatched(
-    () => chatFetch(url, init),
-    async () =>
-      !!turnId &&
-      hasChatTurnArrived(
+): Promise<boolean | undefined> =>
+  turnId
+    ? hasChatTurnArrived(
         () =>
           chatFetch(
             url.replace(
               /stream$/,
               `turns/${encodeURIComponent(turnId)}/stream`
             ),
-            { headers: init.headers }
+            { headers }
           ),
         () => new Promise((resolve) => setTimeout(resolve, 2000))
       )
+    : undefined;
+
+/** Sends a message nobody waits for; null once the server has it. */
+export const sendUnwatched = (
+  url: string,
+  init: RequestInit,
+  turnId: string | undefined
+): Promise<UnsentChatMessage | null> =>
+  sendChatUnwatched(
+    () => chatFetch(url, init),
+    () => hasArrived(url, init.headers, turnId)
   );
 
 type NativeChatTransportOptions = NonNullable<

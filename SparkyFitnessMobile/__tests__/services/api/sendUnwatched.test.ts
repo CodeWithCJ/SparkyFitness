@@ -32,9 +32,9 @@ it('is content with a message that was taken', async () => {
 
 it('tells at once why the server refused a message', async () => {
   fetchMock.mockResolvedValueOnce(reply(429, '{"error":"Too many."}'));
-  expect(await send()).toEqual(new Error('Too many.'));
-  fetchMock.mockResolvedValueOnce(reply(500, 'oops'));
-  expect(await send()).toEqual(new Error());
+  expect(await send()).toEqual({ isLost: true, reason: 'Too many.' });
+  fetchMock.mockResolvedValueOnce(reply(400, 'oops'));
+  expect(await send()).toEqual({ isLost: true });
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
@@ -60,16 +60,16 @@ it.each([
   }
 );
 
-it('reports a lost message once the server says it has none, or never answers', async () => {
+it('tells a lost message from one that could not be asked for', async () => {
   fetchMock
     .mockResolvedValueOnce(reply(504, '<html>'))
     .mockResolvedValueOnce(reply(404));
   const unknown = send();
   await jest.advanceTimersByTimeAsync(2000);
-  expect(await unknown).toEqual(new Error());
+  expect(await unknown).toEqual({ isLost: true });
 
   fetchMock.mockReset().mockRejectedValue(new Error('offline'));
   const offline = send();
   await jest.advanceTimersByTimeAsync(30_000);
-  expect(await offline).toEqual(new Error('offline'));
+  expect(await offline).toEqual({ isLost: false });
 });

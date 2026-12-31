@@ -9,9 +9,8 @@ interface Reply {
 
 const MAX_TRIES = 15;
 
-/** A proxy that gave up, or a server that did: neither tells of the message. */
-export const isGatewayError = ({ status }: Reply): boolean =>
-  [502, 503, 504].includes(status);
+/** A proxy or the server gave up, which does not tell whether it was saved. */
+export const isArrivalUnknown = ({ status }: Reply): boolean => status >= 500;
 
 /**
  * The server has the message and is answering it elsewhere. Other 503s, such as
@@ -26,13 +25,14 @@ const drop = (reply: Reply) => {
 
 /**
  * Whether a message reached the server after its request failed. Sending it
- * again then would double it. Asks for the turn until there is a clear answer;
- * `wait` runs before each try, and ends the search when it rejects.
+ * again then would double it. Asks for the turn until there is a clear answer,
+ * and is undefined when there was none. `wait` runs before each try, and ends
+ * the search when it rejects.
  */
 export async function hasChatTurnArrived(
   askForTurn: () => Promise<Reply>,
   wait: () => Promise<void>
-): Promise<boolean> {
+): Promise<boolean | undefined> {
   for (let tries = 0; tries < MAX_TRIES; tries++) {
     await wait();
     try {
@@ -50,15 +50,22 @@ export async function hasChatTurnArrived(
       // Still out of reach.
     }
   }
-  return false;
+  return undefined;
 }
 
-/** Sends a message nobody waits for; resolves to why it did not arrive. */
+export interface UnsentChatMessage {
+  /** The server does not have it. Otherwise that could not be found out. */
+  isLost: boolean;
+  /** Why the server refused it, in its own words. */
+  reason?: string;
+}
+
+/** Sends a message nobody waits for; null once the server has it. */
 export async function sendChatUnwatched(
   send: () => Promise<Reply>,
-  hasArrived: () => Promise<boolean>
-): Promise<Error | null> {
-  let failure: Error;
+  hasArrived: () => Promise<boolean | undefined>
+): Promise<UnsentChatMessage | null> {
+  let reason: string | undefined;
   try {
     const reply = await send();
     if (reply.ok || isChatTurnPending(reply)) {
@@ -68,10 +75,11 @@ export async function sendChatUnwatched(
     const body = await reply.json().catch(() => null);
     const error: unknown =
       body && typeof body === 'object' ? Reflect.get(body, 'error') : null;
-    failure = new Error(typeof error === 'string' ? error : '');
-    if (!isGatewayError(reply)) return failure;
-  } catch (error) {
-    failure = error instanceof Error ? error : new Error(String(error));
+    if (typeof error === 'string') reason = error;
+    if (!isArrivalUnknown(reply)) return { isLost: true, reason };
+  } catch {
+    // The connection was lost, maybe only after the message arrived.
   }
-  return (await hasArrived()) ? null : failure;
+  const arrived = await hasArrived();
+  return arrived ? null : { isLost: arrived === false, reason };
 }

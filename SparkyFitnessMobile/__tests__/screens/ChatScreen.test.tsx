@@ -3249,6 +3249,69 @@ describe('ChatScreen with several chats', () => {
     }
   );
 
+  it.each([
+    ['did not arrive', 404, 'did not get your last message'],
+    ['arrived', 410, undefined],
+    ['cannot be asked for', 502, 'Could not check whether'],
+  ])(
+    'checks on a message whose chat was left while it was sent: it %s',
+    async (_name, status, shown) => {
+      const toast = jest.spyOn(Toast, 'show').mockImplementation(() => {});
+      const screen = renderScreen();
+      await screen.findByTestId('composer-send');
+      await act(async () => {
+        await send();
+      });
+      const { fetch } = mockTransportOptions as unknown as {
+        fetch: typeof globalThis.fetch;
+      };
+      jest
+        .mocked(expoFetch)
+        .mockReset()
+        .mockImplementation(async (url, init) => {
+          if (String(url).includes('/turns/'))
+            return { ok: false, status, headers: new Headers() } as never;
+          return new Promise((_resolve, reject) =>
+            init!.signal!.addEventListener('abort', () =>
+              reject(init!.signal!.reason)
+            )
+          );
+        });
+      const cut = new AbortController();
+      const Copied = mockTransport.constructor as new (
+        options: object
+      ) => typeof mockTransport;
+      new Copied(mockTransportOptions).sendMessages({
+        abortSignal: cut.signal,
+      });
+      jest.useFakeTimers();
+      try {
+        const ended = expect(
+          fetch('https://sparky.test/api/chat/stream', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer me' },
+            signal: cut.signal,
+          })
+        ).rejects.toBeDefined();
+        fireEvent.press(screen.getByTestId('chat-row-original'));
+        cut.abort();
+        await act(() => jest.advanceTimersByTimeAsync(30_000));
+        await ended;
+        expect(expoFetch).toHaveBeenLastCalledWith(
+          expect.stringMatching(/\/api\/chat\/turns\/[^/]+\/stream$/),
+          { headers: { Authorization: 'Bearer me' } }
+        );
+        const reports = toast.mock.calls
+          .map(([{ text2 }]) => text2)
+          .filter((text) => /last message/.test(text ?? ''));
+        expect(reports).toEqual(shown ? [expect.stringContaining(shown)] : []);
+      } finally {
+        jest.useRealTimers();
+        toast.mockRestore();
+      }
+    }
+  );
+
   it('saves a new chat once, also for two messages at a time', async () => {
     const screen = renderScreen();
     await screen.findByTestId('composer-send');

@@ -120,7 +120,7 @@ describe('createTurnFetch', () => {
 
   it('waits for an answer that cannot be replayed, then loads it saved', async () => {
     fetchMock
-      .mockResolvedValueOnce(reply(503))
+      .mockResolvedValueOnce(pending())
       .mockResolvedValueOnce(reply(410));
     const joined = join();
     await jest.advanceTimersByTimeAsync(1999);
@@ -292,12 +292,71 @@ describe('createTurnFetch', () => {
     });
 
     it.each([
-      ['refused', reply(429, { error: 'Too many.' }), [], 'Too many.'],
-      ['lost behind a proxy', reply(504), [reply(404)], ''],
-      ['maintenance page', reply(503), [reply(404)], ''],
+      ['did not arrive', reply(404), [[{ isLost: true }]]],
+      ['arrived', reply(200), []],
+      ['cannot be asked for', reply(502), [[{ isLost: false }]]],
+    ])(
+      'checks on a message whose thread was left while it was sent: it %s',
+      async (_name, probe, reported) => {
+        const leaving = new AbortController();
+        fetchMock.mockImplementationOnce(
+          (_url, { signal }: RequestInit) =>
+            new Promise((_resolve, reject) =>
+              signal!.addEventListener('abort', () => reject(signal!.reason))
+            )
+        );
+        const ended = expect(send(leaving.signal)).rejects.toBeDefined();
+        hasLeft = true;
+        leaving.abort();
+        fetchMock.mockResolvedValue(probe);
+        await jest.advanceTimersByTimeAsync(30_000);
+        await ended;
+        expect(onUnsent.mock.calls).toEqual(reported);
+        // Never sent again: that could bring back a deleted chat.
+        expect(
+          fetchMock.mock.calls.filter(([url]) => url === '/chat/stream')
+        ).toHaveLength(1);
+      }
+    );
+
+    it('goes on checking when the thread is left meanwhile', async () => {
+      const leaving = new AbortController();
+      fetchMock.mockRejectedValue(lost);
+      const ended = expect(send(leaving.signal)).rejects.toBeDefined();
+      await jest.advanceTimersByTimeAsync(3000);
+      hasLeft = true;
+      leaving.abort();
+      fetchMock.mockReset().mockResolvedValue(reply(404));
+      await jest.advanceTimersByTimeAsync(2000);
+      await ended;
+      expect(onUnsent).toHaveBeenCalledTimes(1);
+    });
+
+    it('says nothing when a message that arrived is loaded again', async () => {
+      const closing = new AbortController();
+      fetchMock.mockRejectedValueOnce(lost).mockResolvedValueOnce(reply(200));
+      const ended = expect(send(closing.signal)).rejects.toBeDefined();
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(reload).toHaveBeenCalledTimes(1);
+      hasLeft = true;
+      closing.abort();
+      await ended;
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(onUnsent).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'refused',
+        reply(429, { error: 'Too many.' }),
+        [],
+        { reason: 'Too many.' },
+      ],
+      ['lost behind a proxy', reply(504), [reply(404)], {}],
+      ['maintenance page', reply(503), [reply(404)], {}],
     ])(
       'says so when a message whose thread was left is not taken: %s',
-      async (_name, first, probes, error) => {
+      async (_name, first, probes, reported) => {
         const leaving = new AbortController();
         leaving.abort();
         hasLeft = true;
@@ -308,7 +367,7 @@ describe('createTurnFetch', () => {
         );
         await jest.advanceTimersByTimeAsync(2000);
         await ended;
-        expect(onUnsent.mock.calls).toEqual([[new Error(error)]]);
+        expect(onUnsent.mock.calls).toEqual([[{ isLost: true, ...reported }]]);
       }
     );
 

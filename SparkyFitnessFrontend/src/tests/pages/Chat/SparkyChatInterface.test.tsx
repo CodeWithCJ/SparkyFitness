@@ -527,7 +527,10 @@ it('can stop an answer it cannot show', async () => {
   globalThis.fetch = jest.fn().mockResolvedValue({
     ok: false,
     status: 503,
-    headers: new Map([['Retry-After', '2']]),
+    headers: new Map([
+      ['Retry-After', '2'],
+      ['X-Turn-State', 'pending'],
+    ]),
   });
   mockCoachId = null;
   mockEndTurn.mockReset().mockResolvedValue(undefined);

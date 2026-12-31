@@ -167,7 +167,21 @@ const SparkyChatInner = ({
         fetch: createTurnFetch({
           getTurnId: storage.getStreamId,
           hasLeft: () => hasLeft,
-          onUnsent: showError,
+          onUnsent: ({ isLost, reason }) =>
+            showError(
+              new Error(
+                isLost
+                  ? (reason ??
+                      t(
+                        'chat.sparkyChatInterface.messageLost',
+                        'Sparky did not get your last message. Please send it again.'
+                      ))
+                  : t(
+                      'chat.sparkyChatInterface.messageUnsure',
+                      'Could not check whether Sparky got your last message. Look in its chat before you send it again.'
+                    )
+              )
+            ),
           isJoinWanted: () => isJoinWanted,
           onCheck: setIsChecking,
           onWait: setIsWaiting,
@@ -399,7 +413,7 @@ const SparkyChatInner = ({
         >
           {t(
             'chat.sparkyChatInterface.checkingArrival',
-            'Connection problem. Checking whether Sparky got your message…'
+            'Something went wrong. Checking whether Sparky got your message…'
           )}
         </p>
       )}

@@ -2,8 +2,9 @@ import type { ResumableClientStorage } from '@assistant-ui/react-ai-sdk';
 import {
   hasChatTurnArrived,
   isChatTurnPending,
-  isGatewayError,
+  isArrivalUnknown,
   sendChatUnwatched,
+  type UnsentChatMessage,
 } from '@workspace/shared';
 
 const text = (metadata: unknown, key: string): string | undefined => {
@@ -70,10 +71,7 @@ const MAX_TRIES = 15;
 // A little longer than the server lets an answer take.
 const MAX_PENDING_TRIES = 170;
 
-/**
- * The server is writing the answer, but it cannot be followed here. A 503 from
- * a proxy lacks the header.
- */
+/** Worth asking again: an answer written elsewhere, or a lost database. */
 const isTurnPending = (response: Response) =>
   response.status === 503 && response.headers.has('Retry-After');
 
@@ -153,16 +151,17 @@ const untilLost = (
 const hasArrived = async (
   turnId: string | null,
   init: RequestInit | undefined
-): Promise<boolean> =>
-  !!turnId &&
-  hasChatTurnArrived(
-    () =>
-      fetch(turnStreamUrl(turnId), {
-        headers: init?.headers,
-        signal: init?.signal,
-      }),
-    () => pause(init?.signal)
-  );
+): Promise<boolean | undefined> =>
+  turnId
+    ? hasChatTurnArrived(
+        () =>
+          fetch(turnStreamUrl(turnId), {
+            headers: init?.headers,
+            signal: init?.signal,
+          }),
+        () => pause(init?.signal)
+      )
+    : undefined;
 
 /** Whether an answer is still being written. */
 export const isTurnRunning = async (
@@ -200,7 +199,7 @@ interface TurnFetchOptions {
   /** Whether the message being sent was cut off by leaving its thread. */
   hasLeft: () => boolean;
   /** A message whose thread was left did not reach the server. */
-  onUnsent: (error: unknown) => void;
+  onUnsent: (message: UnsentChatMessage) => void;
   /**
    * False once a message was sent, which joining an older answer would mix
    * with, or once that answer is being stopped.
@@ -230,10 +229,12 @@ export const createTurnFetch =
   }: TurnFetchOptions): typeof globalThis.fetch =>
   async (input, init) => {
     const isJoining = init?.method === 'GET';
+    const sentTurnId = getTurnId();
+    let isTaken = false;
     const checkArrival = async () => {
       onCheck(true);
       try {
-        return await hasArrived(getTurnId(), init);
+        return await hasArrived(sentTurnId, init);
       } finally {
         onCheck(false);
       }
@@ -241,72 +242,88 @@ export const createTurnFetch =
     // The thread was left while its message was being prepared.
     if (!isJoining && init?.signal?.aborted && hasLeft()) {
       const unwatched = { ...init, signal: undefined };
-      const turnId = getTurnId();
       const failure = await sendChatUnwatched(
         () => fetch(input, unwatched),
-        () => hasArrived(turnId, unwatched)
+        () => hasArrived(sentTurnId, unwatched)
       );
       if (failure) onUnsent(failure);
       throw init.signal.reason;
     }
-    let pendingTries = 0;
-    for (let tries = 1; ; tries++) {
-      let response: Response;
-      try {
-        response = await fetch(input, init);
-      } catch (error) {
-        if (init?.signal?.aborted) throw error;
+    // With what the server has saved of the message.
+    const goOn = () => {
+      isTaken = true;
+      reload(false);
+      return closed(init?.signal);
+    };
+    const follow = async (): Promise<Response> => {
+      let pendingTries = 0;
+      for (let tries = 1; ; tries++) {
+        let response: Response;
+        try {
+          response = await fetch(input, init);
+        } catch (error) {
+          if (init?.signal?.aborted) throw error;
+          if (isJoining) {
+            if (tries >= MAX_TRIES) throw error;
+            await pause(init.signal);
+            continue;
+          }
+          // The message may have arrived although its answer did not.
+          if (!(await checkArrival())) throw error;
+          return goOn();
+        }
+        if (isJoining && !isJoinWanted()) {
+          void response.body?.cancel().catch(() => {});
+          onWait(false);
+          // Any reply would end the state of the message being answered now.
+          return closed(init.signal);
+        }
+        if (isJoining) onWait(isChatTurnPending(response));
+        if (response.ok) {
+          if (!response.body) return response;
+          return new Response(
+            untilLost(response.body, init?.signal, () => reload(false)),
+            { status: response.status, headers: response.headers }
+          );
+        }
         if (isJoining) {
-          if (tries >= MAX_TRIES) throw error;
-          await pause(init.signal);
-          continue;
+          const isPending =
+            isTurnPending(response) && ++pendingTries < MAX_PENDING_TRIES;
+          if (isPending) tries = 0;
+          if (isPending || (response.status >= 500 && tries < MAX_TRIES)) {
+            await pause(init.signal);
+            continue;
+          }
+          if (response.status === 404 || response.status === 410) {
+            reload(true);
+            return new Response(null, { status: 204 });
+          }
         }
-        // The message may have arrived although its answer did not.
-        if (!(await checkArrival())) throw error;
-        reload(false);
-        return closed(init?.signal);
+        // A proxy that gave up says nothing about the message, and even with an
+        // error of the server's own, such as a lost database, it can be saved.
+        if (
+          !isJoining &&
+          isArrivalUnknown(response) &&
+          (isChatTurnPending(response) || (await checkArrival()))
+        )
+          return goOn();
+        const error = await errorOf(response);
+        if (error) throw new Error(error);
+        return response;
       }
-      if (isJoining && !isJoinWanted()) {
-        void response.body?.cancel().catch(() => {});
-        onWait(false);
-        // Any reply would end the state of the message being answered now.
-        return closed(init.signal);
+    };
+    try {
+      return await follow();
+    } catch (error) {
+      // The thread was left before the server had confirmed the message. It is
+      // not sent again: its chat may be deleted by now, and would come back.
+      if (!isJoining && !isTaken && init?.signal?.aborted && hasLeft()) {
+        const arrived = await hasArrived(sentTurnId, {
+          ...init,
+          signal: undefined,
+        });
+        if (!arrived) onUnsent({ isLost: arrived === false });
       }
-      if (isJoining) onWait(isTurnPending(response));
-      if (response.ok) {
-        if (!response.body) return response;
-        return new Response(
-          untilLost(response.body, init?.signal, () => reload(false)),
-          { status: response.status, headers: response.headers }
-        );
-      }
-      if (isJoining) {
-        const isPending =
-          isTurnPending(response) && ++pendingTries < MAX_PENDING_TRIES;
-        if (isPending) tries = 0;
-        if (isPending || (response.status >= 500 && tries < MAX_TRIES)) {
-          await pause(init.signal);
-          continue;
-        }
-        if (response.status === 404 || response.status === 410) {
-          reload(true);
-          return new Response(null, { status: 204 });
-        }
-      }
-      // A proxy that gave up says nothing about the message, and 503 is also the
-      // server's own word for an answer that cannot be followed here.
-      // Even with an error of the server's own, such as a lost database, the
-      // message can be saved.
-      if (
-        !isJoining &&
-        isGatewayError(response) &&
-        (isChatTurnPending(response) || (await checkArrival()))
-      ) {
-        reload(false);
-        return closed(init?.signal);
-      }
-      const error = await errorOf(response);
-      if (error) throw new Error(error);
-      return response;
+      throw error;
     }
   };
