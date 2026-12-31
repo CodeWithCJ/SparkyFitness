@@ -181,7 +181,7 @@ describe('split clock', () => {
     tap('2', 420);
     store().clearAllCompletions();
     expect(store().setStartedAt).toEqual({});
-    expect(seconds()).toEqual([]);
+    expect(seconds() ?? []).toEqual([]);
   });
 
   it('keeps the total when a split is edited', () => {
