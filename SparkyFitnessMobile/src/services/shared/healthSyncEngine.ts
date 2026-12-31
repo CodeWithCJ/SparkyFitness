@@ -582,6 +582,7 @@ export const runForegroundSync = async (
   // bounded: this window is the user's full configured sync range, so an
   // unbounded budget scales the per-run cost with their whole history.
   const telemetry = createTelemetryRunContext({
+    importScope: owner.importKey(''),
     budget: FOREGROUND_TELEMETRY_BUDGET,
     interactive: true,
     force: opts.forceTelemetry ?? false,
@@ -729,7 +730,10 @@ export const runForegroundSync = async (
           // but the alternative silently strips telemetry from the rejected one.
           if ((apiResponse?.recordErrors?.length ?? 0) === 0) {
             if (telemetryUsable) {
-              await markEnrichedSessions(telemetry.drainCollected());
+              await markEnrichedSessions(
+                telemetry.importScope,
+                telemetry.drainCollected()
+              );
             }
             await provider.commitRun?.(runId);
           }
@@ -755,7 +759,10 @@ export const runForegroundSync = async (
       // behind when it was the only metric with data, and those staged keys belong
       // to sessions the server never saw.
       if (telemetryUsable) {
-        await markEnrichedSessions(telemetry.drainCollected());
+        await markEnrichedSessions(
+          telemetry.importScope,
+          telemetry.drainCollected()
+        );
       }
       await provider.commitRun?.(runId);
       return { success: true, message: opts.emptyMessage, syncErrors };

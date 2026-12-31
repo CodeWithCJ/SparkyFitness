@@ -1238,7 +1238,7 @@ describe('telemetry reuse cache commits only on a fully accepted upload', () => 
 
     await runWithOneSession();
 
-    expect(markSpy).toHaveBeenCalled();
+    expect(markSpy).toHaveBeenCalledWith('wb:test:', expect.any(Array));
   });
 
   test('a partially rejected upload does not commit', async () => {
@@ -1322,7 +1322,7 @@ describe('telemetry reuse cache commits only on a fully accepted upload', () => 
     );
 
     expect(api.syncHealthData).not.toHaveBeenCalled();
-    expect(markSpy).toHaveBeenCalled();
+    expect(markSpy).toHaveBeenCalledWith('wb:test:', expect.any(Array));
   });
 
   test('binds runId from beginRun to commitRun in runForegroundSync', async () => {

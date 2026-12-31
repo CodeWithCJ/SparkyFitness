@@ -1,3 +1,4 @@
+import type { TelemetryRunContext } from '../shared/telemetryBudget';
 import { readRecords, requestExerciseRoute } from 'react-native-health-connect';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -213,29 +214,6 @@ function toGpsPoints(locations: readonly HcLocation[]): WorkoutGpsPoint[] {
 }
 
 /**
- * Routes resolved ahead of the engine's timed metric read, keyed by record id.
- *
- * A consent dialog has no deadline — it sits until the user answers. Inside the
- * engine's per-metric timeout that stalls the ExerciseSession read past its
- * limit and fails the whole sync, so interactive runs resolve consent up front
- * via prefetchSessionRoutes and the timed read consumes the cached result.
- */
-const prefetchedRoutes = new Map<string, WorkoutGpsPoint[]>();
-
-/**
- * Record ids whose `requestExerciseRoute` call threw during the current run's
- * `prefetchSessionRoutes`.
- *
- * `prefetchSessionRoutes` persists `'denied'` so a real refusal does not
- * re-prompt, but `requestExerciseRoute` throws identically for a real refusal
- * and a transient failure (and persisting `'denied'` to AsyncStorage can
- * itself fail best-effort). Tracking in-run denials guarantees
- * `collectSessionRoute` skips re-prompting and flags `onPossiblySpuriousDenial`
- * even if the storage write failed.
- */
-const prefetchedRouteDenials = new Set<string>();
-
-/**
  * Telemetry-collection cache key for one Health Connect session.
  *
  * lastModifiedTime moves whenever the source rewrites the record, so a session
@@ -280,11 +258,10 @@ export async function prefetchSessionRoutes(
   startTime: Date,
   endTime: Date,
   limit: number,
-  force = false
+  run: TelemetryRunContext
 ): Promise<void> {
-  prefetchedRoutes.clear();
-  prefetchedRouteDenials.clear();
-  if (limit <= 0) return;
+  if (!run.interactive || limit <= 0) return;
+  const { routes, force, importScope } = run;
 
   let sessions: Record<string, unknown>[];
   try {
@@ -354,7 +331,10 @@ export async function prefetchSessionRoutes(
     // consent work. A forced run will re-read them, so they are candidates
     // again — and warming here is what keeps their consent dialogs outside the
     // engine's per-metric timeout.
-    if (!force && (await hasEnrichedSession(sessionCacheKey(session))))
+    if (
+      !force &&
+      (await hasEnrichedSession(importScope, sessionCacheKey(session)))
+    )
       continue;
 
     candidates++;
@@ -367,11 +347,11 @@ export async function prefetchSessionRoutes(
     if (remembered === 'denied') continue;
     try {
       const result = await requestExerciseRouteSerialized(recordId);
-      prefetchedRoutes.set(recordId, toGpsPoints(locationsOf(result)));
+      routes.set(recordId, toGpsPoints(locationsOf(result)));
       await setRouteConsent(recordId, 'granted');
     } catch {
       await setRouteConsent(recordId, 'denied');
-      prefetchedRouteDenials.add(recordId);
+      routes.set(recordId, null);
     }
   }
 }
@@ -403,21 +383,21 @@ export async function collectSessionRoute(
    * `DENIAL_EXPIRY_MS` actually expire on a later sync without re-prompting
    * inside 24h.
    */
-  onPossiblySpuriousDenial?: () => void
+  onPossiblySpuriousDenial?: () => void,
+  routes?: TelemetryRunContext['routes']
 ): Promise<WorkoutGpsPoint[]> {
   const route = session.exerciseRoute as HcExerciseRoute | undefined;
   const recordId = (session.metadata as { id?: string } | undefined)?.id;
 
   if (routeHasData(route)) return toGpsPoints(route?.route ?? []);
 
-  const prefetched = recordId ? prefetchedRoutes.get(recordId) : undefined;
-  if (prefetched) return prefetched;
-
   if (routeNeedsConsent(route) && interactive && recordId) {
+    const prefetched = routes?.get(recordId);
+    if (prefetched) return prefetched;
     // A throw during this run's prefetch already wrote 'denied' to storage;
-    // consume the marker once so the caller skips permanent caching for this
+    // remember that failure so the caller skips permanent caching for this
     // sync, matching an inline requestExerciseRoute throw below.
-    if (prefetchedRouteDenials.delete(recordId)) {
+    if (prefetched === null) {
       onPossiblySpuriousDenial?.();
       return [];
     }
@@ -719,7 +699,7 @@ const round = (value: number | null, digits = 2): number | null =>
  */
 export async function collectSessionTelemetry(
   session: Record<string, unknown>,
-  options: { interactive: boolean }
+  options: { interactive: boolean; routes?: TelemetryRunContext['routes'] }
 ): Promise<SessionTelemetryBundle> {
   const startTime = session.startTime as string | undefined;
   const endTime = session.endTime as string | undefined;
@@ -759,9 +739,14 @@ export async function collectSessionTelemetry(
       stepsCadenceResult,
       cyclingCadenceResult,
     ] = await Promise.allSettled([
-      collectSessionRoute(session, options.interactive, () => {
-        routeRetryable = true;
-      }),
+      collectSessionRoute(
+        session,
+        options.interactive,
+        () => {
+          routeRetryable = true;
+        },
+        options.routes
+      ),
       readSeries('HeartRate'),
       readSeries('Speed'),
       readSeries('Power'),
