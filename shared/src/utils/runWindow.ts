@@ -259,9 +259,7 @@ export function chooseRunWindow(input: RunWindowInput): RunWindow | null {
   const rulesOut = (issue: RunWindowIssue, h: ScoredHour) =>
     h.penalties[issue] > (issue === 'heat' ? HEAT_BLOCKS : 3.9);
   const weight = (issue: RunWindowIssue) =>
-    Math.max(
-      ...best.map((h) => (rulesOut(issue, h) ? h.penalties[issue] : 0))
-    );
+    Math.max(...best.map((h) => (rulesOut(issue, h) ? h.penalties[issue] : 0)));
   const issue = issues.reduce((a, b) => (weight(b) > weight(a) ? b : a));
   return {
     kind: 'leastBad',
