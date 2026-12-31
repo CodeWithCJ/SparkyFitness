@@ -330,7 +330,9 @@ describe('ActiveWorkoutScreen workout-plan end-to-end save', () => {
     jest.useRealTimers();
   });
 
-  async function pressEndWorkout(getByTestId: (id: string) => unknown) {
+  async function pressEndWorkout(
+    getByTestId: ReturnType<typeof render>['getByTestId']
+  ) {
     // Sets are left, so ending is in the header menu.
     fireEvent(getByTestId('header'), 'touchEnd');
     expect(lastAlertTitle()).toBe('End workout?');

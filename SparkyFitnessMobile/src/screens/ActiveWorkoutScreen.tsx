@@ -121,6 +121,7 @@ import {
   isDurationModality,
   isWeightDurationModality,
   effectiveSetDurationSec,
+  formatDurationSeconds,
   exerciseOffersSides,
   effectiveMetricColumn,
   isMetricClampedToRpe,
@@ -1280,7 +1281,15 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           : describeActiveSetAssumed(session, String(next.id), assumedSources);
       const load =
         target == null ? null : formatSetLoad(target, unitFor(exercise.id), t);
-      if (load) exerciseTargets.set(exercise.id, load);
+      // A weighted hold is its load and its length.
+      const holdModality = resolveSnapshotModality(exercise.exercise_snapshot);
+      const holdSec =
+        next != null && isWeightDurationModality(holdModality)
+          ? effectiveSetDurationSec(next, holdModality)
+          : null;
+      const holdText = holdSec != null ? formatDurationSeconds(holdSec) : null;
+      const text = [load, holdText].filter(Boolean).join(' \u00b7 ');
+      if (text) exerciseTargets.set(exercise.id, text);
     }
   }
   const undoDescription = describeActiveSet(session, lastLoggedSetId);

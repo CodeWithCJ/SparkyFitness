@@ -34,4 +34,15 @@ describe('setWheelValues', () => {
       setWheelValues({ base: 12, step: 2.5, stepFrom, min: 0, max: 500 })
     ).toEqual(stack);
   });
+
+  it('does not fill every step out to a mistyped value', () => {
+    const values = setWheelValues({
+      base: 1000000,
+      step: 2.5,
+      min: 0,
+      max: 500,
+    });
+    expect(values).toContain(1000000);
+    expect(values.length).toBeLessThan(500);
+  });
 });

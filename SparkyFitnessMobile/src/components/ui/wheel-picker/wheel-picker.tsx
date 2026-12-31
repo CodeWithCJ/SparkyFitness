@@ -252,7 +252,15 @@ const WheelPicker: React.FC<Props> = ({
             [{ nativeEvent: { contentOffset: { y: scrollY } } }],
             { useNativeDriver: true }
           )}
-          onScrollBeginDrag={() => onMovingChange?.(true)}
+          onScrollBeginDrag={() => {
+            // The last drag's pending end check must not fire, and report the
+            // wheel as stopped, while this drag is still under a finger.
+            if (scrollEndDragTimeoutRef.current != null) {
+              clearTimeout(scrollEndDragTimeoutRef.current);
+              scrollEndDragTimeoutRef.current = null;
+            }
+            onMovingChange?.(true);
+          }}
           onScrollEndDrag={handleScrollEndDrag}
           onMomentumScrollBegin={handleMomentumScrollBegin}
           onMomentumScrollEnd={handleMomentumScrollEnd}

@@ -1831,8 +1831,17 @@ export function upcomingRestForSet(
   for (const id of round) done[id] = 0;
   const owed = restSecAfterLoggingSet(session, steps, done, lastOfRound);
   if (owed == null) return null;
-  const seconds = roundRestSec(members, at.setIndex);
-  return owed === 0 && seconds > 0 ? null : { seconds, perRound };
+  // What logging the round starts, so the preview, an edit and the countdown
+  // agree even when a deleted set left a member with another rest.
+  const seconds = owed > 0 ? owed : roundRestSec(members, at.setIndex);
+  // Zero is shown, and adjustable, only when it was chosen: a drop set next
+  // takes no rest whatever the set before says.
+  const next = nextStepAfter(steps, done, lastOfRound);
+  const nextAt = next != null ? locateSet(session, next.setId) : null;
+  const nextSet = nextAt?.exercise.sets[nextAt.setIndex];
+  const dropNext = isDropSetType(nextSet?.set_type);
+  if (owed === 0 && (seconds > 0 || dropNext)) return null;
+  return { seconds, perRound };
 }
 
 /**

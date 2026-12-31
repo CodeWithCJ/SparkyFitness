@@ -79,10 +79,13 @@ function WheelColumn({
   wheel,
   testID,
   onMovingChange,
+  shownRef,
 }: {
   wheel: SetWheel;
   testID: string;
   onMovingChange: (moving: boolean) => void;
+  /** Kept at the value the wheel shows, for Log set to commit. */
+  shownRef: { current: number | null };
 }) {
   const [textPrimary, control] = useCSSVariable([
     '--color-text-primary',
@@ -94,6 +97,9 @@ function WheelColumn({
     wheel.values().map((value) => ({ value, text: wheel.format(value) }))
   );
   const [value, setValue] = useState(wheel.value);
+  useEffect(() => {
+    shownRef.current = value;
+  }, [value, shownRef]);
   const select = (next: number) => {
     setValue(next);
     wheel.onChange(next);
@@ -180,6 +186,23 @@ function FocusSetWheelSheet({
   const [weightMoving, setWeightMoving] = useState(false);
   const [repsMoving, setRepsMoving] = useState(false);
   const [secondsMoving, setSecondsMoving] = useState(false);
+  const weightShown = useRef<number | null>(null);
+  const repsShown = useRef<number | null>(null);
+  const secondsShown = useRef<number | null>(null);
+  // A value that changed under the open wheel (the watch) is not what it
+  // shows: write the shown one before logging, so the set keeps it.
+  const commitShown = () => {
+    const columns = [
+      { wheel: weight, shown: weightShown },
+      { wheel: reps, shown: repsShown },
+      { wheel: seconds, shown: secondsShown },
+    ];
+    for (const { wheel, shown } of columns) {
+      if (wheel != null && shown.current != null) {
+        if (shown.current !== wheel.value) wheel.onChange(shown.current);
+      }
+    }
+  };
   const dismiss = useCallback(() => sheetRef.current?.dismiss(), []);
   useSheetHardwareBack(true, dismiss);
   useEffect(() => {
@@ -213,6 +236,7 @@ function FocusSetWheelSheet({
               wheel={weight}
               testID="focus-wheel-weight"
               onMovingChange={setWeightMoving}
+              shownRef={weightShown}
             />
           )}
           {reps != null && (
@@ -220,6 +244,7 @@ function FocusSetWheelSheet({
               wheel={reps}
               testID="focus-wheel-reps"
               onMovingChange={setRepsMoving}
+              shownRef={repsShown}
             />
           )}
           {seconds != null && (
@@ -227,6 +252,7 @@ function FocusSetWheelSheet({
               wheel={seconds}
               testID="focus-wheel-seconds"
               onMovingChange={setSecondsMoving}
+              shownRef={secondsShown}
             />
           )}
         </View>
@@ -239,6 +265,7 @@ function FocusSetWheelSheet({
             }
             onPress={() => {
               dismiss();
+              commitShown();
               onLog();
             }}
           >

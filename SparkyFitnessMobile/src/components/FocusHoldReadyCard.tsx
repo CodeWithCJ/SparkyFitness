@@ -8,6 +8,7 @@ import { HeroLabel, HeroStepper } from './FocusSetCells';
 import FocusSetWheelSheet, { useSetWheels } from './FocusSetWheelSheet';
 import FocusTimerRing from './FocusTimerRing';
 import Icon from './Icon';
+import { formatLocalizedNumber } from '../localization';
 import { withAlpha } from '../utils/colors';
 import {
   HOLD_STEP_SEC,
@@ -204,10 +205,14 @@ function FocusHoldReadyCard({
                 step: HOLD_STEP_SEC,
                 ...HOLD_WHEEL_RANGE,
               }),
-            format: String,
+            format: formatLocalizedNumber,
             onChange: onChangeSeconds,
           }}
-          onLog={onStart}
+          onLog={() => {
+            // With no length set the wheel shows its first stop: start that.
+            if (targetSec == null) onChangeSeconds(wheelBase);
+            onStart();
+          }}
           logLabel={startLabel}
           logDisabled={logLocked}
           onType={wheels.onType}

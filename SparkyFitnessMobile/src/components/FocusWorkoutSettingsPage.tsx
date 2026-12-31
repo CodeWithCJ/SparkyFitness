@@ -23,11 +23,7 @@ function SettingTabs<K extends string>({
   value: K;
   onChange: (key: K) => void;
 }) {
-  const [textPrimary, accent, onAccent] = useCSSVariable([
-    '--color-text-primary',
-    '--color-accent-primary',
-    '--color-accent-text',
-  ]) as [string, string, string];
+  const textPrimary = String(useCSSVariable('--color-text-primary'));
   return (
     <View className="mt-3 flex-row rounded-xl bg-raised p-1">
       {options.map((option) => {
@@ -38,12 +34,11 @@ function SettingTabs<K extends string>({
             onPress={() => onChange(option.key)}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
-            className="min-h-[44px] flex-1 items-center justify-center rounded-lg px-2"
-            style={selected ? { backgroundColor: accent } : undefined}
+            className={`min-h-[44px] flex-1 items-center justify-center rounded-lg px-2 ${selected ? 'bg-accent-fill' : ''}`}
           >
             <Text
-              className="text-center text-sm font-bold"
-              style={{ color: selected ? onAccent : textPrimary }}
+              className={`text-center text-sm font-bold ${selected ? 'text-white' : ''}`}
+              style={selected ? undefined : { color: textPrimary }}
             >
               {option.label}
             </Text>

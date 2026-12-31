@@ -97,6 +97,8 @@ export function weightWheelRange(
 const roundToCents = (value: number) => Math.round(value * 100) / 100;
 /** Bounds a walk along `stepFrom`, far past any real weight stack. */
 const MAX_WALKED_VALUES = 500;
+/** How many steps past the range a value typed beyond it is filled to. */
+const MAX_GRID_EXTENSION = 200;
 
 /**
  * What a set-entry wheel offers, ascending: every multiple of `step` between
@@ -133,8 +135,14 @@ export function setWheelValues({
   } else {
     const size = step > 0 ? step : 1;
     // The slack keeps a bound that is itself a step (0.3 / 0.1 is 2.99…).
-    const last = Math.floor(Math.max(max, base) / size + 1e-9);
-    const first = Math.ceil(Math.min(min, base) / size - 1e-9);
+    const up = Math.floor(Math.max(max, base) / size + 1e-9);
+    const down = Math.ceil(Math.min(min, base) / size - 1e-9);
+    // A mistyped value far outside the range stays selectable on its own,
+    // without a step for every position between it and the range.
+    const rangeLast = Math.floor(max / size + 1e-9);
+    const rangeFirst = Math.ceil(min / size - 1e-9);
+    const last = Math.min(up, rangeLast + MAX_GRID_EXTENSION);
+    const first = Math.max(down, rangeFirst - MAX_GRID_EXTENSION);
     for (let i = first; i <= last; i++) {
       // `+ 0` turns the -0 of a grid that starts below zero into 0.
       values.add(roundToCents(i * size) + 0);
@@ -280,13 +288,19 @@ export function recentSessionTrend(
           modality
         )
       : (set[metric] ?? null);
+  // Zero is no measurement, except that assisted bodyweight sets are stored
+  // below zero and a smaller assist is progress.
+  const isMeasured = (value: number | null, metric: RecentSessionMetric) => {
+    if (value == null || !Number.isFinite(value)) return false;
+    return metric === 'weight' ? value !== 0 : value > 0;
+  };
   const pointsFor = (metric: RecentSessionMetric) =>
     sessions
       .flatMap((session) => {
         const values = session.sets
           .filter((set) => !isWarmupSetType(set.setType))
           .map((set) => valueOf(set, metric))
-          .filter((value): value is number => value != null && value > 0);
+          .filter((value): value is number => isMeasured(value, metric));
         return values.length > 0
           ? [{ date: session.entryDate, value: Math.max(...values) }]
           : [];

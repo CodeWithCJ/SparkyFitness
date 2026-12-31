@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Polyline } from 'react-native-svg';
 import { useCSSVariable } from 'uniwind';
-import type { PresetSessionResponse } from '@workspace/shared';
+import { ownDistanceUnit, type PresetSessionResponse } from '@workspace/shared';
 import Icon from './Icon';
 import { useLiveExerciseUnits } from '../hooks/useExerciseDisplayUnit';
 import { useExerciseStats } from '../hooks/useExerciseStats';
@@ -126,11 +126,15 @@ function FocusRecentSessions({
   const textSecondary = useCSSVariable('--color-text-secondary') as string;
   const showPrevious = useAppPreferencesStore((s) => s.focusShowPrevious);
   const [open, setOpen] = useState(!named);
-  const { weightUnit, distanceUnit } = useLiveExerciseUnits(
+  const liveUnits = useLiveExerciseUnits(
     String(exercise.id),
     preferredWeightUnit,
     preferredDistanceUnit
   );
+  const { weightUnit } = liveUnits;
+  // The exercise's own distance unit (#4307) wins here as in set entry.
+  const distanceUnit =
+    ownDistanceUnit(exercise.exercise_snapshot) ?? liveUnits.distanceUnit;
   const { data: stats } = useExerciseStats(
     exercise.exercise_id,
     sessionId ?? undefined,
