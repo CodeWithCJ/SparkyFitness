@@ -174,10 +174,14 @@ export function useDashboardCards({
     return name ? `${amount} \u00b7 ${name}` : amount;
   }, [activeWaterContainer]);
 
-  // Each preset states what one tap logs, in the linked drink's own unit --
-  // the same phrasing the selected container uses above it.
+  // Each preset shows its own name and what one tap logs in the drink's unit.
   const quickAddOptions = useMemo(
-    () => waterQuickAddPresets.map(buildQuickAddPresetOption),
+    () =>
+      waterQuickAddPresets.map((preset) =>
+        buildQuickAddPresetOption(preset, (value) =>
+          formatLocalizedNumber(value, { maximumFractionDigits: 2 })
+        )
+      ),
     [waterQuickAddPresets]
   );
 
