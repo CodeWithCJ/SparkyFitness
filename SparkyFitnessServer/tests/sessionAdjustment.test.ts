@@ -496,7 +496,12 @@ describe('applying and undoing changes', () => {
       expect(exercises[0]?.planned_set_count).toBe(4);
       expect(exercises[1]).toEqual(full[1]);
       expect(remembered).toEqual([
-        { position: 0, replacementExerciseId: null, fewerSets: true },
+        {
+          position: 0,
+          exerciseId: 'a',
+          replacementExerciseId: null,
+          fewerSets: true,
+        },
       ]);
     });
 
@@ -545,7 +550,7 @@ describe('applying and undoing changes', () => {
       'd',
       'e',
     ]);
-    expect(result.applied).toEqual([applied(2)]);
+    expect(result.applied).toEqual([{ ...applied(2), exerciseId: 'c' }]);
   });
 });
 

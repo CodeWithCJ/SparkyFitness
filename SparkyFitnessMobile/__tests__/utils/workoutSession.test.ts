@@ -7345,8 +7345,8 @@ describe('workoutSession', () => {
       // The first exercise replaced and the second skipped, which leaves the
       // third without its superset partner.
       const sessionChanges = [
-        { position: 0, replacementExerciseId: SWAPPED_IN },
-        { position: 1, replacementExerciseId: null },
+        { position: 0, exerciseId: EX_A, replacementExerciseId: SWAPPED_IN },
+        { position: 1, exerciseId: EX_B, replacementExerciseId: null },
       ];
       const performed = (thirdSets = [makeSessionSet({ id: 103 })]) =>
         makeTargetPreset({
@@ -7405,7 +7405,12 @@ describe('workoutSession', () => {
           buildPresetUpdateExercises(session, target, {
             ...opts,
             sessionChanges: [
-              { position: 0, replacementExerciseId: null, fewerSets: true },
+              {
+                position: 0,
+                exerciseId: EX_A,
+                replacementExerciseId: null,
+                fewerSets: true,
+              },
             ],
           })
         ).toBeNull();

@@ -467,6 +467,8 @@ export function applySessionAdjustment<T extends GroupedExercise>(
 /** What a started workout remembers of its accepted changes. */
 export interface AppliedSessionChange {
   position: number;
+  /** The saved exercise at that place when it was accepted. */
+  exerciseId?: string;
   /** The exercise done instead; null when it was skipped or shortened. */
   replacementExerciseId: string | null;
   /** Done, with fewer sets than the saved workout has. */
@@ -494,6 +496,7 @@ export function adjustSession<T extends GroupedExercise>(
     exercises: applySessionAdjustment(exercises, changes),
     applied: changes.map((change) => ({
       position: change.position,
+      exerciseId: change.exercise_id,
       replacementExerciseId: change.replacement?.exercise_id ?? null,
       ...(change.kind === 'fewer_sets' ? { fewerSets: true as const } : {}),
     })),

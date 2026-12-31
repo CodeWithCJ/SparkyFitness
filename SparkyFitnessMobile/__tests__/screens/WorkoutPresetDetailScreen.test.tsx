@@ -366,8 +366,8 @@ describe('WorkoutPresetDetailScreen', () => {
     expect(started.exerciseConfigs).toHaveLength(4);
     expect(started.sourcePresetId).toBe(7);
     expect(started.sessionChanges).toEqual([
-      { position: 1, replacementExerciseId: 'ex-9' },
-      { position: 2, replacementExerciseId: null },
+      { position: 1, exerciseId: 'ex-2', replacementExerciseId: 'ex-9' },
+      { position: 2, exerciseId: 'ex-3', replacementExerciseId: null },
     ]);
   });
 

@@ -233,8 +233,18 @@ export async function getSessionAdjustment(
   const facts = new Map(factRows.map((row) => [row.id, row]));
   const latest = new Map<string, PerformedExerciseRow>();
   for (const row of performed) {
-    // The newest performance; a prefilled plan row nobody started is not one.
-    if (!latest.has(row.id) && !isPlannedEntryRow(row)) latest.set(row.id, row);
+    if (latest.has(row.id)) continue;
+    // The newest performance. In a session that was started or finished, a
+    // row counts only by its own checked sets, and only those are copied.
+    const tracked = row.session?.sets.some(
+      (set) => set.completed_at != null || set.started_at != null
+    );
+    if (tracked) {
+      const done = row.sets.filter((set) => set.completed_at != null);
+      if (done.length > 0) latest.set(row.id, { ...row, sets: done });
+    } else if (!isPlannedEntryRow(row)) {
+      latest.set(row.id, row);
+    }
   }
 
   const exercises = preset.exercises.map((e) => toAdjustable(e, facts));

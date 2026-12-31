@@ -2992,11 +2992,20 @@ export function buildPresetUpdateExercises(
     }
   );
 
-  const performed = undoSessionAdjustment(
-    fromSession,
-    fromPreset,
-    opts.sessionChanges ?? []
-  ).map((exercise, index) => ({ ...exercise, sort_order: index }));
+  // A change is recorded by position. When the saved workout was reordered
+  // since (or a change has no exercise recorded), what it replaced cannot be
+  // told from the person's own edit, so nothing is offered.
+  const changes = opts.sessionChanges ?? [];
+  if (
+    changes.some(
+      (change) =>
+        change.exerciseId === undefined ||
+        fromPreset[change.position]?.exercise_id !== change.exerciseId
+    )
+  ) {
+    return null;
+  }
+  const performed = undoSessionAdjustment(fromSession, fromPreset, changes).map((exercise, index) => ({ ...exercise, sort_order: index }));
 
   const equivalent =
     performed.length === fromPreset.length &&
