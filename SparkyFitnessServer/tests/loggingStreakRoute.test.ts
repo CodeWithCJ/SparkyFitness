@@ -8,6 +8,9 @@ import engagementRepository from '../models/engagementRepository.js';
 import reportRoutesV2 from '../routes/v2/reportRoutes.js';
 
 const actor = vi.hoisted(() => ({ userId: 'user-1' }));
+const timeOff = vi.hoisted(() => ({
+  pauses: [] as { start: string; end: string | null }[],
+}));
 
 vi.mock('../middleware/onBehalfOfMiddleware.js', () => ({
   default: (req: Request, _res: Response, next: NextFunction) => {
@@ -24,6 +27,9 @@ vi.mock('../models/engagementRepository.js', () => ({
 }));
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn(async () => 'UTC'),
+}));
+vi.mock('../services/trainingBreakService.js', () => ({
+  getTimeOffStateOrNone: vi.fn(async () => ({ pauses: timeOff.pauses })),
 }));
 vi.mock('../models/yearInReviewRepository.js', () => ({ default: {} }));
 vi.mock('../models/exerciseEntry.js', () => ({ default: {} }));
@@ -42,6 +48,7 @@ describe('GET /v2/reports/logging-streak', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     actor.userId = 'user-1';
+    timeOff.pauses = [];
   });
 
   it('returns the current and longest streak', async () => {
@@ -55,6 +62,18 @@ describe('GET /v2/reports/logging-streak', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ current: 2, longest: 3 });
     expect(getLoggedDates).toHaveBeenCalledWith('user-1');
+  });
+
+  it('does not let a day off break the current streak', async () => {
+    const today = todayInZone('UTC');
+    getLoggedDates.mockResolvedValue(
+      [0, 3, 4].map((ago) => ({ entry_date: addDays(today, -ago) }))
+    );
+    timeOff.pauses = [{ start: addDays(today, -2), end: addDays(today, -1) }];
+
+    const res = await request(app).get('/v2/reports/logging-streak');
+
+    expect(res.body.current).toBe(3);
   });
 
   it('is refused for someone acting on the owner’s behalf', async () => {

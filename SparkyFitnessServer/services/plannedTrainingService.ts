@@ -310,7 +310,8 @@ export async function loadPlannedTraining(
       to,
       nextByPlan,
       loggedToday,
-      new Set(loggedAssignments)
+      new Set(loggedAssignments),
+      pauses
     ),
   ];
 
@@ -348,7 +349,8 @@ export async function loadPlannedTraining(
  * A sequential plan runs its sessions in order. Sessions already logged show on
  * the day they were done. With training days set, the coming ones fall on those
  * days; without them only the next one (per the plan's own progression) shows,
- * today. Neither puts another session on a day one was already logged.
+ * today. Neither puts another session on a day one was already logged. Days
+ * off are skipped without using up a session.
  */
 function sequentialSlots(
   plans: readonly PlanTemplateInput[],
@@ -358,7 +360,8 @@ function sequentialSlots(
   end: string,
   nextByPlan: ReadonlyMap<string, readonly (number | string)[]>,
   loggedToday: Set<string> = new Set(),
-  loggedAssignments: ReadonlySet<number> = new Set()
+  loggedAssignments: ReadonlySet<number> = new Set(),
+  pauses: readonly DayPause[] = []
 ): PlanSlot[] {
   const todayInRange =
     compareDays(today, start) >= 0 && compareDays(today, end) <= 0;
@@ -395,7 +398,14 @@ function sequentialSlots(
     const doneToday = loggedToday.has(String(plan.id));
     if (plan.trainingDays && plan.trainingDays.length > 0) {
       const from = doneToday ? addDays(today, 1) : today;
-      for (const slot of sequentialPlanSlots(plan, next, from, start, end)) {
+      for (const slot of sequentialPlanSlots(
+        plan,
+        next,
+        from,
+        start,
+        end,
+        pauses
+      )) {
         slots.set(slot.id, slot);
       }
       continue;

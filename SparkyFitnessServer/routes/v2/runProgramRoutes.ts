@@ -207,7 +207,7 @@ router.post('/complete', async (req, res, next) => {
       await getRunProgramWithTimeOff(req.userId, req.authenticatedUserId),
       req.query
     );
-    res.json({ program: await withTimeOff(req.userId, program) });
+    res.json({ program });
   } catch (error) {
     next(error);
   }
@@ -240,11 +240,13 @@ router.post('/effort', async (req, res, next) => {
       req.authenticatedUserId,
       parsed.data.program_id
     );
-    const program = visibleTo(
-      await getRunProgramWithTimeOff(req.userId, req.authenticatedUserId),
-      req.query
+    // The app rates without rides=1 and keeps this answer, so a ride program
+    // is returned as it is.
+    const program = await getRunProgramWithTimeOff(
+      req.userId,
+      req.authenticatedUserId
     );
-    res.json({ program: await withTimeOff(req.userId, program) });
+    res.json({ program });
   } catch (error) {
     next(error);
   }

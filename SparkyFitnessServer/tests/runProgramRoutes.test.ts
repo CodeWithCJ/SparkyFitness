@@ -262,6 +262,21 @@ describe('run program routes', () => {
     );
   });
 
+  it('returns a ride program after a rating, whether or not rides are asked for', async () => {
+    const ride = {
+      ...program,
+      program_id: 'startRiding',
+      workouts: findProgram('startRiding')!.workouts,
+    };
+    vi.mocked(rateRunProgramWorkout).mockResolvedValue(ride);
+    vi.mocked(getRunProgram).mockResolvedValue(ride);
+    const res = await request(app)
+      .post('/api/v2/run-program/effort')
+      .send({ index: 1, rating: 7 });
+    expect(res.status).toBe(200);
+    expect(res.body.program.program_id).toBe('startRiding');
+  });
+
   it('records which diary entry a workout was done as', async () => {
     vi.mocked(completeRunProgramWorkout).mockResolvedValue(program);
     vi.mocked(getRunProgram).mockResolvedValue(program);

@@ -236,10 +236,20 @@ const TimeOffCard: React.FC<{
           .slice(-5)
           .reverse()
       : [];
+  // Time off that has not started yet, other than the one the line above is
+  // about: it stays changeable while another break is active.
+  const upcoming =
+    variant === 'page'
+      ? breaks.filter(
+          (item) => item.id !== current?.id && item.start_date > today
+        )
+      : [];
   // Another stretch can be added once the current one is settled, and on the
   // way back, for someone who falls ill again. The dates are checked for overlap.
   const showStart = offerStart && (!text || status.phase === 'returning');
-  if (!text && !showStart && past.length === 0) return null;
+  if (!text && !showStart && upcoming.length === 0 && past.length === 0) {
+    return null;
+  }
 
   return (
     <View testID="time-off-card" className={variant === 'page' ? 'mb-4' : ''}>
@@ -286,6 +296,53 @@ const TimeOffCard: React.FC<{
             {t('timeOff.actions.take', { defaultValue: 'Take time off' })}
           </Text>
         </Pressable>
+      ) : null}
+      {upcoming.length > 0 ? (
+        <View className="bg-surface rounded-xl px-4 py-1 mb-2 shadow-sm">
+          {upcoming.map((item) => (
+            <View
+              key={item.id}
+              className="flex-row items-center justify-between py-2"
+            >
+              <Text className="text-sm text-text-secondary flex-1">
+                {item.end_date
+                  ? t('timeOff.line.planned', {
+                      from: day(item.start_date),
+                      until: day(item.end_date),
+                      defaultValue: 'Time off planned: {{from}} to {{until}}',
+                    })
+                  : t('timeOff.line.plannedFrom', {
+                      from: day(item.start_date),
+                      defaultValue: 'Time off planned from {{from}}',
+                    })}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                disabled={change.isPending}
+                hitSlop={8}
+                onPress={() =>
+                  navigation.navigate('TimeOff', { breakId: item.id })
+                }
+                className="px-2"
+              >
+                <Text className="text-sm text-text-secondary">
+                  {t('timeOff.actions.change', { defaultValue: 'Change' })}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('timeOff.actions.cancel', {
+                  defaultValue: 'Cancel time off',
+                })}
+                disabled={change.isPending}
+                hitSlop={8}
+                onPress={() => change.mutate({ type: 'delete', id: item.id })}
+              >
+                <Icon name="trash" size={18} color={accent} />
+              </Pressable>
+            </View>
+          ))}
+        </View>
       ) : null}
       {past.length > 0 ? (
         <View className="bg-surface rounded-xl px-4 py-1 shadow-sm">

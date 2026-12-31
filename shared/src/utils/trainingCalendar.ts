@@ -700,7 +700,11 @@ export function programSlots(
       compareDays(day, walkEnd) <= 0;
       day = addDays(day, 1)
     ) {
-      if (!runDays.has(dayOfWeek(day))) continue;
+      // A day off is no run day, so a workout done just after it does not claim
+      // it and then lose it.
+      if (!runDays.has(dayOfWeek(day)) || isPausedDay(day, schedule.pauses)) {
+        continue;
+      }
       const before = completions.filter((c) => compareDays(c.day, day) < 0);
       const last = before.at(-1);
       const index = Math.min(
@@ -837,14 +841,16 @@ export function weeklyPlanSlots(
  * assignments still to do in the session that is due; the ones after it are
  * whole sessions. Only slots between `start` and `end` are returned, and none
  * when the plan has no training days. A missed session stays due, so the rest
- * move along with it.
+ * move along with it. A day off is skipped without using up a session, so the
+ * rotation carries on where it was.
  */
 export function sequentialPlanSlots(
   template: PlanTemplateInput,
   next: readonly PlanAssignmentInput[],
   from: string,
   start: string,
-  end: string
+  end: string,
+  pauses: readonly DayPause[] = []
 ): PlanSlot[] {
   const days = new Set(template.trainingDays ?? []);
   if (template.scheduleType !== 'sequential' || days.size === 0) return [];
@@ -867,13 +873,19 @@ export function sequentialPlanSlots(
   // any distance ahead.
   const weeksAhead = Math.max(0, Math.floor(daysBetween(first, start) / 7));
   let done = weeksAhead * days.size;
+  if (pauses.length > 0) {
+    for (let i = 0; i < weeksAhead * 7; i++) {
+      const day = addDays(first, i);
+      if (days.has(dayOfWeek(day)) && isPausedDay(day, pauses)) done -= 1;
+    }
+  }
   const slots: PlanSlot[] = [];
   for (
     let day = addDays(first, weeksAhead * 7);
     compareDays(day, last) <= 0;
     day = addDays(day, 1)
   ) {
-    if (!days.has(dayOfWeek(day))) continue;
+    if (!days.has(dayOfWeek(day)) || isPausedDay(day, pauses)) continue;
     const session = order[(offset + done) % order.length]!;
     const whole = sessions.get(session)!;
     const assignments = done === 0 && next.length > 0 ? next : whole;
