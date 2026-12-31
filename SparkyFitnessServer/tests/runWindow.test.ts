@@ -89,6 +89,18 @@ describe('chooseRunWindow', () => {
     expect(window).toMatchObject({ kind: 'leastBad', issue: 'rain' });
   });
 
+  it('does not say all day when only one hour is ruled out by heat', () => {
+    const humid = { temperatureCelsius: 29, dewPointCelsius: 18 };
+    const wet = {
+      temperatureCelsius: 22,
+      dewPointCelsius: 18,
+      precipitationProbability: 90,
+      weatherCode: 61,
+    };
+    const window = choose([hour(10, humid), hour(11, wet)]);
+    expect(window).toMatchObject({ kind: 'leastBad', allDay: false });
+  });
+
   it('never picks a cool hour with a thunderstorm', () => {
     const window = choose([hour(7, { weatherCode: 95 }), hour(14, hot)]);
     expect(window).toMatchObject({

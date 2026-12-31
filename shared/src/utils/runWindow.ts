@@ -265,7 +265,7 @@ export function chooseRunWindow(input: RunWindowInput): RunWindow | null {
     kind: 'leastBad',
     hours,
     issue,
-    allDay: pool.every((h) => h.penalties[issue] > 0 && !h.good),
+    allDay: pool.every((h) => rulesOut(issue, h)),
     tooHot: best.some((h) => h.tooHot),
     ...spanOf(best),
   };
