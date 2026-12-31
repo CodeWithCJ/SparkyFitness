@@ -667,6 +667,12 @@ export async function lockAccountChatsForDelete(
   );
 }
 
+// A Stop that came before its prompt (cancelChatTurn). It does not know its
+// chat, so it looks like the original's, and must outlast a delayed prompt.
+const EARLY_STOP = `message_type = 'user' AND content = '' AND parts = '[]'::jsonb
+  AND metadata->>'turnState' = 'cancelled' AND metadata->>'turnHidden' = 'true'
+  AND metadata->>'turnDeadline' IS NULL AND created_at > now() - interval '1 day'`;
+
 // Deletes the original chat's messages, and the name it was given so what is
 // written there next is titled afresh.
 async function deleteOriginalChat(
@@ -678,7 +684,8 @@ async function deleteOriginalChat(
     await lockForDelete(db, userId, accountUserId, null, messages);
     await db.query(
       `DELETE FROM sparky_chat_history
-       WHERE user_id = $1 AND ${IN_ACCOUNT} AND ${IN_CHAT} AND ${messages}`,
+       WHERE user_id = $1 AND ${IN_ACCOUNT} AND ${IN_CHAT} AND ${messages}
+         AND (${EARLY_STOP}) IS NOT TRUE`,
       [userId, accountUserId, null]
     );
     await db.query(

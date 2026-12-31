@@ -584,6 +584,45 @@ describe.skipIf(!db)('sparky_chats', () => {
       });
     });
 
+    it.each([
+      ['deleting', () => deleteSparkyChat(DAN, DAN, null)],
+      ['clearing', () => chatRepository.clearAllChatHistory(DAN)],
+    ])(
+      '%s the original chat keeps a new chat prompt stopped',
+      async (_name, remove) => {
+        const [prompt, turnId] = [randomUUID(), randomUUID()];
+        await cancelChatTurn(prompt, DAN, DAN, turnId);
+        // Stopped, but real messages.
+        const stopped = { turnId: randomUUID(), turnState: 'cancelled' };
+        await addMessage(DAN, null, 'stopped, shown', {
+          ...stopped,
+          turnDeadline: 1,
+        });
+        await addMessage(DAN, null, 'stopped, hidden', {
+          ...stopped,
+          turnHidden: true,
+        });
+        await remove();
+        const left = await messagesOf(DAN);
+        expect(left).not.toContain('stopped, shown');
+        expect(left).not.toContain('stopped, hidden');
+        expect(
+          await claimChatTurnPrompt(prompt, DAN, 'late', [], { turnId }, trip)
+        ).toBe(false);
+        // No prompt is delayed this long.
+        await db!.query(
+          "UPDATE sparky_chat_history SET created_at = now() - interval '2 days' WHERE id = $1",
+          [prompt]
+        );
+        await remove();
+        const { rowCount } = await db!.query(
+          'SELECT 1 FROM sparky_chat_history WHERE id = $1',
+          [prompt]
+        );
+        expect(rowCount).toBe(0);
+      }
+    );
+
     it('does not restart a stopped prompt after a delete that is running', async () => {
       const [prompt, turnId] = [randomUUID(), randomUUID()];
       await cancelChatTurn(prompt, DAN, DAN, turnId);
