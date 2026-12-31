@@ -32,7 +32,11 @@ const FULL_BLEED_ROUTES = new Set([
   'WatchRunLive',
 ]);
 
-const WIDE_ROUTES = new Set(['DashboardRoot', 'Dashboard']);
+const WIDE_ROUTES = new Set([
+  'DashboardRoot',
+  'Dashboard',
+  'DashboardPageEditor',
+]);
 
 /** The column width for a route, or `null` when it draws edge to edge. */
 export function readableMaxWidthForRoute(routeName: string): number | null {

@@ -1,5 +1,6 @@
 import { addDays, toLocalDateString } from '../../utils/dateUtils';
 import { MAX_WRITEBACK_DAYS } from './writebackDates';
+import { confirmImportDestination } from './importDestination';
 import { bodySignatureKey } from './bodyWriteback';
 import { digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
 import { accountGeneration } from '../../offline/accountGeneration';
@@ -85,6 +86,8 @@ async function verifyAccount(): Promise<
         if (!current()) throw new Error('Writeback account changed');
       },
     };
+    await confirmImportDestination(account.importKey(''), current);
+    if (!current()) return null;
     for (const listener of verifiedListeners) {
       try {
         listener(account);

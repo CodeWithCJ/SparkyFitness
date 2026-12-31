@@ -872,7 +872,15 @@
     "calorieBurnDedupModeHint": "同一运动在此记录、又由手表或健康 App 同步时，只计所选来源。关闭则两边相加。",
     "calorieBurnDedupModeOff": "关闭",
     "calorieBurnDedupModePreferSparky": "优先采用 SparkyFitness 记录的运动",
-    "calorieBurnDedupModePreferWearable": "优先采用穿戴设备／同步的运动"
+    "calorieBurnDedupModePreferWearable": "优先采用穿戴设备／同步的运动",
+    "workoutRefuel": {
+      "title": "训练补充",
+      "hint": "将当天已记录训练的一部分，以碳水化合物形式加入热量目标。手表记录的全天活动热量不会计入。更改从今天起生效；较早日期保留原有设置。",
+      "amount": "要加回多少",
+      "effect": "示例：每周 {{workouts}} 次训练，每次 {{workout}}，{{percentage}}% 会在每个训练日增加 {{added}}。吃下这部分，每周约少减 {{rate}} {{rateUnit}}。",
+      "unavailable": "当前设置不会生效。此项适用于自适应目标；动态、百分比和设备目标已计入活动量，固定目标保持不变。",
+      "pausedCycling": "热量循环开启期间会暂停，因为循环已让部分日子获得较多热量。"
+    }
   },
   "exercise": {
     "title": "运动管理",
@@ -3572,7 +3580,9 @@
         "description": "在食物上显示 Nutri-Score 营养评分 等级（A 至 E）。这是欧洲标签，因此默认关闭。"
       },
       "routines": {
-        "description": "每天要勾选的个人护理习惯，手机 App 会显示连续纪录和提醒。"
+        "description": "每天要勾选的个人护理习惯，手机 App 会显示连续纪录和提醒。",
+        "setupAction": "添加常规项目",
+        "setupNote": "常规项目是“是／否”的自定义分类。可在“设置 → 自定义分类”中添加和编辑。"
       },
       "recipesTab": {
         "label": "食谱分页"
@@ -3593,6 +3603,9 @@
       "repCounting": {
         "description": "从视频教会你自己的动作，供应用计数使用。测试版。",
         "title": "次数计算"
+      },
+      "injuries": {
+        "description": "在跑步和力量训练旁边，以 0 至 10 分跟踪受伤的疼痛程度。"
       }
     },
     "foodProviders": {
@@ -3849,12 +3862,81 @@
     "matvaretabellen": {
       "dialogTitle": "挪威食物数据库（Matvaretabellen）导入",
       "dialogDescription": "在此实例导入或更新 Matvaretabellen 食物目录，之后即可像其他食物供应商一样搜索。",
-      "noCatalog": "此实例尚未导入任何 Matvaretabellen 版本。点击“开始导入”会从 matvaretabellen.no 下载最新版本。",
+      "noCatalog": "此实例尚未导入任何 Matvaretabellen 版本。点击“开始导入”会从 matvaretabellen.no 下载最新版本，或上传下方的 ZIP 压缩包。",
       "clearCatalog": "删除目录",
       "confirmDeleteTitle": "删除 Matvaretabellen 目录？",
       "confirmDeleteDesc": "这会从此实例移除已导入的 Matvaretabellen 版本。已记录在日记中的食物会保留为快照。",
       "release": "版本 {{version}}。",
-      "credit": "食物資料：<site>Matvaretabellen</site>，挪威食品安全局。授權：<licence>創用 CC 姓名標示 4.0（CC BY 4.0）</licence>。已為 SparkyFitness 調整：將纖維加入碳水化合物."
+      "credit": "食物資料：<site>Matvaretabellen</site>，挪威食品安全局。授權：<licence>創用 CC 姓名標示 4.0（CC BY 4.0）</licence>。已為 SparkyFitness 調整：將纖維加入碳水化合物.",
+      "openApiLink": "Matvaretabellen API 文件",
+      "zipFileLabel": "Matvaretabellen ZIP 压缩包",
+      "uploadHelp": "上传包含 foods-nb.json、foods-en.json、nutrients-nb.json 和 nutrients-en.json 的 ZIP 压缩包。"
+    },
+    "cofid": {
+      "uploadSource": "上传本地 XLSX 文件",
+      "dialogTitle": "英国食物成分表（CoFID）导入",
+      "dialogDescription": "导入或更新此实例的英国 CoFID 食物目录，使其可以像其他食物来源一样被搜索。",
+      "noCatalog": "此实例尚未导入任何 CoFID 版本。点击“开始导入”会从 GOV.UK 下载最新工作簿，或上传下方的 .xlsx 文件。",
+      "downloadFileLink": "下载官方 CoFID XLSX（4.6 MB）",
+      "xlsxFileLabel": "CoFID XLSX 工作簿",
+      "uploadHelp": "选择从 GOV.UK 下载的官方 CoFID .xlsx 工作簿。",
+      "clearCatalog": "删除目录",
+      "confirmDeleteTitle": "删除 CoFID 目录？",
+      "confirmDeleteDesc": "会从此实例移除已导入的 CoFID 版本。已记录在日志中的食物会保留为快照。",
+      "release": "版本：{{version}}。",
+      "credit": "食物数据：<site>McCance and Widdowson's Composition of Foods Integrated Dataset（CoFID）</site>，英国公共卫生署／Quadram Institute。包含根据<licence>Open Government Licence v3.0</licence>授权的公共部门信息。为 SparkyFitness 调整：将膳食纤维加入可利用碳水化合物。"
+    },
+    "frida": {
+      "dialogTitle": "丹麦食物成分数据库（Frida）导入",
+      "dialogDescription": "导入或更新此实例的 DTU Frida 食物目录，使其可以像其他食物来源一样被搜索。",
+      "noCatalog": "此实例尚未导入任何 Frida 版本。点击“开始导入”会从 DTU Data 下载数据集，或上传下方的 .xlsx 文件。",
+      "downloadFileLink": "下载官方 Frida XLSX（12.6 MB）",
+      "xlsxFileLabel": "Frida XLSX 数据集",
+      "uploadHelp": "选择从 DTU Data 下载的官方 Frida .xlsx 数据集。",
+      "clearCatalog": "删除目录",
+      "confirmDeleteTitle": "删除 Frida 目录？",
+      "confirmDeleteDesc": "会从此实例移除已导入的 Frida 版本。已记录在日志中的食物会保留为快照。",
+      "release": "版本：{{version}}。",
+      "credit": "食物数据：<site>Frida Food Data</site>，丹麦技术大学（DTU）国家食品研究所。根据<licence>Creative Commons Attribution 4.0（CC BY 4.0）</licence>授权。为 SparkyFitness 调整：将膳食纤维加入可利用碳水化合物。"
+    },
+    "ausnut": {
+      "dialogTitle": "澳大利亚食物及营养数据库（AUSNUT）导入",
+      "dialogDescription": "导入或更新此实例的 AUSNUT 2023 食物目录，使其可以像其他食物来源一样被搜索。",
+      "noCatalog": "此实例尚未导入任何 AUSNUT 版本。点击“开始导入”会从 foodstandards.gov.au 下载营养概况和食物分量，或上传下方的营养概况 .xlsx 文件。",
+      "downloadFileLink": "下载官方 AUSNUT XLSX（1.5 MB）",
+      "xlsxFileLabel": "AUSNUT 食物营养概况 XLSX",
+      "uploadHelp": "选择从 foodstandards.gov.au 下载的官方 AUSNUT 2023 食物营养概况 .xlsx 文件。",
+      "clearCatalog": "删除目录",
+      "confirmDeleteTitle": "删除 AUSNUT 目录？",
+      "confirmDeleteDesc": "会从此实例移除已导入的 AUSNUT 版本。已记录在日志中的食物会保留为快照。",
+      "release": "版本：{{version}}。",
+      "credit": "食物数据：<site>AUSNUT</site>，澳新食品标准局（FSANZ）。根据<licence>Creative Commons Attribution 3.0 Australia（CC BY 3.0 AU）</licence>授权。为 SparkyFitness 调整：能量由 kJ 转换为 kcal，反式脂肪由 mg 转换为 g，并将膳食纤维加入可利用碳水化合物。"
+    },
+    "ciqual": {
+      "dialogTitle": "法国食物成分表（Ciqual）导入",
+      "dialogDescription": "导入或更新此实例的 ANSES Ciqual 食物目录，使其可以像其他食物来源一样被搜索。",
+      "noCatalog": "此实例尚未导入任何 Ciqual 版本。点击“开始导入”会下载官方 XML ZIP 压缩包，或上传下方的 XML ZIP 文件。",
+      "downloadFileLink": "下载官方 Ciqual XML ZIP（7.1 MB）",
+      "zipFileLabel": "Ciqual XML ZIP 压缩包",
+      "uploadHelp": "选择包含 alim_*.xml、const_*.xml 和 compo_*.xml 的 Ciqual XML ZIP 压缩包。",
+      "clearCatalog": "删除目录",
+      "confirmDeleteTitle": "删除 Ciqual 目录？",
+      "confirmDeleteDesc": "会从此实例移除已导入的 Ciqual 版本。已记录在日志中的食物会保留为快照。",
+      "release": "版本：{{version}}。",
+      "credit": "食物数据：<site>Table de composition nutritionnelle des aliments Ciqual</site>，ANSES。根据<licence>Etalab Open Licence 2.0</licence>授权。为 SparkyFitness 调整：将膳食纤维加入可利用碳水化合物。"
+    },
+    "opennutrition": {
+      "dialogTitle": "OpenNutrition 批量导入",
+      "dialogDescription": "导入或更新此实例的 OpenNutrition 食物目录，使其可以像其他食物来源一样被搜索。",
+      "noCatalog": "此实例尚未导入任何 OpenNutrition 数据集。点击“开始导入”会下载官方数据集压缩包，或上传下方的 ZIP 文件。",
+      "downloadFileLink": "下载官方 OpenNutrition ZIP（60 MB）",
+      "archiveFileLabel": "OpenNutrition ZIP 压缩包",
+      "uploadHelp": "选择官方 OpenNutrition 数据集 ZIP 压缩包。",
+      "clearCatalog": "删除目录",
+      "confirmDeleteTitle": "删除 OpenNutrition 目录？",
+      "confirmDeleteDesc": "会从此实例移除已导入的 OpenNutrition 数据集。已记录在日志中的食物会保留为快照。",
+      "release": "数据集版本：{{version}}。",
+      "credit": "食物数据：<site>OpenNutrition</site>。根据<odbl>Open Database License（ODbL v1.0）</odbl>和<dbcl>Database Contents License（DbCL v1.0）</dbcl>授权。"
     }
   },
   "admin": {
@@ -4505,7 +4587,8 @@
     "value": "数值",
     "apply": "应用",
     "servingUnit_other": "份",
-    "done": "完成"
+    "done": "完成",
+    "clear": "清除"
   },
   "diary": {
     "nutritionSummary": "营养摄入汇总",
@@ -5000,6 +5083,10 @@
     "customReport": {
       "days": "显示日数",
       "dayCount_other": "{{count}} 日"
+    },
+    "workoutRefuel": {
+      "added": "训练减去 {{amount}} {{unit}}",
+      "stepLabel": "训练补充（{{workout}} {{unit}} 的 {{percentage}}%）："
     }
   },
   "foodDiary": {
@@ -5328,7 +5415,8 @@
       "selectAll": "全选",
       "selectNone": "全部不选",
       "resetSelection": "重置"
-    }
+    },
+    "chooseYesNoForNote": "选择“是”或“否”以保存备注。"
   },
   "sleepTimelineEditor": {
     "sleepTimeline": "睡眠阶段分布图",
@@ -7771,7 +7859,8 @@
       "offOnWebsite": "网站当前关闭",
       "skip": "跳过此步骤",
       "recipeBook": "食谱和烹饪步骤",
-      "social": "与此服务器的用户分享餐食和训练"
+      "social": "与此服务器的用户分享餐食和训练",
+      "injuries": "受伤记录和疼痛感受"
     }
   },
   "cycle": {
@@ -9497,7 +9586,10 @@
     },
     "durationClock": "时长（分:秒）",
     "durationClockPlaceholder": "分:秒",
-    "distanceSet": "第 {{setNumber}} 组距离（{{distanceUnit}}）"
+    "distanceSet": "第 {{setNumber}} 组距离（{{distanceUnit}}）",
+    "targetPace": "目标配速（分:秒/{{unit}}）",
+    "targetRpe": "目标 RPE",
+    "rpeSet": "RPE 第 {{setNumber}} 组"
   },
   "food": {
     "imagesLabel": "图片",
@@ -10051,6 +10143,13 @@
         "faster_other": "相同强度下变快（{{count}} 个月变化 {{change}}）",
         "slower_other": "相同强度下变慢（{{count}} 个月变化 {{change}}）",
         "steady_other": "{{count}} 个月内保持稳定"
+      },
+      "zone2Trend": {
+        "title": "过去 12 周在第 2 区跑步",
+        "split": "{{inZone}}% 在第 2 区，{{above}}% 高于，{{below}}% 低于",
+        "latest": "{{week}} 那周：{{split}}",
+        "runs_other": "{{count}} 次跑步",
+        "note": "只计有分段标记的跑步，并按你目前的第 2 区（{{lower}} 至 {{upper}} bpm）计算。没有标记分段的跑步不会计入。"
       }
     },
     "moreAnalysis": "更多分析",
@@ -11128,6 +11227,31 @@
       "import": "Matvaretabellen 导入",
       "catalogDeleted": "已删除 Matvaretabellen 目录",
       "catalogRemoved": "Matvaretabellen 目录已从此实例移除。"
+    },
+    "useCofid": {
+      "import": "CoFID 导入",
+      "catalogDeleted": "CoFID 目录已删除",
+      "catalogRemoved": "CoFID 目录已从此实例移除。"
+    },
+    "useFrida": {
+      "import": "Frida 导入",
+      "catalogDeleted": "Frida 目录已删除",
+      "catalogRemoved": "Frida 目录已从此实例移除。"
+    },
+    "useAusnut": {
+      "import": "AUSNUT 导入",
+      "catalogDeleted": "AUSNUT 目录已删除",
+      "catalogRemoved": "AUSNUT 目录已从此实例移除。"
+    },
+    "useCiqual": {
+      "import": "Ciqual 导入",
+      "catalogDeleted": "Ciqual 目录已删除",
+      "catalogRemoved": "Ciqual 目录已从此实例移除。"
+    },
+    "useOpenNutrition": {
+      "import": "OpenNutrition 导入",
+      "catalogDeleted": "OpenNutrition 目录已删除",
+      "catalogRemoved": "OpenNutrition 目录已从此实例移除。"
     }
   },
   "allergenBadges": {
@@ -12723,7 +12847,8 @@
       "lh": "LH",
       "progesterone": "孕酮",
       "prolactin": "催乳素",
-      "tpo_antibodies": "TPO 抗体"
+      "tpo_antibodies": "TPO 抗体",
+      "glucose": "血糖"
     },
     "rangeFromReport": "请使用你报告上印的范围。会与该结果一同保存。",
     "import": {
@@ -12752,7 +12877,7 @@
       "lockedAfterFailedSave": "保存未完成，因此该查看已锁定：再次保存会送出完全相同的报告，只会存一次。若要更改数值，请重新选择报告。",
       "chooseFile": "选择 PDF 或照片",
       "introWeb": "选择一份检验报告 PDF，或报告的照片／截图。你的 AI 提供商读取后，保存前你会先查看结果。报告本身不会保存。",
-      "editHintWeb": "對住報告核對數值。每個結果會同呢度顯示嘅單位同參考範圍一齊儲存：報告印嘅，或者報告冇印就用指標預設.",
+      "editHintWeb": "请对照报告核实数值。每项结果会连同此处显示的单位和参考范围保存：即报告印出的资料；若报告未印出，则使用标记的默认值。",
       "tooLarge": "该文件过大无法读取（上限 14 MB）。",
       "nothingFound": "该报告中找不到结果。",
       "readFailed": "无法打开该文件。",
@@ -12767,7 +12892,8 @@
       "editRow": "编辑 {{name}}",
       "marker": "标记",
       "readAs": "报告上：{{text}}",
-      "valueInvalid": "请以数字输入结果。"
+      "valueInvalid": "请以数字输入结果。",
+      "dateNotRead": "无法读取检测日期，因此暂时视为今天。请对照报告核实。"
     },
     "moreActions": "更多操作",
     "deleteMarker": "删除指标与所有结果",
@@ -12780,7 +12906,65 @@
     "historyCutOff": "历史最多显示最新 {{count}} 个结果。",
     "dateInvalid": "请输入检验日期。",
     "refRange": "参考范围",
-    "testName": "检验名称"
+    "testName": "检验名称",
+    "fasting": {
+      "reportLabel": "这些样本是空腹采集的吗？",
+      "all": "全部",
+      "yes": "空腹",
+      "no": "非空腹",
+      "label": "空腹采集？",
+      "unknown": "未记录",
+      "rowHint": "报告会标示部分结果是否空腹，并按原样保存。上方选择会应用于所有结果。",
+      "filter": "显示结果"
+    },
+    "rename": {
+      "title": "重命名标记",
+      "name": "名称",
+      "taken": "已经有同名标记。",
+      "mergeInstead": "改为合并",
+      "failed": "无法重命名标记。",
+      "builtinHint": "只有你会看到这个名称。印有这个名称的报告会对应到这个标记。",
+      "reset": "使用“{{name}}”"
+    },
+    "move": {
+      "title": "移动结果",
+      "description": "将 {{date}} 的 {{value}} 移至另一个标记，单位和范围保持不变。",
+      "to": "移至",
+      "pick": "选择标记",
+      "confirm": "移动",
+      "done": "已移至 {{name}}",
+      "failed": "无法移动结果。"
+    },
+    "merge": {
+      "withThis": "将此标记合并到另一个标记",
+      "done_other": "已将 {{count}} 项结果移至 {{name}}",
+      "failed": "合并可能尚未完成。标记已刷新，请先检查再重试。",
+      "previewMoved_other": "{{count}} 项结果将移至 {{name}}。",
+      "unitConflict_other": "{{count}} 项结果使用 {{unit}}，属于另一个单位。系统不会转换单位，图表每次只显示一个单位。",
+      "sameDay": "以下日期会有多于一项结果：{{days}}。之后可删除多余项目。",
+      "cannotUndo": "此操作无法撤销。",
+      "confirm": "合并",
+      "preview": "预览",
+      "title": "合并标记",
+      "description": "将所有勾选标记的结果移至保留的标记。被合并的自定义标记会删除，但其名称会保留，日后导入时会使用保留标记。",
+      "keep": "保留此标记",
+      "pickTarget": "选择标记",
+      "sources": "合并到该标记",
+      "previewDeleted_other": "你的 {{count}} 个自定义标记会被删除。",
+      "menu": "合并标记…"
+    },
+    "view": {
+      "byMarker": "按标记",
+      "byDate": "按日期"
+    },
+    "byDate": {
+      "days": "有结果的日期",
+      "limit": "显示最新 5,000 项结果；较早日期不会列出。",
+      "unknownMarker": "未知标记",
+      "pick": "检测日期",
+      "none": "这一天没有结果。",
+      "resultsOn": "{{date}} 的结果"
+    }
   },
   "recipeImport": {
     "inactive": "未启用",
@@ -14212,7 +14396,10 @@
       "empty": "这段时间还没有分数。",
       "rangeLabel": "显示天数",
       "sevenDays": "7 天",
-      "thirtyDays": "30 天"
+      "thirtyDays": "30 天",
+      "viewHistory": "查看历史记录",
+      "refreshFailed": "无法更新历史记录。目前显示上次加载的数据。",
+      "showDailyValues": "显示每日数值"
     },
     "scoreStages": {
       "recovery": {
@@ -14272,7 +14459,8 @@
       "dailyAverageShort": "当日平均.",
       "lateAverage": "与已保存的晨间输入分开显示。",
       "currentReference": "当前参考范围",
-      "laterSync": "日后睡眠数据更新后可能变为 {{score}}。你的晨间评分已保存。"
+      "laterSync": "日后睡眠数据更新后可能变为 {{score}}。你的晨间评分已保存。",
+      "scaleShort": "你的正常水平大约是 50。"
     },
     "recoveryV4": {
       "days": "{{count}} 日",
@@ -14312,7 +14500,31 @@
     "componentScore": "{{score}} / 100",
     "accessibleScore": "满分 100，得分 {{score}}。{{status}}",
     "sparkySleepContributors": "Sparky 睡眠分析",
-    "sleepDeviceShort": "设备评分"
+    "sleepDeviceShort": "设备评分",
+    "strainComparison": {
+      "scale": "两项分数均采用 0–100 分制，并分别计算。",
+      "noRecovery": "这段期间没有晨间恢复分数。",
+      "select": "与负荷比较",
+      "title": "晨间恢复和每日负荷",
+      "dailyStrain": "每日负荷",
+      "rangeLimit": "选择 7 天或 30 天，与负荷比较。",
+      "noStrain": "这段期间没有每日负荷分数。",
+      "loading": "正在加载每日负荷…",
+      "loadFailed": "无法加载每日负荷。",
+      "refreshFailed": "无法更新每日负荷。",
+      "day": "日期"
+    },
+    "vitalTrend": {
+      "latestInPeriod": "这段期间最新读数",
+      "value": "{{value}} {{unit}}",
+      "latestReading": "最新读数 · {{date}}",
+      "dayAverages": "前一日平均值 · 按恢复日期显示",
+      "nightMeasurements": "夜间测量",
+      "personalRange": "个人范围",
+      "empty": "这段期间没有可比较的读数。",
+      "measuredOn": "测量日期：{{date}}",
+      "chooseMetric": "选择历史指标"
+    }
   },
   "bikes": {
     "title": "单车",
@@ -14426,7 +14638,8 @@
     },
     "goal": {
       "muscle": "增肌",
-      "strength": "增强力量"
+      "strength": "增强力量",
+      "running": "跑步力量训练"
     },
     "import": {
       "activate": "设为我的进行中计划",
@@ -14469,7 +14682,9 @@
       "upper_a": "上肢 A",
       "upper_b": "上肢 B",
       "workout_a": "运动 A",
-      "workout_b": "运动 B"
+      "workout_b": "运动 B",
+      "runner_a": "力量 A",
+      "runner_b": "力量 B"
     },
     "splits": {
       "body_part_5": {
@@ -14519,11 +14734,25 @@
       "upper_lower_4_home": {
         "description": "上肢和下肢，一周四天。需要哑铃、卧推凳和引体向上架。",
         "name": "上／下肢，4 天"
+      },
+      "runner_strength_2": {
+        "name": "跑者力量训练，每周 2 天",
+        "description": "每周在跑步之外安排两节短训练：低次数大重量举重和少量快速跳跃，让你用同样力度跑得更快。前三周较轻松，比赛前会减量。使用杠铃、哑铃、器械和钢索。"
+      },
+      "runner_strength_2_garage": {
+        "name": "跑者力量训练，每周 2 天",
+        "description": "每周在跑步之外安排两节短训练：低次数大重量举重和少量快速跳跃，让你用同样力度跑得更快。前三周较轻松，比赛前会减量。需要杠铃、深蹲架、哑铃和踏板。"
+      },
+      "runner_strength_2_home": {
+        "name": "跑者力量训练，每周 2 天",
+        "description": "每周在跑步之外安排两节短训练，主要单腿进行，所以哑铃已经足够。每次下放用三秒，保持训练强度。前三周较轻松，比赛前会减量。需要哑铃和长凳或踏板。"
       }
     },
     "target": {
       "hold": "{{sets}} x {{seconds}} 秒",
-      "reps": "{{sets}} x {{reps}}"
+      "reps": "{{sets}} x {{reps}}",
+      "repsEachSide": "每侧 {{sets}} 组 × {{reps}} 次",
+      "holdEachSide": "每侧 {{sets}} 组 × {{seconds}} 秒"
     },
     "venue": {
       "garage": "车库健身房",
@@ -14554,6 +14783,42 @@
       "arms": "手臂",
       "shoulders": "肩部",
       "legs": "腿部"
+    },
+    "runner": {
+      "daysFit": "按你的跑步安排挑选：不会安排在长跑当天或前一天。",
+      "daysOne": "你的跑步安排只能容纳一节训练，因此建议一节。",
+      "daysNone": "你的跑步安排没有空位加入训练，请选择最适合你的日子。",
+      "daysNoRuns": "你尚未设置跑步日，所以以下只会尽量拉开间隔。请选择不在高强度跑步或长跑前一天的日子。",
+      "daysUnknown": "无法核对你的跑步安排。可先留空日期，添加计划时再自动挑选。",
+      "newToLifting": "我是力量训练新手",
+      "newToLiftingHint": "前三周不安排跳跃动作。",
+      "message": "会将动作加入你的动作库，并为以下各部分建立带日期的计划及预设值。首次记录训练时，可设置起始重量。",
+      "schedule": "运作方式",
+      "from": "{{phase}}：从 {{start}} 开始",
+      "range": "{{phase}}：{{start}} 至 {{end}}",
+      "raceWeek": "比赛周不安排力量训练。你的比赛日期为 {{date}}。",
+      "afterRace": "你的比赛在 {{date}}，距离不足三周，所以计划会在比赛后开始。",
+      "raceLater": "如果之后设置或更改比赛日期，请重新添加计划，以便在比赛前减量。",
+      "phase": {
+        "learn": {
+          "name": "最初几周",
+          "note": "以 8 次轻量组学习动作，每组都应觉得轻松。"
+        },
+        "build": {
+          "name": "完整计划",
+          "note": "低次数大重量。每组做到大约还剩 2 次时停止。"
+        },
+        "taper": {
+          "name": "比赛前",
+          "note": "每周一节，组数减半。"
+        }
+      },
+      "hint": {
+        "title": "添加跑者力量训练",
+        "text": "每周两节短训练，安排在跑步前后。",
+        "dismiss": "隐藏此建议",
+        "open": "查看计划"
+      }
     }
   },
   "workoutPrograms": {
@@ -14869,7 +15134,10 @@
     "notDueToday": "今日未到期（{{count}}）",
     "streak": "🔥 {{count}}",
     "streakAria": "连续 {{count}} 天",
-    "showNotes": "备注"
+    "showNotes": "备注",
+    "none": "暂无常规项目。常规项目是“是／否”的自定义分类。",
+    "add": "添加常规项目",
+    "editLink": "在“自定义分类”中编辑"
   },
   "fueling": {
     "title": "补给计划",
@@ -16034,5 +16302,105 @@
     "chooseDetail": "开启你想分享的项目。",
     "showAll": "显示全部",
     "postDetails": "发布日记详情"
+  },
+  "cardioTargets": {
+    "distance": "距离",
+    "duration": "时间",
+    "pace": "配速",
+    "rpe": "自觉用力程度（RPE）",
+    "target": "目标：{{targets}}",
+    "plannedActual": "计划 → 实际",
+    "notLogged": "未记录"
+  },
+  "injuries": {
+    "saveFailed": "无法保存",
+    "howWas": "你的{{injury}}感觉如何？",
+    "rate": "疼痛 {{pain}}/10",
+    "scaleHint": "0 分代表无痛，10 分代表最痛。",
+    "saved": "已保存：{{pain}}/10",
+    "safety": {
+      "title": "若出现以下任何情况，请先就医：",
+      "disclaimer": "此功能只记录你输入的资料，不会诊断，也不代表你适合训练。"
+    },
+    "edit": "编辑受伤记录",
+    "add": "添加受伤记录",
+    "fields": {
+      "area": "部位",
+      "side": "侧",
+      "started": "开始日期",
+      "feeling": "感觉如何（可选）",
+      "advice": "专业人士建议（可选）",
+      "note": "备注（可选）"
+    },
+    "delete": "删除受伤记录",
+    "deleteConfirm": "会删除该受伤记录和所有疼痛评分。",
+    "deleteRating": "删除评分",
+    "title": "受伤记录",
+    "loadFailed": "无法加载你的受伤记录。",
+    "range": "{{from}} 至 {{to}}",
+    "since": "自 {{date}} 起",
+    "adviceTitle": "收到的建议",
+    "ratings": "评分",
+    "noRatings": "暂无评分。",
+    "pain": "疼痛",
+    "outOfTen": "{{pain}}/10",
+    "runChart": "每周跑步量（{{unit}}）",
+    "liftChart": "每周力量训练组数",
+    "togetherNote": "并排显示。同一周疼痛和训练都有变化，只代表两者同时发生，不代表其中一项导致另一项。",
+    "markRecovered": "标记为已康复",
+    "reopen": "重新开启",
+    "empty": "暂无受伤记录。添加一项，即可持续跟踪疼痛变化。",
+    "status": {
+      "open": "打开",
+      "recovered": "已康复"
+    },
+    "lastRating": "最近一次 {{pain}}/10，日期：{{date}}",
+    "area": {
+      "neck": "颈部",
+      "shoulder": "肩部",
+      "elbow": "手肘",
+      "wrist": "手腕",
+      "hand": "手部",
+      "upperBack": "上背",
+      "lowerBack": "下背",
+      "chest": "胸部",
+      "abdomen": "腹部",
+      "hip": "髋部",
+      "groin": "腹股沟",
+      "glute": "臀部",
+      "quadriceps": "股四头肌",
+      "hamstring": "腘绳肌",
+      "knee": "膝盖",
+      "shin": "胫骨",
+      "calf": "小腿",
+      "achilles": "跟腱",
+      "ankle": "脚踝",
+      "foot": "脚部",
+      "other": "其他"
+    },
+    "side": {
+      "left": "左侧",
+      "right": "右侧",
+      "both": "两侧"
+    },
+    "moment": {
+      "during": "训练期间",
+      "after": "训练后",
+      "nextMorning": "次日早晨",
+      "other": "其他时间"
+    },
+    "warning": {
+      "fever": "发烧",
+      "suddenSwelling": "突然肿胀",
+      "numbness": "麻木",
+      "bonePain": "骨头疼痛",
+      "cannotBearWeight": "无法负重"
+    },
+    "private": "只有你可以看到。",
+    "overTime": "疼痛和训练",
+    "painChart": "疼痛，0 至 10",
+    "sets": "组数",
+    "ownerOnly": "受伤记录仅对记录者本人可见。",
+    "view": "查看"
   }
 }

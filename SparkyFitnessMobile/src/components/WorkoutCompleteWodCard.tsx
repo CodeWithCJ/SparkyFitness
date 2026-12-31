@@ -1,6 +1,10 @@
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
-import type { WorkoutFormat } from '@workspace/shared';
+import {
+  formatRaceTime,
+  type SessionSplitSummary,
+  type WorkoutFormat,
+} from '@workspace/shared';
 import { formatDuration } from '../utils/workoutSession';
 
 interface WorkoutCompleteWodCardProps {
@@ -12,6 +16,8 @@ interface WorkoutCompleteWodCardProps {
   timeCapSeconds?: number | null;
   durationMinutes: number;
   completedSetCount: number;
+  /** Set when the workout was timed on the split clock. */
+  splitSummary?: SessionSplitSummary;
 }
 
 export default function WorkoutCompleteWodCard({
@@ -23,6 +29,7 @@ export default function WorkoutCompleteWodCard({
   timeCapSeconds,
   durationMinutes,
   completedSetCount,
+  splitSummary,
 }: WorkoutCompleteWodCardProps) {
   const { t } = useTranslation();
 
@@ -69,9 +76,11 @@ export default function WorkoutCompleteWodCard({
               reps: intervalRepsCompleted ?? 0,
             })
           : workoutFormat === 'for_time'
-            ? durationMinutes > 0
-              ? formatDuration(durationMinutes)
-              : t('interval.completed', { defaultValue: 'Completed' })
+            ? splitSummary?.finished
+              ? formatRaceTime(splitSummary.totalSeconds)
+              : durationMinutes > 0
+                ? formatDuration(durationMinutes)
+                : t('interval.completed', { defaultValue: 'Completed' })
             : t('interval.roundsCompleted', {
                 defaultValue: '{{rounds}} rounds completed',
                 rounds: completedSetCount || intervalRoundsCompleted || 0,

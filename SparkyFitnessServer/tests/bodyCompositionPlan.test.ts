@@ -1,4 +1,7 @@
 import {
+  bodyScanDestinationOptions,
+  bodyScanImportBody,
+  matchBodyScanCategory,
   planBodyScanImport,
   readPrintedTestDate,
   type BodyScanReview,
@@ -62,5 +65,58 @@ describe('planBodyScanImport', () => {
       ],
     });
     expect(row?.blocked).toBe('category_unit');
+  });
+
+  it('ignores archived categories when matching destinations and listing picker options', () => {
+    const categories = [
+      {
+        id: 'hidden-smm',
+        name: 'skeletal_muscle_mass',
+        display_name: 'Skeletal Muscle Mass',
+        measurement_type: 'kg',
+        frequency: 'Daily',
+        is_archived: true,
+      },
+      {
+        id: 'active-mass',
+        name: 'Active Mass',
+        display_name: 'Active Mass',
+        measurement_type: 'kg',
+        frequency: 'Daily',
+        is_archived: false,
+      },
+    ];
+
+    expect(matchBodyScanCategory('skeletal_muscle_mass', categories)).toEqual({
+      kind: 'new',
+    });
+    expect(
+      matchBodyScanCategory('skeletal_muscle_mass', categories, {
+        category_id: 'hidden-smm',
+      })
+    ).toEqual({ kind: 'new' });
+
+    const options = bodyScanDestinationOptions(
+      'skeletal_muscle_mass',
+      categories,
+      ''
+    );
+    expect(options.existing).toEqual([
+      { id: 'active-mass', label: 'Active Mass' },
+    ]);
+    expect(options.createName).toBe('Skeletal Muscle Mass');
+
+    const [row] = plan({
+      values: { skeletal_muscle_mass: 40 },
+      categories,
+      destinations: { skeletal_muscle_mass: { category_id: 'hidden-smm' } },
+    });
+    expect(row).toMatchObject({
+      isNew: true,
+      destination: { categoryId: null, name: 'Skeletal Muscle Mass' },
+    });
+    expect(bodyScanImportBody([row!], '2025-05-02').items).toEqual([
+      { field: 'skeletal_muscle_mass', value: 40, replace: false },
+    ]);
   });
 });

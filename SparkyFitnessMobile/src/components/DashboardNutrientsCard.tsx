@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import { toDisplayCarbs } from '@workspace/shared';
 
-import Icon from './Icon';
+import DashboardNutrientsFrame from './dashboard/DashboardNutrientsFrame';
 import MacroCard from './MacroCard';
 import {
   dashboardNutrientMeta,
@@ -26,10 +25,6 @@ interface DashboardNutrientsCardProps {
   onOpenNutrient: (params: RootStackParamList['NutrientTrends']) => void;
 }
 
-const MIN_TWO_COLUMN_WIDTH = 260;
-// The Dashboard and the card add 16 dp and 12 dp of padding on each side.
-const HORIZONTAL_PADDING = 2 * (16 + 12);
-
 /** The Dashboard's Nutrients card: the picked nutrients, each opening its day. */
 const DashboardNutrientsCard: React.FC<DashboardNutrientsCardProps> = ({
   summary,
@@ -40,11 +35,6 @@ const DashboardNutrientsCard: React.FC<DashboardNutrientsCardProps> = ({
   onOpenNutrient,
 }) => {
   const { t } = useTranslation();
-  const { width, fontScale } = useWindowDimensions();
-  const [gridWidth, setGridWidth] = useState(0);
-  const stackNutrients =
-    (gridWidth || width - HORIZONTAL_PADDING) / fontScale <
-    MIN_TWO_COLUMN_WIDTH;
   // CSS variable macro colors are theme-aware (lower saturation than hardcoded hex)
   const [protein, carbs, fat, fiber, accentColor, overfillColor] =
     useCSSVariable([
@@ -83,32 +73,14 @@ const DashboardNutrientsCard: React.FC<DashboardNutrientsCardProps> = ({
   if (items.length === 0) return null;
 
   return (
-    <View className="bg-surface rounded-xl p-3 mb-3 shadow-sm">
-      <Pressable
-        onPress={onOpenDetails}
-        className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-2 px-1"
-      >
-        <Text className="max-w-full text-md font-bold text-text-secondary">
-          {t('dashboard.nutrients', { defaultValue: 'Nutrients' })}
-        </Text>
-        <View className="max-w-full flex-row items-center">
-          <Text className="shrink text-xs font-semibold text-accent-primary mr-1">
-            {t('common.details', { defaultValue: 'Details' })}
-          </Text>
-          <Icon name="chevron-forward" size={14} color={accentColor} />
-        </View>
-      </Pressable>
-      <View
-        testID="dashboard-nutrients-grid"
-        className="flex-row flex-wrap justify-between"
-        onLayout={({ nativeEvent }) => setGridWidth(nativeEvent.layout.width)}
-      >
-        {items.map(({ key, label, unit, consumed, goal }) => {
+    <DashboardNutrientsFrame onPressDetails={onOpenDetails}>
+      {(widthClassName) =>
+        items.map(({ key, label, unit, consumed, goal }) => {
           const isNetCarbs = key === 'carbs' && showNetCarbs;
           return (
             <MacroCard
               key={key}
-              widthClassName={stackNutrients ? 'w-full' : undefined}
+              widthClassName={widthClassName}
               testID={`dashboard-nutrient-${key}`}
               label={
                 isNetCarbs
@@ -153,9 +125,9 @@ const DashboardNutrientsCard: React.FC<DashboardNutrientsCardProps> = ({
               }
             />
           );
-        })}
-      </View>
-    </View>
+        })
+      }
+    </DashboardNutrientsFrame>
   );
 };
 

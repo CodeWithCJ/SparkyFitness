@@ -48,12 +48,12 @@ export function useCoachSettings() {
   });
 }
 
-export function useCoachUnread() {
+export function useCoachUnread(enabled = true) {
   const available = useCoachesAvailable();
   return useQuery({
     queryKey: coachUnreadQueryKey,
     queryFn: fetchCoachUnread,
-    enabled: available,
+    enabled: available && enabled,
     refetchInterval: UNREAD_REFETCH_MS,
   });
 }

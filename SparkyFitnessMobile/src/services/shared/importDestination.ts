@@ -34,3 +34,34 @@ export async function forgetImportDestination() {
   await retireUnclaimedProgress();
   return AsyncStorage.removeItem(IMPORT_DESTINATION);
 }
+
+// A connection save can be a new session for the same person. Keep the old
+// choice inert until the next live profile lookup. A second save before that
+// lookup could be an offline A → B → A, so never carry a suspended choice on.
+const RECHECK = 'recheck:';
+
+export async function suspendImportDestination(stillCurrent: () => boolean) {
+  await retireUnclaimedProgress();
+  const decision = await AsyncStorage.getItem(IMPORT_DESTINATION);
+  if (decision && !decision.startsWith(RECHECK) && stillCurrent()) {
+    await AsyncStorage.setItem(IMPORT_DESTINATION, RECHECK + decision);
+  } else {
+    await AsyncStorage.removeItem(IMPORT_DESTINATION);
+  }
+}
+
+export async function confirmImportDestination(
+  scope: string,
+  current: () => boolean
+) {
+  const saved = await AsyncStorage.getItem(IMPORT_DESTINATION);
+  if (!saved?.startsWith(RECHECK) || !current()) return;
+
+  // The scope covers both the authenticated profile and normalized URL.
+  const decision = saved.slice(RECHECK.length);
+  if (decision === scope || decision === 'off:' + scope) {
+    await AsyncStorage.setItem(IMPORT_DESTINATION, decision);
+  } else {
+    await AsyncStorage.removeItem(IMPORT_DESTINATION);
+  }
+}

@@ -330,6 +330,26 @@ describe('restoring HealthKit observers at startup', () => {
     await flush();
   });
 
+  it('removes a restored observer after an offline opt-out without another profile lookup', async () => {
+    const remove = jest.fn();
+    mockSubscribeToChanges.mockReturnValue({ remove });
+    profile.mockRejectedValueOnce(new Error('offline'));
+    startObservers(jest.fn());
+    await flush();
+    expect(mockEnableBgDelivery).toHaveBeenCalledWith(
+      steps,
+      UpdateFrequency.hourly
+    );
+    jest.clearAllMocks();
+    enabled.clear();
+    refreshSubscriptions(null, { recordType: 'Steps', enabled: false });
+    await flush();
+    expect(remove).toHaveBeenCalled();
+    expect(mockDisableBgDelivery).toHaveBeenCalledWith(steps);
+    expect(mockSubscribeToChanges).not.toHaveBeenCalled();
+    expect(profile).not.toHaveBeenCalled();
+  });
+
   it('registers offline without clearing delivery and avoids duplicate subscriptions on reconnect', async () => {
     profile.mockRejectedValueOnce(new Error('offline'));
     startObservers(jest.fn());

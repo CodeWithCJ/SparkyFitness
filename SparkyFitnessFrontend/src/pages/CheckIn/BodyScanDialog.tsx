@@ -116,6 +116,7 @@ const BodyScanDialog = ({
   // Without the day's values a saved one could not be shown before replacing it.
   const dayFailed = checkIn.isError || custom.isError;
 
+  const activeCategories = categories.filter((c) => !c.is_archived);
   const rows: BodyScanRow[] = review
     ? planBodyScanImport({
         values: review.response.scan.values,
@@ -123,13 +124,13 @@ const BodyScanDialog = ({
         edits,
         choices,
         replaceChoices,
-        categories,
+        categories: activeCategories,
         destinations,
         energyUnit,
         dayValues: bodyScanDayValues(
           checkIn.data ?? null,
           custom.data ?? [],
-          categories,
+          activeCategories,
           destinations
         ),
       })
@@ -568,7 +569,7 @@ const BodyScanDialog = ({
                           <BodyScanDestinationPicker
                             row={row}
                             fieldName={names[row.field]}
-                            categories={categories}
+                            categories={activeCategories}
                             onPick={(next) => {
                               setDestinations((prev) => ({
                                 ...prev,

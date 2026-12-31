@@ -21,6 +21,7 @@ import {
 } from '../schemas/measurementSchemas.js';
 import {
   isDayString,
+  customCategoryDeleteModeSchema,
   customMeasurementDayQuerySchema,
   routineLogRequestSchema,
 } from '@workspace/shared';
@@ -1386,6 +1387,9 @@ router.delete(
  *               data_type:
  *                 type: string
  *                 nullable: true
+ *               is_archived:
+ *                 type: boolean
+ *                 description: Set to false to show a hidden category again.
  *     responses:
  *       200:
  *         description: Category updated successfully.
@@ -1443,7 +1447,7 @@ router.put(
  * @swagger
  * /measurements/custom-categories/{id}:
  *   delete:
- *     summary: Delete a custom measurement category
+ *     summary: Hide a custom measurement category or permanently delete it and its readings
  *     tags: [Wellness & Metrics]
  *     security:
  *       - cookieAuth: []
@@ -1454,9 +1458,17 @@ router.put(
  *         schema:
  *           type: string
  *           format: uuid
+ *       - in: query
+ *         name: mode
+ *         schema:
+ *           type: string
+ *           enum: [hide, delete_with_history]
+ *           default: hide
  *     responses:
  *       200:
- *         description: Category deleted successfully.
+ *         description: Category hidden or permanently deleted.
+ *       400:
+ *         description: Invalid mode or category ID.
  */
 router.delete(
   '/custom-categories/:id',
@@ -1470,11 +1482,20 @@ router.delete(
       });
     }
     const { id } = paramResult.data;
+    const mode = customCategoryDeleteModeSchema
+      .default('hide')
+      .safeParse(req.query.mode);
+    if (!mode.success) {
+      return res
+        .status(400)
+        .json({ error: 'mode must be one of: hide, delete_with_history.' });
+    }
     try {
       const result = await measurementService.deleteCustomCategory(
         req.userId,
         id,
-        req.authenticatedUserId || req.originalUserId || req.userId
+        req.authenticatedUserId || req.originalUserId || req.userId,
+        mode.data
       );
       res.status(200).json(result);
     } catch (error) {
