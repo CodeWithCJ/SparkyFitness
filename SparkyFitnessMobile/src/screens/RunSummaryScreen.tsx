@@ -218,8 +218,8 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
   // Coming back from time off already decides how hard the next ones are.
-  // Advice stays hidden until the program says it is not quiet, and after a
-  // failed lookup.
+  // Advice stays hidden while the program says it is quiet, and after a failed
+  // lookup.
   const [adviceAllowed, setAdviceAllowed] = useState(false);
   // Saves the rating, then reads what the last two say. A failure is shown,
   // but the buttons below still work off this rating alone.
@@ -235,8 +235,8 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
         target.index,
         value
       );
+      setAdviceAllowed(program?.time_off_quiet !== true);
       if (program) {
-        setAdviceAllowed(program.time_off_quiet !== true);
         setSuggestion(
           program.time_off_quiet
             ? null
