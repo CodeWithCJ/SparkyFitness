@@ -22,7 +22,7 @@ import {
 import { useProfile } from '../hooks/useProfile';
 import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
-  labImportEditFromForm,
+  labImportRowDraft,
   labImportSearchStart,
   labImportUnitTooLong,
   labMarkerAliasLookups,
@@ -78,25 +78,25 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
   // range follow the marker, so a range filled in for one unit is not kept
   // under another.
   const [unitText, setUnitText] = useState<string | undefined>();
-  const [rangeText, setRangeText] = useState<
-    { low: string; high: string } | undefined
-  >();
-
-  const next = labImportEditFromForm(edit, {
+  const [draftRange, setDraftRange] = useState<{
+    unit: string;
+    low: string;
+    high: string;
+  }>();
+  const { range, next, previewEdit } = labImportRowDraft(row, edit, {
     marker,
     unit: unitText,
-    range: rangeText,
+    range: draftRange,
   });
-  // While the typed range is not valid, the rest still shows what it brings.
   const preview = previewLabImportRow(
     row,
     markers,
     labels,
     sex,
-    next ?? labImportEditFromForm(edit, { marker, unit: unitText }) ?? edit,
+    previewEdit,
     aliasLookups
   );
-  const shownRange = rangeText ?? {
+  const shownRange = range ?? {
     low: boundText(preview.range.low),
     high: boundText(preview.range.high),
   };
@@ -283,7 +283,9 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
           <View className="flex-row items-center gap-2">
             <TextInput
               value={shownRange.low}
-              onChangeText={(low) => setRangeText({ ...shownRange, low })}
+              onChangeText={(low) =>
+                setDraftRange({ ...shownRange, unit: preview.unit, low })
+              }
               keyboardType={numberKeyboard}
               placeholder={t('labs.rangeLow', { defaultValue: 'Low' })}
               placeholderTextColor={textMuted}
@@ -292,7 +294,9 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
             />
             <TextInput
               value={shownRange.high}
-              onChangeText={(high) => setRangeText({ ...shownRange, high })}
+              onChangeText={(high) =>
+                setDraftRange({ ...shownRange, unit: preview.unit, high })
+              }
               keyboardType={numberKeyboard}
               placeholder={t('labs.rangeHigh', { defaultValue: 'High' })}
               placeholderTextColor={textMuted}

@@ -2,6 +2,7 @@
 export {
   labImportBody,
   labImportEditFromForm,
+  labImportRowDraft,
   labImportMarkerSource,
   labImportSearchStart,
   labImportUnitTooLong,

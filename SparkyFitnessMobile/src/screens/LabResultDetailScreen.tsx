@@ -34,7 +34,6 @@ import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
   effectiveLabRange,
   formatLabRange,
-  formatLabValue,
   labHistoryPoints,
   labPlottedResults,
   labMarkerQueryFromId,
@@ -182,14 +181,10 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const latest = results[0] ?? null;
   const fallback = marker ?? NO_RANGE;
 
-  // The latest result's own range wins, then the marker's.
-  const unit = latest?.unit || marker?.unit || '';
-  // The chart shares one scale, so it plots only results in the latest unit.
-  const points = labHistoryPoints(results, unit, marker?.ref_range_unit);
-  // The reference band belongs to the plotted unit: it comes from the newest
-  // plotted result, never from a latest result the chart left out (its bounds
-  // may be in a unit nobody recorded). With nothing plotted there is no band.
-  const plotted = labPlottedResults(results, unit, marker?.ref_range_unit);
+  // A unitless result stays in history. The chart uses the newest numeric
+  // result with its own recorded unit, including after a fasting filter.
+  const points = labHistoryPoints(results);
+  const plotted = labPlottedResults(results);
   const newestPlotted = plotted[plotted.length - 1] ?? null;
   const chartBounds = newestPlotted
     ? effectiveLabRange(newestPlotted, fallback)
@@ -197,7 +192,7 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const otherUnitCount =
     results.filter((r) => r.value_numeric !== null).length - points.length;
   const { low, high } = effectiveLabRange(latest, fallback);
-  const range = formatLabRange(low, high, unit);
+  const range = formatLabRange(low, high, latest?.unit ?? marker?.unit ?? '');
 
   const confirmDelete = (resultId: string) => {
     Alert.alert(
@@ -343,7 +338,7 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                   value={points[0].value}
                   low={chartBounds.low}
                   high={chartBounds.high}
-                  unit={unit}
+                  unit={newestPlotted?.unit ?? ''}
                   status={labRangeStatus(
                     points[0].value,
                     chartBounds.low,
@@ -361,11 +356,11 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                 <Text className="text-text-muted text-xs">
                   {t('labs.chartOtherUnits', {
                     defaultValue_one:
-                      '{{count}} result in another unit is not plotted.',
+                      '{{count}} result with a missing or different unit is not plotted.',
                     defaultValue_other:
-                      '{{count}} results in other units are not plotted.',
+                      '{{count}} results with missing or different units are not plotted.',
                     defaultValue:
-                      '{{count}} results in other units are not plotted.',
+                      '{{count}} results with missing or different units are not plotted.',
                     count: otherUnitCount,
                   })}
                 </Text>
@@ -389,12 +384,7 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                     >
                       <View className="flex-1 mr-3">
                         <Text className="text-text-primary text-base font-semibold">
-                          {result.value_numeric !== null
-                            ? formatLabValue(
-                                result.value_numeric,
-                                result.unit || unit
-                              )
-                            : labResultText(result)}
+                          {labResultText(result)}
                         </Text>
                         <Text className="text-text-muted text-xs mt-0.5">
                           {formatDateLabel(result.entry_date, t, dateLocale)}

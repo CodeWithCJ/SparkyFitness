@@ -119,6 +119,50 @@ describe('LabImportRowEditScreen', () => {
     );
   });
 
+  it('drops edited bounds when the unit changes to another scale', () => {
+    const { getByLabelText, getByText } = renderScreen();
+    fireEvent.changeText(getByLabelText('Low'), '70');
+    fireEvent.changeText(getByLabelText('High'), '100');
+    fireEvent.changeText(getByLabelText('Unit'), 'mmol/L');
+    expect(getByLabelText('Low').props.value).toBe('');
+    expect(getByLabelText('High').props.value).toBe('');
+    fireEvent.press(getByText('done-bar'));
+    expect(popTo.mock.calls[0][1].rowEdit.edit).toEqual({ unit: 'mmol/L' });
+  });
+
+  it('keeps a reopened sodium correction through an equivalent unit change', () => {
+    const edit = { unit: 'mmol/L', range: { low: 136, high: 144 } };
+    const [sodium] = planLabImport(
+      [
+        {
+          name: 'Sodium',
+          marker_key: 'sodium',
+          value: 140,
+          unit: 'mmol/L',
+          ref_low: 135,
+          ref_high: 145,
+        },
+      ],
+      [],
+      {},
+      null,
+      { '0': edit }
+    );
+    const { getByLabelText, getByText } = render(
+      <LabImportRowEditScreen
+        navigation={navigation}
+        route={{ params: { row: sodium, edit, value: '140' } } as never}
+      />
+    );
+    fireEvent.changeText(getByLabelText('Unit'), 'mEq/L');
+    expect(getByLabelText('Low').props.value).toBe('136');
+    fireEvent.press(getByText('done-bar'));
+    expect(popTo.mock.calls[0][1].rowEdit.edit).toMatchObject({
+      unit: 'mEq/L',
+      range: edit.range,
+    });
+  });
+
   it('hands back a typed unit and range', () => {
     const { getByLabelText, getByText } = renderScreen();
 

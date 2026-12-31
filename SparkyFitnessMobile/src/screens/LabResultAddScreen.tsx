@@ -58,9 +58,13 @@ type Selection =
 const rangeText = (bound: number | null) =>
   bound !== null ? String(bound) : '';
 
-/** The range a result for this marker starts from: its latest result's, else the marker's. */
-const startingRange = (marker: LabMarker) =>
-  effectiveLabRange(marker.latest, marker);
+/** A printed range with no unit belongs only to its original result. */
+const startingValues = (marker: LabMarker) => {
+  const unit = marker.latest?.unit ?? marker.unit;
+  return unit.trim()
+    ? { unit, ...effectiveLabRange(marker.latest, marker) }
+    : { unit: '', low: null, high: null };
+};
 
 const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t, i18n } = useTranslation();
@@ -162,12 +166,7 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const fillBuiltin = (chosen: LabMarkerPreset) => {
     const earlier = markers.find((m) => m.markerKey === chosen.key);
     if (earlier?.latest) {
-      const range = startingRange(earlier);
-      applyDefaults({
-        unit: earlier.latest.unit || chosen.unit,
-        low: range.low,
-        high: range.high,
-      });
+      applyDefaults(startingValues(earlier));
       return;
     }
     const defaults = labPresetDefaults(chosen, sex);
@@ -179,8 +178,7 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const fillCustom = (chosen: LabMarker) => {
-    const range = startingRange(chosen);
-    applyDefaults({ unit: chosen.unit, low: range.low, high: range.high });
+    applyDefaults(startingValues(chosen));
   };
 
   const chooseBuiltin = (chosen: LabMarkerPreset) => {

@@ -107,6 +107,29 @@ describe('LabResultAddScreen prefill', () => {
     expect(getByLabelText('High').props.value).toBe('38');
   });
 
+  it.each(['builtin', 'custom'])(
+    'does not reuse a unitless %s result’s bounds',
+    (kind) => {
+      const saved =
+        kind === 'builtin'
+          ? hba1c
+          : { ...hba1c, markerKey: null, markerId: 'm1', id: 'custom:m1' };
+      markersState(
+        [{ ...saved, latest: { ...saved.latest, unit: '' } }],
+        false
+      );
+      const { getByLabelText } = render(
+        <LabResultAddScreen
+          navigation={navigation}
+          route={{ params: { marker: saved.id } } as never}
+        />
+      );
+      for (const field of ['Unit', 'Low', 'High']) {
+        expect(getByLabelText(field).props.value).toBe('');
+      }
+    }
+  );
+
   it('waits for the profile, so the sex-specific range is the right one', () => {
     markersState([], false);
     jest

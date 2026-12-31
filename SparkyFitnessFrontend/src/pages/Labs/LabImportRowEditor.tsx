@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  sameLabUnit,
-  labImportEditFromForm,
+  labImportRowDraft,
   labImportMarkerSource,
   labImportSearchStart,
   labImportUnitTooLong,
@@ -91,36 +90,17 @@ const LabImportRowEditor = ({
     low: string;
     high: string;
   }>();
-  const markerKey = marker
-    ? marker.kind === 'builtin'
-      ? marker.key
-      : null
-    : row.target.kind === 'builtin'
-      ? row.target.preset.key
-      : null;
-  // Keep the typed bounds while the user is midway through typing another
-  // spelling. Only show and apply them in their own unit.
-  const range =
-    draftRange &&
-    (!draftRange.unit.trim() ||
-      sameLabUnit(draftRange.unit, unit ?? row.unit, markerKey))
-      ? draftRange
-      : undefined;
-  const previous = edit.range ? { ...edit, unit: row.unit } : edit;
-  const next = labImportEditFromForm(
-    previous,
-    { marker, unit, range },
-    markerKey
-  );
-  // While the typed range is not valid, the rest still shows what it brings.
+  const { range, next, previewEdit } = labImportRowDraft(row, edit, {
+    marker,
+    unit,
+    range: draftRange,
+  });
   const preview = previewLabImportRow(
     row,
     markers,
     labels,
     sex,
-    next ??
-      labImportEditFromForm(previous, { marker, unit }, markerKey) ??
-      edit,
+    previewEdit,
     aliases
   );
   const shownRange = range ?? {

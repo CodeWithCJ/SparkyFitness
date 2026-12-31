@@ -131,7 +131,9 @@ describe('LabResultDetailScreen', () => {
     const { getByText } = render(
       <LabResultDetailScreen navigation={navigation} route={route} />
     );
-    expect(getByText('1 result in another unit is not plotted.')).toBeTruthy();
+    expect(
+      getByText('1 result with a missing or different unit is not plotted.')
+    ).toBeTruthy();
   });
 
   it('draws the reference band from the newest plotted result, not an excluded latest', () => {
@@ -180,6 +182,40 @@ describe('LabResultDetailScreen', () => {
     const chart = UNSAFE_root.findByType('LabHistoryChart' as never);
     expect(chart.props.refRangeLow).toBe(70);
     expect(chart.props.refRangeHigh).toBe(99);
+  });
+
+  it('does not label a blank result with the preset or use it as the chart scale', () => {
+    jest.mocked(useLabHistory).mockReturnValue({
+      data: [
+        result({
+          id: 'new',
+          entry_date: '2026-09-12',
+          value_numeric: 5,
+          unit: '',
+          ref_range_low: 3,
+          ref_range_high: 6,
+        }),
+        result({
+          id: 'old',
+          entry_date: '2026-06-01',
+          value_numeric: 38,
+          unit: 'mmol/mol',
+        }),
+      ],
+      isLoading: false,
+      isError: false,
+    } as never);
+    const { getAllByText, queryByText, UNSAFE_root } = render(
+      <LabResultDetailScreen navigation={navigation} route={route} />
+    );
+    expect(getAllByText('5')).toHaveLength(2);
+    expect(queryByText('5 %')).toBeNull();
+    expect(queryByText(/3 - 6 %/)).toBeNull();
+    const chart = UNSAFE_root.findByType('LabHistoryChart' as never);
+    expect(chart.props.points).toEqual([
+      expect.objectContaining({ value: 38 }),
+    ]);
+    expect(chart.props.refRangeLow).toBeNull();
   });
 
   it('leaves the reference band off when nothing plotted has compatible bounds', () => {

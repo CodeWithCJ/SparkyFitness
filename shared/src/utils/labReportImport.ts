@@ -364,6 +364,45 @@ export function labImportEditFromForm(
   };
 }
 
+/** Draft bounds belong to the unit displayed when they were typed. Keep
+ * them while editing a spelling, but never apply them to another scale. */
+export function labImportRowDraft(
+  row: LabImportRow,
+  edit: LabImportEdit,
+  form: {
+    marker?: LabImportMarkerChoice;
+    unit?: string;
+    range?: { unit: string; low: string; high: string };
+  }
+) {
+  const { marker, unit, range: draft } = form;
+  const markerKey = marker
+    ? marker.kind === 'builtin'
+      ? marker.key
+      : null
+    : row.target.kind === 'builtin'
+      ? row.target.preset.key
+      : null;
+  const range =
+    draft &&
+    (!draft.unit.trim() || sameLabUnit(draft.unit, unit ?? row.unit, markerKey))
+      ? draft
+      : undefined;
+  // An earlier correction can contain bounds without an explicit unit edit.
+  const previous = edit.range ? { ...edit, unit: row.unit } : edit;
+  const next = labImportEditFromForm(
+    previous,
+    { marker, unit, range },
+    markerKey
+  );
+  // An invalid range blocks Apply, but the rest of the preview still updates.
+  const previewEdit =
+    next ??
+    labImportEditFromForm(previous, { marker, unit }, markerKey) ??
+    edit;
+  return { range, next, previewEdit };
+}
+
 /** The body for saving the included rows as one report. */
 export function labImportBody(
   rows: LabImportRow[],
