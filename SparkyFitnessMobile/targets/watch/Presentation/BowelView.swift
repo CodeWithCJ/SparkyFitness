@@ -1,5 +1,4 @@
 import SwiftUI
-import WatchKit
 
 /// The Bowel page: one tap per Bristol type. The phone owns the write, and the
 /// system keeps the message until the phone takes it.
@@ -49,7 +48,7 @@ struct BowelView: View {
 
     private func send(_ type: Int) {
         session.sendBowelLog(bristolType: type)
-        WKInterfaceDevice.current().play(.success)
+        Haptics.saved()
         sentType = type
         clearTask?.cancel()
         clearTask = Task { @MainActor in

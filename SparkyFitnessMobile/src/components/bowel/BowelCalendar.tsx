@@ -9,7 +9,7 @@ import {
 } from '@workspace/shared';
 import { useBowelHistory } from '../../hooks/useBowelTracking';
 import { usePreferences } from '../../hooks/usePreferences';
-import { getAppLocale } from '../../localization';
+import { formatLocalizedNumber, getAppLocale } from '../../localization';
 import { monthGrid, shiftMonth } from '../../utils/symptomReport';
 import { BristolDrawing } from './BristolDrawing';
 import { formatLocalizedTimeOfDay } from '../../utils/medicationScheduleLocalization';
@@ -46,7 +46,10 @@ const MonthInsights = ({ history }: { history: BowelHistoryResponse }) => {
   }
   const share = (count: number) =>
     summary.typed_movements
-      ? `${Math.round((count / summary.typed_movements) * 100)}%`
+      ? formatLocalizedNumber(count / summary.typed_movements, {
+          style: 'percent',
+          maximumFractionDigits: 0,
+        })
       : '-';
   const clock = (hour: number) =>
     formatLocalizedTimeOfDay(
@@ -57,15 +60,21 @@ const MonthInsights = ({ history }: { history: BowelHistoryResponse }) => {
   const stats = [
     {
       label: t('bowel.calendar.loggedDays', { defaultValue: 'Days logged' }),
-      value: String(summary.logged_days),
+      value: formatLocalizedNumber(summary.logged_days),
     },
     {
       label: t('bowel.calendar.movements', { defaultValue: 'Movements' }),
-      value: String(summary.movements),
+      value: formatLocalizedNumber(summary.movements),
     },
     {
       label: t('bowel.calendar.perDay', { defaultValue: 'Per logged day' }),
-      value: summary.per_day?.toFixed(1) ?? '-',
+      value:
+        summary.per_day === null
+          ? '-'
+          : formatLocalizedNumber(summary.per_day, {
+              minimumFractionDigits: 1,
+              maximumFractionDigits: 1,
+            }),
     },
     {
       label: t('bowel.consistency.typical', { defaultValue: 'Typical (3-4)' }),
@@ -83,7 +92,7 @@ const MonthInsights = ({ history }: { history: BowelHistoryResponse }) => {
       label: t('bowel.calendar.noMovementDays', {
         defaultValue: 'No-movement days',
       }),
-      value: String(summary.no_movement_days),
+      value: formatLocalizedNumber(summary.no_movement_days),
     },
     {
       label: t('bowel.calendar.usualTime', { defaultValue: 'Usual time' }),
@@ -160,6 +169,8 @@ export const BowelCalendar = ({ selectedDate, onSelectDate }: Props) => {
         <View className="flex-row">
           <TouchableOpacity
             onPress={() => shift(-1)}
+            activeOpacity={0.7}
+            hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={t('bowel.calendar.previous', {
               defaultValue: 'Previous month',
@@ -170,6 +181,8 @@ export const BowelCalendar = ({ selectedDate, onSelectDate }: Props) => {
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => shift(1)}
+            activeOpacity={0.7}
+            hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={t('bowel.calendar.next', {
               defaultValue: 'Next month',
@@ -214,6 +227,7 @@ export const BowelCalendar = ({ selectedDate, onSelectDate }: Props) => {
               <View key={c} className="flex-1 p-0.5">
                 <TouchableOpacity
                   onPress={() => onSelectDate(date)}
+                  activeOpacity={0.7}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   accessibilityLabel={[

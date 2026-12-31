@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useFeatureOnState } from '../hooks/useFeatureOnState';
@@ -9,6 +9,8 @@ import {
   bowelReminderDate,
   scheduleBowelReminder,
 } from '../services/bowelReminderService';
+import { accountGeneration } from '../offline/accountGeneration';
+import { subscribeAccountChanged } from '../offline/events';
 
 /**
  * Keeps the one check-in reminder (#4798) a set number of days after the last
@@ -26,6 +28,9 @@ const BowelReminderReconciler: React.FC = () => {
   const { activeConfigId, isLoading: isLoadingServer } = useServerConfigs();
   const noActiveServer = !isLoadingServer && activeConfigId === null;
   const wanted = enabled && notificationsEnabled && !noActiveServer;
+  // Renders again on an account change, so the new account's switch and day
+  // are read.
+  useSyncExternalStore(subscribeAccountChanged, accountGeneration);
   const today = useToday();
   const { data: day } = useBowelDay(today, wanted && featureState === 'on');
 

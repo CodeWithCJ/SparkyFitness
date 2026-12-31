@@ -34,6 +34,7 @@ import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { RootStackScreenProps } from '../types/navigation';
 import { bowelDateTime, bowelTime, bowelTypeTitle } from '../utils/bowel';
 import { getDeviceTimezone } from '../utils/dateUtils';
+import { formatLocalizedNumber } from '../localization';
 
 type Props = RootStackScreenProps<'Bowel'>;
 
@@ -237,7 +238,7 @@ const BowelScreen: React.FC<Props> = ({ route, navigation }) => {
                       ? t('bowel.stats.noMovement', {
                           defaultValue: 'No movement',
                         })
-                      : day.count}
+                      : formatLocalizedNumber(day.count)}
                   </Text>
                 </View>
                 <View className="items-end">

@@ -1,4 +1,8 @@
-import { getClient } from '../db/poolManager.js';
+import {
+  withClient,
+  withTransaction,
+  type DatabaseClient,
+} from '../db/clientScope.js';
 import type {
   BowelMovementResponse,
   CreateBowelMovementBody,
@@ -16,7 +20,7 @@ interface RawRow extends Omit<
 
 const COLUMNS = `id, user_id, entry_date, occurred_at, bristol_type, amount,
   colour, urgency, pain, straining, incomplete, blood, mucus,
-  duration_seconds, notes, created_at, updated_at`;
+  duration_seconds, notes, client_id, created_at, updated_at`;
 
 const toIso = (value: Date | string): string => new Date(value).toISOString();
 
@@ -27,42 +31,9 @@ const mapRow = (row: RawRow): BowelMovementResponse => ({
   updated_at: toIso(row.updated_at),
 });
 
-type Client = Awaited<ReturnType<typeof getClient>>;
-
-async function withClient<T>(
-  userId: string,
-  actingUserId: string,
-  run: (client: Client) => Promise<T>
-): Promise<T> {
-  const client = await getClient(userId, actingUserId);
-  try {
-    return await run(client);
-  } finally {
-    client.release();
-  }
-}
-
-async function withTransaction<T>(
-  userId: string,
-  actingUserId: string,
-  run: (client: Client) => Promise<T>
-): Promise<T> {
-  return withClient(userId, actingUserId, async (client) => {
-    await client.query('BEGIN');
-    try {
-      const result = await run(client);
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    }
-  });
-}
-
 /** A logged movement replaces a "no movement" mark on the same day. */
 async function clearMarks(
-  client: Client,
+  client: DatabaseClient,
   userId: string,
   dates: string[]
 ): Promise<void> {
@@ -80,9 +51,11 @@ async function createMovement(
   actingUserId: string,
   data: CreateBowelMovementBody & { occurred_at: string }
 ): Promise<{ row: BowelMovementResponse; created: boolean }> {
-  return withTransaction(userId, actingUserId, async (client) => {
-    const result = (await client.query(
-      `INSERT INTO bowel_movements (
+  return withTransaction(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const result = (await client.query(
+        `INSERT INTO bowel_movements (
          user_id, entry_date, occurred_at, bristol_type, amount, colour,
          urgency, pain, straining, incomplete, blood, mucus,
          duration_seconds, notes, client_id,
@@ -91,36 +64,37 @@ async function createMovement(
        ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL
        DO NOTHING
        RETURNING ${COLUMNS}`,
-      [
-        userId,
-        data.entry_date,
-        data.occurred_at,
-        data.bristol_type ?? null,
-        data.amount ?? null,
-        data.colour ?? null,
-        data.urgency ?? null,
-        data.pain ?? null,
-        data.straining ?? 0,
-        data.incomplete ?? false,
-        data.blood ?? false,
-        data.mucus ?? false,
-        data.duration_seconds ?? null,
-        data.notes ?? null,
-        data.client_id ?? null,
-        actingUserId,
-      ]
-    )) as { rows: RawRow[] };
-    if (result.rows[0]) {
-      await clearMarks(client, userId, [data.entry_date]);
-      return { row: mapRow(result.rows[0]), created: true };
-    }
-    const existing = (await client.query(
-      `SELECT ${COLUMNS} FROM bowel_movements
+        [
+          userId,
+          data.entry_date,
+          data.occurred_at,
+          data.bristol_type ?? null,
+          data.amount ?? null,
+          data.colour ?? null,
+          data.urgency ?? null,
+          data.pain ?? null,
+          data.straining ?? 0,
+          data.incomplete ?? false,
+          data.blood ?? false,
+          data.mucus ?? false,
+          data.duration_seconds ?? null,
+          data.notes ?? null,
+          data.client_id ?? null,
+          actingUserId,
+        ]
+      )) as { rows: RawRow[] };
+      if (result.rows[0]) {
+        await clearMarks(client, userId, [data.entry_date]);
+        return { row: mapRow(result.rows[0]), created: true };
+      }
+      const existing = (await client.query(
+        `SELECT ${COLUMNS} FROM bowel_movements
         WHERE user_id = $1 AND client_id = $2`,
-      [userId, data.client_id]
-    )) as { rows: RawRow[] };
-    return { row: mapRow(existing.rows[0]!), created: false };
-  });
+        [userId, data.client_id]
+      )) as { rows: RawRow[] };
+      return { row: mapRow(existing.rows[0]!), created: false };
+    }
+  );
 }
 
 const UPDATABLE_COLUMNS = [
@@ -153,18 +127,21 @@ async function updateMovement(
     values.push(data[column]);
     sets.push(`${column} = $${values.length}`);
   }
-  return withTransaction(userId, actingUserId, async (client) => {
-    const result = (await client.query(
-      `UPDATE bowel_movements SET
+  return withTransaction(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const result = (await client.query(
+        `UPDATE bowel_movements SET
          ${[...sets, 'updated_by_user_id = $3', 'updated_at = NOW()'].join(',\n         ')}
        WHERE user_id = $1 AND id = $2
        RETURNING ${COLUMNS}`,
-      values
-    )) as { rows: RawRow[] };
-    if (!result.rows[0]) return null;
-    await clearMarks(client, userId, [result.rows[0].entry_date]);
-    return mapRow(result.rows[0]);
-  });
+        values
+      )) as { rows: RawRow[] };
+      if (!result.rows[0]) return null;
+      await clearMarks(client, userId, [result.rows[0].entry_date]);
+      return mapRow(result.rows[0]);
+    }
+  );
 }
 
 async function deleteMovement(
@@ -172,13 +149,16 @@ async function deleteMovement(
   actingUserId: string,
   id: string
 ): Promise<boolean> {
-  return withClient(userId, actingUserId, async (client) => {
-    const result = await client.query(
-      'DELETE FROM bowel_movements WHERE user_id = $1 AND id = $2',
-      [userId, id]
-    );
-    return (result.rowCount ?? 0) > 0;
-  });
+  return withClient(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const result = await client.query(
+        'DELETE FROM bowel_movements WHERE user_id = $1 AND id = $2',
+        [userId, id]
+      );
+      return (result.rowCount ?? 0) > 0;
+    }
+  );
 }
 
 /** Newest first. */
@@ -188,15 +168,18 @@ async function getMovementsRange(
   startDate: string,
   endDate: string
 ): Promise<BowelMovementResponse[]> {
-  return withClient(userId, actingUserId, async (client) => {
-    const result = (await client.query(
-      `SELECT ${COLUMNS} FROM bowel_movements
+  return withClient(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const result = (await client.query(
+        `SELECT ${COLUMNS} FROM bowel_movements
         WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
         ORDER BY entry_date DESC, occurred_at DESC`,
-      [userId, startDate, endDate]
-    )) as { rows: RawRow[] };
-    return result.rows.map(mapRow);
-  });
+        [userId, startDate, endDate]
+      )) as { rows: RawRow[] };
+      return result.rows.map(mapRow);
+    }
+  );
 }
 
 async function getMovementsByIds(
@@ -204,14 +187,17 @@ async function getMovementsByIds(
   actingUserId: string,
   ids: string[]
 ): Promise<BowelMovementResponse[]> {
-  return withClient(userId, actingUserId, async (client) => {
-    const result = (await client.query(
-      `SELECT ${COLUMNS} FROM bowel_movements
+  return withClient(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const result = (await client.query(
+        `SELECT ${COLUMNS} FROM bowel_movements
         WHERE user_id = $1 AND id = ANY($2::uuid[])`,
-      [userId, ids]
-    )) as { rows: RawRow[] };
-    return result.rows.map(mapRow);
-  });
+        [userId, ids]
+      )) as { rows: RawRow[] };
+      return result.rows.map(mapRow);
+    }
+  );
 }
 
 /** The latest movement on or before a day. */
@@ -220,16 +206,19 @@ async function getLastMovement(
   actingUserId: string,
   onOrBefore: string
 ): Promise<BowelMovementResponse | null> {
-  return withClient(userId, actingUserId, async (client) => {
-    const result = (await client.query(
-      `SELECT ${COLUMNS} FROM bowel_movements
+  return withClient(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const result = (await client.query(
+        `SELECT ${COLUMNS} FROM bowel_movements
         WHERE user_id = $1 AND entry_date <= $2
         ORDER BY entry_date DESC, occurred_at DESC
         LIMIT 1`,
-      [userId, onOrBefore]
-    )) as { rows: RawRow[] };
-    return result.rows[0] ? mapRow(result.rows[0]) : null;
-  });
+        [userId, onOrBefore]
+      )) as { rows: RawRow[] };
+      return result.rows[0] ? mapRow(result.rows[0]) : null;
+    }
+  );
 }
 
 async function getNoMovementDays(
@@ -238,14 +227,17 @@ async function getNoMovementDays(
   startDate: string,
   endDate: string
 ): Promise<string[]> {
-  return withClient(userId, actingUserId, async (client) => {
-    const result = (await client.query(
-      `SELECT entry_date FROM bowel_no_movement_days
+  return withClient(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const result = (await client.query(
+        `SELECT entry_date FROM bowel_no_movement_days
         WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3`,
-      [userId, startDate, endDate]
-    )) as { rows: { entry_date: string }[] };
-    return result.rows.map((row) => row.entry_date);
-  });
+        [userId, startDate, endDate]
+      )) as { rows: { entry_date: string }[] };
+      return result.rows.map((row) => row.entry_date);
+    }
+  );
 }
 
 /** Marks a day; false when the day already has a movement. */
@@ -254,22 +246,25 @@ async function markNoMovement(
   actingUserId: string,
   date: string
 ): Promise<boolean> {
-  return withTransaction(userId, actingUserId, async (client) => {
-    const logged = await client.query(
-      `SELECT 1 FROM bowel_movements
+  return withTransaction(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const logged = await client.query(
+        `SELECT 1 FROM bowel_movements
         WHERE user_id = $1 AND entry_date = $2 LIMIT 1`,
-      [userId, date]
-    );
-    if ((logged.rowCount ?? 0) > 0) return false;
-    await client.query(
-      `INSERT INTO bowel_no_movement_days
+        [userId, date]
+      );
+      if ((logged.rowCount ?? 0) > 0) return false;
+      await client.query(
+        `INSERT INTO bowel_no_movement_days
          (user_id, entry_date, created_by_user_id, updated_by_user_id)
        VALUES ($1, $2, $3, $3)
        ON CONFLICT (user_id, entry_date) DO NOTHING`,
-      [userId, date, actingUserId]
-    );
-    return true;
-  });
+        [userId, date, actingUserId]
+      );
+      return true;
+    }
+  );
 }
 
 async function unmarkNoMovement(
@@ -277,13 +272,16 @@ async function unmarkNoMovement(
   actingUserId: string,
   date: string
 ): Promise<void> {
-  await withClient(userId, actingUserId, async (client) => {
-    await client.query(
-      `DELETE FROM bowel_no_movement_days
+  await withClient(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      await client.query(
+        `DELETE FROM bowel_no_movement_days
         WHERE user_id = $1 AND entry_date = $2`,
-      [userId, date]
-    );
-  });
+        [userId, date]
+      );
+    }
+  );
 }
 
 /** Symptom entries with a Bristol type that have no copy yet. Cycle entries stay. */
@@ -297,20 +295,25 @@ const IMPORTABLE = `FROM symptom_entries s
     )`;
 
 async function countImportable(userId: string): Promise<number> {
-  return withClient(userId, userId, async (client) => {
-    const result = (await client.query(
-      `SELECT COUNT(*)::int AS count ${IMPORTABLE}`,
-      [userId]
-    )) as { rows: { count: number }[] };
-    return result.rows[0]?.count ?? 0;
-  });
+  return withClient(
+    { targetUserId: userId, actorUserId: userId },
+    async (client) => {
+      const result = (await client.query(
+        `SELECT COUNT(*)::int AS count ${IMPORTABLE}`,
+        [userId]
+      )) as { rows: { count: number }[] };
+      return result.rows[0]?.count ?? 0;
+    }
+  );
 }
 
 /** Copies them; the symptom entries are left as they are. */
 async function importFromSymptoms(userId: string): Promise<number> {
-  return withTransaction(userId, userId, async (client) => {
-    const result = (await client.query(
-      `INSERT INTO bowel_movements (
+  return withTransaction(
+    { targetUserId: userId, actorUserId: userId },
+    async (client) => {
+      const result = (await client.query(
+        `INSERT INTO bowel_movements (
          user_id, entry_date, occurred_at, bristol_type, notes,
          source_symptom_entry_id, created_by_user_id, updated_by_user_id
        )
@@ -319,15 +322,16 @@ async function importFromSymptoms(userId: string): Promise<number> {
        ${IMPORTABLE}
        ON CONFLICT DO NOTHING
        RETURNING entry_date`,
-      [userId]
-    )) as { rows: { entry_date: string }[] };
-    await clearMarks(
-      client,
-      userId,
-      result.rows.map((row) => row.entry_date)
-    );
-    return result.rows.length;
-  });
+        [userId]
+      )) as { rows: { entry_date: string }[] };
+      await clearMarks(
+        client,
+        userId,
+        result.rows.map((row) => row.entry_date)
+      );
+      return result.rows.length;
+    }
+  );
 }
 
 export default {

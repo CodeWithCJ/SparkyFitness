@@ -10,6 +10,7 @@ import {
 import { useBowelHistory } from '../../hooks/useBowelTracking';
 import { weekdayLabel } from '../../utils/weekdayLabel';
 import { BristolDrawing } from './BristolDrawing';
+import { formatLocalizedNumber } from '../../localization';
 
 interface Props {
   week: BowelDay[];
@@ -66,7 +67,7 @@ export const BowelWeekRow: React.FC<Props> = ({ week, entries }) => {
               {icon != null && <BristolDrawing type={icon} width={34} />}
               {count !== null && (
                 <Text className="text-xs font-bold text-text-primary">
-                  {count}
+                  {formatLocalizedNumber(count)}
                 </Text>
               )}
             </View>

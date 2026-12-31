@@ -26,7 +26,7 @@ On the website the day is on the left and a calendar on the right. In the app th
 | ---------------- | ------------------------------------------------------------------------------------------------------------------ |
 | Picture on a day | The most unusual type logged that day                                                                              |
 | Coloured dots    | One per movement: hard (1-2), typical (3-4) or loose (5-7). The website shows them only on days with more than one |
-| `0`              | A day marked no movement                                                                                           |
+| `0`              | A day marked no movement (app; the website only shades the day)                                                    |
 | Tapping a day    | Opens that day                                                                                                     |
 | Month numbers    | Days logged, movements, the average per logged day, the share of each group, no-movement days and the usual time   |
 

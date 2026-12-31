@@ -5,11 +5,12 @@ import {
   BOWEL_MAX_DURATION_SECONDS,
   BOWEL_MAX_PAIN,
 } from '../../utils/bowelTracking.ts';
+import { calendarDaySchema } from './calendarDay.zod.ts';
 
 export const bowelAmountSchema = z.enum(BOWEL_AMOUNTS);
 export const bowelColourSchema = z.enum(BOWEL_COLOURS);
 
-const dayStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const dayStringSchema = calendarDaySchema;
 
 /** Every detail is optional; `null` clears it. */
 const detailFields = {
@@ -74,6 +75,8 @@ export const bowelMovementResponseSchema = z.object({
   mucus: z.boolean(),
   duration_seconds: z.number().nullable(),
   notes: z.string().nullable(),
+  /** The id the client minted; lets a phone match its waiting log. */
+  client_id: z.string().nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });

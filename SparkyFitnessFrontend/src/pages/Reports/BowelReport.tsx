@@ -211,7 +211,9 @@ const BowelReport = ({ startDate, endDate }: BowelReportProps) => {
             variant="outline"
             size="sm"
             className="gap-1"
-            disabled={data.entries.length === 0}
+            disabled={
+              data.entries.length === 0 && !data.days.some((d) => d.no_movement)
+            }
             onClick={() =>
               downloadCsv(data, `bowel-movements-${from}-to-${endDate}.csv`)
             }

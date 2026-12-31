@@ -113,7 +113,12 @@ export function overlayBowelDay(
     return { ...day, count, no_movement: count === 0 && day.no_movement };
   });
   const candidates = [
-    ...(saved.last && !removed.has(saved.last.id) ? [saved.last] : []),
+    // An edited movement is taken from the list, not as it was saved.
+    ...(saved.last &&
+    !removed.has(saved.last.id) &&
+    !entries.some((m) => m.id === saved.last?.id)
+      ? [saved.last]
+      : []),
     ...added,
     ...entries,
   ].sort(newestFirst);

@@ -318,6 +318,7 @@ export const BowelSection = ({
   const durationSeconds = form?.durationSeconds ?? null;
   const formInvalid =
     !form ||
+    !form.time ||
     (durationSeconds !== null &&
       (durationSeconds < 1 || durationSeconds > BOWEL_MAX_DURATION_SECONDS));
 
@@ -327,10 +328,11 @@ export const BowelSection = ({
     const day = editing?.entry_date ?? selectedDate;
     const body = {
       entry_date: day,
-      occurred_at: localDateTimeToUtc(
-        `${day}T${form.time}`,
-        timezone
-      ).toISOString(),
+      // Rebuilt only when the time was changed: the picker has no seconds.
+      occurred_at:
+        editing && form.time === clock(editing.occurred_at)
+          ? editing.occurred_at
+          : localDateTimeToUtc(`${day}T${form.time}`, timezone).toISOString(),
       bristol_type: form.bristol,
       amount: form.amount,
       colour: form.colour,

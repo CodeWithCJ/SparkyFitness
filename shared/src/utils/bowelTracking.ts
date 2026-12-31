@@ -126,8 +126,9 @@ export function knownBowelCount(day: BowelDay): number | null {
 
 export interface BowelCalendarDay {
   /**
-   * The day's most unusual Bristol type (furthest from 3-4, the latest one on
-   * a tie); null when no movement had a type.
+   * The day's most unusual Bristol type by severity class (3-4, then 2, 5 and
+   * 6, then 1 and 7; the latest one within a class); null when no movement had
+   * a type.
    */
   icon: BristolType | null;
   /** One per movement, earliest first; null for one without a type. */

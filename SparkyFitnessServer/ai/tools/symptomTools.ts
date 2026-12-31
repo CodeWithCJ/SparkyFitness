@@ -10,6 +10,7 @@ import {
   type TreatmentEffectiveness,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
+import { actorUserIdFor } from '../../db/poolManager.js';
 import symptomService from '../../services/symptomService.js';
 import bowelTrackingService, {
   MAX_HISTORY_DAYS,
@@ -391,7 +392,7 @@ symptom_id is a definition id (UUID); id is an entry id (from log_entry, list_en
                 input.entry_date ?? instantToDay(occurredAt, tz);
               const { row } = await bowelTrackingService.createMovement(
                 userId,
-                userId,
+                actorUserIdFor(userId),
                 {
                   entry_date: entryDate,
                   occurred_at:
@@ -424,7 +425,7 @@ symptom_id is a definition id (UUID); id is an entry id (from log_entry, list_en
               const day = input.entry_date || todayInZone(tz);
               const marked = await bowelTrackingService.markNoMovement(
                 userId,
-                userId,
+                actorUserIdFor(userId),
                 day
               );
               return marked
@@ -447,7 +448,7 @@ symptom_id is a definition id (UUID); id is an entry id (from log_entry, list_en
                 input.to
               );
               const { summary } = history;
-              const totals = `${summary.movements} movement(s) over ${summary.logged_days} logged day(s), ${summary.no_movement_days} marked with none. Hard (1-2): ${summary.consistency.hard}, typical (3-5): ${summary.consistency.typical}, loose (6-7): ${summary.consistency.loose}. Days with nothing logged are unknown, not zero.`;
+              const totals = `${summary.movements} movement(s) over ${summary.logged_days} logged day(s), ${summary.no_movement_days} marked with none. Hard (1-2): ${summary.consistency.hard}, typical (3-4): ${summary.consistency.typical}, loose (5-7): ${summary.consistency.loose}. Days with nothing logged are unknown, not zero.`;
               if (history.entries.length === 0) return totals;
               return `${totals}\n${formatList(
                 history.entries.slice(0, 30),

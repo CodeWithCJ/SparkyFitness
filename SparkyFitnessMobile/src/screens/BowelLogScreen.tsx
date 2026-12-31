@@ -39,7 +39,6 @@ import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
-import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
   amountLabel,
@@ -50,6 +49,7 @@ import {
 } from '../utils/bowel';
 import { getDeviceTimezone, nowTimeOfDay } from '../utils/dateUtils';
 import { formatLocalizedTimeOfDay } from '../utils/medicationScheduleLocalization';
+import { formatLocalizedNumber } from '../localization';
 
 type Props = RootStackScreenProps<'BowelLog'>;
 
@@ -112,6 +112,7 @@ function Chips<T extends string | number>({
               onPress={() => onChange(selected ? null : option)}
               accessibilityRole="button"
               accessibilityState={{ selected }}
+              accessibilityLabel={`${title}, ${labelOf(option)}`}
               className={`min-w-9 flex-row justify-center items-center gap-1.5 px-3 py-1.5 rounded-xl border ${
                 selected
                   ? 'bg-accent-primary/20 border-accent-primary'
@@ -149,7 +150,8 @@ const BowelLogScreen: React.FC<Props> = ({ route, navigation }) => {
     () =>
       entry?.entry_date ??
       route.params?.date ??
-      useDiaryDateStore.getState().selectedDate
+      // A widget link carries no day: it means today, not the diary's day.
+      todayInZone(timezone)
   );
   const [initialTime] = useState(() => {
     if (entry) {
@@ -381,7 +383,7 @@ const BowelLogScreen: React.FC<Props> = ({ route, navigation }) => {
           title={t('bowel.fields.pain', { defaultValue: 'Pain (0-10)' })}
           options={PAIN_VALUES}
           value={pain}
-          labelOf={String}
+          labelOf={(option) => formatLocalizedNumber(option)}
           onChange={setPain}
         />
 

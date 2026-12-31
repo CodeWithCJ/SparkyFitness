@@ -12,11 +12,12 @@ import {
   bristolMeaning,
 } from '../../utils/bowel';
 import { BristolDrawing } from './BristolDrawing';
+import { formatLocalizedNumber } from '../../localization';
 
 const SEVERITY_TEXT = {
-  normal: 'text-green-600',
-  mild: 'text-orange-600',
-  severe: 'text-red-600',
+  normal: 'text-icon-success',
+  mild: 'text-icon-warning',
+  severe: 'text-icon-danger',
 };
 
 interface Props {
@@ -48,7 +49,9 @@ export const BristolPicker: React.FC<Props> = ({ value, onPick, disabled }) => {
             } ${disabled ? 'opacity-50' : ''}`}
           >
             <BristolDrawing type={type} width={88} />
-            <Text className="text-xl font-bold text-text-primary">{type}</Text>
+            <Text className="text-xl font-bold text-text-primary">
+              {formatLocalizedNumber(type)}
+            </Text>
             <View className="flex-1">
               <Text className="text-sm text-text-secondary">
                 {bristolDescription(type, t)}

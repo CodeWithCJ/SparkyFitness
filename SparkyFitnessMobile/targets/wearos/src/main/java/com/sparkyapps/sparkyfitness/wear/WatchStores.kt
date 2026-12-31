@@ -149,15 +149,19 @@ class CheckInStore(private val context: Context) {
    * A movement tapped on the Bowel page. The transport keeps it until the phone
    * takes it; the phone owns the write.
    */
-  fun logBowel(bristolType: Int) {
+  /** False when the tap was dropped: the phone has not named its server yet. */
+  fun logBowel(bristolType: Int): Boolean {
+    val ownerId = activeOwnerId() ?: return false
     val clientId = UUID.randomUUID().toString()
     val payload = OutboundPayloads.bowelLog(
       clientId = clientId,
       bristolType = bristolType,
       atMs = System.currentTimeMillis(),
-      ownerId = activeOwnerId()
+      ownerId = ownerId
     )
     session?.sendMessageOrQueue(payload, "bowelLog")
+    Haptics.success()
+    return true
   }
 
   private val _watchContext = MutableStateFlow(WatchContext.empty)

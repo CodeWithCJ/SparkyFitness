@@ -3423,8 +3423,7 @@ fun BowelPage(store: CheckInStore) {
               val label = stringResource(R.string.bowel_type, type)
               FilledTonalButton(
                 onClick = {
-                  store.logBowel(type)
-                  sentType = type
+                  if (store.logBowel(type)) sentType = type
                 },
                 enabled = sentType == null,
                 modifier = Modifier
@@ -3433,7 +3432,7 @@ fun BowelPage(store: CheckInStore) {
                 contentPadding = PaddingValues(0.dp)
               ) {
                 Text(
-                  text = type.toString(),
+                  text = NumberFormat.getIntegerInstance().format(type),
                   textAlign = TextAlign.Center,
                   modifier = Modifier.fillMaxWidth()
                 )

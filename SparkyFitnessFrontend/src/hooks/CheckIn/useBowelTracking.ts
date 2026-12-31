@@ -51,7 +51,13 @@ export const useBowelImportPreview = (enabled: boolean) =>
 const useInvalidateBowel = () => {
   const queryClient = useQueryClient();
   return () =>
-    queryClient.invalidateQueries({ queryKey: bowelTrackingKeys.all });
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: bowelTrackingKeys.all }),
+      // Custom reports can plot movements, so their data is stale too.
+      queryClient.invalidateQueries({
+        queryKey: ['reports', 'customReportData'],
+      }),
+    ]);
 };
 
 export const useCreateBowelMovementMutation = () => {
