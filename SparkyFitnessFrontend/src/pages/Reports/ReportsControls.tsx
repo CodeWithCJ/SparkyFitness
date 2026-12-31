@@ -15,6 +15,7 @@ import {
   GitCompareArrows,
   SlidersHorizontal,
   type LucideIcon,
+  Toilet,
 } from 'lucide-react';
 import { filterByFeature, type FeatureKey } from '@workspace/shared';
 import Tooth from '@/components/icons/Tooth';
@@ -82,6 +83,12 @@ const ReportsControls = ({
       label: t('reports.oralCareTab', 'Oral care'),
       icon: Tooth,
       feature: 'oralCare',
+    },
+    {
+      id: 'bowel',
+      label: t('reports.bowelTab', 'Bowel'),
+      icon: Toilet,
+      feature: 'bowelTracking',
     },
     {
       id: 'exercise-charts',

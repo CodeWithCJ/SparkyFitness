@@ -1,3 +1,5 @@
+import type { WorkoutGpsPoint } from '../../types/healthRecords';
+
 /**
  * Per-run limits on workout telemetry collection.
  *
@@ -36,6 +38,13 @@ export const BACKGROUND_TELEMETRY_BUDGET = 3;
 export const FOREGROUND_TELEMETRY_BUDGET = 25;
 
 export interface TelemetryRunContext {
+  /** One-time route grants belong only to this run. Null records a failed
+   * prompt even if persisting the native denial cooldown failed. */
+  readonly routes: Map<string, WorkoutGpsPoint[] | null>;
+  /** Once Android has attempted consent, timed reads may only use existing grants. */
+  routePrefetchAttempted?: boolean;
+  /** Verified destination for this run. Unscoped probes never reuse uploads. */
+  readonly importScope?: string;
   /**
    * Whether collection may show UI. Android route access can require a
    * per-session system consent dialog, which a headless task cannot present —
@@ -94,10 +103,13 @@ export const createTelemetryRunContext = (options?: {
   budget?: number;
   interactive?: boolean;
   force?: boolean;
+  importScope?: string;
 }): TelemetryRunContext => {
   let remaining = options?.budget ?? Number.POSITIVE_INFINITY;
   let collected: string[] = [];
   return {
+    routes: new Map(),
+    importScope: options?.importScope,
     interactive: options?.interactive ?? true,
     // Defaults off: only an explicit user action re-reads what is cached.
     force: options?.force ?? false,

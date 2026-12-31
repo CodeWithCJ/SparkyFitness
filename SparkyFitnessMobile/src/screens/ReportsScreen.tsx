@@ -135,6 +135,15 @@ const ReportsScreen: React.FC<ReportsScreenProps> = ({ navigation }) => {
       onPress: () => navigation.navigate('OralCareReport'),
     },
     {
+      key: 'bowel',
+      icon: 'bowel',
+      title: t('reports.bowel', { defaultValue: 'Bowel movements' }),
+      subtitle: t('reports.bowelSubtitle', {
+        defaultValue: 'How often, what consistency and when',
+      }),
+      onPress: () => navigation.navigate('BowelReport'),
+    },
+    {
       key: 'compare',
       icon: 'swap-vertical',
       title: t('reports.compare', { defaultValue: 'Compare' }),

@@ -167,6 +167,8 @@ export const PREFERENCE_DEFAULTS = {
   checkinRemindersEnabled: false,
   checkinReminderTimes: [DEFAULT_CHECKIN_REMINDER_TIME] as string[],
   oralCareRemindersEnabled: false,
+  bowelReminderEnabled: false,
+  bowelReminderDays: 2,
   routineRemindersEnabled: true,
   immunizationRemindersEnabled: true,
   coachNotificationsEnabled: true,
@@ -293,6 +295,9 @@ export type AppPreferencesData = {
   checkinRemindersEnabled: boolean;
   checkinReminderTimes: string[];
   oralCareRemindersEnabled: boolean;
+  /** A nudge after `bowelReminderDays` days with nothing logged (#4798). */
+  bowelReminderEnabled: boolean;
+  bowelReminderDays: number;
   routineRemindersEnabled: boolean;
   immunizationRemindersEnabled: boolean;
   /** Phone notifications for AI coach messages (#2013). */
@@ -538,6 +543,8 @@ export interface AppPreferencesState extends AppPreferencesData {
   setCheckinRemindersEnabled: (enabled: boolean) => void;
   setCheckinReminderTimes: (times: string[]) => void;
   setOralCareRemindersEnabled: (enabled: boolean) => void;
+  setBowelReminderEnabled: (value: boolean) => void;
+  setBowelReminderDays: (value: number) => void;
   setRoutineRemindersEnabled: (enabled: boolean) => void;
   setImmunizationRemindersEnabled: (enabled: boolean) => void;
   setCoachNotificationsEnabled: (enabled: boolean) => void;
@@ -812,6 +819,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ bedtimeReminderSource: source }),
       setOralCareRemindersEnabled: (enabled) =>
         set({ oralCareRemindersEnabled: enabled }),
+      setBowelReminderEnabled: (value) => set({ bowelReminderEnabled: value }),
+      setBowelReminderDays: (value) => set({ bowelReminderDays: value }),
       setRoutineRemindersEnabled: (enabled) =>
         set({ routineRemindersEnabled: enabled }),
       setImmunizationRemindersEnabled: (enabled) =>
@@ -1178,6 +1187,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         checkinRemindersEnabled: state.checkinRemindersEnabled,
         checkinReminderTimes: state.checkinReminderTimes,
         oralCareRemindersEnabled: state.oralCareRemindersEnabled,
+        bowelReminderEnabled: state.bowelReminderEnabled,
+        bowelReminderDays: state.bowelReminderDays,
         routineRemindersEnabled: state.routineRemindersEnabled,
         immunizationRemindersEnabled: state.immunizationRemindersEnabled,
         coachNotificationsEnabled: state.coachNotificationsEnabled,

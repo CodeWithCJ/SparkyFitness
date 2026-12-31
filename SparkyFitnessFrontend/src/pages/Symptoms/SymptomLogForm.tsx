@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { BristolPicker } from '@/components/bowel/BristolPicker';
 import { useTranslation } from 'react-i18next';
 import { translateSymptomChoice } from './symptomLabels';
 import { Plus, X } from 'lucide-react';
@@ -79,8 +80,6 @@ interface SymptomLogFormProps {
 }
 
 const NOT_SURE = 'Not sure';
-
-const BRISTOL_TYPES = [1, 2, 3, 4, 5, 6, 7];
 
 /** A choice for a symptom name with no saved definition (older or cycle entries). */
 function fallbackChoice(name: string, displayName: string): SymptomChoice {
@@ -829,24 +828,7 @@ export default function SymptomLogForm({
             title={t('symptoms.sections.bristol', 'Bowel log (Bristol scale)')}
             summary={bristol ? `T${bristol}` : undefined}
           >
-            <div className="grid grid-cols-7 gap-1">
-              {BRISTOL_TYPES.map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  aria-pressed={bristol === type}
-                  onClick={() => setBristol(bristol === type ? null : type)}
-                  className={cn(
-                    'h-9 rounded border text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    bristol === type
-                      ? 'border-primary bg-primary/10 text-primary'
-                      : 'bg-background text-muted-foreground hover:bg-muted'
-                  )}
-                >
-                  T{type}
-                </button>
-              ))}
-            </div>
+            <BristolPicker value={bristol} onChange={setBristol} />
           </SymptomSection>
         )}
 

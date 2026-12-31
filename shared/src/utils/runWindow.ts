@@ -65,7 +65,7 @@ export interface RunWindowInput {
   /** The `YYYY-MM-DD` day to choose for, as `localClock` words days. */
   day: string;
   now: Date;
-  /** The person's clock: the day and hour (0 to 23) of an instant. */
+  /** The person's clock: the day and hour of an instant, minutes as a fraction. */
   localClock: (at: Date) => { day: string; hour: number };
   earliestHour: number;
   /** The hour the run must be over by (24 = midnight). */

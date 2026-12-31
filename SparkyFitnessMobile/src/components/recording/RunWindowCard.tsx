@@ -15,14 +15,30 @@ import { useTemperatureUnit } from '../../hooks/useTemperatureUnit';
 import { formatDateToTimeLabel } from '../../utils/entryTimeDisplay';
 import { degrees } from './HeatPaceCard';
 
-const rainWords = (t: TFunction, rain: RunWindowRain): string | null => {
+/** At or below this, rain is as likely to fall as snow. */
+const SNOW_BELOW_CELSIUS = 2;
+
+const rainWords = (
+  t: TFunction,
+  rain: RunWindowRain,
+  celsius: number
+): string | null => {
+  const mixed = celsius <= SNOW_BELOW_CELSIUS;
   switch (rain) {
     case 'dry':
       return t('runWindow.rain.dry', { defaultValue: 'dry' });
     case 'possible':
-      return t('runWindow.rain.possible', { defaultValue: 'chance of rain' });
+      return mixed
+        ? t('runWindow.rain.possibleCold', {
+            defaultValue: 'chance of rain or snow',
+          })
+        : t('runWindow.rain.possible', { defaultValue: 'chance of rain' });
     case 'likely':
-      return t('runWindow.rain.likely', { defaultValue: 'rain likely' });
+      return mixed
+        ? t('runWindow.rain.likelyCold', {
+            defaultValue: 'rain or snow likely',
+          })
+        : t('runWindow.rain.likely', { defaultValue: 'rain likely' });
     default:
       return null;
   }
@@ -38,6 +54,15 @@ function leastBadTrouble(
         ? t('runWindow.trouble.hotAllDay', { defaultValue: 'Hot all day.' })
         : t('runWindow.trouble.hot', { defaultValue: 'Hot.' });
     case 'rain':
+      if (window.temperatureCelsius <= SNOW_BELOW_CELSIUS) {
+        return window.allDay
+          ? t('runWindow.trouble.wetColdAllDay', {
+              defaultValue: 'Rain or snow likely all day.',
+            })
+          : t('runWindow.trouble.wetCold', {
+              defaultValue: 'Rain or snow likely.',
+            });
+      }
       return window.allDay
         ? t('runWindow.trouble.wetAllDay', {
             defaultValue: 'Rain likely all day.',
@@ -79,7 +104,7 @@ function headline(
   }
   if (window.kind === 'best') {
     const temperature = degrees(t, window.temperatureCelsius, unit);
-    const rain = rainWords(t, window.rain);
+    const rain = rainWords(t, window.rain, window.temperatureCelsius);
     line = t('runWindow.best', {
       start: clock(window.start),
       end: clock(window.end),

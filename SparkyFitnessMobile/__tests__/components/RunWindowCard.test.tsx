@@ -92,6 +92,22 @@ it('says when to run and shows the hours on a tap', async () => {
   expect(fetchConditions).toHaveBeenCalledWith(29.76, -95.37, 36);
 });
 
+it('says rain or snow, not rain, on a day below freezing', async () => {
+  const snowy = (h: number): WeatherConditionsHour => ({
+    ...hour(h),
+    temperatureCelsius: -5,
+    dewPointCelsius: -7,
+    precipitationProbability: 80,
+    weatherCode: 73,
+  });
+  fetchConditions.mockResolvedValue({
+    configured: true,
+    hours: [snowy(7), snowy(15)],
+  });
+  show();
+  expect(await screen.findByText(/Rain or snow likely all day\./)).toBeTruthy();
+});
+
 it('does not ask again within the hour', async () => {
   show().unmount();
   await waitFor(() => expect(fetchConditions).toHaveBeenCalledTimes(1));

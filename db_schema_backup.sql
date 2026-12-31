@@ -1764,6 +1764,35 @@ $$;
 
 
 --
+-- Name: queue_xp_days_for_race(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.queue_xp_days_for_race() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  race public.races;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    race := OLD;
+  ELSE
+    race := NEW;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.global_settings WHERE enable_achievements)
+     -- Deleting an account deletes its races; nothing is left to score.
+     AND EXISTS (SELECT 1 FROM public."user" u WHERE u.id = race.user_id)
+     AND (race.official_seconds IS NOT NULL
+          OR (TG_OP = 'UPDATE' AND OLD.official_seconds IS NOT NULL)) THEN
+    INSERT INTO public.xp_score_queue (user_id, day)
+    VALUES (race.user_id, race.race_date);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: queue_xp_days_for_routine(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2840,6 +2869,57 @@ CREATE TABLE public.bikes (
     updated_by_user_id uuid,
     CONSTRAINT bikes_starting_check CHECK (((starting_distance_km >= (0)::numeric) AND (starting_moving_time_seconds >= 0))),
     CONSTRAINT bikes_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'retired'::character varying])::text[])))
+);
+
+
+--
+-- Name: bowel_movements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bowel_movements (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    entry_date date NOT NULL,
+    occurred_at timestamp with time zone DEFAULT now() NOT NULL,
+    bristol_type smallint,
+    amount character varying(10),
+    colour character varying(10),
+    urgency smallint,
+    pain smallint,
+    straining smallint DEFAULT 0 NOT NULL,
+    incomplete boolean DEFAULT false NOT NULL,
+    blood boolean DEFAULT false NOT NULL,
+    mucus boolean DEFAULT false NOT NULL,
+    duration_seconds integer,
+    notes text,
+    client_id uuid,
+    source_symptom_entry_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid,
+    CONSTRAINT bowel_movements_amount_check CHECK (((amount)::text = ANY ((ARRAY['small'::character varying, 'medium'::character varying, 'large'::character varying])::text[]))),
+    CONSTRAINT bowel_movements_bristol_type_check CHECK (((bristol_type >= 1) AND (bristol_type <= 7))),
+    CONSTRAINT bowel_movements_colour_check CHECK (((colour)::text = ANY ((ARRAY['brown'::character varying, 'yellow'::character varying, 'green'::character varying, 'black'::character varying, 'red'::character varying, 'pale'::character varying])::text[]))),
+    CONSTRAINT bowel_movements_duration_seconds_check CHECK (((duration_seconds >= 1) AND (duration_seconds <= 14400))),
+    CONSTRAINT bowel_movements_pain_check CHECK (((pain >= 0) AND (pain <= 10))),
+    CONSTRAINT bowel_movements_straining_check CHECK (((straining >= 0) AND (straining <= 2))),
+    CONSTRAINT bowel_movements_urgency_check CHECK (((urgency >= 0) AND (urgency <= 3)))
+);
+
+
+--
+-- Name: bowel_no_movement_days; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bowel_no_movement_days (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    entry_date date NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid
 );
 
 
@@ -6691,6 +6771,36 @@ COMMENT ON COLUMN public.profiles.social_jetlag_hours IS 'Calculated Social Jetl
 
 
 --
+-- Name: races; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.races (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name character varying(100),
+    race_date date NOT NULL,
+    distance_km numeric(7,3),
+    surface character varying(10) DEFAULT 'road'::character varying NOT NULL,
+    goal_seconds integer,
+    official_seconds integer,
+    place integer,
+    field_size integer,
+    category character varying(50),
+    notes character varying(2000),
+    exercise_entry_id uuid,
+    result_prompted_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT races_distance_km_check CHECK (((distance_km IS NULL) OR ((distance_km > (0)::numeric) AND (distance_km <= (1000)::numeric)))),
+    CONSTRAINT races_field_size_check CHECK (((field_size IS NULL) OR (field_size > 0))),
+    CONSTRAINT races_goal_seconds_check CHECK (((goal_seconds IS NULL) OR (goal_seconds > 0))),
+    CONSTRAINT races_official_seconds_check CHECK (((official_seconds IS NULL) OR (official_seconds > 0))),
+    CONSTRAINT races_place_check CHECK (((place IS NULL) OR (place > 0))),
+    CONSTRAINT races_surface_check CHECK (((surface)::text = ANY ((ARRAY['road'::character varying, 'trail'::character varying, 'track'::character varying])::text[])))
+);
+
+
+--
 -- Name: rate_limit; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6790,13 +6900,9 @@ CREATE TABLE public.run_goals (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     user_id uuid NOT NULL,
     weekly_distance_km numeric(6,1),
-    race_name character varying(100),
-    race_date date,
-    race_distance_km numeric(6,2),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chk_run_goals_race_has_date CHECK (((race_date IS NOT NULL) OR ((race_name IS NULL) AND (race_distance_km IS NULL)))),
-    CONSTRAINT run_goals_race_distance_km_check CHECK (((race_distance_km IS NULL) OR ((race_distance_km > (0)::numeric) AND (race_distance_km <= (1000)::numeric)))),
+    race_id uuid,
     CONSTRAINT run_goals_weekly_distance_km_check CHECK (((weekly_distance_km IS NULL) OR ((weekly_distance_km > (0)::numeric) AND (weekly_distance_km <= (1000)::numeric))))
 );
 
@@ -9641,6 +9747,22 @@ ALTER TABLE ONLY public.bikes
 
 
 --
+-- Name: bowel_movements bowel_movements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_movements
+    ADD CONSTRAINT bowel_movements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: bowel_no_movement_days bowel_no_movement_days_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_no_movement_days
+    ADD CONSTRAINT bowel_no_movement_days_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: breathing_patterns breathing_patterns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10881,6 +11003,14 @@ ALTER TABLE ONLY public.pregnancy_photos
 
 
 --
+-- Name: races races_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.races
+    ADD CONSTRAINT races_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: rate_limit rate_limit_key_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11278,6 +11408,14 @@ ALTER TABLE ONLY public.user_custom_symptoms
 
 ALTER TABLE ONLY public.user_symptom_options
     ADD CONSTRAINT unique_user_symptom_option UNIQUE (user_id, kind, name);
+
+
+--
+-- Name: bowel_no_movement_days uq_bowel_no_movement_days_user_date; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_no_movement_days
+    ADD CONSTRAINT uq_bowel_no_movement_days_user_date UNIQUE (user_id, entry_date);
 
 
 --
@@ -12074,6 +12212,27 @@ CREATE UNIQUE INDEX idx_bikes_user_default ON public.bikes USING btree (user_id)
 --
 
 CREATE INDEX idx_bikes_user_status ON public.bikes USING btree (user_id, status);
+
+
+--
+-- Name: idx_bowel_movements_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_bowel_movements_user_client_id ON public.bowel_movements USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
+-- Name: idx_bowel_movements_user_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bowel_movements_user_date ON public.bowel_movements USING btree (user_id, entry_date);
+
+
+--
+-- Name: idx_bowel_movements_user_source_symptom; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_bowel_movements_user_source_symptom ON public.bowel_movements USING btree (user_id, source_symptom_entry_id) WHERE (source_symptom_entry_id IS NOT NULL);
 
 
 --
@@ -13218,6 +13377,13 @@ CREATE INDEX idx_pregnancy_photos_user_id ON public.pregnancy_photos USING btree
 
 
 --
+-- Name: idx_races_user_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_races_user_date ON public.races USING btree (user_id, race_date DESC);
+
+
+--
 -- Name: idx_rate_limit_last_request; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -14342,6 +14508,13 @@ CREATE TRIGGER queue_xp_days_insert AFTER INSERT ON public.water_intake_entries 
 
 
 --
+-- Name: races queue_xp_days_race; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER queue_xp_days_race AFTER INSERT OR DELETE OR UPDATE ON public.races FOR EACH ROW EXECUTE FUNCTION public.queue_xp_days_for_race();
+
+
+--
 -- Name: custom_categories queue_xp_days_routine; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -15064,6 +15237,54 @@ ALTER TABLE ONLY public.bikes
 
 ALTER TABLE ONLY public.bikes
     ADD CONSTRAINT bikes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: bowel_movements bowel_movements_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_movements
+    ADD CONSTRAINT bowel_movements_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bowel_movements bowel_movements_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_movements
+    ADD CONSTRAINT bowel_movements_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bowel_movements bowel_movements_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_movements
+    ADD CONSTRAINT bowel_movements_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: bowel_no_movement_days bowel_no_movement_days_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_no_movement_days
+    ADD CONSTRAINT bowel_no_movement_days_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bowel_no_movement_days bowel_no_movement_days_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_no_movement_days
+    ADD CONSTRAINT bowel_no_movement_days_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bowel_no_movement_days bowel_no_movement_days_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_no_movement_days
+    ADD CONSTRAINT bowel_no_movement_days_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -17011,6 +17232,22 @@ ALTER TABLE ONLY public.profiles
 
 
 --
+-- Name: races races_exercise_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.races
+    ADD CONSTRAINT races_exercise_entry_id_fkey FOREIGN KEY (exercise_entry_id) REFERENCES public.exercise_entries(id) ON DELETE SET NULL;
+
+
+--
+-- Name: races races_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.races
+    ADD CONSTRAINT races_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: recipe_food_mappings recipe_food_mappings_food_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -17088,6 +17325,14 @@ ALTER TABLE ONLY public.routes
 
 ALTER TABLE ONLY public.routes
     ADD CONSTRAINT routes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: run_goals run_goals_race_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.run_goals
+    ADD CONSTRAINT run_goals_race_id_fkey FOREIGN KEY (race_id) REFERENCES public.races(id) ON DELETE SET NULL;
 
 
 --
@@ -18298,6 +18543,18 @@ ALTER TABLE public.bike_components ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bikes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: bowel_movements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.bowel_movements ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bowel_no_movement_days; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.bowel_no_movement_days ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: breathing_patterns; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -19109,6 +19366,20 @@ CREATE POLICY modify_policy ON public.bike_components USING (public.has_diary_ac
 --
 
 CREATE POLICY modify_policy ON public.bikes USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
+-- Name: bowel_movements modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.bowel_movements USING (public.has_symptom_access(user_id)) WITH CHECK (public.has_symptom_access(user_id));
+
+
+--
+-- Name: bowel_no_movement_days modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.bowel_no_movement_days USING (public.has_symptom_access(user_id)) WITH CHECK (public.has_symptom_access(user_id));
 
 
 --
@@ -20151,6 +20422,13 @@ CREATE POLICY owner_policy ON public.pregnancy_photos USING ((user_id = public.a
 
 
 --
+-- Name: races owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.races USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
 -- Name: recipe_food_mappings owner_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -20367,6 +20645,12 @@ ALTER TABLE public.pregnancy_photos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: races; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.races ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: rate_limit; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -20464,6 +20748,20 @@ CREATE POLICY select_policy ON public.bike_components FOR SELECT USING (public.h
 --
 
 CREATE POLICY select_policy ON public.bikes FOR SELECT USING (public.has_diary_read_access(user_id));
+
+
+--
+-- Name: bowel_movements select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.bowel_movements FOR SELECT USING (public.has_symptom_read_access(user_id));
+
+
+--
+-- Name: bowel_no_movement_days select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.bowel_no_movement_days FOR SELECT USING (public.has_symptom_read_access(user_id));
 
 
 --
@@ -22173,6 +22471,13 @@ GRANT ALL ON FUNCTION public.queue_xp_days() TO sparky_app;
 
 
 --
+-- Name: FUNCTION queue_xp_days_for_race(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.queue_xp_days_for_race() TO sparky_app;
+
+
+--
 -- Name: FUNCTION queue_xp_days_for_routine(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -22534,6 +22839,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bike_components TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bikes TO sparky_app;
+
+
+--
+-- Name: TABLE bowel_movements; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bowel_movements TO sparky_app;
+
+
+--
+-- Name: TABLE bowel_no_movement_days; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bowel_no_movement_days TO sparky_app;
 
 
 --
@@ -23423,6 +23742,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.pregnancy_photos TO sparky_app
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.profiles TO sparky_app;
+
+
+--
+-- Name: TABLE races; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.races TO sparky_app;
 
 
 --

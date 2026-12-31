@@ -29,7 +29,7 @@ export interface RunWindowAnswer {
 
 const localClock = (at: Date) => ({
   day: toLocalDateString(at),
-  hour: at.getHours(),
+  hour: at.getHours() + at.getMinutes() / 60,
 });
 
 /**

@@ -1,3 +1,4 @@
+import { hasAnyEnrichedSessions } from '../../src/services/shared/enrichedSessionCache';
 import { loadLastSyncedTime } from '../../src/services/storage';
 import { fetchHealthDisplayData } from '../../src/services/healthDataDisplay';
 import { writebackAccount } from '../../src/services/shared/writebackAccount';
@@ -93,11 +94,12 @@ jest.mock('../../src/services/LogService', () => ({
   addLog: jest.fn(),
 }));
 
+const mockRunSync = jest.fn();
 let mockSyncSuccess: (timestamp: string) => void;
 jest.mock('../../src/hooks', () => ({
   useSyncHealthData: ({ onSuccess }: { onSuccess: typeof mockSyncSuccess }) => {
     mockSyncSuccess = onSuccess;
-    return { mutate: jest.fn(), isPending: false };
+    return { mutate: mockRunSync, isPending: false };
   },
   usePreferences: () => ({ preferences: null }),
 }));
@@ -178,6 +180,51 @@ const pressEnableAll = async (): Promise<void> => {
 
 const savedPreference = (preferenceKey: string): unknown =>
   mockSavePreference.mock.calls.find(([key]) => key === preferenceKey)?.[1];
+
+describe('SyncScreen manual sync', () => {
+  beforeAll(async () => {
+    await initializeI18n('en');
+  });
+
+  test.each(['before the press', 'during the cache lookup'])(
+    'reloads and requires a new press when credentials go stale %s',
+    async (when) => {
+      jest.clearAllMocks();
+      let current = true;
+      jest.mocked(writebackAccount).mockResolvedValueOnce({
+        key: (name) => 'old:' + name,
+        importKey: (name) => 'old:' + name,
+        current: () => current,
+        check: () => {},
+      });
+      render(
+        <SyncScreen {...({ navigation, route: { params: {} } } as never)} />
+      );
+      await act(async () => {});
+
+      // A failed credential save can invalidate the owner without an account event.
+      if (when === 'before the press') current = false;
+      else {
+        jest.mocked(hasAnyEnrichedSessions).mockImplementationOnce(async () => {
+          current = false;
+          return false;
+        });
+      }
+      const pressSync = () => fireEvent.press(screen.getByText('Sync Now'));
+      await act(async () => {
+        pressSync();
+      });
+      expect(writebackAccount).toHaveBeenCalledTimes(2);
+      expect(mockRunSync).not.toHaveBeenCalled();
+
+      await act(async () => {
+        pressSync();
+      });
+      expect(hasAnyEnrichedSessions).toHaveBeenLastCalledWith('');
+      expect(mockRunSync).toHaveBeenCalledTimes(1);
+    }
+  );
+});
 
 describe('SyncScreen Enable All Health Metrics', () => {
   let alertSpy: jest.SpyInstance;

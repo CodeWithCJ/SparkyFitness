@@ -35,6 +35,7 @@ export const ADD_MENU_ITEM_KEYS = [
   'mood',
   'mindfulness',
   'oralCare',
+  'bowel',
   'copyFromYesterday',
   'askSparky',
   'syncHealth',
@@ -79,6 +80,7 @@ export const ADD_MENU_ITEM_FEATURES: Partial<
   social: 'social',
   symptoms: 'symptoms',
   oralCare: 'oralCare',
+  bowel: 'bowelTracking',
   mindfulness: 'mindfulness',
 };
 
@@ -151,6 +153,7 @@ export const ADD_MENU_ITEM_LABELS: Record<
   mindfulness: (t) =>
     t('addSheet.mindfulness', { defaultValue: 'Mindfulness' }),
   oralCare: (t) => t('addSheet.oralCare', { defaultValue: 'Oral care' }),
+  bowel: (t) => t('addSheet.bowel', { defaultValue: 'Bowel movement' }),
   copyFromYesterday: (t) =>
     t('addSheet.copyFromYesterday', { defaultValue: 'Copy from yesterday' }),
   askSparky: (t) => t('addSheet.askSparky', { defaultValue: 'Ask Sparky' }),
@@ -191,6 +194,7 @@ export const ADD_MENU_ITEM_ICONS: Record<AddMenuItemKey, IconName> = {
   mood: 'mood',
   mindfulness: 'exercise-yoga',
   oralCare: 'oral-care',
+  bowel: 'bowel',
   copyFromYesterday: 'copy',
   askSparky: 'sparkles',
   syncHealth: 'sync',
@@ -216,6 +220,7 @@ export const ADD_MENU_ITEM_TINTS: Record<AddMenuItemKey, AddMenuItemTint> = {
   mood: 'amber',
   mindfulness: 'sky',
   oralCare: 'sky',
+  bowel: 'amber',
   copyFromYesterday: 'sky',
   askSparky: 'accent',
   syncHealth: 'accent',
@@ -255,6 +260,7 @@ export const ADD_MENU_ITEM_ROW_STYLES: Record<AddMenuItemKey, AddMenuRowStyle> =
     mood: 'compact',
     mindfulness: 'compact',
     oralCare: 'list',
+    bowel: 'list',
     copyFromYesterday: 'list',
     askSparky: 'action',
     syncHealth: 'action',

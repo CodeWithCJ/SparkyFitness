@@ -82,7 +82,6 @@ import {
 import {
   BACKGROUND_TELEMETRY_BUDGET,
   createTelemetryRunContext,
-  type TelemetryRunContext,
 } from './shared/telemetryBudget';
 import { refreshAndroidWidgetsFromServer } from './androidWidgetSyncService';
 import { refreshTrackerWidgetsFromServer } from './trackerWidgetRefresh';
@@ -162,22 +161,11 @@ const performBackgroundSyncInternal = async (taskId: string): Promise<void> => {
 
   addLog(`[Background Sync] Starting background sync task: ${taskId}`, 'INFO');
 
-  // Limits are carried per run rather than via module state so a capped
-  // headless run overlapping a foreground sync cannot strip the foreground
-  // run's budget or its route-consent UI; see telemetryBudget.ts. Foreground
-  // triggers get no cap and may show UI (the user is present to answer a route
-  // consent prompt); everything else is capped and headless.
-  const telemetry = isForegroundTriggeredSync(taskId)
-    ? createTelemetryRunContext()
-    : createTelemetryRunContext({
-        budget: BACKGROUND_TELEMETRY_BUDGET,
-        interactive: false,
-      });
   // A health sync that fails (an upload that throws) is rethrown once the
   // reminders below are done, as before.
   let healthSyncFailure: { error: unknown } | null = null;
   try {
-    await runBackgroundSync(taskId, telemetry);
+    await runBackgroundSync(taskId);
   } catch (error) {
     healthSyncFailure = { error };
   }
@@ -233,10 +221,7 @@ const performBackgroundSyncInternal = async (taskId: string): Promise<void> => {
   }
 };
 
-const runBackgroundSync = async (
-  taskId: string,
-  telemetry: TelemetryRunContext
-): Promise<void> => {
+const runBackgroundSync = async (taskId: string): Promise<void> => {
   const owner = await healthImportAccount();
   if (!owner) {
     addLog(
@@ -245,6 +230,19 @@ const runBackgroundSync = async (
     );
     return;
   }
+  const importScope = owner.importKey('');
+  // Limits are carried per run rather than via module state so a capped
+  // headless run overlapping a foreground sync cannot strip the foreground
+  // run's budget or its route-consent UI; see telemetryBudget.ts. Foreground
+  // triggers get no cap and may show UI (the user is present to answer a route
+  // consent prompt); everything else is capped and headless.
+  const telemetry = isForegroundTriggeredSync(taskId)
+    ? createTelemetryRunContext({ importScope })
+    : createTelemetryRunContext({
+        importScope,
+        budget: BACKGROUND_TELEMETRY_BUDGET,
+        interactive: false,
+      });
   return runSerializedSync(async () => {
     if (!owner.current()) return;
     resetDatabaseInaccessibleCount();
@@ -472,7 +470,10 @@ const runBackgroundSync = async (
         // invariant on markEnrichedSessions.
         if ((uploadSummary?.recordErrors?.length ?? 0) === 0) {
           if (telemetryUsable) {
-            await markEnrichedSessions(telemetry.drainCollected());
+            await markEnrichedSessions(
+              telemetry.importScope,
+              telemetry.drainCollected()
+            );
           }
           await healthReadProvider.commitRun?.(runId);
         }

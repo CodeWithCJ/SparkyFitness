@@ -11263,6 +11263,19 @@ internal object WatchConnectivityHub {
           return enqueuePendingOrConsume()
         }
       }
+      "bowelLog" -> {
+        val event = mutableMapOf<String, Any?>(
+          "clientId" to (payload["clientId"] as? String ?: ""),
+          "bristolType" to (asInt(payload["bristolType"]) ?: 0),
+          "at" to (asDouble(payload["at"]) ?: 0.0)
+        )
+        (payload["ownerId"] as? String)?.takeIf { it.isNotBlank() }?.let { event["ownerId"] = it }
+        if (mod != null) {
+          mod.emitEvent("onBowelLog", event)
+        } else if (rawJson != null) {
+          return enqueuePendingOrConsume()
+        }
+      }
       "workoutEdit" -> {
         val event = mutableMapOf<String, Any?>(
           "sessionId" to (payload["sessionId"] as? String ?: ""),
@@ -12066,6 +12079,7 @@ class WatchConnectivityModule : Module() {
       "onWaterIntake",
       "onWaterDelete",
       "onWaterTapCancel",
+      "onBowelLog",
       "onMedicationTaken",
       "onSetCompleted",
       "onSetUncompleted",

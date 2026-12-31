@@ -77,9 +77,11 @@ export async function createOrQueue<T>(options: {
   queueOnly?: boolean;
   /** `accountGeneration()` from before the save's first request. */
   startedUnder?: number;
+  /** A replay key minted elsewhere (a watch), so its redelivery saves once. */
+  clientId?: string;
 }): Promise<T> {
   const { startedUnder } = options;
-  const clientId = newUuid();
+  const clientId = options.clientId ?? newUuid();
   const payload = { create: options.body, display: options.display };
   if (options.queueOnly) {
     const kept = await queueWellness(
