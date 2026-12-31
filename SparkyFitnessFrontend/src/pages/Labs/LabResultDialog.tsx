@@ -248,7 +248,11 @@ const LabResultDialog = ({
       // Left out for a text-only result, so its text is kept.
       ...(textOnly ? {} : { value_numeric: numeric }),
       // A number typed for a result saved as text replaces that text.
-      ...(!textOnly && result?.value_text != null ? { value_text: null } : {}),
+      ...(!textOnly &&
+      result?.value_numeric === null &&
+      result.value_text != null
+        ? { value_text: null }
+        : {}),
       unit: unit.trim(),
       ref_range_low: lowBound.value,
       ref_range_high: highBound.value,

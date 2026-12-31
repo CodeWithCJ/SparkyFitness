@@ -694,6 +694,30 @@ describe('Labs page', () => {
     expect(api.createLabResult).not.toHaveBeenCalled();
   });
 
+  it('preserves a numeric result’s text qualifier on a notes-only edit', async () => {
+    const linked = result({
+      report_id: 'report',
+      value_numeric: 2,
+      value_text: '<',
+    });
+    api.listLabResults.mockResolvedValue([linked]);
+    api.listLatestLabResults.mockResolvedValue([linked]);
+    api.updateLabResult.mockResolvedValue(linked);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+    fireEvent.click(
+      first(await screen.findAllByRole('button', { name: 'Edit' }))
+    );
+    fireEvent.change(screen.getByLabelText('Notes'), {
+      target: { value: 'Repeat draw' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+    const body = first(api.updateLabResult.mock.calls)[1];
+    expect(body).toMatchObject({ value_numeric: 2, notes: 'Repeat draw' });
+    expect(body).not.toHaveProperty('value_text');
+  });
+
   it('edits the notes of a text-only result and keeps its text', async () => {
     api.listLabResults.mockResolvedValue([
       result({ value_numeric: null, value_text: 'Negative', unit: '' }),
