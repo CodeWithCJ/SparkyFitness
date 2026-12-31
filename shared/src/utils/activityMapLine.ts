@@ -162,12 +162,16 @@ export function hideLineEnds(
       const to = line[i]!;
       const length = haversineMeters(from, to);
       const steps = Math.max(1, Math.ceil(length / TRIM_STEP_METERS));
+      // The short way round the date line.
+      const span = to.lon - from.lon;
+      const shortSpan = span - 360 * Math.round(span / 360);
       for (let step = 1; step <= steps; step++) {
         const share = step / steps;
+        const lon = from.lon + shortSpan * share;
         visit(
           {
             lat: from.lat + (to.lat - from.lat) * share,
-            lon: from.lon + (to.lon - from.lon) * share,
+            lon: lon - 360 * Math.round(lon / 360),
           },
           before + length * share,
           step === steps
