@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useBowelHistory } from '@/hooks/CheckIn/useBowelTracking';
 import { cn } from '@/lib/utils';
+import { formatTimeOfDayString } from '@/utils/timeFormatters';
 
 interface BowelCalendarProps {
   selectedDate: string;
@@ -21,7 +22,6 @@ interface BowelCalendarProps {
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const hourText = (hour: number) => `${pad(hour)}:00`;
 
 const DOT_CLASS: Record<BowelConsistency, string> = {
   typical: 'bg-emerald-500',
@@ -33,6 +33,9 @@ const UNTYPED_DOT = 'bg-slate-400';
 const MAX_DOTS = 4;
 
 const MonthInsights = ({ history }: { history: BowelHistoryResponse }) => {
+  const { timeFormat } = usePreferences();
+  const hourText = (hour: number) =>
+    formatTimeOfDayString(`${pad(hour)}:00`, timeFormat);
   const { t } = useTranslation();
   const { summary, usual_time: usual } = history;
   if (summary.logged_days === 0) {
@@ -78,7 +81,7 @@ const MonthInsights = ({ history }: { history: BowelHistoryResponse }) => {
     {
       label: t('bowel.calendar.usualTime', 'Usual time'),
       value: usual
-        ? `${hourText(usual.start_hour)}-${hourText(usual.end_hour)}`
+        ? `${hourText(usual.start_hour)} - ${hourText(usual.end_hour)}`
         : '-',
     },
   ];
