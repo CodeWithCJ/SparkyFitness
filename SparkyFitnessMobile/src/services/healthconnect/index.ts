@@ -18,6 +18,7 @@ import {
   type HCZoneOffset,
   type ReadResult,
 } from '../../types/healthRecords';
+import { canDeriveActiveCalories } from '../../utils/healthPermissionGrants';
 import { toLocalDateString } from '../../utils/dateUtils';
 import {
   getOwnPackageName,
@@ -322,6 +323,26 @@ const buildFallbackWindows = (
   return windows;
 };
 
+// Splitting a read cannot grant a missing permission. Match record access
+// specifically so a restriction on older history can still yield recent data.
+const isReadPermissionDenied = (error: unknown, message: string): boolean => {
+  if (
+    /READ_HEALTH_DATA_HISTORY|history|older than|before the permitted/i.test(
+      message
+    )
+  )
+    return false;
+  return (
+    (typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'PERMISSION_ERROR') ||
+    /android\.permission\.health\.READ_|permission denied|permission not granted|missing (?:read )?permission|does not hold .*permission/i.test(
+      message
+    )
+  );
+};
+
 const readHealthRecordsOnce = async (
   recordType: string,
   startDate: Date,
@@ -329,7 +350,7 @@ const readHealthRecordsOnce = async (
 ): Promise<
   HealthConnectReadResult & {
     failedOnFirstPage: boolean;
-    quotaExceeded?: boolean;
+    stopSplitting?: boolean;
     clientUnavailable?: boolean;
   }
 > => {
@@ -385,7 +406,6 @@ const readHealthRecordsOnce = async (
     return { records: allRecords, failedOnFirstPage: false };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const quotaExceeded = isQuotaExceededError(error);
     const clientUnavailable = isClientUnavailableError(error);
     addLog(
       `[HealthConnectService] Failed reading ${recordType} on page ${page}: ${message}. Returning ${allRecords.length} records collected so far.`,
@@ -395,7 +415,10 @@ const readHealthRecordsOnce = async (
       records: allRecords,
       error: message,
       failedOnFirstPage: page <= 1 && allRecords.length === 0,
-      quotaExceeded,
+      stopSplitting:
+        clientUnavailable ||
+        isQuotaExceededError(error) ||
+        isReadPermissionDenied(error, message),
       clientUnavailable,
     };
   }
@@ -425,6 +448,12 @@ const readHealthRecordsFallback = async (
       dayWindow.start,
       dayWindow.end
     );
+    if (dayResult.stopSplitting) {
+      return {
+        records: [...records, ...dayResult.records],
+        error: dayResult.error,
+      };
+    }
     if (!dayResult.error) {
       records.push(...dayResult.records);
       continue;
@@ -444,6 +473,8 @@ const readHealthRecordsFallback = async (
           hourWindow.end
         );
         records.push(...hourResult.records);
+        if (hourResult.stopSplitting)
+          return { records, error: hourResult.error };
         if (hourResult.error) {
           errors.push(
             `${formatDateForLog(hourWindow.start)}-${formatDateForLog(hourWindow.end)}: ${hourResult.error}`
@@ -714,30 +745,10 @@ const readHealthRecordsDetailedInner = async (
     }
   }
 
-  if (!result.error || !result.failedOnFirstPage) {
-    return { records: result.records, error: result.error };
-  }
-
-  // Splitting into smaller windows would multiply the call rate and keep us
-  // pinned against the quota. Surface the original error instead.
-  if (result.quotaExceeded) {
-    addLog(
-      `[HealthConnectService] Skipping fallback split for ${recordType}: Health Connect quota exceeded.`,
-      'WARNING'
-    );
-    return { records: result.records, error: result.error };
-  }
-
-  // Still dead after the reconnect above. Splitting would turn one error into
-  // one per window per metric — hundreds of identical log lines and the
-  // AsyncStorage churn that comes with them, for no recovered records (#2191).
-  // The error reaches syncErrors, which holds the cursor so the window is
-  // retried next cycle.
-  if (result.clientUnavailable) {
-    addLog(
-      `[HealthConnectService] Skipping fallback split for ${recordType}: Health Connect client is unavailable.`,
-      'WARNING'
-    );
+  // A smaller range cannot fix a missing grant, exhausted quota or dead
+  // client. Surface the error so the sync cursor stays put, even if we
+  // encountered it partway through a fallback read.
+  if (!result.error || !result.failedOnFirstPage || result.stopSplitting) {
     return { records: result.records, error: result.error };
   }
 
@@ -839,6 +850,7 @@ export type CumulativeMetricRecordType =
 
 export interface CumulativeMetricSpec {
   recordType: CumulativeMetricRecordType;
+  previewGrants?: ReadonlySet<string>;
   /** Pulls the scalar total out of HC's aggregateRecord result envelope. */
   extractValue: (result: unknown) => number;
   /** Value emitted as AggregatedHealthRecord.type. */
@@ -1193,10 +1205,11 @@ const EXERCISE_WRITTEN_DAILY_TYPES: ReadonlySet<string> = new Set([
  * records, so the records there are read to find them.
  */
 const aggregateWithoutOwnWrites = async <B extends { result: unknown }>(
-  recordType: string,
+  spec: CumulativeMetricSpec,
   range: { startTime: string; endTime: string },
   run: (dataOriginFilter?: string[]) => Promise<B[]>
 ): Promise<B[]> => {
+  const { recordType } = spec;
   const buckets = await run();
   if (!EXERCISE_WRITTEN_DAILY_TYPES.has(recordType)) return buckets;
   const own = getOwnPackageName();
@@ -1217,7 +1230,7 @@ const aggregateWithoutOwnWrites = async <B extends { result: unknown }>(
     }
   }
   if (!origins.has(own)) return buckets;
-  for (const origin of await originsUnderOwnWrites(recordType, range, own)) {
+  for (const origin of await originsUnderOwnWrites(spec, range, own)) {
     origins.add(origin);
   }
   origins.delete(own);
@@ -1277,19 +1290,23 @@ const readAllPages = async (
  * fails and the sync retries, instead of reporting a day without them.
  */
 const originsUnderOwnWrites = async (
-  recordType: string,
+  { recordType, previewGrants }: CumulativeMetricSpec,
   range: { startTime: string; endTime: string },
   own: string
 ): Promise<Set<string>> => {
   const found = new Set<string>();
-  const ownRecords = await readAllPages(
-    OWN_WRITTEN_TYPE[recordType] ?? recordType,
-    {
-      timeRangeFilter: { operator: 'between', ...range },
-      dataOriginFilter: [own],
-    }
-  );
-  for (const record of ownRecords) {
+  const writtenType = OWN_WRITTEN_TYPE[recordType] ?? recordType;
+  // Sparky writes active calories, but the preview may only be allowed to
+  // read totals. Look for hidden sources over the whole permitted range
+  // when we cannot narrow it to our own workout windows.
+  const windows =
+    previewGrants && !previewGrants.has(writtenType)
+      ? [range]
+      : await readAllPages(writtenType, {
+          timeRangeFilter: { operator: 'between', ...range },
+          dataOriginFilter: [own],
+        });
+  for (const record of windows) {
     if (!record.startTime || !record.endTime) continue;
     const others = await readAllPages(recordType, {
       timeRangeFilter: {
@@ -1320,7 +1337,7 @@ const aggregateByDeviceZone = async (
   let buckets: PeriodBucket[];
   try {
     buckets = await aggregateWithoutOwnWrites(
-      spec.recordType,
+      spec,
       { startTime: startDate.toISOString(), endTime: endDate.toISOString() },
       async (dataOriginFilter) =>
         (await withClientRecovery(() =>
@@ -1393,7 +1410,7 @@ const aggregateByRecordOffsets = async (
     let buckets: DurationBucket[];
     try {
       buckets = await aggregateWithoutOwnWrites(
-        spec.recordType,
+        spec,
         {
           startTime: new Date(segment.startMs).toISOString(),
           endTime: new Date(segment.endMs).toISOString(),
@@ -1658,11 +1675,19 @@ const getAggregatedBasalCaloriesByDateDetailed = (
 /** Prefer reported active energy per day; derive total minus basal only for missing days. */
 export const getAggregatedActiveCaloriesByDateDetailed = async (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  previewGrants?: ReadonlySet<string>
 ): Promise<HealthConnectAggregateResult> => {
+  // Sync omits grants and still needs native failures to hold its cursor.
+  const active: Promise<HealthConnectAggregateResult> =
+    previewGrants && !previewGrants.has('ActiveCaloriesBurned')
+      ? Promise.resolve({ records: [] })
+      : getNativeActiveCaloriesByDateDetailed(startDate, endDate);
+  if (previewGrants && !canDeriveActiveCalories(previewGrants)) return active;
+
   const [activeResult, totalResult] = await Promise.all([
-    getNativeActiveCaloriesByDateDetailed(startDate, endDate),
-    getAggregatedTotalCaloriesByDateDetailed(startDate, endDate),
+    active,
+    getAggregatedTotalCaloriesByDateDetailed(startDate, endDate, previewGrants),
   ]);
 
   const activeDates = new Set(
@@ -1721,21 +1746,29 @@ export const getAggregatedActiveCaloriesByDateDetailed = async (
   return { records, ...(error ? { error } : {}) };
 };
 
-export const getAggregatedActiveCaloriesByDate = (
+export const getAggregatedActiveCaloriesByDate = async (
   startDate: Date,
-  endDate: Date
-): Promise<AggregatedHealthRecord[]> =>
-  getAggregatedActiveCaloriesByDateDetailed(startDate, endDate).then(
-    (result) => result.records
-  );
+  endDate: Date,
+  readable?: ReadonlySet<string>
+): Promise<AggregatedHealthRecord[]> => {
+  return (
+    await getAggregatedActiveCaloriesByDateDetailed(
+      startDate,
+      endDate,
+      readable
+    )
+  ).records;
+};
 
 export const getAggregatedTotalCaloriesByDateDetailed = (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  previewGrants?: ReadonlySet<string>
 ): Promise<HealthConnectAggregateResult> =>
   aggregateCumulativeMetricByDayDetailed(
     {
       recordType: 'TotalCaloriesBurned',
+      previewGrants,
       outputType: 'total_calories',
       extractValue: (r) =>
         (r as { ENERGY_TOTAL?: { inKilocalories?: number } }).ENERGY_TOTAL
@@ -1748,9 +1781,10 @@ export const getAggregatedTotalCaloriesByDateDetailed = (
 
 export const getAggregatedTotalCaloriesByDate = (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  readable?: ReadonlySet<string>
 ): Promise<AggregatedHealthRecord[]> =>
-  getAggregatedTotalCaloriesByDateDetailed(startDate, endDate).then(
+  getAggregatedTotalCaloriesByDateDetailed(startDate, endDate, readable).then(
     (result) => result.records
   );
 

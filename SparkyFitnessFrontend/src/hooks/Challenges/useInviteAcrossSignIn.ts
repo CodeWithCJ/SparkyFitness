@@ -5,6 +5,7 @@ import {
   rememberPendingInvite,
   takePendingInvite,
 } from '@/pages/Challenges/challengeLinks';
+import { clearPendingShare } from '@/pages/Foods/mealShareLinks';
 
 /**
  * Carries an invite link across sign-in. Signed out on `/challenges/join#<code>`,
@@ -17,7 +18,10 @@ export const useInviteAcrossSignIn = (signedIn: boolean, loading: boolean) => {
   useEffect(() => {
     if (loading) return;
     if (!signedIn) {
-      if (pathname === CHALLENGE_JOIN_PATH) rememberPendingInvite(hash);
+      // The last link opened wins: a kept meal share link is dropped.
+      if (pathname === CHALLENGE_JOIN_PATH && rememberPendingInvite(hash)) {
+        clearPendingShare();
+      }
       return;
     }
     const code = takePendingInvite();

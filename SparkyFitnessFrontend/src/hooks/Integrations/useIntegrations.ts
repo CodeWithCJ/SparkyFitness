@@ -839,6 +839,8 @@ interface SyncPolarVariables extends SyncVariables {
 
 export const useManualSyncPolarMutation = () => {
   const invalidateSyncData = useDiaryInvalidation();
+  const { toast } = useToast();
+  const { t } = useTranslation();
 
   return useMutation({
     mutationFn: ({
@@ -848,8 +850,15 @@ export const useManualSyncPolarMutation = () => {
       ...mock
     }: SyncPolarVariables) =>
       handleManualSyncPolar(providerId, startDate, endDate, mock),
-    onSuccess: () => {
+    onSuccess: (data) => {
       invalidateSyncData();
+      if (data?.warnings?.length) {
+        toast({
+          title: t('warning', 'Warning'),
+          description: data.warnings.join('\n'),
+          variant: 'destructive',
+        });
+      }
     },
   });
 };

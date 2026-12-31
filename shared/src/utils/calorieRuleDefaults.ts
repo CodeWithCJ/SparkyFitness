@@ -1,6 +1,7 @@
 import {
   CALORIE_CYCLING_DEFAULT_OFFSETS,
   DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
+  WEEKLY_CALORIE_BUDGET_DEFAULT_SHIFT_PERCENT,
 } from '../constants/calorieConstants.ts';
 import { DEFAULT_EXERCISE_MACRO_SPLIT } from './exerciseMacroSplit.ts';
 import { DEFAULT_CALORIE_BURN_DEDUP_MODE } from './calorieBurnDeduplication.ts';
@@ -36,6 +37,10 @@ export const CALORIE_RULE_DEFAULTS: ResolvedCalorieRules = {
   auto_update_macros_with_weigh_in: false,
   calorie_cycling_mode: 'off',
   calorie_cycling_offsets: [...CALORIE_CYCLING_DEFAULT_OFFSETS],
+  weekly_calorie_budget_enabled: false,
+  weekly_calorie_budget_max_shift_percent:
+    WEEKLY_CALORIE_BUDGET_DEFAULT_SHIFT_PERCENT,
+  first_day_of_week: 0,
   exercise_macro_split_mode: 'goal',
   exercise_macro_split: [...DEFAULT_EXERCISE_MACRO_SPLIT],
   breastfeeding_mode: 'off',

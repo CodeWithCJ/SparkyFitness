@@ -72,6 +72,7 @@ describe('Health Data Routes - GET /capabilities', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({
       recordTypes: ['Medication', 'MedicationDose'],
+      features: ['packedSeries'],
     });
   });
 

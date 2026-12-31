@@ -1,5 +1,7 @@
 import React from 'react';
+import { mockWindowSize } from '../helpers/mockWindowSize';
 import { RefreshControl } from 'react-native';
+import CreateTile from '../../src/components/CreateTile';
 import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -165,7 +167,7 @@ describe('LibraryScreen', () => {
     fetchCounts = [],
   }: { fetchCounts?: CountQueryName[] } = {}) => {
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
     });
 
     if (!fetchCounts.includes('foods')) {
@@ -489,6 +491,43 @@ describe('LibraryScreen', () => {
     const screen = renderScreen();
     fireEvent.press(screen.getByText('Water containers'));
     expect(navigation.navigate).toHaveBeenCalledWith('WaterContainers');
+  });
+
+  describe('create tiles', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+    it.each([
+      [320, 288, 1, 'w-[48%]'],
+      [320, 288, 1.15, 'w-[48%]'],
+      [360, 328, 1.12, 'w-[48%]'],
+      [360, 328, 1.15, 'w-[48%]'],
+      [360, 328, 1.35, 'w-full'],
+      [360, 328, 3.2, 'w-full'],
+      [402, 370, 3.571, 'w-full'],
+      [1024, 288, 1.3, 'w-full'],
+      [1024, 688, 1.3, 'w-[48%]'],
+    ])(
+      'fits at window %i, grid %i, scale %f',
+      (width, gridWidth, fontScale, widthClass) => {
+        mockWindowSize(width, fontScale);
+        const screen = renderScreen();
+        fireEvent(screen.getByTestId('library-create-grid'), 'layout', {
+          nativeEvent: { layout: { width: gridWidth } },
+        });
+        const tiles = screen.UNSAFE_getAllByType(CreateTile);
+        expect(tiles).toHaveLength(4);
+        for (const tile of tiles)
+          expect(tile.props.className).toContain(widthClass);
+        for (const label of ['Workout preset', 'Exercise routine']) {
+          const { numberOfLines, maxFontSizeMultiplier, allowFontScaling } =
+            screen.getByText(label).props;
+          expect(numberOfLines).toBeUndefined();
+          expect(maxFontSizeMultiplier).toBeUndefined();
+          expect(allowFontScaling).not.toBe(false);
+        }
+      }
+    );
   });
 
   it('does not queue multiple create screens during the same navigation transition', () => {

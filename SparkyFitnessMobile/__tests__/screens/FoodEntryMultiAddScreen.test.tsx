@@ -1,4 +1,6 @@
 import React from 'react';
+import { testLiveDailyTotalsLayout } from './helpers/liveDailyTotalsLayoutTestUtils';
+import { ScrollView } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import FoodEntryMultiAddScreen from '../../src/screens/FoodEntryMultiAddScreen';
@@ -15,6 +17,10 @@ import {
 } from '../../src/stores/foodSearchSelectionStore';
 import type { FoodItem } from '../../src/types/foods';
 import type { BatchSubmitResult } from '../../src/hooks/useAddFoodEntriesBatch';
+
+jest.mock('../../src/components/LiveDailyTotalsStrip', () =>
+  require('./helpers/liveDailyTotalsLayoutTestUtils').mockLiveDailyTotalsStrip()
+);
 
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
@@ -158,7 +164,10 @@ describe('FoodEntryMultiAddScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    queryClient = createTestQueryClient();
+    queryClient = createTestQueryClient({
+      queries: { retry: false, gcTime: Infinity },
+      mutations: { retry: false },
+    });
     mockUseFoodVariants.mockReturnValue({
       variants: [],
       isLoading: false,
@@ -184,6 +193,15 @@ describe('FoodEntryMultiAddScreen', () => {
   afterEach(() => {
     queryClient.clear();
   });
+
+  testLiveDailyTotalsLayout(
+    () => {
+      seedBasket([makeFood('f0')]);
+      return renderScreen();
+    },
+    ScrollView,
+    '-mx-4 -mt-4 mb-1'
+  );
 
   test('shows an empty state when nothing is selected', () => {
     const screen = renderScreen();

@@ -595,6 +595,80 @@ describe('readHealthRecords', () => {
     expect(mockReadRecords).toHaveBeenCalledTimes(1);
   });
 
+  test.each([
+    new Error(
+      "java.lang.SecurityException: Caller doesn't have android.permission.health.READ_WEIGHT to read record type WeightRecord"
+    ),
+    Object.assign(new Error('No access'), { code: 'PERMISSION_ERROR' }),
+  ])(
+    'does not split a denied read or report an empty success (%s)',
+    async (error) => {
+      mockReadRecords.mockRejectedValue(error);
+      const result = await readHealthRecordsDetailed(
+        'Weight',
+        new Date('2024-01-01'),
+        new Date('2024-01-08')
+      );
+      expect(result).toEqual({ records: [], error: error.message });
+      expect(mockReadRecords).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  test.each([
+    'API call quota exceeded',
+    'Permission denied',
+    'Client is not initialized',
+  ])(
+    'stops daily fallback on %s and retains earlier pages',
+    async (message) => {
+      const records = [{ weight: { inKilograms: 75 } }];
+      mockReadRecords
+        .mockRejectedValueOnce(new Error('Corrupt range'))
+        .mockResolvedValueOnce({ records, pageToken: 'next' })
+        .mockRejectedValueOnce(new Error(message));
+      const result = await readHealthRecordsDetailed(
+        'Weight',
+        new Date('2024-01-01'),
+        new Date('2024-01-08')
+      );
+      expect(result).toEqual({ records, error: message });
+      expect(mockReadRecords).toHaveBeenCalledTimes(3);
+    }
+  );
+
+  test('stops both fallback loops if a narrower read hits quota', async () => {
+    const records = [{ weight: { inKilograms: 75 } }];
+    mockReadRecords
+      .mockRejectedValueOnce(new Error('Corrupt range'))
+      .mockRejectedValueOnce(new Error('Corrupt day'))
+      .mockResolvedValueOnce({ records })
+      .mockRejectedValueOnce(new Error('API call quota exceeded'));
+    const result = await readHealthRecordsDetailed(
+      'Weight',
+      new Date('2024-01-01'),
+      new Date('2024-01-08')
+    );
+    expect(result).toEqual({ records, error: 'API call quota exceeded' });
+    expect(mockReadRecords).toHaveBeenCalledTimes(4);
+  });
+
+  test('a history restriction still allows recovery of recent windows', async () => {
+    const records = [{ weight: { inKilograms: 75 } }];
+    mockReadRecords
+      .mockRejectedValueOnce(
+        new Error('Permission denied for READ_HEALTH_DATA_HISTORY')
+      )
+      .mockResolvedValueOnce({ records: [] })
+      .mockResolvedValueOnce({ records });
+    const result = await readHealthRecordsDetailed(
+      'Weight',
+      new Date('2024-01-01'),
+      new Date('2024-01-03')
+    );
+    expect(result).toEqual({ records });
+    expect(mockReadRecords).toHaveBeenCalledTimes(3);
+  });
+
   test('recovers readable sub-windows after a page-one read failure', async () => {
     const recoveredRecords = [
       { startTime: '2024-01-15T00:30:00Z', beatsPerMinute: 72 },
@@ -1205,6 +1279,64 @@ describe('getAggregatedActiveCaloriesByDate', () => {
     jest.clearAllMocks();
     mockReadRecords.mockResolvedValue(offsetlessProbeResult());
     mockAggregateGroupByPeriod.mockResolvedValue([]);
+  });
+
+  test.each(['TotalCaloriesBurned', 'BasalMetabolicRate'])(
+    'previews native active energy alone if only %s is also readable',
+    async (other) => {
+      mockAggregateGroupByPeriod.mockResolvedValue([
+        periodBucket(2024, 1, 15, {
+          ACTIVE_CALORIES_TOTAL: { inKilocalories: 210 },
+        }),
+      ]);
+      const result = await getAggregatedActiveCaloriesByDate(
+        localMidnight(2024, 1, 15),
+        localEndOfDay(2024, 1, 15),
+        new Set(['ActiveCaloriesBurned', other])
+      );
+      expect(result).toEqual([
+        { date: '2024-01-15', value: 210, type: 'active_calories' },
+      ]);
+      expect(mockAggregateGroupByPeriod).toHaveBeenCalledTimes(1);
+      expect(mockAggregateGroupByPeriod).toHaveBeenCalledWith(
+        expect.objectContaining({ recordType: 'ActiveCaloriesBurned' })
+      );
+    }
+  );
+
+  test('derives active calories without probing or aggregating the denied type', async () => {
+    mockAggregateGroupByPeriod.mockImplementation(
+      ({ recordType }: { recordType: string }) =>
+        Promise.resolve([
+          periodBucket(
+            2024,
+            1,
+            15,
+            recordType === 'TotalCaloriesBurned'
+              ? { ENERGY_TOTAL: { inKilocalories: 2400 } }
+              : { BASAL_CALORIES_TOTAL: { inKilocalories: 1750 } }
+          ),
+        ])
+    );
+
+    const records = await getAggregatedActiveCaloriesByDate(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15),
+      new Set(['TotalCaloriesBurned', 'BasalMetabolicRate'])
+    );
+
+    expect(records).toEqual([
+      { date: '2024-01-15', value: 650, type: 'active_calories' },
+    ]);
+    expect(mockReadRecords.mock.calls.map(([type]) => type)).toEqual([
+      'TotalCaloriesBurned',
+      'BasalMetabolicRate',
+    ]);
+    expect(
+      mockAggregateGroupByPeriod.mock.calls.map(
+        ([request]) => request.recordType
+      )
+    ).toEqual(['TotalCaloriesBurned', 'BasalMetabolicRate']);
   });
 
   test('returns rounded kcal totals from the native aggregate', async () => {
@@ -4372,6 +4504,55 @@ describe('daily totals leave out exercise write-back records (#1750)', () => {
     expect(activeCalls()[1]).toMatchObject({
       dataOriginFilter: ['com.watch.app'],
     });
+  });
+
+  test('excludes own workouts from a derived preview without reading active records', async () => {
+    await saveHealthPreference('writebackExerciseFilterOwn', true);
+    // The watch is hidden by Sparky's higher priority until we look at the
+    // underlying total records. The active-energy windows are not readable.
+    mockReadRecords.mockImplementation(
+      async (_type: string, options: { pageSize?: number }) =>
+        options.pageSize === 1
+          ? offsetlessProbeResult()
+          : { records: [{ metadata: { dataOrigin: 'com.watch.app' } }] }
+    );
+    mockAggregateGroupByPeriod.mockImplementation(
+      async ({
+        recordType,
+        dataOriginFilter,
+      }: {
+        recordType: string;
+        dataOriginFilter?: string[];
+      }) => {
+        if (recordType === 'BasalMetabolicRate')
+          return [
+            periodBucket(2024, 1, 15, {
+              BASAL_CALORIES_TOTAL: { inKilocalories: 1750 },
+            }),
+          ];
+        return [
+          periodBucket(2024, 1, 15, {
+            ENERGY_TOTAL: { inKilocalories: dataOriginFilter ? 2400 : 2700 },
+            dataOrigins: dataOriginFilter ?? ['com.sparky.app'],
+          }),
+        ];
+      }
+    );
+    const records = await getAggregatedActiveCaloriesByDate(
+      localMidnight(2024, 1, 15),
+      localEndOfDay(2024, 1, 15),
+      new Set(['TotalCaloriesBurned', 'BasalMetabolicRate'])
+    );
+    expect(records[0]?.value).toBe(650);
+    expect(mockAggregateGroupByPeriod).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recordType: 'TotalCaloriesBurned',
+        dataOriginFilter: ['com.watch.app'],
+      })
+    );
+    expect(mockReadRecords.mock.calls.map(([type]) => type)).not.toContain(
+      'ActiveCaloriesBurned'
+    );
   });
 
   test('fails the day when origin discovery cannot be read', async () => {

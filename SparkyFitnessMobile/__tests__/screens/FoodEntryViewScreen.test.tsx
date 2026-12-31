@@ -1,4 +1,6 @@
 import React from 'react';
+import { testLiveDailyTotalsLayout } from './helpers/liveDailyTotalsLayoutTestUtils';
+import { Dimensions, ScrollView } from 'react-native';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { pressAction } from './helpers/nativeHeaderTestUtils';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -19,6 +21,10 @@ const mockNavigation = {
   setParams: jest.fn(),
   replace: jest.fn(),
 } as any;
+
+jest.mock('../../src/components/LiveDailyTotalsStrip', () =>
+  require('./helpers/liveDailyTotalsLayoutTestUtils').mockLiveDailyTotalsStrip()
+);
 
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
@@ -140,16 +146,15 @@ jest.mock('../../src/components/ui/Button', () => {
 });
 
 jest.mock('../../src/components/StepperInput', () => {
-  const React = require('react');
-  const { TextInput } = require('react-native');
+  const StepperInput = jest.requireActual(
+    '../../src/components/StepperInput'
+  ).default;
   return {
     __esModule: true,
-    default: ({ value, onChangeText, onBlur }: any) => (
-      <TextInput
-        testID="quantity-input"
-        value={value}
-        onChangeText={onChangeText}
-        onBlur={onBlur}
+    default: (props: React.ComponentProps<typeof StepperInput>) => (
+      <StepperInput
+        {...props}
+        inputProps={{ ...props.inputProps, testID: 'quantity-input' }}
       />
     ),
   };
@@ -340,6 +345,43 @@ describe('FoodEntryViewScreen', () => {
       refetch: jest.fn(),
     });
   });
+
+  testLiveDailyTotalsLayout(
+    () => {
+      const screen = renderScreen();
+      expect(screen.queryByTestId('test-live-daily-totals')).toBeNull();
+      pressAction(screen, navigation, 'Edit');
+      return screen;
+    },
+    ScrollView,
+    '-mx-4 -mt-4'
+  );
+
+  it.each([
+    [360, 1, 56, 40],
+    [360, 1.12, 56, 40],
+    [360, 3.2, 141, 77],
+    [1024, 3.2, 141, 77],
+  ])(
+    'sizes the quantity field on %i dp at %s× text',
+    (width, fontScale, inputWidth, height) => {
+      const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width,
+        height: 800,
+        scale: 3,
+        fontScale,
+      });
+      try {
+        const screen = renderScreen({ entry: { ...baseEntry, quantity: 100 } });
+        pressAction(screen, navigation, 'Edit');
+        const quantity = screen.getByTestId('quantity-input');
+        expect(quantity.props.value).toBe('100');
+        expect(quantity).toHaveStyle({ width: inputWidth, height });
+      } finally {
+        dimensions.mockRestore();
+      }
+    }
+  );
 
   it('redirects to EditLoggedMeal when the entry has food_entry_meal_id', () => {
     renderScreen({ entry: { ...baseEntry, food_entry_meal_id: 'fem-99' } });

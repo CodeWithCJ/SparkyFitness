@@ -7,8 +7,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import pg from 'pg';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type pg from 'pg';
+import { hasTestDatabase, ownerClient } from './helpers/singleClientPool.js';
+import { vi, describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import {
   createLabResult,
@@ -19,28 +20,15 @@ import {
   listLabResults,
 } from '../models/labResultRepository.js';
 
-function ownerClient() {
-  return new pg.Client({
-    host: process.env.SPARKY_FITNESS_DB_HOST,
-    port: Number(process.env.SPARKY_FITNESS_DB_PORT) || 5432,
-    database: process.env.SPARKY_FITNESS_DB_NAME,
-    user: process.env.SPARKY_FITNESS_DB_USER,
-    password: process.env.SPARKY_FITNESS_DB_PASSWORD,
-    connectionTimeoutMillis: 2000,
-  });
-}
-
 async function isDbReachable(): Promise<boolean> {
-  if (process.env.SKIP_RLS_MATRIX === '1') return false;
-  if (!process.env.SPARKY_FITNESS_DB_HOST) return false;
-  if (!/(^|[_-])test([_-]|$)/i.test(process.env.SPARKY_FITNESS_DB_NAME ?? ''))
-    return false;
+  if (!hasTestDatabase()) return false;
   const probe = ownerClient();
   try {
     await probe.connect();
     await probe.query('SELECT 1');
     return true;
-  } catch {
+  } catch (error) {
+    if (process.env.REQUIRE_TEST_DB === '1') throw error;
     return false;
   } finally {
     await probe.end().catch(() => {});
@@ -239,6 +227,119 @@ describe.runIf(RUN)('lab report imports', () => {
     expect(typed).toHaveLength(1);
 
     await deleteResultsForMarkerKey(userId, 'ldl');
+  });
+
+  it('limits single and bulk import deletion to imported origins, even with shared markers', async () => {
+    const manual = await importReport();
+    const csv = await importReport();
+    const legacy = await importReport();
+    const sharedMarker = manual.results.find(
+      (r) => r.custom_marker_id
+    )?.custom_marker_id;
+    expect(sharedMarker).toBeTruthy();
+    // Seed the two new origins ahead of their respective entry points.
+    await db.query("UPDATE lab_reports SET origin = 'manual' WHERE id = $1", [
+      manual.report.id,
+    ]);
+    await db.query("UPDATE lab_reports SET origin = 'csv' WHERE id = $1", [
+      csv.report.id,
+    ]);
+
+    expect(await deleteLabReports(userId, manual.report.id)).toBeNull();
+    expect(await deleteLabReports(userId, csv.report.id)).toEqual({
+      reports: 1,
+      results: 3,
+      markers: 0,
+    });
+    expect(await reportRows(legacy.report.id)).toBe(1);
+    expect(await deleteLabReports(userId, null)).toEqual({
+      reports: 1,
+      results: 3,
+      markers: 0,
+    });
+    expect(await deleteLabReports(userId, null)).toEqual({
+      reports: 0,
+      results: 0,
+      markers: 0,
+    });
+    expect(await reportRows(manual.report.id)).toBe(1);
+    const kept = await db.query<{ id: string }>(
+      'SELECT id FROM lab_results WHERE user_id = $1 AND report_id = $2',
+      [userId, manual.report.id]
+    );
+    expect(kept.rows.map((r) => r.id).sort()).toEqual(
+      manual.results.map((r) => r.id).sort()
+    );
+    expect(await listLabMarkers(userId)).toContainEqual(
+      expect.objectContaining({ id: sharedMarker })
+    );
+
+    await db.query('DELETE FROM lab_reports WHERE id = $1', [manual.report.id]);
+    await db.query('DELETE FROM lab_markers WHERE id = $1', [sharedMarker]);
+  });
+
+  it.each(['COMMIT', 'ROLLBACK'] as const)(
+    'rechecks pending marker references after %s',
+    async (outcome) => {
+      const saved = await importReport();
+      const markerId = saved.results.find(
+        (r) => r.custom_marker_id
+      )?.custom_marker_id;
+      if (!markerId) throw new Error('Expected a custom marker');
+      await db.query('BEGIN');
+      let pending = true;
+      try {
+        await db.query(
+          "INSERT INTO lab_results (user_id, custom_marker_id, value_numeric, unit) VALUES ($1,$2,90,'mg/dL')",
+          [userId, markerId]
+        );
+        const deletion = deleteLabReports(userId, saved.report.id);
+        await vi.waitFor(async () => {
+          const blockers = await db.query(
+            'SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))'
+          );
+          expect(blockers.rowCount).toBeGreaterThan(0);
+        });
+        await db.query(outcome);
+        pending = false;
+        const committed = outcome === 'COMMIT';
+        expect(await deletion).toEqual({
+          reports: 1,
+          results: 3,
+          markers: committed ? 0 : 1,
+        });
+        expect(
+          (await listLabMarkers(userId)).some((m) => m.id === markerId)
+        ).toBe(committed);
+        const results = await listLabResults(userId, { markerId, limit: 10 });
+        expect(results.map((r) => r.value_numeric)).toEqual(
+          committed ? [90] : []
+        );
+      } finally {
+        if (pending) await db.query('ROLLBACK');
+        await db.query('DELETE FROM lab_markers WHERE id=$1', [markerId]);
+      }
+    }
+  );
+
+  it('deletes CSV reports in bulk and rejects unknown origins', async () => {
+    const saved = await importReport();
+    await expect(
+      db.query("UPDATE lab_reports SET origin = 'other' WHERE id = $1", [
+        saved.report.id,
+      ])
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'lab_reports_origin_check',
+    });
+    await db.query("UPDATE lab_reports SET origin = 'csv' WHERE id = $1", [
+      saved.report.id,
+    ]);
+    expect(await deleteLabReports(userId, null)).toEqual({
+      reports: 1,
+      results: 3,
+      markers: 1,
+    });
   });
 
   it('answers null for a report that is not the user’s', async () => {

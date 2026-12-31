@@ -2,7 +2,7 @@ import express from 'express';
 import { isLogLevelEnabled, log } from '../../config/logging.js';
 import measurementService from '../../services/measurementService.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
-import { instantToDay } from '@workspace/shared';
+import { instantToDay, PACKED_SERIES_FEATURE } from '@workspace/shared';
 import sleepRepository from '../../models/sleepRepository.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
 const router = express.Router();
@@ -17,6 +17,13 @@ const router = express.Router();
  * change that adds its handler.
  */
 const SUPPORTED_HEALTH_DATA_RECORD_TYPES = ['Medication', 'MedicationDose'];
+
+/**
+ * Upload formats this server reads beyond plain JSON lists. The app sends one
+ * only when it is listed: a server that does not know `gps_points_packed`
+ * would store the workout without its route.
+ */
+const SUPPORTED_HEALTH_DATA_FEATURES = [PACKED_SERIES_FEATURE];
 
 /**
  * @swagger
@@ -37,9 +44,17 @@ const SUPPORTED_HEALTH_DATA_RECORD_TYPES = ['Medication', 'MedicationDose'];
  *                   type: array
  *                   items:
  *                     type: string
+ *                 features:
+ *                   type: array
+ *                   description: Upload formats this server reads, such as `packedSeries`.
+ *                   items:
+ *                     type: string
  */
 router.get('/capabilities', checkPermissionMiddleware('diary'), (_req, res) => {
-  res.json({ recordTypes: SUPPORTED_HEALTH_DATA_RECORD_TYPES });
+  res.json({
+    recordTypes: SUPPORTED_HEALTH_DATA_RECORD_TYPES,
+    features: SUPPORTED_HEALTH_DATA_FEATURES,
+  });
 });
 
 // Endpoint for receiving health data

@@ -41,9 +41,12 @@ import ActionSheet, {
   type ActionSheetRef,
 } from '../components/ActionSheet';
 import CalorieRingCard from '../components/CalorieRingCard';
+import WeeklyCalorieBudgetCard from '../components/WeeklyCalorieBudgetCard';
 import CycleCard from '../components/CycleCard';
 import DateNavigator from '../components/DateNavigator';
-import HideableHeader from '../components/HideableHeader';
+import HideableHeader, {
+  DEFAULT_HIDEABLE_HEADER_HEIGHT,
+} from '../components/HideableHeader';
 import { useHideNativeHeaderOnScroll } from '../hooks/useHideNativeHeaderOnScroll';
 import FamilyDashboardView from '../components/FamilyDashboardView';
 import ExerciseProgressCard from '../components/ExerciseProgressCard';
@@ -565,8 +568,14 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
 
   const [chartPage, setChartPage] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(
+    DEFAULT_HIDEABLE_HEADER_HEIGHT
+  );
+  const showHideableHeader =
+    !usesNativeTabs && !isConnectionLoading && (isConnected || isOffline);
+  const topHeaderOffset = showHideableHeader ? headerHeight : 0;
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
-  const onTabBarScroll = useHideTabBarOnScroll();
+  const onTabBarScroll = useHideTabBarOnScroll(topHeaderOffset);
   const dashboardCardOrder = useAppPreferencesStore(
     (s) => s.dashboardCardOrder
   );
@@ -856,7 +865,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: 16,
-          paddingTop: usesNativeTabs && verticalBar ? 12 : 0,
+          paddingTop:
+            (usesNativeTabs && verticalBar ? 12 : 0) + topHeaderOffset,
           paddingBottom: 80 + activeWorkoutBarPadding,
         }}
         showsVerticalScrollIndicator={false}
@@ -868,6 +878,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           <RefreshControl
             refreshing={false}
             onRefresh={() => void recheckConnection()}
+            progressViewOffset={topHeaderOffset}
             tintColor={accentColor || '#3B82F6'}
           />
         }
@@ -905,7 +916,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     enabled: true,
     view: `${selectedDate}|${connectionStatus}`,
   });
-  useShowTabBarOnChange(`${selectedDate}|${connectionStatus}`);
+  useShowTabBarOnChange(
+    `${selectedDate}|${connectionStatus}|${viewingFamilyUserId ?? ''}`
+  );
 
   const renderContent = () => {
     // The server is away but the phone holds the day: show what it can.
@@ -937,6 +950,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           scrollRef={scrollViewRef}
           date={selectedDate}
           bottomPadding={80 + activeWorkoutBarPadding}
+          topPadding={topHeaderOffset}
         />
       );
     }
@@ -949,12 +963,17 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       isMeasurementsLoading
     ) {
       return (
-        <StatusView
-          loading
-          title={t('dashboard.loadingSummary', {
-            defaultValue: 'Loading summary...',
-          })}
-        />
+        <View
+          className="flex-1"
+          style={topHeaderOffset ? { paddingTop: topHeaderOffset } : undefined}
+        >
+          <StatusView
+            loading
+            title={t('dashboard.loadingSummary', {
+              defaultValue: 'Loading summary...',
+            })}
+          />
+        </View>
       );
     }
 
@@ -965,6 +984,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           className="flex-1 px-4"
           contentContainerStyle={{
             flexGrow: 1,
+            paddingTop: topHeaderOffset,
             paddingBottom: 80 + activeWorkoutBarPadding,
           }}
           contentInsetAdjustmentBehavior={
@@ -1015,8 +1035,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: 16,
-          // Room under the large title when a side bar is present.
-          paddingTop: usesNativeTabs && verticalBar ? 12 : 0,
+          // Room under the large title when a side bar is present, or under an
+          // overlaid HideableHeader on custom-tab platforms.
+          paddingTop:
+            (usesNativeTabs && verticalBar ? 12 : 0) + topHeaderOffset,
           paddingBottom: 80 + activeWorkoutBarPadding,
         }}
         showsVerticalScrollIndicator={false}
@@ -1028,6 +1050,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
+            progressViewOffset={topHeaderOffset}
             tintColor={accentColor || '#3B82F6'}
           />
         }
@@ -1044,15 +1067,22 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     hasSupplementNutrition(summary.supplementTotals) ||
                     summary.exerciseEntries.length > 0 ||
                     goal > 0) ? (
-                  <CalorieRingCard
-                    key="calorieRing"
-                    caloriesConsumed={eaten}
-                    caloriesBurned={burned}
-                    calorieGoal={eaten + remaining}
-                    remainingCalories={remaining}
-                    progressPercent={progress / 100}
-                    note={ringNote(summary)}
-                  />
+                  <React.Fragment key="calorieRing">
+                    <CalorieRingCard
+                      caloriesConsumed={eaten}
+                      caloriesBurned={burned}
+                      calorieGoal={eaten + remaining}
+                      remainingCalories={remaining}
+                      progressPercent={progress / 100}
+                      note={ringNote(summary)}
+                    />
+                    {summary.weeklyCalorieBudget && (
+                      <WeeklyCalorieBudgetCard
+                        budget={summary.weeklyCalorieBudget}
+                        eatenToday={eaten}
+                      />
+                    )}
+                  </React.Fragment>
                 ) : null;
               case 'askSparky':
                 return askSparkyVisible ? (
@@ -1423,29 +1453,33 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   return (
     <View className="flex-1 bg-background">
       <HydrationReminderReconciler />
-      {!isConnectionLoading && (isConnected || isOffline) ? (
-        <HideableHeader>
-          <DateNavigator
-            skipTopInset
-            title={t('navigation.dashboard', { defaultValue: 'Dashboard' })}
-            selectedDate={selectedDate}
-            onPreviousDay={goToPreviousDay}
-            onNextDay={goToNextDay}
-            onToday={goToToday}
-            onDatePress={openCalendar}
-            action={
-              hasFamilyUsers
-                ? {
-                    icon: 'people',
-                    accessibilityLabel: familyToggleLabel,
-                    onPress: toggleFamilyDashboard,
-                  }
-                : undefined
-            }
-          />
-        </HideableHeader>
-      ) : null}
-      {renderedContent}
+      <HideableHeader
+        header={
+          showHideableHeader ? (
+            <DateNavigator
+              skipTopInset
+              title={t('navigation.dashboard', { defaultValue: 'Dashboard' })}
+              selectedDate={selectedDate}
+              onPreviousDay={goToPreviousDay}
+              onNextDay={goToNextDay}
+              onToday={goToToday}
+              onDatePress={openCalendar}
+              action={
+                hasFamilyUsers
+                  ? {
+                      icon: 'people',
+                      accessibilityLabel: familyToggleLabel,
+                      onPress: toggleFamilyDashboard,
+                    }
+                  : undefined
+              }
+            />
+          ) : null
+        }
+        onHeightChange={setHeaderHeight}
+      >
+        {renderedContent}
+      </HideableHeader>
       <ActionSheet
         ref={familySheetRef}
         title={t('dashboard.chooseProfile', {

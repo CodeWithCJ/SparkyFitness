@@ -51,6 +51,7 @@ BEGIN
     'food_source_sync_job_items',
     'food_variants',
     'foods',
+    'garmin_exercise_links',
     'garmin_water_pushes',
     'garmin_weight_pushes',
     'goal_presets',
@@ -83,6 +84,8 @@ BEGIN
     'shopping_list_items',
     'injuries',
     'injury_checkins',
+    'meal_share_links',
+    'meal_share_redemptions',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -93,6 +96,7 @@ BEGIN
     'profiles',
     'rate_limit',
     'sparky_chat_history',
+    'sparky_chats',
     'food_assistant_preferences',
     'food_assistant_tasks',
     'food_assistant_operations',
@@ -149,6 +153,7 @@ BEGIN
     'user_dashboard_layouts',
     'sleep_need_calculations',
     'daily_sleep_need',
+    'daily_walking_loads',
     'day_classification_cache',
     'medications',
     'medication_schedules',
@@ -179,6 +184,7 @@ BEGIN
     'passkey_registration_tickets',
     'exercise_entry_laps',
     'exercise_entry_gps_points',
+    'exercise_entry_map_lines',
     'exercise_entry_distance_series',
     'exercise_entry_hr_zones',
     'workout_feedback',
@@ -535,6 +541,24 @@ AS $function$
   );
 $function$;
 
+-- Meal share links: the one live link whose code hashes to p_code_hash, for
+-- the person opening it. SECURITY DEFINER because the row belongs to the
+-- link's owner (owner-only policy); it answers only for an exact sha256 of a
+-- 128-bit code, only while the link is live, and never returns the stored
+-- (encrypted) code. The row is held FOR SHARE until the caller's transaction
+-- ends, so a copy that read it finishes before the owner's stop or new link.
+CREATE OR REPLACE FUNCTION public.meal_share_link_by_hash(p_code_hash text)
+RETURNS TABLE (meal_id uuid, user_id uuid, snapshot jsonb, expires_at timestamptz)
+LANGUAGE sql VOLATILE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT l.meal_id, l.user_id, l.snapshot, l.expires_at
+    FROM public.meal_share_links l
+   WHERE l.code_hash = p_code_hash
+     AND l.expires_at > NOW()
+     FOR SHARE;
+$function$;
+
 -- Foods: which of these foods, all owned by the current profile, does another
 -- account still use (a family member logged, planned or saved one in their
 -- own account, or put it on an action tag)? merge_foods refuses to merge such
@@ -787,6 +811,7 @@ USING (
 SELECT create_owner_policy('api_key', 'reference_id');
 SELECT create_owner_policy('user_oidc_links');
 SELECT create_owner_policy('sparky_chat_history');
+SELECT create_owner_policy('sparky_chats');
 SELECT create_owner_policy('food_assistant_preferences');
 SELECT create_owner_policy('food_assistant_tasks');
 SELECT create_owner_policy('food_assistant_operations');
@@ -1020,11 +1045,18 @@ SELECT create_owner_policy('food_source_sync_job_items');
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
 SELECT create_owner_policy('shopping_list_items');
+SELECT create_owner_policy('daily_walking_loads');
 -- Injuries and pain ratings are sensitive health notes: owner-only.
 SELECT create_owner_policy('injuries');
 SELECT create_owner_policy('injury_checkins');
 -- Movement guides describe the person's own body (#2758): owner-only.
 SELECT create_owner_policy('exercise_movement_guides');
+-- Meal share links: owner-only. Opening a link is done by the server, which
+-- reads the one row whose code hash matches and copies its snapshot into the
+-- opener's own library under their own context.
+SELECT create_owner_policy('meal_share_links');
+-- Which copy a person got from a link: their own rows only.
+SELECT create_owner_policy('meal_share_redemptions');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (
@@ -1124,6 +1156,8 @@ SELECT create_owner_policy('training_blocks');
 SELECT create_owner_policy('custom_run_programs');
 -- Running fitness tests (5K, 30-minute run, Cooper) and the paces they gave: personal training data, owner-only.
 SELECT create_owner_policy('fitness_tests');
+-- Lines of the activity map show where someone lives, so unlike the tracks they come from they are never delegated.
+SELECT create_owner_policy('exercise_entry_map_lines');
 -- Recipe integration provenance and source-food mappings are never delegated.
 SELECT create_owner_policy('recipe_imports');
 SELECT create_owner_policy('recipe_food_mappings');
@@ -1134,6 +1168,8 @@ SELECT create_owner_policy('intervals_nutrition_pushes');
 SELECT create_owner_policy('garmin_weight_pushes');
 -- Garmin water push log: owner-only, never shared.
 SELECT create_owner_policy('garmin_water_pushes');
+-- Exercises sent to Garmin under each Garmin code: owner-only, never shared.
+SELECT create_owner_policy('garmin_exercise_links');
 
 -- User-defined mood tags. Mood is check-in data (mood_entries uses the check-in
 -- policy), and custom check-in definitions like custom_categories are shared with
