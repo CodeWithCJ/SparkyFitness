@@ -28,6 +28,7 @@ import {
   createCustomRunProgram,
   CustomRunProgramLimitError,
   deleteCustomRunProgram,
+  getRunProgram,
   InvalidRunProgramScheduleError,
   listCustomRunPrograms,
   rateRunProgramWorkout,

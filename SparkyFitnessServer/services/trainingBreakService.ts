@@ -178,6 +178,20 @@ export async function getTimeOffDays(
   return pausesFromBreaks(await loadBreaks(ownerId, today), today);
 }
 
+/**
+ * The recorded dates only, as typed. For people the owner shares with: the
+ * current-day extension of an unanswered sick break would show the reason.
+ */
+export async function getRecordedTimeOffDays(
+  ownerId: string,
+  today: string
+): Promise<DayPause[]> {
+  return (await loadBreaks(ownerId, today)).map((item) => ({
+    start: item.start_date,
+    end: item.end_date,
+  }));
+}
+
 export interface LightDays {
   start: string;
   end: string;
