@@ -479,23 +479,14 @@ export default function MovementGuideDialog({
       <div className="text-muted-foreground space-y-0.5">
         {facts.depth && (
           <div>
-            {formExercise === 'deadlift'
-              ? t(
-                  'repCounting.guide.factDepthDeadlift',
-                  'Depth: hands drop {{usual}}% of your height (varied by {{varied}}%)',
-                  {
-                    usual: facts.depth.usualPct,
-                    varied: facts.depth.variedPct,
-                  }
-                )
-              : t(
-                  'repCounting.guide.factDepth',
-                  'Depth: hips drop {{usual}}% of your height (varied by {{varied}}%)',
-                  {
-                    usual: facts.depth.usualPct,
-                    varied: facts.depth.variedPct,
-                  }
-                )}
+            {t(
+              'repCounting.guide.factDepth',
+              'Depth: hips drop {{usual}}% of their standing height (varied by {{varied}}%)',
+              {
+                usual: facts.depth.usualPct,
+                varied: facts.depth.variedPct,
+              }
+            )}
           </div>
         )}
         {facts.formPace && (
