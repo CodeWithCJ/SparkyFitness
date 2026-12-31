@@ -14,7 +14,8 @@ enum class WatchPage(val key: String, val label: String) {
   TREND("trend", "Trend"),
   WORKOUT("workout", "Workout"),
   FASTING("fasting", "Fasting"),
-  STEPS("steps", "Steps");
+  STEPS("steps", "Steps"),
+  BOWEL("bowel", "Bowel");
 
   /**
    * The optional feature (#3487) the page belongs to, by its phone key (`WATCH_PAGE_FEATURES` in
@@ -24,12 +25,13 @@ enum class WatchPage(val key: String, val label: String) {
     get() = when (this) {
       MEDICATIONS -> "medications"
       FASTING -> "fasting"
+      BOWEL -> "bowelTracking"
       else -> null
     }
 
   companion object {
     val defaultOrder = listOf(
-      GOALS, WATER, MEDICATIONS, ENTRY, TREND, WORKOUT, FASTING, STEPS
+      GOALS, WATER, MEDICATIONS, ENTRY, TREND, WORKOUT, FASTING, STEPS, BOWEL
     )
 
     fun fromKey(key: String?): WatchPage? =

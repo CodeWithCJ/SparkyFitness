@@ -416,3 +416,6 @@
 "watch.workout.typeWarmup" = "Warm-up";
 "watch.workout.undoSetHint" = "remove last log";
 "watch.workout.upNextSets" = "%lld sets";
+"watch.bowel.title" = "Bowel";
+"watch.bowel.sent" = "Type %lld sent";
+"watch.bowel.type" = "Type %lld";

@@ -1162,6 +1162,17 @@ export interface WatchRunCuePayload {
 }
 
 /** How hard the wearer rated a finished watch run, 1 to 10. Matches a run by `clientId`. */
+/** A movement tapped on the watch's Bowel page. */
+export interface WatchBowelLogPayload {
+  /** The watch's replay key, a UUID. */
+  clientId: string;
+  bristolType: number;
+  /** Epoch ms of the tap, so a late delivery keeps when it happened. */
+  at: number;
+  /** Wear OS names the server it was tapped for; the Apple Watch does not. */
+  ownerId?: string;
+}
+
 export interface WatchRunEffortPayload {
   clientId: string;
   rating: number;
@@ -1390,6 +1401,7 @@ export type WatchConnectivityEvents = {
   onRunCue: (payload: WatchRunCuePayload) => void;
   onRunFinished: (payload: WatchRunFinishedPayload) => void;
   onRunEffort: (payload: WatchRunEffortPayload) => void;
+  onBowelLog: (payload: WatchBowelLogPayload) => void;
   onRouteLibrary: (payload: WatchRouteLibraryPayload) => void;
 };
 

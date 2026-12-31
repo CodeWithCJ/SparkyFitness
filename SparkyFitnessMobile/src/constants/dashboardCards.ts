@@ -21,6 +21,7 @@ export const DASHBOARD_CARD_KEYS = [
   'healthTrends',
   'mindfulness',
   'oralCare',
+  'bowel',
   'routines',
   'labResults',
   'challenges',
@@ -41,6 +42,7 @@ export const DASHBOARD_CARD_FEATURES: Partial<
   medications: 'medications',
   labResults: 'labResults',
   oralCare: 'oralCare',
+  bowel: 'bowelTracking',
   routines: 'routines',
   symptoms: 'symptoms',
   fasting: 'fasting',
@@ -89,6 +91,8 @@ export const DASHBOARD_CARD_TITLES: Record<
     t('dashboardSettings.mindfulness', { defaultValue: 'Mindfulness' }),
   oralCare: (t) =>
     t('dashboardSettings.oralCare', { defaultValue: 'Oral care' }),
+  bowel: (t) =>
+    t('dashboardSettings.bowel', { defaultValue: 'Bowel movements' }),
   routines: (t) =>
     t('dashboardSettings.routines', { defaultValue: 'Routines' }),
   labResults: (t) =>
@@ -179,6 +183,10 @@ export const DASHBOARD_CARD_SUBTITLES: Record<
   oralCare: (t) =>
     t('dashboardSettings.oralCareSubtitle', {
       defaultValue: 'Show brushing against your goal and your streak',
+    }),
+  bowel: (t) =>
+    t('dashboardSettings.bowelSubtitle', {
+      defaultValue: "Show the day's movements and the last seven days",
     }),
   routines: (t) =>
     t('dashboardSettings.routinesSubtitle', {

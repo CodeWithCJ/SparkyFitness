@@ -1,5 +1,6 @@
 package com.sparkyapps.sparkyfitness.wear
 
+import androidx.compose.ui.semantics.contentDescription
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -3374,6 +3375,72 @@ private fun TrendDualMetricPreview() {
             .fillMaxWidth()
             .height(74.dp)
         )
+      }
+    }
+  }
+}
+
+// ============================================================================
+// Bowel
+// ============================================================================
+
+/** One tap per Bristol type; the phone saves it. */
+@Composable
+fun BowelPage(store: CheckInStore) {
+  var sentType by remember { mutableStateOf<Int?>(null) }
+  val columnState = rememberTransformingLazyColumnState()
+
+  // One tap, then a pause: a double tap must not log twice.
+  LaunchedEffect(sentType) {
+    if (sentType != null) {
+      delay(2_000)
+      sentType = null
+    }
+  }
+
+  SparkyListScaffold(columnState = columnState) { contentPadding ->
+    TransformingLazyColumn(
+      state = columnState,
+      contentPadding = contentPadding,
+      modifier = Modifier.fillMaxSize(),
+      horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+      item {
+        ListHeader {
+          Text(
+            sentType?.let { stringResource(R.string.bowel_sent, it) }
+              ?: stringResource(R.string.bowel_title)
+          )
+        }
+      }
+      listOf(1..4, 5..7).forEach { types ->
+        item {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+          ) {
+            types.forEach { type ->
+              val label = stringResource(R.string.bowel_type, type)
+              FilledTonalButton(
+                onClick = {
+                  store.logBowel(type)
+                  sentType = type
+                },
+                enabled = sentType == null,
+                modifier = Modifier
+                  .weight(1f)
+                  .semantics { contentDescription = label },
+                contentPadding = PaddingValues(0.dp)
+              ) {
+                Text(
+                  text = type.toString(),
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.fillMaxWidth()
+                )
+              }
+            }
+          }
+        }
       }
     }
   }

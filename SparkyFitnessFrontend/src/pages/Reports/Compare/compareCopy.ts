@@ -399,6 +399,11 @@ function loggedThing(key: CompareMetricKey, t: Translator): string {
     case 'cardioMinutes':
     case 'strengthVolume':
       return t('compareReport.logged.workouts', { defaultValue: 'workouts' });
+    case 'bowelMovements':
+    case 'bristolAverage':
+      return t('compareReport.logged.bowel', {
+        defaultValue: 'bowel movements',
+      });
     case 'meditationSessions7d':
     case 'meditationMinutes':
     case 'meditated':

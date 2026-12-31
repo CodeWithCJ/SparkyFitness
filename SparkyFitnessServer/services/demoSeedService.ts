@@ -432,6 +432,12 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM oral_care_sessions WHERE user_id = $1', [
     userId,
   ]);
+  await client.query('DELETE FROM bowel_movements WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM bowel_no_movement_days WHERE user_id = $1', [
+    userId,
+  ]);
   await client.query('DELETE FROM immunizations WHERE user_id = $1', [userId]);
   await client.query('DELETE FROM lab_results WHERE user_id = $1', [userId]);
   await client.query('DELETE FROM lab_reports WHERE user_id = $1', [userId]);

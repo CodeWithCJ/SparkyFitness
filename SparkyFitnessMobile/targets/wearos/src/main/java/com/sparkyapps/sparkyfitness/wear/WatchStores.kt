@@ -145,6 +145,21 @@ class CheckInStore(private val context: Context) {
 
   var session: WearSessionTransport? = null
 
+  /**
+   * A movement tapped on the Bowel page. The transport keeps it until the phone
+   * takes it; the phone owns the write.
+   */
+  fun logBowel(bristolType: Int) {
+    val clientId = UUID.randomUUID().toString()
+    val payload = OutboundPayloads.bowelLog(
+      clientId = clientId,
+      bristolType = bristolType,
+      atMs = System.currentTimeMillis(),
+      ownerId = activeOwnerId()
+    )
+    session?.sendMessageOrQueue(payload, "bowelLog")
+  }
+
   private val _watchContext = MutableStateFlow(WatchContext.empty)
   val watchContext: StateFlow<WatchContext> = _watchContext.asStateFlow()
 

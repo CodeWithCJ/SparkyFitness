@@ -565,4 +565,7 @@
     <string name="workout_conflict_action_failed">Could not save. Try again.</string>
 
     <color name="iconBackground">#FFFFFF</color>
+    <string name="bowel_title">Bowel</string>
+    <string name="bowel_sent">Type %1$d sent</string>
+    <string name="bowel_type">Type %1$d</string>
 </resources>

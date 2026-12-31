@@ -4286,6 +4286,9 @@
       },
       "injuries": {
         "description": "Follow an injury with 0 to 10 pain ratings beside your running and lifting."
+      },
+      "bowelTracking": {
+        "description": "Log bowel movements with the Bristol scale and see how often and what kind."
       }
     },
     "foodLogging": {
@@ -6053,7 +6056,8 @@
       "sleep": "Sleep",
       "symptoms": "Symptoms",
       "oralCare": "Oral care",
-      "bloodPressure": "Blood pressure"
+      "bloodPressure": "Blood pressure",
+      "bowel": "Bowel"
     },
     "noRecentActivity": "No recent activity found.",
     "healthDataImportCSV": {
@@ -7551,7 +7555,8 @@
       "resetZoom": "Reset zoom",
       "windowEvents": "Events in view"
     },
-    "oralCareTab": "Oral care"
+    "oralCareTab": "Oral care",
+    "bowelTab": "Bowel"
   },
   "sleepHealth": {
     "hrvStatus": "HRV Status",
@@ -8501,7 +8506,8 @@
       "skip": "Skip this step",
       "social": "Share meals and workouts with people on this server",
       "achievements": "XP, levels and badges for what you log",
-      "injuries": "Injuries and how they feel"
+      "injuries": "Injuries and how they feel",
+      "bowelTracking": "Bowel movements"
     },
     "foodSources": {
       "title": "Connect food databases",
@@ -13234,7 +13240,8 @@
       "food": "Food",
       "training": "Training",
       "bloodPressure": "Blood pressure",
-      "body": "Body"
+      "body": "Body",
+      "bowel": "Bowel"
     },
     "metrics": {
       "mood": "Mood",
@@ -13261,7 +13268,9 @@
       "trainingLoad": "Training load",
       "weightTrend": "Weight trend",
       "steps": "Steps",
-      "vo2Max": "VO2 max"
+      "vo2Max": "VO2 max",
+      "bowelMovements": "Bowel movements",
+      "bristolAverage": "Average Bristol type"
     },
     "metricNouns": {
       "meditated": "meditating"
@@ -13448,7 +13457,8 @@
       "weight": "weight",
       "sleep": "sleep",
       "workouts": "workouts",
-      "meditation": "meditation"
+      "meditation": "meditation",
+      "bowel": "bowel movements"
     },
     "answer": {
       "throughYesterday": "Through yesterday",
@@ -15198,7 +15208,8 @@
     "sections": {
       "bloodPressure": "Blood pressure",
       "medications": "Medications",
-      "associations": "Before and after each change"
+      "associations": "Before and after each change",
+      "bowel": "Bowel movements"
     },
     "latestWeek": "Latest 7 days",
     "wholeRange": "All days",
@@ -15232,7 +15243,13 @@
     "noReadings": "No blood pressure readings in these days.",
     "footer": "Self-reported data from SparkyFitness. Not a diagnosis.",
     "chartCaption": "Each day's average, mmHg.",
-    "chartMarks": "A numbered line is a medication change, listed below by its number."
+    "chartMarks": "A numbered line is a medication change, listed below by its number.",
+    "noBowel": "Nothing logged in these days.",
+    "bowelMovements": "Movements",
+    "bowelDays": "Days logged",
+    "bowelNone": "Days marked with none",
+    "bowelFlagged": "Blood, or black or red, logged on:",
+    "bowelNote": "Bristol types: 1-2 hard, 3-4 typical, 5-7 loose. Days with nothing logged are unknown, not zero."
   },
   "bloodPressure": {
     "addTitle": "Log a reading",
@@ -16917,6 +16934,170 @@
       "add": "Add to my meals",
       "added": "{{name}} added to your meals",
       "alreadyAdded": "You already have {{name}} from this link"
+    }
+  },
+  "bowel": {
+    "warning": "Blood, or black or red stool, is worth telling a doctor about. Get urgent help if the bleeding is heavy or does not stop.",
+    "typeNumbered": "Type {{type}}: {{name}}",
+    "bristol": {
+      "1": "Hard lumps",
+      "2": "Lumpy",
+      "3": "Cracked",
+      "4": "Smooth and soft",
+      "5": "Soft blobs",
+      "6": "Mushy",
+      "7": "Watery"
+    },
+    "amounts": {
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+    },
+    "colours": {
+      "brown": "Brown",
+      "yellow": "Yellow",
+      "green": "Green",
+      "black": "Black",
+      "red": "Red",
+      "pale": "Pale"
+    },
+    "straining": {
+      "mild": "Mild straining",
+      "none": "No straining",
+      "severe": "Severe straining"
+    },
+    "urgency": {
+      "none": "No urgency",
+      "mild": "Mild urgency",
+      "moderate": "Moderate urgency",
+      "severe": "Severe urgency"
+    },
+    "consistency": {
+      "hard": "Hard (1-2)",
+      "typical": "Typical (3-4)",
+      "loose": "Loose (5-7)"
+    },
+    "errors": {
+      "save": "Could not save the entry.",
+      "delete": "Could not delete the entry.",
+      "import": "Could not copy the entries."
+    },
+    "context": {
+      "water": "{{litres}} L water",
+      "fibre": "{{grams}} g fibre",
+      "dayOf": "That day",
+      "dayBefore": "Day before",
+      "nothing": "Nothing logged",
+      "sleep": "Sleep before: {{hours}} h {{minutes}} m",
+      "medications": "Medication in the 24 h before: ",
+      "title": "Around this time"
+    },
+    "toast": {
+      "saved": "Movement saved",
+      "savedType": "Type {{type}} saved",
+      "undo": "Undo"
+    },
+    "entry": {
+      "pain": "Pain {{pain}}/10",
+      "duration": "Took {{time}}"
+    },
+    "fields": {
+      "straining": "Straining",
+      "incomplete": "Incomplete",
+      "blood": "Blood",
+      "mucus": "Mucus",
+      "type": "Type",
+      "time": "Time",
+      "amount": "Amount",
+      "colour": "Colour",
+      "urgency": "Urgency",
+      "pain": "Pain (0-10)",
+      "notes": "Notes",
+      "duration": "Time spent (m:ss)"
+    },
+    "stats": {
+      "none": "None yet",
+      "daysAgo": "{{count}} days ago",
+      "today": "Today",
+      "thisDay": "This day",
+      "noMovement": "No movement",
+      "last": "Last one",
+      "week": "Last 7 days",
+      "daysAgo_one": "{{count}} day ago"
+    },
+    "title": "Bowel movements",
+    "description": "Tap a type to save it now. Every detail is optional.",
+    "noMovementToday": "No movement today",
+    "noMovementDay": "No movement this day",
+    "log": "Log",
+    "notSure": "Save without a type",
+    "import": {
+      "offer": "{{count}} symptom entries have a Bristol type. Copy them here? The originals stay.",
+      "action": "Copy entries",
+      "offer_one": "{{count}} symptom entry has a Bristol type. Copy it here? The original stays."
+    },
+    "entries": "Entries",
+    "loading": "Loading...",
+    "loadError": "Failed to load this day.",
+    "emptyMarked": "Marked as no movement",
+    "empty": "Nothing logged for this day",
+    "typeUnknown": "Type not noted",
+    "edit": "Edit",
+    "delete": "Delete",
+    "dialog": {
+      "editTitle": "Edit entry",
+      "createTitle": "Log a bowel movement"
+    },
+    "deleteTitle": "Delete this entry?",
+    "deleteBody": "This cannot be undone.",
+    "report": {
+      "loadError": "Failed to load the bowel report.",
+      "noData": "-",
+      "perDay": "Per day",
+      "perDayHint": "{{movements}} over {{count}} logged days",
+      "ofTotal": "{{count}} of {{total}}",
+      "daysSince": "Days since last",
+      "longestRun": "Most days in a row marked none: {{count}}",
+      "usualTime": "Usual time",
+      "needMore": "Needs a few more entries",
+      "clamped": "Showing the last 366 days of the range.",
+      "chart": "Movements per day",
+      "export": "Export CSV",
+      "movements": "Movements",
+      "chartNote": "Days with nothing logged are left blank, not counted as zero.",
+      "consistency": "Consistency"
+    },
+    "bristolDescription": {
+      "1": "Separate hard lumps",
+      "2": "Lumpy and sausage-like",
+      "3": "Sausage shape with cracks",
+      "4": "Smooth soft sausage or snake",
+      "5": "Soft blobs with clear-cut edges",
+      "6": "Mushy with ragged edges",
+      "7": "Liquid with no solid pieces"
+    },
+    "bristolMeaning": {
+      "1": "Severe constipation",
+      "2": "Mild constipation",
+      "3": "Normal",
+      "4": "Normal",
+      "5": "Lacking fiber",
+      "6": "Mild diarrhea",
+      "7": "Severe diarrhea"
+    },
+    "calendar": {
+      "empty": "Nothing logged this month.",
+      "loggedDays": "Days logged",
+      "movements": "Movements",
+      "perDay": "Per logged day",
+      "noMovementDays": "No-movement days",
+      "usualTime": "Usual time",
+      "previous": "Previous month",
+      "next": "Next month",
+      "error": "Could not load this month.",
+      "noType": "No type",
+      "legend": "The picture is the most unusual type of the day. Dots show a day with more than one movement.",
+      "title": "Bowel calendar"
     }
   }
 }

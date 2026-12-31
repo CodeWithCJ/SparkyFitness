@@ -164,6 +164,9 @@ export const PREFERENCE_DEFAULTS = {
   healthTrendsCardVisible: true,
   mindfulnessCardVisible: true,
   oralCareCardVisible: false,
+  bowelCardVisible: false,
+  bowelReminderEnabled: false,
+  bowelReminderDays: 2,
   routinesCardVisible: false,
   labResultsCardVisible: true,
   challengesCardVisible: true,
@@ -308,6 +311,10 @@ export type AppPreferencesData = {
   healthTrendsCardVisible: boolean;
   mindfulnessCardVisible: boolean;
   oralCareCardVisible: boolean;
+  bowelCardVisible: boolean;
+  /** A nudge after `bowelReminderDays` days with nothing logged (#4798). */
+  bowelReminderEnabled: boolean;
+  bowelReminderDays: number;
   routinesCardVisible: boolean;
   labResultsCardVisible: boolean;
   challengesCardVisible: boolean;
@@ -564,6 +571,9 @@ export interface AppPreferencesState extends AppPreferencesData {
   setHealthTrendsCardVisible: (value: boolean) => void;
   setMindfulnessCardVisible: (value: boolean) => void;
   setOralCareCardVisible: (value: boolean) => void;
+  setBowelCardVisible: (value: boolean) => void;
+  setBowelReminderEnabled: (value: boolean) => void;
+  setBowelReminderDays: (value: number) => void;
   setRoutinesCardVisible: (value: boolean) => void;
   setLabResultsCardVisible: (value: boolean) => void;
   setChallengesCardVisible: (value: boolean) => void;
@@ -797,6 +807,9 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setMindfulnessCardVisible: (value) =>
         set({ mindfulnessCardVisible: value }),
       setOralCareCardVisible: (value) => set({ oralCareCardVisible: value }),
+      setBowelCardVisible: (value) => set({ bowelCardVisible: value }),
+      setBowelReminderEnabled: (value) => set({ bowelReminderEnabled: value }),
+      setBowelReminderDays: (value) => set({ bowelReminderDays: value }),
       setRoutinesCardVisible: (value) => set({ routinesCardVisible: value }),
       setLabResultsCardVisible: (value) =>
         set({ labResultsCardVisible: value }),
@@ -1187,6 +1200,9 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         healthTrendsCardVisible: state.healthTrendsCardVisible,
         mindfulnessCardVisible: state.mindfulnessCardVisible,
         oralCareCardVisible: state.oralCareCardVisible,
+        bowelCardVisible: state.bowelCardVisible,
+        bowelReminderEnabled: state.bowelReminderEnabled,
+        bowelReminderDays: state.bowelReminderDays,
         routinesCardVisible: state.routinesCardVisible,
         labResultsCardVisible: state.labResultsCardVisible,
         challengesCardVisible: state.challengesCardVisible,

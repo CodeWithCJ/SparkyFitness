@@ -56,6 +56,8 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
     var onRunFinished: (([String: Any]) -> Void)?
     /// How hard the wearer rated a finished run (1-10).
     var onRunEffort: (([String: Any]) -> Void)?
+    /// A bowel movement tapped on the watch.
+    var onBowelLog: (([String: Any]) -> Void)?
     /// Which routes the watch holds, and which it turned away.
     var onRouteLibrary: (([String: Any]) -> Void)?
 
@@ -195,6 +197,8 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
             onRunFinished?(payload)
         case "runEffort":
             onRunEffort?(payload)
+        case "bowelLog":
+            onBowelLog?(payload)
         case "routeLibrary":
             onRouteLibrary?(payload)
         default:
@@ -380,6 +384,7 @@ public class WatchConnectivityModule: Module {
             "onRunCue",
             "onRunFinished",
             "onRunEffort",
+            "onBowelLog",
             "onRouteLibrary"
         )
 
@@ -646,6 +651,13 @@ public class WatchConnectivityModule: Module {
                 self?.sendEvent("onRunEffort", [
                     "clientId": payload["clientId"] as? String ?? "",
                     "rating": payload["rating"] as? Int ?? 0,
+                ])
+            }
+            self.delegateHandler.onBowelLog = { [weak self] payload in
+                self?.sendEvent("onBowelLog", [
+                    "clientId": payload["clientId"] as? String ?? "",
+                    "bristolType": payload["bristolType"] as? Int ?? 0,
+                    "at": (payload["at"] as? NSNumber)?.doubleValue ?? 0,
                 ])
             }
             self.delegateHandler.onRouteLibrary = { [weak self] payload in

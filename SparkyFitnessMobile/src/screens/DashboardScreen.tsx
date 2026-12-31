@@ -75,6 +75,7 @@ import SymptomsCard from '../components/SymptomsCard';
 import MoodCard from '../components/mood/MoodCard';
 import LabResultsCard from '../components/labs/LabResultsCard';
 import OralCareCard from '../components/oralCare/OralCareCard';
+import BowelCard from '../components/bowel/BowelCard';
 import { oralCareQueryKeyRoot } from '../hooks/useOralCare';
 import RoutinesCard from '../components/RoutinesCard';
 import YearInReviewCard from '../components/YearInReviewCard';
@@ -134,6 +135,7 @@ import {
   externalProvidersQueryKey,
   familyUsersQueryKey,
   accountRequestsQueryKey,
+  bowelTrackingQueryKeyRoot,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -640,6 +642,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const oralCareCardVisible = useAppPreferencesStore(
     (s) => s.oralCareCardVisible
   );
+  const bowelCardVisible = useAppPreferencesStore((s) => s.bowelCardVisible);
   const routinesCardVisible = useAppPreferencesStore(
     (s) => s.routinesCardVisible
   );
@@ -760,6 +763,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       queryClient.invalidateQueries({ queryKey: labMarkersQueryKey }),
       queryClient.invalidateQueries({ queryKey: labLatestQueryKey }),
       queryClient.invalidateQueries({ queryKey: oralCareQueryKeyRoot }),
+      queryClient.invalidateQueries({ queryKey: bowelTrackingQueryKeyRoot }),
       queryClient.invalidateQueries({ queryKey: routinesQueryKeyRoot }),
       // Cycle is one switch for the whole account, which the website or
       // another phone can turn on or off (#3864); CycleCard also owns its
@@ -1354,6 +1358,14 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                 return oralCareCardVisible ? (
                   <OralCareCard
                     key="oralCare"
+                    navigation={navigation}
+                    selectedDate={selectedDate}
+                  />
+                ) : null;
+              case 'bowel':
+                return bowelCardVisible ? (
+                  <BowelCard
+                    key="bowel"
                     navigation={navigation}
                     selectedDate={selectedDate}
                   />
