@@ -60,7 +60,11 @@ describe('FocusWorkoutSummary', () => {
     expect(effortBand(3)).toBe('easy');
     expect(effortBand(4)).toBe('moderate');
     expect(effortBand(8)).toBe('hard');
+    expect(effortBand(9)).toBe('max');
     expect(effortBand(10)).toBe('max');
+    // Half points stay in the lower band, as on the watch.
+    expect(effortBand(6.5)).toBe('moderate');
+    expect(effortBand(8.5)).toBe('hard');
   });
 
   it('rates only on release, not on every drag move', () => {

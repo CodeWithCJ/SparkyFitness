@@ -9,11 +9,11 @@ import { RPE_STEPS } from '../utils/workoutSession';
 
 export type EffortBand = 'easy' | 'moderate' | 'hard' | 'max';
 
-/** Apple Health's workout effort bands, as the watch shows them: 1-3, 4-6, 7-8, 9-10. */
+/** Apple Health's workout effort bands, as the watch shows them: 1-3, 4-6, 7-8, 9-10; 6.5 and 8.5 stay in the lower band. */
 export function effortBand(rating: number): EffortBand {
-  if (rating <= 3) return 'easy';
-  if (rating <= 6) return 'moderate';
-  if (rating <= 8) return 'hard';
+  if (rating < 3.5) return 'easy';
+  if (rating < 6.75) return 'moderate';
+  if (rating < 8.75) return 'hard';
   return 'max';
 }
 
