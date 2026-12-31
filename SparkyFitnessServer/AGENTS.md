@@ -557,7 +557,7 @@ Before adding a feature or changing auth/permission behavior, read:
 
 ## Live Form Feedback
 
-- `routes/v2/movementGuideRoutes.ts` (`/api/v2/exercise-movement-guides`) and `models/movementGuideRepository.ts` store optional `guide.form` baselines; `services/exerciseService.ts` validates `form_check` `exercise_entry_activity_details` with `formCheckDetailDataSchema`, preserves `set_id` across entry edits, clears with `{ version: 1, exercises: [] }`, and lets `can_view_diary` readers see `form_check` rows without `movement_guides` access.
+- `routes/v2/movementGuideRoutes.ts` (`/api/v2/exercise-movement-guides`) and `models/movementGuideRepository.ts` store optional `guide.form` baselines; `services/exerciseService.ts` validates `form_check` `exercise_entry_activity_details` with `formCheckDetailDataSchema`, preserves `set_id` across entry edits, clears with `{ version: 1, exercises: [] }`, and lets `can_manage_diary` or `can_view_reports` readers see `form_check` rows without `movement_guides` access.
 
 ## Planning
 
