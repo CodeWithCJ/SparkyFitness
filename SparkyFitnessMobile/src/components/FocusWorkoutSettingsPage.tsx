@@ -285,7 +285,8 @@ function FocusWorkoutSettingsPage({
             defaultValue: 'Previous values',
           })}
           subtitle={t('activeWorkout.focus.settings.previousValuesSubtitle', {
-            defaultValue: 'Shown once per row in the table.',
+            defaultValue:
+              "Last time's values in each row, and your recent sessions under the sets.",
           })}
           subtitleNumberOfLines={0}
           rightAccessory={

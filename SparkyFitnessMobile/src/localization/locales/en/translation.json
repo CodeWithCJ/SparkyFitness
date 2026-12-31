@@ -948,9 +948,16 @@
         "set": "Set",
         "prev": "Prev",
         "reps": "Reps",
-        "doNow": "Do it now",
-        "doNowLabel": "Do {{name}} now",
         "doNowHeld": "Finish or cancel the hold first"
+      },
+      "recent": {
+        "title": "Recent sessions",
+        "titleFor": "Recent: {{name}}",
+        "topWeight": "Top weight",
+        "topReps": "Most reps",
+        "topDuration": "Longest time",
+        "topDistance": "Farthest distance",
+        "trendLabel": "{{metric}}, oldest to newest: {{values}}"
       },
       "superset": {
         "title": "Superset {{letter}}",
@@ -1121,7 +1128,7 @@
         "setInputKeyboard": "Keyboard",
         "setInputWheels": "Wheels",
         "previousValues": "Previous values",
-        "previousValuesSubtitle": "Shown once per row in the table.",
+        "previousValuesSubtitle": "Last time's values in each row, and your recent sessions under the sets.",
         "celebrateRecords": "Celebrate records",
         "celebrateRecordsSubtitle": "Shows the full-screen New PR card when a logged set beats your best. Records are still saved and shown on the workout summary when this is off.",
         "footnote": "One exercise per screen. The strip on top moves between exercises."

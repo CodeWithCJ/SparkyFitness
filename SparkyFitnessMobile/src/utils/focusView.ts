@@ -245,6 +245,63 @@ export function formatLastTimeSets(
     .filter((text) => text !== '');
 }
 
+/** How many past sessions the focus view lists under the sets. */
+export const RECENT_SESSIONS_LISTED = 3;
+
+/** What the recent-sessions line plots: one number per past session. */
+export type RecentSessionMetric = 'weight' | 'reps' | 'duration' | 'distance';
+
+/**
+ * The best working set of each past session, oldest first, for the small
+ * progress line: the heaviest weight (kg), the most reps, the longest time
+ * (seconds) or the farthest distance (km). The metric follows the exercise's
+ * modality; lifts without a recorded weight fall back to reps. Sessions
+ * without a value are left out, never plotted as zero. Null under two points.
+ */
+export function recentSessionTrend(
+  sessions: readonly {
+    entryDate: string;
+    sets: readonly ExerciseRecentSessionSet[];
+  }[],
+  modality: ExerciseModality
+): {
+  metric: RecentSessionMetric;
+  points: { date: string; value: number }[];
+} | null {
+  const valueOf = (
+    set: ExerciseRecentSessionSet,
+    metric: RecentSessionMetric
+  ): number | null =>
+    metric === 'duration'
+      ? effectiveSetDurationSec(
+          { duration: set.duration ?? null, reps: set.reps },
+          modality
+        )
+      : (set[metric] ?? null);
+  const pointsFor = (metric: RecentSessionMetric) =>
+    sessions
+      .flatMap((session) => {
+        const values = session.sets
+          .filter((set) => !isWarmupSetType(set.setType))
+          .map((set) => valueOf(set, metric))
+          .filter((value): value is number => value != null && value > 0);
+        return values.length > 0
+          ? [{ date: session.entryDate, value: Math.max(...values) }]
+          : [];
+      })
+      .reverse();
+  const metrics: RecentSessionMetric[] = isCardioModality(modality)
+    ? ['distance', 'duration']
+    : isDurationModality(modality)
+      ? ['duration']
+      : ['weight', 'reps'];
+  for (const metric of metrics) {
+    const points = pointsFor(metric);
+    if (points.length >= 2) return { metric, points };
+  }
+  return null;
+}
+
 /**
  * Short, translated lines on how today's workout differs in structure from the
  * preset it started from (the same differences the "Update preset?" check

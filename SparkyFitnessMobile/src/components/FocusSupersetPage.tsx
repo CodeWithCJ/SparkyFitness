@@ -35,6 +35,7 @@ import {
 import FocusHoldReadyCard from './FocusHoldReadyCard';
 import FocusSetRestRow from './FocusSetRestRow';
 import { SetSwipeDeleteAction, SwipeRevealedDelete } from './SetRowChrome';
+import FocusRecentSessions from './FocusRecentSessions';
 import FocusSetWheelSheet, { useSetWheels } from './FocusSetWheelSheet';
 import Icon from './Icon';
 import SafeImage from './SafeImage';
@@ -1251,6 +1252,17 @@ function FocusSupersetPage({
           </Text>
         </View>
       )}
+
+      {members.map((member) => (
+        <FocusRecentSessions
+          key={member.id}
+          exercise={member}
+          sessionId={sessionId}
+          verifiedSourcePresetId={verifiedSourcePresetId}
+          weightUnit={weightUnit}
+          named
+        />
+      ))}
     </View>
   );
 }

@@ -207,6 +207,13 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // formats render their own card / HUD at the top of it and drive set timing
   // themselves, so the hold screen and the post-set effort / PR flow, which
   // belong to a plain standard workout, stay off for them.
+  // The interval HUD moves the phase one past the last when the clock runs out.
+  const clockFinished = useActiveWorkoutStore(
+    (s) =>
+      s.workoutFormat !== 'standard' &&
+      s.intervalPhases.length > 0 &&
+      s.intervalPhaseIndex >= s.intervalPhases.length
+  );
   const standardFocus =
     (workoutFormat ?? 'standard') === 'standard' && !guidedWorkoutEnabled;
   // A standard-format rest that is running blocks logging a new set (the
@@ -1440,13 +1447,16 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // Under the sets only once none is left to log: while one is, they would
   // compete with Log set and move with the number of sets (#4825). Until then
   // both are in the exercise list and the workout menu. A clock-driven format
-  // can end with rounds left, so it keeps them.
+  // can end with rounds left, so there the end of its clock shows them too.
+  // For time has no such end: finishing is the End workout tap itself.
   const setsLeft = session.exercises.some((exercise) =>
     exercise.sets.some((set) => completedSetIds[String(set.id)] == null)
   );
-  const footerButtons =
-    setsLeft && (workoutFormat ?? 'standard') === 'standard' ? null : (
-      <>
+  const showEndButton =
+    !setsLeft || clockFinished || workoutFormat === 'for_time';
+  const footerButtons = showEndButton ? (
+    <>
+      {(!setsLeft || clockFinished) && (
         <Button
           variant="ghost"
           onPress={handleAddExercise}
@@ -1454,16 +1464,17 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         >
           {t('workout.addExercise', { defaultValue: 'Add an Exercise' })}
         </Button>
+      )}
 
-        <Button
-          variant="primary"
-          onPress={handleConfirmEnd}
-          className="mt-2 mb-2 mx-1"
-        >
-          {t('workout.endWorkout', { defaultValue: 'End Workout' })}
-        </Button>
-      </>
-    );
+      <Button
+        variant="primary"
+        onPress={handleConfirmEnd}
+        className="mt-2 mb-2 mx-1"
+      >
+        {t('workout.endWorkout', { defaultValue: 'End Workout' })}
+      </Button>
+    </>
+  ) : null;
   // The focused cell stays clear of the keyboard bar riding on top of the
   // keyboard, and of the rest row it carries while a rest runs.
   const keyboardBottomOffset =

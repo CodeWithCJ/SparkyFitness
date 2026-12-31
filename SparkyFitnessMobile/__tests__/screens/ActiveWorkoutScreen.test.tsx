@@ -2013,10 +2013,27 @@ describe('ActiveWorkoutScreen focus view', () => {
     alertSpy.mockRestore();
   });
 
-  it('keeps End Workout under a clock-driven format with rounds left', () => {
-    useActiveWorkoutStore.setState({ workoutFormat: 'amrap' });
-    const { getByText } = renderScreen();
+  it('shows the end buttons in a clock-driven format once its clock runs out', () => {
+    useActiveWorkoutStore.setState({
+      workoutFormat: 'amrap',
+      intervalPhases: [{ phaseIndex: 0 }] as never,
+      intervalPhaseIndex: 0,
+    });
+    const { getByText, queryByText } = renderScreen();
+    expect(queryByText('End Workout')).toBeNull();
+    expect(queryByText('Add an Exercise')).toBeNull();
+    act(() => {
+      useActiveWorkoutStore.setState({ intervalPhaseIndex: 1 });
+    });
     expect(getByText('End Workout')).toBeTruthy();
+    expect(getByText('Add an Exercise')).toBeTruthy();
+  });
+
+  it('keeps only End Workout under For time, where it stops the clock', () => {
+    useActiveWorkoutStore.setState({ workoutFormat: 'for_time' });
+    const { getByText, queryByText } = renderScreen();
+    expect(getByText('End Workout')).toBeTruthy();
+    expect(queryByText('Add an Exercise')).toBeNull();
   });
 
   it("hands the exercise list each exercise's next set once it is open", () => {
