@@ -119,6 +119,8 @@ interface SetEditorProps {
   onOpenPlateCalculator: (setId: string, weightKg?: number | null) => void;
   onActivateRpe: (setKey: string) => void;
   onDeleteSet: (setId: string) => void;
+  /** Opens the rest picker for an exercise's sets. */
+  onPressRest: (entryId: string) => void;
   onPressMetricHeader: (anchor: AnchorRect, clampedToRpe: boolean) => void;
   onPressSetType: (setId: string, anchor: AnchorRect) => void;
   onToggleSetDetail: (setKey: string) => void;
@@ -164,7 +166,6 @@ interface Props extends SetEditorProps, HistoryProps {
   onAddExercise?: () => void;
   /** The quick change for a busy machine, as on the Now card. */
   onSwap: (entryId: string) => void;
-  /** Opens the rest picker for an exercise's sets. */
   /** The exercise whose note editor the overflow menu opened, if any. */
   noteEditorEntryId: string | null;
   onCommitExerciseNote: (entryId: string, text: string) => void;
@@ -1172,6 +1173,8 @@ function ActiveWorkoutFocusView({
                     onCompleteSet={setEditorProps.onCompleteSet}
                     onCommitField={setEditorProps.onCommitField}
                     onAddSet={setEditorProps.onAddSet}
+                    onDeleteSet={setEditorProps.onDeleteSet}
+                    onPressRest={setEditorProps.onPressRest}
                     onPressOverflow={onPressOverflow}
                   />
                 </AwayFrame>

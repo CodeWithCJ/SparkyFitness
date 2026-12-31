@@ -909,6 +909,7 @@
         "weightHeader": "Weight ({{unit}})",
         "weightInput": "Weight for set {{setNumber}}",
         "repsInput": "Reps for set {{setNumber}}",
+        "removeLast": "Remove the last set",
         "repsShort": "Reps",
         "effortInput": "{{metric}} for set {{setNumber}}",
         "increaseWeight": "Increase weight for set {{setNumber}}",
@@ -962,6 +963,7 @@
         "logGoTo": "Log set · go to {{badge}}",
         "seconds": "Sec",
         "addRound": "Add round",
+        "removeRound": "Remove last round",
         "matchRounds_one": "Match sets to {{count}} round",
         "matchRounds_other": "Match sets to {{count}} rounds",
         "done": "Superset done"

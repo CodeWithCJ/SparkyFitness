@@ -1843,6 +1843,9 @@ export function setTypeLetter(
   }
 }
 
+/** The longest rest a set can be given. */
+export const MAX_REST_SEC = 1800;
+
 /** Working-set numbers per set index; warmup/drop/failure rows repeat the previous number (they render a letter instead). */
 export function buildWorkingSetNumbers(
   sets: Pick<WorkoutCardSet, 'set_type'>[]

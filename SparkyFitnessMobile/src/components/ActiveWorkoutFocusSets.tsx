@@ -88,6 +88,7 @@ import {
   useAppPreferencesStore,
   type ActiveWorkoutMetricColumn,
 } from '../stores/appPreferencesStore';
+import FocusSetRestRow from './FocusSetRestRow';
 import FocusSetWheelSheet, { useSetWheels } from './FocusSetWheelSheet';
 import UnitChip from './UnitChip';
 import type { ExerciseUnitKind } from '../utils/exerciseUnits';
@@ -133,6 +134,8 @@ interface Props {
   onActivateRpe: (setKey: string) => void;
   /** Deletes a set: from the detail panel, or by long-press without `onToggleSetDetail`. */
   onDeleteSet?: (setId: string) => void;
+  /** Opens the Rest period page for the exercise. */
+  onPressRest?: (entryId: string) => void;
   /** Change the shared effort / metric column; anchored to the header. */
   onPressMetricHeader: (anchor: AnchorRect, clampedToRpe: boolean) => void;
   /** Opens the set-type menu from a set's number. */
@@ -230,6 +233,8 @@ interface FocusSetRowProps {
   onCommitField: (setId: string, patch: ActiveSetPatch) => void;
   onActivateRpe: (setKey: string) => void;
   onDeleteSet?: (setId: string) => void;
+  /** Opens the Rest period page for the exercise. */
+  onPressRest?: (entryId: string) => void;
   onPressSetType?: (setId: string, anchor: AnchorRect) => void;
   /** Long-press toggles the set's detail panel; without it, deletes the set. */
   onToggleSetDetail?: (setKey: string) => void;
@@ -273,6 +278,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
   onCommitField,
   onActivateRpe,
   onDeleteSet,
+  onPressRest,
   onPressSetType,
   onToggleSetDetail,
   bodyWeightKg,
@@ -480,7 +486,10 @@ const FocusSetRow = React.memo(function FocusSetRow({
     return focusWithAndroidImeRetry(ref);
   }, [isFocused, activeField, inputRefFor]);
   const isCurrent = state === 'current';
-  const wheels = useSetWheels(weightInputRef, repsInputRef, isCurrent);
+  const wheels = useSetWheels(
+    { weight: weightInputRef, reps: repsInputRef },
+    isCurrent
+  );
   const effortLabel =
     effortField === 'rir'
       ? t('activeWorkout.setRow.rir', { defaultValue: 'RIR' })
@@ -763,6 +772,12 @@ const FocusSetRow = React.memo(function FocusSetRow({
             </Text>
           </Pressable>
         </View>
+        <FocusSetRestRow
+          setId={setId}
+          onOpenRest={onPressRest ? () => onPressRest(entryId) : undefined}
+          onDelete={onDeleteSet ? () => onDeleteSet(setId) : undefined}
+          setNumber={setNumber}
+        />
         {wheels.open && (
           <FocusSetWheelSheet
             title={t('activeWorkout.focus.hero.label', {
@@ -1010,6 +1025,7 @@ function ActiveWorkoutFocusSets({
   onAddSet,
   onActivateRpe,
   onDeleteSet,
+  onPressRest,
   onPressMetricHeader,
   onPressSetType,
   onToggleSetDetail,
@@ -1095,6 +1111,13 @@ function ActiveWorkoutFocusSets({
       : firstToDo != null
         ? String(firstToDo.id)
         : null;
+  // Only a set nothing is logged on goes in one tap; the held one stays.
+  const lastSet = exercise.sets.at(-1);
+  const canRemoveLast =
+    lastSet != null &&
+    exercise.sets.length > 1 &&
+    holdCard == null &&
+    completedSetIds[String(lastSet.id)] == null;
   const effortHeader = (() => {
     switch (effectiveColumn) {
       case 'rir':
@@ -1413,6 +1436,7 @@ function ActiveWorkoutFocusSets({
             onCommitField={onCommitField}
             onActivateRpe={onActivateRpe}
             onDeleteSet={onDeleteSet}
+            onPressRest={onPressRest}
             isFocused={isFocused}
             activeField={focusedField}
             nextSetKey={
@@ -1462,6 +1486,21 @@ function ActiveWorkoutFocusSets({
         return (
           <React.Fragment key={renderKey}>
             {holdSetId === setId ? (holdCard ?? holdReadyCard ?? row) : row}
+            {/* The stepper card carries its own. */}
+            {!stepperRows && setId === currentSetId && (
+              <FocusSetRestRow
+                setId={setId}
+                onOpenRest={
+                  onPressRest ? () => onPressRest(exercise.id) : undefined
+                }
+                onDelete={
+                  onDeleteSet && holdCard == null
+                    ? () => onDeleteSet(setId)
+                    : undefined
+                }
+                setNumber={set.set_number}
+              />
+            )}
             {modality === 'duration_distance' && (
               <CardioSetTargets
                 set={set}
@@ -1485,24 +1524,41 @@ function ActiveWorkoutFocusSets({
           </React.Fragment>
         );
       })}
-      <Pressable
-        onPress={() => onAddSet(exercise.id)}
-        accessibilityRole="button"
-        accessibilityLabel={t('activeWorkout.exercise.addSet', {
-          defaultValue: 'Add set to {{name}}',
-          name:
-            exercise.exercise_snapshot?.name ??
-            t('workout.exercise', { defaultValue: 'Exercise' }),
-        })}
-        className="mt-1 min-h-12 flex-row items-center justify-center gap-2 rounded-full bg-raised active:opacity-70"
-      >
-        <Icon name="add" size={18} color={textPrimary} weight="bold" />
-        <Text className="text-base font-bold text-text-primary">
-          {t('activeWorkout.exercise.addSetLabel', {
-            defaultValue: 'Add set',
+      <View className="mt-1 flex-row gap-2">
+        <Pressable
+          onPress={() => onAddSet(exercise.id)}
+          accessibilityRole="button"
+          accessibilityLabel={t('activeWorkout.exercise.addSet', {
+            defaultValue: 'Add set to {{name}}',
+            name:
+              exercise.exercise_snapshot?.name ??
+              t('workout.exercise', { defaultValue: 'Exercise' }),
           })}
-        </Text>
-      </Pressable>
+          className="min-h-12 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-raised active:opacity-70"
+        >
+          <Icon name="add" size={18} color={textPrimary} weight="bold" />
+          <Text className="text-base font-bold text-text-primary">
+            {t('activeWorkout.exercise.addSetLabel', {
+              defaultValue: 'Add set',
+            })}
+          </Text>
+        </Pressable>
+        {onDeleteSet != null && lastSet != null && (
+          <Pressable
+            testID="focus-remove-last-set"
+            onPress={() => onDeleteSet(String(lastSet.id))}
+            disabled={!canRemoveLast}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canRemoveLast }}
+            accessibilityLabel={t('activeWorkout.focus.sets.removeLast', {
+              defaultValue: 'Remove the last set',
+            })}
+            className={`h-12 w-12 items-center justify-center rounded-full bg-raised active:opacity-70 ${canRemoveLast ? '' : 'opacity-40'}`}
+          >
+            <Icon name="remove" size={18} color={textPrimary} weight="bold" />
+          </Pressable>
+        )}
+      </View>
       {/* Below the table so the current-set card stays near the top. */}
       {bodyweightExercise && (
         <BodyweightBanner bodyWeightKg={bodyWeightKg} weightUnit={weightUnit} />

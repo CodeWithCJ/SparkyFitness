@@ -1541,3 +1541,38 @@ describe('weight and reps wheels (#4825)', () => {
     expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { reps: 11 });
   });
 });
+
+describe('deleting sets', () => {
+  const two = [makeSet(), makeSet({ id: 102, set_number: 2 })];
+
+  it('deletes the current set from its card, whatever the exercise tracks', () => {
+    for (const modality of ['weight_reps', 'duration'] as const) {
+      const { callbacks, unmount } = renderSets({
+        sets: two,
+        modality,
+        activeSetId: '101',
+        withDelete: true,
+      });
+      fireEvent.press(screen.getByTestId('focus-set-delete'));
+      expect(callbacks.onDeleteSet).toHaveBeenCalledWith('101');
+      unmount();
+    }
+  });
+
+  it('takes the last set off beside Add set, but never a logged one', () => {
+    const { callbacks, rerenderSets } = renderSets({
+      sets: two,
+      activeSetId: '101',
+      withDelete: true,
+    });
+    fireEvent.press(screen.getByTestId('focus-remove-last-set'));
+    expect(callbacks.onDeleteSet).toHaveBeenCalledWith('102');
+    rerenderSets({
+      sets: two,
+      activeSetId: '101',
+      withDelete: true,
+      completedSetIds: { '102': 1 },
+    });
+    expect(screen.getByTestId('focus-remove-last-set')).toBeDisabled();
+  });
+});

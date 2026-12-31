@@ -24,18 +24,21 @@ const ITEM_HEIGHT = 48;
 /** Time the sheet needs to slide away before the keyboard opens. */
 const SHEET_CLOSE_MS = 350;
 
+type WheelField = 'weight' | 'reps' | 'seconds';
+
 /**
- * Opens the wheels from an editor's weight or reps, when Workout settings ask
+ * Opens the wheels from an editor's weight, reps or seconds, when Workout settings ask
  * for them; otherwise the press handlers are undefined and the numbers keep
  * the keyboard. `active` false (the set was logged elsewhere) closes them.
  */
 export function useSetWheels(
-  weightInputRef: React.RefObject<TextInputInstance | null>,
-  repsInputRef: React.RefObject<TextInputInstance | null>,
+  inputRefs: Partial<
+    Record<WheelField, React.RefObject<TextInputInstance | null>>
+  >,
   active = true
 ) {
   const enabled = useAppPreferencesStore((s) => s.focusSetInput === 'wheels');
-  const [field, setField] = useState<'weight' | 'reps' | null>(null);
+  const [field, setField] = useState<WheelField | null>(null);
   // Adjusted during render, so un-logging the set later does not reopen them.
   if (!active && field != null) setField(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -49,12 +52,13 @@ export function useSetWheels(
     open: field != null,
     onPressWeight: enabled ? () => setField('weight') : undefined,
     onPressReps: enabled ? () => setField('reps') : undefined,
+    onPressSeconds: enabled ? () => setField('seconds') : undefined,
     onClose: () => setField(null),
     /** Hands over to the keyboard, on the number that was tapped. */
     onType: () => {
-      const input = field === 'reps' ? repsInputRef : weightInputRef;
+      const input = field != null ? inputRefs[field] : undefined;
       timerRef.current = setTimeout(
-        () => input.current?.focus(),
+        () => input?.current?.focus(),
         SHEET_CLOSE_MS
       );
     },
@@ -136,9 +140,13 @@ function WheelColumn({
 interface Props {
   title: string;
   weight?: SetWheel;
-  reps: SetWheel;
+  reps?: SetWheel;
+  /** A timed hold's length. */
+  seconds?: SetWheel;
   /** Logs the set; left out while a logged set is being corrected. */
   onLog?: () => void;
+  /** Names that button when it is not "Log set" (a hold starts instead). */
+  logLabel?: string;
   logDisabled?: boolean;
   /** Closes the sheet and opens the keyboard for an exact value. */
   onType: () => void;
@@ -146,7 +154,7 @@ interface Props {
 }
 
 /**
- * Weight and reps on two wheels, for a tired thumb between sets (#4825). Mount
+ * Weight and reps (or a hold's seconds) on wheels, for a tired thumb between sets (#4825). Mount
  * it to open it. Each pick is written to the set at once, as the +/- buttons
  * do, so closing the sheet any way keeps it.
  */
@@ -154,7 +162,9 @@ function FocusSetWheelSheet({
   title,
   weight,
   reps,
+  seconds,
   onLog,
+  logLabel,
   logDisabled = false,
   onType,
   onClose,
@@ -169,6 +179,7 @@ function FocusSetWheelSheet({
   ]) as [string, string];
   const [weightMoving, setWeightMoving] = useState(false);
   const [repsMoving, setRepsMoving] = useState(false);
+  const [secondsMoving, setSecondsMoving] = useState(false);
   const dismiss = useCallback(() => sheetRef.current?.dismiss(), []);
   useSheetHardwareBack(true, dismiss);
   useEffect(() => {
@@ -204,23 +215,35 @@ function FocusSetWheelSheet({
               onMovingChange={setWeightMoving}
             />
           )}
-          <WheelColumn
-            wheel={reps}
-            testID="focus-wheel-reps"
-            onMovingChange={setRepsMoving}
-          />
+          {reps != null && (
+            <WheelColumn
+              wheel={reps}
+              testID="focus-wheel-reps"
+              onMovingChange={setRepsMoving}
+            />
+          )}
+          {seconds != null && (
+            <WheelColumn
+              wheel={seconds}
+              testID="focus-wheel-seconds"
+              onMovingChange={setSecondsMoving}
+            />
+          )}
         </View>
         {onLog != null ? (
           // A wheel still spinning has not reported its value yet.
           <Button
             variant="primary"
-            disabled={logDisabled || weightMoving || repsMoving}
+            disabled={
+              logDisabled || weightMoving || repsMoving || secondsMoving
+            }
             onPress={() => {
               dismiss();
               onLog();
             }}
           >
-            {t('activeWorkout.focus.hero.logSet', { defaultValue: 'Log set' })}
+            {logLabel ??
+              t('activeWorkout.focus.hero.logSet', { defaultValue: 'Log set' })}
           </Button>
         ) : (
           <Button variant="primary" onPress={dismiss}>

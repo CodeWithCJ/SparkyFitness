@@ -216,6 +216,7 @@ const handlers = {
   onActivateSet: jest.fn(),
   onRegisterAccessoryHandle: jest.fn(),
   onDeleteSet: jest.fn(),
+  onPressRest: jest.fn(),
   onDismissKeyboard: jest.fn(),
   onPressMetricHeader: jest.fn(),
   onPressSetType: jest.fn(),
@@ -1072,6 +1073,152 @@ describe('ActiveWorkoutFocusView', () => {
         weight: 20,
       });
       expect(order).toEqual(['commit:h-0', 'start:h-0']);
+    });
+
+    describe('wheels, rest and delete', () => {
+      const timed = (modality: string) => {
+        const hold = makeExercise('h', 'Weighted Plank', { superset_group: 1 });
+        hold.exercise_snapshot = { ...hold.exercise_snapshot, modality };
+        return {
+          exercises: [
+            hold,
+            makeExercise('b', 'Lateral Raise', { superset_group: 1 }),
+          ],
+        };
+      };
+      const holdBorders = new Map([
+        ['h', { color: '#c8a2ff', isLast: false }],
+        ['b', { color: '#c8a2ff', isLast: true }],
+      ]);
+      const list = (id: string) => screen.getByTestId(id);
+
+      beforeEach(() => {
+        jest.clearAllMocks();
+        useAppPreferencesStore.setState({ focusSetInput: 'wheels' });
+      });
+
+      it("picks a hold's seconds on a wheel and starts it from there", () => {
+        const start = jest.fn();
+        render(
+          viewElement(
+            'h',
+            {
+              supersetBorders: holdBorders,
+              activeSetId: 'h-0',
+              hold: { ...IDLE_HOLD, start },
+            },
+            timed('duration')
+          )
+        );
+        const card = screen.getByTestId('focus-superset-round-card');
+        fireEvent.press(
+          within(card).getByRole('button', { name: 'Hold time in seconds' })
+        );
+        expect(screen.queryByTestId('focus-wheel-reps')).toBeNull();
+        fireEvent(list('focus-wheel-seconds'), 'accessibilityAction', {
+          nativeEvent: { actionName: 'increment' },
+        });
+        expect(handlers.onCommitField).toHaveBeenCalledWith('h-0', {
+          duration: expect.any(Number),
+        });
+        fireEvent.press(
+          screen.getAllByRole('button', { name: 'Start hold' }).at(-1)!
+        );
+        expect(start).toHaveBeenCalled();
+      });
+
+      it("picks a weighted hold's weight on a wheel", () => {
+        render(
+          viewElement(
+            'h',
+            { supersetBorders: holdBorders, activeSetId: 'h-0' },
+            timed('weight_duration')
+          )
+        );
+        const card = screen.getByTestId('focus-superset-round-card');
+        fireEvent.press(within(card).getByRole('button', { name: 'kg' }));
+        expect(list('focus-wheel-weight')).toBeTruthy();
+        expect(screen.queryByTestId('focus-wheel-reps')).toBeNull();
+      });
+
+      it('opens weight and seconds together on a finished hold', () => {
+        render(
+          viewElement(
+            'h',
+            {
+              supersetBorders: holdBorders,
+              activeSetId: 'b-0',
+              completedSetIds: { 'h-0': 1 },
+            },
+            timed('weight_duration')
+          )
+        );
+        const row = screen.getByTestId('focus-superset-step-h-0');
+        fireEvent.press(within(row).getByRole('button', { expanded: false }));
+        fireEvent.press(within(row).getByRole('button', { name: 'kg' }));
+        expect(list('focus-wheel-weight')).toBeTruthy();
+        expect(list('focus-wheel-seconds')).toBeTruthy();
+      });
+
+      it('deletes the current set, any other set, or the last round', () => {
+        render(
+          viewElement(
+            'a',
+            { supersetBorders: borders, activeSetId: 'a-0' },
+            superset
+          )
+        );
+        fireEvent.press(screen.getByTestId('focus-set-delete'));
+        expect(handlers.onDeleteSet).toHaveBeenLastCalledWith('a-0');
+        fireEvent.press(screen.getAllByLabelText('Delete set 2')[0]);
+        expect(handlers.onDeleteSet).toHaveBeenLastCalledWith('a-1');
+        handlers.onDeleteSet.mockClear();
+        fireEvent.press(screen.getByTestId('focus-superset-remove-round'));
+        expect(handlers.onDeleteSet.mock.calls).toEqual([['a-1'], ['b-1']]);
+      });
+
+      it('keeps a last round that has something logged in it', () => {
+        render(
+          viewElement(
+            'a',
+            {
+              supersetBorders: borders,
+              activeSetId: 'a-0',
+              completedSetIds: { 'b-1': 1 },
+            },
+            superset
+          )
+        );
+        expect(
+          screen.getByTestId('focus-superset-remove-round')
+        ).toBeDisabled();
+      });
+
+      it('shows the round rest and changes it for every member in one tap', () => {
+        useActiveWorkoutStore.getState().startWorkout(superset);
+        useActiveWorkoutStore.getState().setExerciseRest('a', 90);
+        render(
+          viewElement(
+            'a',
+            { supersetBorders: borders, activeSetId: 'a-0' },
+            superset
+          )
+        );
+        const row = screen.getByTestId('focus-set-rest-row');
+        expect(within(row).getByText('Round Rest')).toBeTruthy();
+        expect(within(row).getByText('1:30')).toBeTruthy();
+        fireEvent.press(within(row).getByLabelText('Add 15 seconds'));
+        expect(within(row).getByText('1:45')).toBeTruthy();
+        const rests = useActiveWorkoutStore
+          .getState()
+          .session!.exercises.map((e) => e.sets.map((s) => s.rest_time));
+        expect(rests.slice(0, 2)).toEqual([
+          [105, 105],
+          [105, 105],
+        ]);
+        fireEvent.press(screen.getByTestId('focus-set-rest-value'));
+        expect(handlers.onPressRest).toHaveBeenCalledWith('a');
+      });
     });
 
     it('shows the page from either member, with no open-alone buttons', () => {

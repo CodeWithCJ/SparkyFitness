@@ -1024,9 +1024,16 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     useActiveWorkoutStore.getState().addSetToExercise(entryId);
   }, []);
 
+  const handlePressRest = useCallback(
+    (entryId: string) => handlePressRestChip(entryId, null),
+    [handlePressRestChip]
+  );
+
   const handleDeleteSet = useCallback(
     (setId: string) => {
       const store = useActiveWorkoutStore.getState();
+      // The row can go while it holds the keyboard.
+      if (focusedSetKeyRef.current != null) handleAccessoryDone();
       const exercise = store.session?.exercises.find((e) =>
         e.sets.some((s) => String(s.id) === setId)
       );
@@ -1059,7 +1066,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       }
       store.deleteSet(setId);
     },
-    [t]
+    [t, handleAccessoryDone]
   );
 
   const [setTypeMenu, setSetTypeMenu] = useState<{
@@ -1632,6 +1639,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             onUncomplete={handleUncomplete}
             onCommitField={handleCommitField}
             onDeleteSet={handleDeleteSet}
+            onPressRest={handlePressRest}
             onPressMetricHeader={handlePressMetricHeader}
             onPressSetType={handlePressSetType}
             onToggleSetDetail={handleToggleSetDetail}
@@ -1727,7 +1735,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         onPressThumb={handlePressThumb}
         onToggleExerciseNote={handleToggleExerciseNote}
         onReplaceExercise={handleReplaceExercise}
-        onPressRest={(entryId) => handlePressRestChip(entryId, null)}
+        onPressRest={handlePressRest}
         canAddWarmups={canAddWarmups}
         onAddWarmups={handleAddWarmups}
         onClearExerciseSets={handleClearExerciseSets}

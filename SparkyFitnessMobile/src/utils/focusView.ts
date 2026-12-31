@@ -79,6 +79,11 @@ export function machineStackStepper(
 /** How far the reps wheel reaches. */
 export const REPS_WHEEL_RANGE = { max: 100 };
 
+/** Seconds a hold's -/+ tap (or a turn of its wheel) moves its length. */
+export const HOLD_STEP_SEC = 5;
+/** How far the hold wheel reaches; the shortest hold is one step. */
+export const HOLD_WHEEL_RANGE = { min: HOLD_STEP_SEC, max: 600 };
+
 /** How far the weight wheel reaches; an assisted bodyweight set goes below 0. */
 export function weightWheelRange(
   unit: 'kg' | 'lbs',
