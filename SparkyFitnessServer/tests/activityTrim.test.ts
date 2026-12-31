@@ -100,7 +100,8 @@ describe('trimming a recorded activity', () => {
         ? { ...point, lat: undefined, lon: undefined }
         : point
     );
-    expect(suggestTrimEnd(sparse, true)).toBeNull();
+    // A ride: the drive-speed rule is for runs and would answer here instead.
+    expect(suggestTrimEnd(sparse, false)).toBeNull();
   });
 
   it('does not cut a stop that the person moved on from without a position', () => {
@@ -110,9 +111,11 @@ describe('trimming a recorded activity', () => {
       { seconds: 600, mps: 3, hr: 150 },
     ]);
     const sensorOnly = resumed.map((point, i) =>
-      i > 1000 ? { ...point, lat: undefined, lon: undefined } : point
+      i > 1000
+        ? { ...point, lat: undefined, lon: undefined, speed: 3 }
+        : point
     );
-    expect(suggestTrimEnd(sensorOnly, true)).toBeNull();
+    expect(suggestTrimEnd(sensorOnly, false)).toBeNull();
   });
 
   it('makes distance, time, heart rate and zones follow the cut', () => {
