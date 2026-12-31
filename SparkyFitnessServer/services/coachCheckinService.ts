@@ -873,7 +873,10 @@ async function runWorkoutScanForUser(
           context,
           { day, slot, exerciseEntryId: pending.sessionKey },
           {
-            workout: pending.first.exercise_name ?? 'workout',
+            workout:
+              pending.first.exercise_preset_entry_name ||
+              pending.first.exercise_name ||
+              'workout',
             workout_minutes: Math.round(pending.minutes),
           },
           { deadlineMs: coachDeadlineMs, signal: shutdownSignal }

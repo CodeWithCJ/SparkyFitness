@@ -325,7 +325,7 @@ export async function rateProgramWorkout(
 const clockNow = (): number => Date.now();
 
 /** The current program status, or null when none is active. */
-export function useRunProgram(): {
+export function useRunProgram(queryEnabled = true): {
   /** The program as the server holds it, including its logs, or null. */
   program: RunProgramResponse | null;
   /** The place in the program, even while it is switched off. */
@@ -354,6 +354,7 @@ export function useRunProgram(): {
   const { data, isSuccess, isError, refetch } = useQuery({
     queryKey: runProgramQueryKey,
     queryFn: load,
+    enabled: queryEnabled,
     // Always re-read on opening a screen: the assistant may have changed it.
     staleTime: 0,
   });

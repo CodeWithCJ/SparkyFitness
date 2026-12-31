@@ -48,18 +48,30 @@ const mockUseIsFocused = useIsFocused as jest.MockedFunction<
   typeof useIsFocused
 >;
 
+// The saved machines, read for plate-loaded machines an exercise names.
+jest.mock('../../src/hooks/useGymMachines', () => ({
+  useGymMachines: () => ({ machines: [] }),
+}));
+jest.mock('../../src/hooks/useExerciseEquipmentLinks', () => ({
+  useExerciseEquipmentLinks: () => ({ links: new Map(), isLoading: false }),
+  useSetExerciseEquipmentLinkMutation: () => ({
+    mutate: jest.fn(),
+    isPending: false,
+  }),
+}));
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: jest.fn(() => ({ preferences: null })),
 }));
 
 // Warm-ups read the bar weight; the standard set stands in for the server's.
+let mockPlateInventoryLoading = false;
 jest.mock('../../src/hooks/usePlateInventory', () => {
   const { presetInventory } = jest.requireActual('@workspace/shared');
   return {
     usePlateInventory: (unit: 'kg' | 'lbs') => ({
       inventory: presetInventory(unit),
       hasSaved: false,
-      isLoading: false,
+      isLoading: mockPlateInventoryLoading,
       isError: false,
       refetch: jest.fn(),
     }),
@@ -757,6 +769,17 @@ describe('ActiveWorkoutScreen overflow menu wiring', () => {
     act(() => useActiveWorkoutStore.getState().completeSet(String(first.id)));
     fireEvent.press(getByTestId('card-ex-b-overflow'));
     expect(sheetItemKeys()).not.toContain('warmups');
+  });
+
+  it('offers no warm-ups until the plates and bars are read', () => {
+    mockPlateInventoryLoading = true;
+    try {
+      const { getByTestId } = renderScreen();
+      fireEvent.press(getByTestId('card-ex-b-overflow'));
+      expect(sheetItemKeys()).not.toContain('warmups');
+    } finally {
+      mockPlateInventoryLoading = false;
+    }
   });
 
   it('offers no warm-ups for a timed exercise or a set without a weight', () => {

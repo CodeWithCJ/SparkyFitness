@@ -22,6 +22,7 @@ import {
   computeCalorieBalance,
   deviceProjectionTotalOf,
   projectionExtraKcal,
+  weeklyBudgetShiftKcal,
   resolveDeviceProjectionSnapshot,
 } from './calorieBalanceService.js';
 
@@ -157,6 +158,7 @@ async function getDashboardStats(
       userPreferences: dayPreferences,
       measurements,
       extraGoalKcal: projectionExtraKcal(goals),
+      weeklyBudgetShiftKcal: weeklyBudgetShiftKcal(goals),
       ...deviceProjectionSnapshot,
       usualActivityCalories,
     });

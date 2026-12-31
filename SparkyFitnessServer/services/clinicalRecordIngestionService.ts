@@ -25,6 +25,8 @@ import type {
 import {
   compareDays,
   findLabMarkerPreset,
+  labMarkerAliasLookups,
+  resolveLabMarkerAlias,
   todayInZone,
 } from '@workspace/shared';
 
@@ -183,11 +185,26 @@ export async function executeClinicalImport(
       };
       const normUnit = (unit?: string | null) =>
         (unit ?? '').trim().toLowerCase();
+      // Fasting Glucose and Glucose are one marker for the duplicate check:
+      // older imports stored glucose results on the fasting one.
+      const keyToken = (key: string) =>
+        `key:${key === 'fasting_glucose' ? 'glucose' : key}`;
       const labSignature = (lab: ParsedLab) => {
         const preset = resolvePreset(lab);
-        const markerToken = preset
-          ? `key:${preset.key}`
-          : `name:${lab.markerName.trim().toLowerCase()}`;
+        // Where the result will land: through the user's merges and names, as
+        // importLabReport resolves it.
+        const alias = resolveLabMarkerAlias(
+          aliasLookups,
+          lab.markerName,
+          preset?.key
+        );
+        const markerToken = alias
+          ? alias.marker_key
+            ? keyToken(alias.marker_key)
+            : `name:${customNameById.get(alias.custom_marker_id ?? '') ?? ''}`
+          : preset
+            ? keyToken(preset.key)
+            : `name:${lab.markerName.trim().toLowerCase()}`;
         return `${markerToken}|${lab.entryDate}|${Number(lab.valueNumeric)}|${normUnit(lab.unit)}`;
       };
 
@@ -207,6 +224,18 @@ export async function executeClinicalImport(
           actor
         ),
       ]);
+      const existingAliases = await labResultRepository.listLabMarkerAliases(
+        userId,
+        actor
+      );
+      const existingNames = await labResultRepository.listLabMarkerNames(
+        userId,
+        actor
+      );
+      const aliasLookups = labMarkerAliasLookups(
+        existingAliases || [],
+        existingNames || []
+      );
       const customNameById = new Map<string, string>(
         (existingMarkers || []).map((m) => [m.id, m.name.trim().toLowerCase()])
       );
@@ -215,7 +244,7 @@ export async function executeClinicalImport(
           continue;
         }
         const markerToken = r.marker_key
-          ? `key:${r.marker_key}`
+          ? keyToken(r.marker_key)
           : r.custom_marker_id && customNameById.has(r.custom_marker_id)
             ? `name:${customNameById.get(r.custom_marker_id)}`
             : null;

@@ -3,6 +3,10 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
+import {
+  packHealthMetricSamplesBody,
+  type HealthMetricSamplesWriteBody,
+} from '@workspace/shared';
 import errorHandler from '../middleware/errorHandler.js';
 import genericHealthRoutes from '../routes/genericHealthRoutes.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
@@ -538,4 +542,37 @@ describe('POST /api/generic-health/samples', () => {
       isRequestAllowedForReadOnlyKey('POST', '/api/generic-health/samples')
     ).toBe(false);
   });
+});
+
+describe('POST /samples with packed samples (#4789)', () => {
+  it('stores the same rows as the plain body', async () => {
+    await request(app).post('/api/generic-health/samples').send(heartRateBody);
+    const plainCalls = structuredClone(upsertMock.mock.calls);
+    upsertMock.mockClear();
+
+    const packed = packHealthMetricSamplesBody(
+      heartRateBody as HealthMetricSamplesWriteBody
+    );
+    expect(packed).toHaveProperty('samples_packed');
+    const res = await request(app)
+      .post('/api/generic-health/samples')
+      .send(packed);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.samples_written).toBe(2);
+    expect(upsertMock.mock.calls).toEqual(plainCalls);
+  });
+
+  it.each(['v1;t,bpm;1761627600000', 'v2;t,bpm;1761627600000,60', 'junk', 5])(
+    'refuses %s',
+    async (samples_packed) => {
+      upsertMock.mockClear();
+      const { samples: _samples, ...rest } = heartRateBody;
+      const res = await request(app)
+        .post('/api/generic-health/samples')
+        .send({ ...rest, samples_packed });
+      expect(res.statusCode).toBe(400);
+      expect(upsertMock).not.toHaveBeenCalled();
+    }
+  );
 });

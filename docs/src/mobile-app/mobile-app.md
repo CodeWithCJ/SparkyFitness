@@ -44,10 +44,13 @@ Obtainium can pin this fingerprint, so it warns you if an update is signed with 
 
 ### Google Play Beta
 
-The Android version is available as a google play store beta. You can join the beta program to get early access to new features and updates:
+The Android version is available as a Google Play Store beta. You can join the beta program to get early access to new features and updates:
 
-1. First, join the [Google Play beta group](https://groups.google.com/g/sparkyfitness)
-2. Then you will have access to closed testing and can [download the beta here](https://play.google.com/store/apps/details?id=com.SparkyApps.SparkyFitnessMobile)
+1. Join the [Google Play beta group](https://groups.google.com/g/sparkyfitness).
+2. Opt in to closed testing using the [Google Play testing link](https://play.google.com/apps/testing/com.SparkyApps.SparkyFitnessMobile) while signed in to the same Google account that joined the group, and accept the tester invite.
+3. Once opted in, [download the beta on Google Play](https://play.google.com/store/apps/details?id=com.SparkyApps.SparkyFitnessMobile).
+
+Opening the Play Store link before accepting the tester invite returns a 404 page.
 
 ### Health Connect sync
 
@@ -67,13 +70,35 @@ Overnight HRV and resting heart rate appear on sleep entries when HRV and Restin
 | Devices           | Watch, NFC tags                                       |
 | Help & about      | What's New, View Logs, Share Diagnostic Report, About |
 
-**App Settings** holds the look of the app, the **Dashboard**, **Diary**, **Reports** and **Quick Actions** layouts, display units, and sound and haptics.
+**App Settings** holds the look of the app, the **Dashboard**, **Diary**, **Reports**, **Quick Actions** and **App Icon Shortcuts** layouts, display units, and sound and haptics. On Android, **App Icon Shortcuts** also lets you pin any shortcut directly to your home screen.
 
 Type in **Search settings** at the top to find a single setting. Tapping a setting opens its screen, scrolls to the setting and highlights it; tapping a screen's name just opens it.
 
 The **Library** tab lists its pages under **Food & drink**, **Training**, **Health** and **Progress**.
 
 The bottom bar and the title row get out of the way as you scroll down the Dashboard, Diary, Library or Settings, and return when you scroll up. Short pages keep them. They stay while a screen reader is on, and the bottom bar also stays while a workout or recording is running. With Liquid Glass on iPhone, iOS hides the header and shrinks the bottom bar, during a workout too.
+
+## Customize the Dashboard
+
+Open **Settings → App Settings → Dashboard** to manage your pages. Edit a page and choose **Add card** to see previews of the available cards. You can add each card once per page and give copies on different pages their own settings. The cards below use sample data in the layout editor and **Card settings**, so you can preview them offline or before logging any data. Your saved Dashboard shows your own data.
+
+| Card | What it shows |
+| --- | --- |
+| Activity Heart | Steps and logged exercise against your goals |
+| Body Composition | Weight, body fat, muscle mass and body water |
+| Goal Progress | Your daily calories, protein or water target |
+| Sleep Snapshot | The selected night's duration, score and stages |
+| Training Calendar | Planned and completed sessions in a week or month |
+| Next Workout | Training for the selected day and upcoming sessions, with **Start workout** for today’s ready workout |
+| Weekly Training | Sessions, minutes and plan completion by sport |
+| Muscle Map | Working sets by primary muscle. Tap the card to open Exercise Statistics. |
+| Training Readiness | Today's recovery signals and training guidance |
+| Live Workout Heart Rate | Current workout heart rate and zone |
+| Daily Scores | Recovery, Strain and Sleep with a trend at larger sizes |
+
+Use **Card settings** to change what an added card shows, including its **Show title** switch. Drag its resize handle to see more detail. The Training Calendar shows a month when it fills four columns and four rows. **Daily Scores** opens the score details for the selected day.
+
+**Back up your layout.** Use **Export layout** to save your pages and their card settings. **Import layout** can add those pages or replace the current layout. Backups with a resized **Daily Scores** card or custom score settings use version 3 and require an app version that supports it. Other layouts export as version 1. Older apps skip individual cards they don't recognize in a version 1 backup.
 
 ## Watch apps
 

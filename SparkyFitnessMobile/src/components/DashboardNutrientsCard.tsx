@@ -1,10 +1,9 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import { toDisplayCarbs } from '@workspace/shared';
 
-import Icon from './Icon';
+import DashboardNutrientsFrame from './dashboard/DashboardNutrientsFrame';
 import MacroCard from './MacroCard';
 import {
   dashboardNutrientMeta,
@@ -74,27 +73,14 @@ const DashboardNutrientsCard: React.FC<DashboardNutrientsCardProps> = ({
   if (items.length === 0) return null;
 
   return (
-    <View className="bg-surface rounded-xl p-3 mb-3 shadow-sm">
-      <Pressable
-        onPress={onOpenDetails}
-        className="flex-row justify-between items-center mb-2 px-1"
-      >
-        <Text className="text-md font-bold text-text-secondary">
-          {t('dashboard.nutrients', { defaultValue: 'Nutrients' })}
-        </Text>
-        <View className="flex-row items-center">
-          <Text className="text-xs font-semibold text-accent-primary mr-1">
-            {t('common.details', { defaultValue: 'Details' })}
-          </Text>
-          <Icon name="chevron-forward" size={14} color={accentColor} />
-        </View>
-      </Pressable>
-      <View className="flex-row flex-wrap justify-between">
-        {items.map(({ key, label, unit, consumed, goal }) => {
+    <DashboardNutrientsFrame onPressDetails={onOpenDetails}>
+      {(widthClassName) =>
+        items.map(({ key, label, unit, consumed, goal }) => {
           const isNetCarbs = key === 'carbs' && showNetCarbs;
           return (
             <MacroCard
               key={key}
+              widthClassName={widthClassName}
               testID={`dashboard-nutrient-${key}`}
               label={
                 isNetCarbs
@@ -139,9 +125,9 @@ const DashboardNutrientsCard: React.FC<DashboardNutrientsCardProps> = ({
               }
             />
           );
-        })}
-      </View>
-    </View>
+        })
+      }
+    </DashboardNutrientsFrame>
   );
 };
 

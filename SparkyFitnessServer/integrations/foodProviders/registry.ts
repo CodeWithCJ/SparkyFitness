@@ -37,6 +37,11 @@ export const FOOD_PROVIDER_ADAPTERS: Record<
   matvaretabellen: createCatalogAdapter('matvaretabellen', {
     carbsExcludeFiber: true,
   }),
+  cofid: createCatalogAdapter('cofid', { carbsExcludeFiber: true }),
+  frida: createCatalogAdapter('frida', { carbsExcludeFiber: true }),
+  ausnut: createCatalogAdapter('ausnut', { carbsExcludeFiber: true }),
+  ciqual: createCatalogAdapter('ciqual', { carbsExcludeFiber: true }),
+  opennutrition: createCatalogAdapter('opennutrition'),
   cooktool: cooktoolAdapter,
   nutrientgraph: nutrientGraphAdapter,
   'food-info': foodInfoAdapter,

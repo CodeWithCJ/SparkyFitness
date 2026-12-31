@@ -593,6 +593,16 @@ export function buildSettingsSearchIndex(
         ),
       ],
       [
+        'weekly-calorie-budget-enabled',
+        t('settings.weeklyCalorieBudget.title', 'Weekly calorie budget'),
+      ],
+      [
+        'weekly-calorie-budget-cap',
+        t('settings.weeklyCalorieBudget.maxShift', 'Largest daily change'),
+        undefined,
+        'weekly-calorie-budget-enabled',
+      ],
+      [
         'calorie-safety-floor-mode',
         t(
           'settings.goalMode.weeklySafetyFloorModeLabel',
@@ -605,6 +615,16 @@ export function buildSettingsSearchIndex(
           'calculationSettings.calorieBurnDedupMode',
           'Calorie burn deduplication'
         ),
+      ],
+      [
+        'workout-refuel',
+        t('calculationSettings.workoutRefuel.title', 'Workout refuel'),
+      ],
+      [
+        'workout-refuel-percentage',
+        t('calculationSettings.workoutRefuel.amount', 'How much to add back'),
+        undefined,
+        'workout-refuel',
       ],
       [
         'adjust-macros-with-exercise',

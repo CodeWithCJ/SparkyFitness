@@ -175,6 +175,14 @@ const WorkoutSplitsScreen: React.FC<Props> = ({ navigation, route }) => {
             {t('runnerRoutines.open', { defaultValue: 'For runners' })}
           </Button>
         </View>
+        <View className="mt-2">
+          <Button
+            variant="outline"
+            onPress={() => navigation.navigate('HybridRace')}
+          >
+            {t('splitClock.hybridRace', { defaultValue: 'Hybrid race' })}
+          </Button>
+        </View>
 
         {filters.map((filter) => (
           <View key={filter.id} className="mt-4" testID={`filter-${filter.id}`}>

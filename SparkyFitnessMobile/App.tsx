@@ -59,6 +59,9 @@ import {
   SafeImmunizationForm,
   SafeImmunizationImport,
   SafeImmunizations,
+  SafeInjuries,
+  SafeInjuryDetail,
+  SafeInjuryForm,
   SafeLabReportImport,
   SafeBodyCompositionScan,
   SafeLabImportRowEdit,
@@ -73,6 +76,7 @@ import {
   SafeSocialProfile,
   SafeSocialPeople,
   SafeSocialNotifications,
+  SafeAchievements,
   SafeChallenges,
   SafeChallengeDetail,
   SafeChallengeJoin,
@@ -84,6 +88,7 @@ import {
   SafeWorkoutSplits,
   SafeWorkoutFinder,
   SafeRunnerRoutines,
+  SafeHybridRace,
   SafeWorkoutSplitImport,
   SafeWorkoutProgramImport,
   SafeRunProgramEdit,
@@ -177,12 +182,15 @@ import {
   SafeNutrientDisplaySettings,
   SafeAllergenSettings,
   SafeDashboardSettings,
+  SafeDashboardPages,
+  SafeDashboardPageEditor,
   SafeHealthTrendsSettings,
   SafeCoachSettings,
   SafeWatchSettings,
   SafeWatchComplications,
   SafeWatchComplicationEdit,
   SafeAddMenuSettings,
+  SafeAppIconShortcutsSettings,
   SafeDiarySettings,
   SafeOfflineSettings,
   SafeCustomCategories,
@@ -283,6 +291,7 @@ import TrackerWidgetSync from './src/components/TrackerWidgetSync';
 import MfaRequirementGate from './src/components/MfaRequirementGate';
 import SeasonalLayer from './src/components/seasonal/SeasonalLayer';
 import SymptomNudgeReconciler from './src/components/SymptomNudgeReconciler';
+import AchievementNews from './src/components/achievements/AchievementNews';
 import ChallengeWeekNotificationReconciler from './src/components/ChallengeWeekNotificationReconciler';
 import { useNativeIOSTabsActive, useNativeIOSHeadersActive } from './src/services/nativeTabBarPreference';
 import { useWidgetLanguageRefresh } from './src/hooks/useWidgetLanguageRefresh';
@@ -613,7 +622,11 @@ function AppContent() {
         // The medication widgets.
         MedicationsList: 'medications',
         ChatSettings: 'settings/voice',
+        DashboardSettings: 'settings/dashboard',
+        DashboardPages: 'settings/dashboard/pages',
+        DashboardPageEditor: 'settings/dashboard/pages/edit/:pageId?',
         HeartRateZonesSettings: 'settings/heart-rate-zones',
+        AppIconShortcutsSettings: 'settings/app-icon-shortcuts',
         // Tapping the workout Live Activity opens its associated URL.
         ActiveWorkout: 'active-workout',
         // The run Live Activity opens the recording screen.
@@ -624,6 +637,8 @@ function AppContent() {
         RouteGenerate: 'routes/generate',
         // Planned against completed training: sparkyfitnessmobile://training-calendar
         TrainingCalendar: 'training-calendar',
+        // The hybrid race screen: sparkyfitnessmobile://hybrid-race
+        HybridRace: 'hybrid-race',
         // An NFC tag tap: https://tag.sparkyfitness.com/t/<code> (#941).
         ActionTagScan: 't/:code',
       },
@@ -820,6 +835,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.runnerRoutines', { defaultValue: 'For runners' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
+            name="HybridRace"
+            component={SafeHybridRace}
+            options={createStackScreenOptions(t('splitClock.hybridRace', { defaultValue: 'Hybrid race' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="WorkoutFinder"
             component={SafeWorkoutFinder}
             options={createStackScreenOptions(t('workoutSplits.finder.title', { defaultValue: 'Find my program' }), { headerBackTitle: t('screens.workoutSplits', { defaultValue: 'Workout programs' }) })}
@@ -919,6 +939,21 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.labResults', { defaultValue: 'Lab results' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
+            name="Injuries"
+            component={SafeInjuries}
+            options={createStackScreenOptions(t('injuries.title', { defaultValue: 'Injuries' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="InjuryDetail"
+            component={SafeInjuryDetail}
+            options={createStackScreenOptions(t('injuries.title', { defaultValue: 'Injuries' }), { headerBackTitle: t('injuries.title', { defaultValue: 'Injuries' }) })}
+          />
+          <Stack.Screen
+            name="InjuryForm"
+            component={SafeInjuryForm}
+            options={createStackScreenOptions(t('injuries.add', { defaultValue: 'Add injury' }))}
+          />
+          <Stack.Screen
             name="Immunizations"
             component={SafeImmunizations}
             options={createStackScreenOptions(t('screens.immunizations', { defaultValue: 'Immunizations' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
@@ -970,6 +1005,11 @@ function AppContent() {
             name="SocialNotifications"
             component={SafeSocialNotifications}
             options={createStackScreenOptions(t('social.notifications', { defaultValue: 'Notifications' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="Achievements"
+            component={SafeAchievements}
+            options={createStackScreenOptions(t('achievements.title', { defaultValue: 'Achievements' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="Challenges"
@@ -1664,6 +1704,16 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.dashboardSettings', { defaultValue: 'Dashboard Settings' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
           />
           <Stack.Screen
+            name="DashboardPages"
+            component={SafeDashboardPages}
+            options={createStackScreenOptions(t('dashboardPages.title', { defaultValue: 'Dashboard pages' }), { headerBackTitle: t('screens.dashboardSettings', { defaultValue: 'Dashboard Settings' }) })}
+          />
+          <Stack.Screen
+            name="DashboardPageEditor"
+            component={SafeDashboardPageEditor}
+            options={createStackScreenOptions(t('dashboardPages.edit', { defaultValue: 'Edit page' }), { headerBackTitle: t('dashboardPages.title', { defaultValue: 'Dashboard pages' }) })}
+          />
+          <Stack.Screen
             name="CoachSettings"
             component={SafeCoachSettings}
             options={createStackScreenOptions(t('coaches.settings.title', { defaultValue: 'Coaches' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
@@ -1707,6 +1757,11 @@ function AppContent() {
             name="AddMenuSettings"
             component={SafeAddMenuSettings}
             options={createStackScreenOptions(t('screens.addMenuSettings', { defaultValue: 'Quick Actions' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="AppIconShortcutsSettings"
+            component={SafeAppIconShortcutsSettings}
+            options={createStackScreenOptions(t('screens.appIconShortcutsSettings', { defaultValue: 'App Icon Shortcuts' }), { headerBackTitle: t('settings.app', { defaultValue: 'App Settings' }) })}
           />
           <Stack.Screen
             name="WorkoutSettings"
@@ -2019,6 +2074,7 @@ function AppContent() {
         <TrackerWidgetSync />
         <SymptomNudgeReconciler />
         <ChallengeWeekNotificationReconciler />
+        <AchievementNews />
         <SafeAreaToast />
         </LightboxProvider>
       </SafeAreaProvider>

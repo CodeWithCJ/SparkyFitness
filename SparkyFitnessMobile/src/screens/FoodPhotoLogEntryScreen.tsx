@@ -8,7 +8,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
 import Button from '../components/ui/Button';
 import FoodNutritionSummary from '../components/FoodNutritionSummary';
-import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
+import LiveDailyTotalsStrip, {
+  useWrapLiveDailyTotals,
+} from '../components/LiveDailyTotalsStrip';
 import Icon from '../components/Icon';
 import StepperInput from '../components/StepperInput';
 import BottomSheetPicker from '../components/BottomSheetPicker';
@@ -72,6 +74,7 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
     ? 'pl-PL'
     : 'en-US';
   const insets = useSafeAreaInsets();
+  const scrollDailyTotals = useWrapLiveDailyTotals();
   const textPrimary = useCSSVariable('--color-text-primary') as string;
   const { backColor } = useHeaderActionColors();
 
@@ -329,6 +332,21 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
+  const dailyTotals = (
+    <LiveDailyTotalsStrip
+      date={entryDate}
+      delta={{
+        calories: displayValues.calories * servingsNumber,
+        protein: displayValues.protein * servingsNumber,
+        carbs: displayValues.carbs * servingsNumber,
+        fat: displayValues.fat * servingsNumber,
+        fiber: (displayValues.fiber ?? 0) * servingsNumber,
+      }}
+      showNetCarbs={showNetCarbs}
+      className={scrollDailyTotals ? '-mx-4 -mt-4 mb-4' : undefined}
+    />
+  );
+
   return (
     <View
       className="flex-1 bg-background"
@@ -351,23 +369,14 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
         </Text>
       </View>
 
-      <LiveDailyTotalsStrip
-        date={entryDate}
-        delta={{
-          calories: displayValues.calories * servingsNumber,
-          protein: displayValues.protein * servingsNumber,
-          carbs: displayValues.carbs * servingsNumber,
-          fat: displayValues.fat * servingsNumber,
-          fiber: (displayValues.fiber ?? 0) * servingsNumber,
-        }}
-        showNetCarbs={showNetCarbs}
-      />
+      {!scrollDailyTotals && dailyTotals}
 
       <KeyboardAwareScrollView
         contentContainerClassName="px-4 py-4"
         bottomOffset={80}
         keyboardShouldPersistTaps="handled"
       >
+        {scrollDailyTotals && dailyTotals}
         <View className="mb-4">
           <FoodNutritionSummary
             name={displayName}

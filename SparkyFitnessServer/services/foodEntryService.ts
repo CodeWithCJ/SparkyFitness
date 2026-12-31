@@ -1412,7 +1412,8 @@ async function deleteFoodEntry(authenticatedUserId: string, entryId: string) {
 async function getFoodEntriesByDate(
   authenticatedUserId: string,
   targetUserId: string,
-  selectedDate: string
+  selectedDate: string,
+  options?: { includeStandaloneCaffeine?: boolean }
 ) {
   try {
     if (!targetUserId) {
@@ -1424,7 +1425,8 @@ async function getFoodEntriesByDate(
     }
     const entries = await foodRepository.getFoodEntriesByDate(
       targetUserId,
-      selectedDate
+      selectedDate,
+      options
     );
     return entries;
   } catch (error) {

@@ -204,6 +204,10 @@ export function ShareDialog({
     periodLength: t('share.field.periodLength', 'Average period length'),
     cycleDay: t('share.field.cycleDay', 'Current cycle day'),
     nextPeriod: t('share.field.nextPeriod', 'Estimated next period'),
+    date: t('share.field.date', 'Date'),
+    level: t('share.field.level', 'Level'),
+    activeWeeks: t('share.field.activeWeeks', 'Active weeks in a row'),
+    xp: t('share.field.xp', 'Total XP'),
   };
   const sizeLabels: Record<ShareCardSize, string> = {
     story: t('share.size.story', 'Story'),

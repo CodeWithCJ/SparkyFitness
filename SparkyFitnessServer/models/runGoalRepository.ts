@@ -10,6 +10,7 @@ import {
   coveredByLinkedSyncSql,
   effectiveLinkSql,
 } from '../utils/exerciseLoadSql.js';
+import { splitClockLegPredicateSql } from '../utils/splitClockLegs.js';
 
 /** The dates as YYYY-MM-DD text: the driver would turn a DATE into a JS Date. */
 const COLUMNS = `weekly_distance_km, race_name, race_distance_km, updated_at,
@@ -121,6 +122,7 @@ interface DistanceRow {
   distance: string | number;
   link_id: string | null;
   covered: boolean | null;
+  race_key: string | null;
 }
 
 const isRun = (row: DistanceRow) =>
@@ -172,7 +174,9 @@ export async function getEntriesWithDistance(
       `SELECT to_char(entry_date, 'YYYY-MM-DD') AS day, exercise_name,
               category, notes, distance,
               ${effectiveLinkSql('exercise_entries')} AS link_id,
-              ${coveredByLinkedSyncSql('exercise_entries', 'distance')} AS covered
+              ${coveredByLinkedSyncSql('exercise_entries', 'distance')} AS covered,
+              CASE WHEN ${splitClockLegPredicateSql('exercise_entries')}
+                   THEN exercise_preset_entry_id::text END AS race_key
          FROM exercise_entries
         WHERE user_id = $1
           AND entry_date BETWEEN $2 AND $3
@@ -187,6 +191,7 @@ export async function getEntriesWithDistance(
       category: row.category,
       notes: row.notes,
       distanceKm: Number(row.distance),
+      raceKey: row.race_key,
     }));
   } finally {
     client.release();

@@ -9,6 +9,7 @@ import {
 import { usePreferences } from '../../src/hooks/usePreferences';
 import { initializeI18n } from '../../src/localization/i18n';
 import { buildSleepEntry } from '../helpers/sleepFixtures';
+import { expectScalableSleepText } from '../helpers/sleepLayout';
 
 jest.mock('../../src/components/Icon', () => {
   const { View } = require('react-native');
@@ -70,6 +71,29 @@ describe('SleepCards', () => {
       expect(getByText('7h 30m')).toBeTruthy();
       expect(getByTestId('sleep-score')).toBeTruthy();
       expect(getByText('82')).toBeTruthy();
+    });
+
+    test('allows the clock, duration and score to reflow as separate groups', () => {
+      const entry = buildSleepEntry({
+        wake_time: localInstant(11, 59),
+        time_asleep_in_seconds: 46740,
+        sleep_score: 100,
+      });
+      const { getByTestId, getByText } = render(
+        <WakeUpCard entry={entry} day={DAY} navigation={mockNavigation} />
+      );
+
+      expect(
+        getByTestId('wake-up-card').findAll((node) =>
+          node.props.className?.includes('flex-wrap')
+        ).length
+      ).toBeGreaterThan(0);
+      expectScalableSleepText(
+        getByText('11:59 AM'),
+        getByText('Time asleep'),
+        getByText('12h 59m'),
+        getByText('100')
+      );
     });
 
     test('omits the score element entirely when sleep_score is null', () => {
@@ -162,10 +186,11 @@ describe('SleepCards', () => {
         />
       );
 
-      expect(getByTestId('nap-row-nap-1')).toBeTruthy();
+      expect(getByTestId('nap-row-nap-1').props.className).toContain(
+        'flex-wrap'
+      );
       expect(getByTestId('nap-row-nap-2')).toBeTruthy();
-      expect(getByText('1:15 PM')).toBeTruthy();
-      expect(getByText('45m')).toBeTruthy();
+      expectScalableSleepText(getByText('1:15 PM'), getByText('45m'));
       expect(getByText('5:30 PM')).toBeTruthy();
       expect(getByText('20m')).toBeTruthy();
     });

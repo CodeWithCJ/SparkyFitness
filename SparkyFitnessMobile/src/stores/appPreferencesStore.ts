@@ -25,6 +25,7 @@ import {
 import { create } from 'zustand';
 import type { SupportedLanguage } from '../localization/localeRegistry';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { deleteDashboardImage } from '../services/dashboardImages';
 import {
   ADD_MENU_ITEM_KEYS,
   ADD_MENU_ITEM_ROW_STYLES,
@@ -37,10 +38,8 @@ import {
   resolveAddMenuCards,
   type AddMenuRowStyleOverrides,
 } from '../utils/addMenu';
-import {
-  DASHBOARD_CARD_KEYS,
-  type DashboardCardKey,
-} from '../constants/dashboardCards';
+import type { AppIconShortcutId } from '../constants/appIconShortcuts';
+import { resolveAppIconShortcuts } from '../utils/appIconShortcuts';
 import {
   HEALTH_TREND_KEYS,
   type HealthTrendKey,
@@ -84,8 +83,15 @@ import {
   type ActivityChartXAxis,
 } from '../utils/activityChartOverlays';
 
+import {
+  defaultDashboardLayout,
+  migrateDashboardLayout,
+  reconcileDashboardLayout,
+  type DashboardLayout,
+} from '../utils/dashboardLayout';
+
 const STORE_KEY = '@SparkyFitness/app-preferences';
-const STORE_VERSION = 2;
+const STORE_VERSION = 3;
 
 /**
  * Legacy per-key AsyncStorage entries that existed before this store was
@@ -144,31 +150,9 @@ export const PREFERENCE_DEFAULTS = {
   restTimerNotificationsEnabled: true,
   fastingGoalNotificationsEnabled: true,
   fastingLiveTimerEnabled: true,
-  calorieRingCardVisible: true,
-  macrosCardVisible: true,
-  exerciseCardVisible: true,
-  hydrationCardVisible: true,
-  caffeineCardVisible: true,
-  bloodAlcoholCardVisible: true,
-  fastingCardVisible: true,
-  cycleCardVisible: true,
-  askSparkyVisible: true,
-  medicationsCardVisible: true,
-  symptomsCardVisible: true,
-  moodCardVisible: true,
-  progressPhotosCardVisible: true,
   onDeviceLabelScanEnabled: true,
+  dashboardLayout: defaultDashboardLayout(),
   chatTimestampsVisible: true,
-  healthTrendsCardVisible: true,
-  mindfulnessCardVisible: true,
-  oralCareCardVisible: false,
-  routinesCardVisible: false,
-  labResultsCardVisible: true,
-  challengesCardVisible: true,
-  trainingLoadCardVisible: true,
-  dailyScoresCardVisible: true,
-  bodyBatteryStressCardVisible: true,
-  dashboardCardOrder: [...DASHBOARD_CARD_KEYS] as DashboardCardKey[],
   medicationRemindersEnabled: true,
   medicationReminderRepeats: true,
   medicationReminderHideNames: false,
@@ -229,6 +213,7 @@ export const PREFERENCE_DEFAULTS = {
   hiddenAddMenuItems: [] as AddMenuItemKey[],
   shownOptInAddMenuItems: [] as AddMenuItemKey[],
   addMenuRowStyles: {} as AddMenuRowStyleOverrides,
+  appIconShortcuts: null as AppIconShortcutId[] | null,
   watchPageOrder: [...WATCH_PAGE_KEYS] as WatchPageKey[],
   hiddenWatchPages: [] as WatchPageKey[],
   watchComplications: null as WatchComplicationDefinition[] | null,
@@ -285,32 +270,10 @@ export type AppPreferencesData = {
   restTimerNotificationsEnabled: boolean;
   fastingGoalNotificationsEnabled: boolean;
   fastingLiveTimerEnabled: boolean;
-  calorieRingCardVisible: boolean;
-  macrosCardVisible: boolean;
-  exerciseCardVisible: boolean;
-  hydrationCardVisible: boolean;
-  caffeineCardVisible: boolean;
-  bloodAlcoholCardVisible: boolean;
-  fastingCardVisible: boolean;
-  cycleCardVisible: boolean;
-  askSparkyVisible: boolean;
-  medicationsCardVisible: boolean;
-  symptomsCardVisible: boolean;
-  moodCardVisible: boolean;
-  progressPhotosCardVisible: boolean;
   onDeviceLabelScanEnabled: boolean;
+  dashboardLayout: DashboardLayout;
   /** Whether Sparky chat and AI Coach messages show date and time stamps. */
   chatTimestampsVisible: boolean;
-  healthTrendsCardVisible: boolean;
-  mindfulnessCardVisible: boolean;
-  oralCareCardVisible: boolean;
-  routinesCardVisible: boolean;
-  labResultsCardVisible: boolean;
-  challengesCardVisible: boolean;
-  trainingLoadCardVisible: boolean;
-  dailyScoresCardVisible: boolean;
-  bodyBatteryStressCardVisible: boolean;
-  dashboardCardOrder: DashboardCardKey[];
   medicationRemindersEnabled: boolean;
   medicationReminderRepeats: boolean;
   medicationReminderHideNames: boolean;
@@ -429,6 +392,11 @@ export type AppPreferencesData = {
   shownOptInAddMenuItems: AddMenuItemKey[];
   /** Items shown as another style than their default (list, pair or button). */
   addMenuRowStyles: AddMenuRowStyleOverrides;
+  /**
+   * Ordered list of up to 4 shortcuts shown on app icon long-press; null uses
+   * the shipped defaults.
+   */
+  appIconShortcuts: AppIconShortcutId[] | null;
   /** Swipe order of the Apple Watch app's pages; sent to the watch. */
   watchPageOrder: WatchPageKey[];
   /** Watch pages turned off in Settings → Apple Watch. */
@@ -536,31 +504,11 @@ export interface AppPreferencesState extends AppPreferencesData {
   setRestTimerNotificationsEnabled: (value: boolean) => void;
   setFastingGoalNotificationsEnabled: (value: boolean) => void;
   setFastingLiveTimerEnabled: (value: boolean) => void;
-  setCalorieRingCardVisible: (value: boolean) => void;
-  setMacrosCardVisible: (value: boolean) => void;
-  setExerciseCardVisible: (value: boolean) => void;
-  setHydrationCardVisible: (value: boolean) => void;
-  setCaffeineCardVisible: (value: boolean) => void;
-  setBloodAlcoholCardVisible: (value: boolean) => void;
-  setFastingCardVisible: (value: boolean) => void;
-  setCycleCardVisible: (value: boolean) => void;
-  setAskSparkyVisible: (value: boolean) => void;
-  setMedicationsCardVisible: (value: boolean) => void;
-  setSymptomsCardVisible: (value: boolean) => void;
-  setMoodCardVisible: (value: boolean) => void;
-  setProgressPhotosCardVisible: (value: boolean) => void;
   setOnDeviceLabelScanEnabled: (value: boolean) => void;
+  updateDashboardLayout: (
+    update: (layout: DashboardLayout) => DashboardLayout
+  ) => Promise<void>;
   setChatTimestampsVisible: (value: boolean) => void;
-  setHealthTrendsCardVisible: (value: boolean) => void;
-  setMindfulnessCardVisible: (value: boolean) => void;
-  setOralCareCardVisible: (value: boolean) => void;
-  setRoutinesCardVisible: (value: boolean) => void;
-  setLabResultsCardVisible: (value: boolean) => void;
-  setChallengesCardVisible: (value: boolean) => void;
-  setTrainingLoadCardVisible: (value: boolean) => void;
-  setDailyScoresCardVisible: (value: boolean) => void;
-  setBodyBatteryStressCardVisible: (value: boolean) => void;
-  setDashboardCardOrder: (order: DashboardCardKey[]) => void;
   setMedicationRemindersEnabled: (value: boolean) => void;
   setMedicationReminderRepeats: (value: boolean) => void;
   setMedicationReminderHideNames: (value: boolean) => void;
@@ -635,6 +583,8 @@ export interface AppPreferencesState extends AppPreferencesData {
   /** Shows an item as `style`; its own default style clears the choice. */
   setAddMenuRowStyle: (key: AddMenuItemKey, style: AddMenuRowStyle) => void;
   resetAddMenu: () => void;
+  setAppIconShortcuts: (ids: AppIconShortcutId[]) => void;
+  resetAppIconShortcuts: () => void;
   setWatchPageOrder: (order: WatchPageKey[]) => void;
   setWatchComplications: (list: WatchComplicationDefinition[] | null) => void;
   setWatchBuiltInStyles: (styles: WatchBuiltInStyles) => void;
@@ -681,8 +631,8 @@ export interface AppPreferencesState extends AppPreferencesData {
 /**
  * Custom storage adapter wrapping AsyncStorage. When the combined store key
  * does not exist yet (first run after upgrading from the per-key pattern), it
- * reads from the seven legacy keys and synthesizes a v0 state blob, which the
- * `migrate` function then promotes to v1. On all subsequent launches the
+ * reads the legacy keys and synthesizes a v0 state blob, which the
+ * `migrate` function then promotes to the current version. On all subsequent launches the
  * combined key exists, so the legacy keys are never read again.
  */
 const legacyAwareStorage = {
@@ -717,9 +667,9 @@ const legacyAwareStorage = {
 
     // Build a v0 state blob. Fields absent from legacy storage fall back to the
     // store defaults so only explicitly-saved choices are honoured.
-    const state: Partial<AppPreferencesData> = {};
+    const state: Partial<Record<LegacyKey, boolean>> = {};
     for (const [field, val] of entries) {
-      state[field] = val !== null ? val === 'true' : PREFERENCE_DEFAULTS[field];
+      if (val !== null) state[field] = val === 'true';
     }
     return JSON.stringify({ state, version: 0 });
   },
@@ -739,13 +689,32 @@ function withMembership<K>(list: readonly K[], key: K, include: boolean): K[] {
   return Array.from(members);
 }
 
+type PersistedPreferences = Partial<AppPreferencesData>;
+const preferencesStorage = createJSONStorage<PersistedPreferences>(
+  () => legacyAwareStorage
+);
+let pendingPreferencesWrite: Promise<void> | undefined;
+
+function writePreferencesInOrder(write: () => Promise<void>): Promise<void> {
+  const operation = pendingPreferencesWrite
+    ? pendingPreferencesWrite.then(write)
+    : write();
+  const settled = operation.catch(() => {});
+  pendingPreferencesWrite = settled;
+  void settled.then(() => {
+    if (pendingPreferencesWrite === settled)
+      pendingPreferencesWrite = undefined;
+  });
+  return operation;
+}
+
 /** Set when the persist layer reports a storage error while hydrating. */
 let hydrationFailed = false;
 const hydrationFailureListeners = new Set<() => void>();
 
 export const useAppPreferencesStore = create<AppPreferencesState>()(
-  persist(
-    (set) => ({
+  persist<AppPreferencesState, [], [], PersistedPreferences>(
+    (set, get) => ({
       ...PREFERENCE_DEFAULTS,
 
       setHapticsEnabled: (value) => set({ hapticsEnabled: value }),
@@ -758,44 +727,37 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ fastingGoalNotificationsEnabled: value }),
       setFastingLiveTimerEnabled: (value) =>
         set({ fastingLiveTimerEnabled: value }),
-      setCalorieRingCardVisible: (value) =>
-        set({ calorieRingCardVisible: value }),
-      setMacrosCardVisible: (value) => set({ macrosCardVisible: value }),
-      setExerciseCardVisible: (value) => set({ exerciseCardVisible: value }),
-      setHydrationCardVisible: (value) => set({ hydrationCardVisible: value }),
-      setCaffeineCardVisible: (value) => set({ caffeineCardVisible: value }),
-      setBloodAlcoholCardVisible: (value) =>
-        set({ bloodAlcoholCardVisible: value }),
-      setFastingCardVisible: (value) => set({ fastingCardVisible: value }),
-      setCycleCardVisible: (value) => set({ cycleCardVisible: value }),
-      setAskSparkyVisible: (value) => set({ askSparkyVisible: value }),
-      setMedicationsCardVisible: (value) =>
-        set({ medicationsCardVisible: value }),
-      setSymptomsCardVisible: (value) => set({ symptomsCardVisible: value }),
-      setMoodCardVisible: (value) => set({ moodCardVisible: value }),
-      setProgressPhotosCardVisible: (value) =>
-        set({ progressPhotosCardVisible: value }),
       setOnDeviceLabelScanEnabled: (value) =>
         set({ onDeviceLabelScanEnabled: value }),
+      updateDashboardLayout: (update) =>
+        writePreferencesInOrder(async () => {
+          const preferences = get();
+          const previous = preferences.dashboardLayout;
+          const next = update(previous);
+          if (next === previous) return;
+
+          const { name, version, partialize } =
+            useAppPreferencesStore.persist.getOptions();
+          if (!preferencesStorage || !name || !partialize)
+            throw new Error('Dashboard preference storage is unavailable');
+          await preferencesStorage.setItem(name, {
+            version,
+            state: partialize({ ...preferences, dashboardLayout: next }),
+          });
+          set({ dashboardLayout: next });
+
+          const retainedIcons = new Set(
+            next.pages.flatMap(({ icon }) =>
+              icon.type === 'image' ? [icon.id] : []
+            )
+          );
+          for (const { icon } of previous.pages) {
+            if (icon.type === 'image' && !retainedIcons.has(icon.id))
+              deleteDashboardImage(icon.id);
+          }
+        }),
       setChatTimestampsVisible: (value) =>
         set({ chatTimestampsVisible: value }),
-      setHealthTrendsCardVisible: (value) =>
-        set({ healthTrendsCardVisible: value }),
-      setMindfulnessCardVisible: (value) =>
-        set({ mindfulnessCardVisible: value }),
-      setOralCareCardVisible: (value) => set({ oralCareCardVisible: value }),
-      setRoutinesCardVisible: (value) => set({ routinesCardVisible: value }),
-      setLabResultsCardVisible: (value) =>
-        set({ labResultsCardVisible: value }),
-      setChallengesCardVisible: (value) =>
-        set({ challengesCardVisible: value }),
-      setTrainingLoadCardVisible: (value) =>
-        set({ trainingLoadCardVisible: value }),
-      setDailyScoresCardVisible: (value) =>
-        set({ dailyScoresCardVisible: value }),
-      setBodyBatteryStressCardVisible: (value) =>
-        set({ bodyBatteryStressCardVisible: value }),
-      setDashboardCardOrder: (order) => set({ dashboardCardOrder: order }),
       setMedicationRemindersEnabled: (value) =>
         set({ medicationRemindersEnabled: value }),
       setMedicationReminderRepeats: (value) =>
@@ -987,6 +949,9 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
           shownOptInAddMenuItems: [],
           addMenuRowStyles: {},
         }),
+      setAppIconShortcuts: (ids) =>
+        set({ appIconShortcuts: resolveAppIconShortcuts(ids) }),
+      resetAppIconShortcuts: () => set({ appIconShortcuts: null }),
       setWatchPageOrder: (order) => set({ watchPageOrder: order }),
       setWatchComplications: (list) => set({ watchComplications: list }),
       setWatchBuiltInStyles: (styles) => set({ watchBuiltInStyles: styles }),
@@ -1136,7 +1101,22 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
     {
       name: STORE_KEY,
       version: STORE_VERSION,
-      storage: createJSONStorage(() => legacyAwareStorage),
+      storage: preferencesStorage && {
+        ...preferencesStorage,
+        setItem: (name, value) =>
+          writePreferencesInOrder(async () => {
+            // A layout update ahead of this write may have committed since
+            // Zustand took this snapshot of the other preferences.
+            await preferencesStorage.setItem(name, {
+              ...value,
+              state: {
+                ...value.state,
+                dashboardLayout:
+                  useAppPreferencesStore.getState().dashboardLayout,
+              },
+            });
+          }),
+      },
       onRehydrateStorage: () => (_state, error) => {
         if (error) {
           hydrationFailed = true;
@@ -1151,31 +1131,9 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         restTimerNotificationsEnabled: state.restTimerNotificationsEnabled,
         fastingGoalNotificationsEnabled: state.fastingGoalNotificationsEnabled,
         fastingLiveTimerEnabled: state.fastingLiveTimerEnabled,
-        calorieRingCardVisible: state.calorieRingCardVisible,
-        macrosCardVisible: state.macrosCardVisible,
-        exerciseCardVisible: state.exerciseCardVisible,
-        hydrationCardVisible: state.hydrationCardVisible,
-        caffeineCardVisible: state.caffeineCardVisible,
-        bloodAlcoholCardVisible: state.bloodAlcoholCardVisible,
-        fastingCardVisible: state.fastingCardVisible,
-        cycleCardVisible: state.cycleCardVisible,
-        askSparkyVisible: state.askSparkyVisible,
-        medicationsCardVisible: state.medicationsCardVisible,
-        symptomsCardVisible: state.symptomsCardVisible,
-        moodCardVisible: state.moodCardVisible,
-        progressPhotosCardVisible: state.progressPhotosCardVisible,
         onDeviceLabelScanEnabled: state.onDeviceLabelScanEnabled,
+        dashboardLayout: state.dashboardLayout,
         chatTimestampsVisible: state.chatTimestampsVisible,
-        healthTrendsCardVisible: state.healthTrendsCardVisible,
-        mindfulnessCardVisible: state.mindfulnessCardVisible,
-        oralCareCardVisible: state.oralCareCardVisible,
-        routinesCardVisible: state.routinesCardVisible,
-        labResultsCardVisible: state.labResultsCardVisible,
-        challengesCardVisible: state.challengesCardVisible,
-        trainingLoadCardVisible: state.trainingLoadCardVisible,
-        dailyScoresCardVisible: state.dailyScoresCardVisible,
-        bodyBatteryStressCardVisible: state.bodyBatteryStressCardVisible,
-        dashboardCardOrder: state.dashboardCardOrder,
         medicationRemindersEnabled: state.medicationRemindersEnabled,
         medicationReminderRepeats: state.medicationReminderRepeats,
         medicationReminderHideNames: state.medicationReminderHideNames,
@@ -1239,6 +1197,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         hiddenAddMenuItems: state.hiddenAddMenuItems,
         shownOptInAddMenuItems: state.shownOptInAddMenuItems,
         addMenuRowStyles: state.addMenuRowStyles,
+        appIconShortcuts: state.appIconShortcuts,
         watchPageOrder: state.watchPageOrder,
         hiddenWatchPages: state.hiddenWatchPages,
         watchComplications: state.watchComplications,
@@ -1286,6 +1245,16 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         exerciseSearchOwnershipFilter: state.exerciseSearchOwnershipFilter,
         presetSearchOwnershipFilter: state.presetSearchOwnershipFilter,
       }),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<AppPreferencesData> | undefined;
+        return {
+          ...current,
+          ...saved,
+          dashboardLayout: reconcileDashboardLayout(
+            saved?.dashboardLayout ?? current.dashboardLayout
+          ),
+        };
+      },
       migrate: (persistedState, version) => {
         if (
           version >= STORE_VERSION ||
@@ -1306,8 +1275,15 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         } as Partial<AppPreferencesData> & { watchClassicWorkout?: boolean };
         const state = {
           ...rest,
-          watchNewWorkout:
-            rest.watchLargerText === true && !watchClassicWorkout,
+          ...(version < 2
+            ? {
+                watchNewWorkout:
+                  rest.watchLargerText === true && !watchClassicWorkout,
+              }
+            : {}),
+          dashboardLayout: migrateDashboardLayout(
+            persistedState as Record<string, unknown>
+          ),
         };
         return state as AppPreferencesState;
       },
@@ -1361,7 +1337,7 @@ export function getTreadmillCorrection(): TreadmillCorrection {
  * Test-only helper — resets store state to defaults and clears the persisted
  * AsyncStorage entry. Mirrors the pattern used by activeWorkoutStore.
  */
-export function __resetAppPreferencesStoreForTests(): void {
+export function __resetAppPreferencesStoreForTests(): Promise<void> {
   useAppPreferencesStore.setState({ ...PREFERENCE_DEFAULTS });
-  void AsyncStorage.removeItem(STORE_KEY);
+  return writePreferencesInOrder(() => AsyncStorage.removeItem(STORE_KEY));
 }

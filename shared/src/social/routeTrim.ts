@@ -16,6 +16,26 @@ export const SOCIAL_ROUTE_TRIM_METERS = 200;
 export const SOCIAL_ROUTE_MAX_POINTS = 200;
 
 /**
+ * Whether a point is further than `trimMeters` from both ends of its route,
+ * measured both along the route (`alongMeters` of `totalMeters`) and in a
+ * straight line to each of `ends`. The one rule for hiding where a route
+ * starts and stops.
+ */
+export function isFarFromRouteEnds(
+  point: SharedRoutePoint,
+  alongMeters: number,
+  totalMeters: number,
+  ends: readonly SharedRoutePoint[],
+  trimMeters: number = SOCIAL_ROUTE_TRIM_METERS
+): boolean {
+  return (
+    alongMeters > trimMeters &&
+    totalMeters - alongMeters > trimMeters &&
+    ends.every((end) => haversineMeters(end, point) > trimMeters)
+  );
+}
+
+/**
  * The points further than `trimMeters` from both ends, measured both along the
  * route and in a straight line (a loop that passes home again is cut there
  * too). Only the longest unbroken stretch is kept, so no line is ever drawn
@@ -38,12 +58,9 @@ export function trimRouteEnds(
   let kept: SharedRoutePoint[] = [];
   let stretch: SharedRoutePoint[] = [];
   points.forEach((point, i) => {
-    const far =
-      along[i]! > trimMeters &&
-      total - along[i]! > trimMeters &&
-      haversineMeters(first, point) > trimMeters &&
-      haversineMeters(last, point) > trimMeters;
-    if (!far) {
+    if (
+      !isFarFromRouteEnds(point, along[i]!, total, [first, last], trimMeters)
+    ) {
       stretch = [];
       return;
     }

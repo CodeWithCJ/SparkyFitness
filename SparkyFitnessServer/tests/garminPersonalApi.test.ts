@@ -21,7 +21,7 @@ vi.mock('../security/encryption.js', () => ({
 }));
 vi.mock('../models/externalProviderRepository.js', () => ({
   default: {
-    getExternalDataProviderByUserIdAndProviderName: vi.fn(),
+    getExternalDataProviderByUserIdAndProviderTypes: vi.fn(),
     replaceGarminTokensIfUnchanged: vi.fn(),
     updateExternalDataProvider: vi.fn(),
     createExternalDataProvider: vi.fn(),
@@ -285,7 +285,7 @@ describe('connecting with a Personal API key', () => {
 describe('sending to Garmin with a Personal API key', () => {
   it('is refused with 409, since the key can only read', async () => {
     vi.mocked(
-      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes
     ).mockResolvedValue({
       id: 'provider-1',
       provider_type: 'garmin_personal',

@@ -1,4 +1,6 @@
+import { RoundedRect } from '@shopify/react-native-skia';
 import React from 'react';
+import { Dimensions } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 
 import SleepDetailScreen from '../../src/screens/SleepDetailScreen';
@@ -9,6 +11,7 @@ import { useSleepDetail } from '../../src/hooks/useSleepDetail';
 import { initializeI18n } from '../../src/localization/i18n';
 import { addDays, getTodayDate } from '../../src/utils/dateUtils';
 import { buildSleepEntry, buildStageEvent } from '../helpers/sleepFixtures';
+import { expectScalableSleepText } from '../helpers/sleepLayout';
 
 jest.mock('../../src/hooks/useSleepDetail', () => ({
   useSleepDetail: jest.fn(),
@@ -141,6 +144,138 @@ describe('SleepDetailScreen', () => {
     expect(getByTestId('sleep-biometrics')).toBeTruthy();
     // Sleep debt is desktop-report territory and must not appear here.
     expect(queryByTestId('sleep-debt')).toBeNull();
+  });
+
+  test.each([
+    [320, 1, false],
+    [320, 1.15, false],
+    [360, 1.12, false],
+    [320, 3.2, true],
+    [360, 3.571, true],
+    [768, 3.571, true],
+    [1024, 2, false],
+    [1024, 3.2, true],
+    [1024, 3.571, true],
+  ] as const)(
+    'positions the bar against the measured label at %i dp and %f scale',
+    (width, fontScale, stacked) => {
+      const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width,
+        height: 900,
+        fontScale,
+        scale: 3,
+      });
+      try {
+        const { getByTestId, getByText, UNSAFE_getByType } = setupScreen({
+          stages: [buildStageEvent({ stage_type: 'asleep' })],
+        });
+        const plot = getByTestId('hypnogram-plot');
+        const lane = getByTestId('hypnogram-lane-asleep');
+        expect(lane).toHaveStyle({
+          paddingBottom: stacked ? 26 : 0,
+          marginBottom: stacked ? 8 : 4,
+        });
+        const label = getByText('Asleep (unspecified)');
+        expect(label.props.style?.height).toBeUndefined();
+        expectScalableSleepText(label);
+        fireEvent(plot, 'layout', { nativeEvent: { layout: { width: 200 } } });
+        // A label that wrapped or grew after the initial render moves its own bar.
+        for (const height of [60, 100]) {
+          fireEvent(lane, 'layout', {
+            nativeEvent: { layout: { y: 42, height } },
+          });
+          expect(UNSAFE_getByType(RoundedRect).props).toMatchObject({
+            y: 42 + (height - 22) / (stacked ? 1 : 2),
+            width: 200,
+          });
+        }
+      } finally {
+        dimensions.mockRestore();
+      }
+    }
+  );
+
+  test('reflows a narrow tablet card and draws the restless lane beneath its own label', () => {
+    const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue({
+      width: 1024,
+      height: 900,
+      fontScale: 2,
+      scale: 3,
+    });
+    try {
+      const { getByTestId, UNSAFE_getAllByType } = setupScreen({
+        entry: buildSleepEntry({
+          restless_segments: [
+            { t: '2026-08-22T23:10:00Z', end: '2026-08-22T23:25:00Z' },
+          ],
+        }),
+        stages: [buildStageEvent()],
+      });
+      const container = getByTestId('hypnogram-container');
+      const plot = getByTestId('hypnogram-plot');
+      const lane = getByTestId('hypnogram-lane-restless');
+      fireEvent(container, 'layout', {
+        nativeEvent: { layout: { width: 656 } },
+      });
+      expect(lane).toHaveStyle({ paddingBottom: 0 });
+      fireEvent(container, 'layout', {
+        nativeEvent: { layout: { width: 256 } },
+      });
+      expect(lane).toHaveStyle({ paddingBottom: 26 });
+      expect(plot.props.className).toContain('absolute');
+      fireEvent(plot, 'layout', { nativeEvent: { layout: { width: 256 } } });
+      fireEvent(lane, 'layout', {
+        nativeEvent: { layout: { y: 64, height: 82 } },
+      });
+      fireEvent(getByTestId('hypnogram-lane-light'), 'layout', {
+        nativeEvent: { layout: { y: 214, height: 54 } },
+      });
+      // The restless span covers half the timeline below its two-line label.
+      expect(UNSAFE_getAllByType(RoundedRect).map((bar) => bar.props)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            y: 124,
+            width: expect.closeTo(128),
+            height: 22,
+          }),
+          expect.objectContaining({
+            y: 246,
+            width: expect.closeTo(256),
+            height: 22,
+          }),
+        ])
+      );
+      fireEvent(container, 'layout', {
+        nativeEvent: { layout: { width: 656 } },
+      });
+      expect(lane).toHaveStyle({ paddingBottom: 0 });
+      expect(plot.props.className).not.toContain('absolute');
+    } finally {
+      dimensions.mockRestore();
+    }
+  });
+
+  test('keeps the duration, score and biometric units in wrapping rows', () => {
+    const { getByTestId, getByText } = setupScreen({
+      entry: buildSleepEntry({
+        time_asleep_in_seconds: 46740,
+        sleep_score: 100,
+        avg_overnight_hrv: 123,
+      }),
+    });
+    expect(
+      getByTestId('sleep-detail-header').findAll((node) =>
+        node.props.className?.includes('flex-wrap')
+      ).length
+    ).toBeGreaterThan(0);
+    expect(
+      getByTestId('sleep-biometric-overnightHrv').props.className
+    ).toContain('flex-wrap');
+    expectScalableSleepText(
+      getByText('123 ms'),
+      getByText('12h 59m'),
+      getByText('100')
+    );
   });
 
   test('hides the biometrics block when SpO2 and resting HR are all null', () => {
@@ -321,19 +456,35 @@ describe('SleepDetailScreen', () => {
     expect(queryByTestId('sleep-biometric-trend-restingHeartRate')).toBeNull();
   });
 
-  test('says there is not enough data when a trend has one night', () => {
-    (useSleepBiometricTrend as jest.Mock).mockReturnValue({
-      points: [{ day: '2026-08-23', value: 52 }],
+  test.each([
+    {
       isLoading: false,
       isError: false,
-    });
-    const { getByTestId, getByText } = setupScreen({
-      entry: buildSleepEntry({ id: ENTRY_ID, resting_heart_rate: 52 }),
-    });
+      message: 'Not enough nights to show a trend yet',
+    },
+    { isLoading: true, isError: false, message: 'Loading...' },
+    { isLoading: false, isError: true, message: 'Could not load the trend' },
+  ])(
+    'lets an expanded trend grow for "$message"',
+    ({ isLoading, isError, message }) => {
+      (useSleepBiometricTrend as jest.Mock).mockReturnValue({
+        points: [{ day: '2026-08-23', value: 52 }],
+        isLoading,
+        isError,
+      });
+      const { getByTestId, getByText } = setupScreen({
+        entry: buildSleepEntry({ id: ENTRY_ID, resting_heart_rate: 52 }),
+      });
 
-    fireEvent.press(getByTestId('sleep-biometric-restingHeartRate'));
-    expect(getByText('Not enough nights to show a trend yet')).toBeTruthy();
-  });
+      fireEvent.press(getByTestId('sleep-biometric-restingHeartRate'));
+      const status = getByTestId(
+        'sleep-biometric-trend-restingHeartRate-status'
+      );
+      expect(status).toHaveStyle({ minHeight: 150 });
+      expect(status.props.style.height).toBeUndefined();
+      expectScalableSleepText(getByText(message));
+    }
+  );
 
   test('leads the content with a Sleep title and the session’s date', () => {
     const { getByText, getByTestId } = setupScreen({

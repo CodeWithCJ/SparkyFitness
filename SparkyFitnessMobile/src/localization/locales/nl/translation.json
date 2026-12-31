@@ -4864,26 +4864,6 @@
       "timestamp": "Tijdstempel"
     }
   },
-  "testQuickLog": {
-    "title": "Een Test Registreren",
-    "ovulation": "Ovulatie (OPK)",
-    "pregnancy": "Zwangerschap (HPT)",
-    "recent": "Recent Geregistreerde Tests",
-    "testLogged": "Test geregistreerd",
-    "logFailed": "Kon test niet registreren",
-    "removeFailed": "Kon test niet verwijderen",
-    "results": {
-      "negative": "Negatief",
-      "low": "Laag",
-      "high": "Hoog",
-      "peak": "Piek",
-      "faint": "Zwak",
-      "positive": "Positief"
-    },
-    "ovulationShort": "Ovulatie",
-    "pregnancyShort": "Zwangerschap",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "bumpPhotos": {
     "title": "Buikfoto's",
     "add": "Foto Toevoegen",
@@ -7568,12 +7548,9 @@
         "lastNight": "afgelopen nacht {{value}} {{unit}}"
       },
       "loadFailed": "Kon uw paraatheid niet laden.",
-      "outOf": "paraatheid van de 100",
       "fitness": "Fitheid",
       "fatigue": "Vermoeidheid",
-      "formLabel": "Vorm",
-      "title": "Paraatheid en vorm",
-      "subtitleRecovery": "Hoe hersteld u er vandaag uitziet: HRV en rusthartslag 's nachts over de afgelopen 7 nachten ten opzichte van uw gebruikelijke waarde, en recente slaap. Trainingsvorm wordt hieronder getoond maar telt niet mee in de score."
+      "formLabel": "Vorm"
     },
     "paceByZone": {
       "title": "Tempo per hartslagzone",
@@ -9592,11 +9569,7 @@
     "spike": "Ruim boven uw gebruikelijke niveau",
     "takeRest": "Neem een rustdag of een rustige sessie.",
     "ready": "U bent uitgerust en klaar.",
-    "explain": "Telt op hoe lang en hoe zwaar uw trainingen waren. Gebruikelijk is uw gemiddelde over 4 weken. De balken tonen de afgelopen 4 weken; groen is deze week.",
-    "readiness": "Paraatheid {{score}}",
-    "readinessHigh": "klaar voor een zware sessie",
-    "readinessModerate": "prima voor een normale sessie",
-    "readinessLow": "doe het vandaag rustig aan"
+    "explain": "Telt op hoe lang en hoe zwaar uw trainingen waren. Gebruikelijk is uw gemiddelde over 4 weken. De balken tonen de afgelopen 4 weken; groen is deze week."
   },
   "trainingCalendar": {
     "load": {

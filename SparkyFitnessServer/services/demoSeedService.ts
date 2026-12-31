@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import { scheduleJob, type ScheduledTask } from './scheduledJobs.js';
 import type { PoolClient } from 'pg';
 import { getSystemClient } from '../db/poolManager.js';
+import { lockAccountChatsForDelete } from '../models/chatRepository.js';
 import userRepository from '../models/userRepository.js';
 import { log } from '../config/logging.js';
 import { todayInZone, addDays } from '@workspace/shared';
@@ -290,9 +291,11 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM journal_entries WHERE user_id = $1', [
     userId,
   ]);
+  await lockAccountChatsForDelete(client, userId);
   await client.query('DELETE FROM sparky_chat_history WHERE user_id = $1', [
     userId,
   ]);
+  await client.query('DELETE FROM sparky_chats WHERE user_id = $1', [userId]);
   await client.query('DELETE FROM injection_entries WHERE user_id = $1', [
     userId,
   ]);
@@ -449,6 +452,18 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM workout_presets WHERE user_id = $1', [
     userId,
   ]);
+  // Achievements start again with the new data.
+  for (const table of [
+    'xp_daily',
+    'xp_weekly',
+    'xp_bests',
+    'user_badges',
+    'xp_leaderboard_members',
+    'xp_score_queue',
+    'xp_profile',
+  ]) {
+    await client.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
+  }
   return deferredFiles;
 }
 

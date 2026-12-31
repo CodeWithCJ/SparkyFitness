@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { View, Text } from 'react-native';
+import { View, Text, useWindowDimensions } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import { useCycleCorrelations } from '../../hooks/useCycleInsights';
 import type { CorrelationResult } from '@workspace/shared';
 import Icon from '../Icon';
+import { READABLE_CONTENT_MAX_WIDTH } from '../ReadableWidthLayout';
 import { formatLocalizedNumber } from '../../localization';
 
 const METRIC_UNITS: Record<string, string> = {
@@ -60,7 +61,17 @@ interface CorrelationCardProps {
 const CorrelationCard: React.FC<CorrelationCardProps> = ({ c }) => {
   const { t } = useTranslation();
   const [accentColor] = useCSSVariable(['--color-accent-primary']) as [string];
+  const { width, fontScale } = useWindowDimensions();
+  const [rowsWidth, setRowsWidth] = useState(0);
   if (!c.hasEnoughData) return null;
+  // The screen and card each inset the rows by 16 dp on either side.
+  const availableWidth =
+    rowsWidth || Math.min(width, READABLE_CONTENT_MAX_WIDTH) - 64;
+  const phaseWidth = 80 * fontScale;
+  const valueWidth = 64 * fontScale;
+  // Reserve room for the comparison rail and the two 8 dp gaps.
+  const stacked =
+    availableWidth < phaseWidth + valueWidth + 64 * fontScale + 16;
   const label =
     c.metric === 'weight'
       ? t('cycleCorrelations.metrics.weight', { defaultValue: 'Weight' })
@@ -78,19 +89,31 @@ const CorrelationCard: React.FC<CorrelationCardProps> = ({ c }) => {
     <View className="bg-surface rounded-xl p-4 border-0 shadow-sm gap-3 mb-3">
       <View className="flex-row items-center gap-1.5">
         <Icon name="measurements" size={18} color={accentColor} />
-        <Text className="text-text-primary text-sm font-semibold">
+        <Text className="flex-1 text-text-primary text-sm font-semibold">
           {t('cycleCorrelations.byPhase', {
             defaultValue: '{{metric}} by cycle phase',
             metric: label,
           })}
         </Text>
       </View>
-      <View className="gap-2">
+      <View
+        className="gap-2"
+        testID={`correlation-rows-${c.metric}`}
+        onLayout={({ nativeEvent }) => setRowsWidth(nativeEvent.layout.width)}
+      >
         {c.byPhase.map((p) => {
           const percentage = p.count ? Math.round((p.mean / max) * 100) : 0;
           return (
-            <View key={p.phase} className="flex-row items-center gap-2">
-              <Text className="w-20 text-text-secondary text-sm">
+            <View
+              key={p.phase}
+              className={
+                stacked ? 'flex-col gap-1' : 'flex-row items-center gap-2'
+              }
+            >
+              <Text
+                className="text-text-secondary text-sm"
+                style={stacked ? undefined : { width: phaseWidth }}
+              >
                 {p.phase === 'menstrual'
                   ? t('cycleCorrelations.phases.menstrual', {
                       defaultValue: 'Menstrual',
@@ -113,13 +136,18 @@ const CorrelationCard: React.FC<CorrelationCardProps> = ({ c }) => {
                             })
                           : p.phase}
               </Text>
-              <View className="flex-1 h-2 rounded-full bg-progress-rail overflow-hidden">
+              <View
+                className={`${stacked ? 'w-full' : 'flex-1'} h-2 rounded-full bg-progress-rail overflow-hidden`}
+              >
                 <View
                   className="h-full bg-accent-primary rounded-full"
                   style={{ width: `${percentage}%` }}
                 />
               </View>
-              <Text className="w-14 text-right text-text-primary text-sm font-semibold">
+              <Text
+                className="text-right text-text-primary text-sm font-semibold"
+                style={stacked ? undefined : { width: valueWidth }}
+              >
                 {p.count ? formatMetricWithUnit(p.mean, unit) : '—'}
               </Text>
             </View>

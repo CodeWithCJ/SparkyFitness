@@ -734,6 +734,59 @@ describe('processPolarContinuousHeartRate', () => {
       ])
     );
   });
+
+  it('reads every day of a date-range response', async () => {
+    await processPolarContinuousHeartRate(
+      UID,
+      CID,
+      {
+        heart_rates: [
+          {
+            polar_user: 'p-1',
+            date: '2026-09-18',
+            heart_rate_samples: [{ heart_rate: 62, sample_time: '08:00:00' }],
+          },
+          {
+            polar_user: 'p-1',
+            date: '2026-09-19',
+            heart_rate_samples: [{ heart_rate: 71, sample_time: '09:00:00' }],
+          },
+        ],
+      },
+      'America/New_York'
+    );
+
+    const days = vi.mocked(upsertSamplesByDay).mock.calls.map((c) => c[4]);
+    expect(days.map((day) => day.map((s) => [s.entry_date, s.bpm]))).toEqual([
+      [['2026-09-18', 62]],
+      [['2026-09-19', 71]],
+    ]);
+  });
+
+  it('keeps the seconds of samples within one minute', async () => {
+    await processPolarContinuousHeartRate(
+      UID,
+      CID,
+      {
+        heart_rates: [
+          {
+            date: '2026-09-18',
+            heart_rate_samples: [
+              { heart_rate: 62, sample_time: '08:00:04' },
+              { heart_rate: 64, sample_time: '08:00:19' },
+            ],
+          },
+        ],
+      },
+      'America/New_York'
+    );
+
+    const samples = vi.mocked(upsertSamplesByDay).mock.calls[0][4];
+    expect(samples.map((s) => s.timestamp.toISOString())).toEqual([
+      '2026-09-18T12:00:04.000Z',
+      '2026-09-18T12:00:19.000Z',
+    ]);
+  });
 });
 
 describe('processPolarSpO2', () => {

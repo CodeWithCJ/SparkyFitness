@@ -1,13 +1,20 @@
-import type { LabReportScanResult } from '@workspace/shared';
+import {
+  findLabMarkerPreset,
+  type LabReportScanResult,
+} from '@workspace/shared';
 import {
   labImportBody,
   labImportEditFromForm,
   labImportMarkerSource,
   labImportSearchStart,
+  labMarkerAliasLookups,
   planLabImport,
   previewLabImportRow,
 } from '../../src/utils/labReportImport';
-import { buildLabMarkers } from '../../src/utils/labResults';
+import {
+  buildLabMarkers,
+  withLabMarkerNames,
+} from '../../src/utils/labResults';
 
 const scanned = (
   overrides: Partial<LabReportScanResult>
@@ -287,6 +294,31 @@ describe('labImportBody', () => {
       }).client_request_id
     ).toBe('11111111-1111-4111-8111-111111111111');
   });
+
+  it('marks a result whose marker was picked in the review', () => {
+    const options = { labName: null, date: '2026-09-12', values: {} };
+    const automatic = planLabImport(
+      [scanned({})],
+      buildLabMarkers([], []),
+      {},
+      null
+    );
+    const picked = planLabImport(
+      [scanned({})],
+      buildLabMarkers([], []),
+      {},
+      null,
+      { 0: { marker: { kind: 'builtin', key: 'total_cholesterol' } } }
+    );
+
+    expect(labImportBody(automatic, options).results[0]).not.toHaveProperty(
+      'explicit_marker'
+    );
+    expect(labImportBody(picked, options).results[0]).toMatchObject({
+      marker_key: 'total_cholesterol',
+      explicit_marker: true,
+    });
+  });
 });
 
 describe('planLabImport with corrections', () => {
@@ -413,10 +445,12 @@ describe('planLabImport with corrections', () => {
     ).toEqual([
       {
         marker_key: 'fasting_glucose',
+        explicit_marker: true,
         value_numeric: 95,
         unit: 'mg/dL',
         ref_range_low: 65,
         ref_range_high: 100,
+        fasting: true,
       },
     ]);
   });
@@ -480,5 +514,143 @@ describe('labImportSearchStart', () => {
 
   it('starts empty when the printed name finds nothing', () => {
     expect(labImportSearchStart('Fasting Glucose (飯前血糖)', [])).toBe('');
+  });
+});
+
+describe('planLabImport with merged-marker aliases (#4045)', () => {
+  const alias = (overrides: Record<string, unknown>) => ({
+    id: 'a1',
+    alias_name: null,
+    alias_marker_key: null,
+    marker_key: null,
+    custom_marker_id: null,
+    created_at: '2026-03-01T10:00:00.000Z',
+    ...overrides,
+  });
+
+  it('saves a merged name to the built-in marker it was merged into', () => {
+    const [row] = planLabImport(
+      [scanned({ name: 'F CHOLESTEROL, TOTAL', marker_key: null })],
+      buildLabMarkers([], []),
+      {},
+      null,
+      {},
+      [
+        alias({
+          alias_name: 'f cholesterol, total',
+          marker_key: 'total_cholesterol',
+        }),
+      ]
+    );
+    expect(row?.target).toMatchObject({
+      kind: 'builtin',
+      preset: { key: 'total_cholesterol' },
+    });
+  });
+
+  it('saves a built-in marker merged into one of the user’s own to that marker', () => {
+    const markers = buildLabMarkers([custom('My LDL', 'm9')], []);
+    const [row] = planLabImport([scanned({})], markers, {}, null, {}, [
+      alias({ alias_marker_key: 'ldl', custom_marker_id: 'm9' }),
+    ]);
+    expect(row?.target).toEqual({
+      kind: 'custom',
+      name: 'My LDL',
+      existing: true,
+    });
+    const body = labImportBody(row ? [row] : [], {
+      labName: null,
+      date: '2026-03-01',
+      values: {},
+      fasting: true,
+    });
+    expect(body.fasting).toBe(true);
+    expect(body.results[0]).toMatchObject({ marker_name: 'My LDL' });
+  });
+});
+
+describe('fasting, built-in names and glucose (#4045)', () => {
+  const noMarkers = buildLabMarkers([], []);
+
+  it('marks a row fasting from the scan, the printed name or a fasting marker', () => {
+    const rows = planLabImport(
+      [
+        scanned({ name: 'HDL', marker_key: 'hdl', fasting: true }),
+        scanned({ name: 'F CHOLESTEROL, TOTAL', marker_key: null }),
+        scanned({ name: 'Glucose, Fasting', marker_key: 'fasting_glucose' }),
+        scanned({ name: 'Glucose', marker_key: 'glucose', fasting: false }),
+        scanned({}),
+      ],
+      noMarkers,
+      {},
+      null
+    );
+    expect(rows.map((r) => r.fasting)).toEqual([true, true, true, false, null]);
+  });
+
+  it('saves a result printed as non-fasting as not fasting', () => {
+    const [row] = planLabImport(
+      [scanned({ name: 'Glucose, Non-Fasting', marker_key: null })],
+      [],
+      {},
+      null
+    );
+    expect(row.fasting).toBe(false);
+  });
+
+  it('sends each row’s fasting only when the report-wide choice is left open', () => {
+    const rows = planLabImport(
+      [
+        scanned({ name: 'Glucose, Fasting', marker_key: 'fasting_glucose' }),
+        scanned({}),
+      ],
+      noMarkers,
+      {},
+      null
+    );
+    const open = labImportBody(rows, {
+      labName: null,
+      date: '2026-03-01',
+      values: {},
+    });
+    expect(open.results[0]).toMatchObject({ fasting: true });
+    expect(open.results[1]).not.toHaveProperty('fasting');
+
+    const chosen = labImportBody(rows, {
+      labName: null,
+      date: '2026-03-01',
+      values: {},
+      fasting: false,
+    });
+    expect(chosen.fasting).toBe(false);
+    expect(chosen.results[0]).not.toHaveProperty('fasting');
+  });
+
+  it('matches the name the user gave a built-in marker', () => {
+    const [row] = planLabImport(
+      [scanned({ name: 'my a1c', marker_key: null })],
+      noMarkers,
+      withLabMarkerNames({}, [{ marker_key: 'hba1c', display_name: 'My A1C' }]),
+      null,
+      {},
+      labMarkerAliasLookups(
+        [],
+        [{ marker_key: 'hba1c', display_name: 'My A1C' }]
+      )
+    );
+    expect(row?.target).toMatchObject({
+      kind: 'builtin',
+      preset: { key: 'hba1c' },
+    });
+    expect(row?.title).toBe('My A1C');
+  });
+
+  it('reads plain glucose as its own marker, not as fasting glucose', () => {
+    expect(findLabMarkerPreset('Glucose')?.key).toBe('glucose');
+    expect(findLabMarkerPreset('Glucose, Serum')?.key).toBe('glucose');
+    expect(findLabMarkerPreset('Glucose, Fasting')?.key).toBe(
+      'fasting_glucose'
+    );
+    expect(findLabMarkerPreset('Fasting Glucose')?.key).toBe('fasting_glucose');
   });
 });

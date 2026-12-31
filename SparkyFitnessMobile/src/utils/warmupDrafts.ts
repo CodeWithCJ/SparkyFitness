@@ -2,6 +2,7 @@ import {
   calculateWarmupSets,
   findWarmupBaseIndex,
   isWarmupSetType,
+  type ExerciseEquipmentLinkRef,
   type PlateInventoryConfig,
 } from '@workspace/shared';
 import { storedWeightInUnit, weightFromKg } from './unitConversions';
@@ -37,7 +38,8 @@ export function buildWarmupDrafts(
     | 'warmupPlateRounding'
     | 'warmupDumbbellRounding'
   >,
-  inventory?: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null
+  inventory?: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null,
+  link?: ExerciseEquipmentLinkRef | null
 ): WarmupDraft[] {
   if (!preferences.warmupCalculatorEnabled) return [];
   const modality = resolveSnapshotModality(exercise.exercise_snapshot);
@@ -53,7 +55,8 @@ export function buildWarmupDrafts(
       unit,
       exercise.exercise_snapshot?.equipment,
       inventory,
-      exercise.machine?.weight_stack
+      exercise.machine?.weight_stack,
+      link
     )
   );
   // On a machine stack, keep the position's own precision (3.75 kg must not

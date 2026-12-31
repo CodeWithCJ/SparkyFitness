@@ -406,6 +406,7 @@ export async function processGarminHealthAndWellnessData(
             totalSteps !== null && totalSteps !== undefined
               ? Number(totalSteps)
               : null,
+          step_goal: summaryItem.step_goal ?? null,
           total_distance_meters:
             distKm !== null && distKm !== undefined
               ? Math.round(Number(distKm) * 1000)

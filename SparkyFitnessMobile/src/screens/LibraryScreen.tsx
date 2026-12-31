@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   Pressable,
   RefreshControl,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
@@ -25,6 +26,7 @@ import {
 import { useVerticalBar } from '../hooks/useVerticalBar';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { useAchievementsStatus } from '../hooks/useAchievements';
 import { useSocialStatus } from '../hooks/useSocial';
 import Button from '../components/ui/Button';
 import CreateTile from '../components/CreateTile';
@@ -80,6 +82,8 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const { isEnabled: isFeatureOn } = useMobileFeatures();
   const social = useSocialStatus();
   const refetchSocial = social.refetch;
+  const achievements = useAchievementsStatus();
+  const refetchAchievements = achievements.refetch;
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
   const onTabBarScroll = useHideTabBarOnScroll();
@@ -90,6 +94,13 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   // The system adjusts the scroll insets under a native bar.
   const nativeChrome = pushed ? usesNativeHeader : usesNativeTabs;
   const verticalBar = useVerticalBar();
+  const { width, fontScale } = useWindowDimensions();
+  const [gridWidth, setGridWidth] = useState(0);
+  // Allow for the screen gutters until the measured grid width is available.
+  const tileClass =
+    (gridWidth || width - 32) / fontScale < 250
+      ? 'w-full mb-3'
+      : 'w-[48%] mb-3';
   const accentColor = useCSSVariable('--color-accent-primary') as string;
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { isNavigationLocked, runNavigationAction } =
@@ -176,6 +187,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         refetchPresetsCount(),
         refetchRecentExercises(),
         refetchSocial(),
+        refetchAchievements(),
         ...(medicationsOn ? [refetchMedications()] : []),
       ]);
     } finally {
@@ -191,6 +203,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     refetchPresetsCount,
     refetchRecentExercises,
     refetchSocial,
+    refetchAchievements,
     medicationsOn,
     refetchMedications,
   ]);
@@ -345,7 +358,11 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         </Text>
       </View>
 
-      <View className="flex-row flex-wrap justify-between mb-6">
+      <View
+        testID="library-create-grid"
+        className="flex-row flex-wrap justify-between mb-6"
+        onLayout={({ nativeEvent }) => setGridWidth(nativeEvent.layout.width)}
+      >
         <CreateTile
           icon="food"
           title={t('screens.library.food', { defaultValue: 'Food' })}
@@ -361,7 +378,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
               })
             )
           }
-          className="w-[48%] mb-3"
+          className={tileClass}
         />
         <CreateTile
           icon="meal"
@@ -373,7 +390,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           onPress={() =>
             runNavigationAction(() => navigation.navigate('MealAdd'))
           }
-          className="w-[48%] mb-3"
+          className={tileClass}
         />
         <CreateTile
           icon="exercise-weights"
@@ -387,7 +404,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
               navigation.navigate('ExerciseForm', { mode: 'create-exercise' })
             )
           }
-          className="w-[48%] mb-3"
+          className={tileClass}
         />
         <CreateTile
           icon="bookmark-filled"
@@ -405,7 +422,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
               })
             )
           }
-          className="w-[48%] mb-3"
+          className={tileClass}
         />
       </View>
 
@@ -593,6 +610,14 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
             }),
             onPress: () => navigation.navigate('LabResults'),
           },
+          isFeatureOn('injuries') && {
+            key: 'injuries',
+            title: t('injuries.title', { defaultValue: 'Injuries' }),
+            subtitle: t('screens.library.injuriesSubtitle', {
+              defaultValue: 'Pain ratings beside your running and lifting',
+            }),
+            onPress: () => navigation.navigate('Injuries'),
+          },
           isFeatureOn('immunizations') && {
             key: 'immunizations',
             title: t('screens.library.immunizations', {
@@ -628,6 +653,20 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
             }),
             onPress: () => navigation.navigate('PersonalRecords'),
           },
+          ...(achievements.isAvailable
+            ? [
+                {
+                  key: 'achievements',
+                  title: t('achievements.title', {
+                    defaultValue: 'Achievements',
+                  }),
+                  subtitle: t('screens.library.achievementsSubtitle', {
+                    defaultValue: 'Your level, badges, quests and events',
+                  }),
+                  onPress: () => navigation.navigate('Achievements'),
+                },
+              ]
+            : []),
           ...(social.isAvailable
             ? [
                 {

@@ -2,13 +2,16 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowRightLeft,
   ChevronDown,
   FileUp,
   FileSpreadsheet,
+  Merge,
   MoreVertical,
   Pencil,
   Plus,
   Trash2,
+  Type,
 } from 'lucide-react';
 import {
   LAB_MARKER_PRESETS,
@@ -16,9 +19,13 @@ import {
   effectiveLabRange,
   labHistoryPoints,
   labMarkerQueryFromId,
+  labMergeDestinations,
   labPlottedResults,
   labResultStatus,
   labSexFromGender,
+  matchesLabFastingFilter,
+  withLabMarkerNames,
+  type LabFastingFilter,
   type LabMarker,
   type LabMarkerLabels,
   type LabResultResponse,
@@ -34,6 +41,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from '@/hooks/use-toast';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
@@ -43,6 +51,7 @@ import {
   useDeleteLabMarker,
   useDeleteLabResult,
   useLabHistory,
+  useLabMarkerNames,
   useLabMarkers,
   useLatestLabResults,
 } from '@/hooks/Labs/useLabResults';
@@ -51,6 +60,11 @@ import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDia
 import { invalidateClinicalRecords } from '@/hooks/ClinicalRecords/useClinicalRecords';
 import LabMarkerChart from './LabMarkerChart';
 import LabResultDialog from './LabResultDialog';
+import LabMarkerMergeDialog from './LabMarkerMergeDialog';
+import LabMarkerRenameDialog from './LabMarkerRenameDialog';
+import LabResultMoveDialog from './LabResultMoveDialog';
+import LabResultsByDate from './LabResultsByDate';
+import { LabFastingBadge } from './LabFastingControl';
 import { formatLabRange, labResultText } from './labFormat';
 
 const statusVariant = (status: string) =>
@@ -66,8 +80,9 @@ const Labs = () => {
   const customMarkers = useLabMarkers();
   const latest = useLatestLabResults();
 
-  // Built-in markers are named from the catalog, never from stored text.
-  const labels: LabMarkerLabels = useMemo(
+  // Built-in markers are named from the catalog, or by the user's own name
+  // for them.
+  const catalogLabels: LabMarkerLabels = useMemo(
     () =>
       Object.fromEntries(
         LAB_MARKER_PRESETS.map((p) => [
@@ -76,6 +91,11 @@ const Labs = () => {
         ])
       ),
     [t]
+  );
+  const markerNames = useLabMarkerNames();
+  const labels: LabMarkerLabels = useMemo(
+    () => withLabMarkerNames(catalogLabels, markerNames.data ?? []),
+    [catalogLabels, markerNames.data]
   );
 
   const markers = useMemo(
@@ -96,6 +116,11 @@ const Labs = () => {
   );
   const [deleteMarker, setDeleteMarker] = useState(false);
   const [deleteImports, setDeleteImports] = useState(false);
+  const [view, setView] = useState<'marker' | 'date'>('marker');
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [moving, setMoving] = useState<LabResultResponse | null>(null);
+  const [merge, setMerge] = useState<{ source: LabMarker | null } | null>(null);
+  const [fastingFilter, setFastingFilter] = useState<LabFastingFilter>('all');
 
   const history = useLabHistory(
     selected ? labMarkerQueryFromId(selected.id) : null,
@@ -105,7 +130,12 @@ const Labs = () => {
   const deleteMarkerMutation = useDeleteLabMarker();
   const deleteImportsMutation = useDeleteLabImports();
 
-  const results = history.data ?? [];
+  const allResults = history.data ?? [];
+  // The filter shows once any result of the marker has the flag set.
+  const hasFasting = allResults.some((r) => r.fasting != null);
+  const results = hasFasting
+    ? allResults.filter((r) => matchesLabFastingFilter(r, fastingFilter))
+    : allResults;
   const plotted = selected
     ? labPlottedResults(results, selected.unit, selected.ref_range_unit)
     : [];
@@ -200,6 +230,10 @@ const Labs = () => {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setMerge({ source: selected })}>
+                <Merge className="mr-2 h-4 w-4" />
+                {t('labs.merge.menu', 'Merge markers…')}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setDeleteImports(true)}>
                 {t('labs.import.deleteTitle', 'Delete imported results')}
               </DropdownMenuItem>
@@ -229,168 +263,270 @@ const Labs = () => {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <Card>
-            <CardContent className="p-0">
-              <ul
-                className="divide-y"
-                aria-label={t('nav.labs', 'Lab results')}
-              >
-                {markers.map((marker) => (
-                  <li key={marker.id}>
-                    <button
-                      type="button"
-                      aria-pressed={marker.id === selectedId}
-                      onClick={() => setSelectedId(marker.id)}
-                      className={`flex w-full items-center justify-between gap-2 p-3 text-left hover:bg-accent ${
-                        marker.id === selectedId ? 'bg-accent' : ''
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-medium">
-                          {marker.name}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {marker.latest
-                            ? marker.latest.entry_date
-                            : t('labs.noResults', 'No results')}
-                        </div>
-                      </div>
-                      {marker.latest && (
-                        <div className="flex max-w-[60%] shrink-0 items-center gap-2">
-                          <span className="min-w-0 break-words text-sm">
-                            {labResultText(marker.latest)}
-                          </span>
-                          {statusLabel(marker.latest, marker)}
-                        </div>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
-
-          {selected && (
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                <CardTitle className="text-lg">{selected.name}</CardTitle>
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={() => setAddOpen(true)}>
-                    <Plus className="mr-1 h-4 w-4" />
-                    {t('labs.add', 'Add lab result')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={t(
-                      'labs.deleteMarker',
-                      'Delete marker and all results'
-                    )}
-                    onClick={() => setDeleteMarker(true)}
+        <>
+          <Tabs
+            value={view}
+            onValueChange={(next) => setView(next as 'marker' | 'date')}
+          >
+            <TabsList>
+              <TabsTrigger value="marker">
+                {t('labs.view.byMarker', 'By marker')}
+              </TabsTrigger>
+              <TabsTrigger value="date">
+                {t('labs.view.byDate', 'By date')}
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {view === 'date' ? (
+            <LabResultsByDate
+              markers={markers}
+              labels={labels}
+              statusLabel={statusLabel}
+              onEdit={setEditing}
+              onOpenMarker={(id) => {
+                setSelectedId(id);
+                setFastingFilter('all');
+                setView('marker');
+              }}
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+              <Card>
+                <CardContent className="p-0">
+                  <ul
+                    className="divide-y"
+                    aria-label={t('nav.labs', 'Lab results')}
                   >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {formatLabRange(range.low, range.high, selected.unit) && (
-                  <p className="text-sm text-muted-foreground">
-                    {t('labs.referenceRange', 'Reference range: {{range}}', {
-                      range: formatLabRange(
-                        range.low,
-                        range.high,
-                        selected.unit
-                      ),
-                    })}
-                  </p>
-                )}
-                {history.isLoading ? (
-                  <Skeleton className="h-64 w-full" />
-                ) : history.isError ? (
-                  <p role="alert" className="text-sm text-destructive">
-                    {t('labs.loadFailed', 'Could not load your lab results.')}
-                  </p>
-                ) : (
-                  <LabMarkerChart
-                    points={points}
-                    unit={selected.unit}
-                    low={range.low}
-                    high={range.high}
-                  />
-                )}
-                {!history.isError && (
-                  <>
-                    {notPlotted > 0 && (
-                      <p className="text-xs text-muted-foreground">
-                        {t('labs.chartOtherUnits', {
-                          count: notPlotted,
-                          defaultValue_one:
-                            '{{count}} result in another unit is not plotted.',
-                          defaultValue_other:
-                            '{{count}} results in other units are not plotted.',
-                        })}
-                      </p>
-                    )}
-                    <ul className="divide-y rounded-md border">
-                      {[...results]
-                        .sort((a, b) =>
-                          b.entry_date.localeCompare(a.entry_date)
-                        )
-                        .map((result) => (
-                          <li
-                            key={result.id}
-                            className="flex items-center justify-between gap-2 p-3"
-                          >
-                            <div>
-                              <div className="text-sm font-medium">
-                                {labResultText(result)}
-                              </div>
-                              <div className="text-xs text-muted-foreground">
-                                {result.entry_date}
-                                {result.lab_name ? ` · ${result.lab_name}` : ''}
-                              </div>
+                    {markers.map((marker) => (
+                      <li key={marker.id}>
+                        <button
+                          type="button"
+                          aria-pressed={marker.id === selectedId}
+                          onClick={() => {
+                            setSelectedId(marker.id);
+                            setFastingFilter('all');
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 p-3 text-left hover:bg-accent ${
+                            marker.id === selectedId ? 'bg-accent' : ''
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">
+                              {marker.name}
                             </div>
-                            <div className="flex items-center gap-1">
-                              {statusLabel(result, selected)}
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                aria-label={t('common.edit', 'Edit')}
-                                onClick={() => setEditing(result)}
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                aria-label={t(
-                                  'labs.deleteTitle',
-                                  'Delete result'
-                                )}
-                                onClick={() => setDeleteResult(result)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
+                            <div className="text-xs text-muted-foreground">
+                              {marker.latest
+                                ? marker.latest.entry_date
+                                : t('labs.noResults', 'No results')}
                             </div>
-                          </li>
-                        ))}
-                    </ul>
-                    {results.length >= LAB_HISTORY_LIMIT && (
-                      <p className="text-xs text-muted-foreground">
+                          </div>
+                          {marker.latest && (
+                            <div className="flex max-w-[60%] shrink-0 items-center gap-2">
+                              <span className="min-w-0 break-words text-sm">
+                                {labResultText(marker.latest)}
+                              </span>
+                              {statusLabel(marker.latest, marker)}
+                            </div>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+
+              {selected && (
+                <Card>
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                    <CardTitle className="text-lg">{selected.name}</CardTitle>
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={() => setAddOpen(true)}>
+                        <Plus className="mr-1 h-4 w-4" />
+                        {t('labs.add', 'Add lab result')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t('labs.rename.title', 'Rename marker')}
+                        onClick={() => setRenameOpen(true)}
+                      >
+                        <Type className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t(
+                          'labs.merge.withThis',
+                          'Merge this marker into another'
+                        )}
+                        onClick={() => setMerge({ source: selected })}
+                      >
+                        <Merge className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t(
+                          'labs.deleteMarker',
+                          'Delete marker and all results'
+                        )}
+                        onClick={() => setDeleteMarker(true)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {formatLabRange(range.low, range.high, selected.unit) && (
+                      <p className="text-sm text-muted-foreground">
                         {t(
-                          'labs.historyCutOff',
-                          'History shows at most the newest {{count}} results.',
-                          { count: LAB_HISTORY_LIMIT }
+                          'labs.referenceRange',
+                          'Reference range: {{range}}',
+                          {
+                            range: formatLabRange(
+                              range.low,
+                              range.high,
+                              selected.unit
+                            ),
+                          }
                         )}
                       </p>
                     )}
-                  </>
-                )}
-              </CardContent>
-            </Card>
+                    {hasFasting && (
+                      <div
+                        role="group"
+                        aria-label={t('labs.fasting.filter', 'Show results')}
+                        className="flex flex-wrap gap-2"
+                      >
+                        {(
+                          [
+                            ['all', t('labs.fasting.all', 'All')],
+                            ['fasting', t('labs.fasting.yes', 'Fasting')],
+                            [
+                              'not_fasting',
+                              t('labs.fasting.no', 'Not fasting'),
+                            ],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <Button
+                            key={value}
+                            size="sm"
+                            variant={
+                              fastingFilter === value ? 'default' : 'outline'
+                            }
+                            aria-pressed={fastingFilter === value}
+                            onClick={() => setFastingFilter(value)}
+                          >
+                            {label}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                    {history.isLoading ? (
+                      <Skeleton className="h-64 w-full" />
+                    ) : history.isError ? (
+                      <p role="alert" className="text-sm text-destructive">
+                        {t(
+                          'labs.loadFailed',
+                          'Could not load your lab results.'
+                        )}
+                      </p>
+                    ) : (
+                      <LabMarkerChart
+                        points={points}
+                        unit={selected.unit}
+                        low={range.low}
+                        high={range.high}
+                      />
+                    )}
+                    {!history.isError && (
+                      <>
+                        {notPlotted > 0 && (
+                          <p className="text-xs text-muted-foreground">
+                            {t('labs.chartOtherUnits', {
+                              count: notPlotted,
+                              defaultValue_one:
+                                '{{count}} result in another unit is not plotted.',
+                              defaultValue_other:
+                                '{{count}} results in other units are not plotted.',
+                            })}
+                          </p>
+                        )}
+                        <ul className="divide-y rounded-md border">
+                          {[...results]
+                            .sort((a, b) =>
+                              b.entry_date.localeCompare(a.entry_date)
+                            )
+                            .map((result) => (
+                              <li
+                                key={result.id}
+                                className="flex items-center justify-between gap-2 p-3"
+                              >
+                                <div>
+                                  <div className="text-sm font-medium">
+                                    {labResultText(result)}
+                                  </div>
+                                  <div className="text-xs text-muted-foreground">
+                                    {result.entry_date}
+                                    {result.lab_name
+                                      ? ` · ${result.lab_name}`
+                                      : ''}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <LabFastingBadge fasting={result.fasting} />
+                                  {statusLabel(result, selected)}
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    aria-label={t('common.edit', 'Edit')}
+                                    onClick={() => setEditing(result)}
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    aria-label={t(
+                                      'labs.move.title',
+                                      'Move result'
+                                    )}
+                                    onClick={() => setMoving(result)}
+                                  >
+                                    <ArrowRightLeft className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    aria-label={t(
+                                      'labs.deleteTitle',
+                                      'Delete result'
+                                    )}
+                                    onClick={() => setDeleteResult(result)}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                              </li>
+                            ))}
+                        </ul>
+                        {allResults.length >= LAB_HISTORY_LIMIT && (
+                          <p className="text-xs text-muted-foreground">
+                            {t(
+                              'labs.historyCutOff',
+                              'History shows at most the newest {{count}} results.',
+                              { count: LAB_HISTORY_LIMIT }
+                            )}
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+            </div>
           )}
-        </div>
+        </>
       )}
 
       {(addOpen || editing) && (
@@ -408,6 +544,44 @@ const Labs = () => {
           sex={sex}
           marker={addOpen ? selected : null}
           result={editing}
+        />
+      )}
+
+      {moving && (
+        <LabResultMoveDialog
+          result={moving}
+          markers={markers}
+          labels={labels}
+          onOpenChange={(open) => !open && setMoving(null)}
+        />
+      )}
+
+      {renameOpen && selected && (
+        <LabMarkerRenameDialog
+          marker={selected}
+          catalogName={
+            selected.markerKey &&
+            catalogLabels[selected.markerKey] !== selected.name
+              ? catalogLabels[selected.markerKey]
+              : undefined
+          }
+          onOpenChange={setRenameOpen}
+          onMergeInstead={() => {
+            setRenameOpen(false);
+            setMerge({ source: selected });
+          }}
+        />
+      )}
+
+      {merge && (
+        <LabMarkerMergeDialog
+          markers={labMergeDestinations(markers, labels, sex)}
+          initialSource={merge.source}
+          onOpenChange={(open) => !open && setMerge(null)}
+          onMerged={(targetId) => {
+            setSelectedId(targetId);
+            setFastingFilter('all');
+          }}
         />
       )}
 

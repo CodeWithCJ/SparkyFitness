@@ -19,14 +19,9 @@ import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 
-import { useBodyBatteryStress } from '../hooks/useBodyBatteryStress';
-import { usePreferences } from '../hooks/usePreferences';
 import { formatLocalizedNumber } from '../localization';
 import { fireSelectionHaptic } from '../services/haptics';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import { useDiaryDateStore } from '../stores/diaryDateStore';
 import { withAlpha } from '../utils/colors';
-import { formatDateToTimeLabel } from '../utils/entryTimeDisplay';
 import { formatSleepDuration } from '../utils/sleepDay';
 import ChartTouchOverlay, { type ChartTouchLayout } from './ChartTouchOverlay';
 import Icon, { type IconName } from './Icon';
@@ -565,31 +560,3 @@ export const BodyBatteryStressView: React.FC<BodyBatteryStressViewProps> = ({
     </View>
   );
 };
-
-/**
- * The Dashboard's Body Battery and stress for the day it shows, as a watch
- * reported them. Nothing is drawn for a day without either, so an account
- * without such a watch never sees the card.
- */
-const BodyBatteryStressCard: React.FC = () => {
-  const visible = useAppPreferencesStore((s) => s.bodyBatteryStressCardVisible);
-  const date = useDiaryDateStore((s) => s.selectedDate);
-  const { preferences } = usePreferences();
-  const { day, timeZone } = useBodyBatteryStress(date, visible);
-  if (!day) return null;
-  return (
-    <BodyBatteryStressView
-      day={day}
-      formatClock={(ms) =>
-        formatDateToTimeLabel(
-          new Date(ms),
-          preferences?.time_format,
-          undefined,
-          timeZone
-        )
-      }
-    />
-  );
-};
-
-export default BodyBatteryStressCard;

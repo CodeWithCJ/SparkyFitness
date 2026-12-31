@@ -48,12 +48,16 @@ const rules: CalorieRules = {
   auto_update_macros_with_weigh_in: false,
   calorie_cycling_mode: 'off',
   calorie_cycling_offsets: [0, 0, 0, 0, 0, 0, 0],
+  weekly_calorie_budget_enabled: false,
+  weekly_calorie_budget_max_shift_percent: 20,
+  first_day_of_week: 0,
   exercise_macro_split_mode: 'goal',
   exercise_macro_split: [0, 100, 0],
   breastfeeding_mode: 'off',
   breastfeeding_baby_birth_date: null,
   breastfeeding_kcal_override: null,
   calorie_burn_dedup_mode: 'off',
+  workout_refuel_percentage: 0,
 };
 
 const row = (
@@ -139,7 +143,11 @@ describe('preferences the calorie maths reads', () => {
     'services'
   );
   // Settings that do not change a day's calorie target.
-  const notCalorieRules = ['timezone', 'add_exercise_water_to_goal'];
+  const notCalorieRules = [
+    'timezone',
+    'add_exercise_water_to_goal',
+    'use_garmin_step_goal',
+  ];
 
   // A setting read here but missing from CALORIE_RULE_FIELDS would rewrite
   // past days again whenever it changes (#1795). Add it to the shared list,
