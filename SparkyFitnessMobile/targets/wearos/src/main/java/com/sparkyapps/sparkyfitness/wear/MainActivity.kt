@@ -439,7 +439,7 @@ fun SparkyWearRoot(sessionManager: WearSessionManager) {
                 )
                 WatchPage.FASTING -> FastingPage(store = sessionManager.checkInStore, isCurrentPage = isCurrentPage)
                 WatchPage.STEPS -> StepsPage(store = sessionManager.checkInStore, isCurrentPage = isCurrentPage)
-                WatchPage.BOWEL -> BowelPage(store = sessionManager.checkInStore)
+                WatchPage.BOWEL -> BowelPage(store = sessionManager.checkInStore, isCurrentPage = isCurrentPage)
               }
             }
           }

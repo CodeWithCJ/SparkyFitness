@@ -8,6 +8,13 @@ import android.content.IntentFilter
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.res.painterResource
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -3384,11 +3391,16 @@ private fun TrendDualMetricPreview() {
 // Bowel
 // ============================================================================
 
-/** One tap per Bristol type; the phone saves it. */
+/**
+ * Swipe up or down (or turn the bezel or crown) through the seven Bristol types
+ * and tap one to log it; the phone saves it. Swiping sideways stays with the
+ * app's own pages.
+ */
 @Composable
-fun BowelPage(store: CheckInStore) {
+fun BowelPage(store: CheckInStore, isCurrentPage: Boolean = true) {
   var sentType by remember { mutableStateOf<Int?>(null) }
-  val columnState = rememberTransformingLazyColumnState()
+  val pagerState = rememberPagerState(pageCount = { BRISTOL_PICTURES.size })
+  val scope = rememberCoroutineScope()
 
   // One tap, then a pause: a double tap must not log twice.
   LaunchedEffect(sentType) {
@@ -3398,49 +3410,66 @@ fun BowelPage(store: CheckInStore) {
     }
   }
 
-  SparkyListScaffold(columnState = columnState) { contentPadding ->
-    TransformingLazyColumn(
-      state = columnState,
-      contentPadding = contentPadding,
-      modifier = Modifier.fillMaxSize(),
-      horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-      item {
-        ListHeader {
-          Text(
-            sentType?.let { stringResource(R.string.bowel_sent, it) }
-              ?: stringResource(R.string.bowel_title)
+  VerticalPager(
+    state = pagerState,
+    modifier = Modifier
+      .fillMaxSize()
+      .wearRotaryStepper(isCurrentPage, ROTARY_PAGE_PIXELS) { delta ->
+        scope.launch {
+          pagerState.animateScrollToPage(
+            (pagerState.targetPage + delta).coerceIn(0, BRISTOL_PICTURES.lastIndex)
           )
         }
       }
-      listOf(1..4, 5..7).forEach { types ->
-        item {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-          ) {
-            types.forEach { type ->
-              val label = stringResource(R.string.bowel_type, type)
-              FilledTonalButton(
-                onClick = {
-                  if (store.logBowel(type)) sentType = type
-                },
-                enabled = sentType == null,
-                modifier = Modifier
-                  .weight(1f)
-                  .semantics { contentDescription = label },
-                contentPadding = PaddingValues(0.dp)
-              ) {
-                Text(
-                  text = NumberFormat.getIntegerInstance().format(type),
-                  textAlign = TextAlign.Center,
-                  modifier = Modifier.fillMaxWidth()
-                )
-              }
-            }
-          }
+  ) { index ->
+    val type = index + 1
+    val (picture, name) = BRISTOL_PICTURES[index]
+    val label = "${stringResource(R.string.bowel_type, type)}, ${stringResource(name)}"
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .clickable(enabled = sentType == null) {
+          if (store.logBowel(type)) sentType = type
         }
-      }
+        .semantics(mergeDescendants = true) { contentDescription = label },
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center
+    ) {
+      Text(
+        text = stringResource(R.string.bowel_title),
+        style = MaterialTheme.typography.labelSmall
+      )
+      Spacer(Modifier.height(4.dp))
+      // The outlines are dark brown, so they need a light ground.
+      Image(
+        painter = painterResource(picture),
+        contentDescription = null,
+        modifier = Modifier
+          .fillMaxWidth(0.62f)
+          .aspectRatio(4f / 3f)
+          .background(Color(0xFFF5EDE0), RoundedCornerShape(16.dp))
+          .padding(6.dp)
+      )
+      Spacer(Modifier.height(4.dp))
+      Text(
+        text = if (sentType == type) {
+          stringResource(R.string.bowel_sent, type)
+        } else {
+          stringResource(name)
+        },
+        style = MaterialTheme.typography.labelMedium,
+        textAlign = TextAlign.Center
+      )
     }
   }
 }
+
+private val BRISTOL_PICTURES = listOf(
+  R.drawable.bristol_1 to R.string.bowel_name_1,
+  R.drawable.bristol_2 to R.string.bowel_name_2,
+  R.drawable.bristol_3 to R.string.bowel_name_3,
+  R.drawable.bristol_4 to R.string.bowel_name_4,
+  R.drawable.bristol_5 to R.string.bowel_name_5,
+  R.drawable.bristol_6 to R.string.bowel_name_6,
+  R.drawable.bristol_7 to R.string.bowel_name_7,
+)

@@ -42,8 +42,8 @@ Blood, or black or red stool, shows a note to tell a doctor. Get urgent help if 
 
 ## Widget and watch
 
-- **Home Screen widget "Quick log":** tap a type to open the app's log screen with it chosen, then save. The small iOS widget opens the screen without a type. It shows none of your data.
-- **Apple Watch and Wear OS:** the **Bowel** page has the seven types. One tap saves it; if the phone is away, the watch keeps it until they connect. Reorder or hide the page in **Settings → Apple Watch** (or the watch settings on Android).
+- **Home Screen widget "Quick log":** tap a type's picture to open the app's log screen with it chosen, then save. The small iOS widget opens the screen without a type. It shows none of your data.
+- **Apple Watch and Wear OS:** on the **Bowel** page, swipe up or down (or turn the crown or bezel) through the seven pictures and tap one to save it; if the phone is away, the watch keeps it until they connect. Reorder or hide the page in **Settings → Apple Watch** (or the watch settings on Android).
 
 ## Reminder and old entries
 
