@@ -15,6 +15,14 @@ import type { HealthMetricStates } from '../../src/types/healthRecords';
 import type { SyncDuration } from '../../src/services/healthkit/preferences';
 
 // The all-day heart rate phase runs only for the account the sync started for.
+jest.mock('../../src/services/shared/writebackAccount', () =>
+  require('../helpers/healthImportAccount')
+);
+jest.mock('../../src/services/shared/importConsent', () => ({
+  filterConsentedMetrics: async (_owner: unknown, metrics: unknown[]) =>
+    metrics,
+}));
+
 jest.mock('../../src/services/storage', () => ({
   ...jest.requireActual('../../src/services/storage'),
   getActiveServerConfig: jest.fn().mockResolvedValue({
@@ -182,7 +190,8 @@ describe('syncHealthData (iOS)', () => {
           date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
           unit: 'count',
         }),
-      ])
+      ]),
+      expect.objectContaining({ current: expect.any(Function) })
     );
   });
 
@@ -490,7 +499,8 @@ describe('syncHealthData (iOS)', () => {
     expect(api.syncHealthData).toHaveBeenCalledWith(
       expect.arrayContaining([
         expect.objectContaining({ type: 'step', value: 5000 }),
-      ])
+      ]),
+      expect.objectContaining({ current: expect.any(Function) })
     );
   });
 });

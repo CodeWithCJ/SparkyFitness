@@ -1,3 +1,4 @@
+import { loadSleepBiometricPreferences } from '../shared/sleepBiometricPreferences';
 import {
   initialize,
   requestPermission,
@@ -144,11 +145,9 @@ export const requestGrantedHealthPermissions = async (
   // Android has no medication record type, so the flag is unused here.
   _options?: { requireMedicationGrant?: boolean }
 ): Promise<PermissionRequest[]> => {
-  // Native grants belong to the app. Reaffirm existing writes even when
-  // another profile is active, without asking for its ungranted permissions.
-  const existing = (await getGrantedHealthPermissions()).filter(
-    (p) => p.accessType === 'write'
-  );
+  // Native grants belong to the app. Preserve previously granted reads and
+  // writes without enabling uploads for any other profile.
+  const existing = await getGrantedHealthPermissions();
   const uniquePermissions = uniquePermissionRequests([
     ...permissionsToRequest,
     ...existing,
@@ -2168,16 +2167,6 @@ const readOptionalSleepBiometric = async (
   return result.records;
 };
 
-const isSleepBiometricSyncEnabled = async (
-  preferenceKey: string
-): Promise<boolean> => {
-  try {
-    return (await loadHealthPreference<boolean>(preferenceKey)) === true;
-  } catch {
-    return false;
-  }
-};
-
 const selectSleepWindowReadings = (
   readings: readonly { ms: number; value: number }[],
   primary: SleepEnrichmentWindow
@@ -2221,7 +2210,8 @@ const extractOxygenPercent = (rec: Record<string, unknown>): number | null => {
  */
 export const enrichSleepSessions = async (
   records: unknown[],
-  telemetry: TelemetryRunContext
+  telemetry: TelemetryRunContext,
+  importScope?: string
 ): Promise<unknown[]> => {
   void telemetry;
   if (records.length === 0) return records;
@@ -2264,11 +2254,9 @@ export const enrichSleepSessions = async (
     // A metric switched off in the app keeps its Health Connect permission, so
     // both the permission and the in-app sync toggle must be on.
     const [hrvEnabled, rhrEnabled, respEnabled, spo2Enabled] =
-      await Promise.all([
-        isSleepBiometricSyncEnabled('syncHeartRateVariabilityEnabled'),
-        isSleepBiometricSyncEnabled('syncRestingHeartRateEnabled'),
-        isSleepBiometricSyncEnabled('syncRespiratoryRateEnabled'),
-        isSleepBiometricSyncEnabled('syncBloodOxygenSaturationEnabled'),
+      await loadSleepBiometricPreferences(loadHealthPreference, importScope, [
+        'syncRespiratoryRateEnabled',
+        'syncBloodOxygenSaturationEnabled',
       ]);
     const enabled = new Set<string>();
     if (hrvEnabled && granted.has('HeartRateVariabilityRmssd')) {

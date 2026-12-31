@@ -61,14 +61,16 @@ describe('permission inventory', () => {
   const account = {
     current: () => true,
     key: (name: string) => 'wb:owner:' + name,
+    importKey: (name: string) => 'wb:destination:' + name,
     check: () => {},
   };
 
-  it('loads device reads without an account but rejects a stale verified profile', async () => {
+  it('never treats device-wide settings as consent for an unverified account', async () => {
     const load = jest.fn().mockResolvedValue(false);
     load.mockImplementation(async (key: string) => key === 'syncStepsEnabled');
     const local = await loadAllEnabledPermissions(load, null);
-    expect(local).toContainEqual({ recordType: 'Steps', accessType: 'read' });
+    expect(local).toEqual([]);
+    expect(load).not.toHaveBeenCalled();
     expect(local.some((p) => p.accessType === 'write')).toBe(false);
     await expect(
       loadAllEnabledPermissions(load, {
@@ -80,11 +82,11 @@ describe('permission inventory', () => {
     ).rejects.toThrow('switched');
   });
 
-  it('combines unscoped reads with scoped writes and rejects a failed preference read', async () => {
+  it('loads both directions for the verified profile and rejects a failed preference read', async () => {
     const load = jest.fn(
       async (key: string) =>
         key === 'wb:owner:writebackHydrationEnabled' ||
-        key === 'syncStepsEnabled'
+        key === 'wb:destination:syncStepsEnabled'
     );
     const permissions = await loadAllEnabledPermissions(
       load as jest.Mock,
