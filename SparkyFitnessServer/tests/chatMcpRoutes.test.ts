@@ -527,6 +527,27 @@ it('records a claimed approval continuation setup failure and returns its durabl
   expect(response.body).toEqual({ error });
 });
 
+it('says a chat is gone when it is deleted as a prompt is sent to it', async () => {
+  vi.clearAllMocks();
+  vi.mocked(claimChatTurn).mockRejectedValue(
+    Object.assign(new Error('insert violates foreign key'), {
+      code: '23503',
+      constraint: 'sparky_chat_history_chat_fkey',
+    })
+  );
+  const response = await request(app)
+    .post('/api/chat/stream')
+    .set('x-other-actor', 'true')
+    .send({
+      turnId: '00000000-0000-4000-8000-000000000010',
+      service_config_id: 'svc',
+      messages: [{ role: 'user', content: 'Hello' }],
+    });
+  expect(response.status).toBe(404);
+  expect(response.body).toEqual({ error: 'Chat not found.' });
+  expect(chatService.processChatMessageStream).not.toHaveBeenCalled();
+});
+
 describe('/api/chat/write-mode', () => {
   beforeEach(() => vi.clearAllMocks());
 

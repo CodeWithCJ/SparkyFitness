@@ -892,6 +892,13 @@ router.post('/stream', authenticate, async (req, res, next) => {
     if (error instanceof CoachChatError) {
       return res.status(400).json({ error: error.message });
     }
+    // The chat was deleted after chatIdFor checked it.
+    if (
+      (error as { constraint?: unknown } | null)?.constraint ===
+      'sparky_chat_history_chat_fkey'
+    ) {
+      return res.status(404).json({ error: 'Chat not found.' });
+    }
     next(error);
   }
 });
