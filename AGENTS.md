@@ -1,6 +1,6 @@
 # AGENTS.md
 
-*Last updated: 2026-12-30*
+*Last updated: 2026-12-31*
 
 This is the repo-root monorepo guide for SparkyFitness. Use it to choose the right package, understand shared repo-level rules, and find the next guide to read.
 
@@ -257,3 +257,9 @@ npx expo prebuild --clean
 pnpm dev
 pnpm run build
 ```
+
+## Live Form Feedback
+
+- **Shared (`shared/src/repCounting/`):** Pure pose-frame rep counting and camera form checks (`squat`, `deadlift`; `front`, `diagonal`, `side`). References come from saved camera guides (`movement_guides.guide.form`), first-reps calibration, or library defaults, scaled by body size and `isWideStanceExercise`. Slow-motion clips keep `timing: null` so pace tips are skipped; `mergeCameraGuides` refuses differing joints and flags depth shifts. Contracts: `MovementGuide.api.zod.ts`, `FormCheck.api.zod.ts`.
+- **Server (`SparkyFitnessServer/`):** Stores optional `guide.form` on `/api/v2/movement-guides`, validates `form_check` `exercise_entry_activity_details` payloads, preserves `set_id` across edits, and supports `form_check_clear` to remove only `form_check` rows.
+- **Mobile & Web:** Mobile (`SparkyFitnessMobile`) runs live camera form checks (`CameraRepCounterModal`, `MovementReviewScreen`, `MovementGuideScreen`) gated by `FormSafetyNoticeModal`. Web (`SparkyFitnessFrontend`) runs in-browser video replay (`MovementGuideDialog`) and displays `form_check` details in `ExercisePresetEntryDisplay`. Never upload raw user videos, never give a numeric form score, and never claim form cues are medical or safety advice.

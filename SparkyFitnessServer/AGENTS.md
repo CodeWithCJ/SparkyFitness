@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-30_
+_Last updated: 2026-12-31_
 
 SparkyFitness Server is the backend API package for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessServer/`.
 
@@ -554,6 +554,11 @@ Before adding a feature or changing auth/permission behavior, read:
 - Services: `*Service.ts` (e.g., `foodEntryService.ts`)
 - Repositories: `*Repository.ts` (e.g., `foodRepository.ts`, `mealRepository.ts`)
 - Some domain model files predate the Repository suffix and remain without it (e.g., `food.ts`, `foodEntry.ts`, `exercise.ts`)
+
+## Live Form Feedback
+
+- `routes/movementGuideRoutes.ts` and `models/movementGuideRepository.ts`: validate and store optional `guide.form` baselines on camera guides (`exercise_id`, `view`).
+- `routes/exerciseEntryRoutes.ts` and `models/exerciseEntryRepository.ts`: validate `form_check` rows in `exercise_entry_activity_details` with `formCheckActivityDetailSchema`, preserve `set_id` / `exercise_entry_set_id` across entry edits, and support `form_check_clear: true` to strip only `form_check` details. Diary viewers with `can_view_diary` can read `form_check` rows on an entry without access to the owner's `movement_guides`.
 
 ## Planning
 

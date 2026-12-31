@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-30_
+_Last updated: 2026-12-31_
 
 `@workspace/shared` is a source-first TypeScript workspace library package for schemas, constants, and timezone/day helpers consumed by SparkyFitnessServer, SparkyFitnessFrontend, and SparkyFitnessMobile.
 
@@ -145,6 +145,11 @@ Calorie-link eligibility is shared by server, web and mobile: `isCalorieLinkWork
 - Formatting uses the same `.prettierrc` as the other packages, and lint-staged formats staged `shared/` files on commit.
 - CI (`.github/workflows/ci-tests.yml`) runs `Shared Validate` and re-runs the frontend, mobile, and server jobs on any `shared/**` change.
 - Test any shared change from the consumer packages (`pnpm run validate` in SparkyFitnessServer, SparkyFitnessFrontend, and SparkyFitnessMobile after modifying shared).
+
+## Live Form Feedback
+
+- `src/repCounting/`: pure rep counting (`counter.ts`, `guide.ts`, `guideSummary.ts`, `splitByView.ts`) and camera form engine (`form/formEngine.ts`, `form/cues.ts`, `form/phases.ts`, `form/measures.ts`, `form/reference.ts`, `form/mirror.ts`, `form/summary.ts`, `formTips.ts`).
+- `src/schemas/api/MovementGuide.api.zod.ts` and `src/schemas/api/FormCheck.api.zod.ts`: API contracts for `camera` guides with optional `form` baselines and `form_check` activity details (`exercise_entry_activity_details`).
 
 ## Working Rules
 
