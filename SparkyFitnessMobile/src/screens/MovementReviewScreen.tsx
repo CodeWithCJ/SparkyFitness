@@ -24,6 +24,7 @@ import {
   REP_EXERCISE_DEFAULTS,
   addMark,
   analyzeRecording,
+  MIN_GUIDE_REPS,
   buildCameraGuide,
   createFormReplay,
   formExerciseFor,
@@ -361,6 +362,14 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
               'Saved for counting. Update your server to save form checks.',
           }),
         });
+      } else if (formExercise && !guideToSave.form) {
+        Toast.show({
+          type: 'info',
+          text1: t('repCounting.guide.savedCountingOnly', {
+            defaultValue:
+              'Saved for counting. Not enough clear reps for form checks.',
+          }),
+        });
       }
       navigation.goBack();
     } catch (error) {
@@ -391,7 +400,8 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
         text1:
           result.problem === 'too_few_reps'
             ? t('repCounting.review.tooFew', {
-                defaultValue: 'At least 5 clear reps are needed',
+                count: MIN_GUIDE_REPS,
+                defaultValue: 'At least {{count}} clear reps are needed',
               })
             : t('repCounting.review.tooSmall', {
                 defaultValue: 'That joint barely moved',

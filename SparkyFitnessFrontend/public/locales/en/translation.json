@@ -16302,12 +16302,12 @@
       "tooLong": "Trim the video to 2 minutes.",
       "cannotOpen": "This browser can't open this video. Use the app or an MP4.",
       "failed": "That video could not be read in this browser.",
-      "choose": "Video of about 10 reps",
+      "choose": "{{count}} clear reps per angle are enough to start. 5 to 10 is better.",
       "reading": "Reading video… {{percent}}%"
     },
     "counting": "reps",
     "review": {
-      "tooFew": "At least 5 clear reps are needed",
+      "tooFew": "At least {{count}} clear reps are needed",
       "tooSmall": "That joint barely moved",
       "saveFailed": "Could not save the guide",
       "position": "Position in the video",
@@ -16334,6 +16334,8 @@
       "title": "Movement guide",
       "summary": "Taught from {{count}} reps. Joint: {{joint}}. Filmed from: {{view}}.",
       "learned": "{{count}} reps",
+      "lowRepsHint": "Learned from only {{count}} reps. Add reps to make it more reliable.",
+      "savedCountingOnly": "Saved for counting. Not enough clear reps for form checks.",
       "factDepth": "Depth: hips drop {{usual}}% of their standing height (varied by {{varied}}%)",
       "factPace": "Pace: {{lower}}s down, {{lift}}s up",
       "factPaceSec": "Pace: {{sec}}s per rep",

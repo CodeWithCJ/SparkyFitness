@@ -42,7 +42,7 @@ For squats and deadlifts, the camera estimates phase, movement height, speed aga
 
 > **Estimates only. Stop if it hurts.** The app cannot see a rounded back or tell whether a lift is safe for you. Ask a doctor or physiotherapist first if you have an injury or health condition, and stop if you feel pain.
 
-- **One upload for both:** Saving a movement guide from a video also learns your usual form for that angle when at least 5 clear reps are measured.
+- **One upload for both:** Saving a movement guide from a video also learns your usual form for that angle when at least 3 clear reps are measured.
 - **Play as live:** Picked videos can be replayed as live in **Review movement** (phone) and in **Movement guide** (website) with the same checks and cues.
 - **Per-angle management:** On the **Movement guide** screen, each angle shows what was learned in plain words with **Add reps**, **Replace** (old and new side by side) and **Delete**.
 - **Single checks and depth goal:** Tap **This cue was wrong** after a set to turn that check off for the exercise, or manage spoken cues, depth goal (**Usual**, **Parallel**, **Deeper**) and turned-off checks in **Movement guide**.
@@ -50,7 +50,7 @@ For squats and deadlifts, the camera estimates phase, movement height, speed aga
 
 ## Movement guide: teach your own movement
 
-A guide tells the camera how **you** do an exercise. Open an exercise and choose **Movement guide**: on the phone pick a video to watch it back with the body points on it, or record with the camera (body points only, no video), on the website upload one (up to 2 minutes and 500 MB). About 10 reps works best.
+A guide tells the camera how **you** do an exercise. Open an exercise and choose **Movement guide**: on the phone pick a video to watch it back with the body points on it, or record with the camera (body points only, no video), on the website upload one (up to 2 minutes and 500 MB). 3 clear reps per angle are enough to start; 5 to 10 works best.
 
 ![Movement guide with a saved guide](/screenshots/exercises/cards/movement-guide.png)
 
@@ -63,7 +63,7 @@ A guide tells the camera how **you** do an exercise. Open an exercise and choose
 | Timeline                     | Move to a moment, then add or remove a rep there. On the phone **1×** also switches to half speed           |
 | **Add rep** / **Remove rep** | Fix the marks the counter found                                                                             |
 | Joint, side, view            | Which joint moves, which side to watch and where you filmed from                                            |
-| **Save as my guide**         | Saves the guide. It needs at least 5 clear reps                                                             |
+| **Save as my guide**         | Saves the guide. It needs at least 3 clear reps                                                             |
 | **Reset to default**         | Removes your saved guides for this exercise                                                                 |
 | **Saved guide**              | Opening the guide again shows the reps it learned from, the joint and the view                              |
 | **Export recording**         | Saves a file of body points, rep count and exercise name that you can share if you want to report a problem |

@@ -19,7 +19,7 @@ import {
 } from './types.ts';
 
 /** Fewer clear reps than this and a video teaches nothing. */
-export const MIN_GUIDE_REPS = 5;
+export const MIN_GUIDE_REPS = 3;
 
 export interface CameraGuide {
   kind: 'camera';

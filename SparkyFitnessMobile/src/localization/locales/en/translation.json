@@ -16584,7 +16584,7 @@
       "slowing": "last reps slower"
     },
     "review": {
-      "tooFew": "At least 5 clear reps are needed",
+      "tooFew": "At least {{count}} clear reps are needed",
       "tooSmall": "That joint barely moved",
       "saveFailed": "Could not save. Try again.",
       "title": "Review movement",
@@ -16647,7 +16647,9 @@
       "camera": "Camera guide",
       "learned_one": "Learned from {{count}} rep",
       "learned_other": "Learned from {{count}} reps",
-      "notTaught": "Not taught yet. Record or pick a video of about 10 reps.",
+      "lowRepsHint": "Learned from only {{count}} reps. Add reps to make it more reliable.",
+      "savedCountingOnly": "Saved for counting. Not enough clear reps for form checks.",
+      "notTaught": "Not taught yet. {{count}} clear reps per angle are enough to start. 5 to 10 is better.",
       "record": "Record",
       "pickVideo": "Pick video",
       "privacy": "Videos stay on this phone and are not kept by SparkyFitness. Only the movement guide is saved. Only use videos you may use.",

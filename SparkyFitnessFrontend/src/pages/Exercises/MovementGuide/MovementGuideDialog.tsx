@@ -6,6 +6,7 @@ import {
   REP_EXERCISE_DEFAULTS,
   addMark,
   analyzeRecording,
+  MIN_GUIDE_REPS,
   buildCameraGuide,
   createFormReplay,
   formExerciseFor,
@@ -568,6 +569,14 @@ export default function MovementGuideDialog({
         view,
         guide: guideToSave,
       });
+      if (formExercise && !guideToSave.form) {
+        toast({
+          title: t(
+            'repCounting.guide.savedCountingOnly',
+            'Saved for counting. Not enough clear reps for form checks.'
+          ),
+        });
+      }
       onClose();
     } catch (error) {
       const status = (error as { status?: number } | null)?.status;
@@ -620,7 +629,11 @@ export default function MovementGuideDialog({
         variant: 'destructive',
         title:
           built.problem === 'too_few_reps'
-            ? t('repCounting.review.tooFew', 'At least 5 clear reps are needed')
+            ? t(
+                'repCounting.review.tooFew',
+                'At least {{count}} clear reps are needed',
+                { count: MIN_GUIDE_REPS }
+              )
             : t('repCounting.review.tooSmall', 'That joint barely moved'),
       });
       return;
@@ -748,6 +761,15 @@ export default function MovementGuideDialog({
                       {dateText ? ` · ${dateText}` : ''}
                     </div>
                     {renderGuideFacts(facts)}
+                    {entry.reps_taught < 5 && (
+                      <div className="text-muted-foreground">
+                        {t(
+                          'repCounting.guide.lowRepsHint',
+                          'Learned from only {{count}} reps. Add reps to make it more reliable.',
+                          { count: entry.reps_taught }
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     <Button
@@ -859,7 +881,11 @@ export default function MovementGuideDialog({
         )}
 
         <label className="text-sm font-medium">
-          {t('repCounting.video.choose', 'Video of about 10 reps')}
+          {t(
+            'repCounting.video.choose',
+            '{{count}} clear reps per angle are enough to start. 5 to 10 is better.',
+            { count: MIN_GUIDE_REPS }
+          )}
           <Input
             ref={fileInputRef}
             type="file"

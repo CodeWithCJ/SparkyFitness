@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import Toast from 'react-native-toast-message';
 import {
+  MIN_GUIDE_REPS,
   formExerciseFor,
   guessRepExercise,
   summarizeCameraGuide,
@@ -271,8 +272,9 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
                   count: cameraGuides.length,
                 })
               : t('repCounting.guide.notTaught', {
+                  count: MIN_GUIDE_REPS,
                   defaultValue:
-                    'Not taught yet. Record or pick a video of about 10 reps.',
+                    'Not taught yet. {{count}} clear reps per angle are enough to start. 5 to 10 is better.',
                 })}
           </Text>
           {formGuideOutdatedBanner && (
@@ -434,6 +436,15 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
                     {t('common.delete', { defaultValue: 'Delete' })}
                   </Button>
                 </View>
+                {entry.reps_taught < 5 && (
+                  <Text className="text-text-secondary text-xs">
+                    {t('repCounting.guide.lowRepsHint', {
+                      count: entry.reps_taught,
+                      defaultValue:
+                        'Learned from only {{count}} reps. Add reps to make it more reliable.',
+                    })}
+                  </Text>
+                )}
               </View>
             );
           })}
