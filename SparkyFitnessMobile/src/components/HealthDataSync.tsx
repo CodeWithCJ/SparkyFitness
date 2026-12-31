@@ -29,6 +29,8 @@ interface HealthDataSyncProps {
   handleToggleAllMetrics: () => void;
   healthData?: Record<string, string>;
   disabled?: boolean;
+  /** Turning off a phone selection never requires a verified account. */
+  canEnable: boolean;
   isLoadingHealthData?: boolean;
   /** Metric ids this server cannot store (e.g. medications on an old server). */
   unavailableMetricIds?: Set<string>;
@@ -57,6 +59,7 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
   handleToggleAllMetrics,
   healthData,
   disabled,
+  canEnable,
   isLoadingHealthData,
   unavailableMetricIds,
   unavailableMetricHint,
@@ -125,9 +128,13 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
 
   const groupedMetrics = groupMetricsByCategory(HEALTH_METRICS);
 
+  const allDisabled = disabled || (!canEnable && !isAllMetricsEnabled);
   const renderMetricItem = (metric: HealthMetric) => {
     const metricLabel = getHealthMetricLabel(t, metric);
     const unavailable = unavailableMetricIds?.has(metric.id) === true;
+    const selected = healthMetricStates[metric.stateKey] === true;
+    const switchDisabled =
+      disabled || (!selected && (!canEnable || unavailable));
     const value = healthData?.[metric.id];
     const displayValue =
       value === NO_DATA_DISPLAY
@@ -177,9 +184,9 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
             onValueChange={(newValue) =>
               handleToggleHealthMetric(metric, newValue)
             }
-            disabled={disabled || unavailable}
-            accessibilityState={{ disabled: disabled || unavailable }}
-            value={unavailable ? false : healthMetricStates[metric.stateKey]}
+            disabled={switchDisabled}
+            accessibilityState={{ disabled: switchDisabled }}
+            value={selected}
           />
         </View>
         {unavailable && (
@@ -259,8 +266,8 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
           accessibilityHint={t('healthSync.enableAllHint', {
             defaultValue: 'Toggles synchronization for all health metrics.',
           })}
-          disabled={disabled}
-          accessibilityState={{ disabled: disabled }}
+          disabled={allDisabled}
+          accessibilityState={{ disabled: allDisabled }}
           onValueChange={handleToggleAllMetrics}
           value={isAllMetricsEnabled}
         />

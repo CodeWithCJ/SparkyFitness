@@ -213,7 +213,10 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   const selected = Object.values(healthMetricStates).some(Boolean);
   const paused = selected && destination !== 'allowed';
   const reviewImports = () => DeviceEventEmitter.emit('reviewHealthImports');
-  const [readsReady, setReadsReady] = useState(false);
+  const [selectionState, setSelectionState] = useState<
+    'loading' | 'local' | 'verified'
+  >('loading');
+  const verified = selectionState === 'verified' && !!owner;
   const rangeEdits = useRef(0);
   const writing = useRef(false);
   const [syncSettingBusy, setSyncSettingBusy] = useState(false);
@@ -293,11 +296,34 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
   const initialize = useCallback(async (): Promise<void> => {
     const request = ++initialization.current;
-    setReadsReady(false);
+    setSelectionState('loading');
     const reads = readEdits.current;
     writebackEdits.current = {};
     const range = rangeEdits.current;
     const resolving = writebackAccount();
+    // Selections belong to the phone. Let people opt out even if verifying
+    // the destination takes a long time or the server is unreachable.
+    const newHealthMetricStates: HealthMetricStates = {};
+    try {
+      await Promise.all(
+        HEALTH_METRICS.map(async (metric) => {
+          newHealthMetricStates[metric.stateKey] =
+            (await loadHealthPreference<boolean>(
+              metric.preferenceKey,
+              'selection'
+            )) === true;
+        })
+      );
+    } catch {
+      // A partial inventory must not drive permission repairs or bulk edits.
+      if (request === initialization.current) setOwner(null);
+      return;
+    }
+    if (request !== initialization.current) return;
+    if (reads === readEdits.current)
+      setHealthMetricStates(newHealthMetricStates);
+    setSelectionState('local');
+
     const initialized = await initHealthConnect();
     if (request !== initialization.current) return;
     if (!initialized) {
@@ -314,20 +340,12 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
     // Native authorization is shared by all profiles on the phone. A grant
     // alone says nothing about which account may receive a metric.
-    const newHealthMetricStates: HealthMetricStates = {};
     let account = await resolving;
     let decision: Awaited<ReturnType<typeof importDecision>> = 'pending';
     let newWritebackStates: Record<string, boolean> = {};
     try {
       if (account) {
         decision = await importDecision(account.importKey(''));
-        for (const metric of HEALTH_METRICS) {
-          const enabled = await loadHealthPreference<boolean>(
-            metric.preferenceKey,
-            'selection'
-          );
-          newHealthMetricStates[metric.stateKey] = enabled === true;
-        }
         newWritebackStates = await readWritebackStates(account);
       }
     } catch {
@@ -336,10 +354,8 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     if (request !== initialization.current || (account && !account.current()))
       return;
     setOwner(account);
+    if (account) setSelectionState('verified');
     setDestination(decision);
-    if (reads === readEdits.current)
-      setHealthMetricStates(account ? newHealthMetricStates : {});
-    setReadsReady(account !== null);
     setWritebackStates({ ...newWritebackStates, ...writebackEdits.current });
 
     if (Platform.OS === 'ios') {
@@ -414,7 +430,6 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         dateRangeSheetRef.current?.dismiss();
         setOwner(undefined);
         setDestination('pending');
-        setHealthMetricStates({});
         setHealthData({});
         setHealthDataRefreshKey((key) => key + 1);
         setLastSyncedTime(null);
@@ -550,8 +565,9 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     metric: HealthMetric,
     newValue: boolean
   ): Promise<void> => {
-    if (!readsReady || !owner?.current()) return;
+    if (selectionState === 'loading') return;
     if (newValue) {
+      if (!verified || !owner.current()) return;
       try {
         const existing = await loadAllEnabledPermissions(owner);
         if (!owner.current()) return;
@@ -594,14 +610,14 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     try {
       await saveHealthPreference(metric.preferenceKey, newValue);
     } catch {
-      if (owner.current()) handleImportSaveError();
+      if (!newValue || owner?.current()) handleImportSaveError();
       return;
     }
-    if (!owner.current()) return;
+    if (newValue && !owner?.current()) return;
     readEdits.current++;
     setHealthMetricStates((prev) => ({ ...prev, [metric.stateKey]: newValue }));
-    if (destination === 'allowed') {
-      refreshSubscriptions(owner, {
+    if (!newValue || destination === 'allowed') {
+      refreshSubscriptions(owner?.current() ? owner : null, {
         recordType: metric.recordType,
         enabled: newValue,
       });
@@ -834,7 +850,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   };
 
   const handleToggleAllMetrics = async (): Promise<void> => {
-    if (!readsReady || !owner?.current()) return;
+    if (selectionState === 'loading') return;
     const newValue = !isAllMetricsEnabled;
 
     const newHealthMetricStates: HealthMetricStates = {};
@@ -847,6 +863,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     });
 
     if (newValue) {
+      if (!verified || !owner.current()) return;
       addLog(
         `[SyncScreen] Requesting permissions for all ${HEALTH_METRICS.length} metrics`,
         'DEBUG'
@@ -950,8 +967,8 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         )
       )
     );
-    if (!owner.current()) return;
-    refreshSubscriptions(owner);
+    if (newValue && !owner?.current()) return;
+    refreshSubscriptions(owner?.current() ? owner : null);
     setHealthDataRefreshKey((k) => k + 1);
     if (saved.some((item) => item.status === 'rejected')) {
       handleImportSaveError();
@@ -1134,7 +1151,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
             </Text>
           )}
         </View>
-        {readsReady && paused && (
+        {verified && paused && (
           <View className="p-4 mb-3 gap-2 bg-raised rounded-xl">
             <Text className="text-base font-semibold text-text-primary">
               {t('syncScreen.importConsent.off', {
@@ -1164,7 +1181,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
           className="flex-row items-center mb-2"
           onPress={handleSync}
           disabled={
-            !readsReady ||
+            !verified ||
             (paused && !Object.values(writebackStates).some(Boolean)) ||
             syncMutation.isPending ||
             isSyncClaimed() ||
@@ -1251,7 +1268,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
             defaultValue: 'One-time import of all past health data',
           })}
           onPress={() => navigation.navigate('ImportHistory')}
-          disabled={!isHealthConnectInitialized || paused}
+          disabled={!isHealthConnectInitialized || !verified || paused}
           iconColor={accentPrimary}
         />
 
@@ -1281,7 +1298,8 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         />
 
         <HealthDataSync
-          disabled={!readsReady || syncSettingBusy}
+          disabled={selectionState === 'loading' || syncSettingBusy}
+          canEnable={verified}
           healthMetricStates={healthMetricStates}
           handleToggleHealthMetric={(metric, value) =>
             runSyncSettingAction(() => handleToggleHealthMetric(metric, value))

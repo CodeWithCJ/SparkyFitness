@@ -163,7 +163,7 @@ export const subscribeToEnabledMetricChanges =
   (_onDataAvailable: () => void): (() => void) =>
   () => {};
 export const refreshSubscriptions = (
-  _owner: WritebackAccount,
+  _owner: WritebackAccount | null,
   _change?: { recordType: string; enabled: boolean }
 ): void => {};
 export const cleanupAllSubscriptions = (): void => {};
