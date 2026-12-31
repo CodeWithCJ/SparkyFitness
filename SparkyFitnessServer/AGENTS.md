@@ -558,7 +558,7 @@ Before adding a feature or changing auth/permission behavior, read:
 ## Live Form Feedback
 
 - `routes/movementGuideRoutes.ts` and `models/movementGuideRepository.ts`: validate and store optional `guide.form` baselines on camera guides (`exercise_id`, `view`).
-- `routes/exerciseEntryRoutes.ts` and `models/exerciseEntryRepository.ts`: validate `form_check` rows in `exercise_entry_activity_details` with `formCheckActivityDetailSchema`, preserve `set_id` / `exercise_entry_set_id` across entry edits, and support `form_check_clear: true` to strip only `form_check` details. Diary viewers with `can_view_diary` can read `form_check` rows on an entry without access to the owner's `movement_guides`.
+- `routes/exerciseEntryRoutes.ts` and `models/exerciseEntryRepository.ts`: validate `form_check` rows in `exercise_entry_activity_details` with `formCheckActivityDetailSchema`, preserve `set_id` / `exercise_entry_set_id` across entry edits, and clear `form_check` rows when updated with `{ version: 1, exercises: [] }`. Diary viewers with `can_view_diary` can read `form_check` rows on an entry without access to the owner's `movement_guides`.
 
 ## Planning
 
