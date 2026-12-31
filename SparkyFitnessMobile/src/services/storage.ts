@@ -1,6 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
-import { forgetImportDestination } from './shared/importDestination';
+import { normalizeUrl } from '../utils/serverUrl';
+import {
+  forgetImportDestination,
+  suspendImportDestination,
+} from './shared/importDestination';
 import { CATEGORY_ORDER } from '../HealthMetrics';
 import { addLog } from './LogService';
 import { getErrorMessage } from '../utils/errors';
@@ -115,18 +119,29 @@ export const getSavedServerUrls = async (): Promise<string[]> => {
  */
 export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
   activeServerConfigTransitions += 1;
-  configGeneration += 1;
+  const generation = ++configGeneration;
+  const exclusive = activeServerConfigTransitions === 1;
   try {
-    // Saving credentials may replace the login under the same config ID.
-    await forgetImportDestination();
+    const stored = await getRawStoredConfigs();
+    const index = stored.findIndex((c) => c.id === config.id);
+    const previous = stored[index];
+    // Only an edit to the active connection can be a reauthentication.
+    // Suspend or forget consent before writing any replacement credentials.
+    if (
+      exclusive &&
+      typeof previous?.url === 'string' &&
+      normalizeUrl(previous.url) === normalizeUrl(config.url) &&
+      (await AsyncStorage.getItem(ACTIVE_SERVER_CONFIG_ID_KEY)) === config.id
+    ) {
+      await suspendImportDestination(() => generation === configGeneration);
+    } else {
+      await forgetImportDestination();
+    }
     // Persist the coach-notification cleanup marker before writing replacement
     // credentials so an exit or failed write before notifyIdentityChanged
     // never lets a successor inherit previous-account cursors or banners.
     await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
-    const stored = await getRawStoredConfigs();
-    const index = stored.findIndex((c) => c.id === config.id);
-    const existingAuthType = index > -1 ? stored[index].authType : undefined;
-    const authType = config.authType ?? existingAuthType;
+    const authType = config.authType ?? previous?.authType;
 
     const stripped: StoredServerConfig = {
       id: config.id,

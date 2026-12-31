@@ -58,6 +58,8 @@ Choose what to import from **Health Connect** on Android or **Apple Health** on 
 
 **After upgrading**, if you already selected metrics, imports pause, including in the background. Open the app and check the profile, server address and list of metrics under **Send health data to this account?** The app asks again when you switch profiles or change the server address.
 
+**Signing in again.** If your session expires or you edit proxy headers, imports pause while the app verifies the profile and server address. If both match, the app keeps your previous choice. Switching away and back or saving the connection again before verification finishes requires a new choice.
+
 | Choice | What happens |
 | --- | --- |
 | **Allow imports** | The selected metrics can sync to the account shown. |
