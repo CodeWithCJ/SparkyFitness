@@ -237,10 +237,10 @@ export async function getSessionAdjustment(
     // The newest performance. In a session that was started or finished, a
     // row counts only by its own checked sets, and only those are copied.
     const tracked = row.session?.sets.some(
-      (set) => set.completed_at != null || set.started_at != null
+      (set) => Boolean(set.completed_at) || Boolean(set.started_at)
     );
     if (tracked) {
-      const done = row.sets.filter((set) => set.completed_at != null);
+      const done = row.sets.filter((set) => Boolean(set.completed_at));
       if (done.length > 0) latest.set(row.id, { ...row, sets: done });
     } else if (!isPlannedEntryRow(row)) {
       latest.set(row.id, row);
