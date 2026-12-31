@@ -265,6 +265,9 @@ export const RacesCard = () => {
           race={form.race}
           suggestedRun={form.run}
           today={data.today}
+          countdownDay={
+            data.races.find((race) => race.is_countdown)?.race_date ?? null
+          }
           onClose={() => setForm(null)}
         />
       )}

@@ -83,11 +83,12 @@ const positiveWhole = (text: string): number | null => {
 const RaceForm: React.FC<{
   race: Race | null;
   today: string;
+  countdownDay: string | null;
   unit: DistanceUnit;
   runId?: string;
   onDone: () => void;
   onCancel: () => void;
-}> = ({ race, today, unit, runId, onDone, onCancel }) => {
+}> = ({ race, today, countdownDay, unit, runId, onDone, onCancel }) => {
   const { t } = useTranslation();
   const { create, update } = useRaceMutations();
   const calendarRef = useRef<CalendarSheetRef>(null);
@@ -116,6 +117,9 @@ const RaceForm: React.FC<{
   const [countdown, setCountdown] = useState<boolean | null>(
     race ? race.is_countdown : null
   );
+  // The server counts a new race down when no race is ahead.
+  const defaultCountdown =
+    !race && (countdownDay === null || countdownDay < today);
 
   const ran = date <= today;
   const { data: runs } = useRaceRuns(ran ? date : null);
@@ -333,8 +337,8 @@ const RaceForm: React.FC<{
             label={t('races.field.countdown', {
               defaultValue: 'Count down to this race',
             })}
-            selected={countdown === true}
-            onPress={() => setCountdown(countdown !== true)}
+            selected={countdown ?? defaultCountdown}
+            onPress={() => setCountdown(!(countdown ?? defaultCountdown))}
           />
         </View>
       ) : null}
@@ -654,6 +658,9 @@ const RaceDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       <RaceForm
         race={race}
         today={data.today}
+        countdownDay={
+          data.races.find((r) => r.is_countdown)?.race_date ?? null
+        }
         unit={unit}
         runId={runId}
         onDone={() => (raceId ? setEditing(false) : navigation.goBack())}

@@ -37,12 +37,15 @@ interface RaceDialogProps {
   /** The race being changed; null adds one. */
   race: Race | null;
   today: string;
+  /** The day of the race the countdown is on, if any. */
+  countdownDay: string | null;
   /** A run offered for this race, already chosen in the form. */
   suggestedRun?: RaceRun | null;
   onClose: () => void;
 }
 
 export const RaceDialog = ({
+  countdownDay,
   race,
   today,
   suggestedRun,
@@ -76,6 +79,9 @@ export const RaceDialog = ({
   const [countdown, setCountdown] = useState<boolean | null>(
     race ? race.is_countdown : null
   );
+  // The server counts a new race down when no race is ahead.
+  const defaultCountdown =
+    !race && (countdownDay === null || countdownDay < today);
 
   const run = date <= today;
   const { data: runs } = useRaceRuns(run ? date : '');
@@ -300,7 +306,7 @@ export const RaceDialog = ({
           {date >= today && (
             <label className="flex items-center gap-2 text-sm sm:col-span-2">
               <Checkbox
-                checked={countdown ?? false}
+                checked={countdown ?? defaultCountdown}
                 onCheckedChange={(value) => setCountdown(value === true)}
               />
               {t('races.field.countdown', 'Count down to this race')}
