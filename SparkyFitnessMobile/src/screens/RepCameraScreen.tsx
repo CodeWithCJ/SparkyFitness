@@ -711,12 +711,14 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                           setFormLastView(formExercise, option);
                         }}
                         className={`px-3 py-1.5 rounded-full ${
-                          view === option ? 'bg-primary' : 'bg-raised'
+                          view === option ? 'bg-accent-fill' : 'bg-raised'
                         }`}
                       >
                         <Text
                           className={`text-sm font-medium ${
-                            view === option ? 'text-white' : 'text-text-primary'
+                            view === option
+                              ? 'text-on-accent'
+                              : 'text-text-primary'
                           }`}
                         >
                           {getFormViewLabel(option, t)}
@@ -774,12 +776,12 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                         <View
                           key={item.key}
                           className={`flex-1 py-1 rounded-full items-center ${
-                            active ? 'bg-primary' : 'bg-raised'
+                            active ? 'bg-accent-fill' : 'bg-raised'
                           }`}
                         >
                           <Text
                             className={`text-xs font-semibold ${
-                              active ? 'text-white' : 'text-text-secondary'
+                              active ? 'text-on-accent' : 'text-text-secondary'
                             }`}
                           >
                             {item.label}
@@ -817,9 +819,9 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                   {formSnapshot.checks.map((c) => {
                     const color =
                       c.state === 'ok'
-                        ? 'text-emerald-400'
+                        ? 'text-text-success'
                         : c.state === 'off'
-                          ? 'text-amber-400'
+                          ? 'text-text-warning'
                           : 'text-text-secondary';
                     return (
                       <View
@@ -842,8 +844,8 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                 </View>
 
                 {formSnapshot.latestCue && (
-                  <View className="bg-amber-500/20 border border-amber-500/50 rounded-xl px-3 py-2">
-                    <Text className="text-amber-300 font-semibold text-sm text-center">
+                  <View className="bg-bg-warning border border-border rounded-xl px-3 py-2">
+                    <Text className="text-text-warning font-semibold text-sm text-center">
                       {getFormCueText(formSnapshot.latestCue.id, t)}
                     </Text>
                   </View>

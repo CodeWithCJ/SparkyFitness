@@ -628,12 +628,12 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                       <View
                         key={item.key}
                         className={`flex-1 py-1 rounded-full items-center ${
-                          active ? 'bg-primary' : 'bg-background'
+                          active ? 'bg-accent-fill' : 'bg-background'
                         }`}
                       >
                         <Text
                           className={`text-xs font-semibold ${
-                            active ? 'text-white' : 'text-text-secondary'
+                            active ? 'text-on-accent' : 'text-text-secondary'
                           }`}
                         >
                           {item.label}
@@ -659,9 +659,9 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                       key={c.id}
                       className={`text-xs px-2 py-0.5 rounded bg-background ${
                         c.state === 'off'
-                          ? 'text-amber-400'
+                          ? 'text-text-warning'
                           : c.state === 'ok'
-                            ? 'text-emerald-400'
+                            ? 'text-text-success'
                             : 'text-text-secondary'
                       }`}
                     >
@@ -670,7 +670,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                   ))}
                 </View>
                 {liveFormSnap.latestCue && (
-                  <Text className="text-amber-300 text-xs font-semibold">
+                  <Text className="text-text-warning text-xs font-semibold">
                     {getFormCueText(liveFormSnap.latestCue.id, t)}
                   </Text>
                 )}
@@ -698,13 +698,13 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                     seek(part.startMs);
                   }}
                   className={`px-3 py-1.5 rounded-full ${
-                    selectedPartIdx === idx ? 'bg-primary' : 'bg-background'
+                    selectedPartIdx === idx ? 'bg-accent-fill' : 'bg-background'
                   }`}
                 >
                   <Text
                     className={`text-xs font-medium ${
                       selectedPartIdx === idx
-                        ? 'text-white'
+                        ? 'text-on-accent'
                         : 'text-text-primary'
                     }`}
                   >
@@ -734,12 +734,12 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
           <Pressable
             onPress={() => setSlowMotion((v) => !v)}
             className={`px-3 py-1 rounded-full ${
-              slowMotion ? 'bg-primary' : 'bg-background'
+              slowMotion ? 'bg-accent-fill' : 'bg-background'
             }`}
           >
             <Text
               className={`text-xs font-semibold ${
-                slowMotion ? 'text-white' : 'text-text-secondary'
+                slowMotion ? 'text-on-accent' : 'text-text-secondary'
               }`}
             >
               {slowMotion

@@ -276,8 +276,8 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
                 })}
           </Text>
           {formGuideOutdatedBanner && (
-            <View className="bg-amber-500/15 border border-amber-500/40 rounded-xl p-3 flex-row items-center justify-between gap-2">
-              <Text className="text-amber-300 text-xs flex-1">
+            <View className="bg-bg-warning border border-border rounded-xl p-3 flex-row items-center justify-between gap-2">
+              <Text className="text-text-warning text-xs flex-1">
                 {t('repCounting.guide.serverOutdated', {
                   defaultValue:
                     'Saved for counting. Update your server to save form checks.',
@@ -527,12 +527,14 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
                     key={goal}
                     onPress={() => setFormDepthGoal(formExercise, goal)}
                     className={`flex-1 py-1.5 rounded-full items-center ${
-                      depthGoal === goal ? 'bg-primary' : 'bg-background'
+                      depthGoal === goal ? 'bg-accent-fill' : 'bg-background'
                     }`}
                   >
                     <Text
                       className={`text-xs font-medium ${
-                        depthGoal === goal ? 'text-white' : 'text-text-primary'
+                        depthGoal === goal
+                          ? 'text-on-accent'
+                          : 'text-text-primary'
                       }`}
                     >
                       {goal === 'usual'

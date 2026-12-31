@@ -962,20 +962,30 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     const parsed = formCheckDetailDataSchema.safeParse(raw.detail_data);
     if (!parsed.success || parsed.data.exercises.length === 0) return null;
 
-    const removeFormDetails = () => {
-      updateSession({
-        id: session.id,
-        payload: {
-          activity_details: [
-            {
-              provider_name: FORM_CHECK_PROVIDER_NAME,
-              detail_type: FORM_CHECK_DETAIL_TYPE,
-              detail_data: { version: 1, exercises: [] },
-            },
-          ],
-          revision: session.revision,
-        },
-      });
+    const removeFormDetails = async () => {
+      if (isSaving) return;
+      try {
+        await updateSession({
+          id: session.id,
+          payload: {
+            activity_details: [
+              {
+                provider_name: FORM_CHECK_PROVIDER_NAME,
+                detail_type: FORM_CHECK_DETAIL_TYPE,
+                detail_data: { version: 1, exercises: [] },
+              },
+            ],
+            revision: session.revision,
+          },
+        });
+      } catch {
+        Toast.show({
+          type: 'error',
+          text1: t('repCounting.form.removeFailed', {
+            defaultValue: 'Could not remove form details',
+          }),
+        });
+      }
     };
 
     const visibleExercises = parsed.data.exercises

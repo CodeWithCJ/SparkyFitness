@@ -16678,6 +16678,7 @@
       "cueWrong": "This cue was wrong ({{check}}) — turn off for {{exercise}}",
       "detailTitle": "Form check",
       "removeDetails": "Remove form details",
+      "removeFailed": "Could not remove form details",
       "detailSet_one": "Set {{num}} ({{count}} rep)",
       "detailSet_other": "Set {{num}} ({{count}} reps)",
       "detailClean": "In range",
