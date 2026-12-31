@@ -3,6 +3,7 @@ import {
   type Race,
   type RaceRun,
 } from '@workspace/shared';
+import { withClient } from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 import type { Client } from './runProgramRepository.js';
 import { getEntriesWithDistance } from './runGoalRepository.js';
@@ -103,16 +104,16 @@ export async function listRaces(
   userId: string,
   authenticatedUserId?: string
 ): Promise<StoredRace[]> {
-  const client = await getClient(userId, authenticatedUserId);
-  try {
-    const result = await client.query(
-      `${SELECT_RACES} ORDER BY r.race_date DESC, r.created_at DESC`,
-      [userId]
-    );
-    return result.rows.map(mapRow);
-  } finally {
-    client.release();
-  }
+  return withClient(
+    { targetUserId: userId, actorUserId: authenticatedUserId },
+    async (db) => {
+      const result = await db.query(
+        `${SELECT_RACES} ORDER BY r.race_date DESC, r.created_at DESC`,
+        [userId]
+      );
+      return result.rows.map(mapRow);
+    }
+  );
 }
 
 export async function getRaceWith(
@@ -216,17 +217,17 @@ export async function markResultPrompted(
   raceId: string,
   authenticatedUserId?: string
 ): Promise<boolean> {
-  const client = await getClient(userId, authenticatedUserId);
-  try {
-    const result = await client.query(
-      `UPDATE races SET result_prompted_at = NOW()
-        WHERE id = $1 AND user_id = $2 RETURNING id`,
-      [raceId, userId]
-    );
-    return result.rows.length > 0;
-  } finally {
-    client.release();
-  }
+  return withClient(
+    { targetUserId: userId, actorUserId: authenticatedUserId },
+    async (db) => {
+      const result = await db.query(
+        `UPDATE races SET result_prompted_at = NOW()
+          WHERE id = $1 AND user_id = $2 RETURNING id`,
+        [raceId, userId]
+      );
+      return result.rows.length > 0;
+    }
+  );
 }
 
 export async function deleteRace(
@@ -234,16 +235,16 @@ export async function deleteRace(
   raceId: string,
   authenticatedUserId?: string
 ): Promise<boolean> {
-  const client = await getClient(userId, authenticatedUserId);
-  try {
-    const result = await client.query(
-      'DELETE FROM races WHERE id = $1 AND user_id = $2 RETURNING id',
-      [raceId, userId]
-    );
-    return result.rows.length > 0;
-  } finally {
-    client.release();
-  }
+  return withClient(
+    { targetUserId: userId, actorUserId: authenticatedUserId },
+    async (db) => {
+      const result = await db.query(
+        'DELETE FROM races WHERE id = $1 AND user_id = $2 RETURNING id',
+        [raceId, userId]
+      );
+      return result.rows.length > 0;
+    }
+  );
 }
 
 /** The runs logged on a day, longest first. */
