@@ -113,8 +113,9 @@ const TrimActivityDialog = ({
     window.keep_from !== (state.keep_from ?? points[0]?.t) ||
     window.keep_to !== (state.keep_to ?? points[points.length - 1]?.t);
   // The saved window runs between the retained samples, not the handles.
-  const tooShort =
-    (seconds[lastKept] ?? 0) - (seconds[firstKept] ?? 0) < MIN_TRIMMED_SECONDS;
+  const keptStart = Date.parse(points[firstKept]?.t ?? '');
+  const keptEnd = Date.parse(points[lastKept]?.t ?? '');
+  const tooShort = (keptEnd - keptStart) / 1000 < MIN_TRIMMED_SECONDS;
   const clock = (value: number) => formatRaceTime(Math.round(value));
 
   const handle = (

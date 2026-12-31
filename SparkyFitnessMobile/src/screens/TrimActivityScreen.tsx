@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -10,6 +10,7 @@ import {
   type ActivityTrimState,
 } from '@workspace/shared';
 import Button from '../components/ui/Button';
+import StatusView from '../components/StatusView';
 import PercentSlider from '../components/PercentSlider';
 import RouteMap from '../components/exerciseStats/RouteMap';
 import { useTrimActivity, useTrimState } from '../hooks/useActivityTrim';
@@ -94,8 +95,9 @@ const TrimEditor: React.FC<{
     window.keep_to !== (state.keep_to ?? points[points.length - 1]?.t);
   const clock = (value: number) => formatRaceTime(Math.round(value));
   // The saved window runs between the retained samples, not the handles.
-  const tooShort =
-    (seconds[lastKept] ?? 0) - (seconds[firstKept] ?? 0) < MIN_TRIMMED_SECONDS;
+  const keptStart = Date.parse(points[firstKept]?.t ?? '');
+  const keptEnd = Date.parse(points[lastKept]?.t ?? '');
+  const tooShort = (keptEnd - keptStart) / 1000 < MIN_TRIMMED_SECONDS;
   const unitLabel =
     unit === 'miles'
       ? t('exerciseStatistics.cardio.unitMi', { defaultValue: 'mi' })
@@ -254,7 +256,14 @@ const TrimActivityScreen: React.FC<RootStackScreenProps<'TrimActivity'>> = ({
   });
 
   const body = () => {
-    if (isLoading) return <ActivityIndicator className="mt-8" />;
+    if (isLoading) {
+      return (
+        <StatusView
+          loading
+          title={t('common.loading', { defaultValue: 'Loading...' })}
+        />
+      );
+    }
     if (!state?.can_trim) {
       return (
         <Text className="p-4 text-text-secondary">

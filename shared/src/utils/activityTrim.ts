@@ -90,7 +90,12 @@ export function trimRatios(
     whole > 0 ? Math.min(1, part / whole) : 1;
   return {
     distance: ratio(kept.meters, full.meters),
-    time: ratio(kept.activeSeconds, full.activeSeconds),
+    // A track with no measured active span (every gap too long) scales by the
+    // wall-clock span instead of keeping the whole time.
+    time:
+      full.activeSeconds > 0
+        ? ratio(kept.activeSeconds, full.activeSeconds)
+        : ratio(kept.elapsedSeconds, full.elapsedSeconds),
   };
 }
 
