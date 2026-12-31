@@ -1675,15 +1675,21 @@ function ChatThread({
   }, []);
 
   const scrollToBottom = useCallback(() => {
+    // Not the list's own scrollToEnd(): that keeps a height from the middle of
+    // the keyboard's animation, and then stops short of the end.
+    const scrollToEnd = () =>
+      messagesRef.current
+        ?.getNativeScrollRef()
+        ?.scrollToEnd({ animated: false });
     cancelScheduledScroll();
 
     scrollFrameRef.current = requestAnimationFrame(() => {
       scrollFrameRef.current = null;
-      messagesRef.current?.scrollToEnd({ animated: false });
+      scrollToEnd();
 
       scrollSettledFrameRef.current = requestAnimationFrame(() => {
         scrollSettledFrameRef.current = null;
-        messagesRef.current?.scrollToEnd({ animated: false });
+        scrollToEnd();
       });
     });
   }, [cancelScheduledScroll]);
@@ -1719,8 +1725,8 @@ function ChatThread({
     return cancelScheduledScroll;
   }, [cancelScheduledScroll, scrollToBottom]);
 
-  // iOS shrinks the list along with the opening keyboard, and until that is
-  // done, it scrolls no further than the taller list could.
+  // iOS shrinks the list along with the opening keyboard, and it can be
+  // scrolled to its end only after that.
   useEffect(() => {
     const subscription = Keyboard.addListener(
       'keyboardDidShow',

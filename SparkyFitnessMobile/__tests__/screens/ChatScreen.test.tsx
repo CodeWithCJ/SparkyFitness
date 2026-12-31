@@ -260,11 +260,17 @@ jest.mock('@assistant-ui/react-native', () => {
           }: {
             children?: (args: { message: MockPhotoMessage }) => React.ReactNode;
           },
-          ref: React.ForwardedRef<{ scrollToEnd: (options: unknown) => void }>
+          ref: React.ForwardedRef<{
+            getNativeScrollRef: () => {
+              scrollToEnd: (options: unknown) => void;
+            };
+          }>
         ) => {
           React.useImperativeHandle(ref, () => ({
-            scrollToEnd: (options: unknown) =>
-              (global as any).__mockMessagesScrollToEnd?.(options),
+            getNativeScrollRef: () => ({
+              scrollToEnd: (options: unknown) =>
+                (global as any).__mockMessagesScrollToEnd?.(options),
+            }),
           }));
           const renderedMessage =
             mockPhotoState.__mockMessageState && typeof children === 'function'
