@@ -942,7 +942,7 @@ export const PreferenceSettings = () => {
               onValueChange={setLanguage}
             />
           </div>
-          <div className="flex items-center justify-between col-span-2 py-2">
+          <div className="flex items-center justify-between md:col-span-2 py-2">
             <div className="space-y-0.5">
               <Label htmlFor="auto-scale-openfoodfacts">
                 {t(
