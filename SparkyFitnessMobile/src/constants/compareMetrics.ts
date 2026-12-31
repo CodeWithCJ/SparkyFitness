@@ -23,6 +23,7 @@ export const COMPARE_GROUP_LABELS: Record<
   food: (t) => t('compareReport.groups.food', { defaultValue: 'Food' }),
   training: (t) =>
     t('compareReport.groups.training', { defaultValue: 'Training' }),
+  bowel: (t) => t('compareReport.groups.bowel', { defaultValue: 'Bowel' }),
   bloodPressure: (t) =>
     t('compareReport.groups.bloodPressure', {
       defaultValue: 'Blood pressure',
@@ -37,6 +38,7 @@ const GROUP_ORDER: readonly CompareMetricDef['group'][] = [
   'food',
   'training',
   'bloodPressure',
+  'bowel',
   'body',
 ];
 
@@ -104,6 +106,14 @@ export const COMPARE_METRIC_LABELS: Record<
   diastolic: (t) =>
     t('customReports.metrics.diastolic', {
       defaultValue: 'Blood pressure (bottom number)',
+    }),
+  bowelMovements: (t) =>
+    t('compareReport.metrics.bowelMovements', {
+      defaultValue: 'Bowel movements',
+    }),
+  bristolAverage: (t) =>
+    t('compareReport.metrics.bristolAverage', {
+      defaultValue: 'Average Bristol type',
     }),
   cuffPulse: (t) =>
     t('customReports.metrics.cuffPulse', {

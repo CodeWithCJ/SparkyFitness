@@ -270,6 +270,7 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-immunizations',
       'feature-row-bloodPressure',
       'feature-row-oralCare',
+      'feature-row-bowelTracking',
       'feature-row-routines',
       'feature-row-symptoms',
       'feature-row-injuries',

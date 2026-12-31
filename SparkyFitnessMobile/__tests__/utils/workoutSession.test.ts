@@ -762,6 +762,38 @@ describe('workoutSession', () => {
 
   describe('buildSessionSubtitle', () => {
     describe('volume counting', () => {
+      it('counts warm-ups as logged sets but excludes them from preset volume', () => {
+        const session = makePreset({
+          exercises: [
+            {
+              exercise_id: 'ex-1',
+              exercise_snapshot: { modality: 'weight_reps' },
+              sets: [
+                { weight: 20, reps: 10, set_type: 'Warm-up Set' },
+                { weight: 60, reps: 5, set_type: 'Working Set' },
+              ],
+            } as PresetSession['exercises'][number],
+          ],
+        });
+        expect(buildSessionSubtitle(session, 0, 0)).toBe(
+          '1 exercise · 2 sets · 300 kg'
+        );
+      });
+
+      it('omits volume for an individual session with only warm-ups', () => {
+        const session = makeIndividual({
+          exercise_snapshot: {
+            modality: 'weight_reps',
+          } as IndividualSession['exercise_snapshot'],
+          sets: [
+            { weight: 20, reps: 10, set_type: 'Warmup' },
+          ] as IndividualSession['sets'],
+        });
+        expect(buildSessionSubtitle(session, 10, 50)).toBe(
+          '1 set · 10 min · 50 kcal'
+        );
+      });
+
       it('counts a preset exercise by its load convention and each set side', () => {
         const session = makePreset({
           exercises: [

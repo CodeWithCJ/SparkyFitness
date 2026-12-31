@@ -1,3 +1,4 @@
+import { createTelemetryRunContext } from '../../../src/services/shared/telemetryBudget';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { readRecords, requestExerciseRoute } from 'react-native-health-connect';
 import {
@@ -50,7 +51,8 @@ describe('prefetchSessionRoutes is bounded', () => {
     await prefetchSessionRoutes(
       new Date('2024-01-01'),
       new Date('2024-02-01'),
-      5
+      5,
+      createTelemetryRunContext()
     );
 
     // Exactly, not at most: an upper bound also passes if the implementation
@@ -85,7 +87,8 @@ describe('prefetchSessionRoutes is bounded', () => {
     await prefetchSessionRoutes(
       new Date('2024-01-01'),
       new Date('2024-02-01'),
-      5
+      5,
+      createTelemetryRunContext()
     );
 
     // The five newest consumed the whole limit, so nothing older is prompted.
@@ -111,7 +114,8 @@ describe('prefetchSessionRoutes is bounded', () => {
     await prefetchSessionRoutes(
       new Date('2024-01-01'),
       new Date('2024-02-01'),
-      5
+      5,
+      createTelemetryRunContext()
     );
 
     expect(mockRequestRoute).toHaveBeenCalledTimes(5);
@@ -123,7 +127,8 @@ describe('prefetchSessionRoutes is bounded', () => {
     await prefetchSessionRoutes(
       new Date('2024-01-01'),
       new Date('2024-02-01'),
-      0
+      0,
+      createTelemetryRunContext()
     );
 
     expect(mockRequestRoute).not.toHaveBeenCalled();
@@ -137,16 +142,63 @@ describe('prefetchSessionRoutes is bounded', () => {
     await prefetchSessionRoutes(
       new Date('2024-01-01'),
       new Date('2024-02-01'),
-      1
+      1,
+      createTelemetryRunContext()
     );
 
     expect(mockRequestRoute).toHaveBeenCalledTimes(1);
     expect(mockRequestRoute).toHaveBeenCalledWith('session-20');
   });
 
+  test('Quick Sync skips Sparky exports and reserves room for the backlog', async () => {
+    const now = Date.parse('2024-01-28T16:00:00.000Z');
+    const recent = consentRequired(27);
+    const another = {
+      ...consentRequired(26),
+      startTime: '2024-01-28T08:00:00.000Z',
+      endTime: '2024-01-28T09:00:00.000Z',
+    };
+    const own = {
+      ...consentRequired(25),
+      startTime: '2024-01-28T12:00:00.000Z',
+      endTime: '2024-01-28T13:00:00.000Z',
+      metadata: { id: 'own', clientRecordId: 'sparky-exercise-1' },
+    };
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      mockReadRecords.mockResolvedValue({
+        records: [recent, another, own, consentRequired(0)],
+      });
+      await prefetchSessionRoutes(
+        new Date('2024-01-01'),
+        new Date(now),
+        2,
+        createTelemetryRunContext({ budget: 2 })
+      );
+      expect(mockRequestRoute.mock.calls.map(([id]) => id)).toEqual([
+        'session-27',
+        'session-0',
+      ]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test('a headless run never reads sessions or prompts for routes during prefetch', async () => {
+    mockReadRecords.mockResolvedValue({ records: [consentRequired(0)] });
+    await prefetchSessionRoutes(
+      new Date('2024-01-01'),
+      new Date('2024-02-01'),
+      2,
+      createTelemetryRunContext({ interactive: false })
+    );
+    expect(mockReadRecords).not.toHaveBeenCalled();
+    expect(mockRequestRoute).not.toHaveBeenCalled();
+  });
+
   test('skips sessions whose telemetry was already collected', async () => {
     const already = consentRequired(3);
-    await markEnrichedSessions([
+    await markEnrichedSessions('owner', [
       `${already.metadata.id}:${already.metadata.lastModifiedTime}`,
     ]);
     mockReadRecords.mockResolvedValue({ records: [already] });
@@ -154,12 +206,20 @@ describe('prefetchSessionRoutes is bounded', () => {
     await prefetchSessionRoutes(
       new Date('2024-01-01'),
       new Date('2024-02-01'),
-      5
+      5,
+      createTelemetryRunContext({ importScope: 'owner' })
     );
 
     // Enrichment will skip this session, so warming its route is wasted
     // consent work.
     expect(mockRequestRoute).not.toHaveBeenCalled();
+    await prefetchSessionRoutes(
+      new Date('2024-01-01'),
+      new Date('2024-02-01'),
+      5,
+      createTelemetryRunContext({ importScope: 'second' })
+    );
+    expect(mockRequestRoute).toHaveBeenCalledWith(already.metadata.id);
   });
 });
 
@@ -209,10 +269,12 @@ describe('prefetchSessionRoutes denial propagation (A3)', () => {
       mockRequestRoute.mockRejectedValueOnce(new Error('transient error'));
 
       // Sync 1: prefetch throws -> writes 'denied' and records in-run denial.
+      const firstRun = createTelemetryRunContext();
       await prefetchSessionRoutes(
         new Date('2024-01-15T00:00:00.000Z'),
         new Date('2024-01-16T00:00:00.000Z'),
-        5
+        5,
+        firstRun
       );
       expect(mockRequestRoute).toHaveBeenCalledTimes(1);
 
@@ -223,27 +285,25 @@ describe('prefetchSessionRoutes denial propagation (A3)', () => {
 
       // Sync 1 telemetry collection consumes the marker -> incomplete: true,
       // without re-prompting, while still keeping the HR telemetry that succeeded.
-      const firstBundle = await collectSessionTelemetry(session, {
-        interactive: true,
-      });
+      const firstBundle = await collectSessionTelemetry(session, firstRun);
       expect(mockRequestRoute).toHaveBeenCalledTimes(1);
       expect(firstBundle.incomplete).toBe(true);
       expect(firstBundle.hr_samples).toHaveLength(1);
 
-      // Sync 2 within 24h: prefetch clears the in-run marker and respects the
+      // Sync 2 within 24h: a fresh run has no denial marker and respects the
       // 24h cooldown (no re-prompt), AND collectSessionRoute still flags
       // incomplete so the session is NOT permanently cached before expiry.
       nowSpy.mockReturnValue(t0 + 6 * 60 * 60 * 1000);
+      const secondRun = createTelemetryRunContext();
       await prefetchSessionRoutes(
         new Date('2024-01-15T00:00:00.000Z'),
         new Date('2024-01-16T00:00:00.000Z'),
-        5
+        5,
+        secondRun
       );
       expect(mockRequestRoute).toHaveBeenCalledTimes(1);
 
-      const secondBundle = await collectSessionTelemetry(session, {
-        interactive: true,
-      });
+      const secondBundle = await collectSessionTelemetry(session, secondRun);
       expect(mockRequestRoute).toHaveBeenCalledTimes(1);
       expect(secondBundle.incomplete).toBe(true);
       expect(secondBundle.hr_samples).toHaveLength(1);
@@ -254,16 +314,16 @@ describe('prefetchSessionRoutes denial propagation (A3)', () => {
       mockRequestRoute.mockResolvedValueOnce([
         { time: '2024-01-15T10:10:00.000Z', latitude: 51.5, longitude: -0.12 },
       ]);
+      const thirdRun = createTelemetryRunContext();
       await prefetchSessionRoutes(
         new Date('2024-01-15T00:00:00.000Z'),
         new Date('2024-01-16T00:00:00.000Z'),
-        5
+        5,
+        thirdRun
       );
       expect(mockRequestRoute).toHaveBeenCalledTimes(2);
 
-      const thirdBundle = await collectSessionTelemetry(session, {
-        interactive: true,
-      });
+      const thirdBundle = await collectSessionTelemetry(session, thirdRun);
       expect(thirdBundle.incomplete).toBeUndefined();
       expect(thirdBundle.gps_points).toHaveLength(1);
       expect(thirdBundle.hr_samples).toHaveLength(1);
@@ -280,13 +340,17 @@ describe('prefetchSessionRoutes denial propagation (A3)', () => {
     nowSpy.mockReturnValue(t0);
     try {
       mockRequestRoute.mockRejectedValueOnce(new Error('transient error'));
+      const denialRun = createTelemetryRunContext();
       await prefetchSessionRoutes(
         new Date('2024-01-15T00:00:00.000Z'),
         new Date('2024-01-16T00:00:00.000Z'),
-        5
+        5,
+        denialRun
       );
       const onDenial = jest.fn();
-      expect(await collectSessionRoute(session, true, onDenial)).toEqual([]);
+      expect(
+        await collectSessionRoute(session, true, onDenial, denialRun.routes)
+      ).toEqual([]);
       expect(onDenial).toHaveBeenCalledTimes(1);
 
       // Advance past 24h DENIAL_EXPIRY_MS -> prefetch re-prompts and succeeds.
@@ -294,13 +358,20 @@ describe('prefetchSessionRoutes denial propagation (A3)', () => {
       mockRequestRoute.mockResolvedValueOnce([
         { time: '2024-01-15T10:10:00.000Z', latitude: 51.5, longitude: -0.12 },
       ]);
+      const retryRun = createTelemetryRunContext();
       await prefetchSessionRoutes(
         new Date('2024-01-15T00:00:00.000Z'),
         new Date('2024-01-16T00:00:00.000Z'),
-        5
+        5,
+        retryRun
       );
       const onDenialAfter = jest.fn();
-      const points = await collectSessionRoute(session, true, onDenialAfter);
+      const points = await collectSessionRoute(
+        session,
+        true,
+        onDenialAfter,
+        retryRun.routes
+      );
       expect(mockRequestRoute).toHaveBeenCalledTimes(2);
       expect(onDenialAfter).not.toHaveBeenCalled();
       expect(points).toHaveLength(1);

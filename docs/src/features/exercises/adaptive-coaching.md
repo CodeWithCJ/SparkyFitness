@@ -143,7 +143,7 @@ The labels are a rough guide from what you logged. They don't know how you slept
 
 ![Suggested for today, in the diary's plan banner: one exercise swapped for another and two with fewer sets, each with the reason](/screenshots/exercises/cards/adjust-todays-workout.png)
 
-Before you start a planned workout, the app checks it against your muscle recovery. If an exercise works a tired muscle, it suggests another one, fewer sets or leaving it out, and says why. It also suggests lighter legs close to a long or hard run, and holding back on a day your Recovery score is low. Your saved workout and plan never change.
+Before you start a planned workout, the app checks it against your muscle recovery. If an exercise works a tired muscle, it suggests another one, fewer sets or leaving it out, and says why. It also suggests lighter legs close to a long or hard run, and holding back on a day your seven-night recovery trend is low. This is the weekly trend, not the Morning Recovery score on the Diary ring. Your saved workout and plan never change.
 
 | Platform | Where |
 | :--- | :--- |

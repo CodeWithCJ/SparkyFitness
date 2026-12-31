@@ -112,7 +112,7 @@ function historyCandidate(
 }
 
 /**
- * Whether the person's own Recovery score is low today. It comes from sleep
+ * Whether the person's own seven-night recovery trend is low today. It comes from sleep
  * and heart data that a diary permission does not cover, so for someone acting
  * for them it is not even read: a suggestion alone would give it away.
  */

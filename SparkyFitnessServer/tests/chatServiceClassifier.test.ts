@@ -25,6 +25,12 @@ describe('classifyByKeywords', () => {
     expect(result).toEqual(expect.arrayContaining(['food', 'reports']));
   });
 
+  it('sends a Bristol type to checkin, where bowel logging lives', () => {
+    expect(classifyByKeywords('log Bristol type 4 after breakfast')).toContain(
+      'checkin'
+    );
+  });
+
   it('stems weigh/weighing/weighed to checkin', () => {
     expect(classifyByKeywords('I am weighing myself now')).toContain('checkin');
     expect(classifyByKeywords('I weighed in this morning')).toContain(

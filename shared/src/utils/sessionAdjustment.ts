@@ -24,7 +24,7 @@ import { estimateMinutesForSets, setsForMinutes } from './workoutTrainer.ts';
  * skip or shorten an exercise whose main muscle is still tired, and do fewer
  * sets of the accessories or skip them when time is short. Heavy leg work close
  * to a long or hard planned run gets fewer sets, to keep the legs fresh. On a day the
- * Recovery score is low, what is left gets fewer sets too. Rules only, and only suggestions: nothing here is saved, and
+ * seven-night recovery trend is low, what is left gets fewer sets too. Rules only, and only suggestions: nothing here is saved, and
  * the saved workout never changes. A change names the exercise by its position
  * in the saved workout, so any of them can be undone on its own.
  */
@@ -72,7 +72,7 @@ export interface SessionAdjustmentInput<T> {
   minutes?: number | null;
   /** The planned run a heavy leg day would get in the way of. Owner only. */
   runAhead?: RunAhead | null;
-  /** Today's Recovery score is low. Only ever set for the owner. */
+  /** The seven-night recovery trend is low. Only ever set for the owner. */
   lowReadiness?: boolean;
 }
 

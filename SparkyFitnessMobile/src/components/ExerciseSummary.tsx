@@ -73,11 +73,14 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
     Record<string, string>
   >({});
 
-  // Accepted suggestions by assignment, so switching session drops nothing and
-  // starts nothing it should not.
+  // Accepted suggestions by day and assignment, so switching session drops
+  // nothing, and a day's changes are never started on another day.
   const [acceptedChanges, setAcceptedChanges] = useState<
     Record<string, SessionAdjustmentChange[]>
   >({});
+  const changeKey = (id: unknown) => `${entryDate}:${String(id)}`;
+  const acceptedFor = (id: unknown): SessionAdjustmentChange[] =>
+    acceptedChanges[changeKey(id)] ?? [];
   const isToday = entryDate === getTodayDate();
 
   const uncompletedActivePlans = useMemo(
@@ -260,7 +263,7 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
                       onPressPlanAssignment(
                         plan,
                         currentAssignment,
-                        acceptedChanges[String(currentAssignment.id)] ?? []
+                        acceptedFor(currentAssignment.id)
                       )
                     }
                     accessibilityRole="button"
@@ -286,11 +289,11 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
                   target={{
                     workout_plan_assignment_id: Number(currentAssignment.id),
                   }}
-                  accepted={acceptedChanges[String(currentAssignment.id)] ?? []}
+                  accepted={acceptedFor(currentAssignment.id)}
                   onAcceptedChange={(changes) =>
                     setAcceptedChanges((prev) => ({
                       ...prev,
-                      [String(currentAssignment.id)]: changes,
+                      [changeKey(currentAssignment.id)]: changes,
                     }))
                   }
                 />

@@ -50,6 +50,7 @@ import { debug, info } from '@/utils/logging';
 
 import MoodChart from '@/pages/Reports/MoodChart';
 import OralCareReport from '@/pages/Reports/OralCareReport';
+import BowelReport from '@/pages/Reports/BowelReport';
 import { useCustomNutrients } from '@/hooks/Foods/useCustomNutrients';
 import { useMoodEntries } from '@/hooks/CheckIn/useMood';
 import {
@@ -624,6 +625,14 @@ const Reports = () => {
               </ChartErrorBoundary>
               {renderPinnedCustomReports('oralCare')}
             </div>
+          </FeatureRoute>
+        );
+      case 'bowel':
+        return (
+          <FeatureRoute feature="bowelTracking">
+            <ChartErrorBoundary>
+              <BowelReport startDate={startDate} endDate={endDate} />
+            </ChartErrorBoundary>
           </FeatureRoute>
         );
       case 'exercise-charts':

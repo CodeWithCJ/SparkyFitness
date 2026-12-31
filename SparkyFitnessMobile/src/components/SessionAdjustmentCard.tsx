@@ -40,7 +40,7 @@ function reasonText(t: TFunction, change: SessionAdjustmentChange): string {
   if (change.run) return runReasonText(t, change.run);
   if (change.reason === 'low_readiness') {
     return t('sessionAdjustment.reasons.lowReadiness', {
-      defaultValue: 'Your Recovery score is low today',
+      defaultValue: 'Your seven-night recovery trend is low',
     });
   }
   const muscle = localizeExerciseTaxonomyValue(

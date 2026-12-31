@@ -42,7 +42,7 @@ function reasonText(t: TFunction, change: SessionAdjustmentChange): string {
   if (change.reason === 'low_readiness') {
     return t(
       'sessionAdjustment.reasons.lowReadiness',
-      'Your Recovery score is low today'
+      'Your seven-night recovery trend is low'
     );
   }
   const muscle = localizeMuscle(t, change.muscle);

@@ -132,7 +132,7 @@ describe('SessionAdjustmentCard', () => {
     });
     render(<Host />);
     expect(
-      screen.getByText('Your Recovery score is low today')
+      screen.getByText('Your seven-night recovery trend is low')
     ).toBeInTheDocument();
   });
 

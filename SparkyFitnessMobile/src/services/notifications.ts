@@ -46,6 +46,7 @@ export const MOOD_CHECKIN_CHANNEL_ID = 'mood-checkin';
 export const ORAL_CARE_CHANNEL_ID = 'oral-care';
 export const IMMUNIZATION_CHANNEL_ID = 'immunizations';
 export const ROUTINE_CHANNEL_ID = 'routines';
+export const BOWEL_CHANNEL_ID = 'bowel';
 const MINDFULNESS_CHANNEL_ID = 'mindfulness';
 const COOKING_CHANNEL_ID = 'cooking';
 export const MEDICATION_REMINDER_CHANNEL_ID = 'medication-reminders';
@@ -324,6 +325,14 @@ export async function ensureOralCareChannel(): Promise<void> {
     ),
     importance: AndroidImportance.HIGH,
     enableVibrate: true,
+  });
+}
+
+export async function ensureBowelChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(BOWEL_CHANNEL_ID, {
+    name: notificationCopy('notifications.channels.bowel', 'Check-in'),
+    importance: AndroidImportance.DEFAULT,
   });
 }
 

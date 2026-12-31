@@ -102,6 +102,9 @@ export function buildSettingsSearchIndex(
     oralCare: t('featureSettings.oralCare.title', {
       defaultValue: 'Oral care',
     }),
+    bowelTracking: t('featureSettings.bowelTracking.title', {
+      defaultValue: 'Bowel movements',
+    }),
     routines: t('featureSettings.routines.title', { defaultValue: 'Routines' }),
     fasting: t('featureSettings.fasting.title', { defaultValue: 'Fasting' }),
     mindfulness: t('featureSettings.mindfulness.title', {
@@ -711,6 +714,20 @@ export function buildSettingsSearchIndex(
       }),
       route: 'NotificationSettings',
       settingId: a.alerts ? 'bedtimeReminder' : 'allowNotifications',
+    },
+    a.isOn('bowelTracking') && {
+      id: 'bowelReminder',
+      title: t('notificationSettings.bowelReminder', {
+        defaultValue: 'Check-in reminder',
+      }),
+      path: t('settings.notifications.title', {
+        defaultValue: 'Notifications',
+      }),
+      keywords: t('settings.search.keywords.bowelReminder', {
+        defaultValue: 'bowel toilet constipation stool',
+      }),
+      route: 'NotificationSettings',
+      settingId: a.alerts ? 'bowelReminder' : 'allowNotifications',
     },
     a.isOn('oralCare') && {
       id: 'brushingReminders',

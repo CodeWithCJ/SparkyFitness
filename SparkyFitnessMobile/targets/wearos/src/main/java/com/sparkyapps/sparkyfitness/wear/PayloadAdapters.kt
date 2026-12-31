@@ -842,6 +842,19 @@ object OutboundPayloads {
     if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
   }
 
+  fun bowelLog(
+    clientId: String,
+    bristolType: Int,
+    atMs: Long,
+    ownerId: String? = null
+  ): JSONObject = JSONObject().apply {
+    put("type", "bowelLog")
+    put("clientId", clientId)
+    put("bristolType", bristolType)
+    put("at", atMs)
+    if (!ownerId.isNullOrEmpty()) put("ownerId", ownerId)
+  }
+
   fun fastStart(
     presetId: String,
     clientId: String,

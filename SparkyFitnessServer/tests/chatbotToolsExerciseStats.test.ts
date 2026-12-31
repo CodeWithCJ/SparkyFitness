@@ -674,7 +674,7 @@ describe('sparky_get_exercise_stats', () => {
       expect(result).toContain(
         '**Curl**: 2 working sets instead of 4 (short on time)'
       );
-      expect(result).toContain('(Recovery score is low today)');
+      expect(result).toContain('(Seven-night recovery trend is low)');
       expect(result).toContain('still does not fit');
       expect(result).toContain('nothing was saved');
     });
