@@ -16911,6 +16911,7 @@
     "title": "Bowel movements",
     "log": "Log",
     "stats": {
+      "notLogged": "Not logged",
       "noMovement": "No movement",
       "daysAgo_one": "{{count}} day ago",
       "daysAgo_other": "{{count}} days ago",

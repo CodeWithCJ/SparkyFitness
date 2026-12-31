@@ -73,10 +73,12 @@ const BowelCard: React.FC<Props> = ({ navigation, selectedDate }) => {
           <Text className="text-2xl font-bold text-text-primary">
             {day.no_movement
               ? t('bowel.stats.noMovement', { defaultValue: 'No movement' })
-              : t('bowel.card.count', {
-                  defaultValue: '{{count}} movements',
-                  count: day.count,
-                })}
+              : day.count > 0
+                ? t('bowel.card.count', {
+                    defaultValue: '{{count}} movements',
+                    count: day.count,
+                  })
+                : t('bowel.stats.notLogged', { defaultValue: 'Not logged' })}
           </Text>
           {last ? (
             <>

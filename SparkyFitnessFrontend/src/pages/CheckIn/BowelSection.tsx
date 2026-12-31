@@ -432,7 +432,9 @@ export const BowelSection = ({
                 value={
                   summary?.no_movement
                     ? t('bowel.stats.noMovement', 'No movement')
-                    : String(summary?.count ?? 0)
+                    : summary?.count
+                      ? String(summary.count)
+                      : t('bowel.stats.notLogged', 'Not logged')
                 }
               />
               <Stat

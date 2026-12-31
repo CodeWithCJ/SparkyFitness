@@ -238,7 +238,11 @@ const BowelScreen: React.FC<Props> = ({ route, navigation }) => {
                       ? t('bowel.stats.noMovement', {
                           defaultValue: 'No movement',
                         })
-                      : formatLocalizedNumber(day.count)}
+                      : day.count > 0
+                        ? formatLocalizedNumber(day.count)
+                        : t('bowel.stats.notLogged', {
+                            defaultValue: 'Not logged',
+                          })}
                   </Text>
                 </View>
                 <View className="items-end">

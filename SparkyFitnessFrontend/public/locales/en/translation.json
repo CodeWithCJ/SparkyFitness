@@ -17017,6 +17017,7 @@
       "duration": "Time spent (m:ss)"
     },
     "stats": {
+      "notLogged": "Not logged",
       "none": "None yet",
       "daysAgo": "{{count}} days ago",
       "today": "Today",
