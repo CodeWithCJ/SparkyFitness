@@ -63,10 +63,20 @@ describe('createTurnFetch', () => {
     };
     return response as unknown as Response;
   };
+  // The server's own 503 for an answer that cannot be followed.
+  const pending = () =>
+    ({
+      ...reply(503),
+      headers: new Map([
+        ['Retry-After', '2'],
+        ['X-Turn-State', 'pending'],
+      ]),
+    }) as unknown as Response;
   const fetchMock = jest.fn();
   const reload = jest.fn();
   const onWait = jest.fn();
   const onUnsent = jest.fn();
+  const onCheck = jest.fn();
   let isJoinWanted = true;
   let hasLeft = false;
   const turnFetch = () =>
@@ -74,6 +84,7 @@ describe('createTurnFetch', () => {
       getTurnId: () => 'turn-1',
       hasLeft: () => hasLeft,
       onUnsent,
+      onCheck,
       isJoinWanted: () => isJoinWanted,
       reload,
       onWait,
@@ -92,6 +103,7 @@ describe('createTurnFetch', () => {
     reload.mockReset();
     onWait.mockReset();
     onUnsent.mockReset();
+    onCheck.mockReset();
     isJoinWanted = true;
     hasLeft = false;
     globalThis.fetch = fetchMock;
@@ -234,7 +246,7 @@ describe('createTurnFetch', () => {
       fetchMock
         .mockRejectedValueOnce(lost)
         .mockRejectedValueOnce(lost)
-        .mockResolvedValueOnce(reply(503));
+        .mockResolvedValueOnce(pending());
       const sent = send(closing.signal);
       const ended = expect(sent).rejects.toBeDefined();
       await jest.advanceTimersByTimeAsync(2000);
@@ -248,17 +260,7 @@ describe('createTurnFetch', () => {
 
     it.each([
       ['a proxy gave up on it', reply(504), reply(200)],
-      [
-        'it cannot be followed here',
-        {
-          ...reply(503),
-          headers: new Map([
-            ['Retry-After', '2'],
-            ['X-Turn-State', 'pending'],
-          ]),
-        } as unknown as Response,
-        null,
-      ],
+      ['it cannot be followed here', pending(), null],
     ])('goes on when %s', async (_name, first, probe) => {
       const closing = new AbortController();
       fetchMock.mockResolvedValueOnce(first);
@@ -315,9 +317,30 @@ describe('createTurnFetch', () => {
         .mockResolvedValueOnce(reply(503))
         .mockResolvedValueOnce(reply(404));
       const sent = send();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(onCheck.mock.calls).toEqual([[true]]);
       await jest.advanceTimersByTimeAsync(2000);
       expect((await sent).status).toBe(503);
+      expect(onCheck.mock.calls).toEqual([[true], [false]]);
       expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('checks on a message also when the server says it lost its database', async () => {
+      const down = reply(503, { error: 'Try again.' });
+      fetchMock.mockResolvedValue(down);
+      const refused = expect(send()).rejects.toThrow('Try again.');
+      await jest.advanceTimersByTimeAsync(30_000);
+      await refused;
+      expect(reload).not.toHaveBeenCalled();
+
+      const closing = new AbortController();
+      fetchMock.mockReset().mockResolvedValueOnce(down);
+      fetchMock.mockResolvedValueOnce(down).mockResolvedValueOnce(reply(200));
+      const ended = expect(send(closing.signal)).rejects.toBeDefined();
+      await jest.advanceTimersByTimeAsync(4000);
+      expect(reload.mock.calls).toEqual([[false]]);
+      closing.abort();
+      await ended;
     });
 
     it('takes the error of a proxy for no answer', async () => {

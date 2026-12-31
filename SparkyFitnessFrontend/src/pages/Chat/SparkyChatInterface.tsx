@@ -126,6 +126,7 @@ const SparkyChatInner = ({
 
   const [isWaiting, setIsWaiting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
+  const [isChecking, setIsChecking] = useState(false);
   // The server finishes an answer whether or not it is watched. One still being
   // written when the thread opens is joined where it is.
   const [turn] = useState(() => {
@@ -168,6 +169,7 @@ const SparkyChatInner = ({
           hasLeft: () => hasLeft,
           onUnsent: showError,
           isJoinWanted: () => isJoinWanted,
+          onCheck: setIsChecking,
           onWait: setIsWaiting,
           reload: (isSettled) => {
             if (isSettled && joinable) settledTurns.add(joinable);
@@ -390,6 +392,17 @@ const SparkyChatInner = ({
           readOnly={readOnly}
         />
       </div>
+      {isChecking && (
+        <p
+          role="status"
+          className="px-4 pb-3 text-center text-sm text-muted-foreground"
+        >
+          {t(
+            'chat.sparkyChatInterface.checkingArrival',
+            'Connection problem. Checking whether Sparky got your message…'
+          )}
+        </p>
+      )}
       {isWaiting && (
         <div className="flex items-center justify-center gap-3 px-4 pb-3 text-sm text-muted-foreground">
           <p role="status">

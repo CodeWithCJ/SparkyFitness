@@ -25,9 +25,9 @@ let mockHistory: {
 };
 
 jest.mock('@workspace/shared', () => ({
-  askedInConversation:
-    jest.requireActual<typeof import('@workspace/shared')>('@workspace/shared')
-      .askedInConversation,
+  ...jest.requireActual<typeof import('@workspace/shared')>(
+    '@workspace/shared'
+  ),
   chatApprovalResponsesReady: jest.fn(),
   savedChatMessageMetadata: () => undefined,
 }));
@@ -567,6 +567,41 @@ it('can stop an answer it cannot show', async () => {
     expect(reload).toHaveBeenCalledTimes(1);
     closing.abort();
     await ended;
+  } finally {
+    globalThis.fetch = original;
+    jest.useRealTimers();
+  }
+});
+
+it('says that it is checking on a message while the server is out of reach', async () => {
+  jest.useFakeTimers();
+  const original = globalThis.fetch;
+  globalThis.fetch = jest.fn().mockRejectedValue(new TypeError('offline'));
+  mockCoachId = null;
+  mockHistory = { data: [], dataUpdatedAt: Infinity };
+  try {
+    render(
+      <SparkyChatInterface
+        chatId="chat-1"
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
+    const { fetch: post, resumable } = jest.mocked(AssistantChatTransport).mock
+      .lastCall![0] as unknown as {
+      fetch: typeof fetch;
+      resumable: { storage: { setStreamId: (id: string) => void } };
+    };
+    resumable.storage.setStreamId('t1');
+    const ended = expect(post('/stream', { method: 'POST' })).rejects.toThrow(
+      'offline'
+    );
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole('status')).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(30_000));
+    await ended;
+    expect(screen.queryByRole('status')).toBeNull();
   } finally {
     globalThis.fetch = original;
     jest.useRealTimers();

@@ -1,6 +1,7 @@
 import { AssistantChatTransport } from '@assistant-ui/react-ai-sdk';
 import type { useChatRuntime } from '@assistant-ui/react-ai-sdk';
 import { fetch as expoFetch } from 'expo/fetch';
+import { hasChatTurnArrived, sendChatUnwatched } from '@workspace/shared';
 
 type Seed = NonNullable<
   NonNullable<Parameters<typeof useChatRuntime>[0]>['messages']
@@ -25,6 +26,29 @@ export const chatFetch: typeof globalThis.fetch = async (input, init) => {
     throw connectionError(error);
   }
 };
+
+/** Sends a message nobody waits for; resolves to why it did not arrive. */
+export const sendUnwatched = (
+  url: string,
+  init: RequestInit,
+  turnId: string | undefined
+): Promise<Error | null> =>
+  sendChatUnwatched(
+    () => chatFetch(url, init),
+    async () =>
+      !!turnId &&
+      hasChatTurnArrived(
+        () =>
+          chatFetch(
+            url.replace(
+              /stream$/,
+              `turns/${encodeURIComponent(turnId)}/stream`
+            ),
+            { headers: init.headers }
+          ),
+        () => new Promise((resolve) => setTimeout(resolve, 2000))
+      )
+  );
 
 type NativeChatTransportOptions = NonNullable<
   ConstructorParameters<typeof AssistantChatTransport<Seed[number]>>[0]

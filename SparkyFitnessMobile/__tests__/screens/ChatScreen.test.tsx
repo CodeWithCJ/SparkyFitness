@@ -3200,7 +3200,11 @@ describe('ChatScreen with several chats', () => {
     [
       'left, and says so when it is refused',
       false,
-      { ok: false, text: async () => 'Too many.' },
+      {
+        ok: false,
+        status: 429,
+        json: async () => ({ error: 'Too many.' }),
+      },
       1,
       true,
     ],

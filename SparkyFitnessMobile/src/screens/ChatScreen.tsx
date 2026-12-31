@@ -52,7 +52,11 @@ import {
   type MessageRole,
 } from '@assistant-ui/react-native';
 import { useChatRuntime } from '@assistant-ui/react-ai-sdk';
-import { chatFetch, NativeChatTransport } from '../services/api/chatTransport';
+import {
+  chatFetch,
+  NativeChatTransport,
+  sendUnwatched,
+} from '../services/api/chatTransport';
 import {
   askedInConversation,
   chatApprovalResponsesReady,
@@ -253,9 +257,13 @@ function useSparkyChatRuntime({
   const [savedChat] = useState(() => {
     let id = chatId;
     let saving: Promise<void> | undefined;
+    let turnId: string | undefined;
     let isLeft = false;
     let hasLeft = false;
     return {
+      setTurnId: (sent: string | undefined) => {
+        turnId = sent;
+      },
       setLeft: (left: boolean) => {
         isLeft = left;
       },
@@ -267,16 +275,12 @@ function useSparkyChatRuntime({
         // The thread was left while its new chat was being saved. The message
         // still goes out, and the server answers it.
         if (init?.signal?.aborted && hasLeft) {
-          try {
-            const response = await chatFetch(input, {
-              ...init,
-              signal: undefined,
-            });
-            if (response.ok) void response.body?.cancel().catch(() => {});
-            else reportError(new Error(await response.text()));
-          } catch (error) {
-            reportError(error as Error);
-          }
+          const failure = await sendUnwatched(
+            String(input),
+            { ...init, signal: undefined },
+            turnId
+          );
+          if (failure) reportError(failure);
           throw init.signal.reason;
         }
         return chatFetch(input, init);
@@ -339,6 +343,7 @@ function useSparkyChatRuntime({
               messages.at(-1)?.role === 'user' ||
                 chatApprovalResponsesReady({ messages })
             );
+            savedChat.setTurnId(turnId);
             // A coach's thread is not a chat; the server refuses both together.
             const savedId = coachId ? null : savedChat.getId();
             const askedIn = askedInConversation(messages);

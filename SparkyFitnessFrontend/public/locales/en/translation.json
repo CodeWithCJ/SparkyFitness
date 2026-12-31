@@ -313,6 +313,7 @@
       "closeChat": "Close chat"
     },
     "sparkyChatInterface": {
+      "checkingArrival": "Connection problem. Checking whether Sparky got your message…",
       "stillAnswering": "Sparky is still working on this answer…",
       "stopAnswer": "Stop",
       "chatError": "Chat Error",
