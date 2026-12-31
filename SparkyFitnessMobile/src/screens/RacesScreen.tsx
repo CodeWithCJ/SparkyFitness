@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useCSSVariable } from 'uniwind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ageGradeSexFromGender,
@@ -34,6 +35,7 @@ type Props = RootStackScreenProps<'Races'>;
 /** Your races, coming and past, with bests by distance. */
 const RacesScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
+  const medalColor = useCSSVariable('--color-accent-primary') as string;
   const insets = useSafeAreaInsets();
   const { preferences } = usePreferences();
   const unit = preferences?.default_distance_unit === 'miles' ? 'miles' : 'km';
@@ -95,7 +97,7 @@ const RacesScreen: React.FC<Props> = ({ navigation }) => {
                 defaultValue: 'Personal best',
               })}
             >
-              <Icon name="medal" size={16} />
+              <Icon name="medal" size={16} color={medalColor} />
             </View>
           ) : null}
         </View>

@@ -145,7 +145,10 @@ export const RaceDialog = ({
               id="race-date"
               type="date"
               value={date}
-              onChange={(event) => setDate(event.target.value)}
+              onChange={(event) => {
+                setDate(event.target.value);
+                setRunId('');
+              }}
             />
           </div>
           <div className="space-y-1">

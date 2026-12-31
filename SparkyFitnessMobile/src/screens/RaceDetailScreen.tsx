@@ -358,7 +358,10 @@ const RaceForm: React.FC<{
       <CalendarSheet
         ref={calendarRef}
         selectedDate={date}
-        onSelectDate={setDate}
+        onSelectDate={(day) => {
+          setDate(day);
+          setRun('');
+        }}
       />
     </View>
   );
