@@ -260,7 +260,8 @@ export function planSessionAdjustment<T>({
     ) {
       const planned = goalSetCount(exercise.sets);
       shorten(position, shareOfSets(planned, 1 / 2), base);
-    } else if (remaining > minimum) {
+    } else if (position >= ADJUSTMENT_MAIN_LIFTS && remaining > minimum) {
+      // A main lift that cannot be shortened stays as it is.
       remaining -= 1;
       setCounts[position] = 0;
       changes.set(position, { ...base, kind: 'skip', replacement: null });
@@ -509,12 +510,26 @@ function withSavedSets<T extends GroupedExercise>(performed: T, saved: T): T {
     workingSets({ sets: saved.sets ?? [] }) -
     workingSets({ sets: performed.sets ?? [] });
   if (missing <= 0) return performed;
-  const rest = (saved.sets ?? [])
-    .filter((set) => !isWarmupSetType(set.set_type))
-    .slice(-missing);
+  // Walk the saved sets in order: one the person did stays, one we left out
+  // goes back where it was, and what they added comes last.
+  const done = [...(performed.sets ?? [])];
+  const merged: typeof done = [];
+  let used = 0;
+  let restored = 0;
+  for (const set of saved.sets ?? []) {
+    const next = done[used];
+    if (next && next.set_type === set.set_type) {
+      merged.push(next);
+      used += 1;
+    } else if (!isWarmupSetType(set.set_type) && restored < missing) {
+      merged.push(set);
+      restored += 1;
+    }
+  }
+  merged.push(...done.slice(used));
   return {
     ...performed,
-    sets: [...(performed.sets ?? []), ...rest].map((set, index) =>
+    sets: merged.map((set, index) =>
       'set_number' in set ? { ...set, set_number: index + 1 } : set
     ),
   };

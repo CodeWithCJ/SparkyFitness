@@ -510,6 +510,23 @@ describe('applying and undoing changes', () => {
       expect(undone.map((e) => e.sets)).toEqual(full.map((e) => e.sets));
     });
 
+    it('come back at their own places when a warm-up sits among them', () => {
+      const saved = [
+        withSets('a', ['normal', 'normal', 'normal', 'warmup', 'normal']),
+      ];
+      const { exercises: cut, applied } = adjustSession(saved, [
+        {
+          position: 0,
+          exercise_id: 'a',
+          kind: 'fewer_sets',
+          replacement: null,
+          sets: 2,
+        },
+      ]);
+      const undone = undoSessionAdjustment(cut, saved, applied);
+      expect(types(undone[0])).toEqual(types(saved[0]));
+    });
+
     it('stay out of it when the person did the sets after all, or more', () => {
       const did = (extra: number) =>
         undoSessionAdjustment(

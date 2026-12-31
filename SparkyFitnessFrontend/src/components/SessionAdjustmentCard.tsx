@@ -101,6 +101,11 @@ const SessionAdjustmentCard = ({
   if (!choosingTime && !isAccepted && !data?.available) return null;
 
   const shown = isAccepted ? accepted : dismissed ? [] : (data?.changes ?? []);
+  // The estimate is for the whole proposal, so it is only shown while all of
+  // it is in place: suggested and not turned down, or accepted in full.
+  const estimateHolds = isAccepted
+    ? accepted.length === (data?.changes.length ?? 0)
+    : !dismissed;
 
   return (
     <div
@@ -214,7 +219,7 @@ const SessionAdjustmentCard = ({
               {t('sessionAdjustment.fullTime', 'I have time')}
             </Button>
           </div>
-          {minutes !== null && data && (
+          {minutes !== null && data && estimateHolds && (
             <p className="mt-2 text-xs text-muted-foreground" role="status">
               {data.fits_time === false
                 ? t(

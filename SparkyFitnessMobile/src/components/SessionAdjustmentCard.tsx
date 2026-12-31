@@ -138,6 +138,11 @@ const SessionAdjustmentCard: React.FC<SessionAdjustmentCardProps> = ({
   if (!choosingTime && !isAccepted && !data?.available) return null;
 
   const shown = isAccepted ? accepted : dismissed ? [] : (data?.changes ?? []);
+  // The estimate is for the whole proposal, so it is only shown while all of
+  // it is in place: suggested and not turned down, or accepted in full.
+  const estimateHolds = isAccepted
+    ? accepted.length === (data?.changes.length ?? 0)
+    : !dismissed;
 
   return (
     <View
@@ -188,6 +193,7 @@ const SessionAdjustmentCard: React.FC<SessionAdjustmentCardProps> = ({
             <View className="flex-row gap-2 mt-3">
               <Button
                 variant="primary"
+                accessibilityRole="button"
                 className="flex-1 py-2"
                 onPress={() => onAcceptedChange([...shown])}
               >
@@ -195,6 +201,7 @@ const SessionAdjustmentCard: React.FC<SessionAdjustmentCardProps> = ({
               </Button>
               <Button
                 variant="secondary"
+                accessibilityRole="button"
                 className="flex-1 py-2"
                 onPress={() => setDismissed(true)}
               >
@@ -244,7 +251,7 @@ const SessionAdjustmentCard: React.FC<SessionAdjustmentCardProps> = ({
               />
             </View>
           </View>
-          {minutes !== null && data ? (
+          {minutes !== null && data && estimateHolds ? (
             <Text className="text-xs text-text-secondary mt-2">
               {data.fits_time === false
                 ? t('sessionAdjustment.tooLong', {

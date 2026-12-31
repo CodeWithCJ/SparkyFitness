@@ -128,7 +128,7 @@ The recovery card shows how rested each muscle is right now. It looks at your la
 | **Use the estimate** | In the same menu after you set a label: goes back to the app's own |
 | **Not counted** | Exercises with no known muscle. Set their muscles in the exercise library to count them. |
 
-- Only working sets count, not warm-ups. A set logged at RPE 9 or higher counts for more, and one at RPE 7 or lower for less. A muscle the exercise trains second counts for half.
+- Only working sets count, not warm-ups. A set logged at RPE 9 or higher counts for more, one at RPE 6 or 7 for less, and one below RPE 6 not at all. When both RPE and RIR are logged, RIR is used. A muscle the exercise trains second counts for half.
 - Runs count towards your quads, hamstrings, glutes and calves, more for longer and harder ones. Other cardio is not counted.
 - Planned workouts you have not done yet are not counted.
 - A label you set stays on that phone or browser and lasts until the end of the day. You can't set one while acting for someone else.
@@ -159,11 +159,11 @@ Before you start a planned workout, the app checks it against your muscle recove
 | **Short on time?** | Pick **20**, **30**, **45** or **60 min**. The later exercises get fewer sets, and are left out from the end when that isn't enough. The card shows about how long is left. |
 | **I have time** | Goes back to the full workout |
 
-- The first two exercises are your main lifts. They only change when their muscle is tired, never to save time. With nothing to swap in, a tired main lift gets about half its sets instead of being left out. A lift that adds weight every session, such as a 5x5, is never changed.
+- The first two exercises are your main lifts. They change when their muscle is tired, before a big run, or on a day your recovery is low, but never to save time. With nothing to swap in, a tired main lift gets about half its sets instead of being left out. A lift that adds weight every session, such as a 5x5, is never changed.
 - Before a big run from your [run program](/features/exercises/training-programs), a heavy leg session (six or more leg sets) gets fewer leg sets: about half for a long run today or tomorrow, and a third fewer for a hard run in the next two days. Your run program needs set run days. A run counts as long from 60 minutes, when it is clearly longer than your other runs that week.
-- On a day your [Recovery score](/features/daily-scores) is low, every other lift gets about a third fewer sets, main lifts included.
-- Only you see suggestions that come from your runs or your Recovery score. Someone who manages your diary for you gets no sign of them.
-- A replacement works only fresh muscles, uses equipment already in the workout, and comes from your plan's other workouts first, then from what you logged in the last 90 days.
+- On a day your seven-night recovery trend ([daily scores](/features/daily-scores)) is low, every other lift gets about a third fewer sets, main lifts included.
+- Only you see suggestions that come from your runs or your recovery trend. Someone who manages your diary for you gets no sign of them.
+- A replacement works only fresh primary muscles, uses equipment already in the workout, and comes from your plan's other workouts first, then from what you logged in the last 90 days.
 - Fewer sets never means fewer than two, and your warm-up sets stay.
 - An exercise with fewer sets on purpose doesn't count as a missed goal or as a success: your next weight suggestion looks at the workouts before it. If you do all your usual sets anyway, it counts as normal.
 - At least three exercises stay in. If the workout still takes longer than you have, the card says so.
