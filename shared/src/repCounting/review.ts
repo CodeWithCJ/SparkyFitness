@@ -25,7 +25,7 @@ export interface RecordingAnalysis {
 
 export interface AnalyzeOptions extends Pick<
   RepExerciseDefaults,
-  'joint' | 'sideRule' | 'startsAt' | 'minSwing'
+  'joint' | 'sideRule' | 'startsAt' | 'startsBent' | 'minSwing'
 > {
   side?: BodySide | 'clearer';
   aspectRatio?: number;

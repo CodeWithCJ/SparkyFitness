@@ -6,6 +6,7 @@ export const REP_EXERCISES = [
   'lunge',
   'curl',
   'shoulderPress',
+  'deadlift',
 ] as const;
 export type RepExercise = (typeof REP_EXERCISES)[number];
 
@@ -22,6 +23,8 @@ export interface RepExerciseDefaults {
    * when they began (a press can start at the shoulders or overhead).
    */
   startsAt: 'straight' | 'either';
+  /** True when reps begin from the bent end (e.g. deadlift from the floor). */
+  startsBent?: true;
   /** Degrees the joint must move before anything can be a rep. */
   minSwing: number;
 }
@@ -63,6 +66,14 @@ export const REP_EXERCISE_DEFAULTS: Record<RepExercise, RepExerciseDefaults> = {
     startsAt: 'either',
     minSwing: 30,
   },
+  deadlift: {
+    joint: 'hip',
+    view: 'side',
+    sideRule: 'together',
+    startsAt: 'either',
+    startsBent: true,
+    minSwing: 30,
+  },
 };
 
 const NAME_RULES: readonly [RepExercise, RegExp, RegExp?][] = [
@@ -74,6 +85,11 @@ const NAME_RULES: readonly [RepExercise, RegExp, RegExp?][] = [
     'shoulderPress',
     /\b(shoulder|overhead|military|arnold|push) press\b/,
     /\bleg\b/,
+  ],
+  [
+    'deadlift',
+    /\bdeadlifts?\b/,
+    /\b(romanian|rdl|stiff[\s-]?leg(ged)?|straight[\s-]?leg(ged)?|(single|one)[\s-]?(leg(ged)?|arm)|suitcase|high[\s-]?pulls?|calf[\s-]?raises?|rows?|shrugs?)\b/,
   ],
 ];
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { formReferenceSchema } from '../../repCounting/form/reference.ts';
 
 /** A person's saved movement guides (#2758). Small numbers, never video. */
 
@@ -26,6 +27,7 @@ export const cameraGuideSchema = z.strictObject({
   }),
   repMs: z.number().int().min(100).max(60_000),
   reps,
+  form: formReferenceSchema.optional(),
 });
 
 export const watchGuideSchema = z.strictObject({

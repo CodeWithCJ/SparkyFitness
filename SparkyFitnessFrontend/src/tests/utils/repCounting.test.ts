@@ -1,10 +1,13 @@
 import {
   REP_EXERCISE_DEFAULTS,
+  buildCameraGuide,
   checkFraming,
   createPoseSignal,
   createRepCounter,
+  guessRepExercise,
   readBodyAnchor,
   readJoint,
+  type CameraGuide,
   type PoseFrame,
   type PoseLandmark,
   type RepCounterOptions,
@@ -18,6 +21,7 @@ interface Pose {
   /** Joint bends in degrees, left then right. */
   knee?: [number, number];
   elbow?: [number, number];
+  hip?: [number, number];
   x?: number;
   size?: number;
   hidden?: number[];
@@ -49,8 +53,19 @@ function frame(timeMs: number, pose: Pose): PoseFrame {
   };
   const [leftKnee, rightKnee] = pose.knee ?? [175, 175];
   const [leftElbow, rightElbow] = pose.elbow ?? [170, 170];
-  limb([11, 13, 15], { x: 0.3, y: -1 }, leftElbow);
-  limb([12, 14, 16], { x: -0.3, y: -1 }, rightElbow);
+  const shoulderPoint = (
+    hipX: number,
+    bend: number | undefined,
+    fallbackX: number
+  ) => {
+    if (bend === undefined) return { x: fallbackX, y: -1 };
+    const turn = ((180 - bend) * Math.PI) / 180;
+    return { x: hipX + Math.sin(turn), y: -Math.cos(turn) };
+  };
+  const leftShoulder = shoulderPoint(0.2, pose.hip?.[0], 0.3);
+  const rightShoulder = shoulderPoint(-0.2, pose.hip?.[1], -0.3);
+  limb([11, 13, 15], leftShoulder, leftElbow);
+  limb([12, 14, 16], rightShoulder, rightElbow);
   limb([23, 25, 27], { x: 0.2, y: 0 }, leftKnee);
   limb([24, 26, 28], { x: -0.2, y: 0 }, rightKnee);
   const visibility = (id: number) => (hidden.includes(id) ? 0.1 : 0.95);
@@ -447,5 +462,150 @@ describe('framing', () => {
     expect(checkFraming(next, { ...options, previous }).reasons).toContain(
       'person_changed'
     );
+  });
+});
+
+describe('deadlift', () => {
+  const bentPose = (): Pose => ({ hip: [75, 75] });
+  const standingPose = (): Pose => ({ hip: [175, 175] });
+  const deadliftLift = (share: number): Pose => {
+    const hip = 75 + 100 * wave(share);
+    return { hip: [hip, hip] };
+  };
+
+  function deadliftSession(options: Partial<RepCounterOptions> = {}) {
+    const set = session('deadlift', options);
+    set.counter.start();
+    return set;
+  }
+
+  it('counts five lifts from standing as 5', () => {
+    const set = deadliftSession();
+    set.play(1, standingPose);
+    // Bend down to grip the bar.
+    set.play(1, (share) => {
+      const hip = 175 - 100 * share;
+      return { hip: [hip, hip] };
+    });
+    for (let i = 0; i < 5; i++) set.play(2.5, deadliftLift);
+    // Stand up empty-handed at the end.
+    set.play(1, (share) => {
+      const hip = 75 + 100 * share;
+      return { hip: [hip, hip] };
+    });
+    set.play(1, standingPose);
+    expect(set.counter.finish()).toMatchObject({
+      state: 'done',
+      count: 5,
+      shortReps: 0,
+      certain: true,
+    });
+  });
+
+  it('counts five lifts from bent as 5', () => {
+    const set = deadliftSession();
+    set.play(1, bentPose);
+    for (let i = 0; i < 5; i++) set.play(2.5, deadliftLift);
+    expect(set.play(1, bentPose)).toMatchObject({
+      state: 'counting',
+      count: 5,
+      shortReps: 0,
+      certain: true,
+    });
+  });
+
+  it('counts five lifts from bent and standing up afterwards as 5', () => {
+    const set = deadliftSession();
+    set.play(1, bentPose);
+    for (let i = 0; i < 5; i++) set.play(2.5, deadliftLift);
+    set.play(1, (share) => {
+      const hip = 75 + 100 * share;
+      return { hip: [hip, hip] };
+    });
+    set.play(1, standingPose);
+    expect(set.counter.finish()).toMatchObject({
+      state: 'done',
+      count: 5,
+      shortReps: 0,
+      certain: true,
+    });
+  });
+
+  it('counts five lifts with 1.5 s floor pauses as 5', () => {
+    const set = deadliftSession();
+    set.play(1, bentPose);
+    for (let i = 0; i < 5; i++) {
+      set.play(2.5, deadliftLift);
+      set.play(1.5, bentPose);
+    }
+    expect(set.counter.finish()).toMatchObject({
+      state: 'done',
+      count: 5,
+      shortReps: 0,
+      certain: true,
+    });
+  });
+
+  it('matches deadlift names and rejects hinge variations', () => {
+    expect(guessRepExercise('Barbell Deadlift')).toBe('deadlift');
+    expect(guessRepExercise('Sumo Deadlift')).toBe('deadlift');
+    expect(guessRepExercise('Trap Bar Deadlift')).toBe('deadlift');
+    expect(guessRepExercise('Snatch-Grip Deadlift')).toBe('deadlift');
+    expect(guessRepExercise('Clean Deadlift')).toBe('deadlift');
+    expect(guessRepExercise('Elevated Platform Deadlift')).toBe('deadlift');
+
+    expect(guessRepExercise('Romanian Deadlift')).toBeNull();
+    expect(guessRepExercise('RDL')).toBeNull();
+    expect(guessRepExercise('Stiff-Legged Deadlift')).toBeNull();
+    expect(guessRepExercise('Stiff-Leg Deadlift')).toBeNull();
+    expect(guessRepExercise('Straight-Leg Deadlift')).toBeNull();
+    expect(guessRepExercise('Single-Leg Deadlift')).toBeNull();
+    expect(guessRepExercise('Single-Leg Romanian Deadlift')).toBeNull();
+    expect(guessRepExercise('Single-Arm Deadlift')).toBeNull();
+    expect(guessRepExercise('One-Arm Deadlift')).toBeNull();
+    expect(guessRepExercise('One Arm Deadlift')).toBeNull();
+    expect(guessRepExercise('One-Leg Deadlift')).toBeNull();
+    expect(guessRepExercise('One Leg Deadlift')).toBeNull();
+    expect(guessRepExercise('One-Legged Deadlift')).toBeNull();
+    expect(guessRepExercise('Suitcase Deadlift')).toBeNull();
+    expect(guessRepExercise('Deadlift High Pull')).toBeNull();
+    expect(guessRepExercise('Deadlift Calf Raise')).toBeNull();
+    expect(guessRepExercise('Deadlift Row')).toBeNull();
+    expect(guessRepExercise('Deadlift Shrug')).toBeNull();
+  });
+
+  it('keeps startsBent when merged with a saved guide', () => {
+    const frames: PoseFrame[] = [];
+    const marksMs: number[] = [];
+    let timeMs = 0;
+    for (let rep = 0; rep < 5; rep++) {
+      marksMs.push(timeMs + 1250);
+      for (let i = 0; i < 38; i++) {
+        frames.push(frame(timeMs, deadliftLift(i / 38)));
+        timeMs += STEP_MS;
+      }
+    }
+    const built = buildCameraGuide(frames, marksMs, {
+      ...REP_EXERCISE_DEFAULTS.deadlift,
+      aspectRatio: 1,
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const guide: CameraGuide = built.guide;
+    expect('startsBent' in guide).toBe(false);
+
+    const set = deadliftSession({ ...guide, range: guide.range });
+    set.play(1, standingPose);
+    set.play(1, (share) => {
+      const hip = 175 - 100 * share;
+      return { hip: [hip, hip] };
+    });
+    for (let i = 0; i < 5; i++) set.play(2.5, deadliftLift);
+    set.play(1, (share) => {
+      const hip = 75 + 100 * share;
+      return { hip: [hip, hip] };
+    });
+    set.play(1, standingPose);
+    expect(set.counter.finish().count).toBe(5);
   });
 });
