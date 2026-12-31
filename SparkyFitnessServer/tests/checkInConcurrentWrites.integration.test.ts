@@ -503,11 +503,11 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
     };
     const water = { body_water_percentage: 50.125 };
     expect(await save('Garmin', water)).toBeNull();
-    await save('manual', { weight: 80 });
-    // A replay can fill an unknown mass. The percentage stores as 50.13%.
-    expect(await save('Garmin', water)).toBeCloseTo(40.1);
+    // The first weight uses the stored 50.13%. A replay must keep that estimate.
+    expect(await save('manual', { weight: 80 })).toBeCloseTo(40.104, 4);
+    expect(await save('Garmin', water)).toBeCloseTo(40.104, 4);
     await save('manual', { weight: 82 });
-    expect(await save('garmin', water)).toBeCloseTo(40.1);
+    expect(await save('garmin', water)).toBeCloseTo(40.104, 4);
     const single = await measurementRepository.upsertCheckInMeasurements(
       userId,
       userId,
@@ -515,7 +515,7 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
       water,
       'Garmin'
     );
-    expect(Number(single.body_water_mass_kg)).toBeCloseTo(40.1);
+    expect(Number(single.body_water_mass_kg)).toBeCloseTo(40.104, 4);
     expect(await save('Fitbit', water)).toBeCloseTo(41.1025, 4);
     expect(await save('Fitbit', { body_water_percentage: 50 })).toBe(41);
     // Stronger evidence wins even at the same percentage.
@@ -523,6 +523,115 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
       await save('Fitbit', { body_water_percentage: 50, weight: 84 })
     ).toBe(42);
     expect(await save('Fitbit', { body_water_percentage: 50 }, 43)).toBe(43);
+  });
+
+  it.each([
+    ['2026-10-24', 'upsert', false],
+    ['2026-10-25', 'edit', false],
+    ['2026-10-26', 'bulk', false],
+    ['2026-10-27', 'upsert', true],
+    ['2026-10-28', 'edit', true],
+    ['2026-10-29', 'bulk', true],
+  ] as const)(
+    'estimates water once when the first weight arrives separately on %s (%s, form echo %s)',
+    async (date, path, echo) => {
+      const initial = await measurementRepository.upsertCheckInMeasurements(
+        userId,
+        userId,
+        date,
+        { body_water_percentage: 50 },
+        'Garmin'
+      );
+      expect(initial.body_water_mass_kg).toBeNull();
+      const save = async (weight: number) => {
+        const values = echo
+          ? { weight, body_water_percentage: 50 }
+          : { weight };
+        if (path === 'edit') {
+          return measurementRepository.updateCheckInMeasurements(
+            userId,
+            userId,
+            date,
+            values,
+            'manual',
+            initial.id
+          );
+        }
+        if (path === 'bulk') {
+          const [row] =
+            await measurementRepository.bulkUpsertCheckInMeasurements(
+              userId,
+              userId,
+              [{ entryDate: date, source: 'manual', measurements: values }]
+            );
+          return row;
+        }
+        return measurementRepository.upsertCheckInMeasurements(
+          userId,
+          userId,
+          date,
+          values,
+          'manual'
+        );
+      };
+      expect(Number((await save(80)).body_water_mass_kg)).toBe(40);
+      await save(82);
+      const [row] =
+        await measurementRepository.getCheckInMeasurementsByDateRange(
+          userId,
+          date,
+          date
+        );
+      expect(row).toMatchObject({
+        weight: 82,
+        body_water_percentage: 50,
+        body_water_mass_kg: 40,
+        sources: { weight: 'manual', body_water_percentage: 'Garmin' },
+      });
+    }
+  );
+
+  it('fills only missing first-weight estimates across mixed bulk updates', async () => {
+    const first = '2026-11-01';
+    const known = '2026-11-02';
+    const legacy = '2026-11-03';
+    const changed = '2026-11-04';
+    for (const date of [first, known, legacy, changed]) {
+      await measurementRepository.upsertCheckInMeasurements(
+        userId,
+        userId,
+        date,
+        date === first
+          ? { body_water_percentage: 50 }
+          : { weight: 80, body_water_percentage: 50 },
+        'manual'
+      );
+    }
+    // Old rows with both daily values and no known pairing stay unknown.
+    await db.query(
+      'UPDATE check_in_measurements SET body_water_mass_kg = NULL WHERE user_id = $1 AND entry_date = $2',
+      [userId, legacy]
+    );
+    const rows = await measurementRepository.bulkUpsertCheckInMeasurements(
+      userId,
+      userId,
+      [
+        { entryDate: first, source: 'Garmin', measurements: { weight: 80 } },
+        { entryDate: known, source: 'Garmin', measurements: { weight: 82 } },
+        { entryDate: legacy, source: 'Garmin', measurements: { weight: 82 } },
+        {
+          entryDate: changed,
+          source: 'Garmin',
+          measurements: { body_water_percentage: 55 },
+        },
+      ]
+    );
+    expect(rows.map((row) => row.body_water_mass_kg)).toEqual([
+      40,
+      40,
+      null,
+      44,
+    ]);
   });
 
   it('uses the saved weight for a later percentage edit and freezes the result', async () => {
@@ -609,7 +718,15 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
     }
   });
 
-  it('only changes the water mass when its percentage wins source selection', async () => {
+  it('uses the winning percentage to estimate missing mass and protects known mass', async () => {
+    const firstWeight = '2026-10-30';
+    await measurementRepository.upsertCheckInMeasurements(
+      userId,
+      userId,
+      firstWeight,
+      { body_water_percentage: 50 },
+      'manual'
+    );
     const day = '2026-10-12';
     const otherDay = '2026-10-13';
     for (const entryDate of [day, otherDay]) {
@@ -638,7 +755,7 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
       [userId]
     );
     try {
-      const [kept, unpaired] =
+      const [kept, unpaired, estimated] =
         await measurementRepository.bulkUpsertCheckInMeasurements(
           userId,
           userId,
@@ -653,8 +770,20 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
               source: 'Garmin',
               measurements: { body_water_percentage: 65 },
             },
+            {
+              entryDate: firstWeight,
+              source: 'Garmin',
+              measurements: { weight: 80, body_water_percentage: 60 },
+              bodyWaterMassKg: 48,
+            },
           ]
         );
+      // Only the weight wins. The estimate uses the saved 50%, not Garmin's 60%.
+      expect(estimated).toMatchObject({
+        weight: 80,
+        body_water_percentage: 50,
+        body_water_mass_kg: 40,
+      });
       expect(Number(kept.weight)).toBe(82);
       expect(Number(kept.body_water_percentage)).toBe(55);
       expect(Number(kept.body_water_mass_kg)).toBe(44);

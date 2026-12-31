@@ -21,7 +21,9 @@ Open **Settings → Health Sync** and find **Write to Apple Health** (iPhone) or
 | **Waist Circumference**              | The day's waist from your check-in, at noon. Health Connect has no record for it.                                                                                                                                        | yes    | no      |
 | **Bone Mass**, **Body Water Mass**   | The day’s check-in at noon. See the body water note below.                                                                                                                                                               | no     | yes     |
 
-**Body water on Android.** SparkyFitness saves the mass your scale reports. If it sends a percentage, SparkyFitness calculates the mass from the matching weight or, if there is no match, estimates it from that day’s weight. Changing only your weight later leaves the saved mass unchanged.
+**Body water on Android.** SparkyFitness saves the mass your scale reports. If it sends a percentage, SparkyFitness calculates the mass from the matching weight or, if there is no match, estimates it from that day’s weight.
+
+If you enter 50% body water before adding a weight for that day, SparkyFitness waits to export it. Adding 80 kg later gives a one-time estimate of 40 kg of water. Changing the weight to 82 kg leaves the saved mass at 40 kg.
 
 Update both the app and server. If your check-in still shows a body water percentage but the mass is unknown, SparkyFitness leaves Health Connect unchanged. If you clear body water, the next sync that covers that day removes only the record SparkyFitness exported. With an older server, the app recalculates the mass from the current daily weight on each export.
 
