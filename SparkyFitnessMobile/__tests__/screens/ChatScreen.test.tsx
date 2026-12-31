@@ -1026,6 +1026,46 @@ describe('ChatScreen auto-scroll pinning', () => {
     expect(scrollToEnd).not.toHaveBeenCalled();
   });
 
+  it('stays at the newest message when the keyboard shrinks the list', async () => {
+    const { messages } = await renderThread();
+    const layout = (height: number) =>
+      fireEvent(messages, 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 390, height } },
+      });
+    layout(600);
+    await flushAnimationFrames();
+    scrollToEnd.mockClear();
+
+    // iOS reports the smaller list as a scroll first.
+    fireEvent(messages, 'scroll', scrollEvent(0, 700, 300));
+    layout(300);
+    await flushAnimationFrames();
+    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+  });
+
+  it('stays in older messages when the keyboard closes', async () => {
+    const { messages } = await renderThread();
+    fireEvent(messages, 'scroll', scrollEvent(1500, 2000, 300));
+    fireEvent(messages, 'scroll', scrollEvent(1500, 2000, 600));
+    fireEvent(messages, 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 600 } },
+    });
+    await flushAnimationFrames();
+    expect(scrollToEnd).not.toHaveBeenCalled();
+  });
+
+  it('notices a scroll up while the keyboard is still moving', async () => {
+    const { messages } = await renderThread();
+    fireEvent(messages, 'scroll', scrollEvent(1400, 2000));
+    fireEvent(messages, 'scrollBeginDrag');
+    fireEvent(messages, 'scroll', scrollEvent(900, 2000, 450));
+    fireEvent(messages, 'scrollEndDrag');
+    fireEvent(messages, 'scroll', scrollEvent(800, 2000, 300));
+    fireEvent(messages, 'contentSizeChange', 390, 2100);
+    await flushAnimationFrames();
+    expect(scrollToEnd).not.toHaveBeenCalled();
+  });
+
   it('resumes following once the user scrolls back to the bottom', async () => {
     const { messages } = await renderThread();
 

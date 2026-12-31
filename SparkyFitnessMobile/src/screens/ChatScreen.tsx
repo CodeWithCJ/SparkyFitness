@@ -20,6 +20,7 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type TextInputProps,
@@ -1650,6 +1651,8 @@ function ChatThread({
   // the bottom and the user is asking to see that reply.
   const messagesRef = useRef<FlatList>(null);
   const pinnedToBottomRef = useRef(true);
+  const viewportHeightRef = useRef<number | null>(null);
+  const isDraggingRef = useRef(false);
   const scrollFrameRef = useRef<number | null>(null);
   const scrollSettledFrameRef = useRef<number | null>(null);
 
@@ -1682,9 +1685,13 @@ function ChatThread({
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } =
         event.nativeEvent;
+      // The keyboard changed the height of the list; nobody scrolled.
+      const { height } = layoutMeasurement;
+      const isResized = height !== (viewportHeightRef.current ?? height);
+      viewportHeightRef.current = height;
+      if (isResized && !isDraggingRef.current) return;
       pinnedToBottomRef.current =
-        contentOffset.y + layoutMeasurement.height >=
-        contentSize.height - SCROLL_PIN_THRESHOLD;
+        contentOffset.y + height >= contentSize.height - SCROLL_PIN_THRESHOLD;
     },
     []
   );
@@ -1692,6 +1699,14 @@ function ChatThread({
   const scrollToBottomIfPinned = useCallback(() => {
     if (pinnedToBottomRef.current) scrollToBottom();
   }, [scrollToBottom]);
+
+  const handleLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      viewportHeightRef.current ??= event.nativeEvent.layout.height;
+      scrollToBottomIfPinned();
+    },
+    [scrollToBottomIfPinned]
+  );
 
   const handleRunningChange = useCallback(
     (running: boolean) => {
@@ -1760,9 +1775,15 @@ function ChatThread({
             style={{ flex: 1 }}
             contentContainerStyle={{ padding: 16 }}
             onScroll={handleScroll}
+            onScrollBeginDrag={() => {
+              isDraggingRef.current = true;
+            }}
+            onScrollEndDrag={() => {
+              isDraggingRef.current = false;
+            }}
             scrollEventThrottle={16}
             onContentSizeChange={scrollToBottomIfPinned}
-            onLayout={scrollToBottomIfPinned}
+            onLayout={handleLayout}
           >
             {({ message }) => (
               <MessageBubble
