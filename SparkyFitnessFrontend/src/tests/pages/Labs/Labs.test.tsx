@@ -64,6 +64,29 @@ beforeEach(() => {
 });
 
 describe('Labs page', () => {
+  it('edits a linked value without resubmitting report collection fields', async () => {
+    const linked = result({ report_id: 'report', lab_name: 'Lab A' });
+    api.listLabResults.mockResolvedValue([linked]);
+    api.listLatestLabResults.mockResolvedValue([linked]);
+    api.updateLabResult.mockResolvedValue(linked);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+    fireEvent.click(
+      first(await screen.findAllByRole('button', { name: 'Edit' }))
+    );
+    expect(screen.getByLabelText('Date of test')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Lab')).toHaveAttribute('readonly');
+    fireEvent.change(screen.getByLabelText('Result', { exact: true }), {
+      target: { value: '5.6' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+    const body = first(api.updateLabResult.mock.calls)[1];
+    expect(body.value_numeric).toBe(5.6);
+    expect(body).not.toHaveProperty('entry_date');
+    expect(body).not.toHaveProperty('lab_name');
+  });
+
   it('lists the markers with their latest result and range status', async () => {
     renderPage();
 

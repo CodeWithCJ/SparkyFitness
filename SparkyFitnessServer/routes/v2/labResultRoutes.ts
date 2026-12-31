@@ -5,6 +5,9 @@ import {
   LAB_MARKER_PRESETS,
   createLabMarkerBodySchema,
   createLabReportBodySchema,
+  labReportListQuerySchema,
+  updateLabReportBodySchema,
+  deleteLabReportBodySchema,
   createLabResultBodySchema,
   importLabReportBodySchema,
   isBuiltInLabMarkerKey,
@@ -40,6 +43,12 @@ import {
   updateLabResult,
 } from '../../models/labResultRepository.js';
 
+import {
+  listLabReports,
+  getLabReport,
+  updateLabReport,
+  deleteLabReport,
+} from '../../models/labReportRepository.js';
 import { UnknownLabMarkerError } from '../../utils/errors.js';
 
 const router = express.Router();
@@ -735,7 +744,7 @@ router.post('/entries', async (req, res, next) => {
  *             schema:
  *               $ref: '#/components/schemas/LabResult'
  *       409:
- *         description: Change collection details on the whole manual report
+ *         description: Change collection details on the whole report
  *       400:
  *         description: Invalid body, or a range or value the database rejects
  *       404:
@@ -836,13 +845,13 @@ router.delete('/entries/:id', async (req, res, next) => {
  *             $ref: '#/components/schemas/ImportLabReportInput'
  *     responses:
  *       201:
- *         description: The saved report and its results. With a client_request_id this user already used for an import, the report that key saved and its results as they are now (a result edited or deleted since shows that way); nothing is saved again.
+ *         description: The saved report and its results. With a client_request_id for a current import, the report that key saved and its results as they are now (a result edited or deleted since shows that way); nothing is saved again.
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ImportLabReportResponse'
  *       409:
- *         description: Request ID belongs to a different report origin
+ *         description: Request ID was retired or belongs to a different report origin
  *       400:
  *         description: Invalid body, an unknown marker, or a low bound above the high bound
  *       403:
@@ -915,18 +924,6 @@ router.post('/reports', async (req, res, next) => {
     );
     res.status(replayed ? 200 : 201).json(saved);
   } catch (error) {
-    if (error instanceof UnknownLabMarkerError) {
-      return invalidBody(
-        res,
-        new z.ZodError([
-          {
-            code: 'custom',
-            path: ['results', error.position, 'custom_marker_id'],
-            message: 'Unknown custom marker',
-          },
-        ])
-      );
-    }
     next(error);
   }
 });
@@ -1061,5 +1058,184 @@ router.delete('/entries', async (req, res, next) => {
     next(error);
   }
 });
+
+/**
+ * @swagger
+ * /v2/lab-results/reports:
+ *   get:
+ *     summary: List nonempty reports, newest collection first
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+ *       - in: query
+ *         name: offset
+ *         schema: { type: integer, minimum: 0, default: 0 }
+ *     responses:
+ *       200:
+ *         description: One summary per report with the first three marker keys or custom IDs
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: array
+ *               items:
+ *                 $ref: '#/components/schemas/LabReportSummary'
+ *       400:
+ *         description: Invalid pagination
+ *       403:
+ *         description: Missing check-in permission
+ */
+router.get('/reports', async (req, res) => {
+  const parsed = labReportListQuerySchema.safeParse(req.query);
+  if (!parsed.success) return invalidBody(res, parsed.error);
+  const { targetUserId, authenticatedUserId } = actingUsers(req);
+  res.json(
+    await listLabReports(targetUserId, parsed.data, authenticatedUserId)
+  );
+});
+
+/**
+ * @swagger
+ * /v2/lab-results/reports/{id}:
+ *   parameters:
+ *     - in: path
+ *       name: id
+ *       required: true
+ *       schema: {type: string, format: uuid}
+ *   get:
+ *     summary: Read a complete report with ordered results
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       403:
+ *         description: Missing check-in permission
+ *       404:
+ *         description: Report not found
+ *       200:
+ *         description: Report and its current results
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/LabReportDetail'
+ *   put:
+ *     summary: Replace the ordered result set at the supplied revision. Omit a saved row to remove it.
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/UpdateLabReport'
+ *     responses:
+ *       403:
+ *         description: Missing check-in permission
+ *       404:
+ *         description: Report not found
+ *       400:
+ *         description: Invalid revision or measurements
+ *       409:
+ *         description: Report changed since it was opened
+ *       200:
+ *         description: Report and its current results
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/LabReportDetail'
+ *   delete:
+ *     summary: Remove one report and all its results at the supplied revision
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/DeleteLabReport'
+ *     responses:
+ *       403:
+ *         description: Missing check-in permission
+ *       404:
+ *         description: Report not found
+ *       400:
+ *         description: Invalid revision or measurements
+ *       409:
+ *         description: Report changed since it was opened
+ *       204:
+ *         description: Report deleted
+ */
+const missingReport = (res: Response) =>
+  res.status(404).json({ error: 'Lab report not found' });
+
+router.get('/reports/:id', async (req, res) => {
+  if (!uuidSchema.safeParse(req.params.id).success) return missingReport(res);
+  const { targetUserId, authenticatedUserId } = actingUsers(req);
+  const report = await getLabReport(
+    targetUserId,
+    req.params.id,
+    authenticatedUserId
+  );
+  if (!report) return missingReport(res);
+  res.json(report);
+});
+
+router.put('/reports/:id', async (req, res) => {
+  if (!uuidSchema.safeParse(req.params.id).success) return missingReport(res);
+  const parsed = updateLabReportBodySchema.safeParse(req.body);
+  if (!parsed.success) return invalidBody(res, parsed.error);
+  const { targetUserId, authenticatedUserId } = actingUsers(req);
+  const report = await updateLabReport(
+    targetUserId,
+    req.params.id,
+    parsed.data,
+    authenticatedUserId
+  );
+  if (!report) return missingReport(res);
+  res.json(report);
+});
+
+router.delete('/reports/:id', async (req, res) => {
+  if (!uuidSchema.safeParse(req.params.id).success) return missingReport(res);
+  const parsed = deleteLabReportBodySchema.safeParse(req.body);
+  if (!parsed.success) return invalidBody(res, parsed.error);
+  const { targetUserId, authenticatedUserId } = actingUsers(req);
+  const deleted = await deleteLabReport(
+    targetUserId,
+    req.params.id,
+    parsed.data.revision,
+    authenticatedUserId
+  );
+  if (!deleted) return missingReport(res);
+  res.sendStatus(204);
+});
+
+router.use(
+  (
+    error: unknown,
+    _req: Request,
+    res: Response,
+    next: express.NextFunction
+  ) => {
+    if (error instanceof UnknownLabMarkerError) {
+      return invalidBody(
+        res,
+        new z.ZodError([
+          {
+            code: 'custom',
+            path: ['results', error.position, 'custom_marker_id'],
+            message: 'Unknown custom marker',
+          },
+        ])
+      );
+    }
+    next(error);
+  }
+);
 
 export default router;

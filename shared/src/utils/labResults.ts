@@ -337,7 +337,10 @@ function compareLabResults(a: LabResultResponse, b: LabResultResponse) {
   return (
     a.entry_date.localeCompare(b.entry_date) ||
     (a.collected_time ?? '').localeCompare(b.collected_time ?? '') ||
-    (a.created_at ?? '').localeCompare(b.created_at ?? '') ||
+    (a.report_created_at ?? a.created_at ?? '').localeCompare(
+      b.report_created_at ?? b.created_at ?? ''
+    ) ||
+    (a.report_id ?? a.id).localeCompare(b.report_id ?? b.id) ||
     (a.report_position ?? -1) - (b.report_position ?? -1) ||
     a.id.localeCompare(b.id)
   );

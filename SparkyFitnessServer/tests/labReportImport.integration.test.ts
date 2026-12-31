@@ -55,7 +55,7 @@ describe.runIf(RUN)('lab report imports', () => {
     Number(
       (
         await db.query(
-          'SELECT count(*) FROM public.lab_reports WHERE user_id = $1 AND ($2::uuid IS NULL OR id = $2::uuid)',
+          'SELECT count(*) FROM public.lab_reports WHERE user_id = $1 AND NOT retired AND ($2::uuid IS NULL OR id = $2::uuid)',
           [userId, id ?? null]
         )
       ).rows[0].count

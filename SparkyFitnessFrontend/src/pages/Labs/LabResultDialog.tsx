@@ -238,7 +238,7 @@ const LabResultDialog = ({
       setError(t('labs.dateInvalid', 'Enter the date of the test.'));
       return;
     }
-    if (date > todayInZone(timezone)) {
+    if (!result?.report_id && date > todayInZone(timezone)) {
       setError(t('labs.dateFuture', 'The test date cannot be in the future.'));
       return;
     }
@@ -259,7 +259,12 @@ const LabResultDialog = ({
 
     try {
       if (result) {
-        await saveResult.mutateAsync({ id: result.id, body: common });
+        // Collection fields on a linked result belong to the whole report.
+        const { entry_date: _date, lab_name: _lab, ...measurement } = common;
+        await saveResult.mutateAsync({
+          id: result.id,
+          body: result.report_id ? measurement : common,
+        });
       } else if (picked) {
         let body: CreateLabResultBody;
         if (picked.kind === 'builtin') {
@@ -333,6 +338,7 @@ const LabResultDialog = ({
                   </Label>
                   <Input
                     id="lab-date"
+                    readOnly={!!result?.report_id}
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
@@ -367,6 +373,7 @@ const LabResultDialog = ({
                   <Label htmlFor="lab-lab">{t('labs.labName', 'Lab')}</Label>
                   <Input
                     id="lab-lab"
+                    readOnly={!!result?.report_id}
                     value={labName}
                     onChange={(e) => setLabName(e.target.value)}
                   />
