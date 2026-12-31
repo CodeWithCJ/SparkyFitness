@@ -152,6 +152,7 @@ BEGIN
     'user_dashboard_layouts',
     'sleep_need_calculations',
     'daily_sleep_need',
+    'daily_walking_loads',
     'day_classification_cache',
     'medications',
     'medication_schedules',
@@ -1041,6 +1042,7 @@ SELECT create_owner_policy('food_source_sync_job_items');
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
 SELECT create_owner_policy('shopping_list_items');
+SELECT create_owner_policy('daily_walking_loads');
 -- Injuries and pain ratings are sensitive health notes: owner-only.
 SELECT create_owner_policy('injuries');
 SELECT create_owner_policy('injury_checkins');
