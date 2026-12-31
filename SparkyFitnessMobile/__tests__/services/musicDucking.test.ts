@@ -11,6 +11,7 @@ import {
   endCueDucking,
   playIntervalCue,
   startIntervalAudioSession,
+  startRecordingCueSession,
   stopIntervalAudioSession,
 } from '../../src/services/sounds';
 import { __resetSpeechForTests, speakGuided } from '../../src/services/speech';
@@ -26,6 +27,10 @@ const mockSetActive = setIsAudioActiveAsync as jest.MockedFunction<
   typeof setIsAudioActiveAsync
 >;
 const mockSpeak = Speech.speak as jest.MockedFunction<typeof Speech.speak>;
+// Registered once, when sounds.ts loads.
+const appStateListeners = jest
+  .mocked(AppState.addEventListener)
+  .mock.calls.map(([, listener]) => listener);
 
 describe('music ducking during cues (#1560)', () => {
   beforeEach(() => {
@@ -178,6 +183,29 @@ describe('music ducking during cues (#1560)', () => {
       await jest.advanceTimersByTimeAsync(0);
       const player = mockCreatePlayer.mock.results[0].value;
       endCueDucking();
+      expect(player.pause).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps playing when the screen locks during a recording cue', async () => {
+      await startRecordingCueSession();
+      beginCueDucking();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockSetAudioMode).toHaveBeenLastCalledWith({
+        playsInSilentMode: true,
+        interruptionMode: 'duckOthers',
+        shouldPlayInBackground: true,
+      });
+    });
+
+    it('keeps the music low between cues, but not once the screen locks', async () => {
+      beginCueDucking();
+      await jest.advanceTimersByTimeAsync(0);
+      const player = mockCreatePlayer.mock.results[0].value;
+      endCueDucking();
+      beginCueDucking();
+      endCueDucking();
+      expect(player.pause).not.toHaveBeenCalled();
+      appStateListeners.forEach((listener) => listener('background'));
       expect(player.pause).toHaveBeenCalledTimes(1);
     });
 

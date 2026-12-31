@@ -61,7 +61,7 @@ export function willPlayRestCompleteSound(): boolean {
  * Applies the audio mode the current preferences call for. Cues always mix
  * with (never duck, unless asked) the user's music. They respect the silent
  * switch unless an interval session is running or the user opted out of it,
- * and stay alive in the background only for the iOS background chime.
+ * and stay alive in the background only for recordings and the iOS chime.
  */
 async function applyBaseAudioMode({
   duck = false,
@@ -74,8 +74,7 @@ async function applyBaseAudioMode({
   // A recording speaks with the screen locked; the location task keeps the
   // app running, so no keep-alive track is needed, only the session category.
   const shouldPlayInBackground =
-    isBackgroundRestChimeEnabled() ||
-    (recordingCueSessionActive && Platform.OS === 'ios');
+    isBackgroundRestChimeEnabled() || recordingCueSessionActive;
   const interruptionMode = duck ? 'duckOthers' : 'mixWithOthers';
   const key = `${playsInSilentMode}|${shouldPlayInBackground}|${interruptionMode}`;
   if (!force && key === configuredModeKey) return;
@@ -152,8 +151,7 @@ const UNDUCK_DELAY_MS = 600;
 
 let duckDepth = 0;
 let unduckTimer: ReturnType<typeof setTimeout> | null = null;
-// Android only ducks other apps while an expo-audio player is playing, and
-// speech is not one, so a silent loop holds the audio focus during a cue.
+// Android only: speech takes no audio focus, so a silent loop holds it.
 let duckFocusPlayer: AudioPlayer | null = null;
 // Pending per-cue releases, cancelled on reset so a timer from a stopped
 // session can't release a cue that belongs to the next one.
@@ -197,8 +195,7 @@ export function endCueDucking(): void {
   if (duckDepth === 0) return;
   duckDepth -= 1;
   if (duckDepth > 0) return;
-  // Android holds JS timers while the app is off screen (a run with the
-  // screen locked), which would leave the music low until the next cue.
+  // Android holds JS timers off screen, so don't wait for one there.
   if (Platform.OS === 'android' && AppState.currentState !== 'active') {
     void applyDuckMode(false);
     return;
@@ -208,6 +205,15 @@ export function endCueDucking(): void {
     if (duckDepth === 0) void applyDuckMode(false);
   }, UNDUCK_DELAY_MS);
 }
+
+// The same for a screen that locks while the timer is already waiting.
+AppState.addEventListener('change', (state) => {
+  if (Platform.OS !== 'android' || state === 'active') return;
+  if (unduckTimer == null) return;
+  clearTimeout(unduckTimer);
+  unduckTimer = null;
+  void applyDuckMode(false);
+});
 
 function resetDucking(): void {
   cueReleaseTimers.forEach((timer) => clearTimeout(timer));
