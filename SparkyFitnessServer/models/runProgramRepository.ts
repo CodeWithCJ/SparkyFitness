@@ -391,7 +391,8 @@ export async function rateRunProgramWorkout(
       (notBefore !== undefined &&
         program.effort_log.some(
           (entry) =>
-            entry.index === index && Date.parse(entry.at) >= Date.parse(notBefore)
+            entry.index === index &&
+            Date.parse(entry.at) >= Date.parse(notBefore)
         ))
     ) {
       await client.query('ROLLBACK');
