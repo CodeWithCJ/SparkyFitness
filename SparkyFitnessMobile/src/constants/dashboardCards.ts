@@ -257,6 +257,19 @@ const catalog = [
     feature: 'oralCare',
   },
   {
+    key: 'bowel',
+    title: (t) =>
+      t('dashboardSettings.bowel', { defaultValue: 'Bowel movements' }),
+    description: (t) =>
+      t('dashboardSettings.bowelSubtitle', {
+        defaultValue: "Show the day's movements and the last seven days",
+      }),
+    category: 'wellness',
+    preview: 'bowel',
+    defaultVisible: false,
+    feature: 'bowelTracking',
+  },
+  {
     key: 'routines',
     hidesWithoutData: true,
     title: (t) => t('dashboardSettings.routines', { defaultValue: 'Routines' }),

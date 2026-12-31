@@ -4,6 +4,7 @@ import {
   type CoachBecause,
   type CoachCondition,
   type CoachSignalKey,
+  type CoachSignalKind,
 } from '@workspace/shared';
 
 export function coachName(
@@ -27,10 +28,20 @@ export function opLabel(t: TFunction, op: CoachCondition['op']) {
   return t(`coaches.ops.${op}`, op);
 }
 
-/** The unit a signal's number is shown in. */
+const KINDS_WITH_UNIT: ReadonlySet<CoachSignalKind> = new Set<CoachSignalKind>([
+  'percent',
+  'hours',
+  'minutes',
+  'days',
+]);
+
+/**
+ * The unit a signal's number is shown in, or '' when it has none. Kinds without
+ * a unit skip the lookup: some locales still translate those retired keys.
+ */
 export function signalUnit(t: TFunction, signal: CoachSignalKey): string {
   const kind = COACH_SIGNALS[signal].kind;
-  return t(`coaches.units.${kind}`, '');
+  return KINDS_WITH_UNIT.has(kind) ? t(`coaches.units.${kind}`, '') : '';
 }
 
 export function ruleTitle(

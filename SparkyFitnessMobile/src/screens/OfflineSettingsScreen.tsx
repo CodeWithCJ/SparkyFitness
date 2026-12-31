@@ -21,6 +21,7 @@ import {
   STOCK_REFILL,
   STOCK_SET,
   TITRATION_SETUP,
+  BOWEL_LOG,
   JOURNAL_LOG,
   MOOD_LOG,
   SYMPTOM_FREE_SET,
@@ -147,6 +148,8 @@ function kindLabel(row: OutboxRow, t: TFunction): string {
     case CHECK_IN_UPSERT:
     case CUSTOM_MEASUREMENT_SET:
       return t('offline.kind.measurement', { defaultValue: 'Measurements' });
+    case BOWEL_LOG:
+      return t('offline.kind.bowel', { defaultValue: 'Bowel movement' });
     case JOURNAL_LOG:
       return t('offline.kind.journal', { defaultValue: 'Journal entry' });
     case MOOD_LOG:

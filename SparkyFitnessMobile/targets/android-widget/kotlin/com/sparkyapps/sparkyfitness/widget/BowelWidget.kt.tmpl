@@ -1,0 +1,122 @@
+package com.sparkyapps.sparkyfitness.widget
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.background
+import androidx.glance.currentState
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
+import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import {{APPLICATION_ID}}.R
+
+/**
+ * One button per Bristol type, each opening the app's log screen with that type
+ * chosen. It shows no health data, so there is nothing to keep up to date.
+ */
+class BowelWidget : GlanceAppWidget() {
+
+    private val BRISTOL_PICTURES = listOf(
+        R.drawable.sparky_bristol_1,
+        R.drawable.sparky_bristol_2,
+        R.drawable.sparky_bristol_3,
+        R.drawable.sparky_bristol_4,
+        R.drawable.sparky_bristol_5,
+        R.drawable.sparky_bristol_6,
+        R.drawable.sparky_bristol_7,
+    )
+
+    override val stateDefinition = PreferencesGlanceStateDefinition
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        provideContent {
+            GlanceTheme {
+                Content(context)
+            }
+        }
+    }
+
+    @Composable
+    private fun Content(context: Context) {
+        currentState(WidgetLocale.LOCALE_RENDER_REVISION_STATE_KEY)
+        val strings = WidgetLocale.localizedContext(context)
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(GlanceTheme.colors.surface)
+                .appWidgetBackgroundCornerRadius()
+                .padding(10.dp)
+                .clickable(actionStartActivity(logIntent(context, null))),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = strings.getString(R.string.widget_bowel_title),
+                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 13.sp),
+                maxLines = 1,
+                modifier = GlanceModifier.fillMaxWidth(),
+            )
+            // Two rows: a row of seven is too narrow to tap on a small widget.
+            listOf(1..4, 5..7).forEach { types ->
+                Spacer(modifier = GlanceModifier.height(6.dp))
+                // The rows share what the title leaves, so both fit at any size.
+                Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+                    types.forEach { type ->
+                        if (type != types.first) Spacer(modifier = GlanceModifier.width(6.dp))
+                        Box(
+                            modifier = GlanceModifier
+                                .defaultWeight()
+                                .fillMaxHeight()
+                                .cornerRadius(10.dp)
+                                // The outlines are dark brown, so they need a light ground.
+                                .background(ColorProvider(Color(0xFFF5EDE0)))
+                                .clickable(actionStartActivity(logIntent(context, type))),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                provider = ImageProvider(BRISTOL_PICTURES[type - 1]),
+                                contentDescription = formatWidgetInt(strings, type.toLong()),
+                                modifier = GlanceModifier.fillMaxSize().padding(3.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun logIntent(context: Context, type: Int?): Intent {
+        val query = if (type == null) "" else "?bristolType=$type"
+        return Intent(Intent.ACTION_VIEW, Uri.parse("sparkyfitnessmobile://bowel/log$query"))
+            .setPackage(context.packageName)
+    }
+}
+
+class BowelWidgetReceiver : TrackerWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = BowelWidget()
+}

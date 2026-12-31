@@ -68,3 +68,6 @@
 "widget.medication.status.failed" = "Not logged. Open SparkyFitness";
 "widget.tracker.off" = "Turned off";
 "widget.tracker.open_app" = "Open SparkyFitness";
+"widget.bowel.name" = "Quick log";
+"widget.bowel.description" = "Log a bowel movement by Bristol type.";
+"widget.bowel.title" = "Log a movement";
