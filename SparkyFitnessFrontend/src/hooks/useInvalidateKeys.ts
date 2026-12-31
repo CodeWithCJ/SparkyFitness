@@ -185,6 +185,7 @@ export const useRunProgramInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
     queryClient.invalidateQueries({ queryKey: reportKeys.trainingCalendars });
+    queryClient.invalidateQueries({ queryKey: reportKeys.allRaces });
   }, [queryClient]);
 };
 

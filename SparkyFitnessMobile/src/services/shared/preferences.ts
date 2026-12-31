@@ -1,7 +1,31 @@
+import { HEALTH_METRICS } from '../../HealthMetrics';
+import {
+  writebackAccount,
+  type WritebackAccount,
+  cancelHealthImports,
+} from './writebackAccount';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { IMPORT_DESTINATION } from './importDestination';
 import { recordIds } from './writebackTracking';
 import { addLog } from '../LogService';
 import { SyncDuration, SyncInterval } from '../../utils/syncUtils';
+
+// Auxiliary readers outside a sync (observer registration and previews)
+// share a profile lookup. Sync runs independently verify the account and
+// explicitly pin every key and request to that snapshot.
+const metricKeys = new Set(
+  HEALTH_METRICS.map((metric) => metric.preferenceKey)
+);
+let resolved: WritebackAccount | null;
+let pending: Promise<WritebackAccount | null> | undefined;
+async function currentOwner() {
+  if (resolved?.current()) return resolved;
+  pending ??= writebackAccount().finally(() => {
+    pending = undefined;
+  });
+  resolved = await pending;
+  return resolved?.current() ? resolved : null;
+}
 
 // Re-export types for convenience
 export { SyncDuration, SyncInterval };
@@ -35,7 +59,7 @@ export interface PreferenceFunctions {
   saveHealthPreference: <T>(key: string, value: T) => Promise<void>;
   loadHealthPreference: <T>(
     key: string,
-    mode?: 'permission'
+    mode?: 'permission' | 'selection'
   ) => Promise<T | null>;
   saveStringPreference: (key: string, value: string) => Promise<void>;
   loadStringPreference: (key: string) => Promise<string | null>;
@@ -63,14 +87,21 @@ export const createPreferenceFunctions = (
   ): Promise<void> => {
     try {
       if (trackingKey(key)) validateTracking(key, value);
+      const disablingImport = value === false && metricKeys.has(key);
+      if (disablingImport) cancelHealthImports();
       await AsyncStorage.setItem(
         `${storagePrefix}:${key}`,
         JSON.stringify(value)
       );
+      // Also cancel any run that started while the opt-out was committing.
+      if (disablingImport) cancelHealthImports();
     } catch (error) {
       // A purge must not proceed if the next sync could put the data back.
-      if (key.startsWith('wb:') && key.endsWith('Enabled'))
-        throw new Error('Could not save writeback preference');
+      if (
+        metricKeys.has(key) ||
+        (key.startsWith('wb:') && key.endsWith('Enabled'))
+      )
+        throw new Error('Could not save health preference');
       if (trackingKey(key)) throw new Error('Writeback tracking unavailable');
       const message = error instanceof Error ? error.message : String(error);
       addLog(`${logTag} Failed to save preference ${key}: ${message}`, 'ERROR');
@@ -79,14 +110,36 @@ export const createPreferenceFunctions = (
 
   const loadHealthPreference = async <T>(
     key: string,
-    mode?: 'permission'
+    mode?: 'permission' | 'selection'
   ): Promise<T | null> => {
     try {
-      const value = await AsyncStorage.getItem(`${storagePrefix}:${key}`);
+      // Settings edits the phone's selection even while imports are paused.
+      // Everywhere else a scoped metric key means "may this destination
+      // receive this metric?" Only progress is stored under the scope.
+      const owner =
+        mode !== 'selection' && metricKeys.has(key)
+          ? await currentOwner()
+          : undefined;
+      if (owner === null) return null;
+      const scoped = owner ? owner.importKey(key) : key;
+      const match = /^(wb:[^:]+:)(sync.+Enabled)$/.exec(scoped);
+      let value: string | null;
+      if (match) {
+        const [, scope, metric] = match;
+        if (!metricKeys.has(metric)) return null;
+        const [decision, selection] = await AsyncStorage.multiGet([
+          IMPORT_DESTINATION,
+          storagePrefix + ':' + metric,
+        ]);
+        if (decision[1] !== scope || (owner && !owner.current())) return null;
+        value = selection[1];
+      } else {
+        value = await AsyncStorage.getItem(storagePrefix + ':' + scoped);
+      }
       if (value !== null) {
         const data: unknown = JSON.parse(value);
         if (trackingKey(key)) validateTracking(key, data);
-        if (mode === 'permission' && typeof data !== 'boolean')
+        if (mode && typeof data !== 'boolean')
           throw new Error('Invalid health permission preference');
         return data as T;
       }
@@ -94,7 +147,7 @@ export const createPreferenceFunctions = (
     } catch (error) {
       if (trackingKey(key)) throw new Error('Writeback tracking unavailable');
       // A partial inventory can omit an enabled direction from the native sheet.
-      if (mode === 'permission') throw error;
+      if (mode) throw error;
       const message = error instanceof Error ? error.message : String(error);
       addLog(`${logTag} Failed to load preference ${key}: ${message}`, 'ERROR');
       return null;

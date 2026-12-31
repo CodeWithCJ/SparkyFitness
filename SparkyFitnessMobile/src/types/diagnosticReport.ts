@@ -6,7 +6,7 @@ import type {
 import type { UserPreferences } from './preferences';
 import type { TimeRange } from '../services/storage';
 
-export const REPORT_FORMAT_VERSION = '1.1.0';
+export const REPORT_FORMAT_VERSION = '1.2.0';
 
 export interface DiagnosticQueryState {
   queryKey: string;
@@ -42,6 +42,7 @@ export interface DiagnosticDeviceInfo {
 }
 
 export interface DiagnosticSyncStatus {
+  /** ISO instant, null before first sync, or 'unavailable' if the scoped read failed. */
   lastSyncedTime: string | null;
   backgroundSyncEnabled: boolean;
   configuredTimeRange: TimeRange | null;
@@ -61,7 +62,7 @@ export interface DiagnosticReport {
   syncStatus: DiagnosticSyncStatus;
   theme: string | null;
   logs: DiagnosticLogInfo;
-  enabledHealthMetrics: string[];
+  enabledHealthMetrics: string[] | 'unavailable';
   serverConnected: boolean;
   userPreferences: Partial<UserPreferences> | null;
   queryStates: DiagnosticQueryState[];

@@ -68,6 +68,7 @@ BEGIN
     'oral_care_sessions',
     'run_programs',
     'run_goals',
+    'races',
     'training_blocks',
     'training_breaks',
     'shoes',
@@ -1153,6 +1154,7 @@ SELECT create_owner_policy('pregnancy_checklist_state');
 SELECT create_owner_policy('health_appointments');
 SELECT create_owner_policy('run_programs');
 SELECT create_owner_policy('run_goals');
+SELECT create_owner_policy('races');
 SELECT create_owner_policy('training_blocks');
 SELECT create_owner_policy('training_breaks');
 SELECT create_owner_policy('custom_run_programs');

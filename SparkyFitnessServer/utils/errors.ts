@@ -5,6 +5,12 @@ export class ValidationError extends Error {
   }
 }
 
+export class UnknownLabMarkerError extends ValidationError {
+  constructor(readonly position: number) {
+    super('Unknown custom marker at results[' + position + ']');
+  }
+}
+
 export class DiarySelectionChangedError extends Error {
   readonly statusCode = 409;
 
@@ -16,8 +22,12 @@ export class DiarySelectionChangedError extends Error {
 
 /** A custom category with this name already exists for the user. */
 export class CustomCategoryExistsError extends Error {
-  constructor(name: string) {
-    super(`A category named "${name}" already exists.`);
+  constructor(name: string, hidden = false) {
+    super(
+      hidden
+        ? `A hidden category named "${name}" already exists. Restore it or permanently delete it before using this name with a different type or unit.`
+        : `A category named "${name}" already exists.`
+    );
     this.name = 'CustomCategoryExistsError';
   }
 }

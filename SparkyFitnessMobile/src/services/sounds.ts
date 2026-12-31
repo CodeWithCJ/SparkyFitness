@@ -61,7 +61,7 @@ export function willPlayRestCompleteSound(): boolean {
  * Applies the audio mode the current preferences call for. Cues always mix
  * with (never duck, unless asked) the user's music. They respect the silent
  * switch unless an interval session is running or the user opted out of it,
- * and stay alive in the background only for the iOS background chime.
+ * and stay alive in the background only for recordings and the iOS chime.
  */
 async function applyBaseAudioMode({
   duck = false,
@@ -74,8 +74,7 @@ async function applyBaseAudioMode({
   // A recording speaks with the screen locked; the location task keeps the
   // app running, so no keep-alive track is needed, only the session category.
   const shouldPlayInBackground =
-    isBackgroundRestChimeEnabled() ||
-    (recordingCueSessionActive && Platform.OS === 'ios');
+    isBackgroundRestChimeEnabled() || recordingCueSessionActive;
   const interruptionMode = duck ? 'duckOthers' : 'mixWithOthers';
   const key = `${playsInSilentMode}|${shouldPlayInBackground}|${interruptionMode}`;
   if (!force && key === configuredModeKey) return;
@@ -124,6 +123,12 @@ export function playRestCompleteSound(): void {
   })();
 }
 
+function createSilentLoop(): AudioPlayer {
+  const player = createAudioPlayer(require('../../assets/sounds/silence.wav'));
+  player.loop = true;
+  return player;
+}
+
 let intervalWorkPlayer: AudioPlayer | null = null;
 let intervalRestPlayer: AudioPlayer | null = null;
 
@@ -146,6 +151,8 @@ const UNDUCK_DELAY_MS = 600;
 
 let duckDepth = 0;
 let unduckTimer: ReturnType<typeof setTimeout> | null = null;
+// Android only: speech takes no audio focus, so a silent loop holds it.
+let duckFocusPlayer: AudioPlayer | null = null;
 // Pending per-cue releases, cancelled on reset so a timer from a stopped
 // session can't release a cue that belongs to the next one.
 const cueReleaseTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -156,7 +163,13 @@ function isDuckingEnabled(): boolean {
 
 async function applyDuckMode(duck: boolean): Promise<void> {
   try {
+    if (!duck) duckFocusPlayer?.pause();
     await applyBaseAudioMode({ duck, force: true });
+    // The cue may have ended while the mode was being applied.
+    if (duck && duckDepth > 0 && Platform.OS === 'android') {
+      duckFocusPlayer ??= createSilentLoop();
+      duckFocusPlayer.play();
+    }
   } catch (err) {
     addLog(`music ducking failed: ${(err as Error).message}`, 'WARNING');
   }
@@ -182,16 +195,31 @@ export function endCueDucking(): void {
   if (duckDepth === 0) return;
   duckDepth -= 1;
   if (duckDepth > 0) return;
+  // Android holds JS timers off screen, so don't wait for one there.
+  if (Platform.OS === 'android' && AppState.currentState !== 'active') {
+    void applyDuckMode(false);
+    return;
+  }
   unduckTimer = setTimeout(() => {
     unduckTimer = null;
     if (duckDepth === 0) void applyDuckMode(false);
   }, UNDUCK_DELAY_MS);
 }
 
+// The same for a screen that locks while the timer is already waiting.
+AppState.addEventListener('change', (state) => {
+  if (Platform.OS !== 'android' || state === 'active') return;
+  if (unduckTimer == null) return;
+  clearTimeout(unduckTimer);
+  unduckTimer = null;
+  void applyDuckMode(false);
+});
+
 function resetDucking(): void {
   cueReleaseTimers.forEach((timer) => clearTimeout(timer));
   cueReleaseTimers.clear();
   duckDepth = 0;
+  duckFocusPlayer?.pause();
   if (unduckTimer != null) {
     clearTimeout(unduckTimer);
     unduckTimer = null;
@@ -360,12 +388,7 @@ export function setRestKeepAlive(active: boolean): void {
   keepAliveStartup = (async () => {
     try {
       await applyBaseAudioMode();
-      if (keepAlivePlayer == null) {
-        keepAlivePlayer = createAudioPlayer(
-          require('../../assets/sounds/silence.wav')
-        );
-        keepAlivePlayer.loop = true;
-      }
+      keepAlivePlayer ??= createSilentLoop();
       keepAliveFailed = false;
       // Released while the audio mode was being applied.
       if (!keepAliveWanted) return true;
@@ -407,4 +430,5 @@ export function __resetSoundsForTests(): void {
   keepAliveStartup = null;
   keepAliveFailed = false;
   resetDucking();
+  duckFocusPlayer = null;
 }

@@ -437,6 +437,7 @@ async function getCustomMeasurementsData(
                   count(*) OVER () AS total
            FROM custom_measurements
            WHERE user_id = $1 AND category_id = $2 AND entry_date BETWEEN $3 AND $4
+             AND EXISTS (SELECT 1 FROM custom_categories cc WHERE cc.id = custom_measurements.category_id AND cc.user_id = $1)
          )
          SELECT category_id, entry_date, entry_hour, value, notes, entry_timestamp,
                 source

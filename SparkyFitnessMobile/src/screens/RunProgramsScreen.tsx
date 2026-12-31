@@ -343,6 +343,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
         today={accountToday}
         saving={goals.isSaving}
         onSave={goals.save}
+        onOpenRaces={() => navigation.navigate('Races')}
       />
     ) : null;
 
@@ -354,6 +355,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
         today={accountToday}
         saving={goals.isSaving}
         onSave={goals.save}
+        onOpenRaces={() => navigation.navigate('Races')}
         layout="tiles"
       />
     ) : null;

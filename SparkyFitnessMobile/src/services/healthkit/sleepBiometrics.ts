@@ -1,3 +1,4 @@
+import { loadSleepBiometricPreferences } from '../shared/sleepBiometricPreferences';
 import { queryQuantitySamples } from '@kingstinct/react-native-healthkit';
 import { addLog } from '../LogService';
 import { loadHealthPreference } from './preferences';
@@ -15,8 +16,6 @@ const SLEEP_BIOMETRICS_TIMEOUT_MS = 15_000;
 
 const HRV_IDENTIFIER = 'HKQuantityTypeIdentifierHeartRateVariabilitySDNN';
 const RHR_IDENTIFIER = 'HKQuantityTypeIdentifierRestingHeartRate';
-const HRV_PREFERENCE = 'syncHeartRateVariabilityEnabled';
-const RHR_PREFERENCE = 'syncRestingHeartRateEnabled';
 
 interface SleepEnrichmentWindow {
   startMs: number;
@@ -63,14 +62,6 @@ const sleepEnrichmentWindow = (
     wakeDay: session.entry_date,
     asleepMs: Math.max(0, asleepSeconds) * 1000,
   };
-};
-
-const isSyncEnabled = async (preferenceKey: string): Promise<boolean> => {
-  try {
-    return (await loadHealthPreference<boolean>(preferenceKey)) === true;
-  } catch {
-    return false;
-  }
 };
 
 /**
@@ -152,7 +143,8 @@ const localDayBound = (
  * way so the two cannot drift by a timezone.
  */
 export const enrichSleepSessions = async (
-  sessions: AggregatedSleepSession[]
+  sessions: AggregatedSleepSession[],
+  importScope?: string
 ): Promise<AggregatedSleepSession[]> => {
   if (sessions.length === 0) return sessions;
 
@@ -169,10 +161,10 @@ export const enrichSleepSessions = async (
       }
     }
 
-    const [hrvEnabled, rhrEnabled] = await Promise.all([
-      isSyncEnabled(HRV_PREFERENCE),
-      isSyncEnabled(RHR_PREFERENCE),
-    ]);
+    const [hrvEnabled, rhrEnabled] = await loadSleepBiometricPreferences(
+      loadHealthPreference,
+      importScope
+    );
     if (!hrvEnabled && !rhrEnabled) return sessions;
 
     const minStartMs = Math.min(...valid.map((w) => w.startMs));

@@ -3,6 +3,7 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
+import { UnknownLabMarkerError } from '../utils/errors.js';
 import errorHandler from '../middleware/errorHandler.js';
 import labResultRoutes from '../routes/v2/labResultRoutes.js';
 import * as labRepo from '../models/labResultRepository.js';
@@ -10,6 +11,7 @@ import * as labRepo from '../models/labResultRepository.js';
 vi.mock('../models/labResultRepository.js', () => ({
   listLabMarkers: vi.fn(),
   createLabMarker: vi.fn(),
+  createLabReport: vi.fn(),
   updateLabMarker: vi.fn(),
   deleteLabMarker: vi.fn(),
   listLabResults: vi.fn(),
@@ -564,5 +566,92 @@ describe('Lab result routes (v2)', () => {
       ).toBe(400);
       expect(labRepo.deleteResultsForMarkerKey).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('POST /api/v2/lab-results/reports', () => {
+  const path = '/api/v2/lab-results/reports';
+  const body = {
+    client_request_id: uuidv4(),
+    entry_date: '2026-09-12',
+    collected_time: '08:30',
+    results: [{ marker_key: 'hdl', value_numeric: 62, unit: 'mg/dL' }],
+  };
+  it.each([false, true])(
+    'returns the saved group on replay=%s',
+    async (replayed) => {
+      const saved = {
+        report: {
+          id: uuidv4(),
+          user_id: 'test-user-id',
+          lab_name: null,
+          collected_on: body.entry_date,
+          created_at: result.created_at,
+        },
+        results: [result],
+      };
+      vi.mocked(labRepo.createLabReport).mockResolvedValueOnce({
+        ...saved,
+        replayed,
+      });
+      const response = await request(app).post(path).send(body);
+      expect(response.status).toBe(replayed ? 200 : 201);
+      expect(response.body).toEqual(saved);
+      expect(labRepo.createLabReport).toHaveBeenCalledWith(
+        'test-user-id',
+        body,
+        'test-user-id'
+      );
+    }
+  );
+  it.each([
+    { collected_time: '24:00' },
+    { collected_time: '9:00' },
+    { entry_date: '2026-02-29' },
+    { origin: 'csv' },
+    { client_request_id: null },
+    { results: [] },
+    { results: Array(201).fill(body.results[0]) },
+  ])('rejects an invalid group %#', async (invalid) => {
+    vi.mocked(labRepo.createLabReport).mockClear();
+    await request(app)
+      .post(path)
+      .send({ ...body, ...invalid })
+      .expect(400);
+    expect(labRepo.createLabReport).not.toHaveBeenCalled();
+  });
+  it('returns the row of an unavailable custom marker', async () => {
+    vi.mocked(labRepo.createLabReport).mockRejectedValueOnce(
+      new UnknownLabMarkerError(0)
+    );
+    const res = await request(app)
+      .post(path)
+      .send({
+        ...body,
+        results: [{ custom_marker_id: uuidv4(), value_numeric: 1 }],
+      })
+      .expect(400);
+    expect(res.body.details.results[0].custom_marker_id._errors).toHaveLength(
+      1
+    );
+  });
+  it('returns a conflict for a request key from another origin', async () => {
+    vi.mocked(labRepo.createLabReport).mockRejectedValueOnce(
+      Object.assign(new Error('Key conflict'), { status: 409 })
+    );
+    await request(app).post(path).send(body).expect(409);
+  });
+  it('reports validation errors at the row that supplied them', async () => {
+    const res = await request(app)
+      .post(path)
+      .send({
+        ...body,
+        results: [
+          ...body.results,
+          { ...body.results[0], value_text: 'positive' },
+        ],
+      })
+      .expect(400);
+    expect(res.body.details.results[1].value_numeric._errors).toHaveLength(1);
   });
 });
