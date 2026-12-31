@@ -9,10 +9,8 @@ import type {
 } from '@workspace/shared';
 import StatusView from '../StatusView';
 import { formatLocalizedNumber } from '../../localization';
-import {
-  weeklyRecoveryLevel,
-  weeklyRecoveryWarning,
-} from '../../utils/dailyScoreCopy';
+import { weeklyRecoveryWarning } from '../../utils/dailyScoreCopy';
+import { readinessGuidance } from '../../utils/readinessGuidance';
 
 interface FitnessFatigueCardProps {
   data: FitnessFatigueResponse | undefined;
@@ -176,16 +174,7 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
           </Text>
         </View>
         <Text className={`text-sm mb-3 ${LEVEL_COLOR[readiness.level]}`}>
-          {readiness.level === 'noData' && learning
-            ? t('exerciseStatistics.fitness.level.learningUsual', {
-                defaultValue:
-                  'Learning your usual range. Keep wearing your watch or ring at night: a score appears after 14 nights, with at least 3 of the last 7.',
-              })
-            : (weeklyRecoveryLevel(t, readiness.level) ??
-              t('exerciseStatistics.fitness.level.noVitals', {
-                defaultValue:
-                  'Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.',
-              }))}
+          {readinessGuidance(t, readiness.level, learning)}
         </Text>
         {readiness.warnings?.map((warning) => (
           <Text key={warning} className="text-text-secondary text-sm mb-2">

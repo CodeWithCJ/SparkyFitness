@@ -23,7 +23,7 @@ If it does not work, the **VO2 max** card does not appear, because the chosen ra
 | Reports → Exercise | A **VO2 max** card from your readings: latest, rating, fitness age, the change over the range, and a chart. It appears once the range holds a reading |
 | Reports → Exercise, **Running Estimates** | The run-based estimate and how many runs it used. No history or rating |
 | Diary | The day's reading in the daily health card |
-| App Dashboard | A graph for 7, 30 or 90 days. Hide it in Dashboard Settings → Health Trends |
+| App Dashboard | A graph for 7, 30 or 90 days in **Health Trends**. To hide the graph, go to **Settings → App Settings → Dashboard → Dashboard pages** and tap the page with the **Health Trends** card. Select the card, tap **Health Trends**, and turn off **VO2 max** |
 | Compare | One of the day-by-day metrics. Not offered for before-and-after questions |
 | AI assistant | Ask "how is my VO2 max for my age?" It keeps the estimate apart from a reading |
 

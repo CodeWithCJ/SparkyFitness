@@ -256,7 +256,7 @@ export type RootStackParamList = {
   /** `routeId` opens a saved route in the editor and saves over it. */
   RouteDraw: { routeId?: string } | undefined;
   RouteGenerate: undefined;
-  TrainingCalendar: undefined;
+  TrainingCalendar: { date?: string } | undefined;
   WatchRunLive: undefined;
   MealPlanForm: { template?: MealPlanTemplate; initialMeal?: Meal } | undefined;
   // #2115, Phase 12: mobile-only water-container CRUD.
@@ -687,6 +687,8 @@ export type RootStackParamList = {
   NutrientDisplaySettings: undefined;
   AllergenSettings: undefined;
   DashboardSettings: SettingsTargetParams;
+  DashboardPages: undefined;
+  DashboardPageEditor: { pageId?: string };
   HealthTrendsSettings: undefined;
   CoachSettings: SettingsTargetParams;
   WatchSettings: SettingsTargetParams;

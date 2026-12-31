@@ -182,6 +182,8 @@ import {
   SafeNutrientDisplaySettings,
   SafeAllergenSettings,
   SafeDashboardSettings,
+  SafeDashboardPages,
+  SafeDashboardPageEditor,
   SafeHealthTrendsSettings,
   SafeCoachSettings,
   SafeWatchSettings,
@@ -620,6 +622,9 @@ function AppContent() {
         // The medication widgets.
         MedicationsList: 'medications',
         ChatSettings: 'settings/voice',
+        DashboardSettings: 'settings/dashboard',
+        DashboardPages: 'settings/dashboard/pages',
+        DashboardPageEditor: 'settings/dashboard/pages/edit/:pageId?',
         HeartRateZonesSettings: 'settings/heart-rate-zones',
         AppIconShortcutsSettings: 'settings/app-icon-shortcuts',
         // Tapping the workout Live Activity opens its associated URL.
@@ -1697,6 +1702,16 @@ function AppContent() {
             name="DashboardSettings"
             component={SafeDashboardSettings}
             options={createStackScreenOptions(t('screens.dashboardSettings', { defaultValue: 'Dashboard Settings' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="DashboardPages"
+            component={SafeDashboardPages}
+            options={createStackScreenOptions(t('dashboardPages.title', { defaultValue: 'Dashboard pages' }), { headerBackTitle: t('screens.dashboardSettings', { defaultValue: 'Dashboard Settings' }) })}
+          />
+          <Stack.Screen
+            name="DashboardPageEditor"
+            component={SafeDashboardPageEditor}
+            options={createStackScreenOptions(t('dashboardPages.edit', { defaultValue: 'Edit page' }), { headerBackTitle: t('dashboardPages.title', { defaultValue: 'Dashboard pages' }) })}
           />
           <Stack.Screen
             name="CoachSettings"

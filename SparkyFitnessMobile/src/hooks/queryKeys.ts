@@ -783,6 +783,8 @@ export const mealPlannerQueryKeyRoot = ['mealPlanner'] as const;
 export const mealPlannerQueryKey = (start: string, end: string) =>
   [...mealPlannerQueryKeyRoot, start, end] as const;
 
+export const achievementsQueryKeyRoot = ['achievements'] as const;
+
 export const hybridRaceLastAttemptQueryKeyRoot = [
   'hybridRaceLastAttempt',
 ] as const;
