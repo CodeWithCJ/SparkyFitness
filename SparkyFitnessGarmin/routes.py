@@ -47,7 +47,7 @@ from personal_api import (
     PersonalApiRateLimitError,
     exchange_api_key,
 )
-from strength import build_strength_workout
+from strength import build_strength_workout, garmin_matches
 from workout_publish import (
     publish_workout,
     publish_workout_on_days,
@@ -2683,6 +2683,7 @@ async def push_strength_workout(request_data: PushStrengthWorkoutRequest):
             "status": "success",
             **published,
             "unmatched": unmatched,
+            "matches": garmin_matches([e.name for e in request_data.exercises]),
             "new_tokens": json.loads(garmin.client.dumps()),
         }
     except GarminConnectAuthenticationError as error:
@@ -2754,7 +2755,14 @@ async def push_strength_plan(request_data: PushStrengthPlanRequest):
                 safe_garmin_workout_call,
                 lock_key=f"{request_data.user_id}:{workout['workoutName']}",
             )
-            results.append({"name": item.name, **published, "unmatched": unmatched})
+            results.append(
+                {
+                    "name": item.name,
+                    **published,
+                    "unmatched": unmatched,
+                    "matches": garmin_matches([e.name for e in item.exercises]),
+                }
+            )
         return {
             "status": "success",
             "results": results,

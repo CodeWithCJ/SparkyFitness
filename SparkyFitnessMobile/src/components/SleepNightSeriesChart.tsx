@@ -141,7 +141,7 @@ const SleepNightSeriesChart: React.FC<SleepNightSeriesChartProps> = ({
 
   return (
     <View testID={testID} className="mb-3">
-      <View className="flex-row justify-between items-baseline mb-1">
+      <View className="flex-row flex-wrap justify-between items-baseline gap-x-2 mb-1">
         <Text className="text-sm font-semibold text-text-primary">{title}</Text>
         <Text
           testID={testID ? `${testID}-caption` : undefined}

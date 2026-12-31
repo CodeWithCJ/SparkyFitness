@@ -187,7 +187,10 @@ describe('sparky_manage_symptoms tool', () => {
       },
       opts
     );
-    expect(startResult).toContain('Started ongoing episode for Migraine');
+    // In the user's time zone, not the server's.
+    expect(startResult).toMatch(
+      /Started ongoing episode for Migraine at 11:00/
+    );
 
     vi.mocked(symptomService.endEpisode).mockResolvedValueOnce({
       id: 'entry-ep-1',
@@ -374,6 +377,35 @@ describe('sparky_manage_symptoms over MCP: published schema, then execute', () =
     );
   });
 
+  it("reads times without an offset in the user's time zone", async () => {
+    vi.mocked(symptomService.createEntry).mockResolvedValueOnce({
+      id: 'entry-1',
+      entry_date: '2026-11-25',
+    } as never);
+    const result = await buildSymptomTools('user-123', 'America/New_York')
+      .sparky_manage_symptoms.execute!(
+      {
+        action: 'log_entry',
+        symptom_name: 'Headache',
+        started_at: '2026-11-25T09:00:45.123',
+        treatments: [
+          { name_snapshot: 'Ibuprofen', taken_at: '2026-11-25T09:30' },
+        ],
+      },
+      toolOpts
+    );
+    expect(result).not.toContain('Error [');
+    expect(symptomService.createEntry).toHaveBeenCalledWith(
+      'user-123',
+      expect.objectContaining({
+        started_at: '2026-11-25T14:00:45.123Z',
+        treatments: [
+          expect.objectContaining({ taken_at: '2026-11-25T14:30:00.000Z' }),
+        ],
+      })
+    );
+  });
+
   it('passes create_definition color and icon to the service', async () => {
     vi.mocked(symptomService.createDefinition).mockResolvedValueOnce({
       id: 'def-1',
@@ -432,18 +464,6 @@ describe('sparky_manage_symptoms over MCP: published schema, then execute', () =
     it.each([
       ['severity 11', { ...base, severity: 11 }],
       ['severity -1', { ...base, severity: -1 }],
-      [
-        'at without offset',
-        { ...base, severity: 5, at: '2026-11-25T08:00:00' },
-      ],
-      [
-        'started_at without offset',
-        {
-          action: 'start_episode',
-          symptom_name: 'Migraine',
-          started_at: '2026-11-25T08:00:00',
-        },
-      ],
       [
         'taken_at as a date',
         {
@@ -523,7 +543,8 @@ describe('sparky_manage_symptoms over MCP: published schema, then execute', () =
       const json = JSON.stringify(
         z.toJSONSchema(manageSymptomsInput, { io: 'input' })
       );
-      expect(json).toContain('"format":"date-time"');
+      // The format would refuse a local time in clients that check it.
+      expect(json).not.toContain('"format":"date-time"');
       expect(json).not.toContain('"pattern"');
     });
   });

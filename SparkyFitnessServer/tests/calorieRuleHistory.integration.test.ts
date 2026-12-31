@@ -66,6 +66,9 @@ const before: CalorieRules = {
   auto_update_macros_with_weigh_in: false,
   calorie_cycling_mode: 'off',
   calorie_cycling_offsets: [0, 0, 0, 0, 0, 0, 0],
+  weekly_calorie_budget_enabled: false,
+  weekly_calorie_budget_max_shift_percent: 20,
+  first_day_of_week: 0,
   exercise_macro_split_mode: 'goal',
   exercise_macro_split: [0, 100, 0],
   breastfeeding_mode: 'off',
@@ -95,6 +98,9 @@ const changed: Record<CalorieRuleField, CalorieRules[CalorieRuleField]> = {
   auto_update_macros_with_weigh_in: true,
   calorie_cycling_mode: 'custom',
   calorie_cycling_offsets: [-10, 10, -10, 10, -10, 10, 0],
+  weekly_calorie_budget_enabled: true,
+  weekly_calorie_budget_max_shift_percent: 30,
+  first_day_of_week: 1,
   exercise_macro_split_mode: 'custom',
   exercise_macro_split: [0, 50, 50],
   breastfeeding_mode: 'exclusive',
@@ -281,8 +287,11 @@ describe.runIf(RUN)('calorie rule history', () => {
 
       try {
         await db.query(migration);
+        // Fills the rules added since, which this older migration cannot know.
+        await reapplyLatestTriggerMigration(db);
         expect(await history()).toEqual(enabledHistory);
         await db.query(migration);
+        await reapplyLatestTriggerMigration(db);
         expect(await history()).toEqual(enabledHistory);
 
         await preferenceRepository.updateUserPreferences(userId, {

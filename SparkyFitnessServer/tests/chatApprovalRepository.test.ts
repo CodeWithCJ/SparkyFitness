@@ -49,6 +49,7 @@ describe('chat approval persistence', () => {
       null,
       JSON.stringify(parts),
       'row-1',
+      null,
     ]);
     expect(release).toHaveBeenCalledOnce();
   });
@@ -82,9 +83,9 @@ describe('chat approval persistence', () => {
   it('cancels only pending calls in the current actor, account and conversation', async () => {
     await repository.cancelChatApprovals('actor', 'account', 'conversation');
     const [sql, params] = query.mock.calls[0];
-    expect(params).toEqual(['actor', 'account', 'conversation']);
+    expect(params).toEqual(['actor', 'account', null, 'conversation']);
     expect(sql).toContain('user_id = $1');
-    expect(sql).toContain("chat_conversation_id' IS NOT DISTINCT FROM $3");
+    expect(sql).toContain("chat_conversation_id' IS NOT DISTINCT FROM $4");
     expect(sql).toContain("part->>'state' = 'approval-requested'");
     expect(sql).toContain("'output-denied'");
   });

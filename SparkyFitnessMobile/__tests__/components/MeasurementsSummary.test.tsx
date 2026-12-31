@@ -1,5 +1,6 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { Dimensions } from 'react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import MeasurementsSummary from '../../src/components/MeasurementsSummary';
 
@@ -14,6 +15,64 @@ jest.mock('uniwind', () => ({
 }));
 
 describe('MeasurementsSummary', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test.each([
+    [360, 328, 1, 'w-[48%]', 'flex-row'],
+    [360, 328, 1.12, 'w-[48%]', 'flex-row'],
+    [360, 328, 1.15, 'w-[48%]', 'flex-row'],
+    [360, 328, 1.35, 'w-full', 'flex-row'],
+    [320, 288, 1, 'w-[48%]', 'flex-row'],
+    [320, 288, 1.15, 'w-[48%]', 'flex-row'],
+    [360, 328, 3.2, 'w-full', 'flex-col'],
+    [320, 288, 3.571, 'w-full', 'flex-col'],
+    [1024, 328, 3.2, 'w-full', 'flex-col'],
+    [1024, 680, 3.2, 'w-full', 'flex-row'],
+    [1024, 680, 1.5, 'w-[48%]', 'flex-row'],
+  ])(
+    'lays out a %i dp window, %i dp grid and %f font scale',
+    (width, gridWidth, fontScale, widthClass, direction) => {
+      jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width,
+        height: 800,
+        scale: 3,
+        fontScale,
+      });
+      const { getByTestId, getByText } = render(
+        <MeasurementsSummary
+          measurements={{
+            entry_date: '2024-06-15',
+            weight: 123.4,
+            steps: 10000,
+          }}
+        />
+      );
+      fireEvent(getByTestId('measurements-grid'), 'layout', {
+        nativeEvent: { layout: { width: gridWidth } },
+      });
+
+      const tile = getByTestId('measurement-tile-weight');
+      expect(tile.props.className).toContain(widthClass);
+      expect(tile.props.className).toContain(direction);
+      expect(getByText('123.4 kg').props.numberOfLines).toBeUndefined();
+      expect(getByText('Weight').props.numberOfLines).toBeUndefined();
+    }
+  );
+
+  test('opens the measurement editor from the summary', () => {
+    const onPress = jest.fn();
+    const { getByRole } = render(
+      <MeasurementsSummary
+        measurements={{ entry_date: '2024-06-15', weight: 75 }}
+        onPress={onPress}
+      />
+    );
+    fireEvent.press(getByRole('button', { name: 'Edit measurements' }));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
   test('renders null when no measurements or custom measurements', () => {
     const { toJSON } = render(<MeasurementsSummary measurements={undefined} />);
     expect(toJSON()).toBeNull();
@@ -124,8 +183,8 @@ describe('MeasurementsSummary', () => {
         ]}
       />
     );
-    expect(getByText('Blood Pressure')).toBeTruthy();
-    expect(getByText('120 mmHg')).toBeTruthy();
+    expect(getByText('Blood Pressure').props.numberOfLines).toBeUndefined();
+    expect(getByText('120 mmHg').props.numberOfLines).toBeUndefined();
     expect(getByText('Glucose')).toBeTruthy();
     expect(getByText('95 mg/dL')).toBeTruthy();
   });
@@ -219,7 +278,7 @@ describe('MeasurementsSummary', () => {
         ]}
       />
     );
-    expect(getByText('1.23456789 mg/dL')).toBeTruthy();
+    expect(getByText('1.23456789 mg/dL').props.numberOfLines).toBeUndefined();
     expect(getByText('Blank')).toBeTruthy();
     expect(getByText('m')).toBeTruthy();
     expect(getByText('not-a-number')).toBeTruthy();
@@ -374,6 +433,7 @@ describe('MeasurementsSummary', () => {
       />
     );
     expect(note.length).toBeGreaterThan(200);
+    expect(getByText(/^\[Morning\]/).props.numberOfLines).toBeUndefined();
     expect(getByText('Journal')).toBeTruthy();
   });
 

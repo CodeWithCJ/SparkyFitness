@@ -86,6 +86,7 @@ import {
   resolveRecordZone,
   todayInZone,
   SYNCED_MEDICATION_SOURCE,
+  unreadablePackedField,
 } from '@workspace/shared';
 
 /**
@@ -2828,6 +2829,8 @@ function localEntryTime(iso: string, tz: string): string | null {
 export function invalidWorkoutReason(
   entry: Record<string, unknown>
 ): string | null {
+  const unreadable = unreadablePackedField(entry);
+  if (unreadable) return `Invalid workout: ${unreadable} could not be read.`;
   if (
     Array.isArray(entry.gps_points) &&
     entry.gps_points.length > MAX_WORKOUT_TRACK_POINTS

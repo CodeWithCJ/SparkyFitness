@@ -128,6 +128,7 @@ import WatchSettingsScreen from '../screens/WatchSettingsScreen';
 import WatchComplicationsScreen from '../screens/WatchComplicationsScreen';
 import WatchComplicationEditScreen from '../screens/WatchComplicationEditScreen';
 import AddMenuSettingsScreen from '../screens/AddMenuSettingsScreen';
+import AppIconShortcutsSettingsScreen from '../screens/AppIconShortcutsSettingsScreen';
 import CustomCategoriesScreen from '../screens/CustomCategoriesScreen';
 import CustomCategoryEditScreen from '../screens/CustomCategoryEditScreen';
 import DiarySettingsScreen from '../screens/DiarySettingsScreen';
@@ -355,6 +356,7 @@ export const SafeWatchSettings = withErrorBoundary(WatchSettingsScreen, 'WatchSe
 export const SafeWatchComplications = withErrorBoundary(WatchComplicationsScreen, 'WatchComplications', { canGoBack: true });
 export const SafeWatchComplicationEdit = withErrorBoundary(WatchComplicationEditScreen, 'WatchComplicationEdit', { canGoBack: true });
 export const SafeAddMenuSettings = withErrorBoundary(AddMenuSettingsScreen, 'AddMenuSettings', { canGoBack: true });
+export const SafeAppIconShortcutsSettings = withErrorBoundary(AppIconShortcutsSettingsScreen, 'AppIconShortcutsSettings', { canGoBack: true });
 export const SafeDiarySettings = withErrorBoundary(DiarySettingsScreen, 'DiarySettings', { canGoBack: true });
 export const SafeOfflineSettings = withErrorBoundary(OfflineSettingsScreen, 'OfflineSettings', { canGoBack: true });
 export const SafeCustomCategories = withErrorBoundary(CustomCategoriesScreen, 'CustomCategories', { canGoBack: true });

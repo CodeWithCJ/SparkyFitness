@@ -4,6 +4,9 @@ SparkyFitness supports integration with external health and fitness data provide
 
 ![The Data Providers section with its provider cards](/screenshots/settings/data-providers.png)
 
+> [!IMPORTANT]
+> Withings, Fitbit, Garmin and Google Health can send several weigh-ins for the same day. SparkyFitness keeps **one value per day for each standard body measurement**. To see every weigh-in, open the original app or service. See [Measurements](/features/measurements#when-two-sources-record-the-same-value) for an example.
+
 ---
 
 ## Supported Providers

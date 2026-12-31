@@ -188,28 +188,32 @@ const SleepBiometrics: React.FC<SleepBiometricsProps> = ({
                   : undefined
               }
               onPress={() => setExpandedKey(expanded ? null : row.key)}
-              className="flex-row items-center justify-between py-1.5"
+              className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1.5"
             >
-              <View className="flex-row items-center flex-1">
+              <View className="flex-row items-center max-w-full">
                 <Icon
                   name={row.icon}
                   size={16}
                   color={row.icon === 'heart-rate' ? accentPrimary : textMuted}
                   style={{ marginRight: 8 }}
                 />
-                <Text className="text-base text-text-primary">{row.label}</Text>
+                <Text className="shrink text-base text-text-primary">
+                  {row.label}
+                </Text>
               </View>
-              <Text className="text-base font-semibold text-text-primary">
-                {formatLocalizedNumber(shown, row.format)} {row.unit}
-              </Text>
-              {showTrends ? (
-                <Icon
-                  name={expanded ? 'chevron-up' : 'chevron-down'}
-                  size={14}
-                  color={textMuted}
-                  style={{ marginLeft: 6 }}
-                />
-              ) : null}
+              <View className="flex-row items-center max-w-full">
+                <Text className="shrink text-base font-semibold text-text-primary">
+                  {formatLocalizedNumber(shown, row.format)} {row.unit}
+                </Text>
+                {showTrends ? (
+                  <Icon
+                    name={expanded ? 'chevron-up' : 'chevron-down'}
+                    size={14}
+                    color={textMuted}
+                    style={{ marginLeft: 6 }}
+                  />
+                ) : null}
+              </View>
             </Pressable>
             {expanded ? (
               <SleepBiometricTrendChart

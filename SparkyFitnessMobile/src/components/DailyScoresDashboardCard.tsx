@@ -275,6 +275,80 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   );
 };
 
+/**
+ * The card's outline with empty rings while the first answer loads, about the
+ * size of the loaded card so what is below it moves little.
+ */
+const DailyScoresPlaceholder: React.FC = () => {
+  const { t } = useTranslation();
+  const track = useCSSVariable('--color-progress-track') as string;
+  const { width, fontScale } = useWindowDimensions();
+  const inline = Math.min(width - 48, 380) / fontScale >= 252;
+  const ringSize = Math.round((inline ? 66 : 54) * Math.max(1, fontScale));
+  const cards = [
+    {
+      key: 'recovery',
+      label: t('dailyScores.recovery', { defaultValue: 'Recovery' }),
+      surface: 'bg-daily-score-recovery-surface',
+    },
+    {
+      key: 'strain',
+      label: t('dailyScores.strain', { defaultValue: 'Strain' }),
+      surface: 'bg-daily-score-strain-surface',
+    },
+    {
+      key: 'sleep',
+      label: t('dailyScores.sleep', { defaultValue: 'Sleep' }),
+      surface: 'bg-daily-score-sleep-surface',
+    },
+  ];
+  return (
+    <View
+      testID="daily-scores-dashboard-card-loading"
+      accessible
+      accessibilityLabel={`${t('dailyScores.title', {
+        defaultValue: 'Daily Scores',
+      })}, ${t('common.loading', { defaultValue: 'Loading...' })}`}
+      accessibilityState={{ busy: true }}
+      className="mb-3 rounded-2xl border border-border-subtle bg-surface px-3 py-2"
+    >
+      <View className="min-h-11 justify-center">
+        <Text className="text-base font-semibold text-text-primary">
+          {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
+        </Text>
+      </View>
+      <View className={inline ? 'flex-row gap-1' : 'gap-1'}>
+        {cards.map((card) => (
+          <View
+            key={card.key}
+            className={`min-w-0 rounded-xl border border-border-subtle px-1.5 py-2.5 ${card.surface} ${inline ? 'flex-1 items-center gap-1.5' : 'flex-row items-center gap-3'}`}
+          >
+            <View
+              style={{
+                width: ringSize,
+                height: ringSize,
+                borderRadius: ringSize / 2,
+                borderWidth: inline ? 6 : 5,
+                borderColor: track,
+              }}
+            />
+            <View className="min-w-0 shrink gap-0.5">
+              <Text
+                numberOfLines={1}
+                className={`font-semibold text-text-primary ${inline ? 'text-center text-sm' : ''}`}
+              >
+                {card.label}
+              </Text>
+              {/* Holds the line the assessment will take. */}
+              <Text className="text-xs leading-snug"> </Text>
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+};
+
 interface DailyScoresDashboardCardProps {
   navigation?: DailyScoresDashboardCardNavigation;
 }
@@ -282,7 +356,7 @@ interface DailyScoresDashboardCardProps {
 /**
  * The Dashboard's Recovery, Strain and Sleep rings for the day the Dashboard
  * shows, so going back a day there shows that day's scores. A failed first
- * request says so; while it loads nothing is drawn, so the card does not flash.
+ * request says so; while it loads, empty rings hold the card's place.
  */
 const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
   navigation,
@@ -290,7 +364,7 @@ const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
   const { t } = useTranslation();
   const visible = useAppPreferencesStore((s) => s.dailyScoresCardVisible);
   const date = useDiaryDateStore((s) => s.selectedDate);
-  const { scores, isError } = useDailyScores(date, visible);
+  const { scores, isLoading, isError } = useDailyScores(date, visible);
   const morning = useMorningRecovery(date, 7, visible);
 
   if (!scores && isError) {
@@ -310,7 +384,7 @@ const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
       </View>
     );
   }
-  if (!scores) return null;
+  if (!scores) return isLoading ? <DailyScoresPlaceholder /> : null;
   return (
     <DailyScoresView
       scores={scores}

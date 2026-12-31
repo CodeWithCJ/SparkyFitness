@@ -14,8 +14,10 @@ const scrollEvent = (y: number, contentHeight = 2000) =>
     },
   }) as Parameters<ReturnType<typeof useHideTabBarOnScroll>>[0];
 
-async function setup() {
-  const { result } = await renderHook(() => useHideTabBarOnScroll());
+async function setup(minHideOffset?: number) {
+  const { result } = await renderHook(() =>
+    useHideTabBarOnScroll(minHideOffset)
+  );
   return async (y: number, contentHeight?: number) => {
     await act(async () => result.current(scrollEvent(y, contentHeight)));
     return useTabBarVisibilityStore.getState().hidden;
@@ -49,6 +51,38 @@ describe('useHideTabBarOnScroll', () => {
   it('keeps the bar on a short page', async () => {
     const scrollTo = await setup();
     expect(await scrollTo(100, 850)).toBe(false);
+  });
+
+  it('waits past minHideOffset before hiding on slow scroll and avoids boundary wobble', async () => {
+    const scrollTo = await setup(80);
+    for (let y = 4; y <= 80; y += 4) {
+      expect(await scrollTo(y)).toBe(false);
+    }
+    // Crossing past the header height hides once and stays hidden on a small upward wobble.
+    expect(await scrollTo(84)).toBe(true);
+    expect(await scrollTo(78)).toBe(true);
+    // Continuing up past the reveal threshold brings the header and bar back cleanly.
+    expect(await scrollTo(56)).toBe(false);
+  });
+
+  it('does not reset accumulated travel on zero-delta scroll events', async () => {
+    const scrollTo = await setup();
+    expect(await scrollTo(15)).toBe(false);
+    expect(await scrollTo(15)).toBe(false);
+    expect(await scrollTo(25)).toBe(true);
+  });
+
+  it('keeps the bar hidden when clamping at the end lands below topRevealOffset', async () => {
+    const scrollTo = await setup(160);
+    for (let y = 4; y <= 160; y += 4) {
+      expect(await scrollTo(y, 905)).toBe(false);
+    }
+    // Pre-hide maxY = 905 - 700 = 205 > MIN_SCROLLABLE, so crossing 160 hides the bar.
+    expect(await scrollTo(164, 905)).toBe(true);
+    // Hiding the bottom bar shrinks maxY to 125 (<= topRevealOffset 136); the clamped
+    // offset must stay hidden until the user scrolls upward away from the end.
+    expect(await scrollTo(125, 825)).toBe(true);
+    expect(await scrollTo(120, 825)).toBe(false);
   });
 });
 

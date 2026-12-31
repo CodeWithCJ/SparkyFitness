@@ -13,25 +13,18 @@ const AskUserSchema = z.object({
   mode: z
     .enum(ASK_USER_MODES)
     .describe(
-      "'choose' = a lookup returned several genuinely different candidates and the options are those candidates. " +
-        "'ask' = a value is ambiguous and cannot be safely guessed (e.g. the weight of one pancake). " +
-        'In BOTH cases you must NOT have logged anything yet — you are asking first.'
+      "'choose': the options are the different matches a lookup returned. 'ask': a value that cannot be guessed, such as the weight of one pancake."
     ),
   question: z
     .string()
     .min(1)
-    .describe(
-      'The question or prompt shown above the options. Also state it in your normal reply text.'
-    ),
+    .describe('Shown above the options. Also write it in your reply text.'),
   options: z
     .array(z.string().min(1).max(MAX_ASK_USER_OPTION_LENGTH))
     .min(MIN_ASK_USER_OPTIONS)
     .max(MAX_ASK_USER_OPTIONS)
     .describe(
-      'The tappable answers, phrased exactly as the user would say them ("75g each", not "Tell me 75g"). ' +
-        `${MIN_ASK_USER_OPTIONS}-${MAX_ASK_USER_OPTIONS} short options, each at most ${MAX_ASK_USER_OPTION_LENGTH} characters. ` +
-        'For food matches, use the concise product name and leave serving or nutrition details out of the option. ' +
-        'Every option must be distinct: if two matches would share the same text, add the serving size to tell them apart.'
+      `${MIN_ASK_USER_OPTIONS}-${MAX_ASK_USER_OPTIONS} different short answers, worded as the user would say them ("75g each"), at most ${MAX_ASK_USER_OPTION_LENGTH} characters. For foods, the concise product name; add the serving size only to tell two apart.`
     ),
 });
 
@@ -55,10 +48,8 @@ export function buildAskTools() {
   return {
     [ASK_USER_TOOL_NAME]: tool({
       description:
-        'Asks the user a question with tappable options, BEFORE taking an action that a wrong guess would get wrong. ' +
-        'Use it when a lookup returned several genuinely different matches, or when a value cannot be safely defaulted (e.g. the user gave a count like "5 pancakes" but the food is only measured in grams). ' +
-        "Do NOT use it for details you can safely default (meal type, today's date, a single clear match) — just log those. " +
-        'Do NOT use it for anything another tool can answer, or for a detail the user already gave you. Log nothing until they reply.',
+        'Asks the user a question with tappable options before an action a wrong guess would spoil: several really different matches, or a value with no safe default. ' +
+        'Not for details you can default (meal, today, one clear match), that another tool can answer, or that the user already gave. Log nothing until they reply.',
       inputSchema: AskUserSchema,
       execute: async (rawArgs) => {
         const parsed = AskUserSchema.safeParse(rawArgs);

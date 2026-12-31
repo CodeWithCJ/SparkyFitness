@@ -25,6 +25,7 @@ interface TargetStepProps extends Pick<
   | 'adjustedManualGoal'
   | 'activityMultiplier'
   | 'calorieCycling'
+  | 'weeklyBudget'
   | 'breastfeeding'
   | 'workoutRefuel'
 > {
@@ -50,6 +51,7 @@ export const TargetStep = ({
   activitySeparated,
   displayBmrVal,
   calorieCycling,
+  weeklyBudget,
   breastfeeding,
   workoutRefuel,
   headless = false,
@@ -92,11 +94,11 @@ export const TargetStep = ({
   const effectiveSafetyFloor = previewResult.effectiveSafetyFloor;
   // The day's target as shown: a cycled day is warned about on its own number.
   const shownTarget =
-    calorieCycling?.status === 'active'
+    (calorieCycling?.status === 'active'
       ? calorieCycling.target
       : previewResult.finalTarget +
         (breastfeeding?.addedKcal ?? 0) +
-        (workoutRefuel?.addedKcal ?? 0);
+        (workoutRefuel?.addedKcal ?? 0)) + (weeklyBudget?.shift ?? 0);
 
   // A manual 0% is neither a deficit nor a surplus, so it gets no sign at all:
   // signing it renders "Deficit (-0%) = -0 kcal", which reads as an error.
@@ -490,6 +492,21 @@ export const TargetStep = ({
                   )}
             </p>
           )}
+        {weeklyBudget && weeklyBudget.shift !== 0 && (
+          <div
+            className="flex justify-between items-center gap-2"
+            data-testid="weekly-budget-step"
+          >
+            <span>{t('diary.weeklyBudget.stepLabel', 'Weekly budget:')}</span>
+            <span className="font-medium whitespace-nowrap">
+              {weeklyBudget.shift > 0 ? '+' : '−'}
+              {Math.round(
+                convertEnergy(Math.abs(weeklyBudget.shift), 'kcal', energyUnit)
+              )}{' '}
+              {getEnergyUnitString(energyUnit)}
+            </span>
+          </div>
+        )}
         <div className="pt-1 border-t border-border/60 font-bold text-foreground mt-1 flex justify-between items-center text-sm">
           <span>
             {t(

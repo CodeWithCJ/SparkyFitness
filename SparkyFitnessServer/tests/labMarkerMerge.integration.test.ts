@@ -9,7 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import {
   createLabMarker,
@@ -287,6 +287,54 @@ describe.runIf(RUN)('lab marker merge, aliases and fasting', () => {
       name: 'Total cholesterol (old lab)',
     });
     expect(renamed?.name).toBe('Total cholesterol (old lab)');
+  });
+
+  it('lets only one concurrent rename claim a name across custom and built-in markers', async () => {
+    await reset();
+    const mine = await createLabMarker(userId, { name: 'Original', unit: '%' });
+
+    // Allow both name checks to read, but hold back the writes. Without the
+    // per-user lock both checks pass before either table has the new name.
+    await db.query('BEGIN');
+    let writes;
+    let results;
+    try {
+      await db.query('LOCK TABLE lab_markers, lab_marker_names IN SHARE MODE');
+      writes = Promise.allSettled([
+        updateLabMarker(userId, mine.id, { name: 'A1C (Quest)' }),
+        setLabMarkerName(userId, 'hba1c', 'A1C (QUEST)'),
+      ]);
+      await vi.waitFor(
+        async () => {
+          // Both writers are blocked by us, directly or via the first writer.
+          const waiting = await db.query(`
+            WITH blocked AS (
+              SELECT pid FROM pg_locks
+              WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+            )
+            SELECT pid FROM blocked
+            UNION
+            SELECT pid FROM pg_locks
+            WHERE NOT granted AND pg_blocking_pids(pid) && ARRAY(SELECT pid FROM blocked)
+          `);
+          expect(waiting.rowCount).toBe(2);
+        },
+        { timeout: 3000 }
+      );
+    } finally {
+      await db.query('ROLLBACK');
+      results = await writes;
+    }
+    expect(results?.filter((r) => r.status === 'rejected')).toMatchObject([
+      { reason: { code: '23505' } },
+    ]);
+    const claimed = await db.query(
+      `SELECT name FROM lab_markers WHERE user_id = $1 AND lower(name) = $2
+       UNION ALL
+       SELECT display_name FROM lab_marker_names WHERE user_id = $1 AND lower(display_name) = $2`,
+      [userId, 'a1c (quest)']
+    );
+    expect(claimed.rowCount).toBe(1);
   });
 
   it('keeps the fasting flag: report default, per-result override, edits', async () => {
