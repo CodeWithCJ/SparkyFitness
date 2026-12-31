@@ -148,8 +148,7 @@ Calorie-link eligibility is shared by server, web and mobile: `isCalorieLinkWork
 
 ## Live Form Feedback
 
-- `src/repCounting/`: pure rep counting (`counter.ts`, `guide.ts`, `guideSummary.ts`, `splitByView.ts`) and camera form engine (`form/formEngine.ts`, `form/cues.ts`, `form/phases.ts`, `form/measures.ts`, `form/reference.ts`, `form/mirror.ts`, `form/summary.ts`, `formTips.ts`).
-- `src/schemas/api/MovementGuide.api.zod.ts` and `src/schemas/api/FormCheck.api.zod.ts`: API contracts for `camera` guides with optional `form` baselines and `form_check` activity details (`exercise_entry_activity_details`).
+- `src/repCounting/`: pure rep counting (`repCounter.ts`, `guide.ts`, `guideSummary.ts`, `form/measures.ts`) and form engine (`form/formEngine.ts`, `form/cues.ts`, `form/phases.ts`, `form/reference.ts`, `form/mirror.ts`, `form/summary.ts`, `formTips.ts`); contracts in `src/schemas/api/ExerciseMovementGuide.api.zod.ts` and `src/schemas/api/FormCheck.api.zod.ts` (`formCheckDetailDataSchema`).
 
 ## Working Rules
 

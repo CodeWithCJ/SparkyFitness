@@ -199,7 +199,7 @@ measured expenditure down.
 ### Rep Counting & Live Form Feedback
 
 - **Shared**: `shared/src/repCounting/` (`repTracker.ts`, `repCounter.ts`, `guide.ts`, `guideSummary.ts`, `form/` engine + measures + cues + summary), `shared/src/schemas/api/ExerciseMovementGuide.api.zod.ts`, `shared/src/schemas/api/FormCheck.api.zod.ts`
-- **Server**: `SparkyFitnessServer/services/exerciseService.ts` (`assertValidFormCheckDetail`, `resolveFormCheckSetIds`, `writeSessionActivityDetailsWithClient`), `SparkyFitnessServer/routes/v2/movementGuides.ts`
+- **Server**: `SparkyFitnessServer/services/exerciseService.ts` (`assertValidFormCheckDetail`, `resolveFormCheckSetIds`, `writeSessionActivityDetailsWithClient`), `SparkyFitnessServer/routes/v2/movementGuideRoutes.ts`, `SparkyFitnessServer/models/movementGuideRepository.ts`
 - **Mobile**: `SparkyFitnessMobile/src/screens/RepCameraScreen.tsx`, `MovementReviewScreen.tsx`, `MovementGuideScreen.tsx`, `WorkoutDetailScreen.tsx`, `stores/activeWorkoutStore.ts`, `utils/activeWorkoutPayload.ts`, `services/formSpeech.ts`
 - **Web**: `SparkyFitnessFrontend/src/pages/Exercises/MovementGuide/MovementGuideDialog.tsx`, `pages/Diary/ExercisePresetEntryDisplay.tsx`
 
