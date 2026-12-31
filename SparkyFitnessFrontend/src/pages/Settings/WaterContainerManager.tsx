@@ -565,7 +565,7 @@ const WaterContainerManager: React.FC = () => {
     <div className="space-y-6">
       {/* Quick-Add Drink Presets Card */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <CardTitle id="drink-presets">
               {t('drink_presets.title', 'Quick-Add Drink Presets')}
@@ -577,24 +577,23 @@ const WaterContainerManager: React.FC = () => {
               )}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleStartCustomPreset}
-              className="flex items-center gap-1.5"
-              size="sm"
-            >
-              <Plus className="w-4 h-4" />
-              {t('drink_presets.addCustom', 'Add Custom Preset')}
-            </Button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
             <Button
               onClick={() => setCatalogDialogOpen(true)}
-              className="flex items-center gap-1.5"
+              className="flex items-center justify-center gap-1.5"
               size="sm"
             >
               <Plus className="w-4 h-4" />
               {t('drink_presets.addFromCatalog', 'Add from Catalog')}
+            </Button>
+            <Button
+              type="button"
+              onClick={handleStartCustomPreset}
+              className="flex items-center justify-center gap-1.5"
+              size="sm"
+            >
+              <Plus className="w-4 h-4" />
+              {t('drink_presets.addCustom', 'Add Custom Preset')}
             </Button>
           </div>
         </CardHeader>
@@ -607,7 +606,14 @@ const WaterContainerManager: React.FC = () => {
                   'No quick-add drink presets yet. Add espresso, coffee, tea, or beer from the catalog.'
                 )}
               </p>
-              <div className="flex flex-wrap items-center justify-center gap-2 mt-3">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 mt-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCatalogDialogOpen(true)}
+                >
+                  {t('drink_presets.addFromCatalog', 'Add from Catalog')}
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
@@ -615,13 +621,6 @@ const WaterContainerManager: React.FC = () => {
                   onClick={handleStartCustomPreset}
                 >
                   {t('drink_presets.addCustom', 'Add Custom Preset')}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCatalogDialogOpen(true)}
-                >
-                  {t('drink_presets.addFromCatalog', 'Add from Catalog')}
                 </Button>
               </div>
             </div>
@@ -633,7 +632,7 @@ const WaterContainerManager: React.FC = () => {
                   className="flex flex-col sm:flex-row sm:items-center justify-between p-3 border rounded-md gap-3 bg-card"
                 >
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold">
                         {c.name}
                         {describeContainerPress(c)
@@ -642,7 +641,7 @@ const WaterContainerManager: React.FC = () => {
                       </p>
                       <Badge
                         variant="secondary"
-                        className="text-xs text-amber-700 bg-amber-50 dark:bg-amber-950/60 dark:text-amber-300"
+                        className="text-xs whitespace-nowrap shrink-0 text-amber-700 bg-amber-50 dark:bg-amber-950/60 dark:text-amber-300"
                       >
                         {t('drink_presets.quickAdd', 'Quick-Add')}
                       </Badge>
@@ -730,11 +729,17 @@ const WaterContainerManager: React.FC = () => {
             className="space-y-4 border p-4 rounded-lg bg-gray-50/50 dark:bg-slate-900/40"
           >
             <Tabs value={addMode} onValueChange={handleAddModeChange}>
-              <TabsList className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto">
-                <TabsTrigger value="water">
+              <TabsList className="grid w-full grid-cols-2 h-auto sm:inline-flex sm:w-auto">
+                <TabsTrigger
+                  value="water"
+                  className="whitespace-normal sm:whitespace-nowrap text-center leading-tight py-1.5"
+                >
                   {t('waterContainerManager.tabWater', 'Water')}
                 </TabsTrigger>
-                <TabsTrigger value="food">
+                <TabsTrigger
+                  value="food"
+                  className="whitespace-normal sm:whitespace-nowrap text-center leading-tight py-1.5"
+                >
                   {t(
                     'waterContainerManager.tabDrink',
                     'Drink (linked food or meal)'
@@ -1020,6 +1025,7 @@ const WaterContainerManager: React.FC = () => {
               </div>
               <Switch
                 id="isQuickAdd"
+                className="shrink-0"
                 checked={isQuickAdd}
                 onCheckedChange={setIsQuickAdd}
               />
@@ -1297,7 +1303,7 @@ const WaterContainerManager: React.FC = () => {
         open={!!editingContainer}
         onOpenChange={(open) => !open && setEditingContainer(null)}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {t('waterContainerManager.editContainer', 'Edit Container')}
@@ -1536,6 +1542,7 @@ const WaterContainerManager: React.FC = () => {
               </div>
               <Switch
                 id="edit-isQuickAdd"
+                className="shrink-0"
                 checked={editIsQuickAdd}
                 onCheckedChange={setEditIsQuickAdd}
               />
