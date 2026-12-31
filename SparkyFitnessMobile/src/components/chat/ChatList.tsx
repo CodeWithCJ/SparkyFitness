@@ -263,7 +263,8 @@ export default function ChatList({
             <View className="gap-4">
               <BottomSheetTextInput
                 autoFocus
-                value={draft}
+                // Not `value`, which can lose letters typed quickly.
+                defaultValue={stage.chat.title ?? ''}
                 onChangeText={setDraft}
                 onSubmitEditing={save}
                 returnKeyType="done"
@@ -272,6 +273,7 @@ export default function ChatList({
                   defaultValue: 'Chat name',
                 })}
                 className="rounded-lg bg-raised px-3 py-2.5 text-base text-text-primary"
+                style={{ lineHeight: 20 }}
               />
               <Button variant="primary" disabled={!title} onPress={save}>
                 {t('common.save', { defaultValue: 'Save' })}

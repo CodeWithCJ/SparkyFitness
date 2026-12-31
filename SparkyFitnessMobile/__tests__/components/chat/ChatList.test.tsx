@@ -40,11 +40,14 @@ it('renames a chat, but not to nothing', () => {
   fireEvent.press(screen.getByLabelText('Options for Race week'));
   fireEvent.press(screen.getByText('Rename'));
   const input = screen.getByLabelText('Chat name');
-  expect(input.props.value).toBe('Race week');
+  expect(input.props.defaultValue).toBe('Race week');
   fireEvent.changeText(input, '   ');
   fireEvent(input, 'submitEditing');
   expect(actions.onRename).not.toHaveBeenCalled();
   fireEvent.changeText(input, ' Taper ');
+  // Text coming back from the app could overwrite a letter typed meanwhile.
+  const { value, defaultValue } = screen.getByLabelText('Chat name').props;
+  expect([value, defaultValue]).toEqual([undefined, 'Race week']);
   fireEvent.press(screen.getByText('Save'));
   expect(actions.onRename).toHaveBeenCalledWith(chats[0], 'Taper');
 });
