@@ -658,9 +658,7 @@ const RaceDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       <RaceForm
         race={race}
         today={data.today}
-        countdownDay={
-          data.races.find((r) => r.is_countdown)?.race_date ?? null
-        }
+        countdownDay={data.races.find((r) => r.is_countdown)?.race_date ?? null}
         unit={unit}
         runId={runId}
         onDone={() => (raceId ? setEditing(false) : navigation.goBack())}
