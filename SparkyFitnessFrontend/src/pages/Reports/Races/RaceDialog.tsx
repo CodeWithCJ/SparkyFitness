@@ -152,8 +152,13 @@ export const RaceDialog = ({
               type="date"
               value={date}
               onChange={(event) => {
-                setDate(event.target.value);
-                setRunId('');
+                const day = event.target.value;
+                setDate(day);
+                // Back on the race's own day, the run it was linked to returns.
+                setRunId(
+                  (race && day === race.race_date && race.exercise_entry_id) ||
+                    ''
+                );
               }}
             />
           </div>

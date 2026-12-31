@@ -363,8 +363,12 @@ const RaceForm: React.FC<{
         ref={calendarRef}
         selectedDate={date}
         onSelectDate={(day) => {
+          if (day === date) return;
           setDate(day);
-          setRun('');
+          // Back on the race's own day, the run it was linked to returns.
+          setRun(
+            (race && day === race.race_date && race.exercise_entry_id) || ''
+          );
         }}
       />
     </View>

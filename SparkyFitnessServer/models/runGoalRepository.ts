@@ -148,6 +148,10 @@ async function applyRaceChange(
   if (sameAs(target?.distance) || (switched && sameAs(current?.distance))) {
     distance = undefined;
   }
+  // The old countdown had no distance, so a blank one is no edit either.
+  if (switched && distance === null && !current?.distance) {
+    distance = undefined;
+  }
 
   let raceId: string;
   if (target) {
