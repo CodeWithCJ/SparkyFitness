@@ -104,6 +104,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'get_ongoing',
     'list_options',
     'get_metrics',
+    'list_bowel_movements',
   ],
   // goals
   sparky_manage_goals: ['list_goal_timeline'],

@@ -395,7 +395,8 @@
         "dashboardReset": "default restore clear pages",
         "bedtimeReminder": "sleep, wind down, bedtime",
         "dashboardNutrients": "nutrients card, macros, salt, sodium, sugar, saturated fat, custom nutrients",
-        "featureAchievements": "xp points levels badges quests streak leaderboard awards"
+        "featureAchievements": "xp points levels badges quests streak leaderboard awards",
+        "bowelReminder": "bowel toilet constipation stool"
       }
     },
     "rows": {
@@ -586,7 +587,8 @@
       "coaches": "Coaches",
       "immunizations": "Vaccine reminders",
       "cooking": "Cooking timers",
-      "bedtime": "Bedtime reminders"
+      "bedtime": "Bedtime reminders",
+      "bowel": "Check-in"
     },
     "moodCheckin": {
       "title": "How are you feeling?",
@@ -686,6 +688,10 @@
       "title": "Wind down",
       "suggestionBody": "Suggested bedtime tonight: {{time}}.",
       "targetBody": "The bedtime in your settings is {{time}}."
+    },
+    "bowel": {
+      "title": "Time for a check-in",
+      "body": "Open the app to add it."
     }
   },
   "activeWorkout": {
@@ -1187,7 +1193,9 @@
     "copyFromYesterday": "Copy from yesterday",
     "copyFromYesterdayHint": "Repeat meals",
     "socialHint": "Share",
-    "social": "Social"
+    "social": "Social",
+    "bowel": "Bowel movement",
+    "bowelHint": "Type and details"
   },
   "screens": {
     "foods": "Foods",
@@ -2120,7 +2128,9 @@
     "challenges": "Challenges",
     "challengesSubtitle": "Show your place in the challenges you are in",
     "shareLoggingStreakSubtitle": "Create a picture or text with your food logging streak",
-    "achievementsSubtitle": "Show your level, today's XP and weekly quests"
+    "achievementsSubtitle": "Show your level, today's XP and weekly quests",
+    "bowel": "Bowel movements",
+    "bowelSubtitle": "Show the day's movements and the last seven days"
   },
   "diarySettings": {
     "updateFailed": "Failed to update setting.",
@@ -2235,7 +2245,13 @@
     "bedtimeSourceTarget": "My setting",
     "bedtimeSourceSuggestionHint": "No reminder until 7 recent nights have bed and wake times.",
     "bedtimeInSettings": "Bedtime in your settings",
-    "bedtimeSaveFailed": "Couldn't save your bedtime."
+    "bedtimeSaveFailed": "Couldn't save your bedtime.",
+    "bowel": "Bowel movements",
+    "bowelReminder": "Check-in reminder",
+    "bowelReminderSubtitle": "A discreet nudge after days with nothing logged",
+    "bowelReminderDays": "Remind after",
+    "bowelReminderDaysValue_one": "{{count}} day",
+    "bowelReminderDaysValue_other": "{{count}} days"
   },
   "workoutSettings": {
     "variationSuggestions": "Variation suggestions",
@@ -3956,6 +3972,10 @@
     },
     "injuries": {
       "description": "Follow an injury with 0 to 10 pain ratings beside your running and lifting."
+    },
+    "bowelTracking": {
+      "title": "Bowel movements",
+      "description": "Log bowel movements with the Bristol scale and see them over time. While it is off, its reminder stops and comes back when you turn it on."
     }
   },
   "measurements": {
@@ -9152,7 +9172,8 @@
       "trend": "Weight trend",
       "workout": "Workout",
       "fasting": "Fasting",
-      "steps": "Steps"
+      "steps": "Steps",
+      "bowel": "Bowel"
     },
     "complications": {
       "sources": {
@@ -11274,7 +11295,9 @@
     "oralCare": "Oral care",
     "oralCareSubtitle": "Brushing against your goal, streaks and time",
     "custom": "Custom charts",
-    "customSubtitle": "Charts you built on the web"
+    "customSubtitle": "Charts you built on the web",
+    "bowel": "Bowel movements",
+    "bowelSubtitle": "How often, what consistency and when"
   },
   "nutritionReport": {
     "title": "Nutrition",
@@ -11509,7 +11532,9 @@
       "oralCareMinutesChart": "Minutes brushing chart",
       "oralCareSummary": "Streaks and other care",
       "expenditureChart": "Expenditure chart",
-      "strengthVolume": "Weekly muscle volume"
+      "strengthVolume": "Weekly muscle volume",
+      "bowelChart": "Movements per day chart",
+      "bowelConsistency": "Consistency"
     },
     "hydrationSections": "Hydration report",
     "measurementsSections": "Measurements report",
@@ -11519,7 +11544,8 @@
     "substancesSections": "Caffeine and alcohol report",
     "exerciseSections": "Exercise report",
     "heartRateSections": "Heart rate report",
-    "oralCareSections": "Oral care report"
+    "oralCareSections": "Oral care report",
+    "bowelSections": "Bowel report"
   },
   "hydrationReport": {
     "title": "Hydration",
@@ -13199,7 +13225,8 @@
       "food": "Food",
       "training": "Training",
       "bloodPressure": "Blood pressure",
-      "body": "Body"
+      "body": "Body",
+      "bowel": "Bowel"
     },
     "metrics": {
       "mood": "Mood",
@@ -13226,7 +13253,9 @@
       "trainingLoad": "Training load",
       "weightTrend": "Weight trend",
       "steps": "Steps",
-      "vo2Max": "VO2 max"
+      "vo2Max": "VO2 max",
+      "bowelMovements": "Bowel movements",
+      "bristolAverage": "Average Bristol type"
     },
     "phrase": {
       "lastNights": "last night's {{metric}}",
@@ -13361,7 +13390,9 @@
       "weight": "weight",
       "sleep": "sleep",
       "workouts": "workouts",
-      "meditation": "meditation"
+      "meditation": "meditation",
+      "bowel": "bowel movements",
+      "bristol": "Bristol types"
     },
     "start": {
       "suggestions": "Try one of these",
@@ -14533,7 +14564,8 @@
       "medication": "Medication dose",
       "injection": "Injection",
       "symptom": "Symptom log",
-      "movementGuide": "Movement guide"
+      "movementGuide": "Movement guide",
+      "bowel": "Bowel movement"
     },
     "libraryNote": "Workouts, exercises, foods, meals, training programs and the training calendar saved on this phone are available offline. Programs and plans can be changed once you are connected. Everything else in the Library needs a connection.",
     "foodHeading": "Food and water kept offline",
@@ -17239,6 +17271,172 @@
     "loadError": "Could not load tests.",
     "logNotSaved": "Could not save your log",
     "logNotSavedHint": "Save it, then start pregnancy tracking."
+  },
+  "bowel": {
+    "title": "Bowel movements",
+    "log": "Log",
+    "stats": {
+      "notLogged": "Not logged",
+      "noMovement": "No movement",
+      "daysAgo_one": "{{formattedCount}} day ago",
+      "daysAgo_other": "{{formattedCount}} days ago",
+      "none": "None yet",
+      "thisDay": "This day",
+      "last": "Last one"
+    },
+    "card": {
+      "count_one": "{{formattedCount}} movement",
+      "count_other": "{{formattedCount}} movements"
+    },
+    "context": {
+      "water": "{{litres}} L water",
+      "fibre": "{{grams}} g fibre",
+      "dayOf": "That day",
+      "dayBefore": "Day before",
+      "nothing": "Nothing logged",
+      "sleep": "Sleep before: {{hours}} h {{minutes}} m",
+      "medications": "Medication in the 24 h before:",
+      "title": "Around this time",
+      "loading": "Loading…",
+      "error": "Could not load this. Tap to retry."
+    },
+    "warning": "Blood, or black or red stool, is worth telling a doctor about. Get urgent help if the bleeding is heavy or does not stop.",
+    "weekA11y_one": "{{formattedCount}} movement in the last 7 days",
+    "weekA11y_other": "{{formattedCount}} movements in the last 7 days",
+    "bristol": {
+      "1": "Hard lumps",
+      "2": "Lumpy",
+      "3": "Cracked",
+      "4": "Smooth and soft",
+      "5": "Soft blobs",
+      "6": "Mushy",
+      "7": "Watery"
+    },
+    "typeUnknown": "Type not noted",
+    "typeNumbered": "Type {{type}}: {{name}}",
+    "amounts": {
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+    },
+    "colours": {
+      "brown": "Brown",
+      "yellow": "Yellow",
+      "green": "Green",
+      "black": "Black",
+      "red": "Red",
+      "pale": "Pale"
+    },
+    "straining": {
+      "mild": "Mild straining",
+      "none": "No straining",
+      "severe": "Severe straining"
+    },
+    "urgency": {
+      "none": "No urgency",
+      "mild": "Mild urgency",
+      "moderate": "Moderate urgency",
+      "severe": "Severe urgency"
+    },
+    "entry": {
+      "pain": "Pain {{pain}}/10",
+      "duration": "Took {{time}}"
+    },
+    "fields": {
+      "straining": "Straining",
+      "incomplete": "Incomplete",
+      "blood": "Blood",
+      "mucus": "Mucus",
+      "type": "Type",
+      "time": "Time",
+      "amount": "Amount",
+      "colour": "Colour",
+      "urgency": "Urgency",
+      "pain": "Pain (0-10)",
+      "notes": "Notes",
+      "duration": "Time spent (m:ss)"
+    },
+    "errors": {
+      "save": "Could not save the entry.",
+      "delete": "Could not delete the entry."
+    },
+    "toast": {
+      "saved": "Movement saved",
+      "tapUndo": "Tap to undo"
+    },
+    "deleteTitle": "Delete this entry?",
+    "loading": "Loading...",
+    "loadError": "Failed to load this day.",
+    "quickLog": "Quick log",
+    "notSure": "Save without a type",
+    "logDetails": "Log with details",
+    "undoNoMovement": "Remove the no movement mark",
+    "noMovementDay": "No movement this day",
+    "entries": "Entries",
+    "emptyMarked": "Marked as no movement",
+    "empty": "Nothing logged for this day",
+    "seeReport": "See report",
+    "dialog": {
+      "editTitle": "Edit entry",
+      "createTitle": "Log a bowel movement"
+    },
+    "consistency": {
+      "hard": "Hard (1-2)",
+      "typical": "Typical (3-4)",
+      "loose": "Loose (5-7)"
+    },
+    "durationTooLong": "At most 4 hours.",
+    "bristolDescription": {
+      "1": "Separate hard lumps",
+      "2": "Lumpy and sausage-like",
+      "3": "Sausage shape with cracks",
+      "4": "Smooth soft sausage or snake",
+      "5": "Soft blobs with clear-cut edges",
+      "6": "Mushy with ragged edges",
+      "7": "Liquid with no solid pieces"
+    },
+    "bristolMeaning": {
+      "1": "Severe constipation",
+      "2": "Mild constipation",
+      "3": "Normal",
+      "4": "Normal",
+      "5": "Lacking fiber",
+      "6": "Mild diarrhea",
+      "7": "Severe diarrhea"
+    },
+    "calendar": {
+      "empty": "Nothing logged this month.",
+      "loggedDays": "Days logged",
+      "movements": "Movements",
+      "perDay": "Per logged day",
+      "noMovementDays": "No-movement days",
+      "usualTime": "Usual time",
+      "previous": "Previous month",
+      "next": "Next month",
+      "error": "Could not load this month.",
+      "noType": "No type",
+      "legend": "The picture is the most unusual type of the day. Each dot is one movement."
+    },
+    "tabs": {
+      "log": "Log",
+      "history": "History"
+    }
+  },
+  "bowelReport": {
+    "title": "Bowel movements",
+    "tooltip_one": "{{formattedCount}} movement · {{date}}",
+    "tooltip_other": "{{formattedCount}} movements · {{date}}",
+    "tooltipUnlogged": "Nothing logged · {{date}}",
+    "loadError": "Failed to load the bowel report.",
+    "empty": "Nothing logged in this period",
+    "ofTotal_one": "{{formattedCount}} of {{formattedTotal}}",
+    "ofTotal_other": "{{formattedCount}} of {{formattedTotal}}",
+    "perDay": "Per logged day",
+    "daysSince": "Days since last",
+    "usualTime": "Usual time",
+    "chart": "Movements per day",
+    "consistency": "Consistency",
+    "noMovementDays": "Days marked no movement"
   },
   "races": {
     "title": "Races",

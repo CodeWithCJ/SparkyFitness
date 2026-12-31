@@ -13,6 +13,7 @@ export interface DoctorReportSections {
   bloodPressure: boolean;
   medications: boolean;
   associations: boolean;
+  bowel: boolean;
 }
 
 /** One change on the medication timeline, numbered as on the chart. */

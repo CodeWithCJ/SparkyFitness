@@ -152,6 +152,7 @@ const ICON_MAP = {
   'exercise-yoga': { sf: 'figure.yoga', ion: 'body-outline' },
   // Neither SF Symbols nor Ionicons draw a tooth, so both platforms use the
   // Material Community glyph (`mci`); `sf`/`ion` stay for the type's shape.
+  bowel: { sf: 'toilet', ion: 'water-outline', mci: 'toilet' },
   'oral-care': { sf: 'mouth', ion: 'happy-outline', mci: 'tooth-outline' },
   'exercise-tennis': { sf: 'figure.tennis', ion: 'tennisball-outline' },
   'exercise-basketball': { sf: 'figure.basketball', ion: 'basketball-outline' },
