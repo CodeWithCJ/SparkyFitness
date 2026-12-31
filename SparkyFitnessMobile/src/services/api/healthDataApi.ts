@@ -14,13 +14,24 @@ import {
   TimeoutError,
 } from '../../utils/concurrency';
 import {
+  countJsonValues,
+  HEALTH_UPLOAD_VALUE_BUDGET,
   instantToDay,
   instantToDayWithOffset,
   isDayString,
   isValidTimeZone,
+  OTHER_SOURCE_IDS_FIELD,
+  packSourceIds,
+  packWorkoutSeries,
   type WorkoutIncompleteSeriesKey,
 } from '@workspace/shared';
 import type { SleepStageEvent } from '../../types/mobileHealthData';
+import { serverReadsPackedSeries } from './healthDataCapabilities';
+
+export {
+  InsecureServerUrlError,
+  serverSupportsMedicationSync,
+} from './healthDataCapabilities';
 
 interface BaseHealthDataPayloadItem {
   type: string;
@@ -93,8 +104,9 @@ interface HealthDataResponseBody {
 // --- Chunking, timeout, and retry constants ---
 
 // A 5,000-record chunk (~1.5 MB) could take a small self-hosted server over
-// 30 s, so a cold import never finished (#3667).
-export const CHUNK_SIZE = 1_000;
+// 30 s, so a cold import never finished (#3667). The smallest record holds three
+// JSON values, so this is also the most that fits HEALTH_UPLOAD_VALUE_BUDGET.
+export const CHUNK_SIZE = 300;
 // Sleep sessions are expensive server-side (per-session upsert + per-stage merge
 // + aggregate recompute), so they get a smaller cap than simple measurements. #1263
 export const SESSION_CHUNK_SIZE = 50;
@@ -124,6 +136,15 @@ class GatewayTimeoutError extends Error {
 /** The request ran out of time, in the app (TimeoutError) or at a proxy (504). */
 const isRequestTimeout = (error: unknown): boolean =>
   error instanceof TimeoutError || error instanceof GatewayTimeoutError;
+
+const isJsonObject = (text: string): boolean => {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === 'object' && parsed !== null;
+  } catch {
+    return false;
+  }
+};
 
 interface RetryConfig {
   timeoutMs: number;
@@ -169,6 +190,15 @@ export const _fetchWithRetry = async (
           notifySessionExpired(serverConfig.id);
         }
         const errorText = await response.text();
+        if (response.status === 403 && !isJsonObject(errorText)) {
+          // The server always answers a 403 in JSON. The page is left out: it
+          // is long, and the log should say who refused the upload.
+          throw new ApiError(
+            'Server error: 403 - Blocked by a proxy or firewall in front of the server, not by SparkyFitness. See "Web application firewalls" in the reverse proxy documentation.',
+            response.status,
+            errorText
+          );
+        }
         throw new ApiError(
           `Server error: ${response.status} - ${errorText}`,
           response.status,
@@ -256,56 +286,162 @@ const recordDay = (
   return instantToDay(instant, accountTimezone);
 };
 
+// A summary-only workout is about this many JSON values and is sent as it is.
+const PACK_WORKOUT_ABOVE_VALUES = 100;
+
 /**
- * Splits one source's workout records into chunks under the size cap without
- * breaking the range-delete contract: whole calendar days only, packed in date
- * order, so consecutive chunks cover disjoint contiguous day ranges and each
+ * Splits one source's workout records into chunks under the size cap and the
+ * value budget without breaking the range-delete contract: whole calendar days
+ * only, packed in date order, so consecutive chunks cover disjoint contiguous day ranges and each
  * request's server-side pre-cleanup touches no other chunk's days. A single
- * day that alone exceeds the cap cannot be split and ships as its own chunk.
+ * day that alone exceeds either cannot be split and ships as its own chunk.
+ *
+ * `readsPacked` servers (#4789) get the value budget too, and each chunk names
+ * the workouts of the other chunks so its pre-cleanup leaves them alone.
  */
 const splitWorkoutGroupBySize = (
   records: HealthDataPayloadItem[],
-  accountTimezone: string
+  accountTimezone: string,
+  readsPacked: boolean
 ): HealthDataPayloadItem[][] => {
+  const valueBudget = readsPacked ? HEALTH_UPLOAD_VALUE_BUDGET : Infinity;
   const sizeOf = (record: HealthDataPayloadItem): number =>
     JSON.stringify(record).length;
 
   let totalBytes = 0;
+  let totalValues = 0;
   const byDay = new Map<
     string,
-    { records: HealthDataPayloadItem[]; bytes: number }
+    { records: HealthDataPayloadItem[]; bytes: number; values: number }
   >();
   for (const record of records) {
     const day = recordDay(record, accountTimezone);
     const bytes = sizeOf(record);
+    const values = countJsonValues(record);
     totalBytes += bytes;
+    totalValues += values;
     const bucket = byDay.get(day);
     if (bucket) {
       bucket.records.push(record);
       bucket.bytes += bytes;
+      bucket.values += values;
     } else {
-      byDay.set(day, { records: [record], bytes });
+      byDay.set(day, { records: [record], bytes, values });
     }
   }
 
-  if (totalBytes <= WORKOUT_CHUNK_SOFT_LIMIT_BYTES) return [records];
+  if (
+    totalBytes <= WORKOUT_CHUNK_SOFT_LIMIT_BYTES &&
+    totalValues <= valueBudget
+  ) {
+    return [records];
+  }
 
   const chunks: HealthDataPayloadItem[][] = [];
   let current: HealthDataPayloadItem[] = [];
   let currentBytes = 0;
+  let currentValues = 0;
   const days = [...byDay.keys()].sort();
   for (const day of days) {
     const bucket = byDay.get(day)!;
     if (
       current.length > 0 &&
-      currentBytes + bucket.bytes > WORKOUT_CHUNK_SOFT_LIMIT_BYTES
+      (currentBytes + bucket.bytes > WORKOUT_CHUNK_SOFT_LIMIT_BYTES ||
+        currentValues + bucket.values > valueBudget)
     ) {
       chunks.push(current);
       current = [];
       currentBytes = 0;
+      currentValues = 0;
     }
     current.push(...bucket.records);
     currentBytes += bucket.bytes;
+    currentValues += bucket.values;
+  }
+  if (current.length > 0) chunks.push(current);
+  if (!readsPacked || chunks.length < 2) return chunks;
+  const idsOf = (chunk: HealthDataPayloadItem[]): string[] =>
+    chunk.flatMap(({ source_id }) =>
+      typeof source_id === 'string' && source_id ? [source_id] : []
+    );
+  return chunks.map((chunk) => {
+    const others = chunks.flatMap((other) =>
+      other === chunk ? [] : idsOf(other)
+    );
+    const [first, ...rest] = chunk;
+    return others.length > 0 && first
+      ? [{ ...first, [OTHER_SOURCE_IDS_FIELD]: packSourceIds(others) }, ...rest]
+      : chunk;
+  });
+};
+
+// Records the server reads against others of the same day in one request: body
+// water (a mass) is stored as a share of that day's weight and skipped without
+// one, a deleted drink wins over the same drink sent again, and a replaced
+// night's skin temperature comes with its removal.
+const SAME_DAY_FAMILIES: Record<string, string> = {
+  weight: 'weight',
+  body_water_mass: 'weight',
+  water: 'water',
+  skin_temperature: 'skin_temperature',
+  blood_pressure_systolic: 'blood_pressure',
+  blood_pressure_diastolic: 'blood_pressure',
+};
+
+// A blood pressure reading only needs its two halves, which share a source and
+// an instant, so a day of many readings can still be split between them.
+const familyKey = (
+  family: string,
+  record: HealthDataPayloadItem,
+  accountTimezone: string
+): string =>
+  family === 'blood_pressure' && record.timestamp
+    ? `${family}|${record.source}|${record.timestamp}`
+    : `${family}|${recordDay(record, accountTimezone)}`;
+
+/**
+ * Chunks of at most `maxRecords` records and HEALTH_UPLOAD_VALUE_BUDGET JSON
+ * values, in order. Records sharing a SAME_DAY_FAMILIES key (familyKey) move up
+ * to the first of them and stay together unless they alone exceed `maxRecords`.
+ */
+const chunkRecords = (
+  records: HealthDataPayloadItem[],
+  maxRecords: number,
+  accountTimezone: string
+): HealthDataPayloadItem[][] => {
+  const units: HealthDataPayloadItem[][] = [];
+  const openUnits = new Map<string, HealthDataPayloadItem[]>();
+  for (const record of records) {
+    const family = Object.hasOwn(SAME_DAY_FAMILIES, record.type)
+      ? SAME_DAY_FAMILIES[record.type]
+      : undefined;
+    const key = family && familyKey(family, record, accountTimezone);
+    const open = key ? openUnits.get(key) : undefined;
+    if (open && open.length < maxRecords) {
+      open.push(record);
+      continue;
+    }
+    const unit = [record];
+    units.push(unit);
+    if (key) openUnits.set(key, unit);
+  }
+
+  const chunks: HealthDataPayloadItem[][] = [];
+  let current: HealthDataPayloadItem[] = [];
+  let currentValues = 0;
+  for (const unit of units) {
+    const values = countJsonValues(unit);
+    if (
+      current.length > 0 &&
+      (current.length + unit.length > maxRecords ||
+        currentValues + values > HEALTH_UPLOAD_VALUE_BUDGET)
+    ) {
+      chunks.push(current);
+      current = [];
+      currentValues = 0;
+    }
+    current.push(...unit);
+    currentValues += values;
   }
   if (current.length > 0) chunks.push(current);
   return chunks;
@@ -352,7 +488,8 @@ const sendHealthDataChunked = async (
   headers: Record<string, string>,
   data: HealthDataPayload,
   serverConfig: ServerConfig,
-  accountTimezone: string
+  accountTimezone: string,
+  readsPacked: boolean
 ): Promise<HealthDataSyncSummary> => {
   const simpleRecords: HealthDataPayloadItem[] = [];
   const smallChunkRecords: HealthDataPayloadItem[] = [];
@@ -386,26 +523,22 @@ const sendHealthDataChunked = async (
   for (const sessionRecords of rangeDeleteBySource.values()) {
     for (const chunk of splitWorkoutGroupBySize(
       sessionRecords,
-      accountTimezone
+      accountTimezone,
+      readsPacked
     )) {
       chunks.push({ records: chunk, splittable: false });
     }
   }
 
-  // Sleep/Nutrition: chunked by SESSION_CHUNK_SIZE.
-  for (let i = 0; i < smallChunkRecords.length; i += SESSION_CHUNK_SIZE) {
-    chunks.push({
-      records: smallChunkRecords.slice(i, i + SESSION_CHUNK_SIZE),
-      splittable: true,
-    });
-  }
-
-  // Simple measurements: chunked by CHUNK_SIZE.
-  for (let i = 0; i < simpleRecords.length; i += CHUNK_SIZE) {
-    chunks.push({
-      records: simpleRecords.slice(i, i + CHUNK_SIZE),
-      splittable: true,
-    });
+  // Sleep/Nutrition by SESSION_CHUNK_SIZE, simple measurements by CHUNK_SIZE,
+  // both also within the value budget.
+  for (const [records, maxRecords] of [
+    [smallChunkRecords, SESSION_CHUNK_SIZE],
+    [simpleRecords, CHUNK_SIZE],
+  ] as const) {
+    for (const chunk of chunkRecords(records, maxRecords, accountTimezone)) {
+      chunks.push({ records: chunk, splittable: true });
+    }
   }
 
   let recordsSent = 0;
@@ -561,6 +694,25 @@ export const syncHealthData = async (
   addLog(`[API] Starting sync of ${data.length} records to server`, 'INFO');
 
   try {
+    const worthPacking = (record: HealthDataPayloadItem) =>
+      RANGE_DELETE_TYPES.has(record.type) &&
+      countJsonValues(record) > PACK_WORKOUT_ABOVE_VALUES;
+    // Asked only when the workouts are too much for one plain request.
+    const workoutValues = data.reduce(
+      (sum, record) =>
+        RANGE_DELETE_TYPES.has(record.type)
+          ? sum + countJsonValues(record)
+          : sum,
+      0
+    );
+    const readsPacked =
+      (data.some(worthPacking) || workoutValues > HEALTH_UPLOAD_VALUE_BUDGET) &&
+      (await serverReadsPackedSeries(config));
+    const payload = readsPacked
+      ? data.map((record) =>
+          worthPacking(record) ? packWorkoutSeries(record) : record
+        )
+      : data;
     const summary = await sendHealthDataChunked(
       `${url}/api/health-data`,
       {
@@ -574,9 +726,10 @@ export const syncHealthData = async (
         ...proxyHeadersToRecord(config.proxyHeaders),
         ...getAuthHeaders(config),
       },
-      data,
+      payload,
       config,
-      accountTimezone
+      accountTimezone,
+      readsPacked
     );
 
     if (summary.recordErrors.length > 0) {
@@ -596,115 +749,6 @@ export const syncHealthData = async (
     const message = error instanceof Error ? error.message : String(error);
     addLog(`[API] Sync failed: ${message}`, 'ERROR');
     throw error;
-  }
-};
-
-/**
- * Whether the server stores imported medications and doses.
- *
- * An older server creates a custom measurement category for an unknown `type`
- * and then rejects each record, so the app must know before it sends a
- * medication record. Checked once per server per app run. A 404 is a definite
- * "old server"; any other failure assumes support, because dropping the metric
- * on a transient error would lose the window's doses.
- */
-/** A stored server URL that release builds must not send health data to. */
-export class InsecureServerUrlError extends Error {
-  constructor() {
-    super('HTTPS is required for server connections.');
-    this.name = 'InsecureServerUrlError';
-  }
-}
-
-let medicationSyncSupport: {
-  serverId: string;
-  url: string;
-  supported: boolean;
-} | null = null;
-
-export const serverSupportsMedicationSync = async (
-  refresh = false
-): Promise<boolean> => {
-  const config = await getActiveServerConfig();
-  if (!config?.url) return false;
-  // Editing a server keeps its id but can change its URL, so the endpoint is
-  // part of the cache identity: an old server's answer must not hide a new one.
-  const url = normalizeUrl(config.url);
-  if (!__DEV__ && url.toLowerCase().startsWith('http://')) {
-    addLog(
-      '[API] Medication sync capability check blocked: HTTPS is required',
-      'WARNING'
-    );
-    // A distinct error, not `false`: the caller must fail the run instead of
-    // treating the metric as unsupported and advancing the cursor past it.
-    throw new InsecureServerUrlError();
-  }
-  if (
-    !refresh &&
-    medicationSyncSupport?.serverId === config.id &&
-    medicationSyncSupport.url === url
-  ) {
-    return medicationSyncSupport.supported;
-  }
-
-  // The deadline covers the body read too: a server that sends headers and
-  // then stalls must not hold this sync, and every later one, open.
-  const controller = new AbortController();
-  const deadline = setTimeout(
-    () => controller.abort(),
-    CONNECTION_CHECK_TIMEOUT_MS
-  );
-  try {
-    const response = await fetchWithTimeout(
-      `${url}/api/health-data/capabilities`,
-      {
-        method: 'GET',
-        cache: 'no-store',
-        headers: {
-          ...proxyHeadersToRecord(config.proxyHeaders),
-          ...getAuthHeaders(config),
-        },
-        signal: controller.signal,
-      },
-      CONNECTION_CHECK_TIMEOUT_MS
-    );
-    if (!response.ok) {
-      if (response.status === 404) {
-        medicationSyncSupport = {
-          serverId: config.id,
-          url,
-          supported: false,
-        };
-        return false;
-      }
-      addLog(
-        `[API] Medication sync capability check failed: status ${response.status}; assuming support so no dose is skipped`,
-        'WARNING'
-      );
-      // Cache the fallback too, so collection reads the same decision the
-      // caller just got instead of an older cached `false`.
-      medicationSyncSupport = { serverId: config.id, url, supported: true };
-      return true;
-    }
-    const body = (await response.json()) as { recordTypes?: unknown } | null;
-    const recordTypes = Array.isArray(body?.recordTypes)
-      ? body.recordTypes
-      : [];
-    const supported =
-      recordTypes.includes('Medication') &&
-      recordTypes.includes('MedicationDose');
-    medicationSyncSupport = { serverId: config.id, url, supported };
-    return supported;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    addLog(
-      `[API] Medication sync capability check failed: ${message}; assuming support so no dose is skipped`,
-      'WARNING'
-    );
-    medicationSyncSupport = { serverId: config.id, url, supported: true };
-    return true;
-  } finally {
-    clearTimeout(deadline);
   }
 };
 

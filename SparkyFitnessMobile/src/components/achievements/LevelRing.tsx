@@ -9,10 +9,10 @@ import {
 import ProgressRing from '../ProgressRing';
 
 /** The level inside a ring that fills towards the next one. */
-const LevelRing: React.FC<{ overview: AchievementsOverview; size: number }> = ({
-  overview,
-  size,
-}) => {
+const LevelRing: React.FC<{
+  overview: Pick<AchievementsOverview, 'level' | 'total_xp'>;
+  size: number;
+}> = ({ overview, size }) => {
   const { t } = useTranslation();
   const [accent, track] = useCSSVariable([
     '--color-accent-primary',

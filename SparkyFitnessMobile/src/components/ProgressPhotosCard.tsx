@@ -2,9 +2,6 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import Icon from './Icon';
 import SafeImage from './SafeImage';
@@ -12,22 +9,16 @@ import i18n from '../localization/i18n';
 import { useCheckInPhotoGallery } from '../hooks/useCheckInPhotos';
 import { useCheckInPhotoSource } from '../hooks/useCheckInPhotoSource';
 import { usePreferences } from '../hooks/usePreferences';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { formatDateLabel } from '../utils/dateUtils';
 import {
   formatWeightDisplay,
   type WeightDisplayMode,
 } from '../utils/unitConversions';
 import { PHOTO_TYPES, type PhotoType } from '../types/checkInPhotos';
-import type { RootStackParamList, TabParamList } from '../types/navigation';
-
-type ProgressPhotosCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
+import type { DashboardNavigation } from './dashboard/cards/defineDashboardCard';
 
 interface ProgressPhotosCardProps {
-  navigation: ProgressPhotosCardNavigation;
+  navigation: DashboardNavigation;
   /** The dashboard's selected day. */
   date: string;
 }
@@ -51,14 +42,8 @@ const ProgressPhotosCard: React.FC<ProgressPhotosCardProps> = ({
   date,
 }) => {
   const { t } = useTranslation();
-  const dateLocale = i18n.language;
-  const [accentPrimary, mutedColor] = useCSSVariable([
-    '--color-accent-primary',
-    '--color-icon-decorative',
-  ]) as [string, string];
 
-  const visible = useAppPreferencesStore((s) => s.progressPhotosCardVisible);
-  const { days, isLoading } = useCheckInPhotoGallery(visible);
+  const { days, isLoading } = useCheckInPhotoGallery(true);
   const { getPhotoSource } = useCheckInPhotoSource();
   const { preferences } = usePreferences();
   const weightMode: WeightDisplayMode =
@@ -76,7 +61,7 @@ const ProgressPhotosCard: React.FC<ProgressPhotosCardProps> = ({
     return { day, photoId: day.photos[angle]!.id };
   }, [days, date]);
 
-  if (!visible || isLoading) return null;
+  if (isLoading) return null;
 
   // Nothing on this day: prompt into it, phrased like the Food and exercise
   // cards so the whole Dashboard reads the same way on an empty day.
@@ -101,11 +86,40 @@ const ProgressPhotosCard: React.FC<ProgressPhotosCardProps> = ({
     );
   }
 
-  const source = getPhotoSource(shoot.photoId);
+  return (
+    <ProgressPhotoThumbnailCard
+      date={shoot.day.entry_date}
+      weight={shoot.day.weight}
+      weightMode={weightMode}
+      source={getPhotoSource(shoot.photoId)}
+      onPress={() => navigation.navigate('ProgressPhotos')}
+    />
+  );
+};
+
+export function ProgressPhotoThumbnailCard({
+  date,
+  weight,
+  weightMode,
+  source,
+  onPress,
+}: {
+  date: string;
+  weight: number | null;
+  weightMode: WeightDisplayMode;
+  source: React.ComponentProps<typeof SafeImage>['source'];
+  onPress?: () => void;
+}) {
+  const { t } = useTranslation();
+  const dateLocale = i18n.language;
+  const [accentPrimary, mutedColor] = useCSSVariable([
+    '--color-accent-primary',
+    '--color-icon-decorative',
+  ]) as [string, string];
 
   return (
     <TouchableOpacity
-      onPress={() => navigation.navigate('ProgressPhotos')}
+      onPress={onPress}
       activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={t('progressPhotos.card.openA11y', {
@@ -143,11 +157,11 @@ const ProgressPhotosCard: React.FC<ProgressPhotosCardProps> = ({
         />
         <View className="flex-1 ml-3">
           <Text className="text-text-primary text-base font-semibold">
-            {formatDateLabel(shoot.day.entry_date, t, dateLocale)}
+            {formatDateLabel(date, t, dateLocale)}
           </Text>
-          {shoot.day.weight != null ? (
+          {weight != null ? (
             <Text className="text-text-secondary text-sm mt-0.5">
-              {formatWeightDisplay(shoot.day.weight, weightMode)}
+              {formatWeightDisplay(weight, weightMode)}
             </Text>
           ) : (
             <Text className="text-text-muted text-sm mt-0.5 italic">
@@ -160,6 +174,6 @@ const ProgressPhotosCard: React.FC<ProgressPhotosCardProps> = ({
       </View>
     </TouchableOpacity>
   );
-};
+}
 
 export default ProgressPhotosCard;

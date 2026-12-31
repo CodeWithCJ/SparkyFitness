@@ -17,6 +17,7 @@ export function useTrainingCalendar(
     queryKey: trainingCalendarQueryKey(start, end),
     queryFn: () => fetchTrainingCalendar(start, end),
     enabled,
+    networkMode: 'always',
   });
   useRefetchOnFocus(query.refetch, enabled);
 

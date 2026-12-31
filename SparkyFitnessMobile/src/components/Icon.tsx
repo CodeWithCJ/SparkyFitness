@@ -17,6 +17,11 @@ const ICON_MAP = {
   'chevron-forward': { sf: 'chevron.right', ion: 'chevron-forward' },
   'chevron-back': { sf: 'chevron.left', ion: 'chevron-back' },
   'chevron-expand': { sf: 'chevron.up.chevron.down', ion: 'chevron-expand' },
+  'page-home': { sf: 'house', ion: 'home-outline' },
+  'page-person': { sf: 'person', ion: 'person-outline' },
+  'page-moon': { sf: 'moon', ion: 'moon-outline' },
+  'page-activity': { sf: 'waveform.path.ecg', ion: 'pulse-outline' },
+  'page-fitness': { sf: 'figure.run', ion: 'walk-outline' },
   journal: { sf: 'square.and.pencil', ion: 'journal-outline' },
   notifications: { sf: 'bell', ion: 'notifications-outline' },
 

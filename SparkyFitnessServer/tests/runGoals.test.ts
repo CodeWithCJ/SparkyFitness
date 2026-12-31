@@ -90,3 +90,26 @@ describe('buildRunGoalProgress', () => {
     expect(progress.weekly_percent).toBe(0);
   });
 });
+
+describe('buildRunGoalProgress with a split-clock race', () => {
+  it('counts a race as one run and every leg in the distance', () => {
+    const leg = (day: string, km: number, raceKey: string) => ({
+      ...run(day, km),
+      raceKey,
+    });
+    const progress = buildRunGoalProgress(
+      [
+        leg('2026-10-13', 1, 'race-1'),
+        leg('2026-10-13', 1, 'race-1'),
+        leg('2026-10-13', 1, 'race-1'),
+        leg('2026-10-14', 1, 'race-2'),
+        run('2026-10-12', 5),
+      ],
+      TODAY,
+      1,
+      { weeklyDistanceKm: null, raceDate: null }
+    );
+    expect(progress.week_distance_km).toBe(9);
+    expect(progress.run_count).toBe(3);
+  });
+});

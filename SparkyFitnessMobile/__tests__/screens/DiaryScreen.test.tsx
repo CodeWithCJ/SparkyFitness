@@ -752,6 +752,23 @@ describe('DiaryScreen custom queries', () => {
     );
   });
 
+  it('clears a pending jump to a diary section on blur', () => {
+    useDiaryDateStore.getState().openSection('2024-06-15', 'exercise');
+    renderScreen();
+
+    expect(useDiaryDateStore.getState().sectionRequest).toEqual({
+      date: '2024-06-15',
+      section: 'exercise',
+    });
+    const blurListener = jest
+      .mocked(mockNavigation.addListener)
+      .mock.calls.find(([event]) => event === 'blur')?.[1];
+    expect(blurListener).toBeDefined();
+    act(() => blurListener?.({ type: 'blur' }));
+
+    expect(useDiaryDateStore.getState().sectionRequest).toBeNull();
+  });
+
   test('Test C — pull-to-refresh refetches custom data', async () => {
     const { UNSAFE_getByType } = renderScreen();
 

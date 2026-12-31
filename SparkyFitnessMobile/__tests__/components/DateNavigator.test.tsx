@@ -42,6 +42,7 @@ describe('DateNavigator action', () => {
           >
             <DateNavigator
               title="Dashboard"
+              reduceBottomPadding
               selectedDate="2025-01-15"
               onPreviousDay={jest.fn()}
               onNextDay={jest.fn()}
@@ -61,6 +62,7 @@ describe('DateNavigator action', () => {
           nativeEvent: { layout: { width: layoutWidth } },
         });
         expect(navigator.props.className).toContain(direction);
+        expect(navigator.props.className).toContain('pb-2.5');
         expect(title.props.className).toContain('text-2xl');
         expect(title.props.maxFontSizeMultiplier).toBe(
           direction === 'flex-col' ? 2.4 : undefined

@@ -31,6 +31,7 @@ import type {
   WorkoutFormat,
   WorkoutProgramFile,
   SocialPost,
+  SessionSplitSummary,
 } from '@workspace/shared';
 import type { FoodFormData } from '../components/FoodForm';
 import type { NutritionLabelScan } from '../utils/labelScanFood';
@@ -167,6 +168,7 @@ export type RootStackParamList = {
   WorkoutSplits: { goal?: WorkoutSplitGoal } | undefined;
   WorkoutFinder: undefined;
   RunnerRoutines: undefined;
+  HybridRace: undefined;
   WorkoutSplitImport: {
     splitId: string;
     trainer?: TrainerOptions;
@@ -254,7 +256,7 @@ export type RootStackParamList = {
   /** `routeId` opens a saved route in the editor and saves over it. */
   RouteDraw: { routeId?: string } | undefined;
   RouteGenerate: undefined;
-  TrainingCalendar: undefined;
+  TrainingCalendar: { date?: string } | undefined;
   WatchRunLive: undefined;
   MealPlanForm: { template?: MealPlanTemplate; initialMeal?: Meal } | undefined;
   // #2115, Phase 12: mobile-only water-container CRUD.
@@ -605,6 +607,8 @@ export type RootStackParamList = {
     intervalRepsCompleted?: number;
     intervalStatus?: 'rx' | 'scaled';
     intervalScalingNotes?: string;
+    splitSummary?: SessionSplitSummary;
+    splitTargetSeconds?: number;
     /** Finished from the focus view: the summary is drawn as the Phone-Summary board. */
     focusStyle?: boolean;
   };
@@ -683,6 +687,8 @@ export type RootStackParamList = {
   NutrientDisplaySettings: undefined;
   AllergenSettings: undefined;
   DashboardSettings: SettingsTargetParams;
+  DashboardPages: undefined;
+  DashboardPageEditor: { pageId?: string };
   HealthTrendsSettings: undefined;
   CoachSettings: SettingsTargetParams;
   WatchSettings: SettingsTargetParams;
