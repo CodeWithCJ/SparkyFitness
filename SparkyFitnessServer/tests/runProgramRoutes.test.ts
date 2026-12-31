@@ -673,7 +673,7 @@ describe('POST /api/v2/run-program/realign', () => {
   it('refuses with 409 when the plan changed since the preview', async () => {
     const held = behind(30);
     vi.mocked(adjustRunProgram).mockImplementation(async (_u, _s, change) => {
-      change({
+      await change({
         workouts: held.workouts,
         next: held.next_index,
         programId: held.program_id,
