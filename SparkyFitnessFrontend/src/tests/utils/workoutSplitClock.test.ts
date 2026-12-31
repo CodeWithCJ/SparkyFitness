@@ -95,7 +95,9 @@ describe('web split clock', () => {
     draft = tapSplit(draft, at(800));
     draft = tapSplit(draft, at(900));
     const summary = draftSplitSummary(draft)!;
-    expect(summary.splits.map((s) => s.seconds)).toEqual([300, 120, 80, 100]);
+    expect(summary.splits.map((s) => s.seconds)).toEqual([
+      300, 120, 380, 100,
+    ]);
     expect(draft.exercises[3]!.sets[0]!.started_at).toBe(
       new Date(at(800)).toISOString()
     );

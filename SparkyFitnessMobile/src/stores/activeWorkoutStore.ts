@@ -3018,7 +3018,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // is done, as with uncompleteSet.
         if (isSplitClockOn(state)) {
           const firstCleared = state.steps.findIndex(
-            (s) => state.completedSetIds[s.setId] != null && next[s.setId] == null
+            (s) =>
+              state.completedSetIds[s.setId] != null && next[s.setId] == null
           );
           const laterDone =
             firstCleared >= 0 &&
