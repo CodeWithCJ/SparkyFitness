@@ -32,10 +32,26 @@ private struct BowelTypeButton: View {
 
     var body: some View {
         Link(destination: bowelLogURL(type)) {
-            Text("\(type)")
-                .font(.title3.weight(.semibold))
+            picture
+                .padding(3)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.brown.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+                // The outlines are dark brown, so they need a light ground.
+                .background(
+                    Color(red: 0.96, green: 0.93, blue: 0.88),
+                    in: RoundedRectangle(cornerRadius: 10)
+                )
+        }
+        .accessibilityLabel(Text(verbatim: "\(type)"))
+    }
+
+    // Keeps its colours on a tinted Home Screen instead of turning into a blob.
+    @ViewBuilder
+    private var picture: some View {
+        let image = Image("bristol_\(type)").resizable()
+        if #available(iOS 18.0, *) {
+            image.widgetAccentedRenderingMode(.fullColor).scaledToFit()
+        } else {
+            image.scaledToFit()
         }
     }
 }
@@ -65,8 +81,14 @@ struct BowelWidgetView: View {
                 Text("widget.bowel.title")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+                // Two rows: in a row of seven the pictures are too small to tell apart.
                 HStack(spacing: 6) {
-                    ForEach(1...7, id: \.self) { BowelTypeButton(type: $0) }
+                    ForEach(1...4, id: \.self) { BowelTypeButton(type: $0) }
+                }
+                HStack(spacing: 6) {
+                    ForEach(5...7, id: \.self) { BowelTypeButton(type: $0) }
+                    // Keeps the second row's buttons as wide as the first's.
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .widgetURL(bowelLogURL(nil))
