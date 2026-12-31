@@ -102,6 +102,16 @@ beforeEach(() => {
 });
 
 describe("the person's own run programs", () => {
+  it('refuses repeats that unroll past the step limit', async () => {
+    const steps = Array.from({ length: 10 }, () => ({
+      kind: 'work',
+      seconds: 30,
+    }));
+    const big = { ...hills, steps: [{ repeat: 30, steps }] };
+    expect(await run({ ...create, workouts: [big] })).toContain('Error [');
+    expect(mocks.createCustomRunProgram).not.toHaveBeenCalled();
+  });
+
   it('shows a new program first and saves it after a yes', async () => {
     const preview = await run(create);
     expect(preview).toContain(

@@ -36,6 +36,17 @@ const STALE_PROGRAM =
 type ProgramWorkout = CustomRunProgramInput['workouts'][number];
 type Activity = CustomRunProgramInput['activity'];
 
+/** Most steps one workout may hold once its repeats are unrolled. */
+const MAX_WORKOUT_STEPS = 200;
+const TOO_MANY_STEPS = `A workout can hold at most ${MAX_WORKOUT_STEPS} steps once repeats are counted out. Nothing was saved.`;
+// Counted before anything is unrolled, so a huge repeat cannot be built first.
+const unrolledSteps = (workout: OwnProgramWorkout): number =>
+  workout.steps.reduce(
+    (total, step) =>
+      total + ('repeat' in step ? step.repeat * step.steps.length : 1),
+    0
+  );
+
 const clock = (totalSeconds: number): string =>
   `${Math.floor(totalSeconds / 60)}:${String(Math.round(totalSeconds % 60)).padStart(2, '0')}`;
 
@@ -179,6 +190,9 @@ export async function manageOwnRunPrograms(
   const actor = actorUserIdFor(userId);
 
   if (args.action === 'create_own_run_program') {
+    if (args.workouts.some((w) => unrolledSteps(w) > MAX_WORKOUT_STEPS)) {
+      return ERRORS.VALIDATION(TOO_MANY_STEPS);
+    }
     const input = customRunProgramInputSchema.safeParse({
       name: args.name,
       activity: args.activity,
@@ -251,6 +265,12 @@ export async function manageOwnRunPrograms(
         ? plan
         : { ...plan, style: customProgramStyle(activity) },
   }));
+  const sent =
+    args.workouts ??
+    (args.edits ?? []).flatMap((e) => (e.workout ? [e.workout] : []));
+  if (sent.some((w) => unrolledSteps(w) > MAX_WORKOUT_STEPS)) {
+    return ERRORS.VALIDATION(TOO_MANY_STEPS);
+  }
   const workouts = args.workouts
     ? args.workouts.map((w) => toWorkout(w, activity))
     : applyEdits(current, args.edits ?? [], activity);
