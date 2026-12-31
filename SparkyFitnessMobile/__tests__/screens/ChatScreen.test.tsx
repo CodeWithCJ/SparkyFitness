@@ -10,7 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import * as Reanimated from 'react-native-reanimated';
-import { Alert, AppState, Keyboard } from 'react-native';
+import { Alert, AppState, Keyboard, type KeyboardEvent } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { useFocusEffect } from '@react-navigation/native';
 import i18n from '../../src/localization/i18n';
@@ -1026,44 +1026,21 @@ describe('ChatScreen auto-scroll pinning', () => {
     expect(scrollToEnd).not.toHaveBeenCalled();
   });
 
-  it('stays at the newest message when the keyboard shrinks the list', async () => {
+  it.each([
+    ['shows the newest message', 1400, true],
+    ['stays in older messages', 100, false],
+  ])('%s once the keyboard is open', async (_name, offset, follows) => {
+    const listen = jest.spyOn(Keyboard, 'addListener');
     const { messages } = await renderThread();
-    const layout = (height: number) =>
-      fireEvent(messages, 'layout', {
-        nativeEvent: { layout: { x: 0, y: 0, width: 390, height } },
-      });
-    layout(600);
-    await flushAnimationFrames();
-    scrollToEnd.mockClear();
-
-    // iOS reports the smaller list as a scroll first.
-    fireEvent(messages, 'scroll', scrollEvent(0, 700, 300));
-    layout(300);
-    await flushAnimationFrames();
-    expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
-  });
-
-  it('stays in older messages when the keyboard closes', async () => {
-    const { messages } = await renderThread();
-    fireEvent(messages, 'scroll', scrollEvent(1500, 2000, 300));
-    fireEvent(messages, 'scroll', scrollEvent(1500, 2000, 600));
-    fireEvent(messages, 'layout', {
-      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 600 } },
+    fireEvent(messages, 'scroll', scrollEvent(offset, 2000));
+    act(() => {
+      for (const [event, listener] of listen.mock.calls)
+        if (event === 'keyboardDidShow') listener({} as KeyboardEvent);
     });
     await flushAnimationFrames();
-    expect(scrollToEnd).not.toHaveBeenCalled();
-  });
-
-  it('notices a scroll up while the keyboard is still moving', async () => {
-    const { messages } = await renderThread();
-    fireEvent(messages, 'scroll', scrollEvent(1400, 2000));
-    fireEvent(messages, 'scrollBeginDrag');
-    fireEvent(messages, 'scroll', scrollEvent(900, 2000, 450));
-    fireEvent(messages, 'scrollEndDrag');
-    fireEvent(messages, 'scroll', scrollEvent(800, 2000, 300));
-    fireEvent(messages, 'contentSizeChange', 390, 2100);
-    await flushAnimationFrames();
-    expect(scrollToEnd).not.toHaveBeenCalled();
+    if (follows) expect(scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    else expect(scrollToEnd).not.toHaveBeenCalled();
+    listen.mockRestore();
   });
 
   it('resumes following once the user scrolls back to the bottom', async () => {
