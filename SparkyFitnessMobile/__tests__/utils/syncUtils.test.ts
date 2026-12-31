@@ -1,5 +1,6 @@
 import {
   getSyncStartDate,
+  getRawReadStart,
   alignToLocalDayStart,
   ceilToLocalDayStart,
   addLocalDays,
@@ -36,6 +37,23 @@ describe('ceilToLocalDayStart', () => {
     expect(ceilToLocalDayStart(new Date(2026, 6, 2, 0, 0, 0, 0))).toEqual(
       new Date(2026, 6, 2, 0, 0, 0, 0)
     );
+  });
+});
+
+describe('getRawReadStart', () => {
+  // In America/New_York these cross a 25-hour and a 23-hour day.
+  test.each([
+    [new Date(2026, 10, 2, 23, 30), new Date(2026, 9, 31)],
+    [new Date(2026, 2, 10, 0, 30), new Date(2026, 2, 8)],
+  ])('looks back two local calendar days from %s', (end, expected) => {
+    const metric = { id: 'nutrition', rollingLookbackDays: 2 };
+    const start = alignToLocalDayStart(end);
+    const windows = { sessionStart: start, aggregatedStart: start, end };
+    expect(getRawReadStart(metric, windows)).toEqual(expected);
+    const earlier = addLocalDays(expected, -1);
+    expect(
+      getRawReadStart(metric, { ...windows, sessionStart: earlier })
+    ).toEqual(earlier);
   });
 });
 
