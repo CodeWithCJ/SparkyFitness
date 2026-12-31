@@ -8,6 +8,7 @@ import {
   type BristolType,
 } from '@workspace/shared';
 import Icon from '../Icon';
+import { isPendingEntryId } from '../../offline/foodEntryHandOver';
 import { formatLocalizedNumber } from '../../localization';
 import { bowelDetails, bowelTime, bowelTypeTitle } from '../../utils/bowel';
 import { BristolDrawing } from './BristolDrawing';
@@ -133,17 +134,20 @@ export const BowelEntryRow: React.FC<Props> = ({
         </Pressable>
         <Icon name="chevron-forward" size={14} color={accentPrimary} />
       </Pressable>
-      <Pressable
-        onPress={onToggleContext}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityState={{ expanded }}
-        className="mt-1"
-      >
-        <Text className="text-xs font-medium text-accent-primary">
-          {t('bowel.context.title', { defaultValue: 'Around this time' })}
-        </Text>
-      </Pressable>
+      {/* The server knows nothing of an entry still waiting to upload. */}
+      {isPendingEntryId(entry.id) ? null : (
+        <Pressable
+          onPress={onToggleContext}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          className="mt-1"
+        >
+          <Text className="text-xs font-medium text-accent-primary">
+            {t('bowel.context.title', { defaultValue: 'Around this time' })}
+          </Text>
+        </Pressable>
+      )}
       {expanded && context
         ? contextLines(context, t).map((line) => (
             <Text key={line} className="text-xs text-text-secondary mt-1">
@@ -162,7 +166,7 @@ export const BowelEntryRow: React.FC<Props> = ({
           accessibilityRole="button"
           className="mt-1"
         >
-          <Text className="text-xs text-text-danger">
+          <Text className="text-xs text-icon-danger">
             {t('bowel.context.error', {
               defaultValue: 'Could not load this. Tap to retry.',
             })}
