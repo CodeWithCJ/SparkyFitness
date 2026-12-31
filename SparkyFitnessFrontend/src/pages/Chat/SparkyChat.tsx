@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { createChatDrafts } from '@workspace/shared';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -19,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import SparkyChatInterface from './SparkyChatInterface';
+import SparkyChatInterface, { type ChatDraft } from './SparkyChatInterface';
 import { useChatbotVisibility } from '@/contexts/ChatbotVisibilityContext';
 import {
   useAIServices,
@@ -27,7 +28,7 @@ import {
   useUserAIPreferences,
   useUpdateUserAIPreferences,
 } from '@/hooks/AI/useAIServiceSettings';
-import { useRef, useState, type ComponentProps } from 'react';
+import { useState } from 'react';
 import {
   useCreateSparkyChat,
   useDeleteSparkyChat,
@@ -50,10 +51,6 @@ import { ChatList } from '@/components/ai/ChatList';
 import { CoachThreadPicker } from '@/components/ai/CoachThreadPicker';
 
 import { useTranslation } from 'react-i18next';
-
-type Draft = ReturnType<
-  ComponentProps<typeof SparkyChatInterface>['takeDraft']
->;
 
 /** null is the original chat, undefined a new one without messages. */
 type ChatId = string | null | undefined;
@@ -104,23 +101,20 @@ const SparkyChat = () => {
     setOpened({ profileId, chatId, visit: visit + 1 });
   // How often each coach's thread was cleared: one on screen starts afresh.
   const [clearings, setClearings] = useState<Record<string, number>>({});
-  // What was not sent when the messages had to be loaded again.
-  const unsent = useRef<{ thread: string; draft: Draft } | null>(null);
   const threadKey = [
     visit,
     profileId,
     coachId,
     coachId && clearings[coachId],
   ].join(':');
-  const reload = (draft: Draft) => {
-    unsent.current = { thread: threadKey, draft };
-    setResetKey((prev) => prev + 1);
-  };
-  const takeDraft = () => {
-    const kept = unsent.current;
-    unsent.current = null;
-    return kept?.thread === threadKey ? kept.draft : undefined;
-  };
+  const reload = () => setResetKey((prev) => prev + 1);
+  // What was typed but not sent stays with its thread until the page closes.
+  const [drafts] = useState(() => createChatDrafts<ChatDraft>());
+  const draftKey = (thread: { coachId: string } | { chatId: ChatId }) =>
+    JSON.stringify([profileId, thread]);
+  const shownDraftKey = draftKey(
+    coachId ? { coachId } : { chatId: current?.chatId }
+  );
   const { mutateAsync: createChat } = useCreateSparkyChat(profileId);
   const startChat = async () => {
     const { id } = await createChat();
@@ -180,6 +174,7 @@ const SparkyChat = () => {
     const { chatId } = target;
     deleteChat(chatId, {
       onSuccess: async () => {
+        drafts.drop(draftKey({ chatId }));
         await rotateChatConversationId(chatConversationKey(profileId, chatId));
         // Unless another chat was opened meanwhile.
         setOpened((prev) =>
@@ -403,7 +398,8 @@ const SparkyChat = () => {
                     chatId={current?.chatId}
                     onStartChat={startChat}
                     onReload={reload}
-                    takeDraft={takeDraft}
+                    takeDraft={() => drafts.take(shownDraftKey)}
+                    keepDraft={(draft) => drafts.keep(shownDraftKey, draft)}
                     onClearChat={handleClearChat}
                   />
                 )}

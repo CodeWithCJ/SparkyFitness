@@ -24,6 +24,8 @@ The website and the app show the same chats, and Sparky opens the one you used l
 
 You can open another chat, or close Sparky, while an answer is being written. Sparky finishes it, and it is there when you come back. The stop button ends the answer and keeps what was written so far.
 
+What you typed but did not send stays with its chat while you look at another one. Reloading the page, or leaving Sparky in the app, discards it.
+
 ### Core AI Features
 
 - **Food Recognition**: Analyze food photos for automatic logging and nutrition extraction

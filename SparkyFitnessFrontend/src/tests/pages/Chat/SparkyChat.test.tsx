@@ -13,8 +13,9 @@ jest.mock('@/pages/Chat/SparkyChatInterface', () => ({
   default: function Thread(props: {
     chatId: string | null | undefined;
     onStartChat: () => Promise<string>;
-    onReload: (draft: object) => void;
+    onReload: () => void;
     takeDraft: () => object | undefined;
+    keepDraft: (draft: object) => void;
   }) {
     const [mountedWith] = jest
       .requireActual<typeof import('react')>('react')
@@ -26,8 +27,9 @@ jest.mock('@/pages/Chat/SparkyChatInterface', () => ({
 let mockThread: {
   chatId: string | null | undefined;
   onStartChat: () => Promise<string>;
-  onReload: (draft: object) => void;
+  onReload: () => void;
   takeDraft: () => object | undefined;
+  keepDraft: (draft: object) => void;
 };
 let mockCoachId: string | null = null;
 let mockIsOpen = true;
@@ -306,14 +308,23 @@ it('leaves the thread alone that was opened while another was deleted', async ()
   expect(thread()).toBe('null');
 });
 
-it('gives what was not sent back to the same thread only', async () => {
-  const draft = { text: 'half a thought' };
+it('keeps what was not sent for each chat', async () => {
+  const draft = (text: string) => ({ text, attachments: [] });
+  const openRow = async (row: number) => {
+    await press(screen.getByRole('button', { expanded: false }).textContent!);
+    fireEvent.click(
+      within(screen.getAllByRole('listitem')[row]!).getAllByRole('button')[0]!
+    );
+  };
   render(<SparkyChat />);
-  act(() => mockThread.onReload(draft));
-  expect(mockThread.takeDraft()).toBe(draft);
-  expect(mockThread.takeDraft()).toBeUndefined();
-
-  act(() => mockThread.onReload(draft));
+  // As a thread does when it closes, and the next one when it opens.
+  mockThread.keepDraft(draft('for the training'));
   await press('New');
   expect(mockThread.takeDraft()).toBeUndefined();
+  mockThread.keepDraft(draft('for a new one'));
+  await openRow(0);
+  expect(mockThread.takeDraft()).toEqual(draft('for the training'));
+  expect(mockThread.takeDraft()).toBeUndefined();
+  await press('New');
+  expect(mockThread.takeDraft()).toEqual(draft('for a new one'));
 });

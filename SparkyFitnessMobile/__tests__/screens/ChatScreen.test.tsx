@@ -165,16 +165,41 @@ jest.mock('@assistant-ui/react-ai-sdk', () => ({
     messages?: unknown;
   }) => {
     const React: typeof import('react') = require('react');
-    React.useState(() => {
+    // All runtimes share one mocked composer, so a new one may clear it only
+    // after the old thread closed.
+    React.useInsertionEffect(() => {
       mockRuntimeMount();
-      return undefined;
-    });
+    }, []);
     mockRuntimeCallbacks = options as typeof mockRuntimeCallbacks;
     (global as any).__mockCapturedOnError = options?.onError;
     (global as any).__mockCapturedMessages = options?.messages;
-    return {};
+    return { thread: { composer: mockComposer } };
   },
 }));
+
+const mockComposer = {
+  getState: () => ({
+    text: mockPhotoState.__mockComposerText,
+    attachments: mockPhotoState.__mockComposerAttachments,
+  }),
+  setText: (value: string) => {
+    // By default the echo back through `composer.text` is synchronous. Set
+    // `__mockComposerDeferEchoes` to hold it so a test can drive the
+    // asynchronous echoes manually (assistant-ui lags the local input).
+    if (!(global as any).__mockComposerDeferEchoes) {
+      (global as any).__mockComposerText = value;
+    }
+    (global as any).__mockComposerSetText?.(value);
+  },
+  addAttachment: async (attachment: unknown) => {
+    await mockPhotoState.__mockComposerAddAttachment(attachment);
+  },
+  attachment: (selector: { id: string } | { index: number }) => ({
+    remove: async () => {
+      await mockPhotoState.__mockComposerRemoveAttachment(selector);
+    },
+  }),
+};
 
 const mockAuiListeners = new Map<string, Set<() => void>>();
 
@@ -188,29 +213,7 @@ jest.mock('@assistant-ui/react-native', () => {
     AssistantRuntimeProvider: ({ children }: any) =>
       React.createElement(React.Fragment, null, children),
     useAui: () => ({
-      composer: () => ({
-        getState: () => ({
-          text: mockPhotoState.__mockComposerText,
-          attachments: mockPhotoState.__mockComposerAttachments,
-        }),
-        setText: (value: string) => {
-          // By default the echo back through `composer.text` is synchronous. Set
-          // `__mockComposerDeferEchoes` to hold it so a test can drive the
-          // asynchronous echoes manually (assistant-ui lags the local input).
-          if (!(global as any).__mockComposerDeferEchoes) {
-            (global as any).__mockComposerText = value;
-          }
-          (global as any).__mockComposerSetText?.(value);
-        },
-        addAttachment: async (attachment: unknown) => {
-          await mockPhotoState.__mockComposerAddAttachment(attachment);
-        },
-        attachment: (selector: { id: string } | { index: number }) => ({
-          remove: async () => {
-            await mockPhotoState.__mockComposerRemoveAttachment(selector);
-          },
-        }),
-      }),
+      composer: () => mockComposer,
     }),
     useAuiEvent: (event: string, handler: () => void) => {
       React.useEffect(() => {
@@ -3311,6 +3314,40 @@ describe('ChatScreen with several chats', () => {
       }
     }
   );
+
+  it('keeps what was not sent for each chat', async () => {
+    const composer = global as unknown as { __mockComposerText: string };
+    mockRuntimeMount.mockImplementation(() => {
+      composer.__mockComposerText = '';
+      mockPhotoState.__mockComposerAttachments = [];
+    });
+    const photo = { id: 'p', name: 'meal.jpg', type: 'image', content: [] };
+    const addPhoto = mockPhotoState.__mockComposerAddAttachment;
+    addPhoto.mockClear();
+    try {
+      const screen = renderScreen();
+      await screen.findByTestId('composer-send');
+      composer.__mockComposerText = 'half a thought';
+      mockPhotoState.__mockComposerAttachments = [photo];
+      fireEvent.press(screen.getByTestId('chat-row-original'));
+      expect(composer.__mockComposerText).toBe('');
+      expect(addPhoto).not.toHaveBeenCalled();
+      composer.__mockComposerText = 'for the original';
+      fireEvent.press(screen.getByTestId('chat-row-c1'));
+      expect(composer.__mockComposerText).toBe('half a thought');
+      // Turning voice off mounts the composer again, but not the thread.
+      mockPhotoState.__mockComposerAttachments = [photo];
+      mockVoicePreferences.enabled = false;
+      screen.rerenderThread();
+      expect(addPhoto.mock.calls).toEqual([[photo]]);
+      mockPhotoState.__mockComposerAttachments = [];
+      fireEvent.press(screen.getByTestId('chat-row-original'));
+      expect(composer.__mockComposerText).toBe('for the original');
+    } finally {
+      mockRuntimeMount.mockReset();
+      mockVoicePreferences.enabled = true;
+    }
+  });
 
   it('saves a new chat once, also for two messages at a time', async () => {
     const screen = renderScreen();

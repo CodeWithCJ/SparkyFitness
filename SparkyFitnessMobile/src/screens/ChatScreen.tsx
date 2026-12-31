@@ -62,6 +62,7 @@ import {
   askedInConversation,
   chatApprovalResponsesReady,
   chatCallApproval,
+  createChatDrafts,
   ASK_USER_TOOL_NAME,
   readChatCoachMessage,
   readChatMessageCreatedAt,
@@ -1329,18 +1330,25 @@ function ComposerPhotoPickerButton({
 }
 
 type ChatComposer = ReturnType<ReturnType<typeof useAui>['composer']>;
-type ConnectComposer = (composer: ChatComposer) => () => void;
+type ChatDraft = Pick<
+  ReturnType<ChatComposer['getState']>,
+  'text' | 'attachments'
+>;
+type DraftProps = {
+  /** Gives, once, what was not sent when this thread was last closed. */
+  takeDraft: () => ChatDraft | undefined;
+  /** Runs as the thread closes. */
+  keepDraft: (draft: ChatDraft) => void;
+};
 
 /** The bottom input row. Send/Cancel stay on assistant-ui actions. */
 function Composer({
-  connectComposer,
   onStop,
   autoFocusReady,
   voiceServiceConfigId,
   voiceInputEnabled,
   onOpenLightbox,
 }: {
-  connectComposer: ConnectComposer;
   onStop: () => void;
   autoFocusReady: boolean;
   voiceServiceConfigId?: string | null;
@@ -1348,11 +1356,6 @@ function Composer({
   onOpenLightbox: (images: string[], index?: number) => void;
 }) {
   const { t } = useTranslation();
-  const aui = useAui();
-  useLayoutEffect(
-    () => connectComposer(aui.composer()),
-    [aui, connectComposer]
-  );
   const [recording, setRecording] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [pickerBusy, setPickerBusy] = useState(false);
@@ -1558,7 +1561,8 @@ function getLocalizedSuggestionLabel(
  * too unless it is a coach's thread, which can be read without one.
  */
 function ChatThread({
-  connectComposer,
+  takeDraft,
+  keepDraft,
   serverConfig,
   onRecovered,
   settledTurnId,
@@ -1576,7 +1580,7 @@ function ChatThread({
   onRunningChange,
   autoFocusReady,
   onClearChat,
-}: {
+}: DraftProps & {
   coachId: string | null;
   chatId: ChatId;
   hasChats: boolean;
@@ -1584,7 +1588,6 @@ function ChatThread({
   /** No AI provider: coach messages can be read but not answered. */
   readOnly: boolean;
   timeFormat?: EntryTimeFormat | null;
-  connectComposer: ConnectComposer;
   onClearChat: () => void;
   serverConfig: ServerConfig;
   onRecovered: (history: NonNullable<InitialMessages>, turnId: string) => void;
@@ -1611,6 +1614,30 @@ function ChatThread({
     onStartChat,
     initialMessages,
   });
+  // The latest, as the thread may have become a saved chat since it was opened.
+  const onClose = useRef(() => {});
+  useLayoutEffect(() => {
+    onClose.current = () => keepDraft(runtime.thread.composer.getState());
+  }, [runtime, keepDraft]);
+  // Here, not in the composer, which a voice setting can mount again.
+  useLayoutEffect(() => {
+    const { composer } = runtime.thread;
+    const draft = takeDraft();
+    if (draft?.text) composer.setText(draft.text);
+    for (const attachment of draft?.attachments ?? []) {
+      if (attachment.content)
+        void composer
+          .addAttachment({ ...attachment, content: attachment.content })
+          .catch((error: unknown) => {
+            addLog('Could not restore chat attachment', 'ERROR', [
+              String(error),
+            ]);
+          });
+    }
+    return () => onClose.current();
+    // Only when the thread opens and closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Keep the message list pinned to the bottom as content grows — but only
   // while the user is at the bottom: lands on the latest message on mount
@@ -1757,7 +1784,6 @@ function ChatThread({
           </Text>
         ) : (
           <Composer
-            connectComposer={connectComposer}
             onStop={stop}
             key={`${voiceInputEnabled}:${voiceServiceConfigId ?? 'system'}`}
             autoFocusReady={autoFocusReady}
@@ -1838,36 +1864,14 @@ export default function ChatScreen({
   // Remounting ChatThread by key resets the in-memory runtime (it ignores
   // `messages` changes after mount), so bump this to clear the thread.
   const [threadKey, setThreadKey] = useState(0);
-  const activeComposer = useRef<ChatComposer | undefined>(undefined);
-  const recoveryDraft = useRef<
-    | Pick<ReturnType<ChatComposer['getState']>, 'text' | 'attachments'>
-    | undefined
-  >(undefined);
-  const connectComposer = useCallback<ConnectComposer>((composer) => {
-    activeComposer.current = composer;
-    const draft = recoveryDraft.current;
-    recoveryDraft.current = undefined;
-    if (draft) {
-      if (draft.text) composer.setText(draft.text);
-      for (const attachment of draft.attachments) {
-        if (attachment.content)
-          void composer
-            .addAttachment({ ...attachment, content: attachment.content })
-            .catch((error: unknown) => {
-              addLog('Could not restore chat attachment', 'ERROR', [
-                String(error),
-              ]);
-            });
-      }
-    }
-    return () => {
-      activeComposer.current = undefined;
-    };
-  }, []);
+  // What was typed but not sent stays with its thread until the screen closes.
+  const [drafts] = useState(() => createChatDrafts<ChatDraft>());
+  const draftKey = (thread: { coachId: string } | { chatId: ChatId }) =>
+    JSON.stringify(thread);
+  const shownDraftKey = draftKey(coachId ? { coachId } : { chatId });
   const { mutate: markCoachRead } = useMarkCoachThreadRead();
   const onRecovered = useCallback(
     (messages: NonNullable<InitialMessages>, turnId: string) => {
-      recoveryDraft.current = activeComposer.current?.getState();
       setRestoredHistory({ messages, turnId, coachId, visit });
       setThreadKey((k) => k + 1);
       // The recovered history is on screen now, with any message that came in
@@ -2079,6 +2083,7 @@ export default function ChatScreen({
       () =>
         deleteChat(chat.id, {
           onSuccess: () => {
+            drafts.drop(draftKey({ chatId: chat.id }));
             if (chat.id === null) restartChatThread('original');
             // Unless another chat was opened meanwhile.
             setOpened((prev) =>
@@ -2106,7 +2111,6 @@ export default function ChatScreen({
       }
       // Another thread was opened meanwhile, and an older server clears all.
       if (hasChats && shownThreadId.current !== threadId) return;
-      recoveryDraft.current = undefined;
       setRestoredHistory(undefined);
       if (!hasChats) startChatConversation(serviceConfigId);
       setThreadKey((k) => k + 1);
@@ -2266,7 +2270,8 @@ export default function ChatScreen({
           </View>
         ) : (
           <ChatThread
-            connectComposer={connectComposer}
+            takeDraft={() => drafts.take(shownDraftKey)}
+            keepDraft={(draft) => drafts.keep(shownDraftKey, draft)}
             key={`${threadKey}:${visit}:${coachId ?? ''}`}
             coachId={coachId}
             chatId={chatId}

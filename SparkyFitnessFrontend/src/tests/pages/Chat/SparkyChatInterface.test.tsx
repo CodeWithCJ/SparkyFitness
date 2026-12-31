@@ -9,6 +9,7 @@ const mockMarkRead = jest.fn();
 const startChat = jest.fn();
 const reload = jest.fn();
 const mockTakeDraft = jest.fn();
+const mockKeepDraft = jest.fn();
 const mockComposer = {
   getState: () => ({ text: 'half a thought', attachments: [] }),
   setText: jest.fn(),
@@ -105,6 +106,7 @@ describe('SparkyChatInterface marking a coach thread read', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     expect(mockMarkRead).not.toHaveBeenCalled();
@@ -119,6 +121,7 @@ describe('SparkyChatInterface marking a coach thread read', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     expect(mockMarkRead).toHaveBeenCalledTimes(1);
@@ -135,6 +138,7 @@ describe('SparkyChatInterface marking a coach thread read', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     mockHistory = {
@@ -147,6 +151,7 @@ describe('SparkyChatInterface marking a coach thread read', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     expect(mockMarkRead).toHaveBeenCalledTimes(1);
@@ -160,6 +165,7 @@ describe('SparkyChatInterface marking a coach thread read', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     mockCoachId = null;
@@ -170,6 +176,7 @@ describe('SparkyChatInterface marking a coach thread read', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     expect(mockMarkRead).not.toHaveBeenCalled();
@@ -209,6 +216,7 @@ describe('which chat a message is sent to', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     expect(startChat).not.toHaveBeenCalled();
@@ -226,6 +234,7 @@ describe('which chat a message is sent to', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     expect(await send()).toEqual(sent);
@@ -244,6 +253,7 @@ describe('which chat a message is sent to', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     expect(jest.mocked(useChatRuntime).mock.lastCall![0]!.messages).toEqual([]);
@@ -256,6 +266,7 @@ describe('which chat a message is sent to', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     const { prepareSendMessagesRequest } = jest.mocked(AssistantChatTransport)
@@ -283,6 +294,7 @@ describe('which chat a message is sent to', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     expect(
@@ -297,6 +309,7 @@ describe('which chat a message is sent to', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     expect(await send()).toEqual({
@@ -317,6 +330,7 @@ describe('which chat a message is sent to', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     expect((await send()).chatId).toBeUndefined();
@@ -328,6 +342,7 @@ describe('which chat a message is sent to', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     expect(await send()).toEqual({
@@ -364,6 +379,7 @@ describe('leaving a thread while its answer is written', () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
   const send = async () =>
@@ -472,9 +488,7 @@ describe('leaving a thread while its answer is written', () => {
       const { resumable, fetch: join } = transport();
       expect(resumable.storage.getStreamId()).toBe('turn-1');
       await join('/turn', { method: 'GET' });
-      expect(reload.mock.calls).toEqual([
-        [{ text: 'half a thought', attachments: [] }],
-      ]);
+      expect(reload).toHaveBeenCalledTimes(1);
       view.unmount();
 
       open();
@@ -496,6 +510,7 @@ it('offers to try again when the messages do not load', () => {
       onStartChat={startChat}
       onReload={reload}
       takeDraft={mockTakeDraft}
+      keepDraft={mockKeepDraft}
     />
   );
   expect(screen.getByRole('alert')).toBeTruthy();
@@ -515,10 +530,34 @@ it('takes over what was not sent when it was loaded again', () => {
       onStartChat={startChat}
       onReload={reload}
       takeDraft={mockTakeDraft}
+      keepDraft={mockKeepDraft}
     />
   );
   expect(mockComposer.setText).toHaveBeenCalledWith('half');
   expect(mockComposer.addAttachment).toHaveBeenCalledWith(file);
+});
+
+it('hands over what was not sent as it closes, for the chat it has become', () => {
+  mockCoachId = null;
+  mockHistory = { data: [], dataUpdatedAt: Infinity };
+  const keepFor = { new: jest.fn(), saved: jest.fn() };
+  const chat = (chatId: string | undefined, keepDraft: jest.Mock) => (
+    <SparkyChatInterface
+      chatId={chatId}
+      onStartChat={startChat}
+      onReload={reload}
+      takeDraft={mockTakeDraft}
+      keepDraft={keepDraft}
+    />
+  );
+  const { rerender, unmount } = render(chat(undefined, keepFor.new));
+  rerender(chat('chat-1', keepFor.saved));
+  expect(keepFor.saved).not.toHaveBeenCalled();
+  unmount();
+  expect(keepFor.new).not.toHaveBeenCalled();
+  expect(keepFor.saved.mock.calls).toEqual([
+    [{ text: 'half a thought', attachments: [] }],
+  ]);
 });
 
 it('can stop an answer it cannot show', async () => {
@@ -546,6 +585,7 @@ it('can stop an answer it cannot show', async () => {
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     const { fetch: join } = jest.mocked(AssistantChatTransport).mock
@@ -589,6 +629,7 @@ it('says that it is checking on a message while the server is out of reach', asy
         onStartChat={startChat}
         onReload={reload}
         takeDraft={mockTakeDraft}
+        keepDraft={mockKeepDraft}
       />
     );
     const { fetch: post, resumable } = jest.mocked(AssistantChatTransport).mock

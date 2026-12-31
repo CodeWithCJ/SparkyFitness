@@ -49,7 +49,9 @@ import {
 import { useTranslation } from 'react-i18next';
 
 /** What was typed or attached but not sent. */
-type Draft = ReturnType<AssistantRuntime['thread']['composer']['getState']>;
+export type ChatDraft = ReturnType<
+  AssistantRuntime['thread']['composer']['getState']
+>;
 
 // Answers found finished when they were joined. Their messages are loaded
 // again, and never joined a second time.
@@ -67,10 +69,12 @@ interface SparkyChatInnerProps {
   chatId: string | null | undefined;
   /** Saves a new chat for its first message and gives its ID. */
   onStartChat: () => Promise<string>;
-  /** Loads the thread's saved messages again, and keeps what was not sent. */
-  onReload: (draft: Draft | undefined) => void;
-  /** Gives, once, what was not sent when this thread was loaded again. */
-  takeDraft: () => Draft | undefined;
+  /** Loads the thread's saved messages again. */
+  onReload: () => void;
+  /** Gives, once, what was not sent when this thread was last closed. */
+  takeDraft: () => ChatDraft | undefined;
+  /** Runs as the thread closes. */
+  keepDraft: (draft: ChatDraft) => void;
   /** No AI provider: coach messages can be read but not answered. */
   readOnly: boolean;
   history: Array<{
@@ -92,6 +96,7 @@ const SparkyChatInner = ({
   onStartChat,
   onReload,
   takeDraft,
+  keepDraft,
   readOnly,
 }: SparkyChatInnerProps) => {
   const { t } = useTranslation();
@@ -139,11 +144,7 @@ const SparkyChatInner = ({
     let isJoinWanted = true;
     let isLeft = false;
     let hasLeft = false;
-    let getDraft = (): Draft | undefined => undefined;
     return {
-      readDraftWith: (read: () => Draft) => {
-        getDraft = read;
-      },
       joinable,
       onSend: () => {
         isJoinWanted = false;
@@ -187,7 +188,7 @@ const SparkyChatInner = ({
           onWait: setIsWaiting,
           reload: (isSettled) => {
             if (isSettled && joinable) settledTurns.add(joinable);
-            onReload(getDraft());
+            onReload();
           },
         }),
       },
@@ -357,10 +358,12 @@ const SparkyChatInner = ({
     onError: showError,
   });
 
-  useEffect(() => {
-    const { composer } = runtime.thread;
-    turn.readDraftWith(() => composer.getState());
-  }, [runtime, turn]);
+  // The latest, as the thread may have become a saved chat since it was opened.
+  const onClose = useRef(() => {});
+  useLayoutEffect(() => {
+    onClose.current = () => keepDraft(runtime.thread.composer.getState());
+  }, [runtime, keepDraft]);
+  useLayoutEffect(() => () => onClose.current(), []);
   useEffect(() => {
     const draft = takeDraft();
     if (!draft) return;
@@ -381,7 +384,7 @@ const SparkyChatInner = ({
     // second or so.
     await pause(undefined);
     if (isLeaving.current) return;
-    onReload(runtime.thread.composer.getState());
+    onReload();
   };
 
   return (
@@ -449,9 +452,15 @@ const SparkyChatInterface = ({
   onStartChat,
   onReload,
   takeDraft,
+  keepDraft,
 }: Pick<
   SparkyChatInnerProps,
-  'onClearChat' | 'chatId' | 'onStartChat' | 'onReload' | 'takeDraft'
+  | 'onClearChat'
+  | 'chatId'
+  | 'onStartChat'
+  | 'onReload'
+  | 'takeDraft'
+  | 'keepDraft'
 >) => {
   const { user } = useAuth();
   const { activeUserId } = useActiveUser();
@@ -514,6 +523,7 @@ const SparkyChatInterface = ({
       onStartChat={onStartChat}
       onReload={onReload}
       takeDraft={takeDraft}
+      keepDraft={keepDraft}
       readOnly={!activeAIServiceSetting}
       activeAIServiceSetting={activeAIServiceSetting || null}
       // A chat not saved yet shares the original's cache entry.
