@@ -508,7 +508,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   }, [measurements, manualCustomMeasurements]);
 
   const { plans: activePlans } = useActiveWorkoutPlans(selectedDate);
-  const { data: timeOff } = useTrainingBreaks();
+  const { data: timeOff, refetch: refetchTimeOff } = useTrainingBreaks();
+  // The loaded day goes stale overnight; showing a later day means it is old.
+  useEffect(() => {
+    if (timeOff && selectedDate > timeOff.today) void refetchTimeOff();
+  }, [timeOff, selectedDate, refetchTimeOff]);
   const { enabled: followsProgram } = useRunProgram();
   // Nothing planned is due on a day off.
   const dayOff = useIsDayOff(selectedDate);
