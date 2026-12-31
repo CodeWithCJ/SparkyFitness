@@ -3000,12 +3000,17 @@ export function buildPresetUpdateExercises(
     changes.some(
       (change) =>
         change.exerciseId === undefined ||
-        fromPreset[change.position]?.exercise_id !== change.exerciseId
+        fromPreset[change.position]?.exercise_id !== change.exerciseId ||
+        // Two rows of one exercise cannot be told apart once one is removed.
+        fromPreset.filter((exercise) => exercise.exercise_id === change.exerciseId)
+          .length > 1
     )
   ) {
     return null;
   }
-  const performed = undoSessionAdjustment(fromSession, fromPreset, changes).map((exercise, index) => ({ ...exercise, sort_order: index }));
+  const performed = undoSessionAdjustment(fromSession, fromPreset, changes).map(
+    (exercise, index) => ({ ...exercise, sort_order: index })
+  );
 
   const equivalent =
     performed.length === fromPreset.length &&
