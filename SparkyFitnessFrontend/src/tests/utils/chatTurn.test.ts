@@ -67,9 +67,11 @@ describe('createTurnFetch', () => {
   const reload = jest.fn();
   const onWait = jest.fn();
   let isJoinWanted = true;
+  let hasLeft = false;
   const turnFetch = () =>
     createTurnFetch({
       getTurnId: () => 'turn-1',
+      hasLeft: () => hasLeft,
       isJoinWanted: () => isJoinWanted,
       reload,
       onWait,
@@ -88,6 +90,7 @@ describe('createTurnFetch', () => {
     reload.mockReset();
     onWait.mockReset();
     isJoinWanted = true;
+    hasLeft = false;
     globalThis.fetch = fetchMock;
     globalThis.Response = class {
       constructor(_body: null, init: { status: number }) {
@@ -215,10 +218,6 @@ describe('createTurnFetch', () => {
     await expect(
       turnFetch()('/chat/stream', { method: 'POST' })
     ).rejects.toThrow('Chat not found.');
-    fetchMock.mockResolvedValueOnce(reply(503));
-    expect((await turnFetch()('/chat/stream', { method: 'POST' })).status).toBe(
-      503
-    );
     expect(reload).not.toHaveBeenCalled();
   });
 
@@ -242,6 +241,37 @@ describe('createTurnFetch', () => {
       expect(reload.mock.calls).toEqual([[false]]);
       closing.abort();
       await ended;
+    });
+
+    it.each([
+      ['a proxy gave up on it', reply(504), reply(200)],
+      ['it cannot be followed here', reply(503), null],
+    ])('goes on when %s', async (_name, first, probe) => {
+      const closing = new AbortController();
+      fetchMock.mockResolvedValueOnce(first);
+      if (probe) fetchMock.mockResolvedValueOnce(probe);
+      const ended = expect(send(closing.signal)).rejects.toBeDefined();
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(reload.mock.calls).toEqual([[false]]);
+      closing.abort();
+      await ended;
+    });
+
+    it('still sends a message whose thread was left while it was prepared', async () => {
+      const leaving = new AbortController();
+      leaving.abort();
+      hasLeft = true;
+      fetchMock.mockResolvedValue(reply(200));
+      await expect(send(leaving.signal)).rejects.toBe(leaving.signal.reason);
+      expect(fetchMock.mock.calls).toEqual([
+        ['/chat/stream', { method: 'POST', signal: undefined }],
+      ]);
+
+      // Stop, on the other hand, ends it.
+      hasLeft = false;
+      fetchMock.mockReset().mockRejectedValue(leaving.signal.reason);
+      await expect(send(leaving.signal)).rejects.toBe(leaving.signal.reason);
+      expect(fetchMock.mock.lastCall![1].signal).toBe(leaving.signal);
     });
 
     it('takes the error of a proxy for no answer', async () => {

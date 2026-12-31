@@ -67,11 +67,12 @@ export const useDeleteChatMessage = () => {
   return async (id: string) => {
     await deleteChatMessage(id);
     const queryKey = [...chatbotKeys.all, 'history'];
+    // Also a load on its way, which may have the message still in it.
+    await queryClient.cancelQueries({ queryKey });
     queryClient.setQueriesData<Array<{ id: string }>>({ queryKey }, (entries) =>
       entries?.filter((entry) => entry.id !== id)
     );
-    // Loads again what was on its way with the message still in it. Cancelling
-    // instead would also end the first load of a chat opened meanwhile.
+    // Starts the cancelled loads again.
     void queryClient.invalidateQueries({ queryKey });
   };
 };

@@ -224,6 +224,9 @@ export default function ChatList({
             <>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={t('chat.list.rename', {
+                  defaultValue: 'Rename',
+                })}
                 onPress={() => {
                   setDraft(stage.chat.title ?? '');
                   setStage({ kind: 'rename', chat: stage.chat });
@@ -237,6 +240,9 @@ export default function ChatList({
               </Pressable>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={t('chat.list.delete', {
+                  defaultValue: 'Delete',
+                })}
                 onPress={() => {
                   dismiss();
                   onDelete(stage.chat);

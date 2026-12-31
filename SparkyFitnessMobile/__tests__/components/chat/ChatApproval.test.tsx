@@ -42,6 +42,7 @@ const mockState = {
 };
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({
+    cancelQueries: jest.fn(),
     invalidateQueries: jest.fn(),
     setQueriesData: jest.fn(),
   }),

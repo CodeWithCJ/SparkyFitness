@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button';
 import {
+  askedInConversation,
   chatApprovalResponsesReady,
   savedChatMessageMetadata,
 } from '@workspace/shared';
@@ -42,6 +43,7 @@ import {
   createTurnFetch,
   createTurnStorage,
   isApprovalBeingSaved,
+  pause,
   pendingTurnId,
   turnStreamUrl,
 } from '@/utils/chatTurn';
@@ -109,6 +111,7 @@ const SparkyChatInner = ({
   });
 
   const [isWaiting, setIsWaiting] = useState(false);
+  const [isStopping, setIsStopping] = useState(false);
   // The server finishes an answer whether or not it is watched. One still being
   // written when the thread opens is joined where it is.
   const [turn] = useState(() => {
@@ -119,13 +122,19 @@ const SparkyChatInner = ({
         : null;
     const storage = createTurnStorage(joinable);
     let hasSent = false;
+    let hasLeft = false;
     let getDraft = (): Draft | undefined => undefined;
     return {
       readDraftWith: (read: () => Draft) => {
         getDraft = read;
       },
+      joinable,
       onSend: () => {
         hasSent = true;
+        setIsWaiting(false);
+      },
+      setLeft: (left: boolean) => {
+        hasLeft = left;
       },
       storage,
       options: {
@@ -134,6 +143,7 @@ const SparkyChatInner = ({
         resumable: { storage, resumeApi: turnStreamUrl },
         fetch: createTurnFetch({
           getTurnId: storage.getStreamId,
+          hasLeft: () => hasLeft,
           isJoinWanted: () => !hasSent,
           onWait: setIsWaiting,
           reload: (isSettled) => {
@@ -149,10 +159,12 @@ const SparkyChatInner = ({
   const isLeaving = useRef(false);
   useLayoutEffect(() => {
     isLeaving.current = false;
+    turn.setLeft(false);
     return () => {
       isLeaving.current = true;
+      turn.setLeft(true);
     };
-  }, []);
+  }, [turn]);
 
   // Runtime tool-category selection, scoped to the active service and prefilled
   // from its full/core profile. getSelected() is stable and reads the latest
@@ -283,9 +295,11 @@ const SparkyChatInner = ({
             // Stable per-conversation ID. The server pins providers that need
             // session affinity (OpenCode Go) to it, and a message ends the
             // approvals waiting under it, so each chat has its own.
-            conversationId: await getChatConversationId(
-              chatConversationKey(profileId, coachId ?? sparkyChatId)
-            ),
+            conversationId:
+              askedInConversation(options.messages) ??
+              (await getChatConversationId(
+                chatConversationKey(profileId, coachId ?? sparkyChatId)
+              )),
             messages: processedMessages,
             turnId,
           },
@@ -331,7 +345,12 @@ const SparkyChatInner = ({
   }, []);
 
   const stopWaiting = async () => {
-    await endTurn(turn.storage.getStreamId(), true, false);
+    setIsStopping(true);
+    await endTurn(turn.joinable, true, false);
+    // Another server process notices the Stop, and saves what it has, within a
+    // second or so.
+    await pause(undefined);
+    if (isLeaving.current) return;
     onReload(runtime.thread.composer.getState());
   };
 
@@ -368,6 +387,7 @@ const SparkyChatInner = ({
           <Button
             variant="outline"
             size="sm"
+            disabled={isStopping}
             onClick={() => void stopWaiting()}
           >
             {t('chat.sparkyChatInterface.stopAnswer', 'Stop')}

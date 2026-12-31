@@ -204,6 +204,8 @@ const closed = (signal: AbortSignal | null | undefined) =>
 interface TurnFetchOptions {
   /** The turn being sent. */
   getTurnId: () => string | null;
+  /** Whether the thread went off screen. */
+  hasLeft: () => boolean;
   /** False once a message was sent: joining an older answer would mix them. */
   isJoinWanted: () => boolean;
   /**
@@ -219,12 +221,19 @@ interface TurnFetchOptions {
 export const createTurnFetch =
   ({
     getTurnId,
+    hasLeft,
     isJoinWanted,
     reload,
     onWait,
   }: TurnFetchOptions): typeof globalThis.fetch =>
   async (input, init) => {
     const isJoining = init?.method === 'GET';
+    // The thread was left while its message was being prepared.
+    if (!isJoining && init?.signal?.aborted && hasLeft()) {
+      const response = await fetch(input, { ...init, signal: undefined });
+      void response.body?.cancel().catch(() => {});
+      throw init.signal.reason;
+    }
     let pendingTries = 0;
     for (let tries = 1; ; tries++) {
       let response: Response;
@@ -268,6 +277,18 @@ export const createTurnFetch =
         if (response.status === 404 || response.status === 410) {
           reload(true);
           return new Response(null, { status: 204 });
+        }
+      }
+      // A proxy that gave up says nothing about the message, and 503 is also the
+      // server's own word for an answer that cannot be followed here.
+      if (!isJoining && [502, 503, 504].includes(response.status)) {
+        const turnId = getTurnId();
+        if (
+          turnId &&
+          (isTurnPending(response) || (await hasArrived(turnId, init)))
+        ) {
+          reload(false);
+          return closed(init?.signal);
         }
       }
       const error = await errorOf(response);

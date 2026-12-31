@@ -56,6 +56,24 @@ function parseChatTimestamp(value: unknown): Date | null {
   return null;
 }
 
+/**
+ * The conversation an approval was asked in, when the last message is one
+ * loaded from history. Each device has conversation IDs of its own, and the
+ * server takes an answer only under the one that asked.
+ */
+export function askedInConversation(
+  messages: readonly { role: string; metadata?: unknown }[]
+): string | undefined {
+  const last = messages.at(-1);
+  if (last?.role !== 'assistant') return undefined;
+  const { metadata } = last;
+  const id: unknown =
+    metadata && typeof metadata === 'object'
+      ? Reflect.get(metadata, 'chat_conversation_id')
+      : undefined;
+  return typeof id === 'string' ? id : undefined;
+}
+
 export function savedChatMessageMetadata(
   metadata: unknown,
   id: string,

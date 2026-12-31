@@ -70,12 +70,13 @@ export default function OutsideSourceLine({
     setFailed(false);
     try {
       await deleteChatMessage(saved);
+      // Also a load on its way, which may have the message still in it.
+      await queryClient.cancelQueries({ queryKey: chatHistoryQueryKey });
       queryClient.setQueriesData<{ id: string }[]>(
         { queryKey: chatHistoryQueryKey },
         (entries) => entries?.filter((entry) => entry.id !== saved)
       );
-      // Loads again what was on its way with the message still in it. Cancelling
-      // instead would also end the first load of a chat opened meanwhile.
+      // Starts the cancelled loads again.
       void queryClient.invalidateQueries({ queryKey: chatHistoryQueryKey });
       await aui.message().delete();
     } catch {

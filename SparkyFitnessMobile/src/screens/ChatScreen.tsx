@@ -18,6 +18,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   TextInput,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -53,6 +54,7 @@ import {
 import { useChatRuntime } from '@assistant-ui/react-ai-sdk';
 import { chatFetch, NativeChatTransport } from '../services/api/chatTransport';
 import {
+  askedInConversation,
   chatApprovalResponsesReady,
   chatCallApproval,
   ASK_USER_TOOL_NAME,
@@ -77,7 +79,12 @@ import {
   useRenameSparkyChat,
   useSparkyChats,
 } from '../hooks/useSparkyChats';
-import { chatThreadQueryKey, sparkyChatsQueryKey } from '../hooks/queryKeys';
+import {
+  chatThreadQueryKey,
+  coachSettingsQueryKey,
+  coachUnreadQueryKey,
+  sparkyChatsQueryKey,
+} from '../hooks/queryKeys';
 import { coachName } from '../utils/coachLabels';
 import { useCoachTemplateText } from '../hooks/useCoachTemplateText';
 import Icon from '../components/Icon';
@@ -230,7 +237,24 @@ function useSparkyChatRuntime({
   // A new chat gets its ID with the first message, while the thread stays.
   const [savedChat] = useState(() => {
     let id = chatId;
+    let hasLeft = false;
     return {
+      setLeft: (left: boolean) => {
+        hasLeft = left;
+      },
+      fetch: (async (input, init) => {
+        // The thread was left while its new chat was being saved. The message
+        // still goes out, and the server answers it.
+        if (init?.signal?.aborted && hasLeft) {
+          const response = await chatFetch(input, {
+            ...init,
+            signal: undefined,
+          });
+          void response.body?.cancel().catch(() => {});
+          throw init.signal.reason;
+        }
+        return chatFetch(input, init);
+      }) as typeof chatFetch,
       getId: () => id ?? null,
       isSaved: () => id !== undefined,
       save: async (create: () => Promise<string>) => {
@@ -238,6 +262,11 @@ function useSparkyChatRuntime({
       },
     };
   });
+  // A layout effect: the runtime aborts before other effects are cleaned up.
+  useLayoutEffect(() => {
+    savedChat.setLeft(false);
+    return () => savedChat.setLeft(true);
+  }, [savedChat]);
   const reportError = useCallback(
     (error: Error) => {
       addLog('Chat stream error', 'ERROR', [error?.message ?? String(error)]);
@@ -267,7 +296,7 @@ function useSparkyChatRuntime({
       new NativeChatTransport({
         api: `${normalizeUrl(serverConfig.url)}/api/chat/stream`,
         // expo/fetch exposes a real ReadableStream body; RN's global fetch does not.
-        fetch: chatFetch,
+        fetch: savedChat.fetch,
         // Resolved per request so auth/proxy headers stay current.
         headers: async () => {
           const config = await getActiveServerConfig();
@@ -293,6 +322,7 @@ function useSparkyChatRuntime({
             );
             // A coach's thread is not a chat; the server refuses both together.
             const savedId = coachId ? null : savedChat.getId();
+            const askedIn = askedInConversation(messages);
             return {
               body: {
                 ...body,
@@ -307,6 +337,7 @@ function useSparkyChatRuntime({
                   chatId: savedId,
                   conversationId: `${conversationId}:${savedId}`,
                 }),
+                ...(askedIn && { conversationId: askedIn }),
                 ...(turnId && { turnId }),
               },
             };
@@ -1594,7 +1625,13 @@ function ChatThread({
         <View style={{ flex: 1 }}>
           {!readOnly && (
             <ThreadPrimitive.Empty>
-              <View className="flex-1 items-center justify-center p-8">
+              {/* Over the empty message list, which takes half the height. With
+                  the keyboard open there is less room than this needs. */}
+              <ScrollView
+                style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
+                contentContainerClassName="grow items-center justify-center px-8 py-4"
+                keyboardShouldPersistTaps="handled"
+              >
                 <Text className="text-text-muted text-center text-base mb-6">
                   {t('chat.emptyPrompt', {
                     defaultValue:
@@ -1623,7 +1660,7 @@ function ChatThread({
                     </ThreadPrimitive.Suggestion>
                   ))}
                 </View>
-              </View>
+              </ScrollView>
             </ThreadPrimitive.Empty>
           )}
 
@@ -1881,13 +1918,17 @@ export default function ChatScreen({
     !!coachId || (chatId !== undefined && opened?.startedIn === undefined);
   const {
     data: loadedHistory,
+    isPending: isHistoryPending,
     isLoading: isHistoryLoading,
     isError: isHistoryError,
     refetch: refetchHistory,
   } = useChatHistory({ enabled: !!baseUrl && loadsHistory, coachId, chatId });
   // A chat not saved yet shares the original's cache entry.
   const historyData = loadsHistory ? loadedHistory : undefined;
-  const loadingHistory = loadsHistory && isHistoryLoading;
+  // Also pending for a moment, without loading, when a deleted message starts
+  // the load again.
+  const loadingHistory =
+    !!baseUrl && loadsHistory && (isHistoryLoading || isHistoryPending);
   const historyFailed = loadsHistory && isHistoryError;
 
   const initialMessages = restoredHistory?.messages ?? historyData ?? [];
@@ -1995,7 +2036,11 @@ export default function ChatScreen({
       await clear();
       // Reset the raw (pre-select) cache so a remount seeds an empty thread.
       queryClient.setQueryData(chatThreadQueryKey(coachId, null), []);
-      if (hasChats && coachId) restartChatThread(coachId);
+      if (hasChats && coachId) {
+        restartChatThread(coachId);
+        void queryClient.invalidateQueries({ queryKey: coachUnreadQueryKey });
+        void queryClient.invalidateQueries({ queryKey: coachSettingsQueryKey });
+      }
       // Another thread was opened meanwhile, and an older server clears all.
       if (hasChats && shownThreadId.current !== threadId) return;
       recoveryDraft.current = undefined;

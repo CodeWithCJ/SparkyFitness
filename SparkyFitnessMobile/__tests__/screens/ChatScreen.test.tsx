@@ -3174,6 +3174,44 @@ describe('ChatScreen with several chats', () => {
     expect(conversation()).not.toBe(before);
   });
 
+  it('answers an approval in the conversation that asked, also from another device', async () => {
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    const { body } = (await mockTransportOptions.prepareSendMessagesRequest!({
+      messages: [
+        {
+          role: 'assistant',
+          parts: [],
+          metadata: { chat_conversation_id: 'in the browser' },
+        },
+      ],
+    })) as { body: Record<string, unknown> };
+    expect(body.conversationId).toBe('in the browser');
+  });
+
+  it('still sends a first message whose chat was left while it was saved', async () => {
+    jest
+      .mocked(expoFetch)
+      .mockReset()
+      .mockResolvedValue({ ok: true } as never);
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    fireEvent.press(screen.getByTestId('chat-list-new'));
+    const { fetch } = mockTransportOptions as unknown as {
+      fetch: typeof globalThis.fetch;
+    };
+    const leaving = new AbortController();
+    fireEvent.press(screen.getByTestId('chat-row-original'));
+    leaving.abort();
+    await expect(
+      fetch('/stream', { method: 'POST', signal: leaving.signal })
+    ).rejects.toBe(leaving.signal.reason);
+    expect(expoFetch).toHaveBeenCalledWith('/stream', {
+      method: 'POST',
+      signal: undefined,
+    });
+  });
+
   it('tries to save a new chat again after a failure', async () => {
     const screen = renderScreen();
     await screen.findByTestId('composer-send');

@@ -69,18 +69,22 @@ it('shows the question again when its answer failed before it was saved', async 
   expect(result.current.data).toEqual(open);
 });
 
-it('deletes a message without ending the first load of another chat', async () => {
+it('never brings a deleted message back with a load that was on its way', async () => {
+  const early = answer('output-available');
   let loaded: (messages: never) => void = () => {};
-  load.mockReturnValue(new Promise((resolve) => (loaded = resolve)));
+  load
+    .mockReturnValueOnce(new Promise((resolve) => (loaded = resolve)))
+    .mockResolvedValue([]);
   const { result } = renderHook(
     () => ({ query: useHistory('c1'), remove: useDeleteChatMessage() }),
     { wrapper: setup() }
   );
-  await act(() => result.current.remove('m1'));
-  expect(deleteChatMessage).toHaveBeenCalledWith('m1');
+  await act(() => result.current.remove('a1'));
+  expect(deleteChatMessage).toHaveBeenCalledWith('a1');
   await act(async () => {
-    loaded(answer('output-available') as never);
+    loaded(early as never);
     await jest.advanceTimersByTimeAsync(10);
   });
-  expect(result.current.query.data).toHaveLength(1);
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(result.current.query.data).toEqual([]);
 });

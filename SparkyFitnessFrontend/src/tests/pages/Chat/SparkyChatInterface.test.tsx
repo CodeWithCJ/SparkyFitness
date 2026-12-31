@@ -25,6 +25,9 @@ let mockHistory: {
 };
 
 jest.mock('@workspace/shared', () => ({
+  askedInConversation:
+    jest.requireActual<typeof import('@workspace/shared')>('@workspace/shared')
+      .askedInConversation,
   chatApprovalResponsesReady: jest.fn(),
   savedChatMessageMetadata: () => undefined,
 }));
@@ -243,6 +246,33 @@ describe('which chat a message is sent to', () => {
       />
     );
     expect(jest.mocked(useChatRuntime).mock.lastCall![0]!.messages).toEqual([]);
+  });
+
+  it('answers an approval in the conversation that asked, also from another device', async () => {
+    render(
+      <SparkyChatInterface
+        chatId="chat-1"
+        onStartChat={startChat}
+        onReload={reload}
+        takeDraft={mockTakeDraft}
+      />
+    );
+    const { prepareSendMessagesRequest } = jest.mocked(AssistantChatTransport)
+      .mock.lastCall![0] as unknown as {
+      prepareSendMessagesRequest: (
+        options: object
+      ) => Promise<{ body: { conversationId: string } }>;
+    };
+    const { body } = await prepareSendMessagesRequest({
+      messages: [
+        {
+          role: 'assistant',
+          metadata: { chat_conversation_id: 'on the phone' },
+        },
+      ],
+      body: {},
+    });
+    expect(body.conversationId).toBe('on the phone');
   });
 
   it('names the profile it is for', () => {
@@ -474,6 +504,10 @@ it('can stop an answer it cannot show', async () => {
     await act(() => jest.advanceTimersByTimeAsync(0));
     expect(screen.getByRole('status')).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole('button')));
+    expect(screen.getByRole('button')).toHaveProperty('disabled', true);
+    expect(reload).not.toHaveBeenCalled();
+    // By then the server has saved what was written.
+    await act(() => jest.advanceTimersByTimeAsync(2000));
     expect(mockEndTurn).toHaveBeenCalledWith('slow', true, false);
     expect(reload).toHaveBeenCalledTimes(1);
     closing.abort();
