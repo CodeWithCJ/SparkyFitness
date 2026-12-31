@@ -59,7 +59,7 @@ Never use it to decide whether you are fit to drive, operate machinery or do any
 
 ## Show or hide it
 
-By default, the card appears at the bottom of the website Diary and after the caffeine card on the app's Dashboard. On the website, **Customize layout** hides the **Estimated Blood Alcohol** widget. In the app, press and hold the Dashboard page tab to open its editor. Select **Blood Alcohol Estimate** and choose **Remove from page** to hide it.
+By default, the card appears at the bottom of the website Diary and after the caffeine card on the app's Dashboard. On the website, **Customize layout** hides the **Estimated Blood Alcohol** widget. In the app, go to **Settings → App Settings → Dashboard → Dashboard pages** and tap the page you want to edit. Select **Blood Alcohol Estimate**, choose **Remove from page**, then tap **Done** to save.
 
 **Private.** Only you see this card. It does not show when you open someone else's diary. The **AI assistant and MCP server** can read it for you, with the same warning, and they never name a time when you reach zero.
 
