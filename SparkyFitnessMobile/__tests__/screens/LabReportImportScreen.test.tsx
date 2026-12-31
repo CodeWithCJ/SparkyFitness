@@ -61,6 +61,10 @@ jest.mock('../../src/services/labReportPicker', () => ({
   pickLabReportFromLibrary: jest.fn(),
   pickLabReportFromCamera: jest.fn(),
 }));
+const mockFeatures = { on: true };
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({ isEnabled: () => mockFeatures.on }),
+}));
 
 const scanned = {
   report: {
@@ -96,6 +100,7 @@ describe('LabReportImportScreen', () => {
     jest.clearAllMocks();
     mockMarkers = [];
     mockAliases = [];
+    mockFeatures.on = true;
     jest.mocked(useScanLabReport).mockReturnValue({
       mutateAsync: jest.fn().mockResolvedValue(scanned),
       isPending: false,
@@ -650,5 +655,11 @@ describe('LabReportImportScreen', () => {
     scanGives({ ...scanned.report, collected_on: null });
     const { getByText } = await openReview();
     expect(getByText(/The test date could not be read/)).toBeTruthy();
+  });
+
+  it('closes itself when the feature has been turned off', () => {
+    mockFeatures.on = false;
+    render(<LabReportImportScreen navigation={navigation} route={route} />);
+    expect(navigation.goBack).toHaveBeenCalled();
   });
 });

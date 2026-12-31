@@ -27,6 +27,7 @@ import LabStatusBadge from '../components/labs/LabStatusBadge';
 import LabFastingPicker from '../components/labs/LabFastingPicker';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import {
   useLabMarkerAliases,
   useLabMarkerNames,
@@ -112,6 +113,13 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   const [textSecondary] = useCSSVariable(['--color-text-secondary']) as [
     string,
   ];
+  const { isEnabled } = useMobileFeatures();
+  const featureOn = isEnabled('labResults');
+  // A screen reached after the feature was turned off (an old navigation
+  // state or link) closes instead of letting a report be imported.
+  useEffect(() => {
+    if (!featureOn) navigation.goBack();
+  }, [featureOn, navigation]);
 
   const { markers, labels: namedLabels } = useLabMarkers();
   const aliases = useLabMarkerAliases();
