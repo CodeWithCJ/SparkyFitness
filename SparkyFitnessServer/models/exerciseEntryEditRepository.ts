@@ -64,7 +64,8 @@ export async function getEditById(
   client: PoolClient,
   editId: string
 ): Promise<ActivityEditRow | null> {
-  const { rows } = await client.query<ActivityEditRow>(`SELECT ${EDIT_COLUMNS} FROM exercise_entry_edits
+  const { rows } = await client.query<ActivityEditRow>(
+    `SELECT ${EDIT_COLUMNS} FROM exercise_entry_edits
      WHERE id = $1 AND kind = 'trim'`,
     [editId]
   );
