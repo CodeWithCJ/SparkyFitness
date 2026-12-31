@@ -164,6 +164,26 @@ describe('split clock', () => {
     expect(seconds()).toEqual([300, 120]);
   });
 
+  it('will not clear a middle part while a later one is done', () => {
+    start();
+    tap('1', 300);
+    tap('2', 420);
+    tap('3', 720);
+    store().clearExerciseCompletions('ex-1');
+    expect(seconds()).toEqual([300, 120, 300]);
+    store().clearExerciseCompletions('ex-2');
+    expect(seconds()).toEqual([300, 120]);
+  });
+
+  it('forgets the part starts when every completion is cleared', () => {
+    start();
+    tap('1', 300);
+    tap('2', 420);
+    store().clearAllCompletions();
+    expect(store().setStartedAt).toEqual({});
+    expect(seconds()).toEqual([]);
+  });
+
   it('keeps the total when a split is edited', () => {
     start();
     tap('1', 300);

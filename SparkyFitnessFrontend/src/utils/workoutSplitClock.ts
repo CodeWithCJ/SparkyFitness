@@ -212,10 +212,13 @@ export function undoSplit(draft: WorkoutPlaybackDraft): WorkoutPlaybackDraft {
     return patchSets(draft, new Map([[index, { started_at: null }]]));
   }
   if (index === 0) return draft;
-  return patchSets(
-    draft,
-    new Map([[index - 1, { completed: false, completed_at: null }]])
-  );
+  const reopened = new Map<number, Partial<WorkoutPlaybackSetDraft>>([
+    [index - 1, { completed: false, completed_at: null }],
+  ]);
+  // Without transitions a part starts when the one before it ends, so the
+  // start left on the part after it by an earlier tap must not outlive this.
+  if (!draft.split_transitions) reopened.set(index, { started_at: null });
+  return patchSets(draft, reopened);
 }
 
 /** Moves `deltaSec` into finished part `index` from its neighbor. */

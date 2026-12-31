@@ -123,7 +123,7 @@ CrossFit and functional fitness workouts require specialized scoring parameters.
 
 ### Split clock and hybrid races
 
-The split clock times a For Time workout part by part, so you see where the time went. Each set is one part, ended with one large button. It works in the app and on the web. Turn it on with **Split clock** at the top of the workout; it is on already when runs make up every other exercise.
+The split clock times a For Time workout part by part, so you see where the time went. Each set is one part, ended with one large button. It works in the app and on the web. Turn it on with **Split clock** at the top of the workout; it is on already for a workout made from a race template, where runs make up every other exercise.
 
 | Control | What it does |
 | :--- | :--- |

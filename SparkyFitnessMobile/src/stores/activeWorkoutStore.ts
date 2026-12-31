@@ -3014,6 +3014,19 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           }
         }
         if (!changed) return;
+        // On the split clock a middle part cannot be cleared while a later one
+        // is done, as with uncompleteSet.
+        if (isSplitClockOn(state)) {
+          const firstCleared = state.steps.findIndex(
+            (s) => state.completedSetIds[s.setId] != null && next[s.setId] == null
+          );
+          const laterDone =
+            firstCleared >= 0 &&
+            state.steps
+              .slice(firstCleared + 1)
+              .some((s) => next[s.setId] != null);
+          if (laterDone) return;
+        }
 
         // Same cursor invariant as uncompleteSet: land on the earliest
         // uncompleted step, clearing a now-stale rest if the cursor moved.
@@ -3042,6 +3055,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         set({
           completedSetIds: {},
           prSetIds: {},
+          setStartedAt: isSplitClockOn(state) ? {} : state.setStartedAt,
           // Rewind the cursor to the first step and drop any running rest.
           activeSetId: state.steps[0]?.setId ?? null,
           rest: READY_REST,

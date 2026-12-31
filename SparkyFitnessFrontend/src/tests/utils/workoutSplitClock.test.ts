@@ -90,6 +90,17 @@ describe('web split clock', () => {
     );
   });
 
+  it('starts a part again from the end of the one before it after two undos', () => {
+    let draft = undoSplit(undoSplit(race()));
+    draft = tapSplit(draft, at(800));
+    draft = tapSplit(draft, at(900));
+    const summary = draftSplitSummary(draft)!;
+    expect(summary.splits.map((s) => s.seconds)).toEqual([300, 120, 80, 100]);
+    expect(draft.exercises[3]!.sets[0]!.started_at).toBe(
+      new Date(at(800)).toISOString()
+    );
+  });
+
   it('moves time to a neighbour without changing the total', () => {
     const summary = draftSplitSummary(adjustSplit(race(), 0, -5, at(900)))!;
     expect(summary.splits.map((s) => s.seconds)).toEqual([295, 125, 310, 170]);

@@ -623,6 +623,18 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const handleUncompleteSet = useCallback(
     (pointer: WorkoutSetPointer) => {
       updateDraft((currentDraft) => {
+        // On the split clock only the latest finished part can be reopened: a
+        // middle one would leave the parts after it starting from a gone time.
+        if (isSplitClockOn(currentDraft)) {
+          const done = draftSplitSummary(currentDraft)?.splits.length ?? 0;
+          const latest = listWorkoutSetPointers(currentDraft)[done - 1];
+          if (
+            latest?.exerciseIndex !== pointer.exerciseIndex ||
+            latest.setIndex !== pointer.setIndex
+          ) {
+            return currentDraft;
+          }
+        }
         const updated = toggleWorkoutSetCompletion(
           setWorkoutPlaybackPointer(currentDraft, pointer),
           pointer
