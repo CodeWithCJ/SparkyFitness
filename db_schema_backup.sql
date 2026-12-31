@@ -3227,6 +3227,7 @@ CREATE TABLE public.custom_categories (
     schedule_interval_days integer,
     schedule_start_date date,
     reminder_times text[],
+    is_archived boolean DEFAULT false NOT NULL,
     CONSTRAINT custom_categories_frequency_check CHECK ((frequency = ANY (ARRAY['All'::text, 'Daily'::text, 'Hourly'::text]))),
     CONSTRAINT custom_categories_notes_length_check CHECK (((notes IS NULL) OR (char_length(notes) <= 500))),
     CONSTRAINT custom_categories_routine_boolean_check CHECK (((NOT is_routine) OR (data_type = 'boolean'::text))),
