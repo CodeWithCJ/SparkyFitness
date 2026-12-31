@@ -111,9 +111,7 @@ const ActivityMapScreen: React.FC<Props> = ({ navigation }) => {
     [all]
   );
   const years = useMemo(
-    () => [
-      ...new Set(all.map((activity) => activity.entry_date.slice(0, 4))),
-    ],
+    () => [...new Set(all.map((activity) => activity.entry_date.slice(0, 4)))],
     [all]
   );
   // A choice a refresh has taken away falls back to All.
