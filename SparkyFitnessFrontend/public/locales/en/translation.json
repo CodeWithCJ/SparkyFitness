@@ -10504,6 +10504,38 @@
     "watts": "W"
   },
   "exerciseAnalytics": {
+    "activityMap": {
+      "title": "Everywhere you have been",
+      "description": "All your GPS activities on one map. The more often you use a street, the stronger its line. Only you can see this.",
+      "loading": "Loading your map...",
+      "error": "Your map could not be loaded. Please try again later.",
+      "empty": "No GPS activities yet. Record one in the mobile app, connect a watch or service, or import a FIT, GPX or TCX file.",
+      "sport": "Sport",
+      "allSports": "All sports",
+      "year": "Year",
+      "allTime": "All time",
+      "recent": "Highlight the last {{days}} days",
+      "hideHome": "Hide my home",
+      "hideHomeNote": "Taking a screenshot? Hide my home leaves out 200 m around where each activity starts and ends. An activity that started somewhere else and passes your home still shows it.",
+      "total_one": "{{activities}} activity, {{distance}}",
+      "total_other": "{{activities}} activities, {{distance}}",
+      "pending_one": "Still adding {{count}} older activity.",
+      "pending_other": "Still adding {{count}} older activities.",
+      "clickHint": "Click a line to see the activities there.",
+      "nothingHere": "No activities there. Click closer to a line.",
+      "here": "Activities here: {{total}}",
+      "sports": {
+        "running": "Running",
+        "cycling": "Cycling",
+        "walking": "Walking",
+        "hiking": "Hiking",
+        "swimming": "Swimming",
+        "rowing": "Rowing",
+        "fitness_equipment": "Gym Cardio",
+        "strength": "Strength",
+        "other": "Other"
+      }
+    },
     "finder": {
       "title": "Activity Interrogation & Distance Search",
       "description": "Query and compare past activities by distance milestones, routes, or keywords (e.g. Half Marathons, 10ks, 5ks).",
