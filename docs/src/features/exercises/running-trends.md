@@ -40,9 +40,12 @@ The line needs a heart rate for at least half of the running, and zones. If the 
 
 On the web, the same **Cardio & GPS** view has one map with every GPS activity you have: runs, rides, walks and hikes. Each one is a thin, see-through line, so the streets you use most look strongest. The map opens on the area where you are most active.
 
-- **Sport** and **Year** narrow the map. The line under them counts what is shown, such as "412 activities, 2,130 mi".
-- **Highlight the last 90 days** draws your recent activities in a second colour.
-- **Click a line** to list the activities that went there, newest first. Choose one to open it.
+| Control | What it does |
+| --- | --- |
+| **Sport** and **Year** | Narrow the map. The line under them counts what is shown, such as "412 activities, 2,130 mi". |
+| **Highlight the last 90 days** | Draws your recent activities in a second colour. |
+| **Hide my home** | Leaves out 200 m around where each activity started and ended, for screenshots. |
+| **Click a line** | Lists the activities that went there, newest first. Choose one to open it. |
 
 **Only you can see this map.** It shows where you live, so nobody acting for you in [family sharing](/features/family-friends-sharing) sees it, whatever you share with them. Like the other maps, the background comes from OpenStreetMap, which sees the area you look at but not your activities.
 

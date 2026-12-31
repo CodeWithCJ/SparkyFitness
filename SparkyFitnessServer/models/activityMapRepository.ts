@@ -35,7 +35,8 @@ const TRACKS_SQL = `
   CROSS JOIN LATERAL (
     SELECT CONCAT_WS(':',
       EXTRACT(EPOCH FROM g.updated_at), pg_column_size(g.points),
-      EXTRACT(EPOCH FROM ee.updated_at), EXTRACT(EPOCH FROM d.updated_at)
+      EXTRACT(EPOCH FROM ee.updated_at), EXTRACT(EPOCH FROM d.updated_at),
+      ee.exercise_name
     ) AS track_revision
   ) r
   WHERE ($1::uuid IS NULL OR ee.user_id = $1)

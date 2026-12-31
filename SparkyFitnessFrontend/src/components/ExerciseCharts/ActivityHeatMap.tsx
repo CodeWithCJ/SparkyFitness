@@ -372,6 +372,7 @@ export const ActivityHeatMap = ({
             'exerciseAnalytics.activityMap.total',
             '{{activities}} activities, {{distance}}',
             {
+              count: matching.length,
               activities: new Intl.NumberFormat(i18n.language).format(
                 matching.length
               ),
