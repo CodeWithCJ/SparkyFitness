@@ -261,23 +261,33 @@ export function linesPassNear(
 const AREA_DEGREES = 0.2;
 
 /**
- * The part of the world with the most activities, so a map opens on home
- * rather than zoomed out over every holiday. Null with nothing to show.
- */
-/**
- * The bounds of some points, with the western side counted past 180 when they
- * cross the date line, so the area stays small.
+ * The bounds of some points. Across the date line the plain bounds span the
+ * whole world, so the interval is the circle left after its widest empty gap.
  */
 function unwrappedBounds(points: readonly MapPoint[]): RouteBounds | null {
   const bounds = routeBounds(points);
-  if (bounds && bounds.maxLon - bounds.minLon > 180) {
-    return routeBounds(
-      points.map((p) => (p.lon < 0 ? { ...p, lon: p.lon + 360 } : p))
-    );
+  if (!bounds || bounds.maxLon - bounds.minLon <= 180) return bounds;
+  const lons = points.map((p) => p.lon).sort((a, b) => a - b);
+  let widest = lons[0]! + 360 - lons[lons.length - 1]!;
+  let split = -1;
+  for (let i = 0; i < lons.length - 1; i++) {
+    const gap = lons[i + 1]! - lons[i]!;
+    if (gap > widest) {
+      widest = gap;
+      split = i;
+    }
   }
-  return bounds;
+  if (split < 0) return bounds;
+  const cut = lons[split]!;
+  return routeBounds(
+    points.map((p) => (p.lon <= cut ? { ...p, lon: p.lon + 360 } : p))
+  );
 }
 
+/**
+ * The part of the world with the most activities, so a map opens on home
+ * rather than zoomed out over every holiday. Null with nothing to show.
+ */
 export function busiestMapArea(
   activities: readonly (readonly (readonly MapPoint[])[])[]
 ): RouteBounds | null {
