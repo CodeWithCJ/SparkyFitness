@@ -32,6 +32,7 @@ import {
   mergeCameraGuides,
   removeMark,
   splitByView,
+  summarizeCameraGuide,
   type BodySide,
   type CameraGuide,
   type CameraView,
@@ -45,6 +46,7 @@ import {
 import FormHeightGraph, {
   type FormHeightPoint,
 } from '../components/repCounting/FormHeightGraph';
+import FormSafetyNoticeModal from '../components/repCounting/FormSafetyNoticeModal';
 import PoseOverlay from '../components/repCounting/PoseOverlay';
 import SegmentedControl from '../components/SegmentedControl';
 import Button from '../components/ui/Button';
@@ -67,10 +69,12 @@ import {
 import { addLog } from '../services/LogService';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import {
+  FORM_SAFETY_NOTICE_VERSION,
   getFormCheckLabel,
   getFormCueText,
   getFormPhaseLabels,
   getFormSafetyNoticeCopy,
+  getFormViewLabel,
 } from '../utils/formFeedbackCopy';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -105,24 +109,44 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const formDepthGoalByExercise = useAppPreferencesStore(
     (s) => s.formDepthGoalByExercise
   );
+  const formSafetyNoticeVersion = useAppPreferencesStore(
+    (s) => s.formSafetyNoticeVersion
+  );
+  const setFormSafetyNoticeVersion = useAppPreferencesStore(
+    (s) => s.setFormSafetyNoticeVersion
+  );
+  const setFormCuesEnabled = useAppPreferencesStore(
+    (s) => s.setFormCuesEnabled
+  );
   const [accent, warning, text] = useCSSVariable([
     '--color-accent-primary',
     '--color-text-warning',
     '--color-text-primary',
   ]) as string[];
 
-  const [joint, setJoint] = useState<RepJoint>(defaults.joint);
-  const [side, setSide] = useState<BodySide | 'clearer'>('clearer');
-  const [view, setView] = useState<CameraView>(defaults.view);
-  const [slowMotion, setSlowMotion] = useState(false);
-  const [playAsLive, setPlayAsLive] = useState(false);
-  const [selectedPartIdx, setSelectedPartIdx] = useState(0);
-
   const angleParts = useMemo(
     () =>
       splitByView(recording?.frames ?? [], recording?.aspectRatio ?? 0.5625),
     [recording]
   );
+  const initialJoint =
+    existingGuide?.guide.kind === 'camera'
+      ? existingGuide.guide.joint
+      : defaults.joint;
+  const initialView: CameraView =
+    (existingGuide?.view && existingGuide.view !== 'wrist'
+      ? existingGuide.view
+      : undefined) ??
+    angleParts[0]?.suggestedView ??
+    defaults.view;
+
+  const [joint, setJoint] = useState<RepJoint>(initialJoint);
+  const [side, setSide] = useState<BodySide | 'clearer'>('clearer');
+  const [view, setView] = useState<CameraView>(initialView);
+  const [slowMotion, setSlowMotion] = useState(false);
+  const [playAsLive, setPlayAsLive] = useState(false);
+  const [safetyModalOpen, setSafetyModalOpen] = useState(false);
+  const [selectedPartIdx, setSelectedPartIdx] = useState(0);
   const activePart =
     angleParts.length > 1
       ? (angleParts[selectedPartIdx] ?? angleParts[0])
@@ -171,6 +195,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const liveHeightGraph = livePlayback.points;
 
   const simRef = useRef<{
+    key: string;
     counter: RepCounter;
     engine: ReturnType<typeof createFormEngine> | null;
     idx: number;
@@ -182,6 +207,22 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const lastLiveCue = useRef<string | null>(null);
   const lastLiveCount = useRef(0);
 
+  const cachedList = exerciseId
+    ? queryClient.getQueryData<MovementGuideListResponse>(
+        movementGuidesQueryKey
+      )
+    : undefined;
+  const matchedGuide =
+    existingGuide?.view === view
+      ? existingGuide
+      : cachedList?.guides.find(
+          (g) =>
+            g.exercise_id === exerciseId &&
+            g.source === 'camera' &&
+            g.view === view
+        );
+  const simKey = `${activeFrames.length}:${activeFrames[0]?.timeMs ?? 0}:${view}:${joint}:${side}:${slowMotion}:${matchedGuide?.id ?? ''}`;
+
   const resetSim = () => {
     const simCounter = createRepCounter({
       ...defaults,
@@ -189,20 +230,6 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
       aspectRatio: recording?.aspectRatio ?? 0.5625,
     });
     simCounter.start({ ready: true });
-    const cachedList = exerciseId
-      ? queryClient.getQueryData<MovementGuideListResponse>(
-          movementGuidesQueryKey
-        )
-      : undefined;
-    const matchedGuide =
-      existingGuide?.view === view
-        ? existingGuide
-        : cachedList?.guides.find(
-            (g) =>
-              g.exercise_id === exerciseId &&
-              g.source === 'camera' &&
-              g.view === view
-          );
     const savedForm =
       matchedGuide?.guide.kind === 'camera'
         ? matchedGuide.guide.form
@@ -223,6 +250,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     lastLiveCue.current = null;
     lastLiveCount.current = 0;
     simRef.current = {
+      key: simKey,
       counter: simCounter,
       engine: simEngine,
       idx: 0,
@@ -234,7 +262,11 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   };
 
   const stepSimTo = (targetMs: number, speak: boolean) => {
-    if (!simRef.current || targetMs < simRef.current.lastTimeMs) {
+    if (
+      !simRef.current ||
+      simRef.current.key !== simKey ||
+      targetMs < simRef.current.lastTimeMs
+    ) {
       resetSim();
     }
     const sim = simRef.current!;
@@ -412,15 +444,43 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     const oldGuide =
       existingGuide?.guide.kind === 'camera' ? existingGuide.guide : null;
     if (mode === 'add' && oldGuide && existingGuide) {
+      const viewLabel =
+        view === 'diagonal'
+          ? t('repCounting.view.diagonal', { defaultValue: 'Diagonal' })
+          : getFormViewLabel(view, t);
       if (existingGuide.view !== view) {
         await commitGuide(result.guide);
         Toast.show({
           type: 'info',
           text1: t('repCounting.review.savedAsNewAngle', {
             defaultValue: 'Saved as a new {{view}} guide',
-            view,
+            view: viewLabel,
           }),
         });
+        return;
+      }
+      if (oldGuide.joint !== result.guide.joint) {
+        Alert.alert(
+          t('repCounting.review.jointDiffersTitle', {
+            defaultValue: 'Different joint selected',
+          }),
+          t('repCounting.review.jointDiffersBody', {
+            defaultValue:
+              'This recording watches a different joint than your saved guide. Replace the old guide instead?',
+          }),
+          [
+            {
+              text: t('repCounting.review.replaceExisting', {
+                defaultValue: 'Replace',
+              }),
+              onPress: () => void commitGuide(result.guide),
+            },
+            {
+              text: t('common.cancel', { defaultValue: 'Cancel' }),
+              style: 'cancel',
+            },
+          ]
+        );
         return;
       }
       const merged = mergeCameraGuides(oldGuide, result.guide);
@@ -501,6 +561,20 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   return (
     <View className="flex-1 bg-background">
       {header}
+      <FormSafetyNoticeModal
+        visible={safetyModalOpen}
+        onAcknowledge={() => {
+          setFormSafetyNoticeVersion(FORM_SAFETY_NOTICE_VERSION);
+          setSafetyModalOpen(false);
+          setPlayAsLive(true);
+          resetSim();
+          stepSimTo(playhead, false);
+        }}
+        onDecline={() => {
+          setFormCuesEnabled(false);
+          setSafetyModalOpen(false);
+        }}
+      />
       <ScrollView
         contentContainerStyle={{
           padding: 16,
@@ -564,14 +638,18 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                   variant={playAsLive ? 'primary' : 'secondary'}
                   className="px-4 py-2"
                   onPress={() => {
-                    const next = !playAsLive;
-                    setPlayAsLive(next);
-                    if (next) {
-                      resetSim();
-                      stepSimTo(playhead, false);
-                    } else {
+                    if (playAsLive) {
+                      setPlayAsLive(false);
                       stopFormSpeech();
+                      return;
                     }
+                    if (formSafetyNoticeVersion < FORM_SAFETY_NOTICE_VERSION) {
+                      setSafetyModalOpen(true);
+                      return;
+                    }
+                    setPlayAsLive(true);
+                    resetSim();
+                    stepSimTo(playhead, false);
                   }}
                 >
                   {t('repCounting.review.playAsLive', {
@@ -672,7 +750,12 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                     {t('repCounting.review.anglePart', {
                       defaultValue: 'Part {{num}} ({{view}})',
                       num: idx + 1,
-                      view: part.suggestedView,
+                      view:
+                        part.suggestedView === 'diagonal'
+                          ? t('repCounting.view.diagonal', {
+                              defaultValue: 'Diagonal',
+                            })
+                          : getFormViewLabel(part.suggestedView, t),
                     })}
                   </Text>
                 </Pressable>
@@ -880,45 +963,137 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
           onSelect={setView}
         />
 
-        {mode === 'replace' && existingGuide?.guide.kind === 'camera' && (
-          <View className="bg-raised rounded-xl p-3 gap-2">
-            <Text className="text-text-primary text-sm font-semibold">
-              {t('repCounting.review.replaceCompareTitle', {
-                defaultValue: 'Replacing saved guide',
-              })}
-            </Text>
-            <View className="flex-row gap-3">
-              <View className="flex-1 bg-background rounded-lg p-2.5 gap-1">
-                <Text className="text-text-secondary text-xs font-semibold">
-                  {t('repCounting.review.oldGuide', {
-                    defaultValue: 'Previous',
+        {mode === 'replace' &&
+          existingGuide?.guide.kind === 'camera' &&
+          (() => {
+            const oldFacts = summarizeCameraGuide(
+              existingGuide.guide,
+              existingGuide.reps_taught,
+              existingGuide.updated_at
+            );
+            const newBuilt = buildCameraGuide(activeFrames, marks, {
+              ...defaults,
+              joint,
+              view,
+              side,
+              aspectRatio: recording?.aspectRatio,
+              formExercise: formExercise ?? undefined,
+              wideStance: isWideStanceExercise(exerciseName),
+              slowMotion,
+            });
+            const newFacts = newBuilt.ok
+              ? summarizeCameraGuide(newBuilt.guide, marks.length, '')
+              : null;
+            return (
+              <View className="bg-raised rounded-xl p-3 gap-2">
+                <Text className="text-text-primary text-sm font-semibold">
+                  {t('repCounting.review.replaceCompareTitle', {
+                    defaultValue: 'Replacing saved guide',
                   })}
                 </Text>
-                <Text className="text-text-primary text-xs">
-                  {t('repCounting.guide.learned', {
-                    count: existingGuide.reps_taught,
-                    defaultValue: 'Learned from {{count}} reps',
-                    defaultValue_one: 'Learned from {{count}} rep',
-                    defaultValue_other: 'Learned from {{count}} reps',
-                  })}
-                </Text>
+                <View className="flex-row gap-3">
+                  <View className="flex-1 bg-background rounded-lg p-2.5 gap-1">
+                    <Text className="text-text-secondary text-xs font-semibold">
+                      {t('repCounting.review.oldGuide', {
+                        defaultValue: 'Previous',
+                      })}
+                    </Text>
+                    <Text className="text-text-primary text-xs">
+                      {t('repCounting.guide.learned', {
+                        count: oldFacts.repsTaught,
+                        defaultValue: 'Learned from {{count}} reps',
+                        defaultValue_one: 'Learned from {{count}} rep',
+                        defaultValue_other: 'Learned from {{count}} reps',
+                      })}
+                    </Text>
+                    {oldFacts.depth && (
+                      <Text className="text-text-secondary text-xs">
+                        {t('repCounting.guide.factDepth', {
+                          defaultValue:
+                            'Depth: {{usual}}% (varied by {{varied}}%)',
+                          usual: oldFacts.depth.usualPct,
+                          varied: oldFacts.depth.variedPct,
+                        })}
+                      </Text>
+                    )}
+                    {oldFacts.formPace && (
+                      <Text className="text-text-secondary text-xs">
+                        {t('repCounting.guide.factPace', {
+                          defaultValue: 'Pace: {{lower}}s down, {{lift}}s up',
+                          lower: oldFacts.formPace.lowerSec,
+                          lift: oldFacts.formPace.liftSec,
+                        })}
+                      </Text>
+                    )}
+                    {!oldFacts.hasForm && (
+                      <Text className="text-text-secondary text-xs">
+                        {t('repCounting.guide.legacyFacts', {
+                          defaultValue: 'Bend range: {{deg}}°{{pace}}',
+                          deg: oldFacts.bendRangeDeg,
+                          pace:
+                            oldFacts.paceSec !== null
+                              ? `, ${t('repCounting.guide.legacyPace', {
+                                  defaultValue: '{{sec}}s per rep',
+                                  sec: oldFacts.paceSec,
+                                })}`
+                              : '',
+                        })}
+                      </Text>
+                    )}
+                  </View>
+                  <View className="flex-1 bg-background rounded-lg p-2.5 gap-1">
+                    <Text className="text-text-secondary text-xs font-semibold">
+                      {t('repCounting.review.newGuide', {
+                        defaultValue: 'New',
+                      })}
+                    </Text>
+                    <Text className="text-text-primary text-xs">
+                      {t('repCounting.guide.learned', {
+                        count: marks.length,
+                        defaultValue: 'Learned from {{count}} reps',
+                        defaultValue_one: 'Learned from {{count}} rep',
+                        defaultValue_other: 'Learned from {{count}} reps',
+                      })}
+                    </Text>
+                    {newFacts?.depth && (
+                      <Text className="text-text-secondary text-xs">
+                        {t('repCounting.guide.factDepth', {
+                          defaultValue:
+                            'Depth: {{usual}}% (varied by {{varied}}%)',
+                          usual: newFacts.depth.usualPct,
+                          varied: newFacts.depth.variedPct,
+                        })}
+                      </Text>
+                    )}
+                    {newFacts?.formPace && (
+                      <Text className="text-text-secondary text-xs">
+                        {t('repCounting.guide.factPace', {
+                          defaultValue: 'Pace: {{lower}}s down, {{lift}}s up',
+                          lower: newFacts.formPace.lowerSec,
+                          lift: newFacts.formPace.liftSec,
+                        })}
+                      </Text>
+                    )}
+                    {newFacts && !newFacts.hasForm && (
+                      <Text className="text-text-secondary text-xs">
+                        {t('repCounting.guide.legacyFacts', {
+                          defaultValue: 'Bend range: {{deg}}°{{pace}}',
+                          deg: newFacts.bendRangeDeg,
+                          pace:
+                            newFacts.paceSec !== null
+                              ? `, ${t('repCounting.guide.legacyPace', {
+                                  defaultValue: '{{sec}}s per rep',
+                                  sec: newFacts.paceSec,
+                                })}`
+                              : '',
+                        })}
+                      </Text>
+                    )}
+                  </View>
+                </View>
               </View>
-              <View className="flex-1 bg-background rounded-lg p-2.5 gap-1">
-                <Text className="text-text-secondary text-xs font-semibold">
-                  {t('repCounting.review.newGuide', { defaultValue: 'New' })}
-                </Text>
-                <Text className="text-text-primary text-xs">
-                  {t('repCounting.guide.learned', {
-                    count: marks.length,
-                    defaultValue: 'Learned from {{count}} reps',
-                    defaultValue_one: 'Learned from {{count}} rep',
-                    defaultValue_other: 'Learned from {{count}} reps',
-                  })}
-                </Text>
-              </View>
-            </View>
-          </View>
-        )}
+            );
+          })()}
         {formExercise && (
           <Text className="text-text-secondary text-xs text-center">
             {safetyCopy.shortLine}

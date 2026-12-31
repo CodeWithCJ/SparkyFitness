@@ -183,6 +183,11 @@ export default function MovementGuideDialog({
     mode: 'add' | 'replace';
     existing: MovementGuideResponse;
   } | null>(null);
+  const [pendingMergeConfirm, setPendingMergeConfirm] = useState<{
+    kind: 'joint_differs' | 'depth_differs';
+    built: CameraGuide;
+    merged?: CameraGuide;
+  } | null>(null);
   const [noticeAccepted, setNoticeAccepted] = useState(() => {
     try {
       return (
@@ -205,6 +210,7 @@ export default function MovementGuideDialog({
   }>({ cSnap: null, fSnap: null, points: [] });
 
   const simRef = useRef<{
+    key: string;
     counter: RepCounter;
     engine: ReturnType<typeof createFormEngine> | null;
     idx: number;
@@ -241,6 +247,9 @@ export default function MovementGuideDialog({
     [result, activePart]
   );
 
+  const matchedGuide = cameraGuides.find((g) => g.view === view);
+  const simKey = `${activeFrames.length}:${activeFrames[0]?.timeMs ?? 0}:${view}:${joint}:${side}:${slowMotion}:${matchedGuide?.id ?? ''}`;
+
   const resetSim = () => {
     const simCounter = createRepCounter({
       ...defaults,
@@ -248,7 +257,6 @@ export default function MovementGuideDialog({
       aspectRatio: result?.aspectRatio ?? 0.5625,
     });
     simCounter.start({ ready: true });
-    const matchedGuide = cameraGuides.find((g) => g.view === view);
     const savedForm =
       matchedGuide?.guide.kind === 'camera'
         ? matchedGuide.guide.form
@@ -265,6 +273,7 @@ export default function MovementGuideDialog({
         })
       : null;
     simRef.current = {
+      key: simKey,
       counter: simCounter,
       engine: simEngine,
       idx: 0,
@@ -276,7 +285,11 @@ export default function MovementGuideDialog({
   };
 
   const stepSimTo = (targetMs: number) => {
-    if (!simRef.current || targetMs < simRef.current.lastTimeMs) {
+    if (
+      !simRef.current ||
+      simRef.current.key !== simKey ||
+      targetMs < simRef.current.lastTimeMs
+    ) {
       resetSim();
     }
     const sim = simRef.current!;
@@ -305,6 +318,14 @@ export default function MovementGuideDialog({
       });
     }
   };
+
+  useEffect(() => {
+    if (!playAsLive) return;
+    resetSim();
+    stepSimTo(playheadMs);
+    // Re-simulate when view, joint, side, slowMotion, part, or guide changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simKey, playAsLive]);
 
   // `timeupdate` fires a few times a second; follow each frame so the dots and
   // the figure keep up with playback.
@@ -386,6 +407,13 @@ export default function MovementGuideDialog({
         return;
       }
       setResult(read);
+      setSelectedPartIdx(0);
+      if (!guideAction) {
+        const parts = splitByView(read.frames, read.aspectRatio);
+        if (parts[0]?.suggestedView) {
+          setView(parts[0].suggestedView);
+        }
+      }
     } catch (error) {
       if (controller.signal.aborted) return;
       const code = error instanceof VideoError ? error.problem : null;
@@ -492,7 +520,19 @@ export default function MovementGuideDialog({
         await commitSave(built.guide);
         return;
       }
+      if (guideAction.existing.guide.joint !== built.guide.joint) {
+        setPendingMergeConfirm({ kind: 'joint_differs', built: built.guide });
+        return;
+      }
       const merged = mergeCameraGuides(guideAction.existing.guide, built.guide);
+      if (merged.depthDiffers) {
+        setPendingMergeConfirm({
+          kind: 'depth_differs',
+          built: built.guide,
+          merged: merged.guide,
+        });
+        return;
+      }
       await commitSave(merged.guide);
       return;
     }
@@ -652,18 +692,26 @@ export default function MovementGuideDialog({
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() =>
-                        setGuideAction({ mode: 'add', existing: entry })
-                      }
+                      onClick={() => {
+                        setGuideAction({ mode: 'add', existing: entry });
+                        if (entry.view !== 'wrist') setView(entry.view);
+                        if (entry.guide.kind === 'camera') {
+                          setJoint(entry.guide.joint);
+                        }
+                      }}
                     >
                       {t('repCounting.guide.addReps', 'Add reps')}
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() =>
-                        setGuideAction({ mode: 'replace', existing: entry })
-                      }
+                      onClick={() => {
+                        setGuideAction({ mode: 'replace', existing: entry });
+                        if (entry.view !== 'wrist') setView(entry.view);
+                        if (entry.guide.kind === 'camera') {
+                          setJoint(entry.guide.joint);
+                        }
+                      }}
                     >
                       {t('repCounting.guide.replace', 'Replace')}
                     </Button>
@@ -798,22 +846,24 @@ export default function MovementGuideDialog({
             {formExercise && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-3">
-                  {!noticeDeclined && (
-                    <Button
-                      variant={playAsLive ? 'default' : 'secondary'}
-                      size="sm"
-                      onClick={() => {
-                        const next = !playAsLive;
-                        setPlayAsLive(next);
-                        if (next) {
-                          resetSim();
-                          stepSimTo(playheadMs);
-                        }
-                      }}
-                    >
-                      {t('repCounting.review.playAsLive', 'Play as live')}
-                    </Button>
-                  )}
+                  <Button
+                    variant={playAsLive ? 'default' : 'secondary'}
+                    size="sm"
+                    onClick={() => {
+                      if (!noticeAccepted) {
+                        setNoticeDeclined(false);
+                        return;
+                      }
+                      const next = !playAsLive;
+                      setPlayAsLive(next);
+                      if (next) {
+                        resetSim();
+                        stepSimTo(playheadMs);
+                      }
+                    }}
+                  >
+                    {t('repCounting.review.playAsLive', 'Play as live')}
+                  </Button>
                   <label className="flex items-center gap-1.5">
                     <input
                       type="checkbox"
@@ -888,7 +938,7 @@ export default function MovementGuideDialog({
                     {t(
                       'repCounting.review.anglePart',
                       'Part {{num}} ({{view}})',
-                      { num: idx + 1, view: part.suggestedView }
+                      { num: idx + 1, view: viewName[part.suggestedView] }
                     )}
                   </Button>
                 ))}
@@ -1073,6 +1123,66 @@ export default function MovementGuideDialog({
                   </Button>
                 </div>
               </>
+            )}
+            {pendingMergeConfirm && (
+              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs space-y-2">
+                <div className="font-semibold">
+                  {pendingMergeConfirm.kind === 'joint_differs'
+                    ? t(
+                        'repCounting.guide.jointDiffersTitle',
+                        'Different joint tracked'
+                      )
+                    : t(
+                        'repCounting.guide.depthDiffersTitle',
+                        'Depth changed noticeably'
+                      )}
+                </div>
+                <p>
+                  {pendingMergeConfirm.kind === 'joint_differs'
+                    ? t(
+                        'repCounting.guide.jointDiffersBody',
+                        'This video tracks a different joint than your saved guide. Replace the saved guide instead?'
+                      )
+                    : t(
+                        'repCounting.guide.depthDiffersBody',
+                        'Your depth changed noticeably from the saved guide. Add these reps anyway or replace the guide?'
+                      )}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {pendingMergeConfirm.merged && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={save.isPending}
+                      onClick={() => {
+                        const next = pendingMergeConfirm.merged!;
+                        setPendingMergeConfirm(null);
+                        void commitSave(next);
+                      }}
+                    >
+                      {t('repCounting.guide.addReps', 'Add reps')}
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    disabled={save.isPending}
+                    onClick={() => {
+                      const next = pendingMergeConfirm.built;
+                      setPendingMergeConfirm(null);
+                      void commitSave(next);
+                    }}
+                  >
+                    {t('repCounting.guide.replace', 'Replace')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setPendingMergeConfirm(null)}
+                  >
+                    {t('common.cancel', 'Cancel')}
+                  </Button>
+                </div>
+              </div>
             )}
             <div className="flex flex-wrap justify-end gap-2">
               <Button

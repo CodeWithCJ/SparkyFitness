@@ -16613,7 +16613,9 @@
       "replaceCompareTitle": "Replacing saved guide",
       "oldGuide": "Previous",
       "newGuide": "New",
-      "savedAsNewAngle": "Saved as a new {{view}} guide"
+      "savedAsNewAngle": "Saved as a new {{view}} guide",
+      "jointDiffersTitle": "Different joint selected",
+      "jointDiffersBody": "This recording watches a different joint than your saved guide. Replace the old guide instead?"
     },
     "joint": {
       "knee": "Knee",

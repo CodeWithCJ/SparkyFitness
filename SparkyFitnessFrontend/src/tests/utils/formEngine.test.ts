@@ -4,8 +4,10 @@ import {
   createRepCounter,
   formExerciseFor,
   isWideStanceExercise,
+  mergeCameraGuides,
   mirrorFrontCameraPose,
   splitByView,
+  type CameraGuide,
   type FormCheckId,
   type FormEngineOptions,
   type FormReference,
@@ -771,5 +773,45 @@ describe('formEngine', () => {
     expect(result.cues).toEqual([]);
     expect(result.reps[0]?.liftMs).not.toBe(0);
     expect(result.reps[0]?.checks.straight).toBeGreaterThan(150);
+  });
+
+  it('preserves timing when merging a slow-motion guide and resets engine on part/view change', () => {
+    const timed: CameraGuide = {
+      kind: 'camera',
+      version: 1,
+      joint: 'knee',
+      sideRule: 'eachSide',
+      startsAt: 'straight',
+      view: 'front',
+      range: { low: 70, high: 170 },
+      minSwing: 40,
+      repMs: 2400,
+      reps: 5,
+      form: {
+        version: 1,
+        reps: 5,
+        timing: { lowerMs: 1200, liftMs: 1000 },
+        checks: { depth: { usual: 0.45, spread: 0.03 } },
+      },
+    };
+    const slowMo: CameraGuide = {
+      ...timed,
+      repMs: 4800,
+      form: {
+        version: 1,
+        reps: 5,
+        timing: null,
+        checks: { depth: { usual: 0.45, spread: 0.03 } },
+      },
+    };
+    const merged = mergeCameraGuides(timed, slowMo);
+    expect(merged.guide.form?.timing).toEqual({ lowerMs: 1200, liftMs: 1000 });
+    expect(merged.guide.repMs).toBe(2400);
+
+    // Switching from part 1 (front) to part 2 (side) with a fresh engine yields side checks.
+    const part2 = runSet('squat', 'side', [
+      (s) => (s > 0.3 && s < 0.7 ? { leanDeg: 68 } : {}),
+    ]);
+    expect(part2.formResult.cues.some((c) => c.id === 'lean')).toBe(true);
   });
 });

@@ -293,7 +293,7 @@ export function mergeCameraGuides(
               60_000
             ),
           }
-        : null;
+        : (f1.timing ?? f2.timing ?? null);
 
     form = {
       version: 1,
@@ -305,6 +305,13 @@ export function mergeCameraGuides(
     form = existing.form ?? incoming.form;
   }
 
+  const repMs =
+    existing.form?.timing === null && incoming.form?.timing != null
+      ? incoming.repMs
+      : incoming.form?.timing === null && existing.form?.timing != null
+        ? existing.repMs
+        : Math.round(weight(existing.repMs, incoming.repMs));
+
   return {
     depthDiffers,
     guide: {
@@ -313,7 +320,7 @@ export function mergeCameraGuides(
         low: Math.round(weight(existing.range.low, incoming.range.low)),
         high: Math.round(weight(existing.range.high, incoming.range.high)),
       },
-      repMs: Math.round(weight(existing.repMs, incoming.repMs)),
+      repMs,
       reps: totalReps,
       ...(form ? { form } : {}),
     },

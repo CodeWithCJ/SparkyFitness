@@ -63,7 +63,7 @@ export function summarizeCameraGuide(
     repsTaught,
     updatedAt,
     bendRangeDeg,
-    paceSec,
+    paceSec: form.timing === null ? null : paceSec,
     hasForm: true,
     depth: d
       ? {
