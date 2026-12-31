@@ -20,11 +20,12 @@ const TIME_SCALED = [
   'resting_calories',
   'steps',
   'water_estimated',
-  'elapsed_time_seconds',
   'work_time_seconds',
   'training_load',
   'tss_score',
 ] as const;
+/** Wall-clock time: only the span of the removed track comes off. */
+const WALL_CLOCK = ['elapsed_time_seconds'] as const;
 /** Averages and peaks, worked out again from the samples that are kept. */
 const FROM_SAMPLES = [
   'avg_heart_rate',
@@ -74,6 +75,7 @@ export const TRIMMED_ENTRY_COLUMNS = [
   'distance',
   'entry_time',
   ...TIME_SCALED,
+  ...WALL_CLOCK,
   ...FROM_SAMPLES,
   ...SUBTRACTED,
   ...DROPPED,
@@ -163,10 +165,42 @@ function trimEntry(
     const value = numberOrNull(original.entry[column]);
     if (value !== null) set(column, value * ratios.time);
   }
+  const respiration = kept.flatMap((p) =>
+    typeof p.resp === 'number' ? [p.resp] : []
+  );
+  const fromKept = (column: (typeof FROM_SAMPLES)[number]) => {
+    if (column === 'avg_respiration_brpm') {
+      return respiration.length > 0
+        ? respiration.reduce((sum, v) => sum + v, 0) / respiration.length
+        : undefined;
+    }
+    if (column === 'max_respiration_brpm') {
+      return respiration.length > 0 ? Math.max(...respiration) : undefined;
+    }
+    return after[column];
+  };
   for (const column of FROM_SAMPLES) {
     if (numberOrNull(original.entry[column]) === null) continue;
-    const value = after[column];
+    const value = fromKept(column);
+    // A summary the kept track cannot supply is cleared, not left as the
+    // whole recording had it.
     if (typeof value === 'number') set(column, value);
+    else result[column] = null;
+  }
+  const firstPoint = original.points[0];
+  const lastPoint = original.points[original.points.length - 1];
+  const keptFirstPoint = kept[0];
+  const keptLastPoint = kept[kept.length - 1];
+  if (firstPoint && lastPoint && keptFirstPoint && keptLastPoint) {
+    const removedSeconds =
+      (Date.parse(lastPoint.t) -
+        Date.parse(firstPoint.t) -
+        (Date.parse(keptLastPoint.t) - Date.parse(keptFirstPoint.t))) /
+      1000;
+    for (const column of WALL_CLOCK) {
+      const value = numberOrNull(original.entry[column]);
+      if (value !== null) set(column, Math.max(0, value - removedSeconds));
+    }
   }
   for (const column of SUBTRACTED) {
     const value = numberOrNull(original.entry[column]);
@@ -259,6 +293,15 @@ function trimZones(
   });
 }
 
+/** The kept part's distance readings, counted from its own start. */
+function rebasedDistances(points: GpsTrackPoint[]): GpsTrackPoint[] {
+  const base = points.find((p) => typeof p.dist === 'number')?.dist;
+  if (base === undefined) return points;
+  return points.map((p) =>
+    typeof p.dist === 'number' ? { ...p, dist: Math.max(0, p.dist - base) } : p
+  );
+}
+
 /** The recording as it reads with only `window` kept. Changes nothing given. */
 export function trimActivity(
   original: ActivityParts,
@@ -273,7 +316,7 @@ export function trimActivity(
   const ratios = trimRatios(filled.points, window);
   return {
     entry: trimEntry(filled, window, kept),
-    points: trimTrack(original.points, window),
+    points: rebasedDistances(trimTrack(original.points, window)),
     laps: trimLaps(original.laps, window, kept),
     zones: trimZones(original.zones, filled.points, window),
     sets: original.sets.map((set) => ({

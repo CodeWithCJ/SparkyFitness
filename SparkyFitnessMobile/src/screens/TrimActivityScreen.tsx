@@ -93,6 +93,17 @@ const TrimEditor: React.FC<{
     window.keep_from !== (state.keep_from ?? points[0]?.t) ||
     window.keep_to !== (state.keep_to ?? points[points.length - 1]?.t);
   const clock = (value: number) => formatRaceTime(Math.round(value));
+  // The saved window runs between the retained samples, not the handles.
+  const tooShort =
+    (seconds[lastKept] ?? 0) - (seconds[firstKept] ?? 0) < MIN_TRIMMED_SECONDS;
+  const unitLabel =
+    unit === 'miles'
+      ? t('exerciseStatistics.cardio.unitMi', { defaultValue: 'mi' })
+      : t('exerciseStatistics.cardio.unitKm', { defaultValue: 'km' });
+  const paceLabel =
+    unit === 'miles'
+      ? t('exerciseStatistics.cardio.perMile', { defaultValue: '/mi' })
+      : t('exerciseStatistics.cardio.perKm', { defaultValue: '/km' });
   const moveFrom = (next: number) =>
     setFrom(Math.max(0, Math.min(next, to - MIN_TRIMMED_SECONDS)));
   const moveTo = (next: number) =>
@@ -200,7 +211,7 @@ const TrimEditor: React.FC<{
           t('trimActivity.distance', { defaultValue: 'Distance' }),
           distance === null
             ? '–'
-            : `${formatLocalizedNumber(distance, { maximumFractionDigits: 2 })} ${unit === 'miles' ? 'mi' : 'km'}`
+            : `${formatLocalizedNumber(distance, { maximumFractionDigits: 2 })} ${unitLabel}`
         )}
         {figure(
           t('trimActivity.time', { defaultValue: 'Time' }),
@@ -209,7 +220,7 @@ const TrimEditor: React.FC<{
         {figure(
           t('trimActivity.pace', { defaultValue: 'Pace' }),
           distance && minutes
-            ? `${clock((minutes * 60) / distance)} /${unit === 'miles' ? 'mi' : 'km'}`
+            ? `${clock((minutes * 60) / distance)} ${paceLabel}`
             : '–'
         )}
       </View>
@@ -217,7 +228,7 @@ const TrimEditor: React.FC<{
       <Button
         className="mt-5"
         testID="save-trim"
-        disabled={!changed || saving}
+        disabled={!changed || tooShort || saving}
         loading={saving}
         onPress={() => onSave(window)}
       >

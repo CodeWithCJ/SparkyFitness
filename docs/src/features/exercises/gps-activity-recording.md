@@ -380,7 +380,7 @@ Forgot to stop before driving home? Trim the start or end off any activity that 
 | **Trimmed**     | Marks an activity you have trimmed.                                                                                                              |
 | **Undo**        | Puts the recording back as it was, at any time.                                                                                                  |
 
-A trim is kept when the same activity syncs again. Calories and training load are reduced in proportion to the time removed, so they are estimates. Values a device works out from the whole recording (training effect, VO2 max, recovery heart rate, normalized power) are blank while trimmed. The copy in Garmin, Strava, Apple Health or Health Connect is not changed. An activity with only totals cannot be trimmed.
+Each handle also has **-10s** and **+10s** buttons on the phone for fine adjustment, and **Cancel** in the web dialog closes it without cutting anything. A trim is kept when the same activity syncs again. Calories and training load are reduced in proportion to the time removed, so they are estimates. Values a device works out from the whole recording (training effect, VO2 max, recovery heart rate, normalized power) are blank while trimmed. The copy in Garmin, Strava, Apple Health or Health Connect is not changed. An activity with only totals cannot be trimmed.
 
 ## Following a watch run on the phone
 

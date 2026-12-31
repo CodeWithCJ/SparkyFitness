@@ -7,12 +7,18 @@ import { apiCall } from '../api';
 
 const path = (entryId: string) => `/v2/exercise-entries/${entryId}/trim`;
 
+/** Null for an activity the viewer cannot trim (the server answers 404). */
 export const getTrimState = async (
   entryId: string
-): Promise<ActivityTrimState> =>
-  activityTrimStateResponseSchema.parse(
-    await apiCall(path(entryId), { method: 'GET' })
-  );
+): Promise<ActivityTrimState | null> => {
+  const body = await apiCall(path(entryId), {
+    method: 'GET',
+    suppress404Toast: true,
+  });
+  return body === null || body === undefined
+    ? null
+    : activityTrimStateResponseSchema.parse(body);
+};
 
 export const trimActivity = (
   entryId: string,

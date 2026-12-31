@@ -1483,7 +1483,7 @@ function AppContent() {
           <Stack.Screen
             name="TrimActivity"
             component={SafeTrimActivity}
-            options={createStackScreenOptions(t('screens.trimActivity', { defaultValue: 'Trim activity' }), { headerBackButtonDisplayMode: 'minimal' })}
+            options={createStackScreenOptions(t('screens.trimActivity', { defaultValue: 'Trim activity' }), { headerBackButtonDisplayMode: 'minimal', fullScreenGestureEnabled: false })}
           />
           <Stack.Screen
             name="FastingDetail"
