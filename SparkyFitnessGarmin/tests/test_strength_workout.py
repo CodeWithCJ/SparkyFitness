@@ -5,7 +5,12 @@ from pathlib import Path
 GARMIN_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(GARMIN_DIR))
 
-from strength import build_strength_workout, garmin_workout_name, match_garmin_exercise
+from strength import (
+    build_strength_workout,
+    garmin_matches,
+    garmin_workout_name,
+    match_garmin_exercise,
+)
 
 
 def steps_of(workout):
@@ -27,6 +32,24 @@ class MatchGarminExerciseTests(unittest.TestCase):
         self.assertEqual(match_garmin_exercise("Triceps Pushdown")["exercise"], "TRICEPS_PRESSDOWN")
         for name in ("Reverse Pec Deck Fly", "Pec Deck Fly"):
             self.assertEqual(match_garmin_exercise(name)["category"], "FLYE")
+
+    def test_garmins_own_pressdown_spelling_finds_the_same_entry(self):
+        for name, key in (
+            ("Rope Pressdown", "ROPE_PRESSDOWN"),
+            ("Triceps Pressdown", "TRICEPS_PRESSDOWN"),
+            ("Reverse Grip Pressdown", "REVERSE_GRIP_PRESSDOWN"),
+        ):
+            self.assertEqual(match_garmin_exercise(name)["exercise"], key)
+
+    def test_matches_are_listed_in_the_order_sent(self):
+        self.assertEqual(
+            garmin_matches(["Rope Press-down", "Zzz Madeup", "Pec Deck"]),
+            [
+                {"category": "TRICEPS_EXTENSION", "exercise": "ROPE_PRESSDOWN"},
+                None,
+                {"category": "FLYE", "exercise": ""},
+            ],
+        )
 
     def test_a_plain_chest_press_is_not_the_alternating_dumbbell_one(self):
         for name in ("Chest Press", "Machine Chest Press"):
@@ -111,7 +134,7 @@ class BuildStrengthWorkoutTests(unittest.TestCase):
 
     def test_an_explicit_zero_rest_adds_no_rest_step(self):
         sets = [{"reps": 8, "rest_seconds": 0}]
-        workout = build_strength_workout(
+        workout, _ = build_strength_workout(
             "x", [{"name": "Squat", "sets": sets}, {"name": "Deadlift", "sets": sets}]
         )
         keys = [s.get("stepType", {}).get("stepTypeKey") for s in steps_of(workout)]
