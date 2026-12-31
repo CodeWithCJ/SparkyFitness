@@ -228,7 +228,13 @@ const BowelLogForm: React.FC<Props> = ({ route, navigation }) => {
           ...details,
           // An untouched time keeps its seconds.
           ...(time !== initialTime && {
-            occurred_at: bowelDateTime(date, time, timezone),
+            // The time shown is on the movement's own date here, which travel
+            // can leave a day away from the day it is filed under.
+            occurred_at: bowelDateTime(
+              utcToLocalDateTimeInput(entry.occurred_at, timezone).slice(0, 10),
+              time,
+              timezone
+            ),
           }),
         });
       } else {

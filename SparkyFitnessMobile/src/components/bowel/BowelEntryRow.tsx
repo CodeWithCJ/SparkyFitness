@@ -19,6 +19,9 @@ interface Props {
   onEdit: () => void;
   onDelete: () => void;
   /** Undefined until the person opens "Around this time". */
+  /** Why there is no context yet, while there is none. */
+  contextStatus?: 'loading' | 'error';
+  onRetryContext?: () => void;
   context?: BowelContext;
   expanded: boolean;
   onToggleContext: () => void;
@@ -82,6 +85,8 @@ export const BowelEntryRow: React.FC<Props> = ({
   onEdit,
   onDelete,
   context,
+  contextStatus,
+  onRetryContext,
   expanded,
   onToggleContext,
 }) => {
@@ -146,6 +151,24 @@ export const BowelEntryRow: React.FC<Props> = ({
             </Text>
           ))
         : null}
+      {expanded && !context && contextStatus === 'loading' ? (
+        <Text className="text-xs text-text-muted mt-1">
+          {t('bowel.context.loading', { defaultValue: 'Loading…' })}
+        </Text>
+      ) : null}
+      {expanded && !context && contextStatus === 'error' ? (
+        <Pressable
+          onPress={onRetryContext}
+          accessibilityRole="button"
+          className="mt-1"
+        >
+          <Text className="text-xs text-text-danger">
+            {t('bowel.context.error', {
+              defaultValue: 'Could not load this. Tap to retry.',
+            })}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 };

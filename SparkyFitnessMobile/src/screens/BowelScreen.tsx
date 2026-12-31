@@ -340,6 +340,14 @@ const BowelScreen: React.FC<Props> = ({ route, navigation }) => {
                       context={contextQuery.data?.find(
                         (item) => item.entry_id === entry.id
                       )}
+                      contextStatus={
+                        contextQuery.isError
+                          ? 'error'
+                          : contextQuery.isLoading
+                            ? 'loading'
+                            : undefined
+                      }
+                      onRetryContext={() => void contextQuery.refetch()}
                       onToggleContext={() =>
                         setOpenContext(
                           openContext === entry.id ? null : entry.id

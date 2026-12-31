@@ -17296,7 +17296,9 @@
       "nothing": "Nothing logged",
       "sleep": "Sleep before: {{hours}} h {{minutes}} m",
       "medications": "Medication in the 24 h before:",
-      "title": "Around this time"
+      "title": "Around this time",
+      "loading": "Loading…",
+      "error": "Could not load this. Tap to retry."
     },
     "warning": "Blood, or black or red stool, is worth telling a doctor about. Get urgent help if the bleeding is heavy or does not stop.",
     "weekA11y_one": "{{formattedCount}} movement in the last 7 days",
@@ -17429,7 +17431,7 @@
     "empty": "Nothing logged in this period",
     "ofTotal_one": "{{formattedCount}} of {{formattedTotal}}",
     "ofTotal_other": "{{formattedCount}} of {{formattedTotal}}",
-    "perDay": "Per day",
+    "perDay": "Per logged day",
     "daysSince": "Days since last",
     "usualTime": "Usual time",
     "chart": "Movements per day",

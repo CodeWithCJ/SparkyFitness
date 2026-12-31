@@ -30,6 +30,7 @@ import {
   instantForDay,
   instantHourMinute,
   knownBowelCount,
+  instantToDay,
   localDateTimeToUtc,
   needsBowelWarning,
   todayInZone,
@@ -332,7 +333,12 @@ export const BowelSection = ({
       occurred_at:
         editing && form.time === clock(editing.occurred_at)
           ? editing.occurred_at
-          : localDateTimeToUtc(`${day}T${form.time}`, timezone).toISOString(),
+          : localDateTimeToUtc(
+              // The time shown is on the entry's own date here, which travel
+              // can leave a day away from the day it is filed under.
+              `${editing ? instantToDay(new Date(editing.occurred_at), timezone) : day}T${form.time}`,
+              timezone
+            ).toISOString(),
       bristol_type: form.bristol,
       amount: form.amount,
       colour: form.colour,

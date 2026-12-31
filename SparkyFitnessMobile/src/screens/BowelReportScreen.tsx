@@ -93,6 +93,15 @@ const BowelReportScreen: React.FC<Props> = () => {
           iconTone="muted"
           inline
           title={query.isError ? loadFailed : undefined}
+          action={
+            query.isError
+              ? {
+                  label: t('common.retry', { defaultValue: 'Retry' }),
+                  onPress: () => void query.refetch(),
+                  variant: 'primary',
+                }
+              : undefined
+          }
         />
       </ReportScreenLayout>
     );
@@ -116,7 +125,7 @@ const BowelReportScreen: React.FC<Props> = () => {
 
   const highlights: ReportHighlight[] = [
     {
-      label: t('bowelReport.perDay', { defaultValue: 'Per day' }),
+      label: t('bowelReport.perDay', { defaultValue: 'Per logged day' }),
       value:
         summary.per_day == null
           ? '-'
