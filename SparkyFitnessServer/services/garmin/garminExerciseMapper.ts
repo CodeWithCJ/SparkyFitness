@@ -1,6 +1,7 @@
 import { log } from '../../config/logging.js';
 import exerciseRepository from '../../models/exercise.js';
-import { deriveExerciseModality } from '@workspace/shared';
+import garminExerciseLinkRepository from '../../models/garminExerciseLinkRepository.js';
+import { deriveExerciseModality, isExerciseModality } from '@workspace/shared';
 
 const GARMIN_CARDIO_CATEGORY_INDICATORS = [
   'running',
@@ -213,9 +214,51 @@ export function formatExerciseName(name: string): string {
     .join(' ');
 }
 
+/** "Rope Pressdown", "ropePressdown" and "ROPE_PRESSDOWN" as Garmin's code. */
+function toGarminCode(raw: string): string {
+  return raw
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
+}
+
+/** The exercise that was sent to Garmin under this code, if one was. */
+async function findSentExercise(
+  userId: string,
+  rawName: string,
+  rawCategory: unknown
+) {
+  if (typeof rawCategory !== 'string' || !rawName) return null;
+  const exerciseId = await garminExerciseLinkRepository.findLinkedExerciseId(
+    userId,
+    { category: toGarminCode(rawCategory), exercise: toGarminCode(rawName) }
+  );
+  return exerciseId
+    ? exerciseRepository.getExerciseById(exerciseId, userId)
+    : null;
+}
+
+/** An exercise named the same apart from capitals, spaces and punctuation. */
+async function findExerciseNamedAlike(userId: string, rawName: string) {
+  // A name in another script would lose letters here and match a shorter one.
+  if (!/^[\x20-\x7e]+$/.test(rawName)) return null;
+  const compactName = rawName.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!compactName) return null;
+  const exerciseId =
+    await garminExerciseLinkRepository.findExerciseIdByCompactName(
+      userId,
+      compactName
+    );
+  return exerciseId
+    ? exerciseRepository.getExerciseById(exerciseId, userId)
+    : null;
+}
+
 /**
  * Gets an existing exercise or creates a new one, ensuring name is Title Case
- * and handling potential duplicates from previous Garmin imports.
+ * and handling potential duplicates from previous Garmin imports. An exercise
+ * sent to Garmin from here comes back as itself, whatever Garmin calls it.
  */
 export async function getOrCreateGarminExercise(
   userId: string,
@@ -228,45 +271,63 @@ export async function getOrCreateGarminExercise(
   const { primary: primaryMuscles, secondary: secondaryMuscles } =
     mapGarminCategoryToMuscles(rawCategory);
 
-  // 1. Try to find by formatted name (Title Case)
+  /** Fills a category or muscles the person's own exercise does not have yet. */
+  const fillMissingDetails = async (
+    found: NonNullable<
+      Awaited<ReturnType<typeof exerciseRepository.findExerciseByNameAndUserId>>
+    >
+  ) => {
+    if (found.user_id !== userId) return found;
+    const updates: {
+      category?: string;
+      modality?: ReturnType<typeof deriveExerciseModality>;
+      primary_muscles?: string[];
+      secondary_muscles?: string[];
+    } = {};
+    if (
+      (found.category === 'general' || found.category === 'Uncategorized') &&
+      mappedCategory !== 'general'
+    ) {
+      updates.category = mappedCategory;
+      // A modality the person chose stays; only a missing one is derived.
+      if (!isExerciseModality(found.modality)) {
+        updates.modality = deriveExerciseModality(mappedCategory);
+      }
+    }
+    // Backfill muscles for a previously-created Garmin exercise that has none, so
+    // the body map and muscle-group reports work for entries synced before this
+    // mapping existed, without touching exercises the user has since edited.
+    const isEmptyMuscles = (value: unknown) =>
+      !value ||
+      value === '[]' ||
+      value === 'null' ||
+      (Array.isArray(value) && value.length === 0);
+    if (isEmptyMuscles(found.primary_muscles) && primaryMuscles.length > 0) {
+      updates.primary_muscles = primaryMuscles;
+      // Secondary muscles the person already chose are kept.
+      if (isEmptyMuscles(found.secondary_muscles)) {
+        updates.secondary_muscles = secondaryMuscles;
+      }
+    }
+    if (Object.keys(updates).length > 0) {
+      await exerciseRepository.updateExercise(found.id, userId, updates);
+      Object.assign(found, updates);
+    }
+    return found;
+  };
+
+  // 1. The exercise that was sent to Garmin under this code
+  const sent = await findSentExercise(userId, rawName, rawCategory);
+  if (sent) return fillMissingDetails(sent);
+
+  // 2. Try to find by formatted name (Title Case)
   let exercise = await exerciseRepository.findExerciseByNameAndUserId(
     formattedName,
     userId
   );
+  if (exercise) return fillMissingDetails(exercise);
 
-  if (exercise) {
-    // If found and it's a user's exercise, ensure category is updated if it was previously general/uncategorized
-    if (exercise.user_id === userId) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const updates: Record<string, any> = {};
-      if (
-        (exercise.category === 'general' ||
-          exercise.category === 'Uncategorized') &&
-        mappedCategory !== 'general'
-      ) {
-        updates.category = mappedCategory;
-        updates.modality = deriveExerciseModality(mappedCategory);
-      }
-      // Backfill muscles for a previously-created Garmin exercise that has none, so
-      // the body map and muscle-group reports work for entries synced before this
-      // mapping existed, without touching exercises the user has since edited.
-      const hasNoMuscles =
-        !exercise.primary_muscles ||
-        exercise.primary_muscles === '[]' ||
-        exercise.primary_muscles === 'null';
-      if (hasNoMuscles && primaryMuscles.length > 0) {
-        updates.primary_muscles = primaryMuscles;
-        updates.secondary_muscles = secondaryMuscles;
-      }
-      if (Object.keys(updates).length > 0) {
-        await exerciseRepository.updateExercise(exercise.id, userId, updates);
-        Object.assign(exercise, updates);
-      }
-    }
-    return exercise;
-  }
-
-  // 2. Try to find by uppercase name (to catch existing "LEG CURL" style entries)
+  // 3. Try to find by uppercase name (to catch existing "LEG CURL" style entries)
   const uppercaseName = rawName.toUpperCase().replace(/_/g, ' ');
   if (uppercaseName !== formattedName) {
     exercise = await exerciseRepository.findExerciseByNameAndUserId(
@@ -304,7 +365,11 @@ export async function getOrCreateGarminExercise(
     }
   }
 
-  // 3. Not found, create new exercise
+  // 4. The same name written another way, such as "Rope Press-down"
+  const alike = await findExerciseNamedAlike(userId, rawName);
+  if (alike) return fillMissingDetails(alike);
+
+  // 5. Not found, create new exercise
   log(
     'info',
     `[garminExerciseMapper] Creating new Garmin exercise: "${formattedName}" (Category: ${mappedCategory})`

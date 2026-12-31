@@ -893,13 +893,35 @@ describe('DailyScoresDashboardCard', () => {
     jest.mocked(useMorningRecovery).mockReturnValue(legacyMorning);
   });
 
-  it('draws nothing while there is no answer and no error', () => {
+  it('holds its place with empty rings while the first answer loads', () => {
     jest.mocked(useDailyScores).mockReturnValue({
       scores: undefined,
       isLoading: true,
       isError: false,
     });
     render(<DailyScoresDashboardCard />);
+    const placeholder = screen.getByTestId(
+      'daily-scores-dashboard-card-loading'
+    );
+    expect(placeholder).toHaveAccessibleName('Daily Scores, Loading...');
+    expect(within(placeholder).getByText('Recovery')).toBeTruthy();
+    expect(within(placeholder).getByText('Strain')).toBeTruthy();
+    expect(within(placeholder).getByText('Sleep')).toBeTruthy();
+    // No score is claimed before there is one.
+    expect(within(placeholder).queryByText('–')).toBeNull();
+    expect(screen.queryByTestId('daily-scores-dashboard-card')).toBeNull();
+  });
+
+  it('draws nothing when it is not loading and has no answer', () => {
+    jest.mocked(useDailyScores).mockReturnValue({
+      scores: undefined,
+      isLoading: false,
+      isError: false,
+    });
+    render(<DailyScoresDashboardCard />);
+    expect(
+      screen.queryByTestId('daily-scores-dashboard-card-loading')
+    ).toBeNull();
     expect(screen.queryByTestId('daily-scores-dashboard-card')).toBeNull();
   });
 

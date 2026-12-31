@@ -25,6 +25,8 @@ interface FamilyDashboardViewProps {
   scrollRef?: React.Ref<ScrollViewInstance>;
   date: string;
   bottomPadding: number;
+  /** Space reserved at the top for an overlaid `HideableHeader`. */
+  topPadding?: number;
 }
 
 /**
@@ -37,6 +39,7 @@ const FamilyDashboardView: React.FC<FamilyDashboardViewProps> = ({
   scrollRef,
   date,
   bottomPadding,
+  topPadding = 0,
 }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -81,29 +84,39 @@ const FamilyDashboardView: React.FC<FamilyDashboardViewProps> = ({
 
   if (isLoading) {
     return (
-      <StatusView
-        loading
-        title={t('familyDiary.loadingDashboard', {
-          defaultValue: 'Loading family dashboard…',
-        })}
-      />
+      <View
+        className="flex-1"
+        style={topPadding ? { paddingTop: topPadding } : undefined}
+      >
+        <StatusView
+          loading
+          title={t('familyDiary.loadingDashboard', {
+            defaultValue: 'Loading family dashboard…',
+          })}
+        />
+      </View>
     );
   }
 
   if (isError || !data) {
     return (
-      <StatusView
-        icon="alert-circle"
-        iconTone="danger"
-        title={t('familyDiary.loadDashboardFailed', {
-          defaultValue: 'Family dashboard unavailable',
-        })}
-        action={{
-          label: t('common.retry', { defaultValue: 'Retry' }),
-          onPress: () => void refetch(),
-          variant: 'primary',
-        }}
-      />
+      <View
+        className="flex-1"
+        style={topPadding ? { paddingTop: topPadding } : undefined}
+      >
+        <StatusView
+          icon="alert-circle"
+          iconTone="danger"
+          title={t('familyDiary.loadDashboardFailed', {
+            defaultValue: 'Family dashboard unavailable',
+          })}
+          action={{
+            label: t('common.retry', { defaultValue: 'Retry' }),
+            onPress: () => void refetch(),
+            variant: 'primary',
+          }}
+        />
+      </View>
     );
   }
 
@@ -115,8 +128,9 @@ const FamilyDashboardView: React.FC<FamilyDashboardViewProps> = ({
       style={{ flex: 1 }}
       contentContainerStyle={{
         paddingHorizontal: 16,
-        // Room under the large title when a side bar is present.
-        paddingTop: usesNativeTabs && verticalBar ? 12 : 0,
+        // Room under the large title when a side bar is present, or under an
+        // overlaid HideableHeader on custom-tab platforms.
+        paddingTop: (usesNativeTabs && verticalBar ? 12 : 0) + topPadding,
         paddingBottom: bottomPadding,
       }}
       showsVerticalScrollIndicator={false}
@@ -126,6 +140,7 @@ const FamilyDashboardView: React.FC<FamilyDashboardViewProps> = ({
         <RefreshControl
           refreshing={refreshing}
           onRefresh={onRefresh}
+          progressViewOffset={topPadding}
           tintColor={accentColor || '#3B82F6'}
         />
       }

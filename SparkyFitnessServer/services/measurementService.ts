@@ -31,6 +31,9 @@ import {
   routineScheduleIssue,
   type DatabaseCustomCategoriesMutator,
   type DatabaseCheckInMeasurementsMutator,
+  OTHER_SOURCE_IDS_FIELD,
+  unpackSourceIds,
+  unpackWorkoutSeries,
 } from '@workspace/shared';
 import {
   recomputeSleepAggregatesFromStages,
@@ -284,6 +287,13 @@ async function preCleanEntriesBySourceAndDate(
       keep.add(entry.source_id);
       keepIdsBySource.set(source, keep);
     }
+    // The same for workouts sent in the other requests of a split upload.
+    const otherIds = unpackSourceIds(entry[OTHER_SOURCE_IDS_FIELD]);
+    if (otherIds.length > 0) {
+      const keep = keepIdsBySource.get(source) ?? new Set<string>();
+      for (const id of otherIds) keep.add(id);
+      keepIdsBySource.set(source, keep);
+    }
     // A rejected record never widens the span it would have replaced.
     if (isRejected(entry)) continue;
     const resolved = resolveHealthEntryDate(entry, fallbackTimezone);
@@ -326,6 +336,12 @@ async function processHealthData(
   actingUserId: any,
   options?: { legacyWorkoutSetMinutes?: boolean }
 ) {
+  // Before the pre-cleanup, which must see an unreadable workout as rejected.
+  healthDataArray = (healthDataArray as Record<string, unknown>[]).map((d) =>
+    d.type === 'ExerciseSession' || d.type === 'Workout'
+      ? unpackWorkoutSeries(d)
+      : d
+  );
   const tz = await loadUserTimezone(userId);
   const processedResults = [];
   const errors = [];
@@ -369,6 +385,12 @@ async function processHealthData(
     (entry) => invalidWorkoutReason(entry) !== null,
     ACTIVE_CALORIES_EXERCISE_NAME
   );
+  // Only the pre-cleanup reads it; it is not part of the workout.
+  healthDataArray = (healthDataArray as Record<string, unknown>[]).map((d) => {
+    if (d[OTHER_SOURCE_IDS_FIELD] === undefined) return d;
+    const { [OTHER_SOURCE_IDS_FIELD]: _otherIds, ...rest } = d;
+    return rest;
+  });
   // Request-scoped dependencies for the handlers: categories are fetched at
   // most once per request (see createCategoryResolver).
   const batchContext = {
