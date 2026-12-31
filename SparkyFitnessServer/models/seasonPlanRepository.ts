@@ -150,7 +150,8 @@ async function insertBlocks(
 export async function replaceSeason(
   userId: string,
   season: Parameters<typeof insertBlocks>[2],
-  goals?: UpsertRunGoalsBody
+  goals: UpsertRunGoalsBody | undefined,
+  today: string
 ): Promise<void> {
   await inTransaction(userId, async (client) => {
     await client.query('DELETE FROM training_blocks WHERE user_id = $1', [
@@ -158,21 +159,9 @@ export async function replaceSeason(
     ]);
     await insertBlocks(client, userId, season);
     if (goals) {
-      // A row to lock, so the decision below reads the one that is updated.
-      await client.query(
-        `INSERT INTO run_goals (user_id) VALUES ($1)
-         ON CONFLICT ON CONSTRAINT uq_run_goals_user DO NOTHING`,
-        [userId]
-      );
-      const current = await client.query(
-        `SELECT to_char(race_date, 'YYYY-MM-DD') AS race_day
-           FROM run_goals WHERE user_id = $1 FOR UPDATE`,
-        [userId]
-      );
-      const sameRace = current.rows[0]?.race_day === goals.race_date;
-      await upsertRunGoalsWith(client, userId, {
-        ...goals,
-        ...(!sameRace && { race_name: null }),
+      await upsertRunGoalsWith(client, userId, goals, {
+        today,
+        newDayIsNewRace: true,
       });
     }
   });

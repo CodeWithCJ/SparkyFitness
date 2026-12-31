@@ -187,6 +187,7 @@ export const PREFERENCE_DEFAULTS = {
   treadmillCorrectionPercent: 0,
   paceReferenceRace: null as PaceReferenceRace | null,
   paceReferenceOnWatch: false,
+  showRaceAgeGrade: false,
   liveWorkoutEvents: false,
   restTimerSoundEnabled: true,
   restChimeThroughSilent: false,
@@ -325,6 +326,8 @@ export type AppPreferencesData = {
   paceReferenceRace: PaceReferenceRace | null;
   /** Also put the race-based pace ranges on the program workout offered on the Apple Watch. */
   paceReferenceOnWatch: boolean;
+  /** Also show each road race's age grade in the race list. */
+  showRaceAgeGrade: boolean;
   liveWorkoutEvents: boolean;
   restTimerSoundEnabled: boolean;
   /**
@@ -547,6 +550,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setDefaultRestSec: (value: number) => void;
   setPaceReferenceRace: (value: PaceReferenceRace | null) => void;
   setPaceReferenceOnWatch: (value: boolean) => void;
+  setShowRaceAgeGrade: (value: boolean) => void;
   setTreadmillCorrectionEnabled: (value: boolean) => void;
   setTreadmillCorrectionPercent: (value: number) => void;
   setLiveWorkoutEvents: (value: boolean) => void;
@@ -822,6 +826,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ liveDailyTotalsDisplayMode: value }),
       setDefaultRestSec: (value) => set({ defaultRestSec: value }),
       setPaceReferenceRace: (value) => set({ paceReferenceRace: value }),
+      setShowRaceAgeGrade: (value) => set({ showRaceAgeGrade: value }),
       setPaceReferenceOnWatch: (value) => set({ paceReferenceOnWatch: value }),
       setTreadmillCorrectionEnabled: (value) =>
         set({ treadmillCorrectionEnabled: value }),
@@ -1180,6 +1185,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         treadmillCorrectionPercent: state.treadmillCorrectionPercent,
         paceReferenceRace: state.paceReferenceRace,
         paceReferenceOnWatch: state.paceReferenceOnWatch,
+        showRaceAgeGrade: state.showRaceAgeGrade,
         liveWorkoutEvents: state.liveWorkoutEvents,
         restTimerSoundEnabled: state.restTimerSoundEnabled,
         restChimeThroughSilent: state.restChimeThroughSilent,
