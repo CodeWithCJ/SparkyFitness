@@ -222,9 +222,7 @@ const ExerciseCard = ({
           // Suggestions only exist for a session of one preset.
           const adjusted = adjustPreset(
             preset,
-            sessionAssignments.length === 1
-              ? acceptedFor(a.id)
-              : []
+            sessionAssignments.length === 1 ? acceptedFor(a.id) : []
           );
           combinedExercises.push(
             ...adjusted.exercises.map((ex) => ({
