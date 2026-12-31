@@ -1312,7 +1312,9 @@
       "shoppingListSubtitle": "What to buy for your recipes",
       "socialSubtitle": "Share workouts and meals, and follow others",
       "achievementsSubtitle": "Your level, badges, quests and events",
-      "injuriesSubtitle": "Pain ratings beside your running and lifting"
+      "injuriesSubtitle": "Pain ratings beside your running and lifting",
+      "races": "Races",
+      "racesSubtitle": "Coming races, results and bests"
     },
     "sleep": "Sleep",
     "healthTrendsSettings": "Health Trends",
@@ -1385,7 +1387,9 @@
     "runnerRoutines": "For runners",
     "labImportRowEdit": "Edit result",
     "shareCard": "Share",
-    "bodyCompositionScan": "Scan result sheet"
+    "bodyCompositionScan": "Scan result sheet",
+    "races": "Races",
+    "raceDetail": "Race"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -11908,7 +11912,8 @@
       "raceTile": "Race",
       "daysUnit_one": "day",
       "daysUnit_other": "days",
-      "noRace": "No race set."
+      "noRace": "No race set.",
+      "allRaces": "All races"
     },
     "openCalendar": "Open the training calendar",
     "openCalendarHint": "Program and plan workouts, done and to come",
@@ -17111,7 +17116,10 @@
       "firstQuest": "First Quest",
       "perfectWeek": "Perfect Week",
       "comeback": "Comeback",
-      "earlySupporter": "Early Supporter"
+      "earlySupporter": "Early Supporter",
+      "races": "Races",
+      "firstHalfMarathon": "First Half Marathon",
+      "firstMarathon": "First Marathon"
     },
     "about": {
       "workouts": "Finish workouts of at least 10 minutes, or 3 working sets.",
@@ -17127,7 +17135,10 @@
       "firstQuest": "Complete your first weekly quest.",
       "perfectWeek": "Complete every quest of one week.",
       "comeback": "Be active again after two weeks or more away.",
-      "earlySupporter": "You were here before Achievements began. Thank you."
+      "earlySupporter": "You were here before Achievements began. Thank you.",
+      "races": "Finish races and add your official time to the race log.",
+      "firstHalfMarathon": "Finish your first half marathon.",
+      "firstMarathon": "Finish your first marathon."
     },
     "amount": {
       "workouts_one": "{{number}} workout",
@@ -17143,7 +17154,9 @@
       "activities_one": "{{number}} activity",
       "activities_other": "{{number}} activities",
       "challenges_one": "{{number}} challenge",
-      "challenges_other": "{{number}} challenges"
+      "challenges_other": "{{number}} challenges",
+      "races_one": "{{number}} race",
+      "races_other": "{{number}} races"
     },
     "rule": {
       "workout": "Workouts and cardio",
@@ -17226,5 +17239,92 @@
     "loadError": "Could not load tests.",
     "logNotSaved": "Could not save your log",
     "logNotSavedHint": "Save it, then start pregnancy tracking."
+  },
+  "races": {
+    "title": "Races",
+    "add": "Add race",
+    "unnamed": "Race",
+    "empty": "No races yet. Add one that is coming up, or one you have run.",
+    "coming": "Coming up",
+    "today": "Today",
+    "daysLeft_one": "in {{count}} day",
+    "daysLeft_other": "in {{count}} days",
+    "goalShort": "goal {{time}}",
+    "countdown": "countdown",
+    "noTime": "No time",
+    "placeShort": "position {{place}}",
+    "best": "Personal best",
+    "bestOf": "{{distance}} best",
+    "unit": {
+      "km": "km",
+      "miles": "mi"
+    },
+    "distance": {
+      "5k": "5K",
+      "10k": "10K",
+      "half": "Half marathon",
+      "marathon": "Marathon",
+      "none": "Not set",
+      "other": "Other distance"
+    },
+    "surface": {
+      "road": "Road",
+      "trail": "Trail",
+      "track": "Track"
+    },
+    "field": {
+      "name": "Name",
+      "date": "Race day",
+      "surface": "Surface",
+      "distance": "Distance",
+      "customDistance": "Official distance ({{unit}})",
+      "goal": "Goal time",
+      "official": "Official time",
+      "place": "Finishing position",
+      "fieldSize": "Finishers",
+      "run": "Run from your diary",
+      "category": "Category",
+      "notes": "Notes",
+      "countdown": "Count down to this race"
+    },
+    "run": {
+      "none": "No run"
+    },
+    "prompt": {
+      "question": "How did {{name}} go? Add your official time.",
+      "add": "Add result",
+      "dismiss": "Not now"
+    },
+    "detail": {
+      "pace": "Pace",
+      "placeOf": "{{place}} of {{total}}",
+      "againstGoal": "Against goal",
+      "underGoal": "{{time}} under",
+      "overGoal": "{{time}} over",
+      "recovery_one": "Take about {{count}} easy week before your next plan.",
+      "recovery_other": "Take about {{count}} easy weeks before your next plan.",
+      "showRun": "Splits and weather"
+    },
+    "ageGrade": {
+      "line": "Age grade {{percent}}%",
+      "choose": "Age grade: compare with",
+      "female": "Female standards",
+      "male": "Male standards",
+      "about": "Your time against the best for your age on race day. 2025 road tables, USATF Masters Long Distance Running.",
+      "showInList": "Show age grade in the list"
+    },
+    "delete": {
+      "title": "Delete this race?",
+      "description": "The run stays in your diary."
+    },
+    "unavailable": "Could not load your races. Check your connection, and that your server is up to date.",
+    "saveFailed": "Could not save the race. Please try again.",
+    "paces": {
+      "title": "Use for training paces?",
+      "message": "Your training paces on this phone will be worked out from this result.",
+      "confirm": "Use it",
+      "use": "Use for training paces"
+    },
+    "planLink": "Training plan"
   }
 }

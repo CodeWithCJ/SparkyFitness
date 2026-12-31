@@ -163,7 +163,8 @@ async function createSeasonPlan(
     {
       race_date: body.race_date,
       race_distance_km: RACE_KM[body.race_distance],
-    }
+    },
+    await todayFor(userId)
   );
   return getSeasonPlan(userId);
 }
