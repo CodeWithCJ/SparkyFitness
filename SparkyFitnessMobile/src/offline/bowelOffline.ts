@@ -100,9 +100,11 @@ export function overlayBowelDay(
     const payload = row.payload as BowelPayload;
     if (payload.deleted) removed.add(row.entityId);
     else if (payload.create && payload.create.entry_date <= date) {
-      added.push(
-        localBowelMovement(payload.create, row.entityId, row.createdAt)
-      );
+      // A waiting log can carry a later edit of itself.
+      added.push({
+        ...localBowelMovement(payload.create, row.entityId, row.createdAt),
+        ...payload.patch,
+      } as BowelMovementResponse);
     }
   }
   const week = saved.week.map((day) => {
@@ -119,7 +121,8 @@ export function overlayBowelDay(
     !entries.some((m) => m.id === saved.last?.id)
       ? [saved.last]
       : []),
-    ...added,
+    // The list already holds this day's waiting logs.
+    ...added.filter((m) => m.entry_date !== date),
     ...entries,
   ].sort(newestFirst);
   const last = candidates[0] ?? null;

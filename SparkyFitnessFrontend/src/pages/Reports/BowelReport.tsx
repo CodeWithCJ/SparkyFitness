@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { BowelWarning } from '@/components/bowel/BowelWarning';
 import { consistencyLabel } from '@/components/bowel/bowelLabels';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { formatTimeOfDayString } from '@/utils/timeFormatters';
 import { useBowelHistory } from '@/hooks/CheckIn/useBowelTracking';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { dateAxisPoints } from '@/utils/yearBoundaryLines';
@@ -35,8 +36,6 @@ interface BowelReportProps {
 
 /** The history endpoint answers at most this many days. */
 const MAX_DAYS = 366;
-
-const hourText = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
 function downloadCsv(data: BowelHistoryResponse, fileName: string) {
   const header = [
@@ -86,7 +85,9 @@ function downloadCsv(data: BowelHistoryResponse, fileName: string) {
 /** Reports → Bowel: how often, what kind and at what time. */
 const BowelReport = ({ startDate, endDate }: BowelReportProps) => {
   const { t } = useTranslation();
-  const { formatDateInUserTimezone } = usePreferences();
+  const { formatDateInUserTimezone, timeFormat } = usePreferences();
+  const hourText = (hour: number) =>
+    formatTimeOfDayString(`${String(hour).padStart(2, '0')}:00`, timeFormat);
 
   const earliest = addDays(endDate, -(MAX_DAYS - 1));
   const from = startDate < earliest ? earliest : startDate;
@@ -166,7 +167,7 @@ const BowelReport = ({ startDate, endDate }: BowelReportProps) => {
     {
       label: t('bowel.report.usualTime', 'Usual time'),
       value: usual
-        ? `${hourText(usual.start_hour)}-${hourText(usual.end_hour)}`
+        ? `${hourText(usual.start_hour)} - ${hourText(usual.end_hour)}`
         : noData,
       hint: usual
         ? t('bowel.report.ofTotal', '{{count}} of {{total}}', {

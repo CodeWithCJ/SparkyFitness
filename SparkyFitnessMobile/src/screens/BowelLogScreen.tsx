@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { useDeviceTimezone } from '../hooks/useDeviceClock';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -47,7 +48,7 @@ import {
   strainingLabel,
   urgencyLabel,
 } from '../utils/bowel';
-import { getDeviceTimezone, nowTimeOfDay } from '../utils/dateUtils';
+import { nowTimeOfDay } from '../utils/dateUtils';
 import { formatLocalizedTimeOfDay } from '../utils/medicationScheduleLocalization';
 import { formatLocalizedNumber } from '../localization';
 
@@ -143,7 +144,9 @@ const BowelLogScreen: React.FC<Props> = ({ route, navigation }) => {
   const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const { preferences } = usePreferences();
-  const timezone = getDeviceTimezone();
+  // Pinned at open, so the seeded time and the zone it is saved in agree.
+  const deviceTimezone = useDeviceTimezone();
+  const [timezone] = useState(deviceTimezone);
 
   const entry = route.params?.entry ?? null;
   const [date] = useState(

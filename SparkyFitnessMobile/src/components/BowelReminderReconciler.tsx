@@ -31,6 +31,11 @@ const BowelReminderReconciler: React.FC = () => {
   // Renders again on an account change, so the new account's switch and day
   // are read.
   useSyncExternalStore(subscribeAccountChanged, accountGeneration);
+  // The last account's reminder goes at once, even if the new one cannot be read.
+  useEffect(
+    () => subscribeAccountChanged(() => void scheduleBowelReminder(null)),
+    []
+  );
   const today = useToday();
   const { data: day } = useBowelDay(today, wanted && featureState === 'on');
 

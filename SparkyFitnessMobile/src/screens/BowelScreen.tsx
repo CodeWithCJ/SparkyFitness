@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useDeviceTimezone } from '../hooks/useDeviceClock';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +34,6 @@ import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { RootStackScreenProps } from '../types/navigation';
 import { bowelDateTime, bowelTime, bowelTypeTitle } from '../utils/bowel';
-import { getDeviceTimezone } from '../utils/dateUtils';
 import { formatLocalizedNumber } from '../localization';
 
 type Props = RootStackScreenProps<'Bowel'>;
@@ -45,7 +45,7 @@ const BowelScreen: React.FC<Props> = ({ route, navigation }) => {
   const usesNativeHeader = useNativeIOSHeadersActive();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { preferences } = usePreferences();
-  const timezone = getDeviceTimezone();
+  const timezone = useDeviceTimezone();
 
   const [date, setDate] = useState(
     () => route.params?.date ?? useDiaryDateStore.getState().selectedDate
