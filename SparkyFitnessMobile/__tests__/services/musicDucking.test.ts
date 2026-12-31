@@ -1,6 +1,10 @@
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Speech from 'expo-speech';
-import { setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio';
+import {
+  createAudioPlayer,
+  setAudioModeAsync,
+  setIsAudioActiveAsync,
+} from 'expo-audio';
 import {
   __resetSoundsForTests,
   beginCueDucking,
@@ -124,5 +128,64 @@ describe('music ducking during cues (#1560)', () => {
     expect(mockSetAudioMode).not.toHaveBeenCalledWith(
       expect.objectContaining({ interruptionMode: 'mixWithOthers' })
     );
+  });
+
+  describe('holding Android audio focus with a silent loop', () => {
+    const originalOS = Platform.OS;
+    const mockCreatePlayer = jest.mocked(createAudioPlayer);
+    beforeEach(() => {
+      Platform.OS = 'android';
+      mockCreatePlayer.mockClear();
+      useAppPreferencesStore.getState().setDuckMusicDuringCues(true);
+    });
+    afterEach(() => {
+      Platform.OS = originalOS;
+    });
+
+    it('plays while a cue is spoken and stops after it', async () => {
+      beginCueDucking();
+      await jest.advanceTimersByTimeAsync(0);
+      const player = mockCreatePlayer.mock.results[0].value;
+      expect(player.loop).toBe(true);
+      expect(player.play).toHaveBeenCalledTimes(1);
+      expect(player.pause).not.toHaveBeenCalled();
+      endCueDucking();
+      await jest.advanceTimersByTimeAsync(600);
+      expect(player.pause).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start when the session stopped before the mode applied', async () => {
+      beginCueDucking();
+      await stopIntervalAudioSession();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockCreatePlayer).not.toHaveBeenCalled();
+    });
+
+    it('stops when the session ends during a cue', async () => {
+      beginCueDucking();
+      await jest.advanceTimersByTimeAsync(0);
+      const player = mockCreatePlayer.mock.results[0].value;
+      await stopIntervalAudioSession();
+      expect(player.pause).toHaveBeenCalledTimes(1);
+    });
+
+    it('restores the music without a timer while off screen', async () => {
+      Object.defineProperty(AppState, 'currentState', {
+        get: () => 'background',
+        configurable: true,
+      });
+      beginCueDucking();
+      await jest.advanceTimersByTimeAsync(0);
+      const player = mockCreatePlayer.mock.results[0].value;
+      endCueDucking();
+      expect(player.pause).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not used on iOS', async () => {
+      Platform.OS = 'ios';
+      beginCueDucking();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockCreatePlayer).not.toHaveBeenCalled();
+    });
   });
 });

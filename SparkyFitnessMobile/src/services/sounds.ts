@@ -124,6 +124,12 @@ export function playRestCompleteSound(): void {
   })();
 }
 
+function createSilentLoop(): AudioPlayer {
+  const player = createAudioPlayer(require('../../assets/sounds/silence.wav'));
+  player.loop = true;
+  return player;
+}
+
 let intervalWorkPlayer: AudioPlayer | null = null;
 let intervalRestPlayer: AudioPlayer | null = null;
 
@@ -146,6 +152,9 @@ const UNDUCK_DELAY_MS = 600;
 
 let duckDepth = 0;
 let unduckTimer: ReturnType<typeof setTimeout> | null = null;
+// Android only ducks other apps while an expo-audio player is playing, and
+// speech is not one, so a silent loop holds the audio focus during a cue.
+let duckFocusPlayer: AudioPlayer | null = null;
 // Pending per-cue releases, cancelled on reset so a timer from a stopped
 // session can't release a cue that belongs to the next one.
 const cueReleaseTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -156,7 +165,13 @@ function isDuckingEnabled(): boolean {
 
 async function applyDuckMode(duck: boolean): Promise<void> {
   try {
+    if (!duck) duckFocusPlayer?.pause();
     await applyBaseAudioMode({ duck, force: true });
+    // The cue may have ended while the mode was being applied.
+    if (duck && duckDepth > 0 && Platform.OS === 'android') {
+      duckFocusPlayer ??= createSilentLoop();
+      duckFocusPlayer.play();
+    }
   } catch (err) {
     addLog(`music ducking failed: ${(err as Error).message}`, 'WARNING');
   }
@@ -182,6 +197,12 @@ export function endCueDucking(): void {
   if (duckDepth === 0) return;
   duckDepth -= 1;
   if (duckDepth > 0) return;
+  // Android holds JS timers while the app is off screen (a run with the
+  // screen locked), which would leave the music low until the next cue.
+  if (Platform.OS === 'android' && AppState.currentState !== 'active') {
+    void applyDuckMode(false);
+    return;
+  }
   unduckTimer = setTimeout(() => {
     unduckTimer = null;
     if (duckDepth === 0) void applyDuckMode(false);
@@ -192,6 +213,7 @@ function resetDucking(): void {
   cueReleaseTimers.forEach((timer) => clearTimeout(timer));
   cueReleaseTimers.clear();
   duckDepth = 0;
+  duckFocusPlayer?.pause();
   if (unduckTimer != null) {
     clearTimeout(unduckTimer);
     unduckTimer = null;
@@ -360,12 +382,7 @@ export function setRestKeepAlive(active: boolean): void {
   keepAliveStartup = (async () => {
     try {
       await applyBaseAudioMode();
-      if (keepAlivePlayer == null) {
-        keepAlivePlayer = createAudioPlayer(
-          require('../../assets/sounds/silence.wav')
-        );
-        keepAlivePlayer.loop = true;
-      }
+      keepAlivePlayer ??= createSilentLoop();
       keepAliveFailed = false;
       // Released while the audio mode was being applied.
       if (!keepAliveWanted) return true;
@@ -407,4 +424,5 @@ export function __resetSoundsForTests(): void {
   keepAliveStartup = null;
   keepAliveFailed = false;
   resetDucking();
+  duckFocusPlayer = null;
 }
