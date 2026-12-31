@@ -217,7 +217,7 @@ describe('rateRunProgramFromGarmin', () => {
       ])
     ).toBe(1);
     expect(vi.mocked(rateRunProgramWorkout).mock.calls).toEqual([
-      ['user-1', 1, 8, undefined, 'zone2Base'],
+      ['user-1', 1, 8, undefined, 'zone2Base', '2027-01-04T08:00:00Z'],
     ]);
   });
 
