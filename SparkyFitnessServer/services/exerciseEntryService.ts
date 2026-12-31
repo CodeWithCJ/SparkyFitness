@@ -597,7 +597,7 @@ async function attachWatchTelemetryToExerciseEntry(
     : options.onlyIfSessionFinished === true || options.onlyIfUnchanged
       ? [options.onlyIfSessionFinished === true, options.onlyIfUnchanged]
       : [];
-  return exerciseEntryRepository.applyWatchTelemetryAtomically(
+  const written = await exerciseEntryRepository.applyWatchTelemetryAtomically(
     exerciseEntryId,
     userId,
     actingUserId,
@@ -608,6 +608,9 @@ async function attachWatchTelemetryToExerciseEntry(
     onlyIfSessionHasNoHeartRate,
     ...lockedChecks
   );
+  // A trimmed activity keeps its trim when the watch writes its totals later.
+  await reapplyActivityEdits(userId);
+  return written;
 }
 
 /**

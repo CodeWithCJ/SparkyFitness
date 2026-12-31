@@ -14,6 +14,7 @@ import {
 /** Entry columns that grow with how long the recording ran. */
 const TIME_SCALED = [
   'duration_minutes',
+  'watch_duration_minutes',
   'calories_burned',
   'active_calories',
   'resting_calories',

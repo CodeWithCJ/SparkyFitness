@@ -140,6 +140,21 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     queryKey: cardioSessionDetailQueryKey('entry', session.id),
     queryFn: () => fetchExerciseEntry(session.id),
   });
+  // A trim or undo rewrites the totals on the server and refetches this query,
+  // so the totals shown (and the ones an edit would save) come from it.
+  const savedEntry = linkedBikeQuery.data;
+  useEffect(() => {
+    if (!savedEntry) return;
+    setSession((current) => ({
+      ...current,
+      duration_minutes: savedEntry.duration_minutes,
+      calories_burned: savedEntry.calories_burned,
+      calories_applied: savedEntry.calories_applied ?? null,
+      distance: savedEntry.distance,
+      avg_heart_rate: savedEntry.avg_heart_rate,
+      steps: savedEntry.steps ?? null,
+    }));
+  }, [savedEntry]);
   const readsAsRide =
     !!linkedBikeQuery.data?.bike_id ||
     exerciseEntrySport(session) === 'cycling';
@@ -744,9 +759,9 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           }),
           identifier: 'activity-detail-save',
         }
-      : // Hidden while a link save is pending, so the form cannot open with the
-        // counted calories from before it.
-        canEditSource && !savingLink
+      : // Hidden while a link save is pending or the totals are being read
+        // again after a trim, so the form cannot open with old numbers.
+        canEditSource && !savingLink && !linkedBikeQuery.isFetching
         ? {
             kind: 'text',
             label: t('common.edit', { defaultValue: 'Edit' }),

@@ -60,6 +60,27 @@ export async function getEditByEntry(
   return rows[0] ?? null;
 }
 
+export async function getEditById(
+  client: PoolClient,
+  editId: string
+): Promise<ActivityEditRow | null> {
+  const { rows } = await client.query<ActivityEditRow>(`SELECT ${EDIT_COLUMNS} FROM exercise_entry_edits
+     WHERE id = $1 AND kind = 'trim'`,
+    [editId]
+  );
+  return rows[0] ?? null;
+}
+
+export async function deleteEditsForEntry(
+  client: PoolClient,
+  entryId: string
+): Promise<void> {
+  await client.query(
+    'DELETE FROM exercise_entry_edits WHERE exercise_entry_id = $1',
+    [entryId]
+  );
+}
+
 export async function getEditsForUser(
   client: PoolClient,
   userId: string

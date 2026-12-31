@@ -68,6 +68,7 @@ import {
 } from '../integrations/wger/wgerNameMapping.js';
 import { ExternalProviderType } from '../types/externalProvider.js';
 import { removeUnusedEntryImage } from './exerciseEntryImageService.js';
+import { deleteTrimRules } from './activityEditService.js';
 import { ValidationError } from '../utils/errors.js';
 import {
   EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
@@ -930,6 +931,9 @@ async function deleteExerciseEntry(authenticatedUserId: string, id: string) {
     if (!entry) {
       throw new Error('Exercise entry not found.'); // Should not happen if entryOwnerId was found
     }
+    // A person deleting an activity takes the saved original with it: only a
+    // sync's delete-and-add keeps a trim rule.
+    await deleteTrimRules(entryOwnerId, authenticatedUserId, id);
     const success = await exerciseEntryDb.deleteExerciseEntry(id, entryOwnerId);
     if (!success) {
       throw new Error('Exercise entry not found or not authorized to delete.');

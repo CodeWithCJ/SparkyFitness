@@ -117,6 +117,24 @@ function refreshedOriginal(
   return { original, manual };
 }
 
+/**
+ * What the database kept, as compared later. A value typed after trimming is
+ * recorded as the trim left it, so it still reads as typed on the next refresh
+ * and an undo or another trim keeps it.
+ */
+async function appliedAfterWrite(
+  client: PoolClient,
+  entryId: string,
+  trimmedValues: ActivityParts['entry'],
+  manual: Partial<ActivityParts['entry']>
+): Promise<edits.AppliedState> {
+  const applied = appliedState(await edits.readParts(client, entryId));
+  for (const column of Object.keys(manual) as (keyof typeof manual)[]) {
+    applied.entry[column] = trimmedValues[column] ?? null;
+  }
+  return applied;
+}
+
 async function applyWithClient(
   client: PoolClient,
   userId: string,
@@ -128,6 +146,7 @@ async function applyWithClient(
   manual: Partial<ActivityParts['entry']> = {}
 ): Promise<void> {
   const trimmed = trimActivity(original, window);
+  const trimmedValues = { ...trimmed.entry };
   Object.assign(trimmed.entry, manual);
   await edits.writeParts(client, userId, entry, trimmed);
   await edits.saveEdit(
@@ -138,8 +157,7 @@ async function applyWithClient(
     existing,
     window,
     original,
-    // Read back, so what is compared later is what the database kept.
-    appliedState(await edits.readParts(client, entry.id))
+    await appliedAfterWrite(client, entry.id, trimmedValues, manual)
   );
   if (entry.calorie_link_id) {
     await reapplyCalorieLinkWithClient(client, userId, entry.calorie_link_id);
@@ -256,6 +274,16 @@ export async function undoTrim(
  * anything that stores tracks. Never throws: the sync it follows has already
  * been saved.
  */
+export async function deleteTrimRules(
+  userId: string,
+  actingUserId: string,
+  entryId: string
+): Promise<void> {
+  await inTransaction(userId, actingUserId, (client) =>
+    edits.deleteEditsForEntry(client, entryId)
+  );
+}
+
 export async function reapplyActivityEdits(userId: string): Promise<void> {
   try {
     const client = await getClient(userId);
@@ -279,23 +307,32 @@ export async function reapplyActivityEdits(userId: string): Promise<void> {
 
 async function reapplyOne(
   userId: string,
-  rule: edits.ActivityEditRow
+  staleRule: edits.ActivityEditRow
 ): Promise<void> {
   await inTransaction(userId, userId, async (client) => {
-    let entryId = rule.exercise_entry_id;
+    let entryId = staleRule.exercise_entry_id;
     // A sync deleted the entry and added it again. Entries made by hand share
     // their exercise's source_id, so only a sync's id names one activity.
-    if (!entryId && rule.source && rule.source_id && rule.source !== 'Manual') {
+    if (
+      !entryId &&
+      staleRule.source &&
+      staleRule.source_id &&
+      staleRule.source !== 'Manual'
+    ) {
       entryId = await edits.findReplacementEntryId(
         client,
         userId,
-        rule.source,
-        rule.source_id
+        staleRule.source,
+        staleRule.source_id
       );
     }
     if (!entryId) return;
     const entry = await edits.lockEntry(client, userId, entryId);
     if (!entry) return;
+    // The rule was read before the lock: an undo or a new trim may have
+    // changed or removed it since.
+    const rule = await edits.getEditById(client, staleRule.id);
+    if (!rule) return;
     const current = await edits.readParts(client, entryId);
     const unchanged =
       rule.exercise_entry_id === entryId &&
