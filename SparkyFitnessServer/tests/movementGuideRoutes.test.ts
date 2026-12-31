@@ -148,6 +148,34 @@ describe('movement guide routes', () => {
         },
       });
     expect(bad.status).toBe(400);
+
+    const badDepth = await request(app)
+      .put(BASE)
+      .send({
+        ...cameraBody,
+        guide: {
+          ...cameraBody.guide,
+          form: {
+            ...cameraBody.guide.form,
+            checks: { depth: { usual: 45, spread: 0.03 } },
+          },
+        },
+      });
+    expect(badDepth.status).toBe(400);
+
+    const badLean = await request(app)
+      .put(BASE)
+      .send({
+        ...cameraBody,
+        guide: {
+          ...cameraBody.guide,
+          form: {
+            ...cameraBody.guide.form,
+            checks: { lean: { usual: 250, spread: 3 } },
+          },
+        },
+      });
+    expect(badLean.status).toBe(400);
     expect(repo.saveMovementGuide).toHaveBeenCalledTimes(1);
   });
 });

@@ -969,12 +969,19 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                     </Text>
                     {oldFacts.depth && (
                       <Text className="text-text-secondary text-xs">
-                        {t('repCounting.guide.factDepth', {
-                          defaultValue:
-                            'Depth: {{usual}}% (varied by {{varied}}%)',
-                          usual: oldFacts.depth.usualPct,
-                          varied: oldFacts.depth.variedPct,
-                        })}
+                        {formExercise === 'deadlift'
+                          ? t('repCounting.guide.factDepthDeadlift', {
+                              defaultValue:
+                                'Depth: hands drop {{usual}}% of your height (varied by {{varied}}%)',
+                              usual: oldFacts.depth.usualPct,
+                              varied: oldFacts.depth.variedPct,
+                            })
+                          : t('repCounting.guide.factDepth', {
+                              defaultValue:
+                                'Depth: hips drop {{usual}}% of your height (varied by {{varied}}%)',
+                              usual: oldFacts.depth.usualPct,
+                              varied: oldFacts.depth.variedPct,
+                            })}
                       </Text>
                     )}
                     {oldFacts.formPace && (
@@ -1018,12 +1025,19 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                     </Text>
                     {newFacts?.depth && (
                       <Text className="text-text-secondary text-xs">
-                        {t('repCounting.guide.factDepth', {
-                          defaultValue:
-                            'Depth: {{usual}}% (varied by {{varied}}%)',
-                          usual: newFacts.depth.usualPct,
-                          varied: newFacts.depth.variedPct,
-                        })}
+                        {formExercise === 'deadlift'
+                          ? t('repCounting.guide.factDepthDeadlift', {
+                              defaultValue:
+                                'Depth: hands drop {{usual}}% of your height (varied by {{varied}}%)',
+                              usual: newFacts.depth.usualPct,
+                              varied: newFacts.depth.variedPct,
+                            })
+                          : t('repCounting.guide.factDepth', {
+                              defaultValue:
+                                'Depth: hips drop {{usual}}% of your height (varied by {{varied}}%)',
+                              usual: newFacts.depth.usualPct,
+                              varied: newFacts.depth.variedPct,
+                            })}
                       </Text>
                     )}
                     {newFacts?.formPace && (

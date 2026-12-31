@@ -1,15 +1,31 @@
 import { z } from 'zod';
 import {
-  FORM_CHECK_IDS,
   type CheckSpec,
   type FormCheckId,
   type FormReferenceInput,
   type ReferenceSource,
 } from './types.ts';
 
-const checkReferenceSchema = z.strictObject({
-  usual: z.number().min(-360).max(360),
-  spread: z.number().min(0).max(360),
+const depthReferenceSchema = z.strictObject({
+  usual: z.number().min(0).max(2),
+  spread: z.number().min(0).max(2),
+});
+
+const angleReferenceSchema = z.strictObject({
+  usual: z.number().min(-180).max(180),
+  spread: z.number().min(0).max(180),
+});
+
+const checksReferenceSchema = z.strictObject({
+  hands: angleReferenceSchema.optional(),
+  shoulders: angleReferenceSchema.optional(),
+  hips: angleReferenceSchema.optional(),
+  knees: angleReferenceSchema.optional(),
+  depth: depthReferenceSchema.optional(),
+  lean: angleReferenceSchema.optional(),
+  heels: angleReferenceSchema.optional(),
+  straight: angleReferenceSchema.optional(),
+  slowing: angleReferenceSchema.optional(),
 });
 
 export const formReferenceSchema = z.strictObject({
@@ -21,7 +37,7 @@ export const formReferenceSchema = z.strictObject({
       liftMs: z.number().int().min(50).max(60_000),
     })
     .nullable(),
-  checks: z.partialRecord(z.enum(FORM_CHECK_IDS), checkReferenceSchema),
+  checks: checksReferenceSchema,
 });
 
 export type FormReference = z.infer<typeof formReferenceSchema>;

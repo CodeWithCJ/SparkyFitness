@@ -344,12 +344,19 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
                   <View className="gap-0.5">
                     {facts.depth && (
                       <Text className="text-text-secondary text-xs">
-                        {t('repCounting.guide.factDepth', {
-                          defaultValue:
-                            'Depth: {{usual}}% (varied by {{varied}}%)',
-                          usual: facts.depth.usualPct,
-                          varied: facts.depth.variedPct,
-                        })}
+                        {formExercise === 'deadlift'
+                          ? t('repCounting.guide.factDepthDeadlift', {
+                              defaultValue:
+                                'Depth: hands drop {{usual}}% of your height (varied by {{varied}}%)',
+                              usual: facts.depth.usualPct,
+                              varied: facts.depth.variedPct,
+                            })
+                          : t('repCounting.guide.factDepth', {
+                              defaultValue:
+                                'Depth: hips drop {{usual}}% of your height (varied by {{varied}}%)',
+                              usual: facts.depth.usualPct,
+                              varied: facts.depth.variedPct,
+                            })}
                       </Text>
                     )}
                     {facts.formPace && (
