@@ -1795,6 +1795,29 @@ describe('ActiveWorkoutFocusView', () => {
       });
     });
 
+    it('plots what changed when the weight stayed the same', () => {
+      const lift = [
+        day('2025-03-02', { weight: 60, reps: 10 }),
+        day('2025-03-01', { weight: 60, reps: 8 }),
+      ];
+      expect(recentSessionTrend(lift, 'weight_reps')?.metric).toBe('reps');
+      const hold = [
+        day('2025-03-02', { weight: 10, duration: 45 }),
+        day('2025-03-01', { weight: 10, duration: 40 }),
+      ];
+      expect(recentSessionTrend(hold, 'weight_duration')).toEqual({
+        metric: 'duration',
+        points: [
+          { date: '2025-03-01', value: 40 },
+          { date: '2025-03-02', value: 45 },
+        ],
+      });
+      // Nothing changed at all: a level line of the weight.
+      expect(
+        recentSessionTrend([lift[0], lift[0]], 'weight_reps')?.metric
+      ).toBe('weight');
+    });
+
     it('falls back to reps without weights, and is null under two points', () => {
       const days = [
         day('2025-03-02', { reps: 12 }),

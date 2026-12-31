@@ -78,6 +78,7 @@ import {
   type AssumedSetValues,
   type WorkoutCardExercise,
   type WorkoutCardSet,
+  stepRpe,
 } from '../utils/workoutSession';
 import {
   useActiveWorkoutStore,
@@ -395,6 +396,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
     value: effort,
     assumed: null,
     step: 1,
+    stepFrom: effortField === 'rpe' ? stepRpe : undefined,
     min: 0,
     max: 10,
     format: formatRpe,

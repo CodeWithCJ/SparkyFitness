@@ -88,6 +88,7 @@ import {
   quantizeSetWeightKg,
   rendersCardioEffortForm,
   resolveSnapshotModality,
+  stepRpe,
 } from '../utils/workoutSession';
 
 type FocusExercise = PresetSessionResponse['exercises'][number];
@@ -577,6 +578,7 @@ function StepEditor({
     value: effortValue,
     assumed: null,
     step: 1,
+    stepFrom: effortField === 'rpe' ? stepRpe : undefined,
     min: 0,
     max: 10,
     format: formatRpe,

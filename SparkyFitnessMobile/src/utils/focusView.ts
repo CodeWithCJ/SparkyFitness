@@ -255,8 +255,10 @@ export type RecentSessionMetric = 'weight' | 'reps' | 'duration' | 'distance';
  * The best working set of each past session, oldest first, for the small
  * progress line: the heaviest weight (kg), the most reps, the longest time
  * (seconds) or the farthest distance (km). The metric follows the exercise's
- * modality; lifts without a recorded weight fall back to reps. Sessions
- * without a value are left out, never plotted as zero. Null under two points.
+ * modality. Where one is missing or stayed the same, the next one that changed
+ * is plotted, so more reps or a longer hold at the same weight still shows.
+ * Sessions without a value are left out, never plotted as zero. Null under two
+ * points.
  */
 export function recentSessionTrend(
   sessions: readonly {
@@ -294,12 +296,21 @@ export function recentSessionTrend(
     ? ['distance', 'duration']
     : isDurationModality(modality)
       ? ['duration']
-      : ['weight', 'reps'];
-  for (const metric of metrics) {
-    const points = pointsFor(metric);
-    if (points.length >= 2) return { metric, points };
-  }
-  return null;
+      : isWeightDurationModality(modality)
+        ? ['weight', 'duration']
+        : isWeightDistanceModality(modality)
+          ? ['weight', 'distance']
+          : ['weight', 'reps'];
+  const trends = metrics
+    .map((metric) => ({ metric, points: pointsFor(metric) }))
+    .filter(({ points }) => points.length >= 2);
+  return (
+    trends.find(({ points }) =>
+      points.some((point) => point.value !== points[0].value)
+    ) ??
+    trends[0] ??
+    null
+  );
 }
 
 /**
