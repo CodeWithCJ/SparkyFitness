@@ -4,6 +4,7 @@ import {
   addDays,
   compareDays,
   dayOfWeek,
+  isPausedDay,
   projectRuns,
   todayInZone,
   zone2TargetBand,
@@ -215,7 +216,9 @@ export async function pushRunProgramWeekToGarmin(
   const lastDay = addDays(today, WEEK_DAYS - 1);
   const runs =
     program.run_days.length === 0
-      ? [{ index: program.next_index, day: today }]
+      ? isPausedDay(today, program.pauses)
+        ? []
+        : [{ index: program.next_index, day: today }]
       : projectRuns({
           total: program.workouts.length,
           next: program.next_index,

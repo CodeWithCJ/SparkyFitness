@@ -14,7 +14,7 @@ You see the consistency card under the muscle heat map in the app, and under you
 ## What it shows
 
 - **Week streak.** The number of weeks in a row, with at least one workout that counts (see below). A week that is still in progress does not break the streak: until you train this week, the streak counts back from last week.
-- **Weeks off.** A week marked as [time off](/features/exercises/time-off) does not break the streak and does not add to it, and the card says so: "11 weeks, 1 week off". A week you trained in counts as usual, even with days off in it. Weeks off are purple in the weekly bars.
+- **Weeks off.** A week without a workout in which at least four days are marked as [time off](/features/exercises/time-off) does not break the streak (with fewer than four days off, it still breaks) and does not add to it, and the card says so: "11 weeks, 1 week off". A week you trained in counts as usual, even with days off in it. Weeks off are purple in the weekly bars.
 - **Longest.** Your longest run of such weeks within the last 26 weeks.
 - **This week.** Distinct days you trained this week.
 - **Training calendar (mobile).** One column per week, with the weekday names down the side, month names above, and a filled square for each day you trained. Weeks start on the first day of the week you chose in your preferences (Sunday if you have not chosen one). The web Reports page already has a twelve-month workout calendar higher up the page, and shows a bar for each of the last 12 weeks here.

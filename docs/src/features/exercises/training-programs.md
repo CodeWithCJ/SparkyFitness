@@ -89,7 +89,7 @@ Nothing shows before the first day, on your days off, after the goal date, once 
 
 ## Time off
 
-Sick, away, or need a break? **Take time off** on the program page holds your place, moves the later dates along and brings you back gently. See [Time Off From Training](/features/exercises/time-off).
+Sick, away, or need a break? **Take time off** on the program page holds your place, moves the later dates along and, when you are back, offers a gentle return (or carrying on as planned). See [Time Off From Training](/features/exercises/time-off).
 
 ## If it does not work
 

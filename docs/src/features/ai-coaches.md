@@ -44,7 +44,7 @@ On the website, **Clear today's messages** removes today's coach messages from t
 | **Habits** | One habit you pick | A gentle evening "did you do it?", and your streaks. |
 | **Patterns** | Two things in your own data that tend to go together | On days with more steps than usual, you tended to sleep longer that night. |
 
-Open a coach's **When it speaks up** section to switch single rules off or change their numbers. **Would it speak right now?** checks today's data against the rules. It uses no AI and sends nothing. The weekly review, the training coach and the patterns coach run on the weekday you choose, at the first check-in that runs that day; if the server missed your first check-in time, the next one takes its place. While you have [time off from training](/features/exercises/time-off), the training coach rests.
+Open a coach's **When it speaks up** section to switch single rules off or change their numbers. **Would it speak right now?** checks today's data against the rules. It uses no AI and sends nothing. The weekly review, the training coach and the patterns coach run on the weekday you choose, at the first check-in that runs that day; if the server missed your first check-in time, the next one takes its place. While you have [time off from training](/features/exercises/time-off), the training coach's scheduled check-ins stay quiet, but a message after a workout of at least 20 minutes can still arrive.
 
 ### Patterns
 

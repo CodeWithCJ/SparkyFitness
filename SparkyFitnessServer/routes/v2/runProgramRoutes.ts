@@ -348,21 +348,31 @@ router.post('/realign', async (req, res, next) => {
         program: null,
       });
     }
-    // Read before the change: it runs inside the program's own transaction.
-    const held = await getRunProgramWithTimeOff(
-      req.userId,
-      req.authenticatedUserId
-    );
-    const timeOff = {
-      pauses: held?.pauses,
-      time_off_quiet: held?.time_off_quiet,
-      time_off_handled_on: held?.time_off_handled_on,
-    };
+    // Time off is read once the program is locked, so a break saved while
+    // this request ran is in the plan; the token then no longer matches the
+    // preview and the save is refused.
+    let timeOff: Pick<
+      RunProgramResponse,
+      'pauses' | 'time_off_quiet' | 'time_off_handled_on'
+    > = {};
     const saved = await adjustRunProgram(
       req.userId,
       'user',
-      (state) =>
-        applyRealign(inputFor({ ...state.program, ...timeOff }), body.token),
+      async (state) => {
+        const held = await getRunProgramWithTimeOff(
+          req.userId,
+          req.authenticatedUserId
+        );
+        timeOff = {
+          pauses: held?.pauses,
+          time_off_quiet: held?.time_off_quiet,
+          time_off_handled_on: held?.time_off_handled_on,
+        };
+        return applyRealign(
+          inputFor({ ...state.program, ...timeOff }),
+          body.token
+        );
+      },
       req.authenticatedUserId
     );
     if (!saved) {

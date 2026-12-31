@@ -340,8 +340,16 @@ function mapRecentSessionRow(row: RecentSessionRow) {
     })),
   };
 }
-/** Most light sessions of one exercise on the way back from time off. */
-const LIGHT_SESSIONS_SKIPPED = 14;
+/** The most sessions of one exercise read while looking for usual ones. */
+const MAX_SESSIONS_READ = 200;
+
+const inLightDays = (
+  row: RecentSessionRow,
+  lightDays: readonly LightDays[]
+): boolean =>
+  lightDays.some(
+    (light) => row.entry_date >= light.start && row.entry_date <= light.end
+  );
 
 /**
  * Sessions done light on purpose after time off are not what someone lifts, so
@@ -351,12 +359,7 @@ function withoutLightSessions(
   rows: RecentSessionRow[],
   lightDays: readonly LightDays[]
 ): RecentSessionRow[] {
-  const usual = rows.filter(
-    (row) =>
-      !lightDays.some(
-        (light) => row.entry_date >= light.start && row.entry_date <= light.end
-      )
-  );
+  const usual = rows.filter((row) => !inLightDays(row, lightDays));
   return (usual.length > 0 ? usual : rows).slice(
     0,
     PROGRESSION_HISTORY_SESSIONS
@@ -371,15 +374,28 @@ async function usualRecentSessions(
   knownLightDays?: readonly LightDays[]
 ): Promise<RecentSessionRow[]> {
   const lightDays = knownLightDays ?? (await getLightDaysOrNone(userId));
-  const rows = await exerciseEntryDb.getRecentSessionsForExercise(
-    userId,
-    exerciseId,
-    excludePresetEntryId,
-    PROGRESSION_HISTORY_SESSIONS +
-      (lightDays.length > 0 ? LIGHT_SESSIONS_SKIPPED : 0),
-    presetId
-  );
-  return withoutLightSessions(rows, lightDays);
+  // Light sessions are filtered after the read, so read on until enough usual
+  // ones turn up, the history ends or the limit is reached.
+  let limit = PROGRESSION_HISTORY_SESSIONS;
+  for (;;) {
+    const rows = await exerciseEntryDb.getRecentSessionsForExercise(
+      userId,
+      exerciseId,
+      excludePresetEntryId,
+      limit,
+      presetId
+    );
+    const usual = rows.filter((row) => !inLightDays(row, lightDays)).length;
+    if (
+      lightDays.length === 0 ||
+      usual >= PROGRESSION_HISTORY_SESSIONS ||
+      rows.length < limit ||
+      limit >= MAX_SESSIONS_READ
+    ) {
+      return withoutLightSessions(rows, lightDays);
+    }
+    limit = Math.min(limit * 2, MAX_SESSIONS_READ);
+  }
 }
 
 async function getExerciseStats(

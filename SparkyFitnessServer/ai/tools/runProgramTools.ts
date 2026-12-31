@@ -28,7 +28,10 @@ import {
   InvalidRunProgramScheduleError,
   upsertRunProgram,
 } from '../../models/runProgramRepository.js';
-import { getRunProgramWithTimeOff } from '../../services/trainingBreakService.js';
+import {
+  getRunProgramWithTimeOff,
+  withTimeOff,
+} from '../../services/trainingBreakService.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { formatConfirmation } from './formatting.js';
 import { normalizeActionArgs } from './dates.js';
@@ -330,7 +333,7 @@ Every change needs confirmed=true after the user has agreed.`,
               held?.program_id === programId
                 ? 'The user was already on this program, so it was switched on and their place kept. To go back to the beginning, move to week 1.'
                 : 'Run program started.';
-            return `${formatConfirmation(note)}\n\n${summarise(program)}`;
+            return `${formatConfirmation(note)}\n\n${summarise(await withTimeOff(userId, program))}`;
           }
 
           const existing = await getRunProgramWithTimeOff(
@@ -350,7 +353,7 @@ Every change needs confirmed=true after the user has agreed.`,
               { program_id: existing.program_id, enabled: args.enabled },
               userId
             );
-            return `${formatConfirmation(`Run program switched ${args.enabled ? 'on' : 'off'}.`)}\n\n${summarise(program)}`;
+            return `${formatConfirmation(`Run program switched ${args.enabled ? 'on' : 'off'}.`)}\n\n${summarise(await withTimeOff(userId, program))}`;
           }
 
           if (args.action === 'set_run_program_schedule') {
@@ -392,7 +395,7 @@ Every change needs confirmed=true after the user has agreed.`,
               },
               userId
             );
-            return `${formatConfirmation('Run program schedule updated.')}\n\n${summarise(program)}`;
+            return `${formatConfirmation('Run program schedule updated.')}\n\n${summarise(await withTimeOff(userId, program))}`;
           }
 
           if (args.action === 'realign_run_program') {
@@ -449,7 +452,7 @@ Every change needs confirmed=true after the user has agreed.`,
             if (!program) return NO_PROGRAM;
             const last =
               program.adjustment_log[program.adjustment_log.length - 1];
-            return `${formatConfirmation(last?.summary ?? 'Run program realigned.')}\n\n${summarise(program)}`;
+            return `${formatConfirmation(last?.summary ?? 'Run program realigned.')}\n\n${summarise(await withTimeOff(userId, program))}`;
           }
 
           let change;
@@ -506,7 +509,7 @@ Every change needs confirmed=true after the user has agreed.`,
           if (!program) return NO_PROGRAM;
           const last =
             program.adjustment_log[program.adjustment_log.length - 1];
-          return `${formatConfirmation(last?.summary ?? 'Run program updated.')}\n\n${summarise(program)}`;
+          return `${formatConfirmation(last?.summary ?? 'Run program updated.')}\n\n${summarise(await withTimeOff(userId, program))}`;
         } catch (error) {
           if (
             error instanceof ProgramAdjustError ||

@@ -142,9 +142,11 @@ export function countRunSlots({
     compareDays(cursor, schedule.endDay) <= 0 &&
     count < MAX_COUNTED_SLOTS
   ) {
-    if (days.has(dayOfWeek(cursor)) && !isPausedDay(cursor, schedule.pauses)) {
-      count++;
-    }
+    // Skip a whole pause at once; an open-ended one leaves no more days.
+    const open = nextOpenDay(cursor, schedule.pauses);
+    if (open === null || compareDays(open, schedule.endDay) > 0) break;
+    cursor = open;
+    if (days.has(dayOfWeek(cursor))) count++;
     cursor = addDays(cursor, 1);
   }
   return count;

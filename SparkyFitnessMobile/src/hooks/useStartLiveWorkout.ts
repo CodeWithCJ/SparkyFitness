@@ -1338,7 +1338,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
         assertStartStillValid();
         // Fewer sets of a saved workout on the way back from time off.
         const startExercises =
-          sourcePresetId == null
+          sourcePresetId == null && workoutPlanAssignmentId == null
             ? exercises
             : await easeStartExercises(exercises, workoutFormat);
         assertStartStillValid();

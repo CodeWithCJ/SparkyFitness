@@ -15,6 +15,7 @@ import {
   plannedLegSets,
   calendarEntryLinks,
   groupPresetEntries,
+  isPausedDay,
   loadSportGroup,
   MATCH_WINDOW_DAYS,
   MAX_CALENDAR_PLANS,
@@ -314,12 +315,17 @@ export async function loadPlannedTraining(
     zones.floors,
     pauses
   );
+  const plannedIds = new Set(matched.planned.map((item) => item.id));
   return {
     matched,
     pauses,
     floors: zones.floors,
-    /** Everything planned from `planStart` to `planEnd`. */
-    slots: slotsBetween(planStart, planEnd),
+    /** Everything planned from `planStart` to `planEnd`, without the
+     * sessions time off removed (unless one was matched to training). */
+    slots: slotsBetween(planStart, planEnd).filter(
+      (slot) =>
+        plannedIds.has(slot.id) || !isPausedDay(slot.day, pauses)
+    ),
     planEnd,
     plans,
     nextByPlan,
