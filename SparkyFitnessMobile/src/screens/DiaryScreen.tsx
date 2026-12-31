@@ -516,7 +516,9 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   const timeOffAsks =
     timeOff !== undefined &&
     selectedDate === timeOff.today &&
-    (timeOff.status.phase !== 'none' || followsProgram);
+    (timeOff.status.phase !== 'none' ||
+      followsProgram ||
+      activePlans.length > 0);
 
   const handleStartPlanAssignment = useStartPlanAssignment(navigation);
 

@@ -93,6 +93,12 @@ function summarise(program: RunProgramResponse): string {
       lines.push(`${i + 1}. ${describeWorkout(workout, activity)}`)
     );
   }
+  if (program.time_off_quiet) {
+    lines.push(
+      '',
+      'The person is on time off from training or on their way back from it. Do not suggest making the plan harder or easier.'
+    );
+  }
   const efforts = program.effort_log.slice(-5);
   if (efforts.length > 0) {
     lines.push('', 'How recent workouts felt (1 easy to 10 all out):');
@@ -101,15 +107,10 @@ function summarise(program: RunProgramResponse): string {
         `- workout ${entry.index + 1}: ${entry.rating}/10 (${entry.at.slice(0, 10)})`
       );
     }
-    const suggestion = suggestFromEffort(
-      program.effort_log,
-      program.next_index
-    );
-    if (program.time_off_quiet) {
-      lines.push(
-        'The person is on time off from training or on their way back from it. Do not suggest making the plan harder or easier.'
-      );
-    } else if (suggestion === 'ease') {
+    const suggestion = program.time_off_quiet
+      ? null
+      : suggestFromEffort(program.effort_log, program.next_index);
+    if (suggestion === 'ease') {
       lines.push(
         'The last two workouts felt hard. Consider suggesting an easier next workout or repeating one, and ask before changing anything.'
       );
@@ -248,6 +249,8 @@ function realignInputFor(
 
 /** A line telling the assistant the plan no longer fits the goal day, if so. */
 function realignHint(program: RunProgramResponse, tz: string): string {
+  // No unprompted offers to change the plan during time off.
+  if (program.time_off_quiet) return '';
   const outcome = realignProgram(realignInputFor(program, tz));
   if (outcome.state === 'plan' || outcome.state === 'unrealistic') {
     return '\n\nThe plan no longer lines up with the goal day. Offer to realign it (action realign_run_program) and ask before changing anything.';

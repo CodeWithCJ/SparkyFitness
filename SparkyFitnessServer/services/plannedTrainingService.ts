@@ -5,7 +5,10 @@ import workoutPlanTemplateRepository from '../models/workoutPlanTemplateReposito
 import preferenceRepository from '../models/preferenceRepository.js';
 import { getRunProgram } from '../models/runProgramRepository.js';
 import heartRateZoneService from './heartRateZoneService.js';
-import { getTimeOffDays } from './trainingBreakService.js';
+import {
+  getRecordedTimeOffDays,
+  getTimeOffDays,
+} from './trainingBreakService.js';
 import {
   addDays,
   classifyActivitySport,
@@ -208,8 +211,11 @@ export async function loadPlannedTraining(
     ),
     getRunProgram(targetUserId, authenticatedUserId),
     heartRateZoneService.resolveZonesForUser(targetUserId),
-    // Dates only: the route has checked that this person may see them.
-    getTimeOffDays(targetUserId, today),
+    // Dates only. For anyone but the owner the dates as typed, since the
+    // extension of an unanswered sick break would show the reason.
+    authenticatedUserId === targetUserId
+      ? getTimeOffDays(targetUserId, today)
+      : getRecordedTimeOffDays(targetUserId, today),
   ]);
   const loggedAssignments = await reportRepository.getPlanAssignmentsLoggedOn(
     targetUserId,

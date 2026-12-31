@@ -87,8 +87,17 @@ async function trainingDays(
   );
   const lifted = filterEntriesByModality(
     entries.filter(
-      (entry: Parameters<typeof isPlannedEntryRow>[0]) =>
-        !isPlannedEntryRow(entry)
+      (row: Parameters<typeof isPlannedEntryRow>[0] & {
+        exercise_name?: string;
+        exercise_source?: string | null;
+      }) =>
+        // Synced calorie summaries are no workout, and a plan nobody started
+        // is no training.
+        row.exercise_name !== 'Active Calories' &&
+        !isPlannedEntryRow({
+          ...row,
+          source: row.exercise_source ?? row.source ?? null,
+        })
     ),
     modality
   );
