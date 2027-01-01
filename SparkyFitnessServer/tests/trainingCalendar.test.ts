@@ -408,6 +408,26 @@ describe('programSlots', () => {
     ]);
   });
 
+  it('does not let a run just after time off claim the day off', () => {
+    const afterBreak = {
+      ...base,
+      doneDay: '2026-10-13',
+      schedule: {
+        ...base.schedule,
+        pauses: [{ start: '2026-10-08', end: '2026-10-12' }],
+      },
+      completions: [
+        { index: 0, entryId: 'a', day: '2026-10-05' },
+        { index: 1, entryId: 'b', day: '2026-10-07' },
+        // Tuesday, the day after the break.
+        { index: 2, entryId: 'c', day: '2026-10-13' },
+      ],
+    };
+    const slots = programSlots(afterBreak, TODAY, '2026-10-05', '2026-10-23');
+    expect(slots.find((s) => s.workoutNumber === 3)?.day).toBe('2026-10-13');
+    expect(slots.some((s) => s.day === '2026-10-12')).toBe(false);
+  });
+
   it('lets a workout done a day late fill the run day it was due', () => {
     const late = {
       ...base,
@@ -872,6 +892,45 @@ describe('sequentialPlanSlots', () => {
       ['2026-10-21', ['plan:1', 'plan:2']],
       ['2026-10-23', ['plan:3']],
     ]);
+  });
+
+  it('skips days off without using up a session of a rotation', () => {
+    const rotation: PlanTemplateInput = {
+      ...plan,
+      assignments: [assignment(1, 1), assignment(2, 2), assignment(3, 3)],
+    };
+    const off = [{ start: '2026-10-14', end: '2026-10-16' }];
+    const slots = sequentialPlanSlots(
+      rotation,
+      rotation.assignments.filter((a) => a.id === 1),
+      TODAY,
+      '2026-10-14',
+      '2026-10-23',
+      off
+    ).map((s) => [s.day, s.linkKeys]);
+    // Wednesday and Friday are off, so the first session waits until Monday.
+    expect(slots).toEqual([
+      ['2026-10-19', ['plan:1']],
+      ['2026-10-21', ['plan:2']],
+      ['2026-10-23', ['plan:3']],
+    ]);
+  });
+
+  it('gives a day the same session across a break whatever range is asked for', () => {
+    const off = [{ start: '2026-10-14', end: '2026-10-21' }];
+    const laidOff = (start: string) =>
+      sequentialPlanSlots(
+        plan,
+        plan.assignments.filter((a) => a.id === 3),
+        TODAY,
+        start,
+        '2027-03-31',
+        off
+      ).map((s) => [s.day, s.linkKeys]);
+    const wide = laidOff('2026-10-14');
+    const narrow = laidOff('2027-03-08');
+    expect(narrow.length).toBeGreaterThan(5);
+    expect(narrow).toEqual(wide.slice(-narrow.length));
   });
 
   it('lays nothing out for a plan without training days, or before today', () => {

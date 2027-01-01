@@ -8,6 +8,7 @@ import {
   type GetRunProgramResponse,
   type ProgramStatus,
   type RunProgramResponse,
+  type TimeOffDays,
   type UpsertRunProgramBody,
 } from '@workspace/shared';
 import { runProgramKeys } from '@/api/keys/runPrograms';
@@ -37,6 +38,8 @@ export interface RunProgramState {
     days: number[];
     startDay: string | null;
     endDay: string | null;
+    /** Time off: nothing falls on these days. */
+    pauses?: readonly TimeOffDays[];
   };
   /** The local day a program workout was last completed, or null. */
   doneDay: string | null;
@@ -73,6 +76,7 @@ export const useRunProgram = (enabled = true): RunProgramState => {
         days: program?.run_days ?? [],
         startDay: program?.start_date ?? null,
         endDay: program?.end_date ?? null,
+        pauses: program?.pauses,
       },
       doneDay: program?.last_done_date ?? null,
       isLoading: enabled && query.isLoading,

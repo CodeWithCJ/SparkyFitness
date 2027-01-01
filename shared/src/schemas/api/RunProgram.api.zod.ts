@@ -86,6 +86,16 @@ export const runDayStringSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(isRealDay, { message: 'Not a real calendar day.' });
+
+/** Dates of time off with no reason: all anyone but the owner may see. */
+export const timeOffDaysSchema = z.object({
+  /** First day off. */
+  start: runDayStringSchema,
+  /** Last day off, or null while the person is not sure. */
+  end: runDayStringSchema.nullable(),
+});
+export type TimeOffDays = z.infer<typeof timeOffDaysSchema>;
+
 const weekday = z.number().int().min(0).max(6);
 
 /** What a program's workouts are recorded as. */
@@ -119,6 +129,12 @@ export const runProgramResponseSchema = z.object({
   end_date: runDayStringSchema.nullable(),
   /** The last day a program workout was completed (the person's local day). */
   last_done_date: runDayStringSchema.nullable(),
+  /** Time off: nothing falls on these days. Absent from an older server. */
+  pauses: z.array(timeOffDaysSchema).optional(),
+  /** Time off or its way back is on, so no other offer to ease shows. */
+  time_off_quiet: z.boolean().optional(),
+  /** The day the way back from time off was decided, which settles a gap. */
+  time_off_handled_on: runDayStringSchema.nullable().optional(),
   updated_at: z.string(),
 });
 export type RunProgramResponse = z.infer<typeof runProgramResponseSchema>;

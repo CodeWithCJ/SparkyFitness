@@ -232,6 +232,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     run_goals: 'owner',
     races: 'owner',
     training_blocks: 'owner',
+    training_breaks: 'owner',
     routes: 'owner',
     user_cycle_display_preferences: 'owner',
     user_fasting_preferences: 'owner',

@@ -15,6 +15,7 @@ import RunProgramPickerCard from '../components/recording/RunProgramPickerCard';
 import RunGoalsCard from '../components/recording/RunGoalsCard';
 import PaceReferenceCard from '../components/recording/PaceReferenceCard';
 import FitnessTestPanel from '../components/recording/FitnessTestPanel';
+import TimeOffCard from '../components/timeOff/TimeOffCard';
 import RunProgramCalendar from '../components/recording/RunProgramCalendar';
 import RunProgramToolsCard from '../components/recording/RunProgramToolsCard';
 import RunProgramRealignCard, {
@@ -323,10 +324,15 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
   );
   // The realign card sits under the program card; while it is offering a fix
   // the Schedule's own "skip workouts" shortcut would be a second, competing one.
+  // With no day back yet there is nothing to fit the plan to.
+  const openTimeOff = (program?.pauses ?? []).some(
+    (pause) => pause.end === null && pause.start <= today
+  );
   const realignOffered =
     program !== null &&
     program !== undefined &&
     enabled &&
+    !openTimeOff &&
     realignIsOffered(realignOutcomeFor(program, today));
 
   const goalsCard =
@@ -395,7 +401,10 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
           onRestart={() => change(restartProgram)}
           onMobility={() => navigation.navigate('RunnerRoutines')}
         />
-        {program && enabled ? (
+        <View className="mt-4">
+          <TimeOffCard variant="page" />
+        </View>
+        {program && enabled && !openTimeOff ? (
           <RunProgramRealignCard
             program={program}
             today={today}

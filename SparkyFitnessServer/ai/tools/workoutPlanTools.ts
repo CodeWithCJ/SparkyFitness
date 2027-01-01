@@ -103,6 +103,7 @@ const PROPOSAL_REASONS: Record<PlanProposal['reason'], string> = {
   low_effort: 'the logged effort was well short of failure',
   pain_reported: 'pain was reported in this exercise',
   pain_repeated: 'pain was reported in this exercise twice in a row',
+  time_off: 'coming back after time off',
   session_pain: 'pain was reported for the last session',
   stalled: 'the estimated one-rep max has stopped improving',
 };

@@ -87,7 +87,11 @@ On a day the program has a workout for you, the **Exercise** card in the Diary s
 - **Scheduled** on a later day, showing what is coming.
 - **Up next** when you have not chosen run days.
 
-Nothing shows before the first day, after the goal date, once today's workout is done, or when the program is off or finished. **Open program** goes to the training programs page.
+Nothing shows before the first day, on your days off, after the goal date, once today's workout is done, or when the program is off or finished. **Open program** goes to the training programs page.
+
+## Time off
+
+Sick, away, or need a break? **Take time off** on the program page holds your place, moves the later dates along and, when you are back and an easier return applies, offers it as a choice next to carrying on as planned; otherwise it simply carries on as planned. See [Time Off From Training](/features/exercises/time-off).
 
 ## If it does not work
 

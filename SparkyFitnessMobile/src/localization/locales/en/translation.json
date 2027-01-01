@@ -1223,7 +1223,85 @@
     "bowel": "Bowel movement",
     "bowelHint": "Type and details"
   },
+  "timeOff": {
+    "line": {
+      "stillOff": "Still taking time off?",
+      "until": "Time off until {{date}}",
+      "since": "Time off since {{date}}",
+      "easy": "Easy training only, when you feel like it.",
+      "better": "No fever for a day, and feeling better?",
+      "welcome": "Welcome back. Take it gently at first?",
+      "newPlan": "Or start a new plan",
+      "returning": "Easing back into training",
+      "liftsUntil": "Lighter strength sessions until {{date}}.",
+      "planned": "Time off planned: {{from}} to {{until}}",
+      "plannedFrom": "Time off planned from {{from}}",
+      "ask": "Taking a break?"
+    },
+    "actions": {
+      "back": "I'm back",
+      "stillOff": "Still off",
+      "extend": "Extend",
+      "change": "Change",
+      "better": "Yes, feeling better",
+      "notYet": "Not yet",
+      "ease": "Come back gently",
+      "skip": "Carry on as planned",
+      "cancel": "Cancel time off",
+      "take": "Take time off",
+      "no": "No"
+    },
+    "past": {
+      "row": "{{from}} to {{until}} · {{reason}}",
+      "remove": "Remove this time off"
+    },
+    "dialog": {
+      "intro": "Training waits for you and your streak is kept. Food, water and medication carry on as usual.",
+      "why": "Why",
+      "private": "Only you see the reason. People you share with see the days off.",
+      "from": "First day off",
+      "until": "Last day off",
+      "notSureTitle": "Not sure yet",
+      "notSureHint_one": "Asks you again every {{count}} day.",
+      "notSureHint_other": "Asks you again every {{count}} days.",
+      "tooEarly_one": "Time off can start at most {{count}} day ago.",
+      "tooEarly_other": "Time off can start at most {{count}} days ago.",
+      "wrongOrder": "The last day off is before the first one.",
+      "sickRest": "Rest while you are sick. No training is offered until you say you feel better.",
+      "during": "During it",
+      "nothing": "Nothing",
+      "easy": "Easy only",
+      "finishMoves": "Your program stays where it is. It would finish on {{after}} instead of {{before}}.",
+      "placeKept": "Your program stays where it is until you are back.",
+      "raceInside": "Your goal date falls inside this time off, and it does not move.",
+      "pastRace": "Your goal date does not move, so the last workouts no longer fit before it. The program page shows your options.",
+      "garmin": "Workouts already sent to Garmin stay on its calendar.",
+      "save": "Save",
+      "start": "Take time off"
+    },
+    "reason": {
+      "sick": "Sick",
+      "away": "Away",
+      "break": "Just need a break"
+    },
+    "plan": {
+      "runsShorterEasy_one": "Your next {{count}} workout is {{percent}}% shorter, with no hard parts.",
+      "runsShorterEasy_other": "Your next {{count}} workouts are {{percent}}% shorter, with no hard parts.",
+      "runsShorter_one": "Your next {{count}} workout is {{percent}}% shorter.",
+      "runsShorter_other": "Your next {{count}} workouts are {{percent}}% shorter.",
+      "oneSetFewer": "Your first strength session has one set fewer.",
+      "halfSetsLighter": "Strength sessions have about half the sets at {{percent}}% of the weight for {{days}} days.",
+      "halfSets": "Strength sessions have about half the sets for {{days}} days.",
+      "runsEasy": "Your next workout is an easy one."
+    },
+    "errors": {
+      "overlap": "You already have time off on some of these days.",
+      "save": "Could not save your time off. Please try again."
+    },
+    "day": "Time off"
+  },
   "screens": {
+    "timeOff": "Time off",
     "foods": "Foods",
     "meals": "Meals",
     "exercises": "Exercises",
@@ -9494,7 +9572,8 @@
       "tooHardRepeated": "Lighter today: too hard two sessions running.",
       "highEffort": "Holding weight: your last sets were near max effort.",
       "lowEffort": "A step heavier: your last sets were logged as easy.",
-      "tooEasyRepeated": "A step heavier: too easy two sessions running."
+      "tooEasyRepeated": "A step heavier: too easy two sessions running.",
+      "timeOff": "Lighter for now: you are coming back after time off."
     },
     "declined": "Using your usual suggestion.",
     "variation": "You've done this in most recent workouts. Try a variation?",
@@ -9758,7 +9837,8 @@
       "calendarA11y_other": "Training calendar: {{count}} workout days in the last {{weeks}} weeks",
       "setsTitle": "Sets per muscle",
       "noSets": "No sets logged this week or last.",
-      "loadFailed": "Could not load your training consistency."
+      "loadFailed": "Could not load your training consistency.",
+      "weeksOff": "{{off}} off"
     },
     "watch": {
       "title": "From your watch",
@@ -10965,6 +11045,7 @@
       "switchTitle": "Switch to {{name}}?",
       "switchMessage": "You will start the new program at week 1. Your place in the current one is not kept.",
       "switchConfirm": "Switch",
+      "startDayOff": "Your next workout waits until your time off ends.",
       "startDayPast": "Started {{date}}. Your next workout is scheduled from today.",
       "customWorkoutLabel": "{{name}} · {{workout}}",
       "goalUseRaceDay": "Use race day ({{date}})",

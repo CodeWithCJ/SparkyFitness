@@ -17,6 +17,9 @@ vi.mock('../services/workoutPresetService.js', () => ({
 vi.mock('../services/preferenceService.js', () => ({
   getUserPreferences: vi.fn(),
 }));
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
+}));
 vi.mock('../services/exerciseService.js', () => ({
   getExerciseStats: vi.fn(),
 }));
@@ -567,13 +570,15 @@ describe('getSuggestedSetTargets', () => {
       'member-1',
       BENCH,
       SESSION,
-      7
+      7,
+      []
     );
     expect(getExerciseStats).toHaveBeenCalledWith(
       'member-1',
       LEG_EXTENSION,
       SESSION,
-      7
+      7,
+      []
     );
     expect(getWorkoutCoachingSignals).toHaveBeenCalledWith(
       'member-1',

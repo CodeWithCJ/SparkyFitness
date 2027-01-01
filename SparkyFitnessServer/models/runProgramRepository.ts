@@ -427,7 +427,7 @@ export async function adjustRunProgram(
   source: RunProgramAdjustment['source'],
   change: (
     state: ProgramState & { programId: string; program: RunProgramResponse }
-  ) => AdjustResult,
+  ) => AdjustResult | Promise<AdjustResult>,
   authenticatedUserId?: string
 ): Promise<RunProgramResponse | null> {
   const { client, done } = await checkoutForTraining(
@@ -446,7 +446,7 @@ export async function adjustRunProgram(
       return null;
     }
     const program = mapRow(current.rows[0]);
-    const result = change({
+    const result = await change({
       workouts: program.workouts,
       next: program.next_index,
       programId: program.program_id,

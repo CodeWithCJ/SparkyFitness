@@ -1310,6 +1310,7 @@ const ADAPTIVE_REASON_TEXT: Record<AdaptiveReason, string> = {
   pain_reported: 'lighter (-10%): pain was reported in this exercise last time',
   pain_repeated:
     'lighter (-10%): pain two sessions running; an alternative is recommended (suggest_alternatives)',
+  time_off: 'lighter for now: coming back after time off',
   session_pain: 'hold weight: discomfort was reported in the last workout',
   too_hard: 'hold weight: last session felt too hard',
   too_hard_repeated: 'lighter (-10%): too hard two sessions running',
