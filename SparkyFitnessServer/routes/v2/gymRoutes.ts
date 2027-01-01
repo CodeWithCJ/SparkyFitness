@@ -1,6 +1,8 @@
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { createGymBodySchema, updateGymBodySchema } from '@workspace/shared';
+import { getClientIp } from '../../utils/clientIp.js';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
@@ -14,6 +16,15 @@ import {
 
 const router = express.Router();
 
+router.use(
+  rateLimit({
+    windowMs: 60_000,
+    limit: 300,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+  })
+);
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
 // Gyms hold the machines, so they follow the machines' permission.
