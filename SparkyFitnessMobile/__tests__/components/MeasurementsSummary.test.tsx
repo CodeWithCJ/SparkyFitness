@@ -63,14 +63,28 @@ describe('MeasurementsSummary', () => {
 
   test('opens the measurement editor from the summary', () => {
     const onPress = jest.fn();
-    const { getByRole } = render(
+    const { getByTestId } = render(
       <MeasurementsSummary
         measurements={{ entry_date: '2024-06-15', weight: 75 }}
         onPress={onPress}
       />
     );
-    fireEvent.press(getByRole('button', { name: 'Edit measurements' }));
+    fireEvent.press(getByTestId('measurement-tile-weight'));
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  test('every "Edit measurements" region is its own element, header included', () => {
+    const onPress = jest.fn();
+    const { getAllByRole } = render(
+      <MeasurementsSummary
+        measurements={{ entry_date: '2024-06-15', weight: 75 }}
+        onPress={onPress}
+      />
+    );
+    // One for the header, one for the weight tile: neither nests the other,
+    // which is what lets each be reached independently by a screen reader.
+    const regions = getAllByRole('button', { name: 'Edit measurements' });
+    expect(regions).toHaveLength(2);
   });
 
   test('renders null when no measurements or custom measurements', () => {
@@ -116,7 +130,7 @@ describe('MeasurementsSummary', () => {
   test('pressing the blood pressure tile calls onPressBloodPressure, not the grid onPress', () => {
     const onPress = jest.fn();
     const onPressBloodPressure = jest.fn();
-    const { getByTestId, getByRole } = render(
+    const { getByTestId } = render(
       <MeasurementsSummary
         measurements={{ entry_date: '2024-06-15', weight: 75 }}
         bloodPressureReadings={[{ systolic: 128, diastolic: 82 }]}
@@ -128,8 +142,22 @@ describe('MeasurementsSummary', () => {
     expect(onPressBloodPressure).toHaveBeenCalledTimes(1);
     expect(onPress).not.toHaveBeenCalled();
 
-    fireEvent.press(getByRole('button', { name: 'Edit measurements' }));
+    fireEvent.press(getByTestId('measurement-tile-weight'));
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  test('the blood pressure tile announces its reading, not just the action', () => {
+    const onPressBloodPressure = jest.fn();
+    const { getByRole } = render(
+      <MeasurementsSummary
+        measurements={undefined}
+        bloodPressureReadings={[{ systolic: 128, diastolic: 82 }]}
+        onPressBloodPressure={onPressBloodPressure}
+      />
+    );
+    expect(
+      getByRole('button', { name: 'Open blood pressure, 128/82' })
+    ).toBeTruthy();
   });
 
   test('falls back to the grid onPress when onPressBloodPressure is not supplied', () => {

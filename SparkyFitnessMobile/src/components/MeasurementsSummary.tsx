@@ -291,16 +291,37 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
         </View>
       </>
     );
+    // Each tile is its own top-level Pressable, never nested inside another
+    // accessible element: React Native (and VoiceOver/TalkBack) treat an
+    // `accessible` view's whole subtree as one element, so a Pressable
+    // nested inside another accessible Pressable is unreachable on its own.
     if (row.kind === 'blood_pressure' && onPressBloodPressure) {
       return (
         <Pressable
           key={key}
           testID={`measurement-tile-${key}`}
           accessibilityRole="button"
-          accessibilityLabel={t('measurements.openBloodPressure', {
-            defaultValue: 'Open blood pressure',
+          accessibilityLabel={t('measurements.openBloodPressureReading', {
+            defaultValue: 'Open blood pressure, {{value}}',
+            value: row.value,
           })}
           onPress={onPressBloodPressure}
+          className={tileClassName}
+        >
+          {tileContent}
+        </Pressable>
+      );
+    }
+    if (onPress) {
+      return (
+        <Pressable
+          key={key}
+          testID={`measurement-tile-${key}`}
+          accessibilityRole="button"
+          accessibilityLabel={t('measurements.edit', {
+            defaultValue: 'Edit measurements',
+          })}
+          onPress={onPress}
           className={tileClassName}
         >
           {tileContent}
@@ -318,19 +339,6 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
     );
   });
 
-  const content = (
-    <>
-      {header}
-      <View
-        testID="measurements-grid"
-        className="flex-row flex-wrap justify-between"
-        onLayout={({ nativeEvent }) => setGridWidth(nativeEvent.layout.width)}
-      >
-        {tiles}
-      </View>
-    </>
-  );
-
   return (
     <View className="mb-2">
       {onPress ? (
@@ -341,11 +349,18 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
             defaultValue: 'Edit measurements',
           })}
         >
-          {content}
+          {header}
         </Pressable>
       ) : (
-        content
+        header
       )}
+      <View
+        testID="measurements-grid"
+        className="flex-row flex-wrap justify-between"
+        onLayout={({ nativeEvent }) => setGridWidth(nativeEvent.layout.width)}
+      >
+        {tiles}
+      </View>
     </View>
   );
 };

@@ -4045,7 +4045,7 @@
     },
     "title": "Measurements",
     "edit": "Edit measurements",
-    "openBloodPressure": "Open blood pressure",
+    "openBloodPressureReading": "Open blood pressure, {{value}}",
     "bodyScan": {
       "dayFailed": "Could not check what that day already has.",
       "waitingUpload": "Changes for this day are still waiting to upload. Save again once they have.",

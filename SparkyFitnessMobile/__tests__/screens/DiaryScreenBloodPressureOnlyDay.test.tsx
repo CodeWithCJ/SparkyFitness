@@ -154,11 +154,12 @@ function emptySummary() {
 }
 
 function bloodPressureRange(
-  readings: { systolic: number; diastolic: number }[]
+  readings: { systolic: number; diastolic: number }[],
+  { isLoading = false }: { isLoading?: boolean } = {}
 ) {
   return {
     readings,
-    isLoading: false,
+    isLoading,
     isError: false,
     refetch: jest.fn(),
   } as unknown as ReturnType<typeof useBloodPressureRange>;
@@ -200,6 +201,16 @@ describe('DiaryScreen on a blood-pressure-only day', () => {
     renderDiary();
 
     expect(screen.getByText('Add Food')).toBeTruthy();
+  });
+
+  it('does not call the day empty while the blood pressure query is still loading', () => {
+    mockUseDailySummary.mockReturnValue(emptySummary());
+    mockUseBloodPressureRange.mockReturnValue(
+      bloodPressureRange([], { isLoading: true })
+    );
+    renderDiary();
+
+    expect(screen.queryByText('Add Food')).toBeNull();
   });
 
   it('does not call the day empty when a blood pressure reading was logged', () => {

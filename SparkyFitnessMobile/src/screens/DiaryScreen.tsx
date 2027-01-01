@@ -438,10 +438,13 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     useMobileFeatures();
   const { data: customMeasurements, refetch: refetchCustomMeasurements } =
     useCustomMeasurementsByDate(selectedDate, { enabled: isConnected });
-  const { readings: bloodPressureReadingsRaw, refetch: refetchBloodPressure } =
-    useBloodPressureRange(selectedDate, selectedDate, {
-      enabled: isConnected && isFeatureOn('bloodPressure'),
-    });
+  const {
+    readings: bloodPressureReadingsRaw,
+    isLoading: isBloodPressureLoading,
+    refetch: refetchBloodPressure,
+  } = useBloodPressureRange(selectedDate, selectedDate, {
+    enabled: isConnected && isFeatureOn('bloodPressure'),
+  });
   // The feature switch hides UI only, but a day's readings can still sit in
   // the query cache from before it was turned off; gate the value itself so
   // a stale cache entry cannot show the tile while the feature is off.
@@ -577,6 +580,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       // A workout waiting to upload is on the day too (#1983), whether or
       // not the server has it yet.
       offlineDay.waiting.length === 0 &&
+      !isBloodPressureLoading &&
       !hasAnyMeasurement &&
       // A progress photo is something the user recorded for this day, so it
       // defeats the empty state exactly as a logged supplement does. Gated on
@@ -594,6 +598,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     wakeUp,
     summary,
     offlineDay.waiting,
+    isBloodPressureLoading,
     hasAnyMeasurement,
     isPhotosLoading,
     dayPhotos,
