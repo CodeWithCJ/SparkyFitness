@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import {
-  keypadDecimal,
+  useKeypadDecimal,
   useNumericKeypadField,
   type BindKeypad,
 } from '../hooks/useNumericKeypadField';
@@ -165,6 +165,7 @@ function StepperInput({
     '--color-accent-primary',
     '--color-border-subtle',
   ]) as [string, string];
+  const decimal = useKeypadDecimal();
   const mode = keypad ? 'pad' : 'native';
   const [focusMode, setFocusMode] = useState<typeof mode | null>(null);
   // Rotation or text scaling can change the keyboard while this field is active.
@@ -174,7 +175,7 @@ function StepperInput({
   // Localize a saved decimal without rounding it or touching grouped values.
   const value =
     keypad && /^\d+\.\d+$/.test(rawValue)
-      ? rawValue.replace('.', keypadDecimal())
+      ? rawValue.replace('.', decimal)
       : rawValue;
   const keys = useNumericKeypadField(
     keypad?.bind,

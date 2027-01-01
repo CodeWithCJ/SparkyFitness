@@ -33,6 +33,12 @@ import {
  * steps stay exact), one for lbs, so converted values carry no noise.
  */
 export function formatFocusWeight(value: number, unit: 'kg' | 'lbs'): string {
+  return formatLocalizedNumber(value, {
+    maximumFractionDigits: unit === 'kg' ? 2 : 1,
+  });
+}
+
+export function formatWeightInput(value: number, unit: 'kg' | 'lbs'): string {
   return formatSetInput(value, unit === 'kg' ? 2 : 1);
 }
 

@@ -5402,6 +5402,19 @@ describe('FoodEntryAddScreen', () => {
         }
       });
 
+      it('updates a mounted quantity when the app language changes', async () => {
+        const screen = renderScreen({ item: baseLocalItem });
+        const input = screen.getByTestId('quantity-input');
+        fireEvent.changeText(input, '75.5');
+        expect(input.props.value).toBe('75.5');
+        try {
+          await act(() => i18n.changeLanguage('de'));
+          expect(input.props.value).toBe('75,5');
+        } finally {
+          await act(() => i18n.changeLanguage('en'));
+        }
+      });
+
       it('uses the German decimal key for both saved amounts and new operands', async () => {
         await i18n.changeLanguage('de');
         try {

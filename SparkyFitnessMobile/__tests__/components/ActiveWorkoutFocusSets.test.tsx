@@ -12,6 +12,7 @@ import WorkoutKeypad, {
   WorkoutKeypadContext,
 } from '../../src/components/WorkoutKeypad';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { formatFocusWeight } from '../../src/utils/focusView';
 import ActiveWorkoutFocusSets from '../../src/components/ActiveWorkoutFocusSets';
 import { FocusLogLockContext } from '../../src/components/focusLogLock';
 import {
@@ -1679,7 +1680,8 @@ describe('live strength keypad', () => {
     });
   });
 
-  it('keeps four-digit weights editable without a grouping mark', () => {
+  it('groups four-digit weights only outside the editor', () => {
+    expect(formatFocusWeight(1000, 'kg')).toBe('1,000');
     const { getByLabelText } = renderSets(
       { sets: [makeSet({ weight: 1000 })] },
       WithKeypad

@@ -13,7 +13,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import {
-  keypadDecimal,
+  useKeypadDecimal,
   type KeypadTarget,
 } from '../hooks/useNumericKeypadField';
 import { useScreenReaderEnabled } from '../hooks/useScreenReaderEnabled';
@@ -54,7 +54,7 @@ export default function NumericKeypad({
 }) {
   const { t } = useTranslation();
   const primary = String(useCSSVariable('--color-text-primary'));
-  const decimal = keypadDecimal();
+  const decimal = useKeypadDecimal();
   const icons = {
     hide: 'keyboard-hide',
     plus: 'add',

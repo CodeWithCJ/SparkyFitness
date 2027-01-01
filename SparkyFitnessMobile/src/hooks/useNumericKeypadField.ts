@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Platform, TextInput, type TextInputProps } from 'react-native';
-import { formatLocalizedNumber } from '../localization';
+import { useAppLocale } from '../localization';
 
-export function keypadDecimal() {
-  return formatLocalizedNumber(1.1, { numberingSystem: 'latn' }).includes(',')
+export function useKeypadDecimal() {
+  const locale = useAppLocale();
+  return (1.1).toLocaleString(locale, { numberingSystem: 'latn' }).includes(',')
     ? ','
     : '.';
 }

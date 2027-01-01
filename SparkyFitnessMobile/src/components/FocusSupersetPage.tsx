@@ -71,6 +71,7 @@ import {
   REPS_WHEEL_RANGE,
   weightWheelRange,
   formatFocusWeight,
+  formatWeightInput,
   formatSetInput,
   machineStackStepper,
 } from '../utils/focusView';
@@ -543,7 +544,7 @@ function StepEditor({
     stepFrom: bodyweight ? undefined : weightStepFrom,
     min: bodyweight ? -Infinity : 0,
     wheelRange: weightWheelRange(weightUnit, bodyweight),
-    format: (value) => formatFocusWeight(value, weightUnit),
+    format: (value) => formatWeightInput(value, weightUnit),
     parse: bodyweight ? parseSignedDecimalInput : parseDecimalInput,
     onCommit: (next) =>
       onCommitField(setId, {

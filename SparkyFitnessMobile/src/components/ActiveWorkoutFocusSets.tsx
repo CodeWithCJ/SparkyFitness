@@ -95,7 +95,7 @@ import UnitChip from './UnitChip';
 import type { ExerciseUnitKind } from '../utils/exerciseUnits';
 import {
   REPS_WHEEL_RANGE,
-  formatFocusWeight,
+  formatWeightInput,
   formatSetInput,
   machineStackStepper,
   weightWheelRange,
@@ -368,7 +368,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
     // An assisted bodyweight set carries a negative weight.
     min: bodyweight ? -Infinity : 0,
     wheelRange: weightWheelRange(weightUnit, bodyweight),
-    format: (value) => formatFocusWeight(value, weightUnit),
+    format: (value) => formatWeightInput(value, weightUnit),
     parse: bodyweight ? parseSignedDecimalInput : parseDecimalInput,
     onCommit: (next) =>
       onCommitField(setId, {
