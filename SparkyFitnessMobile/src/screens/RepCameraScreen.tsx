@@ -76,6 +76,7 @@ import JointReadingsPanel from '../components/repCounting/JointReadingsPanel';
 import { useExerciseMovementType } from '../hooks/useExerciseMovementType';
 import { useMovementGuides } from '../hooks/useMovementGuides';
 import {
+  deleteVideoCopy,
   heldRecording,
   holdRecording,
   releaseHeldVideo,
@@ -144,6 +145,13 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   const videoUri = useRef<string | undefined>(undefined);
   const finishing = useRef(false);
   const handedToReview = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const formSafetyNoticeVersion = useAppPreferencesStore(
     (s) => s.formSafetyNoticeVersion
   );
@@ -572,6 +580,11 @@ export default function RepCameraScreen({ navigation, route }: Props) {
           return null;
         })
       : null;
+    // Closed while the video was being written: nothing will ever show it.
+    if (video && !mounted.current) {
+      deleteVideoCopy(video.uri);
+      return;
+    }
     if (video) {
       // The review plays the video from zero, so the points start there too.
       frames.current = frames.current
@@ -870,7 +883,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                 {recordSet
                   ? t('repCounting.check.privacyRecording', {
                       defaultValue:
-                        'The video stays on this phone and is deleted when you leave the camera. It is never uploaded. Please do not film other people.',
+                        'The video stays on this phone and is deleted when you leave the camera or the movement review. It is never uploaded. Please do not film other people.',
                     })
                   : t('repCounting.check.privacy', {
                       defaultValue:
@@ -883,7 +896,13 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                     defaultValue: 'Record my set to check the count',
                   })}
                 </Text>
-                <Switch value={recordSet} onValueChange={setRecordSet} />
+                <Switch
+                  value={recordSet}
+                  onValueChange={setRecordSet}
+                  accessibilityLabel={t('repCounting.check.recordSet', {
+                    defaultValue: 'Record my set to check the count',
+                  })}
+                />
               </View>
               {(formExercise ? formCuesEnabled : known || guide) && (
                 <View className="mt-3 gap-2">
@@ -1273,7 +1292,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                             style={TABULAR}
                           >
                             {pct !== null
-                              ? `${pct > 0 ? '+' : ''}${pct}%`
+                              ? `${pct > 0 ? '+' : ''}${formatLocalizedNumber(pct)}%`
                               : '—'}
                           </Text>
                           <Text className="flex-1 text-text-primary text-xs text-right">

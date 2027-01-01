@@ -16609,7 +16609,7 @@
       "personChanged": "Only one person in the picture, please",
       "ready": "Hold still…",
       "privacy": "Nothing is recorded or uploaded. Please do not film other people.",
-      "privacyRecording": "The video stays on this phone and is deleted when you leave the camera. It is never uploaded. Please do not film other people.",
+      "privacyRecording": "The video stays on this phone and is deleted when you leave the camera or the movement review. It is never uploaded. Please do not film other people.",
       "recordSet": "Record my set to check the count"
     },
     "paused": {

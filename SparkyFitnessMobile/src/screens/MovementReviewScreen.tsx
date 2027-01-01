@@ -43,6 +43,7 @@ import {
   type RepJoint,
   resolveRepMovement,
   replayJointReadings,
+  onlySide,
   indexAtTime,
 } from '@workspace/shared';
 
@@ -136,10 +137,6 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
       splitByView(recording?.frames ?? [], recording?.aspectRatio ?? 0.5625),
     [recording]
   );
-  const initialJoint =
-    existingGuide?.guide.kind === 'camera'
-      ? existingGuide.guide.joint
-      : defaults.joint;
   const initialView: CameraView =
     (existingGuide?.view && existingGuide.view !== 'wrist'
       ? existingGuide.view
@@ -147,7 +144,11 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     angleParts[0]?.suggestedView ??
     defaults.view;
 
-  const [joint, setJoint] = useState<RepJoint>(initialJoint);
+  // Until one is picked, follow the movement, which may still be loading.
+  const [pickedJoint, setJoint] = useState<RepJoint | null>(
+    existingGuide?.guide.kind === 'camera' ? existingGuide.guide.joint : null
+  );
+  const joint = pickedJoint ?? defaults.joint;
   const [side, setSide] = useState<BodySide | 'clearer'>('clearer');
   const [view, setView] = useState<CameraView>(initialView);
   const [slowMotion, setSlowMotion] = useState(false);
@@ -222,16 +223,18 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
         movementGuidesQueryKey
       )
     : undefined;
+  // The saved list first: the route's copy is stale once something was saved.
   const matchedGuide =
-    existingGuide?.view === view
-      ? existingGuide
-      : cachedList?.guides.find(
-          (g) =>
-            g.exercise_id === exerciseId &&
-            g.source === 'camera' &&
-            g.view === view
-        );
-  const simKey = `${activeFrames.length}:${activeFrames[0]?.timeMs ?? 0}:${view}:${joint}:${side}:${slowMotion}:${matchedGuide?.id ?? ''}`;
+    cachedList?.guides.find(
+      (g) =>
+        g.exercise_id === exerciseId && g.source === 'camera' && g.view === view
+    ) ?? (existingGuide?.view === view ? existingGuide : undefined);
+  const sideFrames = useMemo(
+    () => onlySide(activeFrames, joint, side),
+    [activeFrames, joint, side]
+  );
+  const sideRule = side === 'clearer' ? defaults.sideRule : 'together';
+  const simKey = `${activeFrames.length}:${activeFrames[0]?.timeMs ?? 0}:${view}:${joint}:${side}:${slowMotion}:${matchedGuide?.id ?? ''}:${matchedGuide?.updated_at ?? ''}:${heightCm ?? ''}`;
 
   const getReplayConfig = (): FormReplayConfig => {
     const savedForm =
@@ -240,10 +243,11 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
         : undefined;
     return {
       key: simKey,
-      frames: activeFrames,
+      frames: sideFrames,
       heightCm,
       counterOptions: {
         ...defaults,
+        sideRule,
         joint,
         aspectRatio: recording?.aspectRatio ?? 0.5625,
       },
@@ -364,16 +368,26 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
       formExercise
         ? null
         : replayJointReadings(
-            activeFrames,
+            sideFrames,
             {
               ...defaults,
+              sideRule,
               joint,
               aspectRatio: recording?.aspectRatio ?? 0.5625,
             },
             view,
             edited
           ),
-    [formExercise, activeFrames, defaults, joint, recording, view, edited]
+    [
+      formExercise,
+      sideFrames,
+      defaults,
+      sideRule,
+      joint,
+      recording,
+      view,
+      edited,
+    ]
   );
   const jointIndex = jointReplay
     ? indexAtTime(jointReplay.snapshots, playhead)
@@ -443,6 +457,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
       setSavedViews(doneViews);
       setSavedNote({ view, nextIdx });
       if (recording) holdRecording({ ...recording, confirmedReps: null });
+      return true;
     } catch (error) {
       addLog(`Saving a movement guide failed: ${String(error)}`, 'ERROR');
       Toast.show({
@@ -466,6 +481,9 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     setView(part.suggestedView);
     setEdited(null);
     setTrueCount(null);
+    if (recording?.confirmedReps != null) {
+      holdRecording({ ...recording, confirmedReps: null });
+    }
     setPlayhead(part.startMs);
     if (videoUri) seekVideo(player, part.startMs);
   };
@@ -507,7 +525,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
           ? t('repCounting.view.diagonal', { defaultValue: 'Diagonal' })
           : getFormViewLabel(view, t);
       if (!oldGuide) {
-        await commitGuide(result.guide);
+        if (!(await commitGuide(result.guide))) return;
         Toast.show({
           type: 'info',
           text1: t('repCounting.review.savedAsNewAngle', {
@@ -935,6 +953,10 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
               <Button
                 variant="secondary"
                 className="flex-1 py-3"
+                disabled={
+                  !!activePart &&
+                  (playhead < activePart.startMs || playhead > activePart.endMs)
+                }
                 onPress={() => setEdited(addMark(marks, playhead))}
               >
                 {t('repCounting.review.add', { defaultValue: 'Add rep' })}

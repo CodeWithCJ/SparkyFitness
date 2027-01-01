@@ -683,7 +683,9 @@ async function updateExerciseEntry(
         // a new one must be rejected here, before the entry is written.
         if (
           !detail.id ||
-          (detail.detail_data !== null && detail.detail_data !== 'null')
+          (detail.detail_data !== null &&
+            detail.detail_data !== undefined &&
+            detail.detail_data !== 'null')
         ) {
           assertValidFormCheckDetail(detail.detail_type, detail.detail_data);
         }
@@ -2347,11 +2349,18 @@ function resolveFormCheckSetIds(
             (s.set_id !== null && s.set_id !== undefined
               ? entrySets.find((es) => es.id === s.set_id)
               : undefined) ??
-            entrySets.find((es) => es.set_number === s.set_number);
+            // A missing stable id means that set was deleted; only a result
+            // without one, or a recreated session, may match by number.
+            (s.set_id === null ||
+            s.set_id === undefined ||
+            legacyEntryIdsBeforeRecreate
+              ? entrySets.find((es) => es.set_number === s.set_number)
+              : undefined);
           if (!matched) return null;
           return {
             ...s,
             set_id: typeof matched.id === 'number' ? matched.id : null,
+            set_number: matched.set_number ?? s.set_number,
           };
         })
         .filter((s): s is NonNullable<typeof s> => s !== null);

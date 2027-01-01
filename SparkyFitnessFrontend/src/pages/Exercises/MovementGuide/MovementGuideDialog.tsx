@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  onlySide,
   RECORDING_FORMAT,
   RECORDING_MAX_FRAMES,
   addMark,
@@ -406,19 +407,25 @@ export default function MovementGuideDialog({
   );
 
   const matchedGuide = cameraGuides.find((g) => g.view === view);
+  const sideFrames = useMemo(
+    () => onlySide(activeFrames, joint, side),
+    [activeFrames, joint, side]
+  );
+  const sideRule = side === 'clearer' ? defaults.sideRule : 'together';
   const jointReplay = useMemo(
     () =>
       formExercise
         ? null
         : replayJointReadings(
-            activeFrames,
-            { ...defaults, joint, aspectRatio: result?.aspectRatio },
+            sideFrames,
+            { ...defaults, sideRule, joint, aspectRatio: result?.aspectRatio },
             view,
             edited
           ),
     [
       formExercise,
-      activeFrames,
+      sideFrames,
+      sideRule,
       defaults,
       joint,
       result?.aspectRatio,
@@ -426,7 +433,7 @@ export default function MovementGuideDialog({
       edited,
     ]
   );
-  const simKey = `${activeFrames.length}:${activeFrames[0]?.timeMs ?? 0}:${view}:${joint}:${side}:${slowMotion}:${matchedGuide?.id ?? ''}`;
+  const simKey = `${activeFrames.length}:${activeFrames[0]?.timeMs ?? 0}:${view}:${joint}:${side}:${slowMotion}:${matchedGuide?.id ?? ''}:${matchedGuide?.updated_at ?? ''}:${heightCm ?? ''}`;
 
   const getReplayConfig = (): FormReplayConfig => {
     const savedForm =
@@ -436,9 +443,10 @@ export default function MovementGuideDialog({
     return {
       key: simKey,
       heightCm,
-      frames: activeFrames,
+      frames: sideFrames,
       counterOptions: {
         ...defaults,
+        sideRule,
         joint,
         aspectRatio: result?.aspectRatio ?? 0.5625,
       },
@@ -912,6 +920,7 @@ export default function MovementGuideDialog({
   const selectPart = (idx: number) => {
     const part = angleParts[idx];
     if (!part) return;
+    setPendingMergeConfirm(null);
     setSelectedPartIdx(idx);
     setView(part.suggestedView);
     setEdited(null);
@@ -1603,6 +1612,11 @@ export default function MovementGuideDialog({
                 <div className="flex flex-wrap items-end gap-3">
                   <Button
                     variant="secondary"
+                    disabled={
+                      !!activePart &&
+                      (playheadMs < activePart.startMs ||
+                        playheadMs > activePart.endMs)
+                    }
                     onClick={() => setEdited(addMark(marks, playheadMs))}
                   >
                     {t('repCounting.review.add', 'Add rep')}
