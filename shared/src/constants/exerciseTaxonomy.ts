@@ -176,7 +176,7 @@ export function normalizeEquipment(
   }
   // Own keys only: a name such as constructor is not a synonym.
   return Object.prototype.hasOwnProperty.call(EQUIPMENT_SYNONYMS, key)
-    ? EQUIPMENT_SYNONYMS[key]
+    ? (EQUIPMENT_SYNONYMS[key] ?? null)
     : null;
 }
 
