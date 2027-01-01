@@ -134,6 +134,20 @@ export const buildChartTouchZones = (
   });
 };
 
+const locationOf = (
+  touch: { locationX?: number; locationY?: number } | undefined
+): TouchPoint | null => {
+  if (
+    !touch ||
+    typeof touch.locationX !== 'number' ||
+    typeof touch.locationY !== 'number'
+  ) {
+    return null;
+  }
+
+  return { x: touch.locationX, y: touch.locationY };
+};
+
 const getTouchPoint = (
   event:
     NativeSyntheticEvent<NativeTouchEvent> | GestureResponderEvent | undefined
@@ -144,20 +158,30 @@ const getTouchPoint = (
     return null;
   }
 
-  const activeTouch =
-    nativeEvent.touches?.[0] ?? nativeEvent.changedTouches?.[0] ?? nativeEvent;
+  return locationOf(
+    nativeEvent.touches?.[0] ?? nativeEvent.changedTouches?.[0] ?? nativeEvent
+  );
+};
 
-  if (
-    typeof activeTouch.locationX !== 'number' ||
-    typeof activeTouch.locationY !== 'number'
-  ) {
+/**
+ * Like `getTouchPoint`, but for a release: `touches` lists fingers still down (another
+ * resting nearby, not the one that just lifted), while the ended finger is in
+ * `changedTouches`. Preferring `touches` here would resolve the release against
+ * whichever finger happens to remain, not the one the gesture was tracking.
+ */
+const getReleasedTouchPoint = (
+  event:
+    NativeSyntheticEvent<NativeTouchEvent> | GestureResponderEvent | undefined
+): TouchPoint | null => {
+  const nativeEvent = event?.nativeEvent;
+
+  if (!nativeEvent) {
     return null;
   }
 
-  return {
-    x: activeTouch.locationX,
-    y: activeTouch.locationY,
-  };
+  return locationOf(
+    nativeEvent.changedTouches?.[0] ?? nativeEvent.touches?.[0] ?? nativeEvent
+  );
 };
 
 const isPointInsideChartBounds = (
@@ -433,12 +457,14 @@ const ChartTouchOverlay: React.FC<ChartTouchOverlayProps> = ({
       testID={testIDPrefix}
       onTouchStart={beginTrackingTouch}
       onTouchMove={handleTouchMove}
-      onTouchEnd={(event) => resetGesture(true, getTouchPoint(event))}
+      onTouchEnd={(event) => resetGesture(true, getReleasedTouchPoint(event))}
       onTouchCancel={() => resetGesture(false)}
       onMoveShouldSetResponderCapture={() => isSelectionActiveRef.current}
       onMoveShouldSetResponder={() => isSelectionActiveRef.current}
       onResponderMove={handleTouchMove}
-      onResponderRelease={(event) => resetGesture(true, getTouchPoint(event))}
+      onResponderRelease={(event) =>
+        resetGesture(true, getReleasedTouchPoint(event))
+      }
       onResponderTerminate={() => resetGesture(false)}
       onResponderTerminationRequest={() => !isSelectionActiveRef.current}
     />

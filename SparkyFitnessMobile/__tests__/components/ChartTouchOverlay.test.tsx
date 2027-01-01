@@ -30,6 +30,21 @@ const createTouchEvent = (locationX: number, locationY: number) => ({
   },
 });
 
+/**
+ * A release with a second finger still down: `touches` (still-active) and
+ * `changedTouches` (the finger that just ended) genuinely disagree, unlike every
+ * `createTouchEvent` fixture above, where they're always identical.
+ */
+const createReleaseWithLingeringTouch = (
+  released: { x: number; y: number },
+  stillDown: { x: number; y: number }
+) => ({
+  nativeEvent: {
+    changedTouches: [{ locationX: released.x, locationY: released.y }],
+    touches: [{ locationX: stillDown.x, locationY: stillDown.y }],
+  },
+});
+
 describe('ChartTouchOverlay', () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -324,6 +339,34 @@ describe('ChartTouchOverlay', () => {
     );
 
     expect(onTap).toHaveBeenCalledWith(1);
+  });
+
+  it('resolves the release zone from the ended touch, not a finger still down', () => {
+    // Resting a second finger nearby is how this actually happens: `touches` still
+    // lists it after the first finger lifts, so preferring `touches` over
+    // `changedTouches` would resolve the release against the wrong finger entirely.
+    const onTap = jest.fn();
+    const screen = render(
+      <ChartTouchOverlay
+        layout={layout}
+        onSelect={jest.fn()}
+        onTap={onTap}
+        testIDPrefix="touch-overlay"
+      />
+    );
+
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchStart',
+      createTouchEvent(19, 20)
+    );
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchEnd',
+      createReleaseWithLingeringTouch({ x: 19, y: 20 }, { x: 21, y: 20 })
+    );
+
+    expect(onTap).toHaveBeenCalledWith(0);
   });
 
   it('keeps a tap cancelled if movement ever exceeded the threshold, even after returning to the start', () => {
