@@ -397,7 +397,8 @@ export function useStepperField({
   };
 
   const wheelEmpty =
-    wheelClears && (draft === null ? value === null : Number.isNaN(typed));
+    wheelClears &&
+    (draft === null ? value === null : Number.isNaN(parse(draft)));
   const wheelMin = wheelRange?.min ?? Math.max(min, 0);
   // An empty field walks its steps from the bottom of the range.
   const wheelBase = wheelEmpty ? wheelMin : base;
