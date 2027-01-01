@@ -78,6 +78,81 @@ export function machineStackStepper(
   };
 }
 
+/** How far the reps wheel reaches. */
+export const REPS_WHEEL_RANGE = { max: 100 };
+
+/** Seconds a hold's -/+ tap (or a turn of its wheel) moves its length. */
+export const HOLD_STEP_SEC = 5;
+/** How far the hold wheel reaches; the shortest hold is one step. */
+export const HOLD_WHEEL_RANGE = { min: HOLD_STEP_SEC, max: 600 };
+
+/** How far the weight wheel reaches; an assisted bodyweight set goes below 0. */
+export function weightWheelRange(
+  unit: 'kg' | 'lbs',
+  signed: boolean
+): { min: number; max: number } {
+  return unit === 'kg'
+    ? { min: signed ? -200 : 0, max: 500 }
+    : { min: signed ? -450 : 0, max: 1100 };
+}
+
+const roundToCents = (value: number) => Math.round(value * 100) / 100;
+/** Bounds a walk along `stepFrom`, far past any real weight stack. */
+const MAX_WALKED_VALUES = 500;
+/** How many steps past the range a value typed beyond it is filled to. */
+const MAX_GRID_EXTENSION = 200;
+
+/**
+ * What a set-entry wheel offers, ascending: every multiple of `step` between
+ * the bounds, or each position `stepFrom` reaches (a machine's weight stack).
+ * `base`, the value the wheel opens on, is always one of them, since a typed
+ * weight can sit off the grid.
+ */
+export function setWheelValues({
+  base,
+  step,
+  stepFrom,
+  min,
+  max,
+}: {
+  base: number;
+  step: number;
+  stepFrom?: (base: number, direction: 1 | -1) => number | null;
+  min: number;
+  max: number;
+}): number[] {
+  const values = new Set([base]);
+  if (stepFrom != null) {
+    for (const direction of [1, -1] as const) {
+      let next = stepFrom(base, direction);
+      while (
+        next != null &&
+        !values.has(next) &&
+        values.size < MAX_WALKED_VALUES
+      ) {
+        values.add(next);
+        next = stepFrom(next, direction);
+      }
+    }
+  } else {
+    const size = step > 0 ? step : 1;
+    // The slack keeps a bound that is itself a step (0.3 / 0.1 is 2.99…).
+    const up = Math.floor(Math.max(max, base) / size + 1e-9);
+    const down = Math.ceil(Math.min(min, base) / size - 1e-9);
+    // A mistyped value far outside the range stays selectable on its own,
+    // without a step for every position between it and the range.
+    const rangeLast = Math.floor(max / size + 1e-9);
+    const rangeFirst = Math.ceil(min / size - 1e-9);
+    const last = Math.min(up, rangeLast + MAX_GRID_EXTENSION);
+    const first = Math.max(down, rangeFirst - MAX_GRID_EXTENSION);
+    for (let i = first; i <= last; i++) {
+      // `+ 0` turns the -0 of a grid that starts below zero into 0.
+      values.add(roundToCents(i * size) + 0);
+    }
+  }
+  return [...values].sort((a, b) => a - b);
+}
+
 /** Whether the active exercise should pull the view, given the last manual move. */
 export function shouldFollowActive(
   lastManualAt: number | null,
@@ -178,6 +253,80 @@ export function formatLastTimeSets(
       return weight ?? '';
     })
     .filter((text) => text !== '');
+}
+
+/** How many past sessions the focus view lists under the sets. */
+export const RECENT_SESSIONS_LISTED = 3;
+
+/** What the recent-sessions line plots: one number per past session. */
+export type RecentSessionMetric = 'weight' | 'reps' | 'duration' | 'distance';
+
+/**
+ * The best working set of each past session, oldest first, for the small
+ * progress line: the heaviest weight (kg), the most reps, the longest time
+ * (seconds) or the farthest distance (km). The metric follows the exercise's
+ * modality. Where one is missing or stayed the same, the next one that changed
+ * is plotted, so more reps or a longer hold at the same weight still shows.
+ * Sessions without a value are left out, never plotted as zero. Null under two
+ * points.
+ */
+export function recentSessionTrend(
+  sessions: readonly {
+    entryDate: string;
+    sets: readonly ExerciseRecentSessionSet[];
+  }[],
+  modality: ExerciseModality
+): {
+  metric: RecentSessionMetric;
+  points: { date: string; value: number }[];
+} | null {
+  const valueOf = (
+    set: ExerciseRecentSessionSet,
+    metric: RecentSessionMetric
+  ): number | null =>
+    metric === 'duration'
+      ? effectiveSetDurationSec(
+          { duration: set.duration ?? null, reps: set.reps },
+          modality
+        )
+      : (set[metric] ?? null);
+  // Zero is no measurement, except that assisted bodyweight sets are stored
+  // below zero and a smaller assist is progress.
+  const isMeasured = (value: number | null, metric: RecentSessionMetric) => {
+    if (value == null || !Number.isFinite(value)) return false;
+    return metric === 'weight' ? value !== 0 : value > 0;
+  };
+  const pointsFor = (metric: RecentSessionMetric) =>
+    sessions
+      .flatMap((session) => {
+        const values = session.sets
+          .filter((set) => !isWarmupSetType(set.setType))
+          .map((set) => valueOf(set, metric))
+          .filter((value): value is number => isMeasured(value, metric));
+        return values.length > 0
+          ? [{ date: session.entryDate, value: Math.max(...values) }]
+          : [];
+      })
+      .reverse();
+  const metrics: RecentSessionMetric[] = isCardioModality(modality)
+    ? ['distance', 'duration']
+    : isDurationModality(modality)
+      ? ['duration']
+      : isWeightDurationModality(modality)
+        ? ['weight', 'duration']
+        : isWeightDistanceModality(modality)
+          ? ['weight', 'distance']
+          : ['weight', 'reps'];
+  const trends = metrics
+    .map((metric) => ({ metric, points: pointsFor(metric) }))
+    .filter(({ points }) => points.length >= 2);
+  return (
+    trends.find(({ points }) =>
+      points.some((point) => point.value !== points[0].value)
+    ) ??
+    trends[0] ??
+    null
+  );
 }
 
 /**

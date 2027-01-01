@@ -126,6 +126,7 @@ export type FocusMediaDefault = 'expanded' | 'minimized';
 export type ExerciseSearchLanguage = 'app' | SupportedLanguage;
 /** What a timed hold does at its planned length in the focus view. */
 export type FocusHoldAtZero = 'keep' | 'log';
+export type FocusSetInput = 'keyboard' | 'wheels';
 
 /** Which stat the active-workout log shows in its per-set metric column. */
 export type ActiveWorkoutMetricColumn =
@@ -241,6 +242,7 @@ export const PREFERENCE_DEFAULTS = {
   focusNowBanner: true,
   focusHoldAtZero: 'keep' as FocusHoldAtZero,
   focusShowPrevious: true,
+  focusSetInput: 'keyboard' as FocusSetInput,
   focusCelebrateRecords: true,
   watchNutrientOrder: [] as string[],
   shownWatchNutrients: [...DEFAULT_WATCH_NUTRIENTS] as string[],
@@ -495,6 +497,8 @@ export type AppPreferencesData = {
   focusHoldAtZero: FocusHoldAtZero;
   /** Whether the focus view's set table shows the Previous column. */
   focusShowPrevious: boolean;
+  /** What a tap on the current set's weight or reps opens in the focus view. */
+  focusSetInput: FocusSetInput;
   /** Whether a personal record logged in the focus view opens the full-screen PR card. */
   focusCelebrateRecords: boolean;
   /**
@@ -638,6 +642,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setFocusNowBanner: (value: boolean) => void;
   setFocusHoldAtZero: (value: FocusHoldAtZero) => void;
   setFocusShowPrevious: (value: boolean) => void;
+  setFocusSetInput: (value: FocusSetInput) => void;
   setFocusCelebrateRecords: (value: boolean) => void;
   setWatchNutrientOrder: (order: string[]) => void;
   setWatchNutrientShown: (key: string, isShown: boolean) => void;
@@ -1110,6 +1115,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setFocusNowBanner: (value) => set({ focusNowBanner: value }),
       setFocusHoldAtZero: (value) => set({ focusHoldAtZero: value }),
       setFocusShowPrevious: (value) => set({ focusShowPrevious: value }),
+      setFocusSetInput: (value) => set({ focusSetInput: value }),
       setFocusCelebrateRecords: (value) =>
         set({ focusCelebrateRecords: value }),
       setWatchPageHidden: (key, isHidden) =>
@@ -1264,6 +1270,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         focusNowBanner: state.focusNowBanner,
         focusHoldAtZero: state.focusHoldAtZero,
         focusShowPrevious: state.focusShowPrevious,
+        focusSetInput: state.focusSetInput,
         focusCelebrateRecords: state.focusCelebrateRecords,
         watchNutrientOrder: state.watchNutrientOrder,
         shownWatchNutrients: state.shownWatchNutrients,

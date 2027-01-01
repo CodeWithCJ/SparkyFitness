@@ -926,6 +926,8 @@
         "weightHeader": "Weight ({{unit}})",
         "weightInput": "Weight for set {{setNumber}}",
         "repsInput": "Reps for set {{setNumber}}",
+        "removeLast": "Remove the last set",
+        "repsShort": "Reps",
         "effortInput": "{{metric}} for set {{setNumber}}",
         "increaseWeight": "Increase weight for set {{setNumber}}",
         "decreaseWeight": "Decrease weight for set {{setNumber}}",
@@ -963,9 +965,16 @@
         "set": "Set",
         "prev": "Prev",
         "reps": "Reps",
-        "doNow": "Do it now",
-        "doNowLabel": "Do {{name}} now",
         "doNowHeld": "Finish or cancel the hold first"
+      },
+      "recent": {
+        "title": "Recent sessions",
+        "titleFor": "Recent: {{name}}",
+        "topWeight": "Top weight",
+        "topReps": "Most reps",
+        "topDuration": "Longest time",
+        "topDistance": "Farthest distance",
+        "trendLabel": "{{metric}}, oldest to newest: {{values}}"
       },
       "superset": {
         "title": "Superset {{letter}}",
@@ -978,9 +987,13 @@
         "logGoTo": "Log set · go to {{badge}}",
         "seconds": "Sec",
         "addRound": "Add round",
+        "removeRound": "Remove last round",
         "matchRounds_one": "Match sets to {{count}} round",
         "matchRounds_other": "Match sets to {{count}} rounds",
         "done": "Superset done"
+      },
+      "wheels": {
+        "type": "Type instead"
       },
       "hero": {
         "label": "Set {{setNumber}} of {{total}}",
@@ -1127,8 +1140,12 @@
         "holdAtZeroSubtitle": "Keep going: the timer counts up past zero so you can hold longer; tap to finish, or it stops by itself at 2× the plan time (a 45 s plan stops at 1:30). Log at zero: the hold ends and logs the plan time.",
         "holdKeep": "Keep going",
         "holdLog": "Log at zero",
+        "setInput": "Enter weight and reps with",
+        "setInputSubtitle": "What opens when you tap the weight or reps of the current set. The wheels move in the same steps as the + and − buttons.",
+        "setInputKeyboard": "Keyboard",
+        "setInputWheels": "Wheels",
         "previousValues": "Previous values",
-        "previousValuesSubtitle": "Shown once per row in the table.",
+        "previousValuesSubtitle": "Last time's values in each row, and your recent sessions under the sets.",
         "celebrateRecords": "Celebrate records",
         "celebrateRecordsSubtitle": "Shows the full-screen New PR card when a logged set beats your best. Records are still saved and shown on the workout summary when this is off.",
         "footnote": "One exercise per screen. The strip on top moves between exercises."
