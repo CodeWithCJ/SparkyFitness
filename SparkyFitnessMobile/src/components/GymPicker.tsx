@@ -24,6 +24,7 @@ const GymPicker: React.FC<Props> = ({ gyms, gymId, onSelect }) => {
           <TouchableOpacity
             key={option.id ?? 'none'}
             onPress={() => onSelect(option.id)}
+            activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityState={{ selected }}
             className={`rounded-full px-4 py-2 ${selected ? 'bg-accent-fill' : 'bg-raised'}`}

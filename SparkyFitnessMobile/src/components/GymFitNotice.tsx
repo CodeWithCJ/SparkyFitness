@@ -31,7 +31,8 @@ const NoticeForGym: React.FC<Props & { gymId: string }> = ({
   const { gyms } = useGyms();
   const sessionId = useActiveWorkoutStore((s) => s.sessionId);
   const gym = gyms.find((item) => item.id === gymId);
-  const keepKey = `${sessionId}:${entryId}:${gymId}`;
+  // A replaced exercise keeps its entry id, so the kept mark names it too.
+  const keepKey = `${sessionId}:${entryId}:${gymId}:${exerciseName}`;
   const kept = useAppPreferencesStore((s) => s.gymKeptKeys.includes(keepKey));
   const keep = useAppPreferencesStore((s) => s.keepExerciseAtGym);
 
@@ -53,13 +54,19 @@ const NoticeForGym: React.FC<Props & { gymId: string }> = ({
       </Text>
       <View className="mt-2 flex-row gap-2">
         {onSwap && (
-          <Button variant="primary" onPress={onSwap} textClassName="text-sm">
+          <Button
+            variant="primary"
+            onPress={onSwap}
+            accessibilityRole="button"
+            textClassName="text-sm"
+          >
             {t('gyms.swapForToday', { defaultValue: 'Swap for today' })}
           </Button>
         )}
         <Button
           variant="ghost"
           onPress={() => keep(keepKey)}
+          accessibilityRole="button"
           textClassName="text-sm"
         >
           {t('gyms.keepIt', { defaultValue: 'Keep it' })}

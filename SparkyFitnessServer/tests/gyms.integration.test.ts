@@ -93,9 +93,10 @@ describe.runIf(RUN)('saved gyms', () => {
     );
     expect(work.is_default).toBe(false);
     await updateGym(userId, work.id, { is_default: true }, userId);
-    expect(
-      (await getGyms(userId, userId)).filter((gym) => gym.is_default)
-    ).toHaveLength(1);
+    const defaults = (await getGyms(userId, userId)).filter(
+      (gym) => gym.is_default
+    );
+    expect(defaults.map((gym) => gym.id)).toEqual([work.id]);
 
     const session = await db.query(
       `INSERT INTO public.exercise_preset_entries

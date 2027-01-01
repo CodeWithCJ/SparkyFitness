@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-30_
+_Last updated: 2027-01-01_
 
 SparkyFitness Server is the backend API package for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessServer/`.
 
@@ -23,6 +23,7 @@ If a task also touches `shared/`, the frontend, or the mobile app, read the rele
 
 ## Current Snapshot
 
+- Saved gyms (`gyms`, `/api/v2/gyms`) name the equipment a place has; a workout can be tied to one (`exercise_preset_entries.gym_id`), and machines belong to a gym. Fit is decided by the shared `gymExerciseFit`.
 - A water container links to a food (#2115) or a saved meal (#2898), never both; `upsertWaterIntake` logs either, and `services/savedMealLogger.ts` is the one-press meal log shared with action tags.
 - Owner-only Mealie ingredient import previews, reviewed food mappings, ordinary meal snapshots and explicit source nutrition sync use `/api/v2/recipe-imports`.
 - The owner-only map of every GPS activity keeps each track thinned to at most 200 points in `exercise_entry_map_lines` and serves it in pages from `GET /api/v2/activity-map` (`routes/v2/activityMapRoutes.ts`, `services/activityMapService.ts`, `models/activityMapRepository.ts`).
@@ -395,6 +396,7 @@ When searching, ignore noisy/generated directories unless you explicitly need th
 
 - Recipe book (steps, times, tags, source on a saved meal): `routes/mealRoutes.ts` (multipart parses `tags` and `recipe_steps` as JSON), `services/mealService.ts` `normalizeRecipeFields` (shared `mealRecipeFieldsSchema`, 400 on a bad field), `models/mealRepository.ts` (every meal select returns the five columns; update uses key presence like `notes`), table checks in `db/migrations/20261128120000_add_recipe_fields_to_meals.sql`. Mealie imports map instructions, times, tags, categories and `orgURL` in `integrations/mealie/mealieRecipeDetails.ts`. Existing `meals` RLS covers them. `POST /api/v2/recipe-imports/source` (owner-only) reads a recipe from a link, text or photo through `services/recipeSourceService.ts` and saves nothing: `fetchRecipePage` uses `createGuardedFetch` with `resolveFoodProviderNetworkPolicy`, follows at most 5 redirects by hand and checks each again, 15 s, 3 MB, HTML only; `extractStructuredRecipe` reads schema.org JSON-LD; otherwise `readWithAi` asks the user's AI service (vision service for photos) for JSON; errors are `RecipeImportError` with a `RECIPE_SOURCE_ERROR_CODES` code.
 
+- Saved gym, or a workout marked as not fitting its gym: inspect `routes/v2/gymRoutes.ts`, `models/gymRepository.ts`, `../shared/src/utils/gymFit.ts` and `tests/gyms.integration.test.ts`.
 - Bike inventory or component wear issue:
   inspect `routes/v2/bikeRoutes.ts`, `models/bikeRepository.ts`, and `../shared/src/schemas/api/Bikes.api.zod.ts`
 - Mealie ingredient meals: `routes/v2/recipeImportRoutes.ts` (all endpoints owner-only), `services/recipeImportService.ts`, `recipeImportMath.ts` and `recipeImportMealSnapshot.ts`, `models/recipeImportRepository.ts`; shared contract `RecipeImport.api.zod.ts`. Source provenance and reusable mappings are Tier 1. Remembered mappings are unconfirmed suggestions; owner/provider-scoped list/delete works for inactive providers without credentials and preserves meals and diary snapshots. Both clients browse through existing normalized Mealie food search, including its empty-query listing; `MealieService.getRecipeDetails` supplies shared validated reads for both imports and food details. Nutrition sync explicitly reads saved ingredient snapshots without the ordinary meal-view live-variant fallback, sums known optional values and exposes coverage, every supported write/skip and the saved meal timestamp. Meal creation reuses `mealRepository.createMeal` inside the provenance transaction. Mealie standard factors normalize source units; reviewed food/unit mappings can remember cross-category quantities. Provider suggestions run at most four ingredient lookups concurrently. `GET /:mealId/sync-preview` compares current saved nutrition with current Mealie servings; explicit sync rechecks its confirmation fingerprint and PATCHes nutrition only, without permanently locking edited meals or requiring reimport.

@@ -6,7 +6,11 @@ import {
   fetchGyms,
   updateGym,
 } from '../services/api/gymsApi';
-import { gymMachinesQueryKey, gymsQueryKey } from './queryKeys';
+import {
+  exerciseAlternativesQueryKeyRoot,
+  gymMachinesQueryKey,
+  gymsQueryKey,
+} from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 /** The places the person trains. */
@@ -35,6 +39,10 @@ export function useGymMutations() {
     void queryClient.invalidateQueries({ queryKey: [...gymsQueryKey] });
     // The first gym takes the machines; deleting one unlinks them.
     void queryClient.invalidateQueries({ queryKey: [...gymMachinesQueryKey] });
+    // What fits a gym depends on its equipment.
+    void queryClient.invalidateQueries({
+      queryKey: [...exerciseAlternativesQueryKeyRoot],
+    });
   };
 
   const createMutation = useMutation({

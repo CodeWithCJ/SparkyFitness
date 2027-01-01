@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,6 +25,7 @@ import { useGymMutations, useGyms } from '../hooks/useGyms';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { addLog } from '../services/LogService';
+import { formatLocalizedNumber } from '../localization/i18n';
 import { parseDecimalInput } from '../utils/numericInput';
 import { weightFromKg, weightToKg } from '../utils/unitConversions';
 import {
@@ -82,16 +83,23 @@ const GymForm: React.FC<{ gym: GymResponse | null; onDone: () => void }> = ({
   const [isDefault, setIsDefault] = useState(gym?.is_default ?? false);
   // Null until typed, so an unchanged limit is saved exactly as it was.
   const [typedLimit, setTypedLimit] = useState<string | null>(null);
+  // The unit the limit was typed in: preferences can load after the typing.
+  const [typedUnit, setTypedUnit] = useState(unit);
   const savedLimit =
     gym?.max_dumbbell_kg == null
       ? ''
-      : String(Math.round(weightFromKg(gym.max_dumbbell_kg, unit) * 10) / 10);
+      : formatLocalizedNumber(
+          Math.round(weightFromKg(gym.max_dumbbell_kg, unit) * 10) / 10,
+          { useGrouping: false, maximumFractionDigits: 1 }
+        );
   const limitText = typedLimit ?? savedLimit;
+  // Stops a second press that lands before the first save has shown as busy.
+  const saveStarted = useRef(false);
 
   const typedKg =
     typedLimit == null || typedLimit.trim() === ''
       ? null
-      : weightToKg(parseDecimalInput(typedLimit), unit);
+      : weightToKg(parseDecimalInput(typedLimit), typedUnit);
   const limitInvalid =
     typedKg != null && !(typedKg > 0 && typedKg <= GYM_MAX_DUMBBELL_KG);
   const nameMissing = name.trim() === '';
@@ -118,7 +126,8 @@ const GymForm: React.FC<{ gym: GymResponse | null; onDone: () => void }> = ({
   };
 
   const handleSave = () => {
-    if (nameMissing || limitInvalid || isBusy) return;
+    if (nameMissing || limitInvalid || isBusy || saveStarted.current) return;
+    saveStarted.current = true;
     const data = {
       name: name.trim(),
       equipment,
@@ -128,6 +137,10 @@ const GymForm: React.FC<{ gym: GymResponse | null; onDone: () => void }> = ({
     const options = {
       onSuccess: onDone,
       onError: showError('Failed to save gym'),
+      // A failed save stays retryable.
+      onSettled: () => {
+        saveStarted.current = false;
+      },
     };
     if (gym) {
       updateMutation.mutate(
@@ -207,6 +220,7 @@ const GymForm: React.FC<{ gym: GymResponse | null; onDone: () => void }> = ({
                   <TouchableOpacity
                     key={set}
                     onPress={() => handleStartingSet(set)}
+                    activeOpacity={0.7}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
                     className={`rounded-full px-4 py-2 ${selected ? 'bg-accent-fill' : 'bg-raised'}`}
@@ -270,7 +284,10 @@ const GymForm: React.FC<{ gym: GymResponse | null; onDone: () => void }> = ({
         />
         <FormInput
           value={limitText}
-          onChangeText={setTypedLimit}
+          onChangeText={(text) => {
+            setTypedLimit(text);
+            setTypedUnit(unit);
+          }}
           keyboardType="decimal-pad"
           placeholder={t('gyms.optional', { defaultValue: 'Optional' })}
           accessibilityLabel={t('gyms.heaviestDumbbell', {

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 
@@ -21,11 +21,17 @@ const WorkoutGymBar: React.FC = () => {
   const createdByLiveStart = useActiveWorkoutStore((s) => s.createdByLiveStart);
   const gymId = useActiveWorkoutStore((s) => s.session?.gym_id ?? null);
 
+  // The starting gym is applied once per workout: if the server later clears
+  // it (the gym was deleted elsewhere), it is not put back on every save.
+  const startedFor = useRef<string | null>(null);
+
   useEffect(() => {
     // A resumed workout keeps the gym it was saved with.
     if (!sessionId || !createdByLiveStart || gymId || !gyms.length) return;
+    if (startedFor.current === sessionId) return;
     const start = gyms.find((gym) => gym.id === startingGymId(choice, gyms));
     if (!start) return;
+    startedFor.current = sessionId;
     useActiveWorkoutStore.getState().setSessionGym(start.id, start.name, null);
   }, [sessionId, createdByLiveStart, gymId, gyms, choice]);
 

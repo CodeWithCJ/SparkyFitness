@@ -48,7 +48,7 @@ const ALWAYS_AVAILABLE = new Set(['gym mat', 'mat']);
 const BENCH_NAME = /\bbench\b/;
 /** The gap is bounded, so a very long name cannot make the match slow. */
 const ANGLED_LIFT_NAME =
-  /\b(incline|decline)\b.{0,60}\b(press|fly|flye|flyes|flies|curl|row|raise|extension)\b/;
+  /\b(incline|decline)\b.{0,60}\b(press|presses|fly|flye|flyes|flies|curl|curls|row|rows|raise|raises|extension|extensions)\b/;
 /** Longest name read for its wording; a longer one is cut first. */
 const NAME_READ_LIMIT = 200;
 const SQUAT_NAME = /\bsquats?\b/;

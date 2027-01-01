@@ -212,10 +212,13 @@ async function updateExercisePresetEntryWithClient(
        entry_date = $4,
        notes = $5,
        source = $6,
-       -- Choosing a gym names a blank location, or renames one that still
-       -- carries the previous gym's name. Typed locations are left alone.
+       -- Changing the gym names a blank location, or renames one that still
+       -- carries the previous gym's name. Typed locations, and a location the
+       -- person cleared while keeping the gym, are left alone.
        location = CASE
-         WHEN $11::uuid IS NOT NULL AND ($7::text IS NULL OR $7::text = (
+         WHEN $11::uuid IS NOT NULL
+           AND $11::uuid IS DISTINCT FROM exercise_preset_entries.gym_id
+           AND ($7::text IS NULL OR $7::text = (
            SELECT g.name FROM gyms g WHERE g.id = exercise_preset_entries.gym_id))
            THEN COALESCE((SELECT g.name FROM gyms g WHERE g.id = $11::uuid AND g.user_id = $9), $7)
          ELSE $7

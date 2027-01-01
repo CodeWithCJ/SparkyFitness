@@ -16,7 +16,11 @@ export function rememberGymChoice(
   gymId: string | null
 ): void {
   if (!ownerId) return;
-  localStorage.setItem(storageKey(ownerId), gymId ?? 'none');
+  try {
+    localStorage.setItem(storageKey(ownerId), gymId ?? 'none');
+  } catch {
+    // A full or blocked store only loses the memory of the choice.
+  }
 }
 
 /**
@@ -27,7 +31,12 @@ export function startingGymId(
   ownerId: string | null,
   gyms: readonly GymResponse[]
 ): string | null {
-  const stored = ownerId ? localStorage.getItem(storageKey(ownerId)) : null;
+  let stored: string | null = null;
+  try {
+    stored = ownerId ? localStorage.getItem(storageKey(ownerId)) : null;
+  } catch {
+    // Blocked storage: fall back to the default gym.
+  }
   if (stored === 'none') return null;
   if (stored && gyms.some((gym) => gym.id === stored)) return stored;
   return (gyms.find((gym) => gym.is_default) ?? gyms[0])?.id ?? null;

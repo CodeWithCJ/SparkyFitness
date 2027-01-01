@@ -1037,6 +1037,7 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
         <View className="flex-row px-4 pb-2">
           <TouchableOpacity
             onPress={() => setFitsGym((on) => !on)}
+            activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityState={{ selected: fitsGym }}
             testID="gym-fit-chip"

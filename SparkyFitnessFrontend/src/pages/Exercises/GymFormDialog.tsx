@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   GYM_EQUIPMENT,
@@ -42,6 +42,11 @@ interface GymFormDialogProps {
   isSaving: boolean;
 }
 
+interface TypedLimit {
+  text: string;
+  unit: 'kg' | 'lbs';
+}
+
 const toggle = <T,>(list: T[], item: T): T[] =>
   list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 
@@ -58,7 +63,10 @@ export const GymFormDialog: React.FC<GymFormDialogProps> = ({
   const [name, setName] = useState('');
   const [equipment, setEquipment] = useState<GymEquipment[]>([]);
   const [features, setFeatures] = useState<GymFeature[]>([]);
-  const [dumbbell, setDumbbell] = useState('');
+  // The text typed, with the unit it was typed in; null until the field is used.
+  const [typed, setTyped] = useState<TypedLimit | null>(null);
+  // Each time the dialog opens or changes gym, so a late save cannot close it.
+  const sessionRef = useRef(0);
   const [isDefault, setIsDefault] = useState(false);
   const [startingSet, setStartingSet] = useState<GymStartingSet | null>(null);
 
@@ -72,11 +80,12 @@ export const GymFormDialog: React.FC<GymFormDialogProps> = ({
       : '';
 
   useOnChange([open, gym], () => {
+    sessionRef.current += 1;
     if (!open) return;
     setName(gym?.name ?? '');
     setEquipment(GYM_EQUIPMENT.filter((item) => gym?.equipment.includes(item)));
     setFeatures(GYM_FEATURES.filter((item) => gym?.features.includes(item)));
-    setDumbbell(shownDumbbell);
+    setTyped(null);
     setIsDefault(gym?.is_default ?? false);
     setStartingSet(null);
   });
@@ -88,10 +97,11 @@ export const GymFormDialog: React.FC<GymFormDialogProps> = ({
     setFeatures(starting.features);
   };
 
+  const dumbbell = typed?.text ?? shownDumbbell;
   const dumbbellKg =
     dumbbell.trim() === ''
       ? null
-      : convertWeight(Number(dumbbell), dumbbellUnit, 'kg');
+      : convertWeight(Number(dumbbell), typed?.unit ?? dumbbellUnit, 'kg');
   const dumbbellValid =
     dumbbellKg === null ||
     (dumbbellKg > 0 && dumbbellKg <= GYM_MAX_DUMBBELL_KG);
@@ -100,6 +110,7 @@ export const GymFormDialog: React.FC<GymFormDialogProps> = ({
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!isValid) return;
+    const session = sessionRef.current;
     try {
       await onSubmit({
         name: name.trim(),
@@ -107,14 +118,14 @@ export const GymFormDialog: React.FC<GymFormDialogProps> = ({
         features,
         // Untouched text is not converted back, so it cannot drift.
         max_dumbbell_kg:
-          gym && dumbbell === shownDumbbell
+          gym && typed === null
             ? gym.max_dumbbell_kg
             : dumbbellKg === null
               ? null
               : Math.round(dumbbellKg * 100) / 100,
         ...(isDefault ? { is_default: true as const } : {}),
       });
-      onOpenChange(false);
+      if (session === sessionRef.current) onOpenChange(false);
     } catch {
       // The mutation already shows the error toast; keep the dialog open.
     }
@@ -225,7 +236,9 @@ export const GymFormDialog: React.FC<GymFormDialogProps> = ({
               inputMode="decimal"
               value={dumbbell}
               placeholder={t('gyms.optional', 'Optional')}
-              onChange={(e) => setDumbbell(e.target.value)}
+              onChange={(e) =>
+                setTyped({ text: e.target.value, unit: dumbbellUnit })
+              }
             />
           </div>
 
