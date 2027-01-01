@@ -100,6 +100,12 @@ jest.mock('react-leaflet', () => ({
     React.createElement('div', { 'data-testid': 'marker' }, children),
   Popup: ({ children }: { children?: React.ReactNode }) =>
     React.createElement('div', { 'data-testid': 'popup' }, children),
+  CircleMarker: () =>
+    React.createElement('div', { 'data-testid': 'circle-marker' }),
+  useMap: () => ({
+    getBounds: () => ({ contains: () => true }),
+    panTo: jest.fn(),
+  }),
 }));
 
 jest.mock('leaflet', () => ({

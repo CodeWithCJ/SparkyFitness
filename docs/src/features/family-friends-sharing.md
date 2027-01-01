@@ -39,6 +39,8 @@ AI service model and reasoning settings remain private to their owner. An admini
 
 A meal's recipe details (steps, prep and cook times, tags and source link) are part of the meal, so whoever can see or edit a meal through Family Access sees or edits its recipe too. No separate permission is needed.
 
+Family Access never shows your [live location](/features/exercises/live-location). Only someone with the link you sent can see it.
+
 **See my family posts** lets the person see the [Social](/features/social) posts you share with **Family**, and nothing else: it does not open your diary or profile. Posts for other audiences are not affected by Family Access.
 
 The dated meal planner follows the **Manage Diary** permission: someone who can manage your diary can plan your days, log planned meals into your diary, copy weeks and fill a week from one of your repeating plans. Adding planned meals to a shopping list is yours alone, because the shopping list is private.

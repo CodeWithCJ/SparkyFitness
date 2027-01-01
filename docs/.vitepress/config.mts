@@ -218,6 +218,7 @@ export default defineConfig({
             { text: 'Guided Workouts', link: '/features/exercises/guided-workouts' },
             { text: 'Offline Use', link: '/features/exercises/offline-workouts' },
             { text: 'GPS Activity Recording', link: '/features/exercises/gps-activity-recording' },
+            { text: 'Live Location', link: '/features/exercises/live-location' },
             { text: 'Treadmill Runs', link: '/features/exercises/treadmill-runs' },
             { text: 'Sending Workouts to Health Apps', link: '/features/exercises/workouts-to-health' },
             { text: 'Training Programs', link: '/features/exercises/training-programs' },

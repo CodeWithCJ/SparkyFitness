@@ -4925,6 +4925,12 @@
       "title": "Achievements",
       "label": "Allow achievements on this server",
       "help": "People earn XP, levels and badges from what they log, and can choose to join a leaderboard. Turned off, achievements are hidden and scoring stops; nothing is deleted, and the days in between are scored once it is on again. Limited-time events are read from GitHub, like announcements, only while the check for new releases is on."
+    },
+    "liveSharing": {
+      "description": "Let people share where they are during a walk, run or ride.",
+      "title": "Live location sharing",
+      "label": "Allow live location links on this server",
+      "help": "People can make a private link before they record a walk, run or ride with the mobile app. Anyone with the link can see where they are, without signing in, until the recording ends or the time limit is reached. Turned off, links stop working and their positions are deleted within a few minutes."
     }
   },
   "goals": {
@@ -17100,6 +17106,26 @@
     "duration": "Time",
     "pace": "Pace",
     "rpe": "RPE"
+  },
+  "liveShare": {
+    "activity": {
+      "walk": "Walk",
+      "run": "Run",
+      "ride": "Ride"
+    },
+    "map": "Map with the last known position",
+    "updated_one": "Updated {{count}} second ago",
+    "updated_other": "Updated {{count}} seconds ago",
+    "stale": "No update for {{minutes}} min. The phone may have no signal.",
+    "paused": "Paused",
+    "distance": "Distance",
+    "time": "Time",
+    "waiting": "Waiting for the first position.",
+    "notEmergency": "This is not an emergency service. It only shows the last position the phone sent.",
+    "unreachable": "Could not reach the server. Trying again.",
+    "loading": "Loading…",
+    "notWorking": "This link does not work. It may have ended, or it may be incomplete.",
+    "finished": "Finished"
   },
   "mealShare": {
     "menu": "Share a copy…",

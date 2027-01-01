@@ -369,6 +369,10 @@ For a run, the app also works out your **cadence** (steps per minute while you w
 
 **Library → Exercise statistics → Cardio** has a **Running form** card showing your latest cadence and stride length, the average for the range, how the latest run compares with the earlier ones, and a bar for each recent run. It follows the range chosen at the top of the screen.
 
+## Sharing where you are
+
+To let someone follow you on a map while you record, switch on **Share live location** before you start. See [Live Location](/features/exercises/live-location).
+
 ## Personal records
 
 **Library → Personal records** lists your best efforts at 1 km, 1 mile, 5 km, 10 km, 15 km, the half marathon and the marathon, grouped by sport (running, walking, cycling and so on). Records come from your recorded and imported cardio activities, are only compared within one sport, and are the same ones the web Reports page shows.

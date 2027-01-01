@@ -6,6 +6,7 @@ import { scheduleOpenFoodFactsAutoSyncOnStartup } from './openFoodFactsAutoSyncS
 import { startProviderSyncSchedulers } from './providerSyncScheduler.js';
 import { cleanupSessions } from '../auth.js';
 import { deleteExpiredJobs } from '../models/labReportScanJobRepository.js';
+import { deleteExpiredLiveShares } from '../models/liveShareRepository.js';
 import { runFoodSourceSyncTick } from './foodSourceSyncService.js';
 import { deleteExpiredTickets } from './passkeyTicketService.js';
 import { scheduleDemoMidnightReset } from './demoSeedService.js';
@@ -79,6 +80,14 @@ const scheduleSessionCleanup = async () => {
       await deleteExpiredJobs();
     } catch (error) {
       log('error', '[CRON] Lab scan job cleanup failed:', error);
+    }
+  });
+  // Often: these rows hold where someone is.
+  scheduleJob('live-share-cleanup', '*/5 * * * *', async () => {
+    try {
+      await deleteExpiredLiveShares();
+    } catch (error) {
+      log('error', '[CRON] Live share cleanup failed:', error);
     }
   });
 };

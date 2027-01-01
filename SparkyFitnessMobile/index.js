@@ -7,6 +7,7 @@ import App from './App';
 import { registerRootComponent } from 'expo';
 import './src/services/backgroundSyncService';
 import './src/services/gpsRecordingService';
+import { initLiveShare } from './src/services/liveShareService';
 import './src/services/medicationNotificationHandler';
 
 //LogBox.ignoreAllLogs(true);
@@ -19,4 +20,5 @@ if (__DEV__ && Platform.OS === 'ios') {
   // on your machine (do NOT commit that change) or toggle it at runtime.
   global.FORCE_HEALTHKIT_ON_SIM = false;
 }
+initLiveShare();
 registerRootComponent(App);

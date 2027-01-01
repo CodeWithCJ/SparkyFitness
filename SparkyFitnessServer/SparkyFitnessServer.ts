@@ -163,6 +163,8 @@ import journalRoutesV2 from './routes/v2/journalRoutes.js';
 import socialRoutesV2 from './routes/v2/socialRoutes.js';
 import accountRoutesV2 from './routes/v2/accountRoutes.js';
 import accountPublicRoutesV2 from './routes/v2/accountPublicRoutes.js';
+import liveShareRoutesV2 from './routes/v2/liveShareRoutes.js';
+import liveSharePublicRoutesV2 from './routes/v2/liveSharePublicRoutes.js';
 import backupRoutes from './routes/backupRoutes.js';
 import errorHandler from './middleware/errorHandler.js';
 import reviewRoutes from './routes/reviewRoutes.js';
@@ -872,6 +874,7 @@ export function createApp(): express.Express {
     '/uploads',
     '/api/ping',
     '/api/v2/account-public',
+    '/api/v2/live-share-public',
   ];
 
   // Inspect the original headers and authenticate once before the general
@@ -912,6 +915,8 @@ export function createApp(): express.Express {
   );
   // Mounting all API routes
   app.use('/api/v2/account-public', accountPublicRoutesV2);
+  app.use('/api/v2/live-share-public', liveSharePublicRoutesV2);
+  app.use('/api/v2/live-shares', liveShareRoutesV2);
   app.use('/api/v2/account', accountRoutesV2);
   app.use('/api/chat', chatRoutes);
   app.use('/api/v2/food-assistant', foodAssistantRoutes);

@@ -58,6 +58,9 @@ const OAuthConsent = lazyWithChunkRecovery(
 const AcceptInvite = lazyWithChunkRecovery(
   () => import('@/pages/Auth/AcceptInvite')
 );
+const LiveShare = lazyWithChunkRecovery(
+  () => import('@/pages/LiveShare/LiveShare')
+);
 const ForgotPassword = lazyWithChunkRecovery(
   () => import('@/pages/Auth/ForgotPassword')
 );
@@ -392,6 +395,17 @@ const ReportsWrapper = () => {
 };
 
 const router = createBrowserRouter([
+  {
+    // Public, and outside Root on purpose: nothing about a signed-in person may
+    // load on it.
+    path: '/live',
+    element: (
+      <Suspense fallback={null}>
+        <LiveShare />
+      </Suspense>
+    ),
+    ErrorBoundary: RootErrorBoundary,
+  },
   {
     Component: Root,
     ErrorBoundary: RootErrorBoundary,

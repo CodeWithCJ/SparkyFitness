@@ -307,6 +307,22 @@ describe('globalSettingsRepository', () => {
       });
       expect(mockClient.query.mock.calls[0][1][19]).toBeNull();
     });
+    it('saves the live location switch, and leaves it alone when not sent', async () => {
+      mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
+      await globalSettingsRepository.saveGlobalSettings({
+        enable_live_sharing: false,
+      });
+      const [sql, params] = mockClient.query.mock.calls[0];
+      expect(sql).toContain(
+        'enable_live_sharing = COALESCE($21, enable_live_sharing, true)'
+      );
+      expect(params[20]).toBe(false);
+      mockClient.query.mockClear();
+      await globalSettingsRepository.saveGlobalSettings({
+        enable_challenges: true,
+      });
+      expect(mockClient.query.mock.calls[0][1][20]).toBeNull();
+    });
     it('leaves the Challenges switch alone when a save does not send it', async () => {
       mockClient.query.mockResolvedValue({ rows: [{ id: 1 }] });
       await globalSettingsRepository.saveGlobalSettings({
@@ -342,6 +358,7 @@ describe('globalSettingsRepository', () => {
           false,
           null,
           false,
+          null,
           null,
           null,
           null,

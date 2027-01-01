@@ -18,6 +18,7 @@ export interface GlobalSettings {
   enable_challenges?: boolean;
   enable_achievements?: boolean;
   enable_child_accounts?: boolean;
+  enable_live_sharing?: boolean;
   is_email_login_env_configured?: boolean;
   enable_passkey_login?: boolean;
   is_passkey_login_env_configured?: boolean;

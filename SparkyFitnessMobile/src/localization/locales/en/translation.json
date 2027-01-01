@@ -11163,7 +11163,32 @@
     "avgSpeed": "Avg speed",
     "speed": "Speed",
     "kmh": "km/h",
-    "mph": "mph"
+    "mph": "mph",
+    "liveShare": {
+      "message": "Follow my live location: {{url}}",
+      "homeNetworkTitle": "Only works on your home network",
+      "homeNetwork": "This link uses a home network address, so people elsewhere cannot open it. Your server needs a public address for that.",
+      "openMyself": "Open the link myself",
+      "shareAnyway": "Share anyway",
+      "createFailed": "Your location is not being shared",
+      "createFailedHint": "The link could not be made. Recording is not affected.",
+      "stopPending": "No new positions are sent",
+      "stopPendingHint": "The server could not be reached, so the last position stays visible until it can.",
+      "until": "Anyone with the link can see where you are until you finish, or until {{time}} at the latest.",
+      "checkReach": "The app cannot tell whether others can open it. To check, turn off Wi-Fi and open the link yourself.",
+      "send": "Share link",
+      "stop": "Stop sharing",
+      "title": "Share live location",
+      "trail": "Show the path so far",
+      "description": "Send someone a private link to see where you are until you finish.",
+      "notEmergency": "This is not an emergency service. Nobody is alerted if you stop moving or your phone loses signal.",
+      "limit": "The link stops when you finish, or after:",
+      "hours": "{{hours}} h",
+      "trailHint": "Leaves out everything within 200 m of where you start.",
+      "create": "Make the link and share it",
+      "stopping": "Stopping live location",
+      "sharing": "Sharing your live location"
+    }
   },
   "goals": {
     "garminStepGoal": {

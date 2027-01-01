@@ -129,6 +129,7 @@ export const globalSettingsSchema = z.object({
   social_blocked_words: z.string().nullable(),
   social_report_contact: z.string().nullable(),
   enable_child_accounts: z.boolean(),
+  enable_live_sharing: z.boolean(),
 });
 
 export const globalSettingsInitializerSchema = z.object({
@@ -158,6 +159,7 @@ export const globalSettingsInitializerSchema = z.object({
   social_blocked_words: z.string().nullable().optional(),
   social_report_contact: z.string().nullable().optional(),
   enable_child_accounts: z.boolean().optional(),
+  enable_live_sharing: z.boolean().optional(),
 });
 
 export const globalSettingsMutatorSchema = z.object({
@@ -187,6 +189,7 @@ export const globalSettingsMutatorSchema = z.object({
   social_blocked_words: z.string().nullable().optional(),
   social_report_contact: z.string().nullable().optional(),
   enable_child_accounts: z.boolean().optional(),
+  enable_live_sharing: z.boolean().optional(),
 });
 
 export type GlobalSettings = z.infer<typeof globalSettingsSchema>;
