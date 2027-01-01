@@ -56,4 +56,16 @@ describe('useAddMenuItemAvailable', () => {
     expect(result.current('oralCare')).toBe(false);
     expect(result.current('mood')).toBe(true);
   });
+
+  it('offers Blood Pressure and Lab Results only while their features are on', () => {
+    mockFeaturesOff = new Set(['bloodPressure', 'labResults']);
+    const { result } = renderHook(() => useAddMenuItemAvailable());
+    expect(result.current('bloodPressure')).toBe(false);
+    expect(result.current('labResults')).toBe(false);
+
+    mockFeaturesOff = new Set();
+    const { result: enabled } = renderHook(() => useAddMenuItemAvailable());
+    expect(enabled.current('bloodPressure')).toBe(true);
+    expect(enabled.current('labResults')).toBe(true);
+  });
 });

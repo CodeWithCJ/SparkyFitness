@@ -621,6 +621,7 @@ export type RootStackParamList = {
     focusStyle?: boolean;
   };
   ActivityDetail: { session: IndividualSessionResponse };
+  TrimActivity: { entryId: string };
   FastingDetail: undefined;
   FastingSettings: SettingsTargetParams;
   MindfulnessDetail: { selectedDate?: string } | undefined;

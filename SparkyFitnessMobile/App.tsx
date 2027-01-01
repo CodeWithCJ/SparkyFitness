@@ -232,6 +232,7 @@ import {
   SafeReportsSettings,
   SafeCardioSession,
   SafeActivityShare,
+  SafeTrimActivity,
   SafeShareCard,
   SafeRecordActivity,
   SafeRunSummary,
@@ -521,6 +522,9 @@ function AppContent() {
     handleAddMindfulness,
     handleAddOralCare,
     handleAddBowel,
+    handleAddBloodPressure,
+    handleAddLabResult,
+    handleImportLabResult,
     handleCopyFromYesterday,
     handleRecordActivity,
     handleAskSparky,
@@ -1507,6 +1511,11 @@ function AppContent() {
             options={({ route }) => createStackScreenOptions(route.params.session.name ?? t('screens.activity', { defaultValue: 'Activity' }), { headerBackTitle: t('navigation.diary', { defaultValue: 'Diary' }) })}
           />
           <Stack.Screen
+            name="TrimActivity"
+            component={SafeTrimActivity}
+            options={createStackScreenOptions(t('screens.trimActivity', { defaultValue: 'Trim activity' }), { headerBackButtonDisplayMode: 'minimal', fullScreenGestureEnabled: false })}
+          />
+          <Stack.Screen
             name="FastingDetail"
             component={SafeFastingDetail}
             options={{
@@ -2061,6 +2070,9 @@ function AppContent() {
           onAddMindfulness={handleAddMindfulness}
           onAddOralCare={handleAddOralCare}
           onAddBowel={handleAddBowel}
+          onAddBloodPressure={handleAddBloodPressure}
+          onAddLabResult={handleAddLabResult}
+          onImportLabResult={handleImportLabResult}
           onCopyFromYesterday={handleCopyFromYesterday}
           onRecordActivity={handleRecordActivity}
           onAskSparky={handleAskSparky}

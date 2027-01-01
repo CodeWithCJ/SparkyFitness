@@ -1,3 +1,4 @@
+import { reapplyActivityEdits } from './activityEditService.js';
 import { WATCH_SERIES_SOURCE } from '../constants/heartRateFillSources.js';
 import crypto from 'crypto';
 import { log } from '../config/logging.js';
@@ -596,7 +597,7 @@ async function attachWatchTelemetryToExerciseEntry(
     : options.onlyIfSessionFinished === true || options.onlyIfUnchanged
       ? [options.onlyIfSessionFinished === true, options.onlyIfUnchanged]
       : [];
-  return exerciseEntryRepository.applyWatchTelemetryAtomically(
+  const written = await exerciseEntryRepository.applyWatchTelemetryAtomically(
     exerciseEntryId,
     userId,
     actingUserId,
@@ -607,6 +608,9 @@ async function attachWatchTelemetryToExerciseEntry(
     onlyIfSessionHasNoHeartRate,
     ...lockedChecks
   );
+  // A trimmed activity keeps its trim when the watch writes its totals later.
+  await reapplyActivityEdits(userId, actingUserId);
+  return written;
 }
 
 /**
@@ -850,6 +854,9 @@ async function attachGpsTrackToExerciseEntry(
   } finally {
     client.release();
   }
+
+  // An upload of the whole track replaces a trimmed one.
+  await reapplyActivityEdits(userId, actingUserId);
 
   // After the response's own work is done and without waiting on it: a slow
   // weather service must not hold up saving a run. It never throws.

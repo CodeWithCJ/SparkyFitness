@@ -205,6 +205,7 @@ import MeasurementsReportScreen from '../screens/MeasurementsReportScreen';
 import ReportsSettingsScreen from '../screens/ReportsSettingsScreen';
 import CardioSessionScreen from '../screens/CardioSessionScreen';
 import ActivityShareScreen from '../screens/ActivityShareScreen';
+import TrimActivityScreen from '../screens/TrimActivityScreen';
 import ShareCardScreen from '../screens/ShareCardScreen';
 import RecordActivityScreen from '../screens/RecordActivityScreen';
 import RunSummaryScreen from '../screens/RunSummaryScreen';
@@ -442,3 +443,4 @@ export const SafeSymptomHistory = withErrorBoundary(SymptomHistoryScreen, 'Sympt
 export const SafeSymptomEpisodeDetail = withErrorBoundary(SymptomEpisodeDetailScreen, 'SymptomEpisodeDetail', { canGoBack: true });
 export const SafeManageSymptoms = withErrorBoundary(ManageSymptomsScreen, 'ManageSymptoms', { canGoBack: true });
 export const SafeSymptomDefinitionEditor = withErrorBoundary(SymptomDefinitionEditorScreen, 'SymptomDefinitionEditor', { canGoBack: true });
+export const SafeTrimActivity = withErrorBoundary(TrimActivityScreen, 'TrimActivity', { canGoBack: true });

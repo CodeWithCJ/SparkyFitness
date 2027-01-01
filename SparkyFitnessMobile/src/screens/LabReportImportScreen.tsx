@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -9,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useFocusEffect } from '@react-navigation/native';
 import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
 import {
@@ -27,6 +34,7 @@ import LabStatusBadge from '../components/labs/LabStatusBadge';
 import LabFastingPicker from '../components/labs/LabFastingPicker';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import {
   useLabMarkerAliases,
   useLabMarkerNames,
@@ -112,6 +120,8 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   const [textSecondary] = useCSSVariable(['--color-text-secondary']) as [
     string,
   ];
+  const { isEnabled } = useMobileFeatures();
+  const featureOn = isEnabled('labResults');
 
   const { markers, labels: namedLabels } = useLabMarkers();
   const aliases = useLabMarkerAliases();
@@ -132,6 +142,19 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   const [valueEdits, setValueEdits] = useState<Record<string, string>>({});
   // Marker, unit and range corrections from the row form, by row key.
   const [edits, setEdits] = useState<Record<string, LabImportEdit>>({});
+
+  // A screen reached after the feature was turned off (an old navigation
+  // state or link) closes instead of letting a report be imported, unless a
+  // save is in flight or already locked in, which it is left to finish.
+  const closeIfFeatureOff = useCallback(() => {
+    if (!featureOn && !importReport.isPending && !report?.locked) {
+      navigation.goBack();
+    }
+  }, [featureOn, importReport.isPending, report?.locked, navigation]);
+  useEffect(() => {
+    closeIfFeatureOff();
+  }, [closeIfFeatureOff]);
+  useFocusEffect(closeIfFeatureOff);
 
   const aliasLookups = useMemo(
     () => labMarkerAliasLookups(aliases.data ?? [], names.data ?? []),
@@ -335,7 +358,8 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
       }),
     });
     // A different report chosen while this one was saving stays on screen.
-    if (shownRequestId.current === report.requestId) navigation.goBack();
+    if (shownRequestId.current === report.requestId && navigation.isFocused())
+      navigation.goBack();
   };
 
   const canSave = included.length > 0 && !importReport.isPending;

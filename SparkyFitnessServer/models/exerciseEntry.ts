@@ -2290,10 +2290,18 @@ async function _reconcileExerciseEntrySetsWithClient(
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteExerciseEntry(id: any, userId: any) {
+async function deleteExerciseEntry(id: any, userId: any, dropRules = false) {
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    // Only a person's own delete takes the saved original of a trim with it: a
+    // sync deletes an entry to add it again and keeps the rule.
+    if (dropRules) {
+      await client.query(
+        'DELETE FROM exercise_entry_edits WHERE exercise_entry_id = $1 AND user_id = $2',
+        [id, userId]
+      );
+    }
     await lockCalorieLinkParticipantsWithClient(client, userId, [id]);
     await clearCalorieLinkOfEntryWithClient(client, userId, id);
     const result = await client.query(

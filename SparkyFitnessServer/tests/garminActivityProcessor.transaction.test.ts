@@ -1,4 +1,5 @@
 import { vi, beforeEach, describe, it, expect } from 'vitest';
+import { reapplyActivityEdits } from '../services/activityEditService.js';
 
 // processActivitiesAndWorkouts owns one transaction around every written
 // entry and the range cleanup. Before that, the delete committed on its own
@@ -17,6 +18,10 @@ const { clientQuery, clientRelease, fakeClient } = vi.hoisted(() => {
   };
 });
 
+// Runs after the write, on a connection of its own.
+vi.mock('../services/activityEditService.js', () => ({
+  reapplyActivityEdits: vi.fn(),
+}));
 vi.mock('../db/poolManager.js', () => ({
   getClient: vi.fn().mockResolvedValue(fakeClient),
 }));
@@ -171,6 +176,8 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
     ).mock.invocationCallOrder[0];
     expect(createOrder).toBeLessThan(deleteOrder);
     expect(clientRelease).toHaveBeenCalled();
+    // A sync writes whole recordings back over any trim.
+    expect(reapplyActivityEdits).toHaveBeenCalled();
   });
 
   it('stores a rating given on the watch, and no key when there is none', async () => {

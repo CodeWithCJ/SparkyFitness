@@ -11,6 +11,11 @@ import {
 import { useActivityForm } from '../../src/hooks/useActivityForm';
 
 // The program badge reads the run program query; it has its own tests.
+// Has its own query; these tests are about the screen around it.
+jest.mock('../../src/components/TrimActivityRow', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('../../src/components/recording/ProgramWorkoutBadge', () => ({
   __esModule: true,
   default: () => null,

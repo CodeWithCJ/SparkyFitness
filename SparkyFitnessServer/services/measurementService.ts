@@ -1,3 +1,4 @@
+import { reapplyActivityEdits } from './activityEditService.js';
 import { log } from '../config/logging.js';
 import { restoreRememberedCalorieLinks } from './exerciseCalorieLinkService.js';
 import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
@@ -627,6 +628,15 @@ async function processHealthData(
   // Per-record error contract: the request succeeded even if individual
   // records did not, so per-record failures are reported in the body rather
   // than thrown. `errors` and `skipped` are always present (possibly empty).
+  // A sync writes whole recordings back, over any trim made on them.
+  if (
+    healthDataArray.some(
+      (d: { type?: string }) =>
+        d.type === 'ExerciseSession' || d.type === 'Workout'
+    )
+  ) {
+    await reapplyActivityEdits(userId, actingUserId);
+  }
   return {
     message:
       errors.length > 0
