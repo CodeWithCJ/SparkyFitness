@@ -184,6 +184,19 @@ const getReleasedTouchPoint = (
   );
 };
 
+/**
+ * None of this component's touch handling tracks a finger's identifier across the
+ * gesture -- every read is array index 0 of whichever `touches`/`changedTouches` the
+ * event carries. That is fine for the existing hold-for-tooltip path (worst case, a
+ * stray reading briefly nudges a tooltip), but not for `onTap`, which can navigate: once
+ * a second finger has been observed, there is no reliable way to tell whether a later
+ * release belongs to the originally tracked finger or a different one.
+ */
+const hasMultipleTouches = (
+  event:
+    NativeSyntheticEvent<NativeTouchEvent> | GestureResponderEvent | undefined
+): boolean => (event?.nativeEvent?.touches?.length ?? 0) > 1;
+
 const isPointInsideChartBounds = (
   point: TouchPoint,
   chartBounds: ChartBounds
@@ -261,6 +274,7 @@ const ChartTouchOverlay: React.FC<ChartTouchOverlayProps> = ({
   const selectedIndexRef = useRef<number | null>(null);
   const pendingIndexRef = useRef<number | null>(null);
   const exceededMoveThresholdRef = useRef(false);
+  const multiTouchDetectedRef = useRef(false);
 
   const clearActivationTimeout = () => {
     if (!timeoutRef.current) {
@@ -341,6 +355,7 @@ const ChartTouchOverlay: React.FC<ChartTouchOverlayProps> = ({
       wasRelease &&
       releasedInTapWindow &&
       stayedUnderMoveThreshold &&
+      !multiTouchDetectedRef.current &&
       tapPoint &&
       layout.chartBounds
         ? findZoneIndexForPoint(tapPoint, zones, layout.chartBounds, true)
@@ -356,6 +371,7 @@ const ChartTouchOverlay: React.FC<ChartTouchOverlayProps> = ({
     selectedIndexRef.current = null;
     pendingIndexRef.current = null;
     exceededMoveThresholdRef.current = false;
+    multiTouchDetectedRef.current = false;
 
     if (shouldClear) {
       onClear?.();
@@ -386,6 +402,14 @@ const ChartTouchOverlay: React.FC<ChartTouchOverlayProps> = ({
   const beginTrackingTouch = (
     event: NativeSyntheticEvent<NativeTouchEvent>
   ) => {
+    if (hasMultipleTouches(event)) {
+      // A second finger joined a gesture already in flight -- leave that gesture's
+      // tracking alone (restarting it here would hijack it to whichever finger
+      // touches[0] now resolves to) and just disqualify it from ever being a tap.
+      multiTouchDetectedRef.current = true;
+      return;
+    }
+
     const point = getTouchPoint(event);
 
     resetGesture(false);
@@ -419,6 +443,10 @@ const ChartTouchOverlay: React.FC<ChartTouchOverlayProps> = ({
   const handleTouchMove = (
     event: NativeSyntheticEvent<NativeTouchEvent> | GestureResponderEvent
   ) => {
+    if (hasMultipleTouches(event)) {
+      multiTouchDetectedRef.current = true;
+    }
+
     const point = getTouchPoint(event);
 
     if (!point) {

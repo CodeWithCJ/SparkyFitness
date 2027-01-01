@@ -369,6 +369,63 @@ describe('ChartTouchOverlay', () => {
     expect(onTap).toHaveBeenCalledWith(0);
   });
 
+  it('never taps once a second finger has been present, even if a different finger drags and releases', () => {
+    // Neither `touches[0]` nor `changedTouches[0]` carry a stable per-finger identity in
+    // this component, so once more than one finger has been down there is no reliable way
+    // to tell which finger's release this is. Finger A starts the gesture and stays put;
+    // finger B joins, drags far away and releases -- without tracking real touch
+    // identifiers, start/move handling can keep reading A (so the move-cancel threshold
+    // never trips) while the release handler correctly reads B's distant position,
+    // producing a tap for a gesture that was actually an unrelated drag.
+    const onTap = jest.fn();
+    const screen = render(
+      <ChartTouchOverlay
+        layout={layout}
+        onSelect={jest.fn()}
+        onTap={onTap}
+        testIDPrefix="touch-overlay"
+      />
+    );
+
+    // Finger A alone.
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchStart',
+      createTouchEvent(19, 20)
+    );
+
+    // Finger B joins -- touches now reports both fingers down.
+    fireEvent(screen.getByTestId('touch-overlay'), 'touchStart', {
+      nativeEvent: {
+        touches: [
+          { locationX: 19, locationY: 20 },
+          { locationX: 21, locationY: 20 },
+        ],
+        changedTouches: [{ locationX: 21, locationY: 20 }],
+      },
+    });
+
+    // Finger B drags far away while A stays put.
+    fireEvent(screen.getByTestId('touch-overlay'), 'touchMove', {
+      nativeEvent: {
+        touches: [
+          { locationX: 19, locationY: 20 },
+          { locationX: 55, locationY: 20 },
+        ],
+      },
+    });
+
+    // Finger B releases; A is still down.
+    fireEvent(screen.getByTestId('touch-overlay'), 'touchEnd', {
+      nativeEvent: {
+        touches: [{ locationX: 19, locationY: 20 }],
+        changedTouches: [{ locationX: 55, locationY: 20 }],
+      },
+    });
+
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
   it('keeps a tap cancelled if movement ever exceeded the threshold, even after returning to the start', () => {
     // Once the hold activates, ordinary drag tracking no longer re-checks the
     // cancel threshold (dragging across columns is the point). Without remembering
