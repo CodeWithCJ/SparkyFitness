@@ -930,7 +930,11 @@ async function deleteExerciseEntry(authenticatedUserId: string, id: string) {
     if (!entry) {
       throw new Error('Exercise entry not found.'); // Should not happen if entryOwnerId was found
     }
-    const success = await exerciseEntryDb.deleteExerciseEntry(id, entryOwnerId);
+    const success = await exerciseEntryDb.deleteExerciseEntry(
+      id,
+      entryOwnerId,
+      true
+    );
     if (!success) {
       throw new Error('Exercise entry not found or not authorized to delete.');
     }

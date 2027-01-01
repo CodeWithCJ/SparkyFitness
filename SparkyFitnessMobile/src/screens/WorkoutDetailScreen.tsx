@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { useWorkoutTableWidth } from '../hooks/useWorkoutTableWidth';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity, Share } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -220,6 +221,13 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
+  const { effectiveWidth, onLayout: measureSummary } = useWorkoutTableWidth();
+  const summaryColumn =
+    effectiveWidth >= 220
+      ? 'w-1/3'
+      : effectiveWidth >= 180
+        ? 'w-1/2'
+        : 'w-full';
   const sourceLabel = getSourceLabel(session.source);
   const canEdit = canEditGroupedWorkout(session.source);
   // Linking works on the whole session, including stable Hevy imports.
@@ -940,7 +948,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         {items.map((item, i) => (
           <View
             key={`${item.label}-${i}`}
-            className={`flex-row justify-between py-2 ${i < items.length - 1 ? 'border-b border-border-subtle' : ''}`}
+            className={`flex-row flex-wrap justify-between gap-x-2 py-2 ${i < items.length - 1 ? 'border-b border-border-subtle' : ''}`}
           >
             <Text className="text-sm text-text-secondary">{item.label}</Text>
             <Text className="text-sm text-text-primary">{item.value}</Text>
@@ -1098,17 +1106,6 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     }
     if (summaryItems.length === 0) return null;
 
-    // A wrapping three-column grid rather than one divided row. The row was
-    // sized for four items and heart rate made it six, which squeezed a value
-    // as long as "2,350 kg" against its neighbours on a narrow phone. Three
-    // per line holds its width whether the session carries four items or six,
-    // and the count genuinely varies: sets, volume, calories and both heart
-    // rates each appear only when there is something to show.
-    //
-    // Left-aligned with no dividers, so the labels form a column edge the eye
-    // can follow down the grid; centred text with rules between reads as one
-    // strip and stops working the moment it wraps.
-    //
     // Caption above figure, which is the opposite of a single strip's natural
     // order and right for a grid: scanning a row of bare numbers means nothing
     // until the eye drops to the captions, so the caption goes first. Icons
@@ -1121,12 +1118,14 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     // button would not read as one.
     return (
       <View className="bg-surface rounded-xl p-4">
-        <View className="flex-row flex-wrap">
+        <View
+          testID="workout-summary-grid"
+          onLayout={measureSummary}
+          className="flex-row flex-wrap"
+        >
           {summaryItems.map((item) => (
-            <View key={item.label} className="w-1/3 py-1.5 pr-2">
-              <Text className="text-xs text-text-muted" numberOfLines={2}>
-                {item.label}
-              </Text>
+            <View key={item.label} className={`${summaryColumn} py-1.5 pr-2`}>
+              <Text className="text-xs text-text-muted">{item.label}</Text>
               <View className="flex-row items-center mt-0.5">
                 {item.icon && (
                   <Icon
@@ -1136,10 +1135,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                     style={{ marginRight: 4 }}
                   />
                 )}
-                <Text
-                  className="text-lg font-semibold text-text-primary shrink"
-                  numberOfLines={1}
-                >
+                <Text className="text-lg font-semibold text-text-primary shrink">
                   {item.value}
                 </Text>
               </View>
@@ -1301,7 +1297,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               </Text>
             </FadeView>
           ) : null}
-          <View className="flex-row items-center">
+          <View className="flex-row flex-wrap items-center">
             {!isEditing && session.status != null && (
               <View
                 className="rounded-full px-1.5 py-0.5 mr-1.5"
@@ -1321,11 +1317,15 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             <Text className="text-sm text-text-muted mx-2">{'\u2022'}</Text>
             {isEditing ? (
               <TouchableOpacity
-                className="flex-row items-center"
+                testID="workout-edit-date"
+                className="max-w-full flex-row items-center"
                 onPress={() => calendarSheetRef.current?.present()}
                 activeOpacity={0.7}
               >
-                <Text className="text-sm" style={{ color: accentPrimary }}>
+                <Text
+                  className="shrink text-sm"
+                  style={{ color: accentPrimary }}
+                >
                   {formatDateLabel(formState.entryDate, t, dateLocale)}
                 </Text>
                 <Icon

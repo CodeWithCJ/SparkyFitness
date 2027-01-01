@@ -22,7 +22,7 @@ If the approval fails, check the **Callback URL** matches the one on the form.
 | Weight and height | Your profile and check-in measurements |
 | Steps, distance | Reports and the step log |
 | Active and total calories | The energy goal; the two totals are also custom measurements |
-| Resting heart rate and VO2 max | Daily Wearable Health Summary card |
+| Resting heart rate and VO2 max | Wearable summary card |
 | All-day heart rate | Heart rate samples, when continuous heart rate is on in the device |
 
 ## Limits
@@ -47,7 +47,7 @@ SparkyFitness pulls the following data from Polar:
 *   **Workouts (Exercises)**: Automatically logs cardio training sessions into your Diary, including duration, calories burned, and sport type.
 *   **Physical Info**: Syncs your latest **Weight** and **Height** from your Polar profile.
 *   **Daily Activity**: Syncs your daily **Steps**, **Distance**, **Active Calories**, and **Total Calories**. Steps appear in **Reports → Daily Steps** and the Daily Step Log, and count towards your Diary energy goal. Active and total calories are kept as custom measurements.
-*   **Daily Health Summary**: Steps, distance, calories, overnight resting heart rate (from Nightly Recharge), and VO2 max feed the **Daily Wearable Health Summary** card in your Diary.
+*   **Wearable summary**: Overnight resting heart rate (from Nightly Recharge) and VO2 max appear on the **Wearable summary** card in your Diary.
 
 ## Important Limitations
 

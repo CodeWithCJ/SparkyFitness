@@ -1,4 +1,5 @@
 import React from 'react';
+import { Dimensions } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import WatchRunLiveScreen from '../../src/screens/WatchRunLiveScreen';
 import {
@@ -61,6 +62,25 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(useWatchRunPending).mockReturnValue(null);
 });
+
+it.each([1.15, 3.2])(
+  'lets both watch stat rows wrap at %f text scale',
+  (fontScale) => {
+    const size = jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 320, height: 800, scale: 3, fontScale });
+    try {
+      jest.mocked(useWatchRunLive).mockReturnValue(run() as never);
+      renderScreen();
+      for (const id of ['watch-run-distance-stats', 'watch-run-effort-stats']) {
+        expect(screen.getByTestId(id).props.className).toContain('flex-wrap');
+      }
+      expect(screen.getByText('152')).toBeOnTheScreen();
+    } finally {
+      size.mockRestore();
+    }
+  }
+);
 
 it('shows the clock, distance, pace, heart rate and laps', () => {
   jest.mocked(useWatchRunLive).mockReturnValue(run() as never);

@@ -440,9 +440,16 @@ jest.mock('../../src/utils/pickImage', () => ({
 }));
 
 const mockVoicePreferences = { enabled: true, refetch: jest.fn() };
+const mockServerConnection = {
+  status: 'connected',
+  isConnected: true,
+  isFetching: false,
+  refetch: jest.fn(),
+};
 jest.mock('../../src/hooks', () => ({
   useActiveAiServiceSetting: jest.fn(),
   useChatHistory: jest.fn(),
+  useServerConnection: () => mockServerConnection,
   usePreferences: jest.fn(() => ({
     preferences: {
       active_voice_ai_service_id:
@@ -575,6 +582,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockAuiListeners.clear();
   mockVoicePreferences.enabled = true;
+  mockServerConnection.status = 'connected';
+  mockServerConnection.isConnected = true;
   mockCoaches.available = false;
   // A server with only the one chat.
   mockChats.data = null;
@@ -623,6 +632,60 @@ describe('ChatScreen config gating', () => {
     } as any);
     const { findByText } = renderScreen();
     expect(await findByText(/No active AI provider/i)).toBeTruthy();
+  });
+
+  it('says the server is out of reach instead of asking for a provider', async () => {
+    mockServerConnection.status = 'unreachable';
+    mockServerConnection.isConnected = false;
+    mockUseActiveAiServiceSetting.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch: jest.fn(),
+    } as any);
+    const screen = renderScreen();
+
+    expect(await screen.findByText("Can't reach your server")).toBeTruthy();
+    expect(screen.queryByText(/No active AI provider/i)).toBeNull();
+    expect(mockUseActiveAiServiceSetting).toHaveBeenCalledWith({
+      throwOnFailure: true,
+    });
+
+    fireEvent.press(screen.getByText('Try again'));
+    expect(mockServerConnection.refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers a retry when only the provider check failed', async () => {
+    const refetch = jest.fn();
+    mockUseActiveAiServiceSetting.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch,
+    } as any);
+    const screen = renderScreen();
+
+    expect(
+      await screen.findByText('Could not check the AI provider.')
+    ).toBeTruthy();
+    expect(screen.queryByText(/No active AI provider/i)).toBeNull();
+
+    fireEvent.press(screen.getByText('Retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the chat open when a later provider check fails', async () => {
+    mockServerConnection.status = 'unreachable';
+    mockServerConnection.isConnected = false;
+    mockUseActiveAiServiceSetting.mockReturnValue({
+      data: ACTIVE_SETTING,
+      isLoading: false,
+      isError: true,
+    } as any);
+    const screen = renderScreen();
+
+    expect(await screen.findByTestId('composer-send')).toBeTruthy();
+    expect(screen.queryByText("Can't reach your server")).toBeNull();
   });
 });
 

@@ -32,8 +32,16 @@ jest.mock('../../src/hooks/useLabResults', () => ({
   useSaveLabResult: jest.fn(),
 }));
 jest.mock('../../src/hooks/useProfile', () => ({ useProfile: jest.fn() }));
+const mockFeatures = { on: true };
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({ isEnabled: () => mockFeatures.on }),
+}));
 
-const navigation = { goBack: jest.fn(), navigate: jest.fn() } as never;
+const navigation = {
+  goBack: jest.fn(),
+  navigate: jest.fn(),
+  isFocused: () => true,
+} as never;
 const route = { params: { marker: 'builtin:hba1c' } } as never;
 
 // An HbA1c result saved earlier in mmol/mol with its own range.
@@ -81,6 +89,7 @@ const markersState = (
 describe('LabResultAddScreen prefill', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFeatures.on = true;
     jest.mocked(useSaveLabResult).mockReturnValue({
       mutateAsync: jest.fn(),
       isPending: false,
@@ -275,5 +284,12 @@ describe('LabResultAddScreen prefill', () => {
     expect(getByLabelText('Unit').props.value).toBe('mmol/mol');
     expect(getByLabelText('Low').props.value).toBe('20');
     expect(queryByText(/Could not load your saved results/)).toBeNull();
+  });
+
+  it('closes itself when the feature has been turned off', () => {
+    markersState([hba1c], false);
+    mockFeatures.on = false;
+    render(<LabResultAddScreen navigation={navigation} route={route} />);
+    expect(navigation.goBack).toHaveBeenCalled();
   });
 });

@@ -51,6 +51,7 @@ import Button from '../components/ui/Button';
 import { shareRouteAsGpx } from '../services/gpxExport';
 import { saveActivityAsRoute } from '../services/routeService';
 import RouteMap from '../components/exerciseStats/RouteMap';
+import TrimActivityRow from '../components/TrimActivityRow';
 import HeartRateChart from '../components/exerciseStats/HeartRateChart';
 import PaceChart from '../components/exerciseStats/PaceChart';
 import ActivityTelemetryCharts from '../components/exerciseStats/ActivityTelemetryCharts';
@@ -442,6 +443,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           exerciseEntryId={diaryEntry?.id ?? session.id}
           onSavingChange={setSavingLink}
         />
+        <TrimActivityRow entryId={session.id} />
         <ShoePickerCard exerciseEntryId={session.id} />
         <Vo2EstimateForEntry exerciseEntryId={session.id} />
         <ActivityFitnessTestCard

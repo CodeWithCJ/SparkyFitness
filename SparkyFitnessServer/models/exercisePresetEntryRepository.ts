@@ -298,6 +298,14 @@ async function deleteExercisePresetEntry(
       return 'conflict';
     }
     await clearCalorieLinksForPresetEntryWithClient(client, userId, id);
+    // The saved originals of trimmed activities in the session go with them.
+    await client.query(
+      `DELETE FROM exercise_entry_edits
+       WHERE user_id = $2 AND exercise_entry_id IN (
+         SELECT id FROM exercise_entries
+         WHERE exercise_preset_entry_id = $1 AND user_id = $2)`,
+      [id, userId]
+    );
     const result = await client.query(
       'DELETE FROM exercise_preset_entries WHERE id = $1 AND user_id = $2 RETURNING id',
       [id, userId]

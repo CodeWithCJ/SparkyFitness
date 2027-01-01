@@ -385,6 +385,20 @@ When a run you saved a moment ago set one or more records, or became your Best E
 
 A run recorded on the watch indoors has no route, so its distance is the watch's estimate from your arm and step motion, which can be off. On the summary screen (tap the "Run from your watch saved" message) a **Treadmill distance** card lets you enter what the machine showed. The distance, pace, lap distances and stride length update, and heart rate and calories are kept. Runs with a GPS route get their distance from the route and cannot be changed this way. If your treadmill display reads long or short, set a [treadmill correction](/features/exercises/treadmill-runs) once and the figure you enter is corrected before it is saved.
 
+## Trimming a recording
+
+Forgot to stop before driving home? Trim the start or end off any activity that has a route. On the web, open the activity in **Reports → Exercise Progress**; in the app, open the activity from the diary or the workout list.
+
+| Control         | What it does                                                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Trim**        | Opens the map, the speed chart and the **Start** and **End** handles. Distance, time and pace update as you move them.                           |
+| Suggestion note | If the end is faster than you can run, or stays in one place for 5 minutes or more, the end handle starts there. Nothing changes until you save. |
+| **Save**        | Removes the shaded parts. Distance, time, pace, laps, heart rate zones, calories and records follow.                                             |
+| **Trimmed**     | Marks an activity you have trimmed.                                                                                                              |
+| **Undo**        | Puts the recording back as it was, at any time.                                                                                                  |
+
+Each handle also has **-10s** and **+10s** buttons on the phone for fine adjustment, and **Cancel** in the web dialog closes it without cutting anything. A trim is kept when the same activity syncs again. Calories and training load are reduced in proportion to the time removed, so they are estimates. Values a device works out from the whole recording (training effect, VO2 max, recovery heart rate, normalized power) are blank while trimmed. The copy in Garmin, Strava, Apple Health or Health Connect is not changed. An activity with only totals cannot be trimmed.
+
 ## Following a watch run on the phone
 
 While you record a walk or run on the watch alone, the phone shows a bar above the tab bar (like a strength workout) with the clock, distance and pace. Tap it for a full view with heart rate, calories, laps and, if you follow a plan, the current step and what is next. It is a view only: pause and finish on the watch. It appears while the watch and phone are in range, goes away if the watch has been out of range for about 20 seconds, and the finished run is added to your diary as before.

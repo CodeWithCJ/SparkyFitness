@@ -1,10 +1,13 @@
 import React from 'react';
+import { Dimensions } from 'react-native';
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
 } from '@testing-library/react-native';
+import { queryClient } from '../../src/hooks/queryClient';
 import RunSummaryScreen from '../../src/screens/RunSummaryScreen';
 import {
   rateProgramWorkout,
@@ -20,6 +23,7 @@ import { learnFromWatchRun } from '../../src/services/stepDistance';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 import type { RunSummaryParams } from '../../src/utils/runSummary';
 
+jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 // The injury question has its own test.
 jest.mock('../../src/components/InjuryCheckinSection', () => () => null);
 jest.mock('../../src/hooks/useScreenHeader', () => ({
@@ -93,6 +97,26 @@ const renderScreen = (summary: RunSummaryParams) =>
   );
 
 beforeEach(() => jest.clearAllMocks());
+afterEach(() => queryClient.clear());
+
+it.each([1.12, 1.15, 3.2])(
+  'fits an hour-long run on a 320 dp phone at %f text scale',
+  (fontScale) => {
+    const size = jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 320, height: 800, scale: 3, fontScale });
+    try {
+      renderScreen(params({ activeSeconds: 3750 }));
+      // Three tiles, each with a four-point margin on both sides.
+      const tile = screen.getByText('1:02:30').parent?.parent;
+      const basis = tile?.props.style.flexBasis;
+      if (fontScale <= 1.15) expect((basis + 8) * 3).toBeLessThanOrEqual(288);
+      else expect(basis).toBeGreaterThan(288);
+    } finally {
+      size.mockRestore();
+    }
+  }
+);
 
 it('shows the headline figures and the splits', () => {
   renderScreen(params());
@@ -365,8 +389,10 @@ describe('treadmill correction', () => {
     useAppPreferencesStore.getState().setTreadmillCorrectionPercent(percent);
   };
   afterEach(() => {
-    useAppPreferencesStore.getState().setTreadmillCorrectionEnabled(false);
-    useAppPreferencesStore.getState().setTreadmillCorrectionPercent(0);
+    act(() => {
+      useAppPreferencesStore.getState().setTreadmillCorrectionEnabled(false);
+      useAppPreferencesStore.getState().setTreadmillCorrectionPercent(0);
+    });
   });
 
   it('stores the corrected distance and shows the machine’s figure next to it', async () => {
