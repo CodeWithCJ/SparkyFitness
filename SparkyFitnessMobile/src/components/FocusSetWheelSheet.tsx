@@ -205,11 +205,13 @@ function FocusSetWheelSheet({
     '--color-surface',
     '--color-text-muted',
   ]) as [string, string];
-  // A weight wheel that a new unit replaces never reports that it stopped, so
-  // the flag names the unit it was spinning in.
+  // A wheel that a new unit replaces never reports that it stopped, so the
+  // flag names the unit it was spinning in.
   const [weightMovingIn, setWeightMovingIn] = useState<string | null>(null);
-  const weightMoving = weightMovingIn === (unit?.value ?? '');
-  const [unitMoving, setUnitMoving] = useState(false);
+  const weightMoving = weightMovingIn === unitKey;
+  const unitKey = unit?.value ?? '';
+  const [unitMovingIn, setUnitMovingIn] = useState<string | null>(null);
+  const unitMoving = unitMovingIn === unitKey;
   const [repsMoving, setRepsMoving] = useState(false);
   const [secondsMoving, setSecondsMoving] = useState(false);
   const [effortMoving, setEffortMoving] = useState(false);
@@ -239,7 +241,7 @@ function FocusSetWheelSheet({
   // already have made it the current one.
   const [pendingUnit, setPendingUnit] = useState<'kg' | 'lbs' | null>(null);
   const handleWeightMoving = (moving: boolean) => {
-    setWeightMovingIn(moving ? (unit?.value ?? '') : null);
+    setWeightMovingIn(moving ? unitKey : null);
     if (!moving && pendingUnit != null) {
       setPendingUnit(null);
       if (unit != null && pendingUnit !== unit.value) {
@@ -304,7 +306,7 @@ function FocusSetWheelSheet({
           {weight != null && (
             <WheelColumn
               // The other unit has its own steps: start the wheel over.
-              key={unit?.value}
+              key={`weight:${unit?.value}`}
               wheel={
                 unitWheel == null
                   ? weight
@@ -326,12 +328,14 @@ function FocusSetWheelSheet({
           {unitWheel != null && (
             <WheelColumn
               // An account unit that arrives later moves this wheel too.
-              key={unit?.value}
+              key={`unit:${unit?.value}`}
               wheel={unitWheel}
               testID="focus-wheel-unit"
               flex={COLUMN_FLEX.unit}
               compact={compact}
-              onMovingChange={setUnitMoving}
+              onMovingChange={(moving) =>
+                setUnitMovingIn(moving ? unitKey : null)
+              }
             />
           )}
           {reps != null && (
