@@ -47,6 +47,7 @@ import {
   labSexFromGender,
   parseLabValue,
   parseRangeBound,
+  sameLabUnit,
   type LabMarker,
 } from '../utils/labResults';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -153,15 +154,19 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const sourceKey = selection?.kind === 'builtin' ? selection.key : null;
   const alias = resolveLabMarkerAlias(aliases.data ?? [], null, sourceKey);
   const destinationKey = alias ? alias.marker_key : sourceKey;
+  const rangeKey = labPrefillUnitKey(
+    sourceKey,
+    aliases.isSuccess ? destinationKey : null
+  );
   const settledRange = dropStalePrefilledRange(
     { unit, low: lowText, high: highText },
     prefill,
-    labPrefillUnitKey(sourceKey, aliases.isSuccess ? destinationKey : null)
+    rangeKey
   );
-  // Keep tracking a visible prefill in case the person undoes an edit.
-  // Typing into cleared fields starts a new range, even if the numbers match.
+  // Undoing an edit in the original unit restores the prefill. An edit in
+  // an incompatible unit starts a new range, even if the numbers match.
   const editRange = (low: string, high: string) => {
-    if (settledRange.low !== lowText || settledRange.high !== highText) {
+    if (prefill && !sameLabUnit(unit, prefill.unit, rangeKey)) {
       setPrefill(null);
     }
     setLowText(low);

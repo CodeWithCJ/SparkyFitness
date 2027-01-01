@@ -187,6 +187,10 @@ describe('LabResultAddScreen prefill', () => {
     rerender(form());
     expect(getByLabelText('High').props.value).toBe('145');
     fireEvent(getByLabelText('Unit'), 'endEditing');
+    // Undo in an equivalent unit still leaves the original prefill tracked.
+    fireEvent.changeText(getByLabelText('Low'), '136');
+    fireEvent.changeText(getByLabelText('Low'), '135');
+    expect(getByLabelText('Low').props.value).toBe('135');
     lookup.mockReturnValue({
       isSuccess: true,
       data: [
@@ -199,6 +203,7 @@ describe('LabResultAddScreen prefill', () => {
       ],
     } as never);
     rerender(form());
+    expect(getByLabelText('Low').props.value).toBe('');
     expect(getByLabelText('High').props.value).toBe('');
     fireEvent.changeText(getByLabelText('Low'), '130');
     expect(getByLabelText('High').props.value).toBe('');
@@ -300,12 +305,11 @@ describe('LabResultAddScreen prefill', () => {
     return { getByLabelText, mutateAsync };
   };
 
-  it.each([
+  describe.each([
     ['Low', '21', '20'],
     ['High', '39', '38'],
-  ])(
-    'drops restored %s and its paired bound on a unit change',
-    async (field, edit, original) => {
+  ])('%s bound', (field, edit, original) => {
+    it('drops both bounds when the edit is undone before changing units', async () => {
       const { getByLabelText, mutateAsync } = renderPrefilledResult();
       expect(getByLabelText(field).props.value).toBe(original);
       fireEvent.changeText(getByLabelText(field), edit);
@@ -322,8 +326,27 @@ describe('LabResultAddScreen prefill', () => {
           ref_range_high: null,
         })
       );
-    }
-  );
+    });
+
+    it('keeps both bounds when the original number is typed after changing units', async () => {
+      const { getByLabelText, mutateAsync } = renderPrefilledResult();
+      fireEvent.changeText(getByLabelText(field), edit);
+      fireEvent.changeText(getByLabelText('Unit'), '%');
+      expect(getByLabelText(field).props.value).toBe(edit);
+      fireEvent.changeText(getByLabelText(field), original);
+
+      expect(getByLabelText('Low').props.value).toBe('20');
+      expect(getByLabelText('High').props.value).toBe('38');
+      await fireEvent.press(getByLabelText('save-bar'));
+      expect(mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          unit: '%',
+          ref_range_low: 20,
+          ref_range_high: 38,
+        })
+      );
+    });
+  });
 
   it('keeps matching numbers typed after the original range was hidden', async () => {
     const { getByLabelText, mutateAsync } = renderPrefilledResult();
