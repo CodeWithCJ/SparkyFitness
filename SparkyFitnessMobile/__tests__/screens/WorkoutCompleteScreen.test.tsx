@@ -1,7 +1,13 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useIsFocused } from '@react-navigation/native';
@@ -28,6 +34,8 @@ jest.mock('@react-navigation/native', () => ({
   useIsFocused: jest.fn(() => true),
 }));
 
+jest.mock('../../src/components/WorkoutFeedbackCard', () => () => null);
+jest.mock('../../src/components/InjuryCheckinSection', () => () => null);
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: jest.fn(() => ({
     preferences: { default_weight_unit: 'kg' },
@@ -185,10 +193,13 @@ const navigation = {
   addListener: jest.fn(() => jest.fn()),
 } satisfies Partial<WorkoutCompleteProps['navigation']>;
 
-function renderScreen(paramOverrides?: Partial<typeof baseParams>) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+const createTestClient = () =>
+  new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
+
+function renderScreen(paramOverrides?: Partial<typeof baseParams>) {
+  const queryClient = createTestClient();
   const route: WorkoutCompleteProps['route'] = {
     key: 'WorkoutComplete-1',
     name: 'WorkoutComplete',
@@ -420,11 +431,12 @@ describe('WorkoutCompleteScreen', () => {
   });
 
   it('shows the average RPE row with the ramp label, hiding it when nothing logged one', () => {
-    const { getByText } = renderScreen();
+    const { getByText, getByTestId } = renderScreen();
     // Only set 101 logged an RPE (8) → moderate on the app ramp.
     expect(getByText('Average RPE')).toBeTruthy();
-    expect(getByText('Moderate')).toBeTruthy();
-    expect(getByText('8')).toBeTruthy();
+    const score = within(getByTestId('workout-rpe-score'));
+    expect(score.getByText('Moderate')).toBeOnTheScreen();
+    expect(score.getByText('8')).toBeOnTheScreen();
 
     const session = makeSession();
     session.exercises[0].sets[0].rpe = null;
@@ -822,7 +834,7 @@ describe('WorkoutCompleteScreen', () => {
             frame: { x: 0, y: 0, width: 390, height: 844 },
           }}
         >
-          <QueryClientProvider client={new QueryClient()}>
+          <QueryClientProvider client={createTestClient()}>
             <WorkoutCompleteScreen
               navigation={navigation}
               route={

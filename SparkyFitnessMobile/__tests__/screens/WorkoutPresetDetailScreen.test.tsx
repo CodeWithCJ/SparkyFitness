@@ -1,6 +1,12 @@
 import React from 'react';
-import { Alert } from 'react-native';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Alert, Dimensions } from 'react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import WorkoutPresetDetailScreen from '../../src/screens/WorkoutPresetDetailScreen';
@@ -151,7 +157,7 @@ describe('WorkoutPresetDetailScreen', () => {
       params: { preset },
     };
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
     });
     return render(
       <QueryClientProvider client={queryClient}>
@@ -162,7 +168,12 @@ describe('WorkoutPresetDetailScreen', () => {
     );
   };
 
+  afterEach(() => jest.restoreAllMocks());
+
   beforeEach(async () => {
+    jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ ...frame, scale: 3, fontScale: 1 });
     await initializeI18n('en');
     await i18n.changeLanguage('en');
     jest.clearAllMocks();
@@ -593,7 +604,9 @@ describe('WorkoutPresetDetailScreen', () => {
 
     // Preset sets store no RPE: the shared 'rpe' preference displays as the
     // volume column instead of an all-dashes RPE column.
-    expect(screen.getByText('Vol')).toBeTruthy();
+    expect(
+      within(screen.getByTestId('workout-set-header')).getByText('Vol')
+    ).toBeOnTheScreen();
     expect(screen.queryByText('RPE')).toBeNull();
 
     fireEvent.press(screen.getByLabelText('Change metric column'));
@@ -745,7 +758,9 @@ describe('WorkoutPresetDetailScreen', () => {
     });
     const screen = renderScreen(preset);
 
-    expect(screen.getByText('Sec')).toBeTruthy();
+    expect(
+      within(screen.getByTestId('workout-set-header')).getByText('Sec')
+    ).toBeOnTheScreen();
     expect(screen.getByText('45')).toBeTruthy();
     expect(screen.getByText('90')).toBeTruthy();
   });

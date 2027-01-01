@@ -4,6 +4,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type TextInputInstance,
 } from 'react-native';
@@ -77,6 +78,7 @@ export function TableCellInput({
   editable = true,
   onPressValue,
 }: CellInputProps) {
+  const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
   const [accent, muted, primary] = useCSSVariable([
     '--color-accent-primary',
@@ -85,7 +87,7 @@ export function TableCellInput({
   ]) as [string, string, string];
   return (
     <View
-      className="h-[34px] justify-center rounded-[12px] bg-raised"
+      className="min-h-[34px] justify-center rounded-[12px] bg-raised"
       style={{
         borderWidth: 2,
         borderColor: focused ? accent : (ringColor ?? 'transparent'),
@@ -114,7 +116,7 @@ export function TableCellInput({
           onPressValue != null ? 'no-hide-descendants' : 'auto'
         }
         style={{
-          height: 30,
+          height: Math.max(30, Math.ceil(22 * fontScale)),
           padding: 0,
           textAlign: 'center',
           fontSize: 16,
@@ -184,17 +186,19 @@ export function HeroStepper({
   inputRef,
   textColor,
 }: HeroStepperProps) {
+  const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
   const [muted, primary] = useCSSVariable([
     '--color-text-secondary',
     '--color-text-primary',
   ]) as [string, string];
+  const stacked = fontScale > 1.3;
   return (
     <View
-      className={`h-[52px] flex-row items-center rounded-[16px] px-1.5 ${focused ? 'bg-accent-primary/20' : 'bg-control'}`}
+      className={`min-h-[52px] items-center ${stacked ? 'gap-1 py-1' : 'flex-row'} rounded-[16px] px-1.5 ${focused ? 'bg-accent-primary/20' : 'bg-control'}`}
     >
       <StepButton icon="remove" onPress={onDecrement} label={decrementLabel} />
-      <View className="min-w-0 flex-1">
+      <View className={stacked ? 'self-stretch' : 'min-w-0 flex-1'}>
         <TextInput
           ref={inputRef}
           value={value}
@@ -217,7 +221,7 @@ export function HeroStepper({
             onPressValue != null ? 'no-hide-descendants' : 'auto'
           }
           style={{
-            height: 40,
+            height: Math.max(40, Math.ceil(32 * fontScale)),
             padding: 0,
             textAlign: 'center',
             fontSize: 24,

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import {
   act,
   render,
@@ -168,8 +168,21 @@ function renderSets(rawOptions: RenderOptions = {}) {
   return { ...utils, callbacks, rerenderSets };
 }
 
+function mockRegularText() {
+  // The React Native Jest preset defaults to 2x text, which hides table headers.
+  jest.spyOn(Dimensions, 'get').mockReturnValue({
+    width: 390,
+    height: 844,
+    scale: 3,
+    fontScale: 1,
+  });
+}
+
 describe('ActiveWorkoutFocusSets', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   beforeEach(() => {
+    mockRegularText();
     __resetAppPreferencesStoreForTests();
   });
 
@@ -1218,6 +1231,68 @@ describe('ActiveWorkoutFocusSets', () => {
     });
   });
 
+  it.each([
+    [2, 600],
+    [1.15, 240],
+  ])('preserves distance input at %fx, %i dp', (fontScale, width) => {
+    const size = jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 768, height: 1024, scale: 2, fontScale });
+    try {
+      const row = renderSets({
+        modality: 'duration_distance',
+        sets: [
+          makeSet({ weight: null, reps: null, duration: 754, distance: null }),
+          makeSet({
+            id: 102,
+            set_number: 2,
+            weight: null,
+            reps: null,
+            duration: 754,
+            distance: null,
+          }),
+        ],
+      });
+      expect(row.getAllByText('Sec')).toHaveLength(fontScale === 2 ? 2 : 1);
+      const input = row.getAllByLabelText('Distance')[0];
+      fireEvent.changeText(input, '12.34');
+      fireEvent(row.getByTestId('focus-set-table'), 'layout', {
+        nativeEvent: { layout: { width } },
+      });
+      expect(row.getAllByText('Sec')).toHaveLength(2);
+      expect(row.getAllByText('km')).toHaveLength(2);
+      expect(row.getAllByLabelText('Distance')[0]).toBe(input);
+      expect(input.props.value).toBe('12.34');
+      expect(
+        StyleSheet.flatten(input.props.style).height
+      ).toBeGreaterThanOrEqual(19 * fontScale);
+    } finally {
+      size.mockRestore();
+    }
+  });
+
+  it('gives the current and previous focus sets room for scaled digits', () => {
+    const size = jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 320, height: 800, scale: 3, fontScale: 3.2 });
+    try {
+      const row = renderSets({ tail: true });
+      expect(row.getByTestId('focus-set-values').props.className).not.toContain(
+        'flex-row'
+      );
+      expect(
+        StyleSheet.flatten(row.getByLabelText('Weight for set 1').props.style)
+          .height
+      ).toBeGreaterThanOrEqual(19 * 3.2);
+      expect(
+        StyleSheet.flatten(row.getByLabelText('Weight for set 99').props.style)
+          .height
+      ).toBeGreaterThanOrEqual(28 * 3.2);
+    } finally {
+      size.mockRestore();
+    }
+  });
+
   it('edits the distance of a multi-set cardio table in the focus fallback rows', () => {
     const { getByText, getAllByLabelText, callbacks } = renderSets({
       modality: 'duration_distance',
@@ -1465,6 +1540,8 @@ describe('start set tap (#2840)', () => {
 });
 
 describe('column headings (#4825)', () => {
+  beforeEach(mockRegularText);
+  afterEach(() => jest.restoreAllMocks());
   afterEach(() => {
     act(() => {
       i18n.removeResourceBundle('de', 'translation');

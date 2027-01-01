@@ -370,7 +370,9 @@ export async function rateRunProgramWorkout(
   index: number,
   rating: number,
   authenticatedUserId?: string,
-  programId?: string
+  programId?: string,
+  /** A rating from a device: refused when an answer is saved at or after this. */
+  notBefore?: string
 ): Promise<RunProgramResponse | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
@@ -383,7 +385,15 @@ export async function rateRunProgramWorkout(
     if (
       !program ||
       index >= program.next_index ||
-      (programId !== undefined && programId !== program.program_id)
+      (programId !== undefined && programId !== program.program_id) ||
+      // The check is made under the lock, so a rating saved while a sync was
+      // running is not replaced by the device's.
+      (notBefore !== undefined &&
+        program.effort_log.some(
+          (entry) =>
+            entry.index === index &&
+            Date.parse(entry.at) >= Date.parse(notBefore)
+        ))
     ) {
       await client.query('ROLLBACK');
       return null;

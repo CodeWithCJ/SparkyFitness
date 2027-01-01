@@ -1,6 +1,6 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
-import { render, fireEvent } from '@testing-library/react-native';
+import { Dimensions, StyleSheet } from 'react-native';
+import { render, fireEvent, within } from '@testing-library/react-native';
 import type { ExerciseEntryResponse } from '@workspace/shared';
 import ActiveWorkoutExerciseCard from '../../src/components/ActiveWorkoutExerciseCard';
 
@@ -270,10 +270,10 @@ function renderCard(expanded: boolean, props?: Partial<CardProps>) {
     onLongPressSet: jest.fn(),
     onAddSet: jest.fn(),
   };
-  const utils = render(
+  const element = (isExpanded: boolean) => (
     <ActiveWorkoutExerciseCard
       exercise={makeExercise()}
-      expanded={expanded}
+      expanded={isExpanded}
       completedSetIds={{}}
       activeSetId="101"
       metricColumn="rpe"
@@ -283,14 +283,168 @@ function renderCard(expanded: boolean, props?: Partial<CardProps>) {
       {...props}
     />
   );
-  return { ...utils, callbacks };
+  const utils = render(element(expanded));
+  return { ...utils, callbacks, expand: () => utils.rerender(element(true)) };
 }
 
 describe('ActiveWorkoutExerciseCard', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   beforeEach(() => {
+    // The React Native Jest preset defaults to 2x text, which hides table headers.
+    jest.spyOn(Dimensions, 'get').mockReturnValue({
+      width: 390,
+      height: 844,
+      scale: 3,
+      fontScale: 1,
+    });
     mockUseExerciseStats.mockClear();
     mockUseExerciseStats.mockReturnValue({ data: null });
     mockCapturePrBaseline.mockClear();
+  });
+
+  describe('set table layout', () => {
+    it.each([
+      [320, 280, 1, false],
+      [320, 280, 1.15, false],
+      [320, 270, 1.15, true],
+      [360, 320, 1, false],
+      [360, 320, 1.12, false],
+      [360, 320, 1.15, false],
+      [360, 310, 1.15, false],
+      [360, 310, 1.4, true],
+    ] as const)(
+      'reserves space for decimal weights beside Prev on a %i phone, %i row, %fx text',
+      (width, rowWidth, fontScale, stacked) => {
+        jest.spyOn(Dimensions, 'get').mockReturnValue({
+          width,
+          height: 800,
+          scale: 3,
+          fontScale,
+        });
+        const card = renderCard(true, { mode: 'edit' });
+        const header = card.getByTestId('workout-set-header');
+        fireEvent(header, 'layout', {
+          nativeEvent: { layout: { width: rowWidth } },
+        });
+        const columns = within(header);
+        expect(!!columns.queryByText('Prev')).toBe(!stacked);
+        expect(!!columns.queryByText('Reps')).toBe(!stacked);
+      }
+    );
+
+    it('moves fixed column labels into the rows even in a wide card at double text size', () => {
+      jest
+        .spyOn(Dimensions, 'get')
+        .mockReturnValue({ width: 768, height: 1024, scale: 2, fontScale: 2 });
+      const card = renderCard(true, { mode: 'edit' });
+      const header = card.getByTestId('workout-set-header');
+      expect(within(header).queryByText('Reps')).toBeNull();
+      fireEvent(header, 'layout', { nativeEvent: { layout: { width: 600 } } });
+      expect(within(header).queryByText('Reps')).toBeNull();
+      expect(
+        within(header).getByLabelText('Change metric column')
+      ).toBeOnTheScreen();
+    });
+
+    it.each([
+      [320, 218, 1, 'edit'],
+      [320, 218, 1.12, 'view'],
+      [320, 218, 1.15, 'edit'],
+      [360, 248, 1.15, 'edit'], // Superset indent.
+    ] as const)(
+      'keeps the summary compact on a %i phone and ignores its %i dp width on expand (%fx, %s)',
+      (width, summaryWidth, fontScale, mode) => {
+        jest.spyOn(Dimensions, 'get').mockReturnValue({
+          width,
+          height: 800,
+          scale: 3,
+          fontScale,
+        });
+        const card = renderCard(false, { mode });
+        const summary = card.getByLabelText('Expand Bench Press');
+        fireEvent(summary, 'layout', {
+          nativeEvent: { layout: { width: summaryWidth } },
+        });
+        expect(summary.props.className).toContain('flex-row');
+        const title = card.getByText('Bench Press');
+        expect(title.props.numberOfLines).toBe(2);
+        // The name must release its previous width after reducing Dynamic Type.
+        expect(title.parent?.parent?.props.className.split(/\s+/)).toContain(
+          'shrink'
+        );
+        expect(card.getByText('1 sets · 600 kg')).toBeOnTheScreen();
+
+        card.expand();
+        const header = within(card.getByTestId('workout-set-header'));
+        expect(header.getByText('Reps')).toBeOnTheScreen();
+        expect(!!header.queryByText('Prev')).toBe(mode === 'edit');
+      }
+    );
+
+    it.each([
+      makeExercise({ sets: [] }),
+      makeExercise({
+        exercise_snapshot: {
+          ...makeExercise().exercise_snapshot!,
+          modality: 'duration_distance',
+        },
+      }),
+    ])('wraps large names even without a set table (%#)', (exercise) => {
+      jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width: 768,
+        height: 1024,
+        scale: 2,
+        fontScale: 1.5,
+      });
+      const card = renderCard(true, { exercise });
+      expect(card.queryByTestId('workout-set-header')).toBeNull();
+      expect(card.getByText('Bench Press').props.numberOfLines).toBeUndefined();
+    });
+
+    it.each([1.2, 3.571])(
+      'lets the collapsed name wrap above its set count and volume at %fx',
+      (fontScale) => {
+        jest.spyOn(Dimensions, 'get').mockReturnValue({
+          width: 320,
+          height: 800,
+          scale: 3,
+          fontScale,
+        });
+        const card = renderCard(false, { mode: 'view' });
+        expect(
+          card.getByLabelText('Expand Bench Press').props.className
+        ).not.toContain('flex-row');
+        expect(
+          card.getByText('Bench Press').props.numberOfLines
+        ).toBeUndefined();
+        expect(card.getByText('1 sets · 600 kg')).toBeOnTheScreen();
+      }
+    );
+
+    it('keeps the unit and metric switches available when the card becomes narrow', () => {
+      jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width: 1024,
+        height: 800,
+        scale: 2,
+        fontScale: 1.15,
+      });
+      const onSwitchUnit = jest.fn();
+      const card = renderCard(true, { mode: 'edit', onSwitchUnit });
+      const header = card.getByTestId('workout-set-header');
+      expect(within(header).getByText('Reps')).toBeOnTheScreen();
+      fireEvent(header, 'layout', { nativeEvent: { layout: { width: 270 } } });
+      expect(within(header).queryByText('Reps')).toBeNull();
+      expect(
+        within(header).getByLabelText('Change metric column')
+      ).toBeOnTheScreen();
+      fireEvent.press(
+        within(header).getByLabelText(
+          'Weight unit: kg. Double-tap to use lb for this workout'
+        )
+      );
+      expect(onSwitchUnit).toHaveBeenCalledWith('weight');
+    });
   });
 
   describe('unit switch chip (#4049)', () => {
