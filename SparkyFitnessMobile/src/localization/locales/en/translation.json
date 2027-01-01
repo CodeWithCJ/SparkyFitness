@@ -4012,6 +4012,7 @@
   "measurements": {
     "fields": {
       "weight": "Weight",
+      "bloodPressure": "Blood pressure",
       "bodyFatPercentage": "Body fat %",
       "height": "Height",
       "neck": "Neck",
@@ -4095,6 +4096,8 @@
     },
     "title": "Measurements",
     "edit": "Edit measurements",
+    "editReading": "Edit measurements, {{label}}, {{value}}",
+    "openBloodPressureReading": "Open blood pressure, {{value}}",
     "bodyScan": {
       "dayFailed": "Could not check what that day already has.",
       "waitingUpload": "Changes for this day are still waiting to upload. Save again once they have.",

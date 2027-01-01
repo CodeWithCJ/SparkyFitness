@@ -28,7 +28,8 @@ export type MeasurementKind =
   | 'neck'
   | 'waist'
   | 'hips'
-  | 'steps';
+  | 'steps'
+  | 'blood_pressure';
 
 export const MeasurementIcons: Partial<
   Record<
