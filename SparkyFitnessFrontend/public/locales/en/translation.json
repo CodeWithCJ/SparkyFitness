@@ -10345,7 +10345,9 @@
     "mealUnavailable": "Meal unavailable",
     "linkedMealServingMeal": "Linked meal: {{meal}} ({{serving}}) • {{mealType}}",
     "linkedMealServing": "Linked meal: {{meal}} ({{serving}})",
-    "mealNeedsVolume": "Enter the glass volume for a meal drink."
+    "mealNeedsVolume": "Enter the glass volume for a meal drink.",
+    "quickAddToggle": "Show in Quick-Add Drinks",
+    "quickAddHint": "Shows as a one-tap drink button on the Dashboard and Diary. Quick-add presets cannot be the primary water container."
   },
   "homeFasting": {
     "startNew": "Start a New Fast",
@@ -10841,6 +10843,7 @@
     "title": "Quick-Add Drink Presets",
     "description": "One-tap presets for common caffeinated and alcoholic beverages",
     "addFromCatalog": "Add from Catalog",
+    "addCustom": "Add Custom Preset",
     "catalogTitle": "Drink Preset Catalog",
     "catalogDescription": "Choose a preset to add to your quick-add drink buttons.",
     "presetAdded": "Preset added successfully.",

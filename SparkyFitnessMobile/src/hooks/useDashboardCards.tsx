@@ -26,6 +26,7 @@ import BloodAlcoholCard from '../components/BloodAlcoholCard';
 import Icon from '../components/Icon';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { breastfeedingLabel } from '../utils/breastfeedingLabel';
+import { buildQuickAddPresetOption } from '../utils/waterContainerLabels';
 import { workoutRefuelLabel } from '../utils/workoutRefuelLabel';
 import MedicationsCard from '../components/MedicationsCard';
 import { MindfulnessCard } from '../components/mindfulness/MindfulnessCard';
@@ -174,25 +175,12 @@ export function useDashboardCards({
     return name ? `${amount} \u00b7 ${name}` : amount;
   }, [activeWaterContainer]);
 
-  // Each preset states what one tap logs, in the linked drink's own unit --
-  // the same phrasing the selected container uses above it.
+  // Each preset shows its own name and what one tap logs in the drink's unit.
   const quickAddOptions = useMemo(
     () =>
-      waterQuickAddPresets.map((preset) => {
-        const quantity = Number(preset.linked_quantity ?? 1);
-        const unit = preset.linked_meal_id
-          ? preset.linked_meal_serving_unit || 'serving'
-          : preset.linked_variant_serving_unit || '';
-        return {
-          id: preset.id,
-          name:
-            preset.linked_food_name || preset.linked_meal_name || preset.name,
-          pressLabel:
-            unit && Number.isFinite(quantity) && quantity > 0
-              ? `${formatLocalizedNumber(quantity, { maximumFractionDigits: 2 })} ${unit}`
-              : undefined,
-        };
-      }),
+      waterQuickAddPresets.map((preset) =>
+        buildQuickAddPresetOption(preset, formatLocalizedNumber)
+      ),
     [waterQuickAddPresets]
   );
 

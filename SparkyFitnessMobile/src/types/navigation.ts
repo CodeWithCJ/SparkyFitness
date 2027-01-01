@@ -270,7 +270,8 @@ export type RootStackParamList = {
   MealPlanForm: { template?: MealPlanTemplate; initialMeal?: Meal } | undefined;
   // #2115, Phase 12: mobile-only water-container CRUD.
   WaterContainers: undefined;
-  WaterContainerEdit: { containerId?: number } | undefined;
+  WaterContainerEdit:
+    { containerId?: number; defaultQuickAdd?: boolean } | undefined;
   /** The drinks logged on `date` (YYYY-MM-DD). */
   WaterLog: { date: string };
   // NFC tags (#941): the list, the setup form and the screen a tag link opens.

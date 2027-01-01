@@ -80,6 +80,8 @@ async function createWaterContainer(
         [userId]
       );
     }
+    // Cast $13 to numeric so PostgreSQL accepts fractional linked_quantity
+    // values (e.g. 3.3); COALESCE($13, 1) inferred integer and threw 22P02.
     const result = await client.query(
       `INSERT INTO user_water_containers (
          user_id, name, volume, unit, is_primary, servings_per_container,
@@ -87,7 +89,7 @@ async function createWaterContainer(
          is_quick_add, sort_order, linked_quantity, linked_meal_id
        )
        VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 1.000), $8, $9, $10, $11, $12,
-               COALESCE($13, 1), $14) RETURNING *`,
+               COALESCE($13::numeric, 1.0), $14) RETURNING *`,
       [
         userId,
         name,
