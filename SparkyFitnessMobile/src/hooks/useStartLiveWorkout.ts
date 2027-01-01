@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
+  isFixedWeight,
   plateMachineFor,
   type CreatePresetSessionRequest,
   type ExerciseEquipmentLink,
@@ -362,14 +363,16 @@ function watchPlateFields(
     plateMachineFor(machine, link, machines) != null ||
     (linkedMachineId != null &&
       !machines?.some((known) => known.id === linkedMachineId));
-  const plates = onMachine
-    ? undefined
-    : buildWatchPlateConfig(
-        equipment,
-        cachedPlateInventory(),
-        cachedWeightUnit(),
-        link
-      );
+  // Fixed weights are picked up as they are: no plates either.
+  const plates =
+    onMachine || isFixedWeight(machine)
+      ? undefined
+      : buildWatchPlateConfig(
+          equipment,
+          cachedPlateInventory(),
+          cachedWeightUnit(),
+          link
+        );
   return {
     ...(label ? { equipment: label } : {}),
     ...(plates ? { plates } : {}),

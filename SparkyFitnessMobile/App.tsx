@@ -180,6 +180,8 @@ import {
   SafeMovementReview,
   SafeMachines,
   SafeMachineForm,
+  SafeFixedWeights,
+  SafeFixedWeightForm,
   SafeAiSettings,
   SafeAiServiceForm,
   SafeFoodSettings,
@@ -1763,6 +1765,16 @@ function AppContent() {
             name="MachineForm"
             component={SafeMachineForm}
             options={createStackScreenOptions(t('machines.title', { defaultValue: 'Machines' }), { headerBackTitle: t('machines.title', { defaultValue: 'Machines' }) })}
+          />
+          <Stack.Screen
+            name="FixedWeights"
+            component={SafeFixedWeights}
+            options={createStackScreenOptions(t('fixedWeights.title', { defaultValue: 'Fixed weights' }), { headerBackTitle: t('equipmentHub.title', { defaultValue: 'Equipment' }) })}
+          />
+          <Stack.Screen
+            name="FixedWeightForm"
+            component={SafeFixedWeightForm}
+            options={createStackScreenOptions(t('fixedWeights.title', { defaultValue: 'Fixed weights' }), { headerBackTitle: t('fixedWeights.title', { defaultValue: 'Fixed weights' }) })}
           />
           <Stack.Screen
             name="DashboardSettings"

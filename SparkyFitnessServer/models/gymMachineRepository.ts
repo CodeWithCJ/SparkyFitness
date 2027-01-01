@@ -3,6 +3,7 @@ import { getClient } from '../db/poolManager.js';
 import {
   parseMachineWeightStack,
   type CreateGymMachineBody,
+  type GymMachineKind,
   type GymMachineResponse,
   type UpdateGymMachineBody,
 } from '@workspace/shared';
@@ -18,7 +19,7 @@ const presetCountSql = (alias: string) => `(
 // preset_count counts presets the reader can see that link the machine.
 const MACHINE_SELECT = `
   SELECT
-    gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes, gm.image_url,
+    gm.id, gm.user_id, gm.kind, gm.name, gm.label, gm.brand, gm.notes, gm.image_url,
     gm.plate_loaded, gm.base_weight_kg, gm.weight_horns,
     gm.weight_stack, gm.created_at, gm.updated_at,
     ${presetCountSql('gm')} AS preset_count
@@ -36,6 +37,7 @@ function mapRow(row: Record<string, unknown>): GymMachineResponse {
   return {
     id: String(row.id),
     user_id: String(row.user_id),
+    kind: row.kind as GymMachineKind,
     name: String(row.name),
     label: textOrNull(row.label),
     brand: textOrNull(row.brand),
@@ -112,9 +114,9 @@ export async function createGymMachine(
       `INSERT INTO gym_machines (
          user_id, name, label, brand, notes,
          plate_loaded, base_weight_kg, weight_horns, weight_stack,
-         created_by_user_id, updated_by_user_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
-       RETURNING id, user_id, name, label, brand, notes, image_url,
+         created_by_user_id, updated_by_user_id, kind
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11)
+       RETURNING id, user_id, kind, name, label, brand, notes, image_url,
          plate_loaded, base_weight_kg, weight_horns, weight_stack,
          created_at, updated_at, 0 AS preset_count`,
       [
@@ -128,6 +130,7 @@ export async function createGymMachine(
         data.weight_horns ?? 2,
         data.weight_stack ? JSON.stringify(data.weight_stack) : null,
         actor,
+        data.kind ?? 'machine',
       ]
     );
     return mapRow(inserted.rows[0]);
@@ -244,7 +247,7 @@ export async function setGymMachineImage(
            updated_at = NOW()
          FROM previous
          WHERE gm.id = $1 AND gm.user_id = $2
-         RETURNING gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes,
+         RETURNING gm.id, gm.user_id, gm.kind, gm.name, gm.label, gm.brand, gm.notes,
            gm.image_url, gm.plate_loaded, gm.base_weight_kg, gm.weight_horns,
            gm.weight_stack, gm.created_at, gm.updated_at,
            previous.image_url AS previous_image_url

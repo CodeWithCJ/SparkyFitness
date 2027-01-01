@@ -5,6 +5,7 @@ export const gymMachinesIdSchema = z.string();
 export const gymMachinesSchema = z.object({
   id: gymMachinesIdSchema,
   user_id: z.string(),
+  kind: z.string(),
   name: z.string(),
   label: z.string().nullable(),
   brand: z.string().nullable(),
@@ -23,6 +24,7 @@ export const gymMachinesSchema = z.object({
 export const gymMachinesInitializerSchema = z.object({
   id: gymMachinesIdSchema.optional(),
   user_id: z.string(),
+  kind: z.string().optional(),
   name: z.string(),
   label: z.string().optional().nullable(),
   brand: z.string().optional().nullable(),

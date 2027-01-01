@@ -26,6 +26,8 @@ interface MachineWeightStackFieldsProps {
   rangeEnd?: MachineStackRangeEndHint;
   /** For a `range_overlap` issue: the two ranges that share weights. */
   rangeOverlap?: MachineStackRangeOverlapHint;
+  /** Fixed weights: a list of weights, with no stack or add-on wording. */
+  fixedWeights?: boolean;
 }
 
 const EMPTY_RANGE: MachineStackRangeDraft = { from: '', step: '', to: '' };
@@ -37,7 +39,15 @@ const EMPTY_RANGE: MachineStackRangeDraft = { from: '', step: '', to: '' };
  */
 export const MachineWeightStackFields: React.FC<
   MachineWeightStackFieldsProps
-> = ({ draft, onChange, stack, issue, rangeEnd, rangeOverlap }) => {
+> = ({
+  draft,
+  onChange,
+  stack,
+  issue,
+  rangeEnd,
+  rangeOverlap,
+  fixedWeights = false,
+}) => {
   const { t, i18n } = useTranslation();
   const numberFormat = new Intl.NumberFormat(i18n.language, {
     maximumFractionDigits: 3,
@@ -133,13 +143,20 @@ export const MachineWeightStackFields: React.FC<
     <section className="space-y-3 rounded-md border p-3">
       <div>
         <h4 className="text-sm font-semibold">
-          {t('machines.stack.title', 'Weight stack')}
+          {fixedWeights
+            ? t('fixedWeights.weights', 'Weights')
+            : t('machines.stack.title', 'Weight stack')}
         </h4>
         <p className="text-xs text-muted-foreground">
-          {t(
-            'machines.stack.hint',
-            'The weights printed on the machine. Suggestions for exercises linked to this machine then use only these weights.'
-          )}
+          {fixedWeights
+            ? t(
+                'fixedWeights.weightsHint',
+                'The weights in this set, each as printed on one dumbbell, kettlebell or barbell. Suggestions then use only these weights.'
+              )
+            : t(
+                'machines.stack.hint',
+                'The weights printed on the machine. Suggestions for exercises linked to this machine then use only these weights.'
+              )}
         </p>
       </div>
 
@@ -217,66 +234,68 @@ export const MachineWeightStackFields: React.FC<
         </Button>
       )}
 
-      <div className="space-y-2">
-        <div>
-          <p className="text-sm font-medium">
-            {t('machines.stack.addOns', 'Add-on weights')}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {t(
-              'machines.stack.addOnsHint',
-              'Small weights you can add on top of any position, such as a 2.5 kg plate.'
-            )}
-          </p>
-        </div>
-        {draft.addOns.map((addOn, index) => (
-          <div key={index} className="flex items-center gap-2">
-            <Input
-              inputMode="decimal"
-              className="flex-1"
-              value={addOn}
-              aria-label={t(
-                'machines.stack.addOnLabel',
-                'Add-on weight {{number}}',
-                { number: index + 1 }
+      {!fixedWeights && (
+        <div className="space-y-2">
+          <div>
+            <p className="text-sm font-medium">
+              {t('machines.stack.addOns', 'Add-on weights')}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'machines.stack.addOnsHint',
+                'Small weights you can add on top of any position, such as a 2.5 kg plate.'
               )}
-              onChange={(e) => setAddOn(index, e.target.value)}
-            />
-            <span className="text-sm text-muted-foreground">{unitLabel}</span>
+            </p>
+          </div>
+          {draft.addOns.map((addOn, index) => (
+            <div key={index} className="flex items-center gap-2">
+              <Input
+                inputMode="decimal"
+                className="flex-1"
+                value={addOn}
+                aria-label={t(
+                  'machines.stack.addOnLabel',
+                  'Add-on weight {{number}}',
+                  { number: index + 1 }
+                )}
+                onChange={(e) => setAddOn(index, e.target.value)}
+              />
+              <span className="text-sm text-muted-foreground">{unitLabel}</span>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label={t(
+                  'machines.stack.removeAddOn',
+                  'Remove add-on weight {{number}}',
+                  { number: index + 1 }
+                )}
+                onClick={() =>
+                  onChange({
+                    ...draft,
+                    addOns: draft.addOns.filter((_, i) => i !== index),
+                  })
+                }
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          ))}
+          {draft.addOns.length < MACHINE_STACK_ADD_ONS_MAX && (
             <Button
               type="button"
-              size="icon"
-              variant="ghost"
-              aria-label={t(
-                'machines.stack.removeAddOn',
-                'Remove add-on weight {{number}}',
-                { number: index + 1 }
-              )}
+              size="sm"
+              variant="outline"
               onClick={() =>
-                onChange({
-                  ...draft,
-                  addOns: draft.addOns.filter((_, i) => i !== index),
-                })
+                onChange({ ...draft, addOns: [...draft.addOns, ''] })
               }
             >
-              <Trash2 className="h-4 w-4" />
+              <Plus className="mr-1 h-4 w-4" />
+              {t('machines.stack.addAddOn', 'Add add-on weight')}
             </Button>
-          </div>
-        ))}
-        {draft.addOns.length < MACHINE_STACK_ADD_ONS_MAX && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              onChange({ ...draft, addOns: [...draft.addOns, ''] })
-            }
-          >
-            <Plus className="mr-1 h-4 w-4" />
-            {t('machines.stack.addAddOn', 'Add add-on weight')}
-          </Button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {issue != null ? (
         <p className="text-sm text-destructive" role="alert">

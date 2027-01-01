@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Cog, Edit, MoreHorizontal, Trash2 } from 'lucide-react';
-import { machineStackSpan, type GymMachineResponse } from '@workspace/shared';
+import { splitGymMachines, type GymMachineResponse } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/DataTable';
 import type { DataTableFeatures } from '@/components/ui/dataTableFeatures';
@@ -24,6 +24,7 @@ import {
   useUpdateGymMachineMutation,
 } from '@/hooks/GymMachines/useGymMachines';
 import { resolveFoodImageSrc } from '@/utils/foodImages';
+import { stackSpanText } from './stackSpanText';
 import {
   MachineFormDialog,
   type MachinePhotoChange,
@@ -61,7 +62,9 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
   onEdit,
 }) => {
   const { t, i18n } = useTranslation();
-  const { data: machines, isLoading, isError } = useGymMachines();
+  const { data, isLoading, isError } = useGymMachines();
+  // Fixed weights share the list but have their own section.
+  const machines = useMemo(() => splitGymMachines(data ?? []).machines, [data]);
   const createMachine = useCreateGymMachineMutation();
   const updateMachine = useUpdateGymMachineMutation();
   const deleteMachine = useDeleteGymMachineMutation();
@@ -93,7 +96,7 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
   };
 
   const filtered = useMemo(
-    () => (machines ?? []).filter((machine) => matchesSearch(machine, search)),
+    () => machines.filter((machine) => matchesSearch(machine, search)),
     [machines, search]
   );
 
@@ -143,25 +146,8 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
         header: t('machines.stack.title', 'Weight stack'),
         enableSorting: false,
         // The stack's span (#3990), so machines still missing one show.
-        cell: ({ row }) => {
-          const span = machineStackSpan(row.original.weight_stack);
-          if (span == null) return '–';
-          const format = new Intl.NumberFormat(i18n.language, {
-            maximumFractionDigits: 3,
-          });
-          return t(
-            'machines.stack.span',
-            '{{lightest}}–{{heaviest}} {{unit}}',
-            {
-              lightest: format.format(span.lightest),
-              heaviest: format.format(span.heaviest),
-              unit:
-                span.unit === 'kg'
-                  ? t('machines.stack.unitKg', 'kg')
-                  : t('machines.stack.unitLb', 'lb'),
-            }
-          );
-        },
+        cell: ({ row }) =>
+          stackSpanText(t, i18n.language, row.original.weight_stack),
       },
       {
         accessorKey: 'notes',
@@ -232,7 +218,7 @@ export const MachinesSection: React.FC<MachinesSectionProps> = ({
         <p className="text-sm text-destructive">
           {t('machines.failedToLoad', 'Failed to load machines.')}
         </p>
-      ) : !isLoading && (machines ?? []).length === 0 ? (
+      ) : !isLoading && machines.length === 0 ? (
         <p className="py-4 text-center text-sm text-muted-foreground">
           {t(
             'machines.empty',

@@ -91,10 +91,29 @@ describe('gymMachineRepository', () => {
       2,
       null,
       'delegate-1',
+      'machine',
     ]);
     // One statement: the INSERT returns the machine, no second lookup.
     expect(query).toHaveBeenCalledTimes(1);
     expect(query.mock.calls[0][0]).toContain('RETURNING');
+  });
+
+  it('stores and returns fixed weights as their own kind', async () => {
+    query.mockResolvedValue({
+      rows: [{ ...row, kind: 'fixed_weight' }],
+      rowCount: 1,
+    });
+    const created = await createGymMachine('user-1', {
+      kind: 'fixed_weight',
+      name: 'Dumbbells rack 1',
+      weight_stack: {
+        unit: 'kg',
+        ranges: [{ from: 7.5, step: 2.5, to: 50 }],
+        add_ons: [],
+      },
+    });
+    expect(query.mock.calls[0][1]?.at(-1)).toBe('fixed_weight');
+    expect(created.kind).toBe('fixed_weight');
   });
 
   it('changes only the fields given and lets null clear one', async () => {

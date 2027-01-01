@@ -19,7 +19,7 @@ Keep a list of the machines at your gym, with the number printed on each machine
 
 You see the machine in the list, ready to pick on an exercise.
 
-If it does not work, the preset does not offer the machine. Then check that you expanded the exercise first: **Machine** sits inside the exercise.
+If it does not work, the preset does not offer the machine. Then check that you expanded the exercise first: **Equipment** sits inside the exercise.
 
 **Add machine** takes these fields:
 
@@ -63,18 +63,26 @@ For a machine you load with plates (a leg press, a hack squat, a T-bar row), swi
 
 The [plate calculator](./plate-calculator.md) then uses the machine for exercises linked to it in a workout preset, or that you remembered it for (in the calculator, or under **Bar or machine** in the exercise form): you log the total (starting weight plus every plate), and it splits the plates evenly over the horns. Renaming the machine changes nothing else; deleting it removes it from those exercises.
 
-## Linking a machine to an exercise
+## Fixed weights
 
-Open a workout preset for editing and pick the machine for an exercise:
+Dumbbells, kettlebells and barbells whose weight never changes have their own section: **Fixed weights**, on the web in **Equipment** at the bottom of the Exercises page, in the app under **Library → Equipment → Fixed weights**. Bars you load with plates belong under [Plates & bars](./plate-calculator.md).
 
-- **Web:** expand the exercise and choose it under **Machine**.
-- **Mobile:** choose it under **Machine** on the exercise card.
+Add one entry per set your gym has, for example _Dumbbells rack 1_, _Rubber dumbbells_ and _Kettlebells_:
 
-An exercise takes one machine, and one machine can serve many presets.
+- **Name** is yours to choose.
+- **Weights** are ranges, as for a [weight stack](#weight-stack), each weight as printed on one dumbbell, kettlebell or barbell: _7.5, 2.5, 50_ is every 2.5 kg from 7.5 to 50. In a workout, log the weight of one dumbbell too: 20 for a pair of 20 kg dumbbells, not 40.
+
+Pick the set for an exercise in a workout preset like a machine. Suggestions, warm-ups and **−** / **+** then follow the same rules as with a weight stack and use only the weights of that set, never those of another one. An exercise with fixed weights gets no plate calculator, even with a Barbell tag.
+
+## Picking the equipment of an exercise
+
+Open a workout preset for editing and choose the **Equipment** of an exercise: expand the exercise on the web, or use the exercise card in the app. The list has your machines and your fixed weights, with a search on top. For anything else, type it into the search and pick **Use "…"**, for example _Red resistance band_.
+
+An exercise takes one of these, so picking a machine replaces text you typed before. One machine or set can serve many presets.
 
 ## During a workout
 
-When you start a workout from the preset, the exercise shows the machine ("R04 · Chest press") and your settings under its name, including in the mobile focus view. A linked machine takes the place of the older free-text **Equipment / Machine Brand** field; that text is still shown for exercises without a machine.
+When you start a workout from the preset, the exercise shows the machine ("R04 · Chest press") and your settings under its name, including in the mobile focus view. Text you typed as equipment shows in the same place.
 
 The machine and its settings are copied into the workout when it starts, so they also show when you train offline. If the machine has a photo, it shows next to the name; tap it to see it larger.
 

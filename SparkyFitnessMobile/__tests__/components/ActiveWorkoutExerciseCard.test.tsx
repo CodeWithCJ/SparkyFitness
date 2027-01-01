@@ -1,7 +1,10 @@
 import React from 'react';
 import { Dimensions, StyleSheet } from 'react-native';
 import { render, fireEvent, within } from '@testing-library/react-native';
-import type { ExerciseEntryResponse } from '@workspace/shared';
+import type {
+  ExerciseEntryResponse,
+  GymMachineResponse,
+} from '@workspace/shared';
 import ActiveWorkoutExerciseCard from '../../src/components/ActiveWorkoutExerciseCard';
 
 const mockSetVariationsEnabled = jest.fn();
@@ -1368,6 +1371,73 @@ describe('ActiveWorkoutExerciseCard', () => {
       fireEvent.changeText(getByLabelText('Rep step / session'), '');
       expect(onUpdateProgression).toHaveBeenLastCalledWith('ex-uuid-1', {
         repStep: null,
+      });
+    });
+
+    describe('equipment', () => {
+      const rack = {
+        id: 'rack-1',
+        kind: 'fixed_weight' as const,
+        name: 'Dumbbells rack 1',
+        label: null,
+        brand: null,
+        notes: null,
+        plate_loaded: false,
+        base_weight_kg: null,
+        weight_horns: 2,
+        weight_stack: {
+          unit: 'kg' as const,
+          ranges: [{ from: 7.5, step: 2.5, to: 50 }],
+          add_ons: [],
+        },
+      };
+
+      it('replaces own text with the fixed weights picked, weights included', () => {
+        const onUpdateProgression = jest.fn();
+        const { getByLabelText } = renderCard(true, {
+          mode: 'edit',
+          onUpdateProgression,
+          exercise: { ...makeExercise(), equipment_brand: 'Red band' },
+          machines: [rack as unknown as GymMachineResponse],
+        });
+        fireEvent.press(getByLabelText('Dumbbells rack 1'));
+        expect(onUpdateProgression).toHaveBeenCalledWith('ex-uuid-1', {
+          equipmentBrand: null,
+          machineId: 'rack-1',
+          machine: rack,
+        });
+      });
+
+      it('replaces a machine with typed text', () => {
+        const onUpdateProgression = jest.fn();
+        const { getByLabelText } = renderCard(true, {
+          mode: 'edit',
+          onUpdateProgression,
+          exercise: { ...makeExercise(), machine_id: 'rack-1', machine: rack },
+          machines: [rack as unknown as GymMachineResponse],
+        });
+        fireEvent.changeText(
+          getByLabelText('Search or type your own'),
+          'Red band'
+        );
+        fireEvent.press(getByLabelText('Use "Red band"'));
+        expect(onUpdateProgression).toHaveBeenCalledWith('ex-uuid-1', {
+          equipmentBrand: 'Red band',
+          machineId: null,
+          machine: null,
+        });
+      });
+
+      it('names the linked entry while the list is still loading', () => {
+        const { queryByText, getByLabelText } = renderCard(true, {
+          mode: 'edit',
+          onUpdateProgression: jest.fn(),
+          exercise: { ...makeExercise(), machine_id: 'rack-1', machine: rack },
+        });
+        expect(queryByText('Select an option')).toBeNull();
+        expect(
+          getByLabelText('Dumbbells rack 1').props.accessibilityState
+        ).toMatchObject({ selected: true });
       });
     });
 

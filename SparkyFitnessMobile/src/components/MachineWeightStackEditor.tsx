@@ -30,6 +30,8 @@ interface Props {
   rangeEnd?: MachineStackRangeEndHint;
   /** For a `range_overlap` issue: the two ranges that share weights. */
   rangeOverlap?: MachineStackRangeOverlapHint;
+  /** Fixed weights: a list of weights, with no stack or add-on wording. */
+  fixedWeights?: boolean;
 }
 
 const EMPTY_RANGE: MachineStackRangeDraft = { from: '', step: '', to: '' };
@@ -46,6 +48,7 @@ const MachineWeightStackEditor: React.FC<Props> = ({
   issue,
   rangeEnd,
   rangeOverlap,
+  fixedWeights = false,
 }) => {
   const { t } = useTranslation();
   const [textMuted, accentPrimary] = useCSSVariable([
@@ -108,13 +111,20 @@ const MachineWeightStackEditor: React.FC<Props> = ({
   return (
     <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
       <Text className="text-base font-semibold text-text-primary mb-1">
-        {t('machines.stack.title', { defaultValue: 'Weight stack' })}
+        {fixedWeights
+          ? t('fixedWeights.weights', { defaultValue: 'Weights' })
+          : t('machines.stack.title', { defaultValue: 'Weight stack' })}
       </Text>
       <Text className="text-sm text-text-secondary mb-3">
-        {t('machines.stack.hint', {
-          defaultValue:
-            'The weights printed on the machine. Suggestions for exercises linked to this machine then use only these weights.',
-        })}
+        {fixedWeights
+          ? t('fixedWeights.weightsHint', {
+              defaultValue:
+                'The weights in this set, each as printed on one dumbbell, kettlebell or barbell. Suggestions then use only these weights.',
+            })
+          : t('machines.stack.hint', {
+              defaultValue:
+                'The weights printed on the machine. Suggestions for exercises linked to this machine then use only these weights.',
+            })}
       </Text>
 
       <SegmentedControl
@@ -176,59 +186,65 @@ const MachineWeightStackEditor: React.FC<Props> = ({
         </Button>
       )}
 
-      <Text className="text-sm font-medium text-text-secondary mt-4">
-        {t('machines.stack.addOns', { defaultValue: 'Add-on weights' })}
-      </Text>
-      <Text className="text-xs text-text-muted mt-0.5">
-        {t('machines.stack.addOnsHint', {
-          defaultValue:
-            'Small weights you can add on top of any position, such as a 2.5 kg plate.',
-        })}
-      </Text>
-      {draft.addOns.map((addOn, index) => (
-        <View key={index} className="flex-row items-center gap-2 mt-2">
-          <View className="flex-1">
-            <FormInput
-              value={addOn}
-              onChangeText={(value) => setAddOn(index, value)}
-              keyboardType="decimal-pad"
-              accessibilityLabel={t('machines.stack.addOnLabel', {
-                defaultValue: 'Add-on weight {{number}}',
-                number: index + 1,
-              })}
-            />
-          </View>
-          <Text className="text-sm text-text-secondary">{unitLabel}</Text>
-          <TouchableOpacity
-            onPress={() => removeAddOn(index)}
-            activeOpacity={0.7}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            accessibilityRole="button"
-            accessibilityLabel={t('machines.stack.removeAddOn', {
-              defaultValue: 'Remove add-on weight {{number}}',
-              number: index + 1,
-            })}
-          >
-            <Icon name="remove-circle" size={22} color={textMuted} />
-          </TouchableOpacity>
-        </View>
-      ))}
-      {draft.addOns.length < MACHINE_STACK_ADD_ONS_MAX && (
-        <Button
-          variant="ghost"
-          onPress={() => onChange({ ...draft, addOns: [...draft.addOns, ''] })}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          className="self-start py-0 px-0 mt-2"
-        >
-          <Text
-            style={{ color: accentPrimary }}
-            className="text-sm font-medium"
-          >
-            {t('machines.stack.addAddOn', {
-              defaultValue: '+ Add add-on weight',
+      {!fixedWeights && (
+        <>
+          <Text className="text-sm font-medium text-text-secondary mt-4">
+            {t('machines.stack.addOns', { defaultValue: 'Add-on weights' })}
+          </Text>
+          <Text className="text-xs text-text-muted mt-0.5">
+            {t('machines.stack.addOnsHint', {
+              defaultValue:
+                'Small weights you can add on top of any position, such as a 2.5 kg plate.',
             })}
           </Text>
-        </Button>
+          {draft.addOns.map((addOn, index) => (
+            <View key={index} className="flex-row items-center gap-2 mt-2">
+              <View className="flex-1">
+                <FormInput
+                  value={addOn}
+                  onChangeText={(value) => setAddOn(index, value)}
+                  keyboardType="decimal-pad"
+                  accessibilityLabel={t('machines.stack.addOnLabel', {
+                    defaultValue: 'Add-on weight {{number}}',
+                    number: index + 1,
+                  })}
+                />
+              </View>
+              <Text className="text-sm text-text-secondary">{unitLabel}</Text>
+              <TouchableOpacity
+                onPress={() => removeAddOn(index)}
+                activeOpacity={0.7}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel={t('machines.stack.removeAddOn', {
+                  defaultValue: 'Remove add-on weight {{number}}',
+                  number: index + 1,
+                })}
+              >
+                <Icon name="remove-circle" size={22} color={textMuted} />
+              </TouchableOpacity>
+            </View>
+          ))}
+          {draft.addOns.length < MACHINE_STACK_ADD_ONS_MAX && (
+            <Button
+              variant="ghost"
+              onPress={() =>
+                onChange({ ...draft, addOns: [...draft.addOns, ''] })
+              }
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              className="self-start py-0 px-0 mt-2"
+            >
+              <Text
+                style={{ color: accentPrimary }}
+                className="text-sm font-medium"
+              >
+                {t('machines.stack.addAddOn', {
+                  defaultValue: '+ Add add-on weight',
+                })}
+              </Text>
+            </Button>
+          )}
+        </>
       )}
 
       {issue != null ? (

@@ -95,3 +95,25 @@ describe('WorkoutPlaybackExercisesList machine photo (#3990)', () => {
     expect(screen.queryByTestId('playback-exercise-machine-photo')).toBeNull();
   });
 });
+
+describe('WorkoutPlaybackExercisesList own equipment text', () => {
+  const withText = (overrides: Record<string, unknown>) =>
+    ({
+      ...exerciseWith(null),
+      equipment_brand: 'Red band',
+      ...overrides,
+    }) as unknown as WorkoutPlaybackExerciseDraft;
+
+  it('shows the text when no machine is linked', () => {
+    renderList(withText({ machine: null }));
+    expect(screen.getByTestId('playback-exercise-equipment').textContent).toBe(
+      'Red band'
+    );
+  });
+
+  it('shows only the machine when a preset holds both', () => {
+    renderList(withText({}));
+    expect(screen.getByTestId('playback-exercise-machine')).toBeTruthy();
+    expect(screen.queryByTestId('playback-exercise-equipment')).toBeNull();
+  });
+});

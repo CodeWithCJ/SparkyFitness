@@ -7918,7 +7918,7 @@
   },
   "equipment": {
     "title": "Equipment",
-    "subtitle": "Your running shoes, bikes, plates and bars, and gym machines.",
+    "subtitle": "Your running shoes, bikes, plates and bars, gym machines and fixed weights.",
     "barbell": "Barbell",
     "dumbbell": "Dumbbell",
     "kettlebells": "Kettlebells",
@@ -11901,8 +11901,6 @@
       "supersetBPurple": "Superset B (Purple)",
       "supersetCGreen": "Superset C (Green)",
       "supersetDAmber": "Superset D (Amber)",
-      "equipmentBrand": "Equipment / Brand",
-      "eGHammerStrength": "e.g. Hammer Strength",
       "addSet": "Add Set",
       "workoutPresetBlockEditIndividual": "Workout Preset block: Edit individual exercises within the preset manager.",
       "understandProgressionTechniquesAndConfig": "Understand progression techniques and configure automatic overload targets for your routine.",
@@ -11926,8 +11924,6 @@
       "incrementAmount": "Increment Amount",
       "theWeightOrRepJump": "The weight or rep jump applied once the goal is hit.",
       "examples25LbsCables": "Examples: +2.5 lbs (cables/micro-plates), +5.0 lbs (dumbbells), +10.0 lbs (deadlifts).",
-      "theMachineOrStationBranding": "The machine or station branding. Leverages vary drastically between manufacturers.",
-      "examplesHammerStrengthLifeFitnessCable": "Examples: Hammer Strength, LifeFitness, Cable Stack, Dumbbell, Power Rack.",
       "supersetA": "SUPERSET A",
       "supersetB": "SUPERSET B",
       "supersetC": "SUPERSET C",
@@ -11971,7 +11967,15 @@
     "force": "Force:",
     "mechanic": "Mechanic:",
     "bodyweightPercentage": "Bodyweight %",
-    "bodyweightPercentageHelp": "Percentage of your bodyweight lifted for this exercise (default 100%)."
+    "bodyweightPercentageHelp": "Percentage of your bodyweight lifted for this exercise (default 100%).",
+    "presetEquipment": {
+      "label": "Equipment",
+      "none": "No equipment",
+      "ownText": "Own text",
+      "search": "Search or type your own",
+      "guide": "The machine or fixed weights you use, from your Equipment list, or your own text. Suggestions use only the weights saved for them.",
+      "guideExamples": "Examples: R04 Chest press, Dumbbells rack 1, Red resistance band."
+    }
   },
   "foodSearch": {
     "codeNotLinked": "This code isn't linked to a food yet. Add a food with this code, or add it to one of your foods, and the next scan will find it.",
@@ -12701,8 +12705,6 @@
   },
   "machines": {
     "title": "Machines",
-    "machine": "Machine",
-    "noMachine": "No machine",
     "addMachine": "Add machine",
     "editMachine": "Edit machine",
     "formDescription": "Save a machine from your gym with its number and your settings, then pick it for an exercise in a workout preset.",
@@ -12760,6 +12762,27 @@
       "preview_one": "{{weights}} {{unit}} · {{count}} weight",
       "preview_other": "{{weights}} {{unit}} · {{count}} weights"
     }
+  },
+  "fixedWeights": {
+    "title": "Fixed weights",
+    "add": "Add fixed weights",
+    "edit": "Edit fixed weights",
+    "editNamed": "Edit {{name}}",
+    "deleteNamed": "Delete {{name}}",
+    "description": "Dumbbells, kettlebells and barbells whose weight never changes. Bars you load with plates belong under Plates & bars.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Dumbbells rack 1",
+    "weights": "Weights",
+    "weightsHint": "The weights in this set, each as printed on one dumbbell, kettlebell or barbell. Suggestions then use only these weights.",
+    "empty": "No fixed weights yet. Add a set with the weights it has, then pick it for an exercise in a workout preset.",
+    "deleteTitle": "Delete these fixed weights?",
+    "deleteDescription": "Workout presets that use them stay as they are; their exercises just no longer have equipment picked.",
+    "added": "Fixed weights added.",
+    "updated": "Fixed weights updated.",
+    "deleted": "Fixed weights deleted.",
+    "failedToLoad": "Failed to load fixed weights.",
+    "failedToSave": "Failed to save the fixed weights.",
+    "failedToDelete": "Failed to delete the fixed weights."
   },
   "trainingCalendar": {
     "title": "Training calendar",

@@ -145,7 +145,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `plate_bars`                        | One row per bar of a plate inventory, keyed by user and bar id, so exercises can link to a bar                                                     |
 | `exercise_equipment_links`          | The bar or plate-loaded machine a person uses for an exercise (one per user and exercise)                                                          |
 | `exercise_movement_guides`          | A person's own movement guide per exercise for camera rep counting (joint, side, view, ranges; never video)                                        |
-| `gym_machines`                      | Gym machines with number and settings; linked from `workout_preset_exercises.machine_id`                                                           |
+| `gym_machines`                      | Gym machines and fixed weights (`kind`); linked from `workout_preset_exercises.machine_id`                                                         |
 | `action_tags`                       | NFC tags: a random tag code plus the saved action a tap runs (owner-only)                                                                          |
 | `exercise_entry_laps`               | Lap split intervals for workouts                                                                                                                   |
 | `exercise_entry_hr_zones`           | Heart-rate time-in-zone splits per workout                                                                                                         |

@@ -25,6 +25,15 @@ export const GYM_MACHINE_NOTES_MAX = 1000;
 /** gym_machines.base_weight_kg CHECK: 0 to 1000 kg. */
 export const GYM_MACHINE_BASE_WEIGHT_MAX_KG = 1000;
 
+/**
+ * What a gym_machines row is: a machine, or a set of fixed weights
+ * (dumbbells, kettlebells, fixed barbells) that only has a name and the
+ * weights it comes in.
+ */
+export const GYM_MACHINE_KINDS = ['machine', 'fixed_weight'] as const;
+export const gymMachineKindSchema = z.enum(GYM_MACHINE_KINDS);
+export type GymMachineKind = z.infer<typeof gymMachineKindSchema>;
+
 /** Blank optional text is stored as null. */
 const optionalText = (max: number) =>
   z
@@ -101,7 +110,7 @@ export function parseMachineWeightStack(
   return parsed.success ? parsed.data : null;
 }
 
-export const createGymMachineBodySchema = z.object({
+const gymMachineFieldsSchema = z.object({
   name: z.string().trim().min(1).max(GYM_MACHINE_NAME_MAX),
   /** The number or code on the machine, e.g. "R04". */
   label: optionalText(GYM_MACHINE_LABEL_MAX),
@@ -124,15 +133,27 @@ export const createGymMachineBodySchema = z.object({
   weight_stack: machineWeightStackSchema.nullable().optional(),
 });
 
+export const createGymMachineBodySchema = gymMachineFieldsSchema
+  .extend({
+    /** Set once, when the row is created; a machine when left out. */
+    kind: gymMachineKindSchema.optional(),
+  })
+  .refine((body) => body.kind !== 'fixed_weight' || body.weight_stack != null, {
+    message: 'Fixed weights need the weights they come in',
+    path: ['weight_stack'],
+  });
+
 /** What a client sends; the server stores the parsed (trimmed) form. */
 export type CreateGymMachineBody = z.input<typeof createGymMachineBodySchema>;
 
-export const updateGymMachineBodySchema = createGymMachineBodySchema.partial();
+export const updateGymMachineBodySchema = gymMachineFieldsSchema.partial();
 export type UpdateGymMachineBody = z.input<typeof updateGymMachineBodySchema>;
 
 export const gymMachineResponseSchema = z.object({
   id: z.string(),
   user_id: z.string(),
+  /** Optional so a list cached before fixed weights existed still parses. */
+  kind: gymMachineKindSchema.optional(),
   name: z.string(),
   label: z.string().nullable(),
   brand: z.string().nullable(),
@@ -162,6 +183,8 @@ export type GymMachineListResponse = z.infer<
  */
 export const presetExerciseMachineSchema = z.object({
   id: z.string(),
+  /** Optional so a preset cached before fixed weights existed still parses. */
+  kind: gymMachineKindSchema.optional(),
   name: z.string(),
   label: z.string().nullable(),
   brand: z.string().nullable(),

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   gymMachineTitle,
   machineStackSpan,
+  splitGymMachines,
   type GymMachineResponse,
 } from '@workspace/shared';
 
@@ -38,7 +39,9 @@ const MachinesScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const { machines, isLoading, isError, refetch } = useGymMachines();
+  const { machines: saved, isLoading, isError, refetch } = useGymMachines();
+  // Fixed weights share the list but have their own screen.
+  const machines = useMemo(() => splitGymMachines(saved).machines, [saved]);
   const getImageSource = useFoodImageSourceContext();
   const [searchText, setSearchText] = useState('');
   // One form push at a time, even on a double tap during the transition.

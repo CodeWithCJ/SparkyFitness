@@ -31,6 +31,13 @@ interface UnitComboboxProps {
   onCreate?: (name: string) => void;
   /** Units a typed name must not repeat. */
   existingUnits?: readonly string[];
+  /**
+   * Lists something other than units: the typed name to add, or null when it
+   * cannot be added. Replaces the unit name check.
+   */
+  createNameFor?: (query: string) => string | null;
+  /** The search field's hint; asks for a unit when omitted. */
+  placeholder?: string;
   /** What the closed control shows; the selected item when omitted. */
   triggerContent?: ReactNode;
   id?: string;
@@ -47,6 +54,8 @@ export function UnitCombobox({
   onSelect,
   onCreate,
   existingUnits = [],
+  createNameFor,
+  placeholder: placeholderText,
   triggerContent,
   id,
   className,
@@ -70,9 +79,11 @@ export function UnitCombobox({
     }))
     .filter((group) => group.items.length > 0);
   const typed =
-    onCreate && needle ? checkFoodUnitName(query, existingUnits) : null;
+    onCreate && needle && !createNameFor
+      ? checkFoodUnitName(query, existingUnits)
+      : null;
   // A name already in the list is picked there, never added again.
-  const createName =
+  const unitName =
     typed?.ok &&
     !groups.some((group) =>
       group.items.some(
@@ -81,6 +92,8 @@ export function UnitCombobox({
     )
       ? typed.name
       : null;
+  const createName =
+    onCreate && needle && createNameFor ? createNameFor(query) : unitName;
   const values = [
     ...shownGroups.flatMap((group) => group.items.map((item) => item.value)),
     ...(createName ? [CREATE_VALUE] : []),
@@ -160,7 +173,8 @@ export function UnitCombobox({
     </button>
   );
 
-  const placeholder = t('unitCombobox.placeholder', 'Pick or type a unit');
+  const placeholder =
+    placeholderText ?? t('unitCombobox.placeholder', 'Pick or type a unit');
 
   return (
     // Modal, so the list scrolls and takes focus inside a dialog.

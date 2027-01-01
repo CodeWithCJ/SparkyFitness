@@ -51,6 +51,8 @@ export interface WorkoutPresetExercise {
   machine_id?: string | null;
   /** The linked machine as the presets API returns it. */
   machine?: PresetExerciseMachine | null;
+  /** The person's own equipment text, used instead of a machine. */
+  equipment_brand?: string | null;
   workout_plan_assignment_id?: string | number | null;
 }
 

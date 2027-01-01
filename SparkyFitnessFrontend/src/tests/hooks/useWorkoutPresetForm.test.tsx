@@ -466,14 +466,15 @@ describe('useWorkoutPresetForm machine links (#3990)', () => {
   });
 });
 
-describe('useWorkoutPresetForm replace clears the machine (#3990)', () => {
-  it('drops the replaced exercise machine link', () => {
+describe('useWorkoutPresetForm replace clears the equipment (#3990)', () => {
+  it('drops the replaced exercise machine link and own text', () => {
     const preset = {
       ...presetWithTimedSet,
       exercises: [
         {
           ...presetWithTimedSet.exercises[0]!,
           machine_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          equipment_brand: 'Red band',
         },
       ],
     } as WorkoutPreset;
@@ -495,5 +496,6 @@ describe('useWorkoutPresetForm replace clears the machine (#3990)', () => {
 
     expect(result.current.exercises[0]?.exercise_id).toBe('exercise-2');
     expect(result.current.exercises[0]?.machine_id).toBeNull();
+    expect(result.current.exercises[0]?.equipment_brand).toBeNull();
   });
 });

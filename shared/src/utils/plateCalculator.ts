@@ -606,6 +606,8 @@ export function inventoryConfigToBody(
 /** The fields of a gym machine the plate calculator reads. */
 export interface PlateLoadedMachineFields {
   name: string;
+  /** `fixed_weight` for dumbbells, kettlebells or fixed barbells. */
+  kind?: string | null;
   plate_loaded?: boolean | null;
   /** Starting resistance (sled or carriage), in kg; null or 0 for none. */
   base_weight_kg?: number | null;
@@ -620,6 +622,16 @@ export interface PlateLoadedMachineFields {
 export interface ExerciseEquipmentLinkRef {
   bar_id: string | null;
   gym_machine_id: string | null;
+}
+
+/**
+ * Whether a preset's gym machine is a set of fixed weights (dumbbells,
+ * kettlebells, fixed barbells), which is picked up as it is.
+ */
+export function isFixedWeight(
+  machine: { kind?: string | null } | null | undefined
+): boolean {
+  return machine?.kind === 'fixed_weight';
 }
 
 /**
@@ -662,7 +674,8 @@ export function barForExercise<T extends { id: string; kind: BarKind }>(
 /**
  * Whether an exercise gets the plate calculator: it uses a plate-loaded
  * machine (`plateMachineFor`), is linked to a bar, or its equipment is
- * loaded on a bar (`usesBarbell`).
+ * loaded on a bar (`usesBarbell`). Never with fixed weights picked in the
+ * preset: a fixed barbell has no plates to load.
  */
 export function usesPlates(
   equipment: EquipmentTags,
@@ -671,6 +684,7 @@ export function usesPlates(
   machines:
     readonly (PlateLoadedMachineFields & { id: string })[] | null | undefined
 ): boolean {
+  if (isFixedWeight(presetMachine)) return false;
   return (
     plateMachineFor(presetMachine, link, machines) != null ||
     Boolean(link?.bar_id) ||
