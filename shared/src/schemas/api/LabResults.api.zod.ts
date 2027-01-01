@@ -166,6 +166,8 @@ export const createLabReportBodySchema = z.strictObject({
 });
 export type CreateLabReportBody = z.infer<typeof createLabReportBodySchema>;
 
+const reportRevision = z.number().int().positive();
+
 /**
  * A result's values, and optionally the marker it belongs to: send
  * `marker_key` or `custom_marker_id` (not both) to move one misfiled result to
@@ -173,6 +175,8 @@ export type CreateLabReportBody = z.infer<typeof createLabReportBodySchema>;
  */
 export const updateLabResultBodySchema = z
   .object({
+    /** When editing a linked result, reject a stale report snapshot. */
+    report_revision: reportRevision.optional(),
     marker_key: z
       .string()
       .refine((key) => BUILT_IN_MARKER_KEYS.has(key), 'unknown marker_key')
@@ -201,6 +205,8 @@ export type UpdateLabResultBody = z.infer<typeof updateLabResultBodySchema>;
 
 export const labResultResponseSchema = z.object({
   report_id: z.string().uuid().nullable().optional(),
+  /** Optional on older servers, absent on standalone results. */
+  report_revision: reportRevision.optional(),
   report_created_at: z.string().nullable().optional(),
   report_position: z.number().int().nonnegative().nullable().optional(),
   collected_time: collectionTime.nullable().optional(),
@@ -354,7 +360,6 @@ export const labReportDetailSchema = importLabReportResponseSchema.extend({
 });
 export type LabReportDetail = z.infer<typeof labReportDetailSchema>;
 
-const reportRevision = z.number().int().positive();
 export const deleteLabReportBodySchema = z.strictObject({
   revision: reportRevision,
 });

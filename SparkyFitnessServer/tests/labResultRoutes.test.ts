@@ -425,6 +425,28 @@ describe('Lab result routes (v2)', () => {
       expect(res.statusCode).toBe(400);
     });
 
+    it('validates and forwards a linked result revision and reports a stale edit', async () => {
+      const url = `/api/v2/lab-results/entries/${ID}`;
+      for (const report_revision of [0, null, 1.5, '2']) {
+        await request(app)
+          .put(url)
+          .send({ report_revision, notes: 'New note' })
+          .expect(400);
+      }
+      expect(labRepo.updateLabResult).not.toHaveBeenCalled();
+      const edit = { report_revision: 2, notes: 'New note' };
+      vi.mocked(labRepo.updateLabResult).mockRejectedValueOnce(
+        Object.assign(new Error('Report changed'), { status: 409 })
+      );
+      await request(app).put(url).send(edit).expect(409);
+      expect(labRepo.updateLabResult).toHaveBeenCalledWith(
+        'test-user-id',
+        ID,
+        edit,
+        'test-user-id'
+      );
+    });
+
     it('updates a result and 404s when it is missing', async () => {
       vi.mocked(labRepo.updateLabResult).mockResolvedValueOnce(result);
       expect(

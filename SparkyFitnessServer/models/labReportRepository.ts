@@ -11,6 +11,7 @@ import type {
 } from '@workspace/shared';
 import { UnknownLabMarkerError, ValidationError } from '../utils/errors.js';
 import {
+  checkLabReportRevision,
   insertResult,
   loadAliasLookups,
   retireLabReports,
@@ -91,12 +92,7 @@ async function lockReport(
   );
   if (!rows[0]) return null;
   const report = mapRowToReport(rows[0]);
-  if (report.revision !== revision) {
-    throw Object.assign(
-      new Error('Lab report has changed. Reload it before saving.'),
-      { status: 409 }
-    );
-  }
+  checkLabReportRevision(report.revision, revision);
   return report;
 }
 
@@ -169,6 +165,13 @@ export function updateLabReport(
         // one in place unless the corresponding header field actually changed.
         const old = byId.get(row.id.toLowerCase());
         if (!old) throw new ValidationError('Unknown report row');
+        // A retained number may carry a qualifier such as "<". Omission
+        // preserves it for the same number. Explicit null clears it.
+        const valueText =
+          row.value_text === undefined &&
+          row.value_numeric === old.value_numeric
+            ? old.value_text
+            : (row.value_text ?? null);
         const { low, high } = updatedReferenceBounds(old, row);
         if (low !== null && high !== null && low > high)
           throw new ValidationError('Invalid reference range');
@@ -185,7 +188,7 @@ export function updateLabReport(
             row.id,
             position,
             row.value_numeric ?? null,
-            row.value_text ?? null,
+            valueText,
             row.unit ?? old.unit,
             low,
             high,
@@ -215,7 +218,13 @@ export function updateLabReport(
             lab_name: lab,
             source: previous.origin === 'manual' ? 'manual' : 'report',
           },
-          { id, position, time, createdAt: previous.created_at },
+          {
+            id,
+            position,
+            time,
+            createdAt: previous.created_at,
+            revision: previous.revision + 1,
+          },
           aliases
         );
         if (!saved) throw new UnknownLabMarkerError(position);

@@ -14003,6 +14003,7 @@
     "rangeOptional": "Reference range (optional)",
     "referenceRange": "Reference range: {{range}}",
     "saveFailed": "Could not save the lab result",
+    "reportChanged": "This report changed. Close and reopen the result to review the latest values.",
     "searchPlaceholder": "Search markers (HbA1c, LDL, ...)",
     "status": {
       "high": "High",

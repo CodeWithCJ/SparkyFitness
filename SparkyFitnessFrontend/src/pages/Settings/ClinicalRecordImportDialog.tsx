@@ -27,6 +27,25 @@ import {
 
 const PREVIEW_SAMPLE_LIMIT = 10;
 
+// Preserve the file identity used by reports saved before per-preview retries.
+async function labFileIdFor(file: File) {
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const digest = await crypto.subtle.digest('SHA-256', arrayBuffer);
+    const hashHex = Array.from(new Uint8Array(digest), (b) =>
+      b.toString(16).padStart(2, '0')
+    ).join('');
+    const p1 = hashHex.slice(0, 8);
+    const p2 = hashHex.slice(8, 12);
+    const p3 = `4${hashHex.slice(13, 16)}`;
+    const p4 = `8${hashHex.slice(17, 20)}`;
+    const p5 = hashHex.slice(20, 32);
+    return `${p1}-${p2}-${p3}-${p4}-${p5}`;
+  } catch {
+    return undefined;
+  }
+}
+
 interface ClinicalRecordImportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -55,6 +74,7 @@ const ClinicalRecordImportDialog = ({
   const [includeVitals, setIncludeVitals] = useState(true);
   const [includeLabs, setIncludeLabs] = useState(true);
   const [includeImmunizations, setIncludeImmunizations] = useState(true);
+  const [labFileId, setLabFileId] = useState<string>();
   const [clientRequestId, setClientRequestId] = useState<string>('');
 
   const previewMutation = usePreviewClinicalRecords();
@@ -77,6 +97,7 @@ const ClinicalRecordImportDialog = ({
     setIncludeLabs(true);
     setIncludeImmunizations(true);
     setClientRequestId('');
+    setLabFileId(undefined);
     setDragActive(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -89,7 +110,10 @@ const ClinicalRecordImportDialog = ({
   const processFile = async (file: File) => {
     const currentGen = ++previewGenRef.current;
     try {
-      const data = await previewMutation.mutateAsync(file);
+      const [data, fileId] = await Promise.all([
+        previewMutation.mutateAsync(file),
+        labFileIdFor(file),
+      ]);
       if (currentGen !== previewGenRef.current) return;
       setPreview(data);
       setIncludeVitals(data.vitals.length > 0);
@@ -98,23 +122,10 @@ const ClinicalRecordImportDialog = ({
         showImmunizations && (data.immunizations?.length ?? 0) > 0
       );
 
-      // Derive deterministic clientRequestId from file content hash so importing
-      // the same export again does not duplicate records in the database.
-      try {
-        const arrayBuffer = await file.arrayBuffer();
-        const digest = await crypto.subtle.digest('SHA-256', arrayBuffer);
-        const hashHex = Array.from(new Uint8Array(digest), (b) =>
-          b.toString(16).padStart(2, '0')
-        ).join('');
-        const p1 = hashHex.slice(0, 8);
-        const p2 = hashHex.slice(8, 12);
-        const p3 = `4${hashHex.slice(13, 16)}`;
-        const p4 = `8${hashHex.slice(17, 20)}`;
-        const p5 = hashHex.slice(20, 32);
-        setClientRequestId(`${p1}-${p2}-${p3}-${p4}-${p5}`);
-      } catch {
-        setClientRequestId(generateClientId());
-      }
+      // Retry this preview with the same key. Choosing the file again is a
+      // new import, even if a previous report for that file was deleted.
+      setLabFileId(fileId);
+      setClientRequestId(generateClientId());
     } catch (err) {
       if (currentGen !== previewGenRef.current) return;
       toast({
@@ -220,6 +231,7 @@ const ClinicalRecordImportDialog = ({
         vitals: vitalsToImport,
         labs: labsToImport,
         immunizations: immunizationsToImport,
+        ...(labFileId ? { labFileId } : {}),
         clientRequestId: isUuid ? clientRequestId : undefined,
       });
 

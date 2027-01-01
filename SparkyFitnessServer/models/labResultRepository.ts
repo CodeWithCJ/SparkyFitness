@@ -61,6 +61,9 @@ function mapRowToResult(row: Record<string, unknown>): LabResultResponse {
     marker_key: toStringOrNull(row.marker_key),
     custom_marker_id: toStringOrNull(row.custom_marker_id),
     report_id: toStringOrNull(row.report_id),
+    ...(typeof row.report_revision === 'number'
+      ? { report_revision: Number(row.report_revision) }
+      : {}),
     report_position: toNumberOrNull(row.report_position),
     report_created_at: row.report_created_at
       ? toIso(row.report_created_at)
@@ -252,6 +255,18 @@ export async function withLabWrite<T>(
   }
 }
 
+export function checkLabReportRevision(
+  current: number | undefined,
+  expected: number
+) {
+  if (current !== expected) {
+    throw Object.assign(
+      new Error('Lab report has changed. Reload it before saving.'),
+      { status: 409 }
+    );
+  }
+}
+
 // Always lock parents first, in the same order as import deletion. Every
 // change made outside the report editor invalidates open report drafts.
 async function reviseParents(
@@ -259,18 +274,28 @@ async function reviseParents(
   userId: string,
   actor: string,
   field: 'id' | 'custom_marker_id' | 'marker_key',
-  value: string
+  value: string,
+  expectedRevision?: number
 ) {
-  const changed = await client.query<{ id: string }>(
+  const changed = await client.query<{ id: string; previous_revision: number }>(
     `WITH affected AS MATERIALIZED (
-     SELECT p.id FROM lab_reports p WHERE p.user_id=$1
+     SELECT p.id, p.revision FROM lab_reports p WHERE p.user_id=$1
        AND EXISTS(SELECT 1 FROM lab_results r WHERE r.report_id=p.id AND r.user_id=$1 AND r.${field}=$2)
      ORDER BY p.id FOR UPDATE
     )
-    UPDATE lab_reports p SET revision=revision+1, updated_at=NOW(), updated_by_user_id=$3
-    FROM affected WHERE p.id=affected.id AND p.user_id=$1 RETURNING p.id`,
+    UPDATE lab_reports p SET revision=p.revision+1, updated_at=NOW(), updated_by_user_id=$3
+    FROM affected WHERE p.id=affected.id AND p.user_id=$1
+    RETURNING p.id, affected.revision AS previous_revision`,
     [userId, value, actor]
   );
+  // Only an individual edit supplies this precondition. Throwing rolls
+  // back the provisional increment, including when the result vanished.
+  if (expectedRevision !== undefined) {
+    checkLabReportRevision(
+      changed.rows[0]?.previous_revision,
+      expectedRevision
+    );
+  }
   return changed.rows.map(({ id }) => id);
 }
 
@@ -319,6 +344,8 @@ export function deleteLabMarker(
 
 // Known collection times sort ahead of date-only entries. PostgreSQL now()
 // is constant inside a transaction, so repeated markers need a row position.
+const resultColumns =
+  'r.*, p.collected_time, p.created_at AS report_created_at, p.revision AS report_revision';
 const resultFrom = `FROM lab_results r
   LEFT JOIN lab_reports p ON p.id = r.report_id AND p.user_id = r.user_id`;
 const resultOrder = `r.entry_date DESC, p.collected_time DESC NULLS LAST,
@@ -344,7 +371,7 @@ export async function listLabResults(
     if (query.endDate) add('entry_date <= ?', query.endDate);
     params.push(query.limit);
     const result = await client.query(
-      `SELECT r.*, p.collected_time,p.created_at AS report_created_at ${resultFrom}
+      `SELECT ${resultColumns} ${resultFrom}
        WHERE ${conditions.join(' AND ')}
        ORDER BY ${resultOrder}
        LIMIT $${params.length}`,
@@ -365,7 +392,7 @@ export async function listLatestLabResults(
   try {
     const result = await client.query(
       `WITH history AS (
-         SELECT r.*, p.collected_time,p.created_at AS report_created_at,
+         SELECT ${resultColumns},
                 COALESCE(marker_key, custom_marker_id::text) AS marker,
                 row_number() OVER (ORDER BY ${resultOrder}) AS recency,
                 CASE WHEN r.value_numeric IS NOT NULL AND r.unit ~ '[^[:space:]]'
@@ -400,7 +427,7 @@ export async function getLabResultById(
   const client = await getClient(userId, authenticatedUserId);
   try {
     const result = await client.query(
-      `SELECT r.*, p.collected_time,p.created_at AS report_created_at ${resultFrom} WHERE r.id = $1 AND r.user_id = $2`,
+      `SELECT ${resultColumns} ${resultFrom} WHERE r.id = $1 AND r.user_id = $2`,
       [resultId, userId]
     );
     return result.rows[0] ? mapRowToResult(result.rows[0]) : null;
@@ -468,6 +495,7 @@ export async function insertResult(
     position: number;
     time: string | null;
     createdAt: string;
+    revision: number;
   },
   aliases?: readonly LabMarkerAliasLookup[]
 ): Promise<LabResultResponse | null> {
@@ -546,6 +574,7 @@ export async function insertResult(
     ...result.rows[0],
     collected_time: group?.time,
     report_created_at: group?.createdAt,
+    report_revision: group?.revision,
   });
 }
 
@@ -612,11 +641,18 @@ export async function updateLabResult(
   authenticatedUserId?: string
 ): Promise<LabResultResponse | null> {
   return withLabWrite(userId, authenticatedUserId, async (client, actor) => {
-    await reviseParents(client, userId, actor, 'id', resultId);
+    await reviseParents(
+      client,
+      userId,
+      actor,
+      'id',
+      resultId,
+      data.report_revision
+    );
     // Existing clients can send unchanged metadata with value-only edits.
     // A group header must be changed on the whole report.
     const existing = await client.query(
-      `SELECT r.*,p.collected_time,p.created_at AS report_created_at,r.entry_date::text ${resultFrom}
+      `SELECT ${resultColumns},r.entry_date::text ${resultFrom}
        WHERE r.id = $1 AND r.user_id = $2 FOR UPDATE OF r`,
       [resultId, userId]
     );
@@ -682,6 +718,7 @@ export async function updateLabResult(
           ...result.rows[0],
           collected_time: row.collected_time,
           report_created_at: row.report_created_at,
+          report_revision: row.report_revision,
         })
       : null;
   });
@@ -724,7 +761,7 @@ export async function reportResults(
   reportId: string
 ) {
   const rows = await client.query(
-    `SELECT r.*, p.collected_time,p.created_at AS report_created_at ${resultFrom} WHERE r.user_id=$1 AND r.report_id=$2
+    `SELECT ${resultColumns} ${resultFrom} WHERE r.user_id=$1 AND r.report_id=$2
          ORDER BY r.report_position NULLS LAST,r.created_at,r.id`,
     [userId, reportId]
   );
@@ -752,11 +789,32 @@ type ReportInput = Omit<CreateLabReportBody, 'client_request_id'> & {
   client_request_id?: string | null;
 };
 
+/** Before per-preview request IDs, the file key itself was the retry key. */
+export async function existingClinicalRequestIds(
+  userId: string,
+  keys: string[],
+  authenticatedUserId?: string
+): Promise<Set<string>> {
+  const client: PoolClient = await getClient(userId, authenticatedUserId);
+  try {
+    const { rows } = await client.query<{ client_request_id: string }>(
+      `SELECT client_request_id FROM lab_reports
+     WHERE user_id=$1 AND origin='imported' AND NOT retired
+       AND clinical_import_key IS NULL AND client_request_id=ANY($2::uuid[])`,
+      [userId, keys]
+    );
+    return new Set(rows.map((row) => row.client_request_id));
+  } finally {
+    client.release();
+  }
+}
+
 export async function importLabReport(
   userId: string,
   data: ImportLabReportBody,
-  authenticatedUserId?: string
-): Promise<ImportLabReportResponse> {
+  authenticatedUserId?: string,
+  clinicalImportKey?: string
+): Promise<ImportLabReportResponse & { replayed?: boolean }> {
   const grouped = {
     ...data,
     results: data.results.map(({ marker_name, ...row }) => ({
@@ -765,13 +823,16 @@ export async function importLabReport(
       fasting: row.fasting === undefined ? data.fasting : row.fasting,
     })),
   };
-  const { report, results } = await saveReport(
+  const saved = await saveReport(
     userId,
     grouped,
     'imported',
-    authenticatedUserId
+    authenticatedUserId,
+    clinicalImportKey
   );
-  return { report, results };
+  return clinicalImportKey
+    ? saved
+    : { report: saved.report, results: saved.results };
 }
 
 export function createLabReport(
@@ -786,13 +847,14 @@ async function saveReport(
   userId: string,
   data: ReportInput,
   origin: 'manual' | 'imported',
-  authenticatedUserId?: string
+  authenticatedUserId?: string,
+  clinicalImportKey?: string
 ): Promise<ImportLabReportResponse & { replayed: boolean }> {
   return withLabWrite(userId, authenticatedUserId, async (client, actor) => {
     const inserted = await client.query(
-      `INSERT INTO lab_reports (user_id,lab_name,collected_on,client_request_id,created_by_user_id,updated_by_user_id,origin,collected_time)
-  VALUES ($1,$2,$3,$4,$5,$5,$6,$7)
-  ON CONFLICT (user_id,client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
+      `INSERT INTO lab_reports (user_id,lab_name,collected_on,client_request_id,created_by_user_id,updated_by_user_id,origin,collected_time,clinical_import_key)
+  VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8)
+  ON CONFLICT DO NOTHING
   RETURNING *`,
       [
         userId,
@@ -802,15 +864,17 @@ async function saveReport(
         actor,
         origin,
         data.collected_time ?? null,
+        clinicalImportKey ?? null,
       ]
     );
     if (!inserted.rows[0]) {
       // A key belongs to one operation. Never replay another origin's results.
       const existing = await client.query(
-        `SELECT * FROM lab_reports p WHERE p.user_id=$1 AND p.client_request_id=$2 AND p.origin=$3 AND NOT p.retired
+        `SELECT * FROM lab_reports p WHERE p.user_id=$1 AND p.origin=$3 AND NOT p.retired
+           AND (p.client_request_id=$2 OR p.clinical_import_key=$4)
            AND EXISTS (SELECT 1 FROM lab_results r WHERE r.user_id=$1 AND r.report_id=p.id)
          FOR SHARE`,
-        [userId, data.client_request_id, origin]
+        [userId, data.client_request_id, origin, clinicalImportKey ?? null]
       );
       if (!existing.rows[0])
         throw Object.assign(new Error('Report request key unavailable'), {
@@ -842,6 +906,7 @@ async function saveReport(
           position,
           time: data.collected_time ?? null,
           createdAt: report.created_at,
+          revision: report.revision,
         },
         aliases
       );
@@ -861,7 +926,7 @@ export async function retireLabReports(
 ) {
   const params = [userId, ids];
   const retired = await client.query(
-    `UPDATE lab_reports SET retired=true,lab_name=NULL,collected_on=NULL,collected_time=NULL,
+    `UPDATE lab_reports SET retired=true,clinical_import_key=NULL,lab_name=NULL,collected_on=NULL,collected_time=NULL,
        created_by_user_id=NULL,updated_by_user_id=NULL,updated_at=NOW()
      WHERE user_id=$1 AND id=ANY($2::uuid[]) AND NOT retired AND client_request_id IS NOT NULL`,
     params

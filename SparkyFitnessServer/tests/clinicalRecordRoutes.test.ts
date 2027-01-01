@@ -41,6 +41,7 @@ vi.mock('../services/measurementService.js', () => ({
 }));
 
 vi.mock('../models/labResultRepository.js', () => ({
+  existingClinicalRequestIds: vi.fn().mockResolvedValue(new Set()),
   listLabMarkers: vi.fn().mockResolvedValue([]),
   listLabMarkerAliases: vi.fn().mockResolvedValue([]),
   listLabMarkerNames: vi.fn().mockResolvedValue([]),

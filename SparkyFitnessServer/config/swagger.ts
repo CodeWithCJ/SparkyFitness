@@ -364,6 +364,12 @@ const options = {
               nullable: true,
             },
             report_id: { type: 'string', format: 'uuid', nullable: true },
+            report_revision: {
+              type: 'integer',
+              minimum: 1,
+              description:
+                'Current revision of the linked report. Omitted for standalone results.',
+            },
             report_created_at: {
               type: 'string',
               format: 'date-time',
@@ -694,6 +700,12 @@ const options = {
           description:
             'Send marker_key or custom_marker_id (not both) to move the result to another marker.',
           properties: {
+            report_revision: {
+              type: 'integer',
+              minimum: 1,
+              description:
+                'Send the revision from the linked result to reject a stale edit with 409.',
+            },
             marker_key: { type: 'string' },
             custom_marker_id: { type: 'string', format: 'uuid' },
             entry_date: { type: 'string', format: 'date' },

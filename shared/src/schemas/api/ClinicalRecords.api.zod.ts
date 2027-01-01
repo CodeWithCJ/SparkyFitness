@@ -95,6 +95,8 @@ export const clinicalImportExecuteRequestSchema = z.object({
   labs: z.array(parsedLabSchema).max(50000).optional(),
   immunizations: z.array(parsedImmunizationSchema).max(5000).optional(),
   clientRequestId: z.string().uuid().optional(),
+  // Older web clients used this file ID as their retry ID.
+  labFileId: z.string().uuid().optional(),
 });
 export type ClinicalImportExecuteRequest = z.infer<
   typeof clinicalImportExecuteRequestSchema

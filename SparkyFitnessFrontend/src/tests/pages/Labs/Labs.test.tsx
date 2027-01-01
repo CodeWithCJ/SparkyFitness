@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as labApi from '@/api/Labs/labResultsApi';
+import { HttpApiError } from '@/api/api';
 import Labs from '@/pages/Labs/Labs';
 import { customMarker, first, result, wrapper } from './labsTestKit';
 
@@ -65,7 +66,11 @@ beforeEach(() => {
 
 describe('Labs page', () => {
   it('edits a linked value without resubmitting report collection fields', async () => {
-    const linked = result({ report_id: 'report', lab_name: 'Lab A' });
+    const linked = result({
+      report_id: 'report',
+      report_revision: 3,
+      lab_name: 'Lab A',
+    });
     api.listLabResults.mockResolvedValue([linked]);
     api.listLatestLabResults.mockResolvedValue([linked]);
     api.updateLabResult.mockResolvedValue(linked);
@@ -83,8 +88,51 @@ describe('Labs page', () => {
     await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
     const body = first(api.updateLabResult.mock.calls)[1];
     expect(body.value_numeric).toBe(5.6);
+    expect(body.report_revision).toBe(3);
     expect(body).not.toHaveProperty('entry_date');
     expect(body).not.toHaveProperty('lab_name');
+  });
+
+  it('keeps a stale edit open and refreshes the linked result before reopening', async () => {
+    const linked = result({ report_id: 'report', report_revision: 1 });
+    const corrected = { ...linked, report_revision: 2, value_numeric: 5.8 };
+    api.listLabResults.mockResolvedValue([linked]);
+    api.listLatestLabResults.mockResolvedValue([linked]);
+    api.updateLabResult.mockRejectedValueOnce(
+      new HttpApiError('Report changed', 409)
+    );
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+    const edit = async () =>
+      fireEvent.click(
+        first(await screen.findAllByRole('button', { name: 'Edit' }))
+      );
+    await edit();
+    api.listLabResults.mockResolvedValue([corrected]);
+    api.listLatestLabResults.mockResolvedValue([corrected]);
+    fireEvent.change(screen.getByLabelText('Notes'), {
+      target: { value: 'My edit' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This report changed'
+    );
+    expect(screen.getByLabelText('Notes')).toHaveValue('My edit');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(first(api.updateLabResult.mock.calls)[1]).toMatchObject({
+      report_revision: 1,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await edit();
+    expect(screen.getByLabelText('Result', { exact: true })).toHaveValue('5.8');
+    api.updateLabResult.mockResolvedValueOnce(corrected);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.updateLabResult).toHaveBeenLastCalledWith(
+        linked.id,
+        expect.objectContaining({ report_revision: 2, value_numeric: 5.8 })
+      )
+    );
   });
 
   it('lists the markers with their latest result and range status', async () => {
@@ -716,6 +764,7 @@ describe('Labs page', () => {
     const body = first(api.updateLabResult.mock.calls)[1];
     expect(body).toMatchObject({ value_numeric: 2, notes: 'Repeat draw' });
     expect(body).not.toHaveProperty('value_text');
+    expect(body).not.toHaveProperty('report_revision');
   });
 
   it('edits the notes of a text-only result and keeps its text', async () => {

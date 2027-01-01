@@ -744,7 +744,7 @@ router.post('/entries', async (req, res, next) => {
  *             schema:
  *               $ref: '#/components/schemas/LabResult'
  *       409:
- *         description: Change collection details on the whole report
+ *         description: Stale report revision or a change to shared collection details
  *       400:
  *         description: Invalid body, or a range or value the database rejects
  *       404:
@@ -1123,6 +1123,7 @@ router.get('/reports', async (req, res) => {
  *               $ref: '#/components/schemas/LabReportDetail'
  *   put:
  *     summary: Replace the ordered result set at the supplied revision. Omit a saved row to remove it.
+ *     description: For an unchanged numeric value on a retained row, omit value_text to keep its qualifier or send null to clear it.
  *     tags: [Wellness & Metrics]
  *     security:
  *       - cookieAuth: []

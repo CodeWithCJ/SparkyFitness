@@ -30,6 +30,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   useLabMarkerAliases,
   useLabMarkerNames,
+  isLabConflict,
   useSaveLabResult,
 } from '@/hooks/Labs/useLabResults';
 import { exactLabValue, exactRangeBound, labNumber } from './labFormat';
@@ -267,7 +268,14 @@ const LabResultDialog = ({
         const { entry_date: _date, lab_name: _lab, ...measurement } = common;
         await saveResult.mutateAsync({
           id: result.id,
-          body: result.report_id ? measurement : common,
+          body: result.report_id
+            ? {
+                ...measurement,
+                ...(result.report_revision !== undefined
+                  ? { report_revision: result.report_revision }
+                  : {}),
+              }
+            : common,
         });
       } else if (picked) {
         let body: CreateLabResultBody;
@@ -300,6 +308,8 @@ const LabResultDialog = ({
     }
   };
 
+  const stale =
+    result?.report_revision !== undefined && isLabConflict(saveResult.error);
   const busy = saveResult.isPending;
 
   return (
@@ -442,9 +452,14 @@ const LabResultDialog = ({
               />
             </>
           )}
-          {error && (
+          {(error || stale) && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {stale
+                ? t(
+                    'labs.reportChanged',
+                    'This report changed. Close and reopen the result to review the latest values.'
+                  )
+                : error}
             </p>
           )}
         </div>
@@ -453,7 +468,10 @@ const LabResultDialog = ({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {t('common.cancel', 'Cancel')}
           </Button>
-          <Button onClick={submit} disabled={busy || (!picked && !result)}>
+          <Button
+            onClick={submit}
+            disabled={busy || stale || (!picked && !result)}
+          >
             {busy ? t('common.saving', 'Saving...') : t('common.save', 'Save')}
           </Button>
         </DialogFooter>

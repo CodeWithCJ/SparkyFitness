@@ -451,6 +451,242 @@ describe.runIf(hasTestDatabase())('lab report history', () => {
     });
   });
 
+  it('rejects a stale individual edit after a report correction and rolls back its revision bump', async () => {
+    const user = await owner();
+    const saved = await createLabReport(user, body());
+    const id = saved.report.id;
+    const prior = saved.results[0]!;
+    expect(prior.report_revision).toBe(1);
+    const changed = {
+      ...hdl,
+      id: prior.id,
+      unit: 'mmol/L',
+      value_numeric: 1.6,
+      ref_range_low: 1,
+      ref_range_high: 2,
+      fasting: true,
+    };
+    await updateLabReport(user, id, { revision: 1, results: [changed] });
+    await expect(
+      updateLabResult(user, prior.id, {
+        ...hdl,
+        report_revision: prior.report_revision!,
+        notes: 'Stale',
+        ref_range_low: null,
+        ref_range_high: null,
+        fasting: null,
+      })
+    ).rejects.toMatchObject({ status: 409 });
+    const fresh = await getLabReport(user, id);
+    expect(fresh).toMatchObject({
+      report: { revision: 2 },
+      results: [{ ...changed, notes: null, report_revision: 2 }],
+    });
+    expect(
+      (await listLabResults(user, { limit: 10 }))[0]?.report_revision
+    ).toBe(2);
+    expect((await listLatestLabResults(user))[0]?.report_revision).toBe(2);
+    expect(
+      await updateLabResult(user, prior.id, {
+        notes: 'Reviewed',
+        report_revision: 2,
+      })
+    ).toMatchObject({ ...changed, report_revision: 3 });
+    await expect(
+      updateLabReport(user, id, { revision: 2, results: [changed] })
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await getLabReport(user, id))?.report.revision).toBe(3);
+  });
+
+  it('retains a qualifier for the same numeric value, but respects a replacement, clear or different number', async () => {
+    const user = await owner();
+    const saved = await createLabReport(user, body());
+    const id = saved.report.id;
+    const row = { ...hdl, id: saved.results[0]!.id };
+    await updateLabResult(user, row.id, { value_text: '<' });
+    const replace = async (
+      revision: number,
+      changes: { value_text?: string | null; value_numeric?: number }
+    ) => {
+      const edit = updateLabReportBodySchema.parse({
+        revision,
+        results: [{ ...row, notes: 'Reviewed', ...changes }],
+      });
+      const updated = await updateLabReport(user, id, edit);
+      return updated?.results[0]?.value_text;
+    };
+    expect(await replace(2, {})).toBe('<');
+    expect(await replace(3, { value_text: null })).toBeNull();
+    expect(await replace(4, { value_text: '>' })).toBe('>');
+    expect(await replace(5, { value_numeric: 65 })).toBeNull();
+  });
+
+  const clinicalLab = {
+    markerName: 'Glucose',
+    loinc: '2345-7',
+    entryDate: '2026-06-12',
+    recordedAt: '2026-06-12T07:40:00Z',
+    unit: 'mg/dL',
+    valueNumeric: 92,
+  };
+
+  const secondLab = {
+    ...clinicalLab,
+    loinc: '2085-9',
+    markerName: 'HDL Cholesterol',
+    valueNumeric: 62,
+  };
+
+  it.each([1, 200])(
+    'recognizes an edited legacy clinical report after filtering %i overlapping rows',
+    async (count) => {
+      const { executeClinicalImport } =
+        await import('../services/clinicalRecordIngestionService.js');
+      const user = await owner();
+      const overlap = Array.from({ length: count }, (_, i) => ({
+        ...clinicalLab,
+        valueNumeric: i + 1,
+      }));
+      const labFileId = randomUUID();
+      await executeClinicalImport(user, {
+        labs: overlap,
+        clientRequestId: randomUUID(),
+      });
+      // The old server hashed just the remaining rows with the file ID
+      // and had no separate source key.
+      const first = await executeClinicalImport(user, {
+        labs: [secondLab],
+        clientRequestId: labFileId,
+      });
+      await db.query(
+        'UPDATE lab_reports SET clinical_import_key=NULL WHERE id=$1',
+        [first.labReportId]
+      );
+      const stored = await getLabReport(user, first.labReportId!);
+      await updateLabResult(user, stored!.results[0]!.id, {
+        value_numeric: 98,
+      });
+      expect(
+        await executeClinicalImport(user, {
+          labs: [...overlap, secondLab],
+          labFileId,
+          clientRequestId: randomUUID(),
+        })
+      ).toMatchObject({ labsImported: 0, labsDuplicateSkipped: count + 1 });
+      expect(await listLabReports(user, list)).toHaveLength(2);
+    }
+  );
+
+  it('restores a missing result from an overlapping file while keeping the other report', async () => {
+    const { executeClinicalImport } =
+      await import('../services/clinicalRecordIngestionService.js');
+    const user = await owner();
+    const first = await executeClinicalImport(user, {
+      labs: [clinicalLab],
+      clientRequestId: randomUUID(),
+    });
+    const labFileId = randomUUID();
+    const preview = () =>
+      executeClinicalImport(user, {
+        labs: [clinicalLab, secondLab],
+        labFileId,
+        clientRequestId: randomUUID(),
+      });
+    const saved = await preview();
+    expect(saved).toMatchObject({ labsImported: 1, labsDuplicateSkipped: 1 });
+    await deleteLabReport(user, first.labReportId!, 1);
+    expect(await preview()).toMatchObject({
+      labsImported: 1,
+      labsDuplicateSkipped: 1,
+      errors: [],
+    });
+    expect(await listLabReports(user, list)).toHaveLength(2);
+    expect(await getLabReport(user, saved.labReportId!)).not.toBeNull();
+  });
+
+  it('keeps one live report across concurrent previews and corrections', async () => {
+    const { executeClinicalImport } =
+      await import('../services/clinicalRecordIngestionService.js');
+    const user = await owner();
+    const preview = () =>
+      executeClinicalImport(user, {
+        labs: [clinicalLab],
+        clientRequestId: randomUUID(),
+      });
+    const both = await Promise.all([preview(), preview()]);
+    expect(both.map((x) => x.labsImported).sort()).toEqual([0, 1]);
+    expect(both.map((x) => x.labsDuplicateSkipped).sort()).toEqual([0, 1]);
+    const [report] = await listLabReports(user, list);
+    const saved = await getLabReport(user, report!.id);
+    await updateLabResult(user, saved!.results[0]!.id, { value_numeric: 99 });
+    expect(await preview()).toMatchObject({
+      labsImported: 0,
+      labsDuplicateSkipped: 1,
+      errors: [],
+    });
+    expect(await listLabReports(user, list)).toHaveLength(1);
+  });
+
+  it('preserves clinical batch boundaries across a partially deleted import', async () => {
+    const { executeClinicalImport } =
+      await import('../services/clinicalRecordIngestionService.js');
+    const user = await owner();
+    const labs = Array.from({ length: 201 }, (_, i) => ({
+      ...clinicalLab,
+      valueNumeric: i + 1,
+    }));
+    const attempt = {
+      labs,
+      clientRequestId: randomUUID(),
+      labFileId: randomUUID(),
+    };
+    expect(await executeClinicalImport(user, attempt)).toMatchObject({
+      labsImported: 201,
+      errors: [],
+    });
+    const large = (await listLabReports(user, list)).find(
+      (x) => x.result_count === 200
+    )!;
+    expect(await deleteLabReport(user, large.id, large.revision)).toBe(true);
+    const retry = await executeClinicalImport(user, attempt);
+    expect(retry.labsImported).toBe(0);
+    expect(retry.errors).toHaveLength(1);
+    expect(await listLabReports(user, list)).toHaveLength(1);
+    expect(
+      await executeClinicalImport(user, {
+        ...attempt,
+        clientRequestId: randomUUID(),
+      })
+    ).toMatchObject({ labsImported: 200, labsDuplicateSkipped: 1, errors: [] });
+  });
+  it('allows a fresh clinical import after deletion without allowing a delayed retry', async () => {
+    const { executeClinicalImport } =
+      await import('../services/clinicalRecordIngestionService.js');
+    const user = await owner();
+    const labs = [clinicalLab];
+    const attempt = { labs, clientRequestId: randomUUID() };
+    const first = await executeClinicalImport(user, attempt);
+    expect(first).toMatchObject({ labsImported: 1, errors: [] });
+    expect(
+      await executeClinicalImport(user, { labs, clientRequestId: randomUUID() })
+    ).toMatchObject({ labsImported: 0, labsDuplicateSkipped: 1 });
+    expect(await labResults.deleteLabReports(user, null)).toMatchObject({
+      reports: 1,
+      results: 1,
+    });
+    const retry = await executeClinicalImport(user, attempt);
+    expect(retry.labsImported).toBe(0);
+    expect(retry.errors).toHaveLength(1);
+    expect(await listLabReports(user, list)).toHaveLength(0);
+    const fresh = await executeClinicalImport(user, {
+      labs,
+      clientRequestId: randomUUID(),
+    });
+    expect(fresh).toMatchObject({ labsImported: 1, errors: [] });
+    expect(fresh.labReportId).not.toBe(first.labReportId);
+    expect(await listLabReports(user, list)).toHaveLength(1);
+  });
+
   it('rejects stale writes after single edits, row deletion and both marker deletion paths', async () => {
     const user = await owner();
     const saved = await createLabReport(user, {

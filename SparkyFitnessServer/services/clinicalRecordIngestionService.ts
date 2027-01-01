@@ -69,6 +69,58 @@ function buildDateGroupRequestId(
   );
 }
 
+function* labBatches(labs: ParsedLab[]) {
+  const byDate = new Map<string, ParsedLab[]>();
+  for (const lab of labs) {
+    const group = byDate.get(lab.entryDate) ?? [];
+    group.push(lab);
+    byDate.set(lab.entryDate, group);
+  }
+  const limit = 200;
+  for (const [entryDate, group] of byDate) {
+    const totalChunks = Math.ceil(group.length / limit);
+    for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
+      const batch = group.slice(chunkIdx * limit, (chunkIdx + 1) * limit);
+      const groupKey =
+        totalChunks === 1 ? entryDate : `${entryDate}_part_${chunkIdx + 1}`;
+      yield { batch, entryDate, groupKey, totalChunks, chunkIdx };
+    }
+  }
+}
+
+// Reproduce the old filter-then-split ordering so a correction to a
+// pre-upgrade report does not make its source values look new.
+async function pendingClinicalLabs(
+  userId: string,
+  actor: string,
+  filtered: ParsedLab[],
+  fileId?: string
+) {
+  const pending = new Set(filtered);
+  if (!filtered.length) return pending;
+  const sourceId = fileId ?? deriveLabsFingerprintRequestId(filtered);
+  const legacy = new Map<string, ParsedLab[]>();
+  for (const { batch, groupKey } of labBatches(filtered)) {
+    legacy.set(
+      buildDateGroupRequestId(
+        sourceId,
+        groupKey,
+        deriveLabsFingerprintRequestId(batch)
+      ),
+      batch
+    );
+  }
+  const existing = await labResultRepository.existingClinicalRequestIds(
+    userId,
+    [...legacy.keys()],
+    actor
+  );
+  for (const key of existing) {
+    for (const lab of legacy.get(key) ?? []) pending.delete(lab);
+  }
+  return pending;
+}
+
 /**
  * Previews the extracted contents of an uploaded C-CDA XML or Lucy .zip file.
  */
@@ -255,92 +307,90 @@ export async function executeClinicalImport(
         }
       }
 
-      const dedupedLabs: ParsedLab[] = [];
-      for (const lab of numericLabs) {
+      const filtered = numericLabs.filter((lab) => {
         const sig = labSignature(lab);
-        if (seenLabSignatures.has(sig)) {
-          labsSkipped += 1;
-          labsDuplicateSkipped += 1;
-          continue;
-        }
+        if (seenLabSignatures.has(sig)) return false;
         seenLabSignatures.add(sig);
-        dedupedLabs.push(lab);
-      }
+        return true;
+      });
+      const pending = await pendingClinicalLabs(
+        userId,
+        actor,
+        filtered,
+        data.labFileId ?? data.clientRequestId
+      );
+      labsDuplicateSkipped = numericLabs.length - pending.size;
+      labsSkipped += labsDuplicateSkipped;
 
-      if (dedupedLabs.length > 0) {
-        // Generate or use deterministic clientRequestId for idempotency
-        const baseRequestId =
-          data.clientRequestId || deriveLabsFingerprintRequestId(dedupedLabs);
+      // New attempts split the original input first. Skipping existing rows
+      // must not renumber retries or let them recreate a deleted report.
+      const sourceId =
+        data.labFileId ?? deriveLabsFingerprintRequestId(numericLabs);
+      const baseRequestId = data.clientRequestId ?? sourceId;
+      for (const {
+        batch,
+        groupKey,
+        entryDate,
+        totalChunks,
+        chunkIdx,
+      } of labBatches(numericLabs)) {
+        const chunk = batch.filter((lab) => pending.delete(lab));
+        if (!chunk.length) continue;
+        const chunkFingerprint = deriveLabsFingerprintRequestId(batch);
+        const chunkRequestId = buildDateGroupRequestId(
+          baseRequestId,
+          groupKey,
+          chunkFingerprint
+        );
+        // Only reserve the rows this report actually saved. An overlapping
+        // file may supply a different missing subset next time.
+        const clinicalKey = buildDateGroupRequestId(
+          sourceId,
+          groupKey,
+          chunk.length === batch.length
+            ? chunkFingerprint
+            : deriveLabsFingerprintRequestId(chunk)
+        );
 
-        // Group labs by entryDate to preserve each lab's historical date
-        const labsByDate = new Map<string, ParsedLab[]>();
-        for (const lab of dedupedLabs) {
-          const dateKey = lab.entryDate;
-          const group = labsByDate.get(dateKey) || [];
-          group.push(lab);
-          labsByDate.set(dateKey, group);
-        }
-
-        for (const [entryDate, group] of labsByDate.entries()) {
-          const MAX_RESULTS_PER_REPORT = 200;
-          const totalChunks = Math.ceil(group.length / MAX_RESULTS_PER_REPORT);
-
-          for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
-            const chunk = group.slice(
-              chunkIdx * MAX_RESULTS_PER_REPORT,
-              (chunkIdx + 1) * MAX_RESULTS_PER_REPORT
-            );
-            const chunkFingerprint = deriveLabsFingerprintRequestId(chunk);
-            const chunkRequestId =
-              totalChunks === 1
-                ? buildDateGroupRequestId(
-                    baseRequestId,
-                    entryDate,
-                    chunkFingerprint
-                  )
-                : buildDateGroupRequestId(
-                    baseRequestId,
-                    `${entryDate}_part_${chunkIdx + 1}`,
-                    chunkFingerprint
-                  );
-
-            const reportPayload = {
-              client_request_id: chunkRequestId,
-              lab_name: 'Clinical Health Record Import',
-              entry_date: entryDate,
-              results: chunk.map((l) => {
-                const preset = resolvePreset(l);
-                return {
-                  marker_key: preset?.key ?? null,
-                  marker_name: preset ? null : l.markerName,
-                  value_numeric: l.valueNumeric!,
-                  unit: l.unit ?? '',
-                  ref_range_low: l.refRangeLow ?? null,
-                  ref_range_high: l.refRangeHigh ?? null,
-                };
-              }),
+        const reportPayload = {
+          client_request_id: chunkRequestId,
+          lab_name: 'Clinical Health Record Import',
+          entry_date: entryDate,
+          results: chunk.map((l) => {
+            const preset = resolvePreset(l);
+            return {
+              marker_key: preset?.key ?? null,
+              marker_name: preset ? null : l.markerName,
+              value_numeric: l.valueNumeric!,
+              unit: l.unit ?? '',
+              ref_range_low: l.refRangeLow ?? null,
+              ref_range_high: l.refRangeHigh ?? null,
             };
+          }),
+        };
 
-            try {
-              const reportRes = await labResultRepository.importLabReport(
-                userId,
-                reportPayload,
-                actor
-              );
-              if (reportRes && reportRes.report) {
-                labReportId = reportRes.report.id;
-                labsImported += (reportRes.results || []).length;
-              }
-            } catch (err) {
-              log(
-                'error',
-                `Error importing lab report during clinical record import: ${describeError(err)}`
-              );
-              errors.push(
-                `Failed to import lab report for ${entryDate}${totalChunks > 1 ? ` (part ${chunkIdx + 1})` : ''}: ${publicErrorMessage(err)}`
-              );
-            }
+        try {
+          const reportRes = await labResultRepository.importLabReport(
+            userId,
+            reportPayload,
+            actor,
+            clinicalKey
+          );
+          if (reportRes?.replayed) {
+            labsSkipped += chunk.length;
+            labsDuplicateSkipped += chunk.length;
+          } else if (reportRes?.report) {
+            labReportId = reportRes.report.id;
+            labsImported += (reportRes.results || []).length;
           }
+        } catch (err) {
+          log(
+            'error',
+            `Error importing lab report during clinical record import: ${describeError(err)}`
+          );
+          errors.push(
+            `Failed to import lab report for ${entryDate}${totalChunks > 1 ? ` (part ${chunkIdx + 1})` : ''}: ${publicErrorMessage(err)}`
+          );
         }
       }
     }
