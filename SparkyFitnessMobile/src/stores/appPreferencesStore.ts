@@ -19,6 +19,8 @@ import {
   DEFAULT_WARMUP_PLATE_ROUNDING,
   normalizeWarmupMethod,
   type PaceReferenceRace,
+  RUN_WINDOW_DEFAULT_EARLIEST_HOUR,
+  RUN_WINDOW_DEFAULT_LATEST_HOUR,
   type WarmupMethodStep,
   withRecentQuestion,
 } from '@workspace/shared';
@@ -124,6 +126,7 @@ export type FocusMediaDefault = 'expanded' | 'minimized';
 export type ExerciseSearchLanguage = 'app' | SupportedLanguage;
 /** What a timed hold does at its planned length in the focus view. */
 export type FocusHoldAtZero = 'keep' | 'log';
+export type FocusSetInput = 'keyboard' | 'wheels';
 
 /** Which stat the active-workout log shows in its per-set metric column. */
 export type ActiveWorkoutMetricColumn =
@@ -185,6 +188,10 @@ export const PREFERENCE_DEFAULTS = {
   defaultRestSec: DEFAULT_REST_SEC as number,
   treadmillCorrectionEnabled: false,
   treadmillCorrectionPercent: 0,
+  runWindowEarliestHour: RUN_WINDOW_DEFAULT_EARLIEST_HOUR,
+  runWindowLatestHour: RUN_WINDOW_DEFAULT_LATEST_HOUR,
+  runWindowAvoidDark: false,
+  runWindowArea: null,
   paceReferenceRace: null as PaceReferenceRace | null,
   paceReferenceOnWatch: false,
   showRaceAgeGrade: false,
@@ -235,6 +242,7 @@ export const PREFERENCE_DEFAULTS = {
   focusNowBanner: true,
   focusHoldAtZero: 'keep' as FocusHoldAtZero,
   focusShowPrevious: true,
+  focusSetInput: 'keyboard' as FocusSetInput,
   focusCelebrateRecords: true,
   watchNutrientOrder: [] as string[],
   shownWatchNutrients: [...DEFAULT_WATCH_NUTRIENTS] as string[],
@@ -253,6 +261,7 @@ export const PREFERENCE_DEFAULTS = {
   yearInReviewAutoShown: {} as Record<string, number>,
   chatConversationId: null as string | null,
   chatConversationServiceId: null as string | null,
+  chatThreadConversationIds: {} as Record<string, string>,
   reportNutrientOrder: [] as string[],
   nutritionMinimumPercent: 0,
   shownReportNutrients: [...DEFAULT_REPORT_NUTRIENTS] as string[],
@@ -319,6 +328,13 @@ export type AppPreferencesData = {
   treadmillCorrectionEnabled: boolean;
   /** How far the treadmill display reads over (positive) or under (negative) the true distance. */
   treadmillCorrectionPercent: number;
+  /** Best time to run: the hours the person can run, on this phone. */
+  runWindowEarliestHour: number;
+  /** The hour a run must be over by. */
+  runWindowLatestHour: number;
+  runWindowAvoidDark: boolean;
+  /** A home area used when the phone has no last known place. */
+  runWindowArea: RunWindowArea | null;
   /**
    * A recent race result the training paces are worked out from (device-local),
    * or null to use the pace of recent sessions.
@@ -445,6 +461,9 @@ export type AppPreferencesData = {
   /** The AI provider the conversation ID was started with; a new provider starts a new conversation. */
   chatConversationServiceId: string | null;
   startChatConversation: (serviceConfigId: string | null) => void;
+  /** Used in place of the conversation ID by threads that were cleared since: a coach's ID or `original`. */
+  chatThreadConversationIds: Record<string, string>;
+  restartChatThread: (thread: string) => void;
   /** Order of the nutrients the Nutrition report can average; unknown ones follow in catalog order. */
   reportNutrientOrder: string[];
   /** Minimum logged share of the calorie goal for historical averages. Zero disables the estimate. */
@@ -482,6 +501,8 @@ export type AppPreferencesData = {
   focusHoldAtZero: FocusHoldAtZero;
   /** Whether the focus view's set table shows the Previous column. */
   focusShowPrevious: boolean;
+  /** What a tap on the current set's weight or reps opens in the focus view. */
+  focusSetInput: FocusSetInput;
   /** Whether a personal record logged in the focus view opens the full-screen PR card. */
   focusCelebrateRecords: boolean;
   /**
@@ -625,11 +646,15 @@ export interface AppPreferencesState extends AppPreferencesData {
   setFocusNowBanner: (value: boolean) => void;
   setFocusHoldAtZero: (value: FocusHoldAtZero) => void;
   setFocusShowPrevious: (value: boolean) => void;
+  setFocusSetInput: (value: FocusSetInput) => void;
   setFocusCelebrateRecords: (value: boolean) => void;
   setWatchNutrientOrder: (order: string[]) => void;
   setWatchNutrientShown: (key: string, isShown: boolean) => void;
   setWatchSetInputStyle: (value: WatchSetInputStyle) => void;
   setWearSetInputStyle: (value: WearSetInputStyle) => void;
+  setRunWindowHours: (earliest: number, latest: number) => void;
+  setRunWindowAvoidDark: (value: boolean) => void;
+  setRunWindowArea: (value: RunWindowArea | null) => void;
   setFoodSearchOwnershipFilter: (value: OwnershipFilter) => void;
   setFoodsLibraryOwnershipFilter: (value: OwnershipFilter) => void;
   setMealsLibraryOwnershipFilter: (value: OwnershipFilter) => void;
@@ -637,6 +662,13 @@ export interface AppPreferencesState extends AppPreferencesData {
   setWorkoutPresetsLibraryOwnershipFilter: (value: OwnershipFilter) => void;
   setExerciseSearchOwnershipFilter: (value: OwnershipFilter) => void;
   setPresetSearchOwnershipFilter: (value: OwnershipFilter) => void;
+}
+
+/** A place typed in for Best time to run, rounded as the forecast needs. */
+export interface RunWindowArea {
+  label: string;
+  lat: number;
+  lon: number;
 }
 
 /**
@@ -1036,7 +1068,15 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({
           chatConversationId: newUuid(),
           chatConversationServiceId: serviceConfigId,
+          chatThreadConversationIds: {},
         }),
+      restartChatThread: (thread) =>
+        set((state) => ({
+          chatThreadConversationIds: {
+            ...state.chatThreadConversationIds,
+            [thread]: newUuid(),
+          },
+        })),
       setNutritionMinimumPercent: (value) =>
         set({ nutritionMinimumPercent: value }),
       setReportNutrientOrder: (order) => set({ reportNutrientOrder: order }),
@@ -1087,6 +1127,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setFocusNowBanner: (value) => set({ focusNowBanner: value }),
       setFocusHoldAtZero: (value) => set({ focusHoldAtZero: value }),
       setFocusShowPrevious: (value) => set({ focusShowPrevious: value }),
+      setFocusSetInput: (value) => set({ focusSetInput: value }),
       setFocusCelebrateRecords: (value) =>
         set({ focusCelebrateRecords: value }),
       setWatchPageHidden: (key, isHidden) =>
@@ -1097,6 +1138,10 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             isHidden
           ),
         })),
+      setRunWindowHours: (earliest, latest) =>
+        set({ runWindowEarliestHour: earliest, runWindowLatestHour: latest }),
+      setRunWindowAvoidDark: (value) => set({ runWindowAvoidDark: value }),
+      setRunWindowArea: (value) => set({ runWindowArea: value }),
       setFoodSearchOwnershipFilter: (value) =>
         set({ foodSearchOwnershipFilter: value }),
       setFoodsLibraryOwnershipFilter: (value) =>
@@ -1183,6 +1228,10 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         defaultRestSec: state.defaultRestSec,
         treadmillCorrectionEnabled: state.treadmillCorrectionEnabled,
         treadmillCorrectionPercent: state.treadmillCorrectionPercent,
+        runWindowEarliestHour: state.runWindowEarliestHour,
+        runWindowLatestHour: state.runWindowLatestHour,
+        runWindowAvoidDark: state.runWindowAvoidDark,
+        runWindowArea: state.runWindowArea,
         paceReferenceRace: state.paceReferenceRace,
         paceReferenceOnWatch: state.paceReferenceOnWatch,
         showRaceAgeGrade: state.showRaceAgeGrade,
@@ -1233,6 +1282,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         focusNowBanner: state.focusNowBanner,
         focusHoldAtZero: state.focusHoldAtZero,
         focusShowPrevious: state.focusShowPrevious,
+        focusSetInput: state.focusSetInput,
         focusCelebrateRecords: state.focusCelebrateRecords,
         watchNutrientOrder: state.watchNutrientOrder,
         shownWatchNutrients: state.shownWatchNutrients,
@@ -1250,6 +1300,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         yearInReviewAutoShown: state.yearInReviewAutoShown,
         chatConversationId: state.chatConversationId,
         chatConversationServiceId: state.chatConversationServiceId,
+        chatThreadConversationIds: state.chatThreadConversationIds,
         reportNutrientOrder: state.reportNutrientOrder,
         nutritionMinimumPercent: state.nutritionMinimumPercent,
         shownReportNutrients: state.shownReportNutrients,

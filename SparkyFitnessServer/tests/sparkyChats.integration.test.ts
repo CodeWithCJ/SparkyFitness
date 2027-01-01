@@ -18,7 +18,10 @@ import {
 import { endPool, getSystemClient } from '../db/poolManager.js';
 import chatRepository, {
   cancelChatTurn,
+  getChatTurnStatus,
+  saveStoppedAnswer,
   claimChatTurnPrompt,
+  clearCoachThread,
   completeChatTurn,
   createSparkyChat,
   deleteSparkyChat,
@@ -351,6 +354,40 @@ describe.skipIf(!db)('sparky_chats', () => {
       expect(await list(ANNE)).toEqual([[null, 'for Anne']]);
     });
 
+    it("clears one coach's thread and nothing else", async () => {
+      const coach = randomUUID();
+      const other = randomUUID();
+      const chat = await createSparkyChat(DAN, DAN);
+      await addMessage(DAN, null, 'cleared', { coach_id: coach });
+      // Saved before the routes put the ID in lower case.
+      await addMessage(DAN, null, 'cleared too', {
+        coach_id: coach.toUpperCase(),
+      });
+      const thread = await chatRepository.getChatHistoryByUserId(
+        DAN,
+        DAN,
+        coach
+      );
+      expect(thread.map((row: { content: string }) => row.content)).toEqual([
+        'cleared',
+        'cleared too',
+      ]);
+      await addMessage(DAN, null, 'other coach', { coach_id: other });
+      await addMessage(DAN, null, 'in the original');
+      await addMessage(DAN, chat, 'in a chat');
+      await addMessage(BEN, null, "someone else's", { coach_id: coach });
+
+      await clearCoachThread(DAN, coach);
+
+      const left = await messagesOf(DAN);
+      expect(left).not.toContain('cleared');
+      expect(left).not.toContain('cleared too');
+      expect(left).toEqual(
+        expect.arrayContaining(['other coach', 'in the original', 'in a chat'])
+      );
+      expect(await messagesOf(BEN)).toContain("someone else's");
+    });
+
     it('deletes one chat with its name and leaves the coaches alone', async () => {
       await renameSparkyChat(DAN, DAN, trip, 'Trip');
       await renameSparkyChat(DAN, DAN, null, 'Meals');
@@ -642,6 +679,81 @@ describe.skipIf(!db)('sparky_chats', () => {
         await claimed?.catch(() => {});
       }
     });
+
+    const stoppedAnswer = (turnId: string) => ({
+      id: randomUUID(),
+      content: 'half an answer',
+      parts: [{ type: 'text', text: 'half an answer' }],
+      metadata: { turnId },
+    });
+
+    it('keeps a stopped answer in its chat, before the next message', async () => {
+      const [prompt, turnId] = [randomUUID(), randomUUID()];
+      await claimChatTurnPrompt(prompt, DAN, 'question', [], { turnId }, trip);
+      // Not stopped: only completeChatTurn may save it.
+      expect(await saveStoppedAnswer(prompt, DAN, stoppedAnswer(turnId))).toBe(
+        false
+      );
+      await cancelChatTurn(prompt, DAN, DAN, turnId);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await claimChatTurnPrompt(
+        randomUUID(),
+        DAN,
+        'next question',
+        [],
+        { turnId: randomUUID() },
+        trip
+      );
+      expect(await saveStoppedAnswer(prompt, DAN, stoppedAnswer(turnId))).toBe(
+        true
+      );
+      const history = await chatRepository.getChatHistoryByUserId(
+        DAN,
+        DAN,
+        null,
+        trip
+      );
+      expect(
+        history.map((row: { content: string }) => row.content).slice(-3)
+      ).toEqual(['question', 'half an answer', 'next question']);
+      expect(await getChatTurnStatus(prompt, DAN, 300000)).toBe('cancelled');
+    });
+
+    it.each([
+      ['the original chat', false],
+      ['a new chat', true],
+    ])(
+      'lets %s be deleted while a stopped answer is saved',
+      async (_name, isNew) => {
+        const chat = isNew ? trip : null;
+        const [prompt, turnId] = [randomUUID(), randomUUID()];
+        await claimChatTurnPrompt(
+          prompt,
+          DAN,
+          'question',
+          [],
+          { turnId },
+          chat
+        );
+        await cancelChatTurn(prompt, DAN, DAN, turnId);
+        // What saveStoppedAnswer does: the delete waits, then takes it along.
+        await overlap<unknown>(
+          () => lockRow(prompt),
+          () => deleteSparkyChat(DAN, DAN, chat),
+          () => addMessage(DAN, chat, 'late answer', { turnId })
+        );
+        expect(await messagesOf(DAN)).not.toContain('late answer');
+        // One that comes after the delete finds its prompt gone.
+        expect(
+          await saveStoppedAnswer(prompt, DAN, stoppedAnswer(turnId))
+        ).toBe(false);
+        // Nor when Stop also comes after it and leaves its hidden claim.
+        await cancelChatTurn(prompt, DAN, DAN, turnId);
+        expect(
+          await saveStoppedAnswer(prompt, DAN, stoppedAnswer(turnId))
+        ).toBe(false);
+      }
+    );
 
     const addAccount = async () => {
       const id = randomUUID();

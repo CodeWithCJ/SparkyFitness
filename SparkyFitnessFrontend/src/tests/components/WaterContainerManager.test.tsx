@@ -458,4 +458,132 @@ describe('WaterContainerManager', () => {
     renderWithClient(<WaterContainerManager />);
     expect(screen.getByText(/Bottle - 500 ml/)).toBeInTheDocument();
   });
+
+  it('creates a custom quick-add drink preset from the preset card button', async () => {
+    renderWithClient(<WaterContainerManager />);
+
+    fireEvent.click(screen.getAllByText('Add Custom Preset')[0]!);
+
+    fireEvent.click(screen.getByText('Link to food or meal'));
+    fireEvent.click(screen.getByText('Select Coffee'));
+    fireEvent.click(await screen.findByText('Confirm 250 ml'));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Container Name')).toHaveValue(
+        'Mock Black Coffee'
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Container' }));
+
+    await waitFor(() => {
+      expect(mockCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Mock Black Coffee',
+          volume: 0,
+          linked_food_id: 'mock-food-id',
+          linked_variant_id: 'mock-var-ml',
+          linked_quantity: 250,
+          is_quick_add: true,
+          is_primary: false,
+          sort_order: 1,
+        })
+      );
+    });
+  });
+
+  it('clears is_primary when promoting a primary container to quick-add', async () => {
+    renderWithClient(<WaterContainerManager />);
+
+    fireEvent.click(screen.getAllByText('Edit')[0]!);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByLabelText('Show in Quick-Add Drinks'));
+    fireEvent.click(within(dialog).getByText('Save Changes'));
+
+    await waitFor(() => {
+      expect(mockUpdate).toHaveBeenCalledWith({
+        id: 1,
+        containerData: expect.objectContaining({
+          is_quick_add: true,
+          is_primary: false,
+        }),
+      });
+    });
+  });
+
+  it('allows converting a quick-add preset back to a regular container', async () => {
+    mockContainers.push({
+      id: 3,
+      user_id: 'user-1',
+      name: 'Black Coffee',
+      volume: 0,
+      unit: 'ml',
+      is_primary: false,
+      is_quick_add: true,
+      servings_per_container: 1,
+      hydration_factor: 1.0,
+      linked_food_id: 'food-coffee',
+      linked_food_name: 'Mock Black Coffee',
+      linked_quantity: 300,
+      linked_variant_serving_size: 300,
+      linked_variant_serving_unit: 'ml',
+    });
+    try {
+      renderWithClient(<WaterContainerManager />);
+      fireEvent.click(screen.getAllByText('Edit')[0]!);
+      const dialog = await screen.findByRole('dialog');
+      const toggle = within(dialog).getByLabelText('Show in Quick-Add Drinks');
+      expect(toggle).toBeChecked();
+      fireEvent.click(toggle);
+      fireEvent.click(within(dialog).getByText('Save Changes'));
+
+      await waitFor(() => {
+        expect(mockUpdate).toHaveBeenCalledWith({
+          id: 3,
+          containerData: expect.objectContaining({
+            is_quick_add: false,
+          }),
+        });
+      });
+    } finally {
+      mockContainers.pop();
+    }
+  });
+
+  it('shows per-serving volume for unlinked multi-serving quick-add presets while keeping full volume for regular containers', () => {
+    mockContainers.push(
+      {
+        id: 4,
+        user_id: 'user-1',
+        name: 'Quick Pitcher',
+        volume: 1000,
+        unit: 'ml',
+        is_primary: false,
+        is_quick_add: true,
+        servings_per_container: 4,
+        hydration_factor: 1.0,
+      },
+      {
+        id: 5,
+        user_id: 'user-1',
+        name: 'Regular Pitcher',
+        volume: 1000,
+        unit: 'ml',
+        is_primary: false,
+        is_quick_add: false,
+        servings_per_container: 4,
+        hydration_factor: 1.0,
+      }
+    );
+    try {
+      renderWithClient(<WaterContainerManager />);
+      expect(screen.getByText('Quick Pitcher - 250 ml')).toBeInTheDocument();
+      expect(
+        screen.getByText('Regular Pitcher - 1000 ml (4 servings)')
+      ).toBeInTheDocument();
+    } finally {
+      mockContainers.pop();
+      mockContainers.pop();
+    }
+  });
 });

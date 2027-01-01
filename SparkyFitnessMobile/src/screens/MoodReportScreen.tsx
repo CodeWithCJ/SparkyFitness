@@ -25,13 +25,13 @@ type MoodReportScreenProps = RootStackScreenProps<'MoodReport'>;
 
 const getMoodValue = (point: MoodDayPoint) => point.value;
 
-const MoodReportScreen: React.FC<MoodReportScreenProps> = () => {
+const MoodReportScreen: React.FC<MoodReportScreenProps> = ({ route }) => {
   const { t } = useTranslation();
   const {
     window: reportWindow,
     rangeProps,
     isSectionShown,
-  } = useReportCustomization();
+  } = useReportCustomization(route?.params?.range);
   const { report, previousReport, isLoading, isError } = useMoodReport({
     window: reportWindow,
   });

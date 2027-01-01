@@ -22,6 +22,8 @@ import {
   CheckInMeasurementsResponse,
   CustomMeasurementsResponse,
   entryCaloriesCounted,
+  isMetricStoredLengthUnit,
+  isMetricStoredWeightUnit,
 } from '@workspace/shared';
 import { CustomCategoriesResponse } from '@workspace/shared';
 import { formatHeight, formatWeight } from './unitConversions';
@@ -1018,6 +1020,23 @@ export const exportCustomMeasurement = async ({
   }
 };
 
+export const resolveCustomCategoryDisplayUnit = (
+  measurementType: string,
+  defaultMeasurementUnit: MeasurementUnit,
+  defaultWeightUnit?: WeightUnit
+): string => {
+  if (isMetricStoredWeightUnit(measurementType)) {
+    if (!defaultWeightUnit) return 'kg';
+    return defaultWeightUnit === 'st_lbs' ? 'lbs' : defaultWeightUnit;
+  }
+  if (isMetricStoredLengthUnit(measurementType)) {
+    return defaultMeasurementUnit === 'ft_in'
+      ? 'inches'
+      : defaultMeasurementUnit;
+  }
+  return measurementType;
+};
+
 export const formatCustomChartData = (
   category: CustomCategoriesResponse,
   data: CustomMeasurementsResponse[],
@@ -1027,15 +1046,24 @@ export const formatCustomChartData = (
     from: MeasurementUnit,
     to: MeasurementUnit
   ) => number,
-  defaultMeasurementUnit: MeasurementUnit
+  defaultMeasurementUnit: MeasurementUnit,
+  convertWeight?: (val: number, from: WeightUnit, to: WeightUnit) => number,
+  defaultWeightUnit?: WeightUnit
 ) => {
   debug(
     loggingLevel,
     `Reports: Formatting custom chart data for category: ${category.name} (${category.frequency})`
   );
-  const isConvertibleMeasurement = ['kg', 'lbs', 'cm', 'inches'].includes(
-    category.measurement_type.toLowerCase()
+  const isConvertibleWeight = isMetricStoredWeightUnit(
+    category.measurement_type
   );
+  const isConvertibleLength = isMetricStoredLengthUnit(
+    category.measurement_type
+  );
+  const targetWeightUnit: WeightUnit =
+    defaultWeightUnit === 'st_lbs' ? 'lbs' : (defaultWeightUnit ?? 'kg');
+  const targetLengthUnit: MeasurementUnit =
+    defaultMeasurementUnit === 'ft_in' ? 'inches' : defaultMeasurementUnit;
 
   const convertValue = (value: string | number) => {
     const numericValue = typeof value === 'string' ? parseFloat(value) : value;
@@ -1046,12 +1074,20 @@ export const formatCustomChartData = (
       );
       return null;
     }
-    if (isConvertibleMeasurement) {
-      // Assuming custom measurements are stored in 'cm' if they are convertible
+    if (isConvertibleWeight) {
+      if (!convertWeight || !defaultWeightUnit) return numericValue;
+      const converted = convertWeight(numericValue, 'kg', targetWeightUnit);
+      debug(
+        loggingLevel,
+        `Reports: Converted weight value from ${numericValue} to ${converted} for category.`
+      );
+      return converted;
+    }
+    if (isConvertibleLength) {
       const converted = convertMeasurement(
         numericValue,
         'cm',
-        defaultMeasurementUnit
+        targetLengthUnit
       );
       debug(
         loggingLevel,

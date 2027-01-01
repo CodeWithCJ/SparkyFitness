@@ -1,4 +1,5 @@
 import React from 'react';
+import { Dimensions } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import CardioSetTargets from '../../src/components/CardioSetTargets';
 import type { WorkoutCardSet } from '../../src/utils/workoutSession';
@@ -35,6 +36,30 @@ const renderTargets = (
   );
 
 describe('CardioSetTargets', () => {
+  it('uses the available field width for minutes and seconds at large text sizes', () => {
+    const size = jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 320, height: 800, scale: 3, fontScale: 3.2 });
+    try {
+      const row = renderTargets(
+        { target_pace: 300 },
+        {
+          mode: 'edit',
+          distanceUnit: 'km',
+          accountDistanceUnit: 'km',
+          onCommitTargets: jest.fn(),
+        }
+      );
+      const input = row.getByLabelText(
+        'Target pace in minutes and seconds per km for Run'
+      );
+      expect(input.props.value).toBe('5:00');
+      expect(input.props.className.split(/\s+/)).toContain('w-full');
+    } finally {
+      size.mockRestore();
+    }
+  });
+
   it('draws nothing for a set without a plan', () => {
     expect(renderTargets({}).toJSON()).toBeNull();
   });

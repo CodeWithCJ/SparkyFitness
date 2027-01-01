@@ -8,6 +8,9 @@ import reportService from '../services/reportService.js';
 import reportRepository from '../models/reportRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: vi.fn(async () => []),
+}));
 vi.mock('../models/reportRepository.js');
 vi.mock('../models/preferenceRepository.js');
 vi.mock('../utils/timezoneLoader.js', () => ({

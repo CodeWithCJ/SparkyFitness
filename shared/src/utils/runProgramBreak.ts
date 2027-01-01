@@ -1,3 +1,4 @@
+import type { RunProgramResponse } from '../schemas/api/RunProgram.api.zod.ts';
 import { daysBetween } from './timezone.ts';
 
 /** Days since the last program workout at which easing back in is offered. */
@@ -39,4 +40,21 @@ export function suggestFromBreak(input: {
   return daysAway >= BREAK_LONG_DAYS
     ? { daysAway, percent: -25, count: 3 }
     : { daysAway, percent: -15, count: 2 };
+}
+
+/**
+ * The day a gap in the program was last settled: the last change to the plan,
+ * or the day the person chose how to come back from marked time off. While
+ * that time off or its way back is on, today, so a gap never brings a second
+ * offer to ease.
+ */
+export function gapSettledDay(
+  program: Pick<RunProgramResponse, 'time_off_quiet' | 'time_off_handled_on'>,
+  lastAdjustedDay: string | null,
+  today: string
+): string | null {
+  if (program.time_off_quiet) return today;
+  const handled = program.time_off_handled_on ?? null;
+  if (!handled || !lastAdjustedDay) return handled ?? lastAdjustedDay;
+  return handled > lastAdjustedDay ? handled : lastAdjustedDay;
 }

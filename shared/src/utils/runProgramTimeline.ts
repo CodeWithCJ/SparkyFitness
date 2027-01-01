@@ -1,4 +1,5 @@
 import { projectRuns, type ProgramSchedule } from './runProgramSchedule.ts';
+import { nextOpenDay } from './dayPauses.ts';
 import type {
   RunProgramCompletion,
   RunProgramEffort,
@@ -88,9 +89,12 @@ export function buildProgramTimeline({
     // the first day), so the calendar puts it there too.
     const fallbackDay =
       index === next && schedule.runDays.length === 0 && !doneToday
-        ? schedule.startDay && schedule.startDay > today
-          ? schedule.startDay
-          : today
+        ? nextOpenDay(
+            schedule.startDay && schedule.startDay > today
+              ? schedule.startDay
+              : today,
+            schedule.pauses
+          )
         : null;
     // Nothing is scheduled after the goal day, here as in `projectRuns`.
     const dueDay =

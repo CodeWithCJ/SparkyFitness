@@ -162,12 +162,16 @@ export function hideLineEnds(
       const to = line[i]!;
       const length = haversineMeters(from, to);
       const steps = Math.max(1, Math.ceil(length / TRIM_STEP_METERS));
+      // The short way round the date line.
+      const span = to.lon - from.lon;
+      const shortSpan = span - 360 * Math.round(span / 360);
       for (let step = 1; step <= steps; step++) {
         const share = step / steps;
+        const lon = from.lon + shortSpan * share;
         visit(
           {
             lat: from.lat + (to.lat - from.lat) * share,
-            lon: from.lon + (to.lon - from.lon) * share,
+            lon: lon - 360 * Math.round(lon / 360),
           },
           before + length * share,
           step === steps
@@ -257,6 +261,30 @@ export function linesPassNear(
 const AREA_DEGREES = 0.2;
 
 /**
+ * The bounds of some points. Across the date line the plain bounds span the
+ * whole world, so the interval is the circle left after its widest empty gap.
+ */
+function unwrappedBounds(points: readonly MapPoint[]): RouteBounds | null {
+  const bounds = routeBounds(points);
+  if (!bounds || bounds.maxLon - bounds.minLon <= 180) return bounds;
+  const lons = points.map((p) => p.lon).sort((a, b) => a - b);
+  let widest = lons[0]! + 360 - lons[lons.length - 1]!;
+  let split = -1;
+  for (let i = 0; i < lons.length - 1; i++) {
+    const gap = lons[i + 1]! - lons[i]!;
+    if (gap > widest) {
+      widest = gap;
+      split = i;
+    }
+  }
+  if (split < 0) return bounds;
+  const cut = lons[split]!;
+  return routeBounds(
+    points.map((p) => (p.lon <= cut ? { ...p, lon: p.lon + 360 } : p))
+  );
+}
+
+/**
  * The part of the world with the most activities, so a map opens on home
  * rather than zoomed out over every holiday. Null with nothing to show.
  */
@@ -265,7 +293,7 @@ export function busiestMapArea(
 ): RouteBounds | null {
   const areas = new Map<string, RouteBounds[]>();
   for (const lines of activities) {
-    const bounds = routeBounds(lines.flat());
+    const bounds = unwrappedBounds(lines.flat());
     if (!bounds) continue;
     const row = Math.floor((bounds.minLat + bounds.maxLat) / 2 / AREA_DEGREES);
     const column = Math.floor(
@@ -280,10 +308,9 @@ export function busiestMapArea(
   for (const area of areas.values()) {
     if (area.length > busiest.length) busiest = area;
   }
-  return routeBounds(
-    busiest.flatMap((b) => [
-      { lat: b.minLat, lon: b.minLon },
-      { lat: b.maxLat, lon: b.maxLon },
-    ])
-  );
+  const corners = busiest.flatMap((b) => [
+    { lat: b.minLat, lon: b.minLon },
+    { lat: b.maxLat, lon: b.maxLon },
+  ]);
+  return unwrappedBounds(corners);
 }

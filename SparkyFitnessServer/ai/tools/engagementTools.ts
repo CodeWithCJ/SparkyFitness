@@ -1,8 +1,9 @@
+import { getTimeOffStateOrNone } from '../../services/trainingBreakService.js';
 import { tool } from 'ai';
 import {
   addDays,
   detectWeightPlateau,
-  loggingStreak,
+  loggingStreakWithTimeOff,
   todayInZone,
   weightGoalDirection,
 } from '@workspace/shared';
@@ -39,7 +40,8 @@ export function buildEngagementTools(userId: string, tz: string) {
         try {
           const triggers: Array<{ type: string; message: string }> = [];
 
-          // Missed workouts (no exercise in 3+ days)
+          // Missed workouts (no exercise in 3+ days), never during time off
+          const timeOff = await getTimeOffStateOrNone(userId);
           const lastExerciseDate =
             await engagementRepository.getLastExerciseDate(userId);
           if (lastExerciseDate !== null) {
@@ -47,13 +49,13 @@ export function buildEngagementTools(userId: string, tz: string) {
               dayString(lastExerciseDate),
               todayInZone(tz)
             );
-            if (daysSince >= 3) {
+            if (daysSince >= 3 && !timeOff.quiet) {
               triggers.push({
                 type: 'missed_workout',
                 message: `No workout logged in ${daysSince} days. Time to get moving!`,
               });
             }
-          } else {
+          } else if (!timeOff.quiet) {
             triggers.push({
               type: 'no_workouts',
               message:
@@ -149,12 +151,19 @@ export function buildEngagementTools(userId: string, tz: string) {
           const days = rows.map((r: { entry_date: string | Date }) =>
             dayString(r.entry_date)
           );
-          const streak = loggingStreak(days, todayInZone(tz));
+          const { pauses } = await getTimeOffStateOrNone(userId);
+          const { days: streak, daysOff } = loggingStreakWithTimeOff(
+            days,
+            todayInZone(tz),
+            pauses
+          );
 
           return formatSuccess(
             {
               current_streak: streak,
               last_logged: days[0],
+              // Said only when there were some: a streak that skips days says so.
+              ...(daysOff > 0 ? { days_off_not_counted: daysOff } : {}),
             },
             'Logging Streak'
           );
@@ -176,6 +185,7 @@ export function buildEngagementTools(userId: string, tz: string) {
             todayInZone(tz),
             tz
           );
+          const { quiet } = await getTimeOffStateOrNone(userId);
           const foodCount = counts.food_count;
           const exerciseCount = counts.exercise_count;
           const checkinCount = counts.checkin_count;
@@ -187,7 +197,7 @@ export function buildEngagementTools(userId: string, tz: string) {
             nudge =
               "You haven't logged anything today yet. Start with a quick check-in or log your breakfast!";
             nudge_type = 'start_day';
-          } else if (foodCount > 0 && exerciseCount === 0) {
+          } else if (foodCount > 0 && exerciseCount === 0 && !quiet) {
             nudge =
               "You've logged your meals but no exercise today. Even a short walk counts!";
             nudge_type = 'suggest_exercise';

@@ -20,6 +20,7 @@ import {
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
   WAIST_TO_HEIGHT_REFERENCE,
+  isMetricStoredWeightUnit,
   type DerivedBodyIndices,
   type DerivedBodyIndexKey,
 } from '@workspace/shared';
@@ -658,9 +659,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                 category.measurement_type
               );
               const unitToUse = isConvertible
-                ? category.measurement_type === 'kg' ||
-                  category.measurement_type === 'lbs' ||
-                  category.measurement_type === 'st_lbs'
+                ? isMetricStoredWeightUnit(category.measurement_type)
                   ? defaultWeightUnit
                   : defaultMeasurementUnit
                 : category.measurement_type;
@@ -745,9 +744,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                     <UnitInput
                       id={`custom-${category.id}`}
                       type={
-                        category.measurement_type === 'kg' ||
-                        category.measurement_type === 'lbs' ||
-                        category.measurement_type === 'st_lbs'
+                        isMetricStoredWeightUnit(category.measurement_type)
                           ? 'weight'
                           : 'measurement'
                       }

@@ -3,6 +3,7 @@ import { log } from '../../config/logging.js';
 import {
   completeRunProgramWorkout,
   getRunProgram,
+  rateRunProgramWorkout,
 } from '../../models/runProgramRepository.js';
 import { describeError } from '../../utils/errors.js';
 import { garminWorkoutName, isActivityOfWorkout } from './garminWorkoutName.js';
@@ -105,4 +106,57 @@ async function completeWhenFree<T>(write: () => Promise<T>): Promise<T> {
       if (code !== '55P03' || attempt >= 3) throw error;
     }
   }
+}
+
+/** A synced activity with a rating, given on the watch or in SparkyFitness. */
+export interface RatedGarminActivity {
+  entryId: string;
+  effort: number;
+}
+
+/**
+ * Answers "How hard was that?" for program workouts done as one of these
+ * activities, so the program can suggest a repeat or a skip without asking.
+ * An answer given since the workout was done is kept. Works from the
+ * program's own record of which entry finished which workout, so a rating
+ * added in Garmin Connect after the first sync counts too. Never throws.
+ */
+export async function rateRunProgramFromGarmin(
+  userId: string,
+  activities: readonly RatedGarminActivity[]
+): Promise<number> {
+  if (activities.length === 0) return 0;
+  const efforts = new Map(activities.map((a) => [a.entryId, a.effort]));
+  let rated = 0;
+  try {
+    const program = await getRunProgram(userId);
+    if (!program?.enabled) return 0;
+    // The newest entry of a workout that was repeated.
+    const latest = new Map(program.completion_log.map((c) => [c.index, c]));
+    for (const [index, completion] of latest) {
+      const effort = efforts.get(completion.entry_id);
+      if (effort === undefined || index >= program.next_index) continue;
+      const answered = program.effort_log.some(
+        (entry) =>
+          entry.index === index &&
+          Date.parse(entry.at) >= Date.parse(completion.at)
+      );
+      if (answered) continue;
+      const saved = await rateRunProgramWorkout(
+        userId,
+        index,
+        effort,
+        undefined,
+        program.program_id,
+        completion.at
+      );
+      if (saved) rated++;
+    }
+  } catch (error) {
+    log(
+      'warn',
+      `[garminRunProgramCompletion] Could not rate run program workouts for user ${userId}: ${describeError(error)}`
+    );
+  }
+  return rated;
 }

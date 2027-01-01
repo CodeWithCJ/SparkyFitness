@@ -37,6 +37,7 @@ const state = {
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({
     cancelQueries: jest.fn(),
+    invalidateQueries: jest.fn(),
     setQueriesData: jest.fn(),
   }),
 }));
@@ -112,7 +113,9 @@ it('renders a persisted answer', () => {
 it('deletes the saved row then removes it from the runtime, and uses the clear flow', async () => {
   const clear = jest.fn();
   render(<OutsideSourceLine onClearChat={clear} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Clear chat' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Delete this conversation' })
+  );
   expect(clear).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByText('Delete this message'));
   expect(deleteChatMessage).not.toHaveBeenCalled();
@@ -347,7 +350,9 @@ it('places cleanup buttons below the attribution sentence', () => {
     'Used Notes. Something look wrong?'
   );
   const remove = screen.getByRole('button', { name: 'Delete this message' });
-  const clear = screen.getByRole('button', { name: 'Clear chat' });
+  const clear = screen.getByRole('button', {
+    name: 'Delete this conversation',
+  });
   expect(remove.parentElement).toBe(clear.parentElement);
   expect(remove.parentElement).not.toBe(container.firstElementChild);
 });
@@ -357,14 +362,16 @@ it('disables both cleanup actions while a reply is running', () => {
   expect(
     screen.getByRole('button', { name: 'Delete this message' })
   ).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Clear chat' })).toBeDisabled();
+  expect(
+    screen.getByRole('button', { name: 'Delete this conversation' })
+  ).toBeDisabled();
 });
 it('shows only clear chat before the reply is saved', () => {
   state.message.metadata.custom.savedMessageId = undefined;
   render(<OutsideSourceLine />);
   expect(screen.getAllByRole('button')).toHaveLength(1);
   expect(
-    screen.getByRole('button', { name: 'Clear chat' })
+    screen.getByRole('button', { name: 'Delete this conversation' })
   ).toBeInTheDocument();
 });
 it('shows units after argument values', () => {

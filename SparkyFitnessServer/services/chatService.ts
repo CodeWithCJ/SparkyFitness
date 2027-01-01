@@ -12,6 +12,7 @@ import chatRepository, {
   claimChatTurnPrompt,
   completeChatTurn,
   getChatTurnStatus,
+  saveStoppedAnswer,
   markChatTurnFailed,
   settleFailedApprovalTurn,
 } from '../models/chatRepository.js';
@@ -2308,6 +2309,35 @@ function settleChatApprovals<T extends { type: string }>(
   });
 }
 
+// What was written before Stop. A call that may have started says so; one that
+// was never sent, or still waits for an answer, belongs only to a whole reply.
+function stoppedAnswerParts(parts: UIMessage['parts']): UIMessage['parts'] {
+  return settleChatApprovals(parts).flatMap(
+    (part): UIMessage['parts'] | UIMessage['parts'][number] => {
+      if (part.type === 'text' || part.type === 'reasoning')
+        return { ...part, state: 'done' };
+      if (!('toolCallId' in part)) return part;
+      if (
+        part.state === 'input-streaming' ||
+        part.state === 'approval-requested'
+      )
+        return [];
+      if (part.state !== 'input-available') return part;
+      return {
+        ...part,
+        state: 'output-error',
+        errorText: INTERRUPTED_TOOL_WARNING,
+      } as UIMessage['parts'][number];
+    }
+  );
+}
+
+const textOf = (parts: UIMessage['parts']) =>
+  parts
+    .filter((part) => part.type === 'text')
+    .map((part) => part.text)
+    .join('');
+
 function failedApprovalParts(continuation: UIMessage, response: UIMessage) {
   // Keep the original reply and any tool effects, including tools from later
   // steps. New prose and pending cards belong only to a committed answer.
@@ -2591,7 +2621,7 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
   {
     category: 'exercise',
     keywords:
-      /\b(run|ran|running|walk|walked|walking|jog|jogged|jogging|lift|lifted|lifting|workout|workouts|exercise|exercises|reps|sets|cardio|strength|gym|heart rate|bpm|treadmill|squats?|bench press|swim|swam|swimming|bike|biking|cycling|cycled|yoga|hike[ds]?|hiking|steps|push-?ups?|pull-?ups?|training|trained|worked out|personal\s+record\w*|best\s+effort\w*|matched\s+course\w*|pace\s+record\w*|workout\s+plan\w*|workout\s+template\w*|training\s+plan\w*|training\s+program\w*|stalled|stalling|plateau\w*|1rm|one[- ]rep max|work(?:ed|ing)?\s*out|train|bench|deadlifts?|lunges?|planks?|elliptical|football|soccer|basketball|tennis|badminton|cricket|rowing|pilates|hiit|boxing|climbing|marathon|muscles?|stronger|rest\s+(?:day|today)|\d+\s*x\s*\d+|(?:another|\d+)\s+sets?|(?:did|do|hit|trained)\s+(?:legs|chest|back|arms|shoulders|abs|core))\b/i,
+      /\b(run|ran|running|walk|walked|walking|jog|jogged|jogging|lift|lifted|lifting|workout|workouts|exercise|exercises|reps|sets|cardio|strength|gym|heart rate|bpm|treadmill|squats?|bench press|swim|swam|swimming|bike|biking|cycling|cycled|yoga|hike[ds]?|hiking|steps|push-?ups?|pull-?ups?|training|trained|worked out|personal\s+record\w*|best\s+effort\w*|matched\s+course\w*|pace\s+record\w*|workout\s+plan\w*|workout\s+template\w*|training\s+plan\w*|training\s+program\w*|\d+[- ]weeks?\s+(?:\w+\s+){0,2}(?:plan|program)\w*|stalled|stalling|plateau\w*|1rm|one[- ]rep max|work(?:ed|ing)?\s*out|train|bench|deadlifts?|lunges?|planks?|elliptical|football|soccer|basketball|tennis|badminton|cricket|rowing|pilates|hiit|boxing|climbing|marathon|muscles?|stronger|rest\s+(?:day|today)|\d+\s*x\s*\d+|(?:another|\d+)\s+sets?|(?:did|do|hit|trained)\s+(?:legs|chest|back|arms|shoulders|abs|core))\b/i,
   },
   {
     category: 'food',
@@ -2638,7 +2668,7 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
 // Any sign the chat is about planned training rather than logging or reading a
 // workout: plans, programs, splits, races, "what is next" and whether to do more.
 const TRAINING_PLAN_KEYWORDS =
-  /\b(plan\w*|program\w*|routines?|templates?|schedul\w*|next|upcoming|sessions?|splits?|ppl|5x5(?!\s*(?:@|at\b|with\b|\d))|full[- ]body|upper\/lower|push\/pull\w*|(?:days?|times|x)\s+(?:a|per)\s+week|races?|(?:half\s+)?marathon|season\w*|couch|beginner|(?:for|to|first|run)\s+(?:an?\s+|my\s+)?(?:first\s+)?(?:5|10)\s?k|(?:my|today(?:'|’)?s|tomorrow(?:'|’)?s)\s+workout|workout\s+(?:for\s+)?(?:today|tomorrow)|(?:should|do)\s+i\s+(?:train|lift|run|do)|(?:add(?:ing)?|increas\w*|more)\s+(?:the\s+|my\s+)?weights?|heavier|go\s+up|ready\s+(?:to|for)|long(?:er)?\s+runs?|fit\s+together|clash\w*|conflict\w*|(?:miss(?:ed)?|skip(?:ped)?|move)\s+(?:my|a|the|today(?:'|’)?s|yesterday(?:'|’)?s))\b/i;
+  /\b(plan\w*|program\w*|routines?|templates?|schedul\w*|next|upcoming|sessions?|splits?|ppl|5x5(?!\s*(?:@|at\b|with\b|\d))|full[- ]body|upper\/lower|push\/pull\w*|(?:days?|times|x)\s+(?:a|per)\s+week|races?|(?:half\s+)?marathon|season\w*|couch|beginner|(?:for|to|first|run)\s+(?:an?\s+|my\s+)?(?:first\s+)?(?:5|10)\s?k|(?:my|today(?:'|’)?s|tomorrow(?:'|’)?s)\s+workout|workout\s+(?:for\s+)?(?:today|tomorrow)|(?:should|do)\s+i\s+(?:train|lift|run|do)|(?:add(?:ing)?|increas\w*|more)\s+(?:the\s+|my\s+)?weights?|heavier|go\s+up|ready\s+(?:to|for)|long(?:er)?\s+runs?|training\s+(?:this|next)\s+week|(?:this|next)\s+week(?:'|’)?s\s+(?:training|workouts?|runs?)|calendar|fit\s+together|clash\w*|conflict\w*|(?:miss(?:ed)?|skip(?:ped)?|move)\s+(?:my|a|the|today(?:'|’)?s|yesterday(?:'|’)?s))\b/i;
 
 // Tools that only some requests in their category need. In auto mode
 // each stays out of the request until a user message in the conversation
@@ -4441,6 +4471,15 @@ async function processChatMessageStream(
           {
             id: continuation.id,
             parts: failedApprovalParts(continuation, response),
+            // An answer that never started has nothing to add.
+            ...(response.parts.length > continuation.parts.length
+              ? {
+                  stopped: {
+                    content: textOf(response.parts).trim(),
+                    parts: stoppedAnswerParts(response.parts),
+                  },
+                }
+              : {}),
           }
         );
         durableTerminal = terminalForStatus(state);
@@ -4491,6 +4530,63 @@ async function processChatMessageStream(
             isCancelled,
           }) => {
             stopMonitoring();
+            // The answer as saved; undefined when there is nothing to show.
+            const answerFrom = (shown: UIMessage['parts']) => {
+              const estimate = foodPhotoEstimateSink.get();
+              const askPart = shown.find(
+                (part) => part.type === ASK_USER_PART_TYPE
+              );
+              const content = textOf(shown).trim();
+              if (
+                !content &&
+                !askPart &&
+                !estimate &&
+                !shown.some((part) => part.type.startsWith('tool-'))
+              )
+                return undefined;
+              const parts: unknown[] = [...shown];
+              if (estimate)
+                parts.push({
+                  type: FOOD_PHOTO_ESTIMATE_PART_TYPE,
+                  data: estimate,
+                });
+              return {
+                content:
+                  content ||
+                  (askPart
+                    ? askUserPartToText(askPart as ChatMessagePart)
+                    : '') ||
+                  '',
+                parts,
+                metadata: {
+                  ...(turnId ? { turnId } : {}),
+                  custom: {
+                    outsideSource: outsideSource(),
+                    savedMessageId: responseMessage.id,
+                  },
+                  ...accountHistoryMetadata(
+                    userId,
+                    authenticatedUserId,
+                    coachId
+                  ),
+                  ...(conversationId
+                    ? { chat_conversation_id: conversationId }
+                    : {}),
+                },
+              };
+            };
+            const endTurn = async (claimId: string, errorText?: string) => {
+              await endUncommittedTurn(claimId, responseMessage, errorText);
+              if (continuation || durableTerminal?.type !== 'abort') return;
+              const stopped = answerFrom(
+                stoppedAnswerParts(responseMessage.parts)
+              );
+              if (stopped)
+                await saveStoppedAnswer(claimId, authenticatedUserId, {
+                  ...stopped,
+                  id: responseMessage.id,
+                });
+            };
             if (
               rowId &&
               (providerError ||
@@ -4511,7 +4607,7 @@ async function processChatMessageStream(
                             ? outcome.error
                             : undefined
                         )));
-              await endUncommittedTurn(rowId, responseMessage, errorText);
+              await endTurn(rowId, errorText);
               return;
             }
             if (isAborted && !continuation) return;
@@ -4539,36 +4635,11 @@ async function processChatMessageStream(
                   : [{ type: 'text', text: String(lastUser?.content || '') }],
               });
             }
-            const parts: unknown[] = settleChatApprovals([
-              ...responseMessage.parts,
-            ]);
-            const estimate = foodPhotoEstimateSink.get();
-            if (estimate)
-              parts.push({
-                type: FOOD_PHOTO_ESTIMATE_PART_TYPE,
-                data: estimate,
-              });
-            const content = responseMessage.parts
-              .filter((part) => part.type === 'text')
-              .map((part) => part.text)
-              .join('');
-            const askPart = responseMessage.parts.find(
-              (part) => part.type === ASK_USER_PART_TYPE
+            const answer = answerFrom(
+              settleChatApprovals([...responseMessage.parts])
             );
-            if (
-              !content.trim() &&
-              !askPart &&
-              !estimate &&
-              !responseMessage.parts.some((part) =>
-                part.type.startsWith('tool-')
-              )
-            ) {
-              if (rowId)
-                await endUncommittedTurn(
-                  rowId,
-                  responseMessage,
-                  EMPTY_RESPONSE_ERROR_TEXT
-                );
+            if (!answer) {
+              if (rowId) await endTurn(rowId, EMPTY_RESPONSE_ERROR_TEXT);
               log(
                 'warn',
                 `Skipping empty assistant chat history for user ${userId}`
@@ -4578,25 +4649,8 @@ async function processChatMessageStream(
             const history = {
               user_id: authenticatedUserId,
               chat_id: chatId,
-              metadata: {
-                ...(turnId ? { turnId } : {}),
-                custom: {
-                  outsideSource: outsideSource(),
-                  savedMessageId: responseMessage.id,
-                },
-                ...accountHistoryMetadata(userId, authenticatedUserId, coachId),
-                ...(conversationId
-                  ? { chat_conversation_id: conversationId }
-                  : {}),
-              },
-              content:
-                content.trim() ||
-                (askPart
-                  ? askUserPartToText(askPart as ChatMessagePart)
-                  : '') ||
-                '',
               messageType: 'assistant' as const,
-              parts,
+              ...answer,
             };
             if (rowId) {
               let completed: boolean;
@@ -4617,7 +4671,8 @@ async function processChatMessageStream(
                 completed = false;
               }
               if (!completed) {
-                await endUncommittedTurn(rowId, responseMessage);
+                // Stop can win just as the answer ends.
+                await endTurn(rowId);
                 return;
               }
             } else if (continuation) {

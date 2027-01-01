@@ -448,6 +448,98 @@ describe('AddSheet', () => {
       const hidden = renderAddSheet({ onOpenCycle, cycleLabel: 'Cycle' });
       expect(hidden.queryByText('Cycle')).toBeNull();
     });
+
+    it('offers the Blood Pressure row while it is on, and leaves it out while it is off', () => {
+      const onAddBloodPressure = jest.fn();
+      const shown = renderAddSheet({ onAddBloodPressure });
+      fireEvent.press(shown.getByText('Blood Pressure'));
+      expect(onAddBloodPressure).toHaveBeenCalledTimes(1);
+      shown.unmount();
+
+      mockUnavailableItems = new Set(['bloodPressure']);
+      const hidden = renderAddSheet({ onAddBloodPressure });
+      expect(hidden.queryByText('Blood Pressure')).toBeNull();
+      expect(hidden.getByText('Symptoms & Health')).toBeTruthy();
+    });
+
+    it('offers the Lab Results row while it is on, and leaves it out while it is off', () => {
+      const shown = renderAddSheet({ onAddLabResult: jest.fn() });
+      expect(shown.getByText('Lab Results')).toBeTruthy();
+      shown.unmount();
+
+      mockUnavailableItems = new Set(['labResults']);
+      const hidden = renderAddSheet({ onAddLabResult: jest.fn() });
+      expect(hidden.queryByText('Lab Results')).toBeNull();
+      expect(hidden.getByText('Symptoms & Health')).toBeTruthy();
+    });
+  });
+
+  it('opens the Lab Results chooser from a row, without dismissing the sheet', () => {
+    const { ref, getByText, queryByText } = renderAddSheet({
+      onAddLabResult: jest.fn(),
+      onImportLabResult: jest.fn(),
+    });
+
+    act(() => ref.current?.present());
+    fireEvent.press(getByText('Lab Results'));
+
+    expect(getByText('Add manually')).toBeTruthy();
+    expect(getByText('Import from a report')).toBeTruthy();
+    expect(queryByText('Food')).toBeNull();
+    expect(mockBottomSheetControls.dismiss).not.toHaveBeenCalled();
+  });
+
+  it('fires onAddLabResult from the Lab Results chooser and dismisses the sheet', () => {
+    const onAddLabResult = jest.fn();
+    const onImportLabResult = jest.fn();
+    const { ref, getByText } = renderAddSheet({
+      onAddLabResult,
+      onImportLabResult,
+    });
+
+    act(() => ref.current?.present());
+    fireEvent.press(getByText('Lab Results'));
+    fireEvent.press(getByText('Add manually'));
+
+    expect(onAddLabResult).toHaveBeenCalledTimes(1);
+    expect(onImportLabResult).not.toHaveBeenCalled();
+    expect(mockBottomSheetControls.dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('fires onImportLabResult from the Lab Results chooser and dismisses the sheet', () => {
+    const onAddLabResult = jest.fn();
+    const onImportLabResult = jest.fn();
+    const { ref, getByText } = renderAddSheet({
+      onAddLabResult,
+      onImportLabResult,
+    });
+
+    act(() => ref.current?.present());
+    fireEvent.press(getByText('Lab Results'));
+    fireEvent.press(getByText('Import from a report'));
+
+    expect(onImportLabResult).toHaveBeenCalledTimes(1);
+    expect(onAddLabResult).not.toHaveBeenCalled();
+    expect(mockBottomSheetControls.dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the whole sheet from Done while the Lab Results chooser is open', () => {
+    const onDismissWithoutAction = jest.fn();
+    const { ref, getByText } = renderAddSheet({
+      onAddLabResult: jest.fn(),
+      onImportLabResult: jest.fn(),
+      onDismissWithoutAction,
+    });
+
+    act(() => ref.current?.present());
+    fireEvent.press(getByText('Lab Results'));
+    expect(getByText('Add manually')).toBeTruthy();
+
+    fireEvent.press(getByText('Done'));
+    expect(mockBottomSheetControls.dismiss).toHaveBeenCalled();
+    act(() => mockBottomSheetControls.onDismiss?.());
+
+    expect(onDismissWithoutAction).toHaveBeenCalledTimes(1);
   });
 
   it('dismisses from Done without counting as an action', () => {
@@ -636,7 +728,8 @@ describe('AddSheet', () => {
     act(() => ref.current?.present({ initialMenu: 'exercise' }));
     expect(getByText(catalogText('pl', 'addSheet.workout'))).toBeTruthy();
     expect(getByText(catalogText('pl', 'addSheet.liveSets'))).toBeTruthy();
-    expect(getByText(catalogText('pl', 'common.back'))).toBeTruthy();
+    expect(getByText(catalogText('pl', 'addSheet.exercise'))).toBeTruthy();
+    expect(getByText(catalogText('pl', 'common.done'))).toBeTruthy();
     await i18n.changeLanguage('en');
   });
 
@@ -698,6 +791,24 @@ describe('AddSheet', () => {
       expect(pressBack()).toBe(true);
 
       expect(queryByText('Live sets & reps')).toBeNull();
+      expect(getByText('Food')).toBeTruthy();
+      expect(mockBottomSheetControls.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('returns from the Lab Results chooser to the main menu', () => {
+      const { ref, getByText, queryByText } = renderAddSheet({
+        onAddLabResult: jest.fn(),
+        onImportLabResult: jest.fn(),
+      });
+
+      act(() => ref.current?.present());
+      fireOpened();
+      fireEvent.press(getByText('Lab Results'));
+      expect(getByText('Add manually')).toBeTruthy();
+
+      expect(pressBack()).toBe(true);
+
+      expect(queryByText('Add manually')).toBeNull();
       expect(getByText('Food')).toBeTruthy();
       expect(mockBottomSheetControls.dismiss).not.toHaveBeenCalled();
     });

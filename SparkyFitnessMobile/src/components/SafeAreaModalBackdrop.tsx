@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** Gap between the card and the usable edge (what `px-6` was). */
@@ -17,6 +17,9 @@ interface SafeAreaModalBackdropProps {
  * vertical bar the side inset is the strip, and a card centred in the whole
  * window runs under it. Insets are read live, never cached, because the strip
  * swaps edge between poses.
+ *
+ * The tap layer sits behind the card, not around it: on iOS a list inside a
+ * pressed Pressable cannot scroll.
  */
 export default function SafeAreaModalBackdrop({
   onPress,
@@ -25,7 +28,7 @@ export default function SafeAreaModalBackdrop({
 }: SafeAreaModalBackdropProps) {
   const insets = useSafeAreaInsets();
   return (
-    <Pressable
+    <View
       className="flex-1 justify-center"
       style={{
         backgroundColor: 'rgba(0,0,0,0.5)',
@@ -34,10 +37,13 @@ export default function SafeAreaModalBackdrop({
         paddingTop: insets.top,
         paddingBottom: insets.bottom,
       }}
-      onPress={onPress}
-      accessibilityLabel={accessibilityLabel}
     >
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={onPress}
+        accessibilityLabel={accessibilityLabel}
+      />
       {children}
-    </Pressable>
+    </View>
   );
 }

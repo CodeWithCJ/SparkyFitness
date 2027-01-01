@@ -23,6 +23,9 @@ vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
 
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
+}));
 vi.mock('../models/runProgramRepository.js', () => {
   class UnknownRunProgramError extends Error {}
   return {
@@ -257,6 +260,21 @@ describe('run program routes', () => {
       'test-user-id',
       customId
     );
+  });
+
+  it('returns a ride program after a rating, whether or not rides are asked for', async () => {
+    const ride = {
+      ...program,
+      program_id: 'startRiding',
+      workouts: findProgram('startRiding')!.workouts,
+    };
+    vi.mocked(rateRunProgramWorkout).mockResolvedValue(ride);
+    vi.mocked(getRunProgram).mockResolvedValue(ride);
+    const res = await request(app)
+      .post('/api/v2/run-program/effort')
+      .send({ index: 1, rating: 7 });
+    expect(res.status).toBe(200);
+    expect(res.body.program.program_id).toBe('startRiding');
   });
 
   it('records which diary entry a workout was done as', async () => {
@@ -642,7 +660,7 @@ describe('POST /api/v2/run-program/realign', () => {
     vi.mocked(adjustRunProgram).mockImplementation(
       async (_user, source, change) => {
         expect(source).toBe('user');
-        const result = change({
+        const result = await change({
           workouts: held.workouts,
           next: held.next_index,
           programId: held.program_id,
@@ -670,7 +688,7 @@ describe('POST /api/v2/run-program/realign', () => {
   it('refuses with 409 when the plan changed since the preview', async () => {
     const held = behind(30);
     vi.mocked(adjustRunProgram).mockImplementation(async (_u, _s, change) => {
-      change({
+      await change({
         workouts: held.workouts,
         next: held.next_index,
         programId: held.program_id,
@@ -688,7 +706,7 @@ describe('POST /api/v2/run-program/realign', () => {
   it('refuses an unrealistic goal when confirmed without force, and allows it with force', async () => {
     const held = behind(24);
     vi.mocked(adjustRunProgram).mockImplementation(async (_u, _s, change) => {
-      const result = change({
+      const result = await change({
         workouts: held.workouts,
         next: held.next_index,
         programId: held.program_id,

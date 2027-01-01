@@ -306,12 +306,19 @@
       "sparkyAICoach": "Sparky AI Coach",
       "yourPersonalAINutritionAnd": "Your personal AI nutrition and fitness coach.",
       "selectProvider": "Select provider",
-      "clearChatHistory": "Clear chat history",
+      "deleteChat": "Delete chat",
+      "clearCoachChat": "Clear chat",
       "expandChat": "Expand chat",
       "minimizeChat": "Minimize chat",
       "closeChat": "Close chat"
     },
     "sparkyChatInterface": {
+      "checkingArrival": "Something went wrong. Checking whether Sparky got your message…",
+      "attachmentUnreadable": "Could not read an attached file. Remove it, or attach it again.",
+      "messageLost": "Sparky did not get your last message. Please send it again.",
+      "messageUnsure": "Could not check whether Sparky got your last message. Look in its chat before you send it again.",
+      "stillAnswering": "Sparky is still working on this answer…",
+      "stopAnswer": "Stop",
       "chatError": "Chat Error",
       "failedToProcessMessagePlease": "Failed to process message. Please check your AI service settings."
     },
@@ -364,7 +371,7 @@
     "outsideSource": {
       "line": "Used <bold>{{servers}}</bold>. Something look wrong?",
       "delete": "Delete this message",
-      "clear": "Clear chat",
+      "clear": "Delete this conversation",
       "failed": "Could not delete this message. Please try again.",
       "deleteTitle": "Delete this reply?",
       "deleteBody": "This removes the reply from your chat. It does not undo anything Sparky already changed.",
@@ -390,11 +397,35 @@
       "unavailable": "{{server}} did not answer. Try again later.",
       "turnedOff": "{{server}} is turned off for you in AI settings."
     },
-    "clearConfirm": {
-      "title": "Clear chat?",
-      "body": "This permanently deletes your Sparky chat history. This cannot be undone.",
+    "clearCoach": {
+      "title": "Clear this chat?",
+      "body": "This permanently deletes your messages with {{name}}. The coach and its settings stay. This cannot be undone.",
       "cancel": "Cancel",
-      "clear": "Clear"
+      "clear": "Clear",
+      "failed": "Could not clear this chat."
+    },
+    "deleteChat": {
+      "title": "Delete this chat?",
+      "body": "This permanently deletes “{{name}}” and its messages. This cannot be undone.",
+      "cancel": "Cancel",
+      "delete": "Delete"
+    },
+    "list": {
+      "label": "Your chats",
+      "new": "New",
+      "newChat": "New chat",
+      "untitled": "Untitled chat",
+      "empty": "No chats yet. Send a message to start one.",
+      "options": "Options for {{name}}",
+      "rename": "Rename",
+      "delete": "Delete",
+      "renameTitle": "Rename chat",
+      "name": "Chat name",
+      "cancel": "Cancel",
+      "save": "Save",
+      "loadFailed": "Could not load your chats.",
+      "renameFailed": "Could not rename this chat.",
+      "deleteFailed": "Could not delete this chat."
     }
   },
   "runnerRoutines": {
@@ -438,18 +469,28 @@
     "power": "Power"
   },
   "dailyHealthMetrics": {
-    "title": "Daily Wearable Health Summary",
+    "charged": "Charged",
+    "drained": "Drained",
+    "racePredictions": "Race predictions",
+    "runningDetails": "Running details",
+    "recoveryTime": "Recovery: {{val}} h",
+    "recoveryTimeTitle": "Recovery time",
+    "heartRateRecovery": "1 min recovery: {{val}}",
+    "heartRateRecoveryTitle": "1-min HR recovery",
+    "chronicLabel": "chronic",
+    "ratioLabel": "ratio",
+    "title": "Wearable summary",
     "bodyBattery": "Body Battery",
-    "peak": "peak",
-    "low": "low: {{val}}",
+    "peak": "Peak",
+    "lowLabel": "Low",
     "avgStress": "Avg Stress",
+    "maxStress": "Max Stress",
     "max": "Max: {{val}}",
     "restingHr": "Resting HR",
-    "recovery": "Recovery: {{val}}",
-    "vo2Max": "VO2 Max",
-    "fitnessAge": "Fit Age: {{val}}",
+    "vo2Max": "VO₂ Max",
+    "fitnessAge": "Fitness age: {{val}}",
+    "fitnessAgeTitle": "Fitness age",
     "readiness": "Readiness",
-    "recHours": "Rec: {{val}}",
     "trainingLoad": "Training Load",
     "acute": "acute",
     "ratio": "Ratio: {{val}}",
@@ -457,7 +498,7 @@
     "empty": "No wearable data synced for this day.",
     "skinTemp": "Skin Temperature",
     "weekly": "weekly",
-    "low2": "(low: {{val}})",
+    "weeklyDetail": "Weekly: {{val}}",
     "runningFitness": "Running fitness",
     "race5k": "5K",
     "race10k": "10K",
@@ -466,7 +507,9 @@
     "enduranceScore": "Endurance",
     "hillScore": "Hill",
     "lactateThreshold": "Lactate threshold",
-    "bpmUnit": "bpm"
+    "bpmUnit": "bpm",
+    "hoursUnit": "h",
+    "yearsUnit": "years"
   },
   "foodCsvImport": {
     "title": "Import Food Data",
@@ -5542,7 +5585,6 @@
     "mealsLoadError": "Failed to load meal entries.",
     "updateError": "Failed to update entry.",
     "updateSuccess": "Entry updated.",
-    "wearableHealthSummary": "Daily Wearable Health Summary",
     "entryPhoto": "Photos for this entry",
     "entryPhotoAlt": "Diary entry photo",
     "addEntryPhoto": "Add photo",
@@ -7556,6 +7598,22 @@
       "windowEvents": "Events in view"
     },
     "oralCareTab": "Oral care",
+    "trim": {
+      "action": "Trim",
+      "title": "Trim activity",
+      "description": "The shaded parts will be removed. You can undo this at any time.",
+      "suggestedTooFast": "The end is faster than a person can run, so the end handle has been placed where that starts.",
+      "suggestedStopped": "The recording stays in one place at the end, so the end handle has been placed where you stopped.",
+      "speedChart": "Speed over time",
+      "start": "Start",
+      "end": "End",
+      "distance": "Distance",
+      "time": "Time",
+      "pace": "Pace",
+      "trimmed": "Trimmed",
+      "undo": "Undo",
+      "failed": "Could not change the activity."
+    },
     "bowelTab": "Bowel"
   },
   "sleepHealth": {
@@ -10287,7 +10345,9 @@
     "mealUnavailable": "Meal unavailable",
     "linkedMealServingMeal": "Linked meal: {{meal}} ({{serving}}) • {{mealType}}",
     "linkedMealServing": "Linked meal: {{meal}} ({{serving}})",
-    "mealNeedsVolume": "Enter the glass volume for a meal drink."
+    "mealNeedsVolume": "Enter the glass volume for a meal drink.",
+    "quickAddToggle": "Show in Quick-Add Drinks",
+    "quickAddHint": "Shows as a one-tap drink button on the Dashboard and Diary. Quick-add presets cannot be the primary water container."
   },
   "homeFasting": {
     "startNew": "Start a New Fast",
@@ -10783,6 +10843,7 @@
     "title": "Quick-Add Drink Presets",
     "description": "One-tap presets for common caffeinated and alcoholic beverages",
     "addFromCatalog": "Add from Catalog",
+    "addCustom": "Add Custom Preset",
     "catalogTitle": "Drink Preset Catalog",
     "catalogDescription": "Choose a preset to add to your quick-add drink buttons.",
     "presetAdded": "Preset added successfully.",
@@ -10917,6 +10978,7 @@
   },
   "adaptiveCoaching": {
     "reasons": {
+      "timeOff": "Lighter for now: you are coming back after time off.",
       "painReported": "Lighter today: you reported pain here last time.",
       "painRepeated": "Lighter today: pain here two sessions running. Consider an alternative.",
       "sessionPain": "Holding weight: you reported discomfort in your last workout.",
@@ -11364,6 +11426,7 @@
     "weeks_other": "{{count}} weeks",
     "days_one": "{{count}} day",
     "days_other": "{{count}} days",
+    "weeksWithOff": "{{weeks}}, {{off}} off",
     "daysPerWeek_one": "Workout days per week, last {{count}} week",
     "daysPerWeek_other": "Workout days per week, last {{count}} weeks",
     "chartLabel": "Workout days per week",
@@ -12803,6 +12866,83 @@
       "failed": "That did not work. Please try again."
     }
   },
+  "timeOff": {
+    "line": {
+      "stillOff": "Still taking time off?",
+      "until": "Time off until {{date}}",
+      "since": "Time off since {{date}}",
+      "easy": "Easy training only, when you feel like it.",
+      "better": "No fever for a day, and feeling better?",
+      "welcome": "Welcome back. Take it gently at first?",
+      "returning": "Easing back into training",
+      "liftsUntil": "Lighter strength sessions until {{date}}.",
+      "planned": "Time off planned: {{from}} to {{until}}",
+      "plannedFrom": "Time off planned from {{from}}",
+      "ask": "Taking a break?",
+      "newPlanBelow": "After this long, starting a new plan below is a fair choice too.",
+      "newPlan": "Or start a new plan"
+    },
+    "actions": {
+      "back": "I'm back",
+      "stillOff": "Still off",
+      "extend": "Extend",
+      "change": "Change",
+      "better": "Yes, feeling better",
+      "notYet": "Not yet",
+      "ease": "Come back gently",
+      "skip": "Carry on as planned",
+      "cancel": "Cancel time off",
+      "take": "Take time off",
+      "no": "No"
+    },
+    "past": {
+      "row": "{{from}} to {{until}} · {{reason}}",
+      "remove": "Remove this time off"
+    },
+    "dialog": {
+      "changeTitle": "Change time off",
+      "title": "Take time off",
+      "intro": "Training waits for you and your streak is kept. Food, water and medication carry on as usual.",
+      "why": "Why",
+      "private": "Only you see the reason. People you share with see the days off.",
+      "from": "First day off",
+      "until": "Last day off",
+      "sickRest": "Rest while you are sick. No training is offered until you say you feel better.",
+      "during": "During it",
+      "nothing": "Nothing",
+      "easy": "Easy only",
+      "finishMoves": "Your program stays where it is. It would finish on {{after}} instead of {{before}}.",
+      "placeKept": "Your program stays where it is until you are back.",
+      "raceInside": "Your goal date falls inside this time off, and it does not move.",
+      "pastRace": "Your goal date does not move, so the last workouts no longer fit before it. The program page shows your options.",
+      "garmin": "Workouts already sent to Garmin stay on its calendar.",
+      "save": "Save",
+      "start": "Take time off",
+      "notSure_one": "Not sure yet. Ask me again every {{count}} day.",
+      "notSure_other": "Not sure yet. Ask me again every {{count}} days."
+    },
+    "reason": {
+      "sick": "Sick",
+      "away": "Away",
+      "break": "Just need a break"
+    },
+    "plan": {
+      "oneSetFewer": "Your first strength session has one set fewer.",
+      "halfSetsLighter": "Strength sessions have about half the sets at {{percent}}% of the weight for {{days}} days.",
+      "halfSets": "Strength sessions have about half the sets for {{days}} days.",
+      "runsShorterEasy_one": "Your next workout is {{percent}}% shorter, with no hard parts.",
+      "runsShorterEasy_other": "Your next {{count}} workouts are {{percent}}% shorter, with no hard parts.",
+      "runsShorter_one": "Your next workout is {{percent}}% shorter.",
+      "runsShorter_other": "Your next {{count}} workouts are {{percent}}% shorter.",
+      "runsEasy_one": "Your next workout is an easy one.",
+      "runsEasy_other": "Your next {{count}} workouts are easy ones."
+    },
+    "errors": {
+      "overlap": "You already have time off on some of these days.",
+      "save": "Could not save your time off. Please try again."
+    },
+    "day": "Time off"
+  },
   "trainingPrograms": {
     "season": {
       "heading": "Season plan: {{race}} on {{date}}",
@@ -12975,6 +13115,7 @@
       "skip": "Skip",
       "startClear": "Start today",
       "startDay": "First workout",
+      "startDayOff": "Your next workout waits until your time off ends.",
       "startDayPast": "Started {{date}}. Your next workout is scheduled from today.",
       "startDaySet": "Starts {{date}}. Nothing shows in the Diary before then.",
       "startDayToday": "Starts today, {{date}}. Pick a later date if you want to begin then.",

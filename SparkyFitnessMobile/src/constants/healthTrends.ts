@@ -1,4 +1,5 @@
 import type { FeatureKey } from '@workspace/shared';
+import type { RootStackParamList } from '../types/navigation';
 
 /**
  * Every graph the Health Trends pager can show, in factory-default order.
@@ -62,4 +63,23 @@ export const HEALTH_TREND_FEATURES: Partial<
   Record<HealthTrendKey, FeatureKey>
 > = {
   bloodPressure: 'bloodPressure',
+};
+
+/**
+ * The Reports screen a graph's "See More" link opens, for the graphs that have a
+ * dedicated Reports screen. A key absent here (vo2max has no Reports entry) shows no
+ * link at all.
+ */
+export const HEALTH_TREND_REPORT_LINKS: Partial<
+  Record<HealthTrendKey, keyof RootStackParamList>
+> = {
+  steps: 'MeasurementsReport',
+  weight: 'MeasurementsReport',
+  expenditure: 'MeasurementsReport',
+  sleep: 'SleepAnalytics',
+  hydration: 'HydrationReport',
+  calories: 'NutritionReport',
+  heartRate: 'HeartRateReport',
+  mood: 'MoodReport',
+  bloodPressure: 'BloodPressure',
 };

@@ -43,6 +43,8 @@ A meal's recipe details (steps, prep and cook times, tags and source link) are p
 
 The dated meal planner follows the **Manage Diary** permission: someone who can manage your diary can plan your days, log planned meals into your diary, copy weeks and fill a week from one of your repeating plans. Adding planned meals to a shopping list is yours alone, because the shopping list is private.
 
+[Trimming a recorded activity](/features/exercises/gps-activity-recording) and undoing a trim are only for you. Someone who can manage your diary does not get the trim controls or the full recording.
+
 Mealie ingredient imports and nutrition sync are available only for your own account. Family delegates can use the resulting reusable meals and diary snapshots through the normal meal-library and diary permissions. Recipe-provider credentials, saved source-food mappings and integration provenance are private, even when a meal is shared. Editing or logging a meal never changes the original Mealie recipe or an earlier diary entry.
 
 Saved Mealie matches are suggestions for each new preparation and require confirmation again. The provider owner can inspect and forget saved choices in the ingredient-import browser or forget an individual suggestion while reviewing a recipe. Forgetting a choice does not change an existing meal or diary entry; delegates cannot view or remove these private choices.
@@ -168,6 +170,7 @@ Certain tables contain private user data that is **never** accessible to any fam
 - Running goals (`run_goals` table): your weekly running distance target and the race you are counting down to. Like the run program, they are personal and never shared or delegated.
 - Race log (`races` table): the races you have run or entered, your results, notes and the run linked to each. It is personal and never shared or delegated.
 - Season plan (`training_blocks` table): the blocks of training that lead up to your race, with their dates, run days and lifting days. Like the run program, it is personal and never shared or delegated.
+- Time off from training (`training_breaks` table): the dates you are sick, away or taking a break, and why. The reason is yours alone. Someone who can view your reports sees only the dates, as "Time off", in the training calendar and the consistency card.
 - Your own run plans (`custom_run_programs` table): plans you wrote yourself, with their names and workouts. They are personal, so they are never shared or delegated.
 - Running fitness tests (`fitness_tests` table): your 5K time trials, 30-minute runs and Cooper tests (outdoors or on a treadmill), their results and the training paces each one gave. They are personal training data, so they are never shared or delegated, and they are not available while you act on behalf of someone else.
 - Activity map (`exercise_entry_map_lines` table): the map of everywhere you have recorded a GPS activity. It shows where you live, so it is never shared or delegated, even with `can_view_reports`, and it is not there while you act on behalf of someone else.

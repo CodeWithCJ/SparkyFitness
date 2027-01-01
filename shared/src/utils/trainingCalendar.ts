@@ -10,6 +10,7 @@ import {
   type TrainingCalendarResponse,
 } from '../schemas/api/TrainingCalendar.api.zod.ts';
 import type { ActivitySport } from './activitySport.ts';
+import { isPausedDay, type DayPause } from './dayPauses.ts';
 import { projectRuns, type ProgramSchedule } from './runProgramSchedule.ts';
 import { byProgramActivity, type ProgramActivity } from './runPrograms.ts';
 import { addDays, compareDays, dayOfWeek, daysBetween } from './timezone.ts';
@@ -265,17 +266,23 @@ export function matchPlan(
   slots: readonly PlanSlot[],
   entries: readonly CalendarEntry[],
   today: string,
-  zoneFloors: readonly number[] = percentMaxFloors(FALLBACK_MAX_HR)
+  zoneFloors: readonly number[] = percentMaxFloors(FALLBACK_MAX_HR),
+  /** Time off: what was planned on these days is not missed. */
+  pauses: readonly DayPause[] = []
 ): { planned: PlannedItem[]; completed: CompletedItem[] } {
-  const ordered = [...slots].sort(
-    (a, b) => compareDays(a.day, b.day) || a.id.localeCompare(b.id)
-  );
   const free = entries
     // A session written ahead and not started is still to come.
     .filter(
       (entry) =>
         !isPassiveEntry(entry) &&
         !(entry.untouched && compareDays(entry.day, today) >= 0)
+    )
+    .sort((a, b) => compareDays(a.day, b.day) || a.id.localeCompare(b.id));
+  const activeDays = new Set(free.map((entry) => entry.day));
+  // Nothing is planned on a day off, unless the person trained anyway.
+  const ordered = slots
+    .filter(
+      (slot) => !isPausedDay(slot.day, pauses) || activeDays.has(slot.day)
     )
     .sort((a, b) => compareDays(a.day, b.day) || a.id.localeCompare(b.id));
   // Indexes, so matching costs about the number of slots plus entries rather
@@ -378,7 +385,10 @@ export function matchPlan(
   const loadOf = (entry: CalendarEntry) =>
     entry.load ?? sessionLoad(entry, zoneFloors);
 
-  const planned: PlannedItem[] = ordered.map((slot) => {
+  const kept = ordered.filter(
+    (slot) => matched.has(slot.id) || !isPausedDay(slot.day, pauses)
+  );
+  const planned: PlannedItem[] = kept.map((slot) => {
     const found = matched.get(slot.id);
     const minutes = found
       ? found.entries.reduce((sum, e) => sum + e.durationMinutes, 0)
@@ -644,6 +654,7 @@ export function programSlots(
       }
     } else if (
       !doneToday &&
+      !isPausedDay(today, schedule.pauses) &&
       compareDays(today, from) >= 0 &&
       compareDays(today, end) <= 0 &&
       (!schedule.startDay || compareDays(today, schedule.startDay) >= 0) &&
@@ -689,7 +700,11 @@ export function programSlots(
       compareDays(day, walkEnd) <= 0;
       day = addDays(day, 1)
     ) {
-      if (!runDays.has(dayOfWeek(day))) continue;
+      // A day off is no run day, so a workout done just after it does not claim
+      // it and then lose it.
+      if (!runDays.has(dayOfWeek(day)) || isPausedDay(day, schedule.pauses)) {
+        continue;
+      }
       const before = completions.filter((c) => compareDays(c.day, day) < 0);
       const last = before.at(-1);
       const index = Math.min(
@@ -821,19 +836,60 @@ export function weeklyPlanSlots(
 }
 
 /**
+ * How many days from `from` to `to`, both included, fall on one of `weekdays`
+ * and are off. The work depends on the number of pauses, not on the length of
+ * the range.
+ */
+function pausedTrainingDays(
+  from: string,
+  to: string,
+  weekdays: ReadonlySet<number>,
+  pauses: readonly DayPause[]
+): number {
+  const spans = pauses
+    .map((p) => ({
+      start: compareDays(p.start, from) > 0 ? p.start : from,
+      end: p.end === null || compareDays(p.end, to) > 0 ? to : p.end,
+    }))
+    .filter((s) => compareDays(s.start, s.end) <= 0)
+    .sort((a, b) => compareDays(a.start, b.start));
+  let count = 0;
+  let covered: string | null = null;
+  for (const span of spans) {
+    // Overlapping pauses count each day once.
+    const start =
+      covered !== null && compareDays(span.start, covered) <= 0
+        ? addDays(covered, 1)
+        : span.start;
+    if (compareDays(start, span.end) > 0) continue;
+    const length = daysBetween(start, span.end) + 1;
+    count += Math.floor(length / 7) * weekdays.size;
+    for (let i = 0; i < length % 7; i++) {
+      if (weekdays.has(dayOfWeek(addDays(start, i)))) count++;
+    }
+    if (covered === null || compareDays(span.end, covered) > 0) {
+      covered = span.end;
+    }
+  }
+  return count;
+}
+
+/**
  * The coming sessions of a sequential plan, laid in order onto its training
  * days from `from` on and starting over after the last one. `next` holds the
  * assignments still to do in the session that is due; the ones after it are
  * whole sessions. Only slots between `start` and `end` are returned, and none
  * when the plan has no training days. A missed session stays due, so the rest
- * move along with it.
+ * move along with it. A day off is skipped without using up a session, so the
+ * rotation carries on where it was.
  */
 export function sequentialPlanSlots(
   template: PlanTemplateInput,
   next: readonly PlanAssignmentInput[],
   from: string,
   start: string,
-  end: string
+  end: string,
+  pauses: readonly DayPause[] = []
 ): PlanSlot[] {
   const days = new Set(template.trainingDays ?? []);
   if (template.scheduleType !== 'sequential' || days.size === 0) return [];
@@ -856,13 +912,21 @@ export function sequentialPlanSlots(
   // any distance ahead.
   const weeksAhead = Math.max(0, Math.floor(daysBetween(first, start) / 7));
   let done = weeksAhead * days.size;
+  if (pauses.length > 0 && weeksAhead > 0) {
+    done -= pausedTrainingDays(
+      first,
+      addDays(first, weeksAhead * 7 - 1),
+      days,
+      pauses
+    );
+  }
   const slots: PlanSlot[] = [];
   for (
     let day = addDays(first, weeksAhead * 7);
     compareDays(day, last) <= 0;
     day = addDays(day, 1)
   ) {
-    if (!days.has(dayOfWeek(day))) continue;
+    if (!days.has(dayOfWeek(day)) || isPausedDay(day, pauses)) continue;
     const session = order[(offset + done) % order.length]!;
     const whole = sessions.get(session)!;
     const assignments = done === 0 && next.length > 0 ? next : whole;

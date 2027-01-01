@@ -447,6 +447,7 @@ const IN_CHAT = 'chat_id IS NOT DISTINCT FROM $3::uuid';
 // A coach's thread is the rows whose metadata.coach_id is that coach. The
 // server sets the marker; the main Sparky thread (coachId null) leaves them
 // out, so an older app that knows nothing about coaches never shows them.
+// The ID is asked for in lower case, but older rows can hold it in capitals.
 async function getChatHistoryByUserId(
   userId: string,
   accountUserId: string = userId,
@@ -466,7 +467,7 @@ async function getChatHistoryByUserId(
          SELECT * FROM sparky_chat_history WHERE user_id = $1 AND ${IN_ACCOUNT}
            AND ${IN_CHAT}
            AND metadata->>'turnHidden' IS DISTINCT FROM 'true'
-           AND COALESCE(metadata->>'coach_id', '') = $4
+           AND COALESCE(lower(metadata->>'coach_id'), '') = $4
          ORDER BY created_at DESC LIMIT 50
        ) m
        LEFT JOIN LATERAL (
@@ -609,11 +610,10 @@ export async function isOwnChat(
     client.release();
   }
 }
-// A prompt whose turn can still save something. A stopped turn still saves its
-// approval.
+// A prompt whose turn can still save something. A stopped one saves what was
+// written so far.
 const UNFINISHED_PROMPT = `message_type = 'user' AND metadata->>'turnId' IS NOT NULL
-  AND (metadata->>'turnState' IS NULL
-       OR (metadata->>'turnState' = 'cancelled' AND metadata->>'approvalClaimed' = 'true'))`;
+  AND (metadata->>'turnState' IS NULL OR metadata->>'turnState' = 'cancelled')`;
 
 // Taken before deleting `messages`. Waits for an answer being saved
 // (completeChatTurn updates its prompt first), so it is deleted too. A later one
@@ -704,6 +704,28 @@ async function clearAllChatHistory(
 ) {
   await deleteOriginalChat(userId, accountUserId, 'TRUE');
   return true;
+}
+
+// Clears one coach's thread. Coaches speak only in the person's own account.
+export async function clearCoachThread(
+  userId: string,
+  coachId: string
+): Promise<void> {
+  const thread = `user_id = $1 AND ${IN_ACCOUNT} AND lower(metadata->>'coach_id') = $3`;
+  await withTransaction({ targetUserId: userId }, async (db) => {
+    // Waits for an answer being saved, as lockForDelete does.
+    await lockDeletes(db, userId);
+    await db.query(
+      `SELECT 1 FROM sparky_chat_history
+       WHERE ${thread} AND ${UNFINISHED_PROMPT} FOR UPDATE`,
+      [userId, userId, coachId]
+    );
+    await db.query(`DELETE FROM sparky_chat_history WHERE ${thread}`, [
+      userId,
+      userId,
+      coachId,
+    ]);
+  });
 }
 
 // Leaves out hidden turns and coach threads, which are not chats.
@@ -993,7 +1015,12 @@ export async function settleFailedApprovalTurn(
   id: string,
   actor: string,
   errorText: string,
-  assistant: { id: string; parts: unknown[] }
+  assistant: {
+    id: string;
+    parts: unknown[];
+    /** Saved in place of `parts` when the turn was stopped. */
+    stopped?: { content: string; parts: unknown[] };
+  }
 ): Promise<'cancelled' | 'gone' | { error: string } | undefined> {
   return withTurnLock(id, actor, async (client) => {
     const {
@@ -1028,14 +1055,22 @@ export async function settleFailedApprovalTurn(
        WHERE id=$1 AND user_id=$2 AND message_type='user'`,
       [id, actor, error]
     );
-    // Only parts change. The original reply, its metadata and its turn ID stay
-    // intact, including after Stop wins while a tool is running.
+    // The original reply, its metadata and its turn ID stay intact, including
+    // after Stop wins while a tool is running. Stop adds what was written since.
+    const stopped =
+      prompt.state === 'cancelled' ? assistant.stopped : undefined;
     const saved = await client.query(
-      `UPDATE sparky_chat_history answer SET parts=$4::jsonb
+      `UPDATE sparky_chat_history answer SET parts=$4::jsonb, content=COALESCE(NULLIF($5, ''), answer.content)
        FROM sparky_chat_history prompt
        WHERE prompt.id=$1 AND prompt.user_id=$2 AND prompt.message_type='user'
          AND answer.id=$3 AND ${APPROVAL_IN_TURN}`,
-      [id, actor, assistant.id, JSON.stringify(assistant.parts)]
+      [
+        id,
+        actor,
+        assistant.id,
+        JSON.stringify(stopped?.parts ?? assistant.parts),
+        stopped?.content ?? null,
+      ]
     );
     if (saved.rowCount !== 1)
       throw new Error('Approval continuation disappeared.');
@@ -1087,6 +1122,47 @@ export async function completeChatTurn(
         [...args, updated.rows[0].chat_id]
       );
     }
+    return true;
+  });
+}
+
+// Keeps what was written before Stop. The prompt stays cancelled.
+export async function saveStoppedAnswer(
+  id: string,
+  actor: string,
+  answer: {
+    id: string;
+    content: string;
+    parts: unknown[];
+    metadata: object;
+  }
+) {
+  return withTurnLock(id, actor, async (client) => {
+    // Locked first, as in completeChatTurn: a delete may be running. After one,
+    // Stop leaves a hidden claim in place of the prompt, which gets no answer.
+    const prompt = await client.query(
+      `SELECT 1 FROM sparky_chat_history
+       WHERE id = $1 AND user_id = $2 AND message_type = 'user'
+         AND metadata->>'turnState' = 'cancelled'
+         AND metadata->>'turnHidden' IS DISTINCT FROM 'true' FOR UPDATE`,
+      [id, actor]
+    );
+    if (!prompt.rowCount) return false;
+    // A tool can hold up the end of a stopped turn, and the next message may be
+    // sent by then. This belongs before it.
+    await client.query(
+      `INSERT INTO sparky_chat_history (id,user_id,content,parts,metadata,chat_id,message_type,created_at)
+       SELECT $3,$2,$4,$5,$6,chat_id,'assistant',created_at + interval '1 millisecond'
+       FROM sparky_chat_history WHERE id = $1 AND user_id = $2`,
+      [
+        id,
+        actor,
+        answer.id,
+        answer.content,
+        JSON.stringify(answer.parts),
+        JSON.stringify(answer.metadata),
+      ]
+    );
     return true;
   });
 }

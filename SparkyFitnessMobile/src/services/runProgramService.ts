@@ -17,6 +17,7 @@ import {
   type ProgramStatus,
   type RunProgramAdjustment,
   type RunProgramResponse,
+  type TimeOffDays,
 } from '@workspace/shared';
 import { queryClient } from '../hooks/queryClient';
 import { accountGeneration } from '../offline/accountGeneration';
@@ -339,6 +340,8 @@ export function useRunProgram(queryEnabled = true): {
     days: number[];
     startDay: string | null;
     endDay: string | null;
+    /** Time off: nothing falls on these days. */
+    pauses?: readonly TimeOffDays[];
   };
   /** The local day a program workout was last completed, or null. */
   doneDay: string | null;
@@ -370,15 +373,18 @@ export function useRunProgram(queryEnabled = true): {
       days: data?.run_days ?? [],
       startDay: data?.start_date ?? null,
       endDay: data?.end_date ?? null,
+      pauses: data?.pauses,
     },
     doneDay: data?.last_done_date ?? null,
     pendingEffort:
       pending && data
         ? { programId: data.program_id, index: pending.index }
         : null,
-    effortSuggestion: data
-      ? suggestFromEffort(data.effort_log, data.next_index)
-      : null,
+    // Time off and the way back decide how hard it is, not the last ratings.
+    effortSuggestion:
+      data && !data.time_off_quiet
+        ? suggestFromEffort(data.effort_log, data.next_index)
+        : null,
     loaded: isSuccess,
     isError,
     refetch,

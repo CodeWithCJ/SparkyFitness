@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 import PagerView from 'react-native-pager-view';
-import type { HealthTrendKey } from '../constants/healthTrends';
+import {
+  HEALTH_TREND_REPORT_LINKS,
+  type HealthTrendKey,
+} from '../constants/healthTrends';
+import { TREND_RANGE_DAYS } from '../utils/trendRange';
 import type {
   CaloriesTrendSeries,
   HeartRateTrendSeries,
@@ -28,7 +32,9 @@ import type {
 } from '../types/healthTrends';
 import CaloriesBarChart from './CaloriesBarChart';
 import HydrationBarChart from './HydrationBarChart';
-import SleepTimelineChart from './SleepTimelineChart';
+import SleepTimelineChart, {
+  type SleepTimelineChartNavigation,
+} from './SleepTimelineChart';
 import StepsBarChart from './StepsBarChart';
 import Vo2MaxLineChart from './Vo2MaxLineChart';
 import WeightLineChart from './WeightLineChart';
@@ -75,6 +81,7 @@ type HealthTrendsPagerProps = {
   customReports?: readonly CustomReportResponse[];
   activePage: number;
   onPageSelected: (page: number) => void;
+  navigation: SleepTimelineChartNavigation;
 };
 
 type HealthTrendPage = {
@@ -155,11 +162,43 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
   customReports = NO_CUSTOM_REPORTS,
   activePage,
   onPageSelected,
+  navigation,
 }) => {
   const { t } = useTranslation();
 
+  // A graph with no dedicated report (vo2max has none, and pinned custom reports are
+  // handled separately) gets no handler, so its chart hides the See More link.
+  const seeMoreHandler = useCallback(
+    (key: HealthTrendKey): (() => void) | undefined => {
+      const reportRoute = HEALTH_TREND_REPORT_LINKS[key];
+      if (!reportRoute) return undefined;
+      return () => {
+        const params =
+          reportRoute === 'BloodPressure'
+            ? { initialDays: TREND_RANGE_DAYS[range] }
+            : { range };
+        // `navigation.navigate`'s overloads resolve per-route-name; a route name read
+        // from the report-links map can't line up with one specific overload, so the
+        // call is made through a plain, narrowed signature instead.
+        (
+          navigation.navigate as (
+            screen: string,
+            params?: Record<string, unknown>
+          ) => void
+        )(reportRoute, params);
+      };
+    },
+    [navigation, range]
+  );
+
   const renderTrend: Record<HealthTrendKey, () => React.ReactElement> = {
-    steps: () => <StepsBarChart {...steps} range={range} />,
+    steps: () => (
+      <StepsBarChart
+        {...steps}
+        range={range}
+        onSeeMore={seeMoreHandler('steps')}
+      />
+    ),
     weight: () => (
       <WeightLineChart
         {...weight}
@@ -167,31 +206,56 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
         unit={weightUnit}
         goal={weightGoal}
         trendOptions={weightTrendOptions}
+        onSeeMore={seeMoreHandler('weight')}
       />
     ),
-    sleep: () => <SleepTimelineChart {...sleep} range={range} />,
+    sleep: () => (
+      <SleepTimelineChart
+        {...sleep}
+        range={range}
+        navigation={navigation}
+        onSeeMore={seeMoreHandler('sleep')}
+      />
+    ),
     hydration: () => (
       <HydrationBarChart
         {...hydration}
         range={range}
         unit={waterUnit}
         goals={hydrationGoals}
+        onSeeMore={seeMoreHandler('hydration')}
       />
     ),
     calories: () => (
-      <CaloriesBarChart {...calories} range={range} goals={calorieGoals} />
+      <CaloriesBarChart
+        {...calories}
+        range={range}
+        goals={calorieGoals}
+        onSeeMore={seeMoreHandler('calories')}
+      />
     ),
-    heartRate: () => <HeartRateLineChart {...heartRate} range={range} />,
+    heartRate: () => (
+      <HeartRateLineChart
+        {...heartRate}
+        range={range}
+        onSeeMore={seeMoreHandler('heartRate')}
+      />
+    ),
     vo2max: () => <Vo2MaxLineChart {...vo2max} range={range} />,
     mood: () => (
       <MoodLineChart
         {...mood}
         range={range}
         title={t('charts.mood.title', { defaultValue: 'Mood' })}
+        onSeeMore={seeMoreHandler('mood')}
       />
     ),
     bloodPressure: () => (
-      <BloodPressureLineChart {...bloodPressure} range={range} />
+      <BloodPressureLineChart
+        {...bloodPressure}
+        range={range}
+        onSeeMore={seeMoreHandler('bloodPressure')}
+      />
     ),
     expenditure: () => (
       <ExpenditureLineChart
@@ -200,6 +264,7 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
         isError={expenditure.isError}
         xLabels={range === '7d' ? '7d' : '30d90d'}
         compact
+        onSeeMore={seeMoreHandler('expenditure')}
       />
     ),
   };

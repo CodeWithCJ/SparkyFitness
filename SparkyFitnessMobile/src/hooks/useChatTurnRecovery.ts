@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import {
   ChatConnectionError,
@@ -20,8 +20,10 @@ import {
   mapHistoryToInitialMessages,
 } from '../services/api/chatApi';
 import {
+  hasAnswerTo,
   pendingHistoryTurn,
   recoverChatTurn,
+  waitForHistory,
   type TerminalChatTurn,
 } from '../services/api/chatTurnRecovery';
 
@@ -122,6 +124,8 @@ type Cancellation = {
   owner: ServerConfig;
   sending: boolean;
   retryRequested: boolean;
+  /** Its thread went on showing the answer, as it may end by itself first. */
+  isFollowed?: boolean;
 };
 const cancellations = new Set<Cancellation>();
 
@@ -135,6 +139,8 @@ export function useChatTurnRecovery(
   owner: ServerConfig,
   /** The coach whose thread this is; null is the main Sparky chat. */
   coachId: string | null,
+  /** The chat it is saved in, which a new one has only once it was sent. */
+  getChatId: () => string | null,
   seed: Seed,
   settledTurnId: string | undefined,
   onRecovered: (history: Seed, turnId: string) => void,
@@ -175,6 +181,10 @@ export function useChatTurnRecovery(
     }
   }, [owner, onError]);
   const reader = useRef<AbortController | undefined>(undefined);
+  // An answer is being written where this thread does not show it.
+  const [unseen, setUnseen] = useState<'answering' | 'stopping' | undefined>(
+    undefined
+  );
   const backgrounded = useRef(false);
   const interrupted = useRef(false);
   const reportedRuntimeError = useRef<string | undefined>(undefined);
@@ -183,7 +193,8 @@ export function useChatTurnRecovery(
   const recover = useCallback(async () => {
     const id = pending.current;
     if (!id || reader.current) return;
-    if (cancellationFor(owner, id)) {
+    const cancellation = cancellationFor(owner, id);
+    if (cancellation && !cancellation.isFollowed) {
       pending.current = undefined;
       return;
     }
@@ -198,13 +209,17 @@ export function useChatTurnRecovery(
         return;
       const readHistory = async () =>
         mapHistoryToInitialMessages(
-          await loadChatHistory(owner, signal, coachId)
+          await loadChatHistory(owner, signal, coachId, getChatId())
         );
       const result =
         terminal.current ??
-        (await recoverChatTurn(id, signal, readHistory, () =>
-          readReplay(owner, id, signal)
-        ));
+        (await recoverChatTurn(id, signal, readHistory, async () => {
+          setUnseen('answering');
+          const replay = await readReplay(owner, id, signal);
+          // It is over; only its text is still to be read.
+          if (replay !== 'pending' && !signal.aborted) setUnseen(undefined);
+          return replay;
+        }));
       if (
         !sameChatAccount(await getActiveServerConfig(), owner) ||
         signal.aborted
@@ -247,41 +262,17 @@ export function useChatTurnRecovery(
         onError(error instanceof Error ? error : Error(String(error)));
       }
     } finally {
-      if (reader.current === controller) reader.current = undefined;
-    }
-  }, [owner, coachId, onRecovered, onError]);
-
-  useEffect(() => {
-    function stopReader() {
-      reader.current?.abort();
-      reader.current = undefined;
-    }
-    if (AppState.currentState !== 'background') {
-      retryStops();
-      void recover();
-    }
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        if (backgrounded.current) {
-          retryStops();
-          void recover();
-        }
-        backgrounded.current = false;
-      } else if (state === 'background') {
-        backgrounded.current = true;
-        interrupted.current = !!pending.current;
-        stopReader();
+      if (reader.current === controller) {
+        reader.current = undefined;
+        setUnseen(undefined);
       }
-    });
-    return () => {
-      stopReader();
-      subscription.remove();
-    };
-  }, [recover, retryStops]);
+    }
+  }, [owner, coachId, getChatId, onRecovered, onError]);
 
   const begin = useCallback((recoverable: boolean) => {
     reader.current?.abort();
     reader.current = undefined;
+    setUnseen(undefined);
     interrupted.current = false;
     terminal.current = undefined;
     reportedRuntimeError.current = undefined;
@@ -298,9 +289,94 @@ export function useChatTurnRecovery(
         cancellations.add({ id, owner, sending: false, retryRequested: false });
       pending.current = undefined;
       reader.current?.abort();
+      reader.current = undefined;
+      setUnseen(undefined);
     }
     retryStops();
   }, [owner, retryStops]);
+
+  /** Ends an answer this thread does not show, then shows what there is. */
+  const stopUnseen = useCallback(async () => {
+    const id = pending.current;
+    if (!id) return;
+    stop();
+    const controller = new AbortController();
+    reader.current = controller;
+    const { signal } = controller;
+    setUnseen('stopping');
+    try {
+      do await waitForHistory(signal);
+      while (!signal.aborted && cancellationFor(owner, id)?.sending);
+      if (signal.aborted) return;
+      const undelivered = cancellationFor(owner, id);
+      if (undelivered) {
+        // That was reported, and is tried again later. Until then, go on with
+        // the answer, which can be stopped again.
+        undelivered.isFollowed = true;
+        pending.current = id;
+        return;
+      }
+      let history: Seed;
+      // Another server process saves what it has a little later. There is
+      // nothing to wait for when it had not written anything.
+      for (let tries = 1; ; tries++) {
+        history = mapHistoryToInitialMessages(
+          await loadChatHistory(owner, signal, coachId, getChatId())
+        );
+        if (tries === 3 || hasAnswerTo(id, history)) break;
+        await waitForHistory(signal);
+        if (signal.aborted) return;
+      }
+      if (
+        sameChatAccount(await getActiveServerConfig(), owner) &&
+        !signal.aborted
+      )
+        onRecovered(history, id);
+    } catch {
+      // It was stopped, but not loaded: try that again, and report it there.
+      if (!signal.aborted) pending.current = id;
+    } finally {
+      // Left for the background: what was written is loaded on return.
+      if (signal.aborted && backgrounded.current) pending.current ??= id;
+      if (reader.current === controller) {
+        reader.current = undefined;
+        setUnseen(undefined);
+        if (pending.current) void recover();
+      }
+    }
+  }, [owner, coachId, getChatId, stop, recover, onRecovered]);
+
+  useEffect(() => {
+    function stopReader() {
+      reader.current?.abort();
+      reader.current = undefined;
+      setUnseen(undefined);
+    }
+    function resume() {
+      // The thread or the app was left before this Stop was delivered.
+      if (pending.current && cancellationFor(owner, pending.current)) {
+        void stopUnseen();
+      } else {
+        retryStops();
+        void recover();
+      }
+    }
+    if (AppState.currentState !== 'background') resume();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        if (backgrounded.current) resume();
+        backgrounded.current = false;
+      } else if (state === 'background') {
+        backgrounded.current = true;
+        interrupted.current = !!pending.current;
+        stopReader();
+      }
+    });
+    return () => {
+      stopReader();
+      subscription.remove();
+    };
+  }, [owner, recover, retryStops, stopUnseen]);
 
   const finish = useCallback(
     (isAbort: boolean, isDisconnect: boolean, isError: boolean) => {
@@ -332,5 +408,5 @@ export function useChatTurnRecovery(
     },
     [onError, recover]
   );
-  return { begin, finish, handleError, stop };
+  return { begin, finish, handleError, stop, unseen, stopUnseen };
 }

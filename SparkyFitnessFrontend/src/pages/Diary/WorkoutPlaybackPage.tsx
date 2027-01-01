@@ -20,6 +20,7 @@ import {
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
+  easeExercisesForReturn,
   earlierSessionSetsOf,
   inventoryConfigFrom,
   workoutWeightUnit,
@@ -318,7 +319,16 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         links.map((link) => [link.exercise_id, link])
       );
 
-      const adjustedExercises = draft.exercises.map((exercise) => {
+      // Fewer sets on the way back from time off (none once a set is done).
+      const returnEase = signalsResponse?.return_ease ?? null;
+      const startExercises = resumed
+        ? draft.exercises
+        : easeExercisesForReturn(
+            draft.exercises,
+            workoutFormat,
+            draft.exercises.every(notStarted) ? returnEase : null
+          );
+      const adjustedExercises = startExercises.map((exercise) => {
         if (!notStarted(exercise)) return exercise;
         const signal =
           exercise.exercise_id != null
@@ -343,6 +353,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
             weightUnit,
             workoutFormat,
             inventory: plateInventory,
+            returnEase,
             link:
               exercise.exercise_id != null
                 ? linkByExercise.get(exercise.exercise_id)

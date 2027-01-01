@@ -481,6 +481,18 @@ export const nutrientDisplayPreferencesQueryKey = [
 ] as const;
 
 export const chatHistoryQueryKey = ['chatHistory'] as const;
+/** The original chat (null) keeps the root key; the other threads sit under it. */
+export const chatThreadQueryKey = (
+  coachId: string | null,
+  /** Undefined is a chat not saved yet, which has no messages to load. */
+  chatId: string | null | undefined
+) =>
+  coachId
+    ? ([...chatHistoryQueryKey, 'coach', coachId] as const)
+    : chatId === null
+      ? chatHistoryQueryKey
+      : ([...chatHistoryQueryKey, 'chat', chatId ?? 'new'] as const);
+export const sparkyChatsQueryKey = ['sparkyChats'] as const;
 
 export const coachSettingsQueryKey = ['coaches', 'settings'] as const;
 export const coachUnreadQueryKey = ['coaches', 'unread'] as const;
@@ -545,6 +557,8 @@ export const runEstimatesQueryKey = (today: string) =>
 /** Coordinates are rounded to two decimals, as the server sends them on. */
 export const weatherConditionsQueryKey = (lat: number, lon: number) =>
   ['weatherConditions', lat.toFixed(2), lon.toFixed(2)] as const;
+export const runWindowForecastQueryKey = (area: string) =>
+  ['runWindowForecast', area] as const;
 export const fitnessFatigueRootQueryKey = ['fitnessFatigue'] as const;
 export const fitnessFatigueQueryKey = (today: string) =>
   [...fitnessFatigueRootQueryKey, today] as const;
@@ -695,6 +709,8 @@ export const runningRecordsQueryKey = () =>
 
 /** The person's run program and place in it (server-backed). */
 export const runProgramQueryKey = ['runProgram'] as const;
+/** Time off from training (owner only). */
+export const trainingBreaksQueryKey = ['trainingBreaks'] as const;
 /** The person's running fitness tests and the paces they gave (server-backed). */
 export const fitnessTestsQueryKey = ['fitnessTests'] as const;
 /** The tests one recorded run can count as; under the tests key so a save refreshes it. */
@@ -809,3 +825,6 @@ export const hybridRaceLastAttemptQueryKey = (
     partNames,
     beforeSessionId ?? null,
   ] as const;
+
+/** Every GPS activity of the person, for My map. */
+export const activityMapQueryKey = ['activityMap'] as const;

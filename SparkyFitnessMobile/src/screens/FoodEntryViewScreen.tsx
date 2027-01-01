@@ -26,6 +26,7 @@ import FadeView from '../components/FadeView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../components/Icon';
+import { useQuantityKeypad } from '../components/QuantityKeypad';
 import StepperInput from '../components/StepperInput';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import BottomSheetPicker from '../components/BottomSheetPicker';
@@ -222,6 +223,13 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   const scrollDailyTotals = useWrapLiveDailyTotals();
   const { fontScale } = useWindowDimensions();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
+  const {
+    field: quantityField,
+    pad: quantityPad,
+    scrollRef: quantityScrollRef,
+  } = useQuantityKeypad({
+    bottomInset: activeWorkoutBarPadding,
+  });
   const { profile } = useProfile();
   const calendarRef = useRef<CalendarSheetRef>(null);
   const timeSheetRef = useRef<TimeSheetRef>(null);
@@ -837,13 +845,12 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
     }
   };
 
-  const adjustQuantity = (delta: number) => {
+  const adjustQuantity = (delta: number, text: string) => {
     if (quantityLocked) return;
-    updateEdit({
-      quantityText: String(
-        nextQuantity(quantity, delta, displayValues.servingSize)
-      ),
-    });
+    const value = parseDecimalInput(text) || 0;
+    const next = String(nextQuantity(value, delta, displayValues.servingSize));
+    updateEdit({ quantityText: next });
+    return next;
   };
 
   const navigateToNutritionForm = () => {
@@ -1299,6 +1306,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       {!scrollDailyTotals && dailyTotals}
 
       <ScrollView
+        ref={quantityScrollRef}
         className="flex-1"
         keyboardShouldPersistTaps={
           isEditing && scrollDailyTotals ? 'handled' : undefined
@@ -1342,11 +1350,12 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
               <View className="mt-3">
                 <View className="flex-row flex-wrap items-center">
                   <StepperInput
+                    keypad={quantityField}
                     value={quantityText}
                     onChangeText={updateQuantityText}
                     onBlur={clampQuantity}
-                    onIncrement={() => adjustQuantity(1)}
-                    onDecrement={() => adjustQuantity(-1)}
+                    onIncrement={(text) => adjustQuantity(1, text)}
+                    onDecrement={(text) => adjustQuantity(-1, text)}
                     keyboardType="decimal-pad"
                     inputWidth={Math.max(56, Math.ceil(44 * fontScale))}
                     controlHeight={Math.max(40, Math.ceil(24 * fontScale))}
@@ -1952,6 +1961,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
           </Button>
         </Animated.View>
       </ScrollView>
+      {quantityPad}
 
       <FoodUnitAmountSheet
         name={newUnitName}

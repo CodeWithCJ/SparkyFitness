@@ -3,7 +3,6 @@ import {
   AppState,
   DeviceEventEmitter,
   Modal,
-  Pressable,
   ScrollView,
   Text,
   View,
@@ -138,12 +137,11 @@ export default function HealthImportConsent() {
         onPress={dismiss}
         accessibilityLabel={t('common.dismiss', { defaultValue: 'Dismiss' })}
       >
-        <Pressable
-          accessible={false}
-          onPress={() => {}}
-          className="bg-surface rounded-2xl w-full max-w-md self-center"
-        >
-          <ScrollView contentContainerClassName="p-5 gap-3">
+        <View className="bg-surface rounded-2xl w-full max-w-md self-center shrink">
+          <ScrollView
+            className="grow-0 shrink"
+            contentContainerClassName="p-5 gap-3"
+          >
             <Text className="text-xl font-semibold text-text-primary">
               {t('syncScreen.importConsent.title', {
                 defaultValue: 'Send health data to this account?',
@@ -181,6 +179,10 @@ export default function HealthImportConsent() {
                   'Your metric choices stay on this phone even if you turn imports off. You can change them in Sync settings.',
               })}
             </Text>
+          </ScrollView>
+          {/* Outside the list: with many metrics the buttons were below the
+              fold, and closing the dialog without an answer asks again. */}
+          <View className="p-5 pt-3 gap-3 border-t border-border-subtle">
             {failed && (
               <Text accessibilityRole="alert" className="text-icon-danger">
                 {t('syncScreen.importConsent.error', {
@@ -203,8 +205,8 @@ export default function HealthImportConsent() {
                 defaultValue: 'Turn off imports',
               })}
             </Button>
-          </ScrollView>
-        </Pressable>
+          </View>
+        </View>
       </SafeAreaModalBackdrop>
     </Modal>
   );

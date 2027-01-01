@@ -10,6 +10,7 @@
  */
 import type { ExerciseRecentSessionSet } from '../schemas/api/ExerciseEntries.api.zod.ts';
 import type { PresetExerciseMachine } from '../schemas/api/GymMachines.api.zod.ts';
+import type { LiftReturnEase } from '../schemas/api/TrainingBreak.api.zod.ts';
 import type { ExerciseCoachingSignal } from '../schemas/api/WorkoutCoaching.api.zod.ts';
 import type { WorkoutFormat } from '../schemas/api/WorkoutPresets.api.zod.ts';
 import type { ProgressionEvaluationResult } from '../types/progression.ts';
@@ -19,6 +20,7 @@ import {
   adaptiveWeightStepKg,
   applyAdaptiveLoadFactorKg,
   decideAdaptiveAdjustment,
+  withReturnEase,
   type AdaptiveAdjustment,
 } from './adaptiveCoaching.ts';
 import { exerciseWeightUnit, type ExerciseUnits } from './exerciseUnits.ts';
@@ -654,6 +656,8 @@ export interface LiveAssumeSources {
   workoutFormat?: WorkoutFormat;
   /** Adaptive signals per library `exercise_id` (issue #1560). */
   coachingSignals?: Record<string, ExerciseCoachingSignal | null>;
+  /** Lighter sessions on the way back from time off, while they last. */
+  returnEase?: LiftReturnEase | null;
   /** Session exercise ids whose adaptive adjustment the user declined. */
   declinedAdaptive?: Record<string, true>;
   /**
@@ -672,7 +676,11 @@ export function liveAdaptiveAdjustment(
   exercise: Pick<SetTargetExercise, 'id' | 'exercise_id'>,
   sources: Pick<
     LiveAssumeSources,
-    'coachingSignals' | 'declinedAdaptive' | 'workoutFormat' | 'exerciseConfigs'
+    | 'coachingSignals'
+    | 'declinedAdaptive'
+    | 'workoutFormat'
+    | 'exerciseConfigs'
+    | 'returnEase'
   >
 ): AdaptiveAdjustment {
   if ((sources.workoutFormat ?? 'standard') !== 'standard') {
@@ -681,11 +689,16 @@ export function liveAdaptiveAdjustment(
   if (sources.declinedAdaptive?.[String(exercise.id)]) {
     return NO_ADAPTIVE_ADJUSTMENT;
   }
-  if (exercise.exercise_id == null) return NO_ADAPTIVE_ADJUSTMENT;
-  return adaptiveAdjustmentForMode(
-    decideAdaptiveAdjustment(sources.coachingSignals?.[exercise.exercise_id]),
-    sources.exerciseConfigs?.[String(exercise.id)]?.progression_mode
-  );
+  const fromSignals =
+    exercise.exercise_id == null
+      ? NO_ADAPTIVE_ADJUSTMENT
+      : adaptiveAdjustmentForMode(
+          decideAdaptiveAdjustment(
+            sources.coachingSignals?.[exercise.exercise_id]
+          ),
+          sources.exerciseConfigs?.[String(exercise.id)]?.progression_mode
+        );
+  return withReturnEase(fromSignals, sources.returnEase);
 }
 
 /**

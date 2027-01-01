@@ -3843,6 +3843,29 @@ CREATE TABLE public.exercise_entry_distance_series (
 
 
 --
+-- Name: exercise_entry_edits; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exercise_entry_edits (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    exercise_entry_id uuid,
+    source text,
+    source_id text,
+    kind text NOT NULL,
+    keep_from timestamp with time zone NOT NULL,
+    keep_to timestamp with time zone NOT NULL,
+    original jsonb NOT NULL,
+    applied jsonb NOT NULL,
+    created_by_user_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT exercise_entry_edits_kind_check CHECK ((kind = 'trim'::text)),
+    CONSTRAINT exercise_entry_edits_window CHECK ((keep_to > keep_from))
+);
+
+
+--
 -- Name: exercise_entry_gps_points; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7523,6 +7546,34 @@ CREATE TABLE public.training_blocks (
 
 
 --
+-- Name: training_breaks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.training_breaks (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    reason text NOT NULL,
+    start_date date NOT NULL,
+    end_date date,
+    activity text DEFAULT 'none'::text NOT NULL,
+    checked_on date,
+    cleared_on date,
+    return_choice text,
+    resolved_on date,
+    return_program_id text,
+    return_run_target integer,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_training_breaks_dates CHECK (((end_date IS NULL) OR (end_date >= start_date))),
+    CONSTRAINT chk_training_breaks_sick_rests CHECK (((reason <> 'sick'::text) OR (activity = 'none'::text))),
+    CONSTRAINT training_breaks_activity_check CHECK ((activity = ANY (ARRAY['none'::text, 'easy'::text]))),
+    CONSTRAINT training_breaks_reason_check CHECK ((reason = ANY (ARRAY['sick'::text, 'away'::text, 'break'::text]))),
+    CONSTRAINT training_breaks_return_choice_check CHECK ((return_choice = ANY (ARRAY['ease'::text, 'skip'::text]))),
+    CONSTRAINT training_breaks_return_run_target_check CHECK (((return_run_target IS NULL) OR (return_run_target >= 0)))
+);
+
+
+--
 -- Name: two_factor; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -10099,6 +10150,14 @@ ALTER TABLE ONLY public.exercise_entry_distance_series
 
 
 --
+-- Name: exercise_entry_edits exercise_entry_edits_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entry_edits
+    ADD CONSTRAINT exercise_entry_edits_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: exercise_entry_gps_points exercise_entry_gps_points_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11307,6 +11366,14 @@ ALTER TABLE ONLY public.training_blocks
 
 
 --
+-- Name: training_breaks training_breaks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.training_breaks
+    ADD CONSTRAINT training_breaks_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: two_factor two_factor_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12499,6 +12566,13 @@ CREATE INDEX idx_exercise_entry_activity_details_provider_type ON public.exercis
 --
 
 CREATE INDEX idx_exercise_entry_distance_series_user_date ON public.exercise_entry_distance_series USING btree (user_id, entry_date DESC);
+
+
+--
+-- Name: idx_exercise_entry_edits_user_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_exercise_entry_edits_user_source ON public.exercise_entry_edits USING btree (user_id, source, source_id);
 
 
 --
@@ -13727,6 +13801,13 @@ CREATE INDEX idx_symptom_entry_treatments_user ON public.symptom_entry_treatment
 
 
 --
+-- Name: idx_training_breaks_user_start; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_training_breaks_user_start ON public.training_breaks USING btree (user_id, start_date);
+
+
+--
 -- Name: idx_user_coaches_enabled; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -13983,6 +14064,13 @@ CREATE UNIQUE INDEX unique_backup_settings_row ON public.backup_settings USING b
 --
 
 CREATE UNIQUE INDEX uq_coach_nudges_entry ON public.coach_nudges USING btree (user_id, exercise_entry_id) WHERE (exercise_entry_id IS NOT NULL);
+
+
+--
+-- Name: uq_exercise_entry_edits_entry; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_exercise_entry_edits_entry ON public.exercise_entry_edits USING btree (exercise_entry_id, kind) WHERE (exercise_entry_id IS NOT NULL);
 
 
 --
@@ -15725,6 +15813,30 @@ ALTER TABLE ONLY public.exercise_entry_distance_series
 
 ALTER TABLE ONLY public.exercise_entry_distance_series
     ADD CONSTRAINT exercise_entry_distance_series_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_entry_edits exercise_entry_edits_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entry_edits
+    ADD CONSTRAINT exercise_entry_edits_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: exercise_entry_edits exercise_entry_edits_exercise_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entry_edits
+    ADD CONSTRAINT exercise_entry_edits_exercise_entry_id_fkey FOREIGN KEY (exercise_entry_id) REFERENCES public.exercise_entries(id) ON DELETE SET NULL;
+
+
+--
+-- Name: exercise_entry_edits exercise_entry_edits_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entry_edits
+    ADD CONSTRAINT exercise_entry_edits_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -17824,6 +17936,14 @@ ALTER TABLE ONLY public.training_blocks
 
 
 --
+-- Name: training_breaks training_breaks_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.training_breaks
+    ADD CONSTRAINT training_breaks_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: two_factor two_factor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -18908,6 +19028,12 @@ ALTER TABLE public.exercise_entry_activity_details ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exercise_entry_distance_series ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: exercise_entry_edits; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercise_entry_edits ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: exercise_entry_gps_points; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -19479,6 +19605,13 @@ CREATE POLICY modify_policy ON public.exercise_entry_activity_details USING ((((
 --
 
 CREATE POLICY modify_policy ON public.exercise_entry_distance_series USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
+-- Name: exercise_entry_edits modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.exercise_entry_edits USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
 
 
 --
@@ -20506,6 +20639,13 @@ CREATE POLICY owner_policy ON public.training_blocks USING ((user_id = public.au
 
 
 --
+-- Name: training_breaks owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.training_breaks USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
 -- Name: user_coaches owner_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -20913,6 +21053,13 @@ CREATE POLICY select_policy ON public.exercise_entry_activity_details FOR SELECT
 --
 
 CREATE POLICY select_policy ON public.exercise_entry_distance_series FOR SELECT USING (public.has_diary_read_access(user_id));
+
+
+--
+-- Name: exercise_entry_edits select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.exercise_entry_edits FOR SELECT USING (public.has_diary_read_access(user_id));
 
 
 --
@@ -21689,6 +21836,12 @@ ALTER TABLE public.symptom_free_days ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.training_blocks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: training_breaks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.training_breaks ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: external_data_providers update_policy; Type: POLICY; Schema: public; Owner: -
@@ -23087,6 +23240,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_entry_distance_series
 
 
 --
+-- Name: TABLE exercise_entry_edits; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_entry_edits TO sparky_app;
+
+
+--
 -- Name: TABLE exercise_entry_gps_points; Type: ACL; Schema: public; Owner: -
 --
 
@@ -23973,6 +24133,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.symptom_free_days TO sparky_ap
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.training_blocks TO sparky_app;
+
+
+--
+-- Name: TABLE training_breaks; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.training_breaks TO sparky_app;
 
 
 --

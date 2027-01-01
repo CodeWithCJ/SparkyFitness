@@ -68,6 +68,7 @@ import { useRaces } from '../hooks/useRaces';
 import { useSuggestedRanges } from '../hooks/useSuggestedRanges';
 import { useHeatConditions } from '../hooks/useHeatConditions';
 import HeatPaceCard from '../components/recording/HeatPaceCard';
+import RunWindowCard from '../components/recording/RunWindowCard';
 import { useWatchConnectivity } from '../hooks/useWatchConnectivity';
 import { startRunOnWatch } from '../services/watchRunControl';
 import {
@@ -1815,6 +1816,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
               unit={distanceUnit}
             />
           ) : null}
+          {heatEligible ? <RunWindowCard todayOnly className="mt-4" /> : null}
           {heatEligible && heat ? (
             <HeatPaceCard
               heat={heat}
@@ -2262,7 +2264,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
         ) : null}
         {indoorSession ? null : (
           <>
-            <View className="flex-row mb-3">
+            <View className="flex-row flex-wrap gap-y-2 mb-3">
               <Stat
                 label={t('recordActivity.distance', {
                   defaultValue: 'Distance',
@@ -2282,7 +2284,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 unit={rate.unit}
               />
             </View>
-            <View className="flex-row mb-4">
+            <View className="flex-row flex-wrap gap-y-2 mb-4">
               {finished ? (
                 <Stat
                   label={t('recordActivity.elevationLoss', {
@@ -2320,7 +2322,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           </>
         )}
         {kcal != null || (heartRate != null && !finished) ? (
-          <View className="flex-row mb-4">
+          <View className="flex-row flex-wrap gap-y-2 mb-4">
             {kcal != null ? (
               <Stat
                 label={t('recordActivity.calories', {

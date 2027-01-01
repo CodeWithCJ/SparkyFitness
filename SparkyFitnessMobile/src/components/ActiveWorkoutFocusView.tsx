@@ -45,11 +45,9 @@ import FocusHoldReadyCard from './FocusHoldReadyCard';
 import { FocusLogLockContext, useFocusLogLocked } from './focusLogLock';
 import FocusAwayFrame from './FocusAwayFrame';
 import FocusExercisePreview from './FocusExercisePreview';
+import FocusRecentSessions from './FocusRecentSessions';
 import FocusNowBanner, { type FocusNowBannerInfo } from './FocusNowBanner';
-import FocusSupersetPage, {
-  supersetPageSupports,
-  supersetRunSupports,
-} from './FocusSupersetPage';
+import FocusSupersetPage, { supersetRunSupports } from './FocusSupersetPage';
 import FocusPlateStrip from './FocusPlateStrip';
 import WorkoutNotesField from './WorkoutNotesField';
 import ExerciseMachineLine from './ExerciseMachineLine';
@@ -119,6 +117,8 @@ interface SetEditorProps {
   onOpenPlateCalculator: (setId: string, weightKg?: number | null) => void;
   onActivateRpe: (setKey: string) => void;
   onDeleteSet: (setId: string) => void;
+  /** Opens the rest picker for an exercise's sets. */
+  onPressRest: (entryId: string) => void;
   onPressMetricHeader: (anchor: AnchorRect, clampedToRpe: boolean) => void;
   onPressSetType: (setId: string, anchor: AnchorRect) => void;
   onToggleSetDetail: (setKey: string) => void;
@@ -164,7 +164,6 @@ interface Props extends SetEditorProps, HistoryProps {
   onAddExercise?: () => void;
   /** The quick change for a busy machine, as on the Now card. */
   onSwap: (entryId: string) => void;
-  /** Opens the rest picker for an exercise's sets. */
   /** The exercise whose note editor the overflow menu opened, if any. */
   noteEditorEntryId: string | null;
   onCommitExerciseNote: (entryId: string, text: string) => void;
@@ -251,6 +250,8 @@ interface PageProps extends SetEditorProps {
   hold: FocusHold;
   /** The guided card is showing its own photo above this page. */
   guided?: boolean;
+  /** Runs before a hold is started from this page, with the exercise held. */
+  onBeforeHoldStart: (entryId: string, ignoreRestLock?: boolean) => void;
   /** Drawn between the media / title block and the sets (the interval HUD). */
   belowMedia?: React.ReactNode;
 }
@@ -272,6 +273,7 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
   onSeeAlternatives,
   hold,
   guided = false,
+  onBeforeHoldStart,
   belowMedia,
   sessionId,
   verifiedSourcePresetId,
@@ -484,8 +486,8 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
     'h-6 flex-row items-center gap-1.5 rounded-full bg-raised px-2.5';
   const nameText = (
     <Text
-      className="text-lg font-bold leading-6 text-text-primary"
-      numberOfLines={1}
+      className="text-[22px] font-bold leading-7 text-text-primary"
+      numberOfLines={2}
       accessibilityRole="header"
     >
       {name}
@@ -671,9 +673,10 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
           onChangeSeconds={(seconds) => {
             setEditorProps.onCommitField(readySetId, { duration: seconds });
           }}
-          onStart={() =>
-            hold.start(currentHoldSetId != null ? undefined : readySetId)
-          }
+          onStart={() => {
+            onBeforeHoldStart(exercise.id, currentHoldSetId == null);
+            hold.start(currentHoldSetId != null ? undefined : readySetId);
+          }}
         />
       </FocusLogLockContext.Provider>
     ) : undefined;
@@ -778,6 +781,13 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
             }
           />
         )}
+        <FocusRecentSessions
+          exercise={exercise}
+          sessionId={sessionId}
+          verifiedSourcePresetId={verifiedSourcePresetId}
+          weightUnit={weightUnit}
+          distanceUnit={distanceUnit}
+        />
         {machineSettingsEditor.modal}
       </View>
     </FocusScrollTargetContext.Provider>
@@ -1010,13 +1020,44 @@ function ActiveWorkoutFocusView({
   const handleBackToCurrent = useCallback(() => {
     if (activeExerciseId != null) showById(activeExerciseId);
   }, [activeExerciseId, showById]);
-  // "Do it now" on a preview: moves the exercise in front, then opens its page.
-  const handleDoNow = useCallback(
-    (id: string) => {
-      useActiveWorkoutStore.getState().doExerciseNow(id);
-      showById(id);
+  // Starting an exercise out of order from its own page (#4825) moves it in
+  // front of the one it interrupts, so that one comes up next; a superset
+  // moves as a block. Only while nothing of it is logged, and never on a tap
+  // the rest lock turns away, except a hold started from another exercise's
+  // page, which the lock lets through. Clock-driven formats keep their order,
+  // since their phases point at it. `entryId` is the exercise about to be done.
+  const restLocked = useFocusLogLocked();
+  const moveInFront = useCallback(
+    (entryId: string, ignoreRestLock = false) => {
+      const store = useActiveWorkoutStore.getState();
+      if (store.workoutFormat !== 'standard') return;
+      if ((restLocked && !ignoreRestLock) || activeExerciseId == null) return;
+      const block = supersetRuns.find((r) => r.entryIds.includes(entryId))
+        ?.entryIds ?? [entryId];
+      if (
+        block.includes(activeExerciseId) ||
+        exercises.some(
+          (e) =>
+            block.includes(e.id) &&
+            e.sets.some((set) => completedSetIds[String(set.id)] != null)
+        )
+      ) {
+        return;
+      }
+      store.doExerciseNow(entryId);
     },
-    [showById]
+    [restLocked, exercises, supersetRuns, activeExerciseId, completedSetIds]
+  );
+  const { onCompleteSet } = setEditorProps;
+  const handlePageCompleteSet = useCallback(
+    (setId: string) => {
+      const owner = exercises.find((e) =>
+        e.sets.some((set) => String(set.id) === setId)
+      );
+      if (owner != null) moveInFront(owner.id);
+      onCompleteSet(setId);
+    },
+    [exercises, moveInFront, onCompleteSet]
   );
   const handledShowSeqRef = useRef(showRequest?.seq ?? 0);
   useEffect(() => {
@@ -1079,18 +1120,7 @@ function ActiveWorkoutFocusView({
       ? run.entryIds.includes(activeExerciseId)
       : activeExerciseId === exercise.id);
   const awayFromCurrent = !viewingCurrent;
-  // Another exercise with nothing logged is a dashed preview, not a full page.
-  const showPreview =
-    !showSupersetPage &&
-    (holdAway ||
-      (awayFromCurrent &&
-        setEditorProps.activeSetId != null &&
-        exercise.sets.every((set) => completedSetIds[String(set.id)] == null) &&
-        supersetPageSupports(exercise) &&
-        !rendersCardioEffortForm(
-          exercise.exercise_snapshot,
-          exercise.sets.length
-        )));
+  const showPreview = !showSupersetPage && holdAway;
   const pageIsExercise = !showSupersetPage && !showPreview;
 
   const chips = (
@@ -1169,9 +1199,12 @@ function ActiveWorkoutFocusView({
                     weightUnit={weightUnit}
                     hold={hold}
                     getImageSource={getImageSource}
-                    onCompleteSet={setEditorProps.onCompleteSet}
+                    onBeforeHoldStart={moveInFront}
+                    onCompleteSet={handlePageCompleteSet}
                     onCommitField={setEditorProps.onCommitField}
                     onAddSet={setEditorProps.onAddSet}
+                    onDeleteSet={setEditorProps.onDeleteSet}
+                    onPressRest={setEditorProps.onPressRest}
                     onPressOverflow={onPressOverflow}
                   />
                 </AwayFrame>
@@ -1186,8 +1219,6 @@ function ActiveWorkoutFocusView({
                   weightUnit={weightUnit}
                   getImageSource={getImageSource}
                   onAddSet={setEditorProps.onAddSet}
-                  onDoNow={handleDoNow}
-                  doNowDisabled={hold.phase !== 'idle'}
                   onSwap={onSwap}
                   onPressOverflow={onPressOverflow}
                 />
@@ -1211,7 +1242,9 @@ function ActiveWorkoutFocusView({
                     belowMedia={topSlot}
                     sessionId={sessionId}
                     verifiedSourcePresetId={verifiedSourcePresetId}
+                    onBeforeHoldStart={moveInFront}
                     {...setEditorProps}
+                    onCompleteSet={handlePageCompleteSet}
                   />
                 </AwayFrame>
               )}

@@ -11,6 +11,7 @@ import {
   type ExerciseEntrySetResponse,
   type ExerciseModality,
   type ExerciseCoachingSignal,
+  type LiftReturnEase,
   type ExerciseRecentSessionSet,
   type ExerciseSnapshotResponse,
   type IntervalEngineStep,
@@ -59,6 +60,7 @@ import {
   ungroupSessionExercise,
   SIDE_SWITCH_REST_SEC,
   isSideSwitchAfter,
+  MAX_REST_SEC,
 } from '../utils/workoutSession';
 import type {
   LiveExerciseConfig,
@@ -743,6 +745,8 @@ export interface ActiveWorkoutState {
    * keeps suggesting the same values.
    */
   coachingSignals: Record<string, ExerciseCoachingSignal | null>;
+  /** Lighter lifting on the way back from time off, while it lasts. */
+  returnEase: LiftReturnEase | null;
   /**
    * Session exercise ids whose adaptive adjustment the lifter declined
    * ("use my usual"); their placeholders fall back to plain progression.
@@ -875,7 +879,8 @@ export interface ActiveWorkoutState {
    */
   captureCoachingSignals: (
     exerciseIds: readonly string[],
-    signals: readonly ExerciseCoachingSignal[]
+    signals: readonly ExerciseCoachingSignal[],
+    returnEase?: LiftReturnEase | null
   ) => void;
   /** Decline (or restore) the adaptive adjustment for one session exercise. */
   setAdaptiveDeclined: (entryId: string, declined: boolean) => void;
@@ -1028,6 +1033,13 @@ export interface ActiveWorkoutState {
    * chips must stay in agreement.
    */
   setExerciseRest: (entryId: string, seconds: number) => void;
+  /**
+   * Set the rest after a set, and after the sets still to do later in the
+   * exercise that share its current rest and kind (warm-up or working), so a
+   * change carries on while a rest planned differently is kept. A superset
+   * writes whole rounds, for every member.
+   */
+  setUpcomingRest: (setId: string, seconds: number) => void;
   /**
    * Rebase `startedAt` so the wall-clock span from start to the last completed
    * set equals `minutes` — the end-of-workout "adjust duration" path for a
@@ -1217,6 +1229,7 @@ const initialData: Pick<
   | 'earlierSessionSets'
   | 'exerciseConfigs'
   | 'coachingSignals'
+  | 'returnEase'
   | 'declinedAdaptive'
   | 'weightUnit'
   | 'exerciseUnits'
@@ -1277,6 +1290,7 @@ const initialData: Pick<
   earlierSessionSets: {},
   exerciseConfigs: {},
   coachingSignals: {},
+  returnEase: null,
   declinedAdaptive: {},
   weightUnit: 'kg',
   exerciseUnits: {},
@@ -1601,6 +1615,7 @@ function adoptAssumedSetValues(
     | 'plannedSetValues'
     | 'exerciseConfigs'
     | 'coachingSignals'
+    | 'returnEase'
     | 'declinedAdaptive'
     | 'weightUnit'
     | 'exerciseUnits'
@@ -1774,6 +1789,66 @@ export function restSecAfterLoggingSet(
   if (!steps.some((s) => s.setId === setId)) return null;
   const next = nextStepAfter(steps, { ...completedSetIds, [setId]: 0 }, setId);
   return next == null ? null : restSecBeforeNextSet(session, setId, next.setId);
+}
+
+/** The exercises that take their rest together: a superset's members, or just it. */
+function roundMembers(
+  session: PresetSessionResponse,
+  exercise: ExerciseEntryResponse
+): ExerciseEntryResponse[] {
+  const run = getSupersetRuns(session.exercises).find((r) =>
+    r.entryIds.includes(exercise.id)
+  );
+  return run == null
+    ? [exercise]
+    : session.exercises.filter((e) => run.entryIds.includes(e.id));
+}
+
+/** A round's planned rest: the first member that has a set in it speaks for all. */
+function roundRestSec(members: ExerciseEntryResponse[], index: number): number {
+  const set = members.find((m) => m.sets[index] != null)?.sets[index];
+  return set?.rest_time ?? getDefaultRestSec();
+}
+
+/**
+ * The rest to show on a set still to do, or null when none can follow it (the
+ * last set, a drop set or the other side next, a format that times itself).
+ * Inside a superset it is the rest after the round.
+ */
+export function upcomingRestForSet(
+  state: Pick<
+    ActiveWorkoutState,
+    'session' | 'steps' | 'completedSetIds' | 'workoutFormat'
+  >,
+  setId: string
+): { seconds: number; perRound: boolean } | null {
+  const { session, steps, completedSetIds, workoutFormat } = state;
+  if (session == null || workoutFormat !== 'standard') return null;
+  const at = locateSet(session, setId);
+  if (at == null || completedSetIds[setId] != null) return null;
+  const members = roundMembers(session, at.exercise);
+  const perRound = members.length > 1;
+  // Log the rest of the round too, so the rest is judged at its end.
+  const round = members.flatMap((m) => {
+    const set = m.sets[at.setIndex];
+    return set != null ? [String(set.id)] : [];
+  });
+  const lastOfRound = round[round.length - 1];
+  const done = { ...completedSetIds };
+  for (const id of round) done[id] = 0;
+  const owed = restSecAfterLoggingSet(session, steps, done, lastOfRound);
+  if (owed == null) return null;
+  // What logging the round starts, so the preview, an edit and the countdown
+  // agree even when a deleted set left a member with another rest.
+  const seconds = owed > 0 ? owed : roundRestSec(members, at.setIndex);
+  // Zero is shown, and adjustable, only when it was chosen: a drop set next
+  // takes no rest whatever the set before says.
+  const next = nextStepAfter(steps, done, lastOfRound);
+  const nextAt = next != null ? locateSet(session, next.setId) : null;
+  const nextSet = nextAt?.exercise.sets[nextAt.setIndex];
+  const dropNext = isDropSetType(nextSet?.set_type);
+  if (owed === 0 && (seconds > 0 || dropNext)) return null;
+  return { seconds, perRound };
 }
 
 /**
@@ -2259,6 +2334,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           exerciseUnits: {},
           // Adaptive signals are fetched after start, like the history.
           coachingSignals: {},
+          returnEase: null,
           declinedAdaptive: {},
           sourcePresetId: opts?.sourcePresetId ?? null,
           sourceServerConfigId: opts?.sourceServerConfigId ?? null,
@@ -2358,6 +2434,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           exerciseConfigs: {},
           exerciseUnits: {},
           coachingSignals: {},
+          returnEase: null,
           declinedAdaptive: {},
           // Nor was it started from a preset this session — no update-preset
           // prompt on finish.
@@ -2592,7 +2669,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         });
       },
 
-      captureCoachingSignals: (exerciseIds, signals) => {
+      captureCoachingSignals: (exerciseIds, signals, returnEase = null) => {
         const state = get();
         if (state.sessionId == null) return;
         const byId = new Map(signals.map((s) => [s.exercise_id, s]));
@@ -2603,7 +2680,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           next[exerciseId] = byId.get(exerciseId) ?? null;
           changed = true;
         }
-        if (changed) set({ coachingSignals: next });
+        if (changed) set({ coachingSignals: next, returnEase });
       },
 
       setAdaptiveDeclined: (entryId, declined) => {
@@ -3680,6 +3757,45 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         set(buildSessionEditState(state, next));
       },
 
+      setUpcomingRest: (setId, seconds) => {
+        const state = get();
+        const session = state.session;
+        const from = session != null ? locateSet(session, setId) : null;
+        if (session == null || from == null) return;
+        const restSec = Math.max(0, Math.min(MAX_REST_SEC, seconds));
+        const members = roundMembers(session, from.exercise);
+        const anchor = from.exercise.sets[from.setIndex];
+        const currentRest = roundRestSec(members, from.setIndex);
+        const warmup = isWarmupSetType(anchor.set_type);
+        const applies = (index: number) =>
+          index === from.setIndex ||
+          (index > from.setIndex &&
+            roundRestSec(members, index) === currentRest &&
+            members.every((m) => {
+              const set = m.sets[index];
+              return (
+                set == null ||
+                (isWarmupSetType(set.set_type) === warmup &&
+                  state.completedSetIds[String(set.id)] == null)
+              );
+            }));
+        const memberIds = new Set(members.map((m) => m.id));
+        const next: PresetSessionResponse = {
+          ...session,
+          exercises: session.exercises.map((e) =>
+            memberIds.has(e.id)
+              ? {
+                  ...e,
+                  sets: e.sets.map((s, index) =>
+                    applies(index) ? { ...s, rest_time: restSec } : s
+                  ),
+                }
+              : e
+          ),
+        };
+        set(buildSessionEditState(state, next));
+      },
+
       setWorkoutDurationMinutes: (minutes) => {
         const state = get();
         if (state.sessionId == null || state.startedAt == null) return;
@@ -4745,6 +4861,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         earlierSessionSets: state.earlierSessionSets,
         exerciseConfigs: state.exerciseConfigs,
         coachingSignals: state.coachingSignals,
+        returnEase: state.returnEase,
         declinedAdaptive: state.declinedAdaptive,
         weightUnit: state.weightUnit,
         exerciseUnits: state.exerciseUnits,

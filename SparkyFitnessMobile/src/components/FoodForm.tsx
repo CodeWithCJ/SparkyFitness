@@ -24,6 +24,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   useWindowDimensions,
+  type ScrollViewInstance,
   type TextInputInstance,
 } from 'react-native';
 import { useCSSVariable } from 'uniwind';
@@ -150,6 +151,7 @@ export interface FoodFormProps {
   };
   /** Saved photos of the food, offered by the notes toolbar's insert-photo picker. */
   noteImages?: readonly string[];
+  scrollRef?: React.Ref<ScrollViewInstance>;
   headerChildren?: React.ReactNode;
   children?: React.ReactNode;
   /** Initial custom nutrient values (key = nutrient name, value = amount). */
@@ -265,6 +267,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
   equivalents,
   portions,
   noteImages,
+  scrollRef,
   headerChildren,
   children,
   customNutrients: customNutrientsProp,
@@ -1471,6 +1474,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
       behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}
     >
       <ScrollView
+        ref={scrollRef}
         className="flex-1"
         contentContainerClassName="px-4 pt-4 pb-20 gap-4"
         keyboardShouldPersistTaps="handled"

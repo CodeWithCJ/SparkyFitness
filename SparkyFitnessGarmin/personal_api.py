@@ -204,6 +204,83 @@ def _first_item(value: Any) -> Any:
     return value
 
 
+def _flatten_daily_summary(day: dict[str, Any]) -> dict[str, Any]:
+    """Reshape a v2 nested daily summary into garminconnect's flat summary keys."""
+    flat = dict(day)
+
+    def put(key: str, value: Any) -> None:
+        if value is not None and flat.get(key) is None:
+            flat[key] = value
+
+    chronology = day.get("wellnessChronology")
+    if isinstance(chronology, dict):
+        put("wellnessStartTimeGmt", chronology.get("startTimestampGmt"))
+        put("wellnessStartTimeLocal", chronology.get("startTimestampLocal"))
+        put("wellnessEndTimeGmt", chronology.get("endTimestampGmt"))
+        put("wellnessEndTimeLocal", chronology.get("endTimestampLocal"))
+
+    movement = day.get("movement")
+    if isinstance(movement, dict):
+        steps = movement.get("steps")
+        if isinstance(steps, dict):
+            put("totalSteps", steps.get("value"))
+            put("dailyStepGoal", steps.get("goal"))
+            put("totalDistanceMeters", steps.get("distanceInMeters"))
+        floors_up = movement.get("floorsAscended")
+        if isinstance(floors_up, dict):
+            put("floorsAscended", floors_up.get("value"))
+        floors_down = movement.get("floorsDescended")
+        if isinstance(floors_down, dict):
+            put("floorsDescended", floors_down.get("value"))
+
+    calories = day.get("calories")
+    if isinstance(calories, dict):
+        put("bmrKilocalories", calories.get("burnedResting"))
+        put("activeKilocalories", calories.get("burnedActive"))
+        put("totalKilocalories", calories.get("burnedTotal"))
+
+    heart_rate = day.get("heartRate")
+    if isinstance(heart_rate, dict):
+        put("minHeartRate", heart_rate.get("minValue"))
+        put("maxHeartRate", heart_rate.get("maxValue"))
+        put("restingHeartRate", heart_rate.get("restingValue"))
+
+    intensity = day.get("intensityMinutes")
+    if isinstance(intensity, dict):
+        put("moderateIntensityMinutes", intensity.get("moderate"))
+        put("vigorousIntensityMinutes", intensity.get("vigorous"))
+        put("intensityMinutesGoal", intensity.get("goal"))
+
+    stress = day.get("stress")
+    if isinstance(stress, dict):
+        put("averageStressLevel", stress.get("avgLevel"))
+        put("maxStressLevel", stress.get("maxLevel"))
+        put("stressQualifier", stress.get("qualifier"))
+
+    body_battery = day.get("bodyBattery")
+    if isinstance(body_battery, dict):
+        put("bodyBatteryLowestValue", body_battery.get("minValue"))
+        put("bodyBatteryHighestValue", body_battery.get("maxValue"))
+        put("bodyBatteryChargedValue", body_battery.get("chargedValue"))
+        put("bodyBatteryDrainedValue", body_battery.get("drainedValue"))
+        put("bodyBatteryMostRecentValue", body_battery.get("latestValue"))
+
+    respiration = day.get("respiration")
+    if isinstance(respiration, dict):
+        put("avgWakingRespirationValue", respiration.get("avgValue"))
+        put("highestRespirationValue", respiration.get("maxValue"))
+        put("lowestRespirationValue", respiration.get("minValue"))
+        put("latestRespirationValue", respiration.get("latestValue"))
+
+    pulse_ox = day.get("pulseOx")
+    if isinstance(pulse_ox, dict):
+        put("averageSpo2", pulse_ox.get("avgValue"))
+        put("lowestSpo2", pulse_ox.get("minValue"))
+        put("latestSpo2", pulse_ox.get("latestValue"))
+
+    return flat
+
+
 class PersonalApiGarmin:
     """Reads one person's Garmin data with a Personal API bearer token."""
 
@@ -238,12 +315,15 @@ class PersonalApiGarmin:
 
     # --- daily health (same names as garminconnect.Garmin) ------------------
     def get_user_summary(self, cdate: str) -> dict[str, Any] | None:
-        return _first_item(
+        day = _first_item(
             self._json(
                 "/usersummary-service/v2/dailysummaries",
                 {"startDate": cdate, "endDate": cdate},
             )
         )
+        if not isinstance(day, dict):
+            return day
+        return _flatten_daily_summary(day)
 
     def get_daily_steps(self, start: str, end: str) -> Any:
         return self._json(f"/usersummary-service/stats/steps/daily/{start}/{end}")
@@ -266,7 +346,11 @@ class PersonalApiGarmin:
         return self._json("/wellness-service/wellness/dailyHeartRate", {"date": cdate}) or {}
 
     def get_sleep_data(self, cdate: str) -> Any:
-        return self._json("/sleep-service/sleep/dailySleep", {"date": cdate})
+        """Expose a flat Personal API sleep response both at top level and under `dailySleepDTO`."""
+        data = self._json("/sleep-service/sleep/dailySleep", {"date": cdate})
+        if not isinstance(data, dict) or not data or isinstance(data.get("dailySleepDTO"), dict):
+            return data
+        return {**data, "dailySleepDTO": data}
 
     def get_spo2_data(self, cdate: str) -> Any:
         return self._json(f"/wellness-service/wellness/daily/spo2acclimation/{cdate}")

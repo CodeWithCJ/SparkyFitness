@@ -21,6 +21,7 @@ import chatRepository, {
   completeChatTurn,
   getChatTurnStatus,
   markChatTurnFailed,
+  saveStoppedAnswer,
   settleFailedApprovalTurn,
 } from '../models/chatRepository.js';
 import {
@@ -2846,6 +2847,13 @@ describe('chatService', () => {
                 output: 'saved',
               }),
             ],
+            // The new words are kept too when it was stopped.
+            stopped: {
+              content: `${priorText}Done.`,
+              parts: expect.arrayContaining([
+                expect.objectContaining({ type: 'text', text: 'Done.' }),
+              ]),
+            },
           }
         );
       });
@@ -3102,6 +3110,7 @@ describe('chatService', () => {
                       'Stopped before a result came back. It may have run; check before trying again.',
                   }),
                 ]),
+                stopped: expect.any(Object),
               }
             )
           );
@@ -3146,6 +3155,7 @@ describe('chatService', () => {
                   output: 'saved',
                 }),
               ]),
+              stopped: expect.any(Object),
             },
           ]);
           expect(chunks.at(-1)).toEqual({
@@ -3218,6 +3228,7 @@ describe('chatService', () => {
                 output: 'saved',
               }),
             ]),
+            stopped: expect.any(Object),
           }
         );
         expect(markChatTurnFailed).not.toHaveBeenCalled();
@@ -3913,6 +3924,107 @@ describe('chatService', () => {
         expect(completeChatTurn).not.toHaveBeenCalled();
       }
     );
+
+    describe('an answer that is stopped', () => {
+      const stop = async (chunks: object[], finished = false) => {
+        vi.mocked(getChatTurnStatus)
+          .mockResolvedValueOnce('pending')
+          .mockResolvedValue('cancelled');
+        if (finished) vi.mocked(completeChatTurn).mockResolvedValueOnce(false);
+        mockModelHolder.current = new MockLanguageModelV3({
+          doStream: async ({ abortSignal }) => ({
+            stream: new ReadableStream({
+              start(controller) {
+                for (const chunk of [
+                  { type: 'stream-start', warnings: [] },
+                  ...chunks,
+                ])
+                  controller.enqueue(chunk as never);
+                if (finished) controller.close();
+                else
+                  abortSignal?.addEventListener(
+                    'abort',
+                    () => controller.close(),
+                    { once: true }
+                  );
+              },
+            }),
+          }),
+        });
+        const { stream } = await chatService.processChatMessageStream(
+          [{ role: 'user', content: 'Sample' }],
+          'svc-1',
+          activeUserId,
+          actorUserId,
+          false,
+          undefined,
+          undefined,
+          true,
+          'turn',
+          undefined,
+          'row'
+        );
+        return drainStream(stream);
+      };
+      const words = [
+        { type: 'text-start', id: 'text' },
+        { type: 'text-delta', id: 'text', delta: 'Half an' },
+      ];
+
+      it('keeps what was written, without a call that was never sent', async () => {
+        const chunks = await stop([
+          ...words,
+          { type: 'tool-input-start', id: 'call', toolName: 'sparky_x' },
+        ]);
+        expect(chunks.at(-1)).toEqual({ type: 'abort' });
+        expect(saveStoppedAnswer).toHaveBeenCalledExactlyOnceWith(
+          'row',
+          actorUserId,
+          expect.objectContaining({
+            content: 'Half an',
+            metadata: expect.objectContaining({ turnId: 'turn' }),
+          })
+        );
+        const { parts } = vi.mocked(saveStoppedAnswer).mock.calls[0][2];
+        expect(
+          parts.filter(
+            (part) => (part as { type: string }).type !== 'step-start'
+          )
+        ).toEqual([
+          expect.objectContaining({
+            type: 'text',
+            text: 'Half an',
+            state: 'done',
+          }),
+        ]);
+      });
+
+      it('saves nothing when nothing was written', async () => {
+        await stop([]);
+        expect(saveStoppedAnswer).not.toHaveBeenCalled();
+      });
+
+      it('keeps an answer that ended just as Stop came', async () => {
+        await stop(
+          [
+            ...words,
+            { type: 'text-end', id: 'text' },
+            {
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: undefined },
+              usage,
+            },
+          ],
+          true
+        );
+        expect(completeChatTurn).toHaveBeenCalledTimes(1);
+        expect(saveStoppedAnswer).toHaveBeenCalledExactlyOnceWith(
+          'row',
+          actorUserId,
+          expect.objectContaining({ content: 'Half an' })
+        );
+      });
+    });
 
     it('aborts provider setup when another worker has already recorded Stop', async () => {
       vi.mocked(getChatTurnStatus).mockResolvedValueOnce('cancelled');

@@ -1,7 +1,13 @@
 import React, { type ComponentProps } from 'react';
 import { testLiveDailyTotalsLayout } from './helpers/liveDailyTotalsLayoutTestUtils';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { Keyboard, Platform } from 'react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
+import { Dimensions, Keyboard, Platform } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   findHeaderItemByAccessibilityLabel,
@@ -1332,7 +1338,8 @@ describe('FoodEntryAddScreen', () => {
             width === 320 && stacked ? '100%' : Math.ceil(48 * fontScale + 8),
           fontSize: 20,
         });
-        fireEvent(screen.getByTestId('quantity-row'), 'layout', {
+        const quantityRow = screen.getByTestId('quantity-row');
+        fireEvent(quantityRow, 'layout', {
           nativeEvent: { layout: { width: rowWidth } },
         });
         const shortWidth = stacked ? '100%' : Math.ceil(48 * fontScale + 8);
@@ -1340,7 +1347,7 @@ describe('FoodEntryAddScreen', () => {
         fireEvent(input, 'focus');
         fireEvent.changeText(input, '250/3');
         expect(input.props.value).toBe('250/3');
-        expect(screen.queryByTestId('icon-add')).toBeNull();
+        expect(within(quantityRow).queryByTestId('icon-add')).toBeNull();
         const scroll = screen.UNSAFE_getByType(KeyboardAwareScrollView);
         const expressionOffset = scroll.props.bottomOffset;
         fireEvent.changeText(input, '1234.5');
@@ -1349,8 +1356,8 @@ describe('FoodEntryAddScreen', () => {
         expect(scroll.props.bottomOffset).toBe(
           expressionOffset + (stacked ? 44 : 0)
         );
-        expect(screen.getByTestId('icon-add')).toBeTruthy();
-        expect(screen.getByTestId('icon-remove')).toBeTruthy();
+        expect(within(quantityRow).getByTestId('icon-add')).toBeTruthy();
+        expect(within(quantityRow).getByTestId('icon-remove')).toBeTruthy();
         if (stacked) {
           const increase = screen.getByLabelText('Increase quantity');
           const decrease = screen.getByLabelText('Decrease quantity');
@@ -5082,17 +5089,17 @@ describe('FoodEntryAddScreen', () => {
     });
   });
 
-  describe('Weighed it cooked (#3534)', () => {
-    const riceItem = {
-      ...baseLocalItem,
-      id: 'food-rice',
-      name: 'Rice',
-      servingSize: 100,
-      servingUnit: 'g',
-      calories: 360,
-      originalItem: { id: 'food-rice', name: 'Rice' },
-    };
+  const riceItem = {
+    ...baseLocalItem,
+    id: 'food-rice',
+    name: 'Rice',
+    servingSize: 100,
+    servingUnit: 'g',
+    calories: 360,
+    originalItem: { id: 'food-rice', name: 'Rice' },
+  };
 
+  describe('Weighed it cooked (#3534)', () => {
     it('logs the raw weight and the cooked weight eaten', () => {
       const screen = renderScreen({ item: riceItem, date: '2026-11-15' });
       expect(mockUseLastCookedFoodEntry).toHaveBeenLastCalledWith(
@@ -5258,6 +5265,245 @@ describe('FoodEntryAddScreen', () => {
   describe('Quantity expressions (#3796)', () => {
     beforeAll(async () => {
       await initializeI18n('en');
+    });
+
+    describe('in-app number pad', () => {
+      let size: ReturnType<typeof mockWindowSize>;
+      beforeEach(() => {
+        size = mockWindowSize(360, 1);
+        mockUseRealStepperInput = true;
+      });
+      afterEach(() => size.mockRestore());
+
+      it('edits both operands on the food keypad and only saves after Add Food', () => {
+        const screen = renderScreen({ item: baseLocalItem });
+        const input = screen.getByTestId('quantity-input');
+        fireEvent(input, 'focus');
+        expect(input.props.showSoftInputOnFocus).toBe(false);
+        const press = (key: string) =>
+          fireEvent.press(screen.getByLabelText(key));
+        for (const key of [
+          '2',
+          '.',
+          '5',
+          'Plus',
+          '1',
+          '.',
+          '.',
+          '2',
+          'Backspace',
+          '5',
+        ])
+          press(key);
+        expect(input.props.value).toBe('2.5+1.5');
+        press('Done');
+        expect(input.props.value).toBe('4');
+        expect(mockAddEntry).not.toHaveBeenCalled();
+        expect(screen.queryByLabelText('Backspace')).toBeNull();
+        fireEvent.press(screen.getByText('Add Food'));
+        expect(mockAddEntry.mock.calls[0][0].createEntryPayload.quantity).toBe(
+          4
+        );
+      });
+
+      it('keeps the first Android operand when the stepper buttons disappear', () => {
+        const platform = jest.replaceProperty(Platform, 'OS', 'android');
+        try {
+          const screen = renderScreen({ item: baseLocalItem });
+          const input = screen.getByTestId('quantity-input');
+          fireEvent(input, 'focus');
+          fireEvent.press(screen.getByLabelText('Plus'));
+          // Android selects all on the next layout when this native flag is set.
+          expect(input.props.selectTextOnFocus).toBe(false);
+          expect(input.props.selection).toEqual({ start: 2, end: 2 });
+          fireEvent.press(screen.getByLabelText('3'));
+          expect(input.props.value).toBe('1+3');
+        } finally {
+          platform.restore();
+        }
+      });
+
+      it('closes the pad when the cooked weight locks the quantity', () => {
+        const screen = renderScreen({ item: riceItem });
+        const input = screen.getByTestId('quantity-input');
+        fireEvent(input, 'focus');
+        expect(screen.getByLabelText('Backspace')).toBeTruthy();
+        fireEvent(
+          screen.getByLabelText('Weighed it cooked'),
+          'valueChange',
+          true
+        );
+        expect(input.props.editable).toBe(false);
+        expect(screen.queryByLabelText('Backspace')).toBeNull();
+        expect(mockAddEntry).not.toHaveBeenCalled();
+      });
+
+      it('keeps the native operator bar at accessibility sizes', () => {
+        size.mockReturnValue({
+          width: 360,
+          height: 800,
+          scale: 3,
+          fontScale: 2,
+        });
+        const screen = renderScreen({ item: baseLocalItem });
+        const input = screen.getByTestId('quantity-input');
+        fireEvent(input, 'focus');
+        expect(input.props.showSoftInputOnFocus).not.toBe(false);
+        expect(screen.getByText('Done')).toBeTruthy();
+        expect(screen.queryByLabelText('Backspace')).toBeNull();
+      });
+
+      it('continues at the caret after native paste and selection in one frame', () => {
+        const screen = renderScreen({ item: baseLocalItem });
+        const input = screen.getByTestId('quantity-input');
+        fireEvent(input, 'focus');
+        act(() => {
+          fireEvent.changeText(input, '25');
+          fireEvent(input, 'selectionChange', {
+            nativeEvent: { selection: { start: 2, end: 2 } },
+          });
+          fireEvent.press(screen.getByLabelText('0'));
+        });
+        expect(input.props.value).toBe('250');
+      });
+
+      it('confirms the final digit even when Done is pressed in the same frame', () => {
+        const screen = renderScreen({ item: baseLocalItem });
+        const input = screen.getByTestId('quantity-input');
+        fireEvent(input, 'focus');
+        fireEvent.press(screen.getByLabelText('Plus'));
+        fireEvent.press(screen.getByLabelText('2'));
+        expect(input.props.value).toBe('1+2');
+        act(() => {
+          fireEvent.press(screen.getByLabelText('3'));
+          fireEvent.press(screen.getByLabelText('Done'));
+        });
+        expect(input.props.value).toBe('24');
+        expect(mockAddEntry).not.toHaveBeenCalled();
+      });
+
+      it('keeps the caret when a pasted decimal point becomes a comma', async () => {
+        await i18n.changeLanguage('de');
+        try {
+          const screen = renderScreen({ item: baseLocalItem });
+          const input = screen.getByTestId('quantity-input');
+          fireEvent(input, 'focus');
+          act(() => {
+            fireEvent.changeText(input, '75.5');
+            fireEvent(input, 'selectionChange', {
+              nativeEvent: { selection: { start: 4, end: 4 } },
+            });
+          });
+          expect(input.props.value).toBe('75,5');
+          fireEvent.press(screen.getByLabelText('6'));
+          expect(input.props.value).toBe('75,56');
+        } finally {
+          await act(() => i18n.changeLanguage('en'));
+        }
+      });
+
+      it('updates a mounted quantity when the app language changes', async () => {
+        const screen = renderScreen({ item: baseLocalItem });
+        const input = screen.getByTestId('quantity-input');
+        fireEvent.changeText(input, '75.5');
+        expect(input.props.value).toBe('75.5');
+        try {
+          await act(() => i18n.changeLanguage('de'));
+          expect(input.props.value).toBe('75,5');
+        } finally {
+          await act(() => i18n.changeLanguage('en'));
+        }
+      });
+
+      it('uses the German decimal key for both saved amounts and new operands', async () => {
+        await i18n.changeLanguage('de');
+        try {
+          const screen = renderScreen({ item: baseLocalItem });
+          const input = screen.getByTestId('quantity-input');
+          fireEvent.changeText(input, '75.5');
+          expect(input.props.value).toBe('75,5');
+          fireEvent(input, 'focus');
+          for (const key of [
+            catalogText('de', 'foodEntryAdd.quantity.chips.plus'),
+            '2',
+            ',',
+            '5',
+          ]) {
+            fireEvent.press(screen.getByLabelText(key));
+          }
+          expect(input.props.value).toBe('75,5+2,5');
+          fireEvent.press(
+            screen.getByLabelText(catalogText('de', 'common.done'))
+          );
+          expect(input.props.value).toBe('78');
+          expect(mockAddEntry).not.toHaveBeenCalled();
+        } finally {
+          await act(() => i18n.changeLanguage('en'));
+        }
+      });
+
+      it.each([
+        ['(100+50', 'Close parenthesis', '(100+50)'],
+        ['1*', 'Open parenthesis', '1*('],
+        ['(100', 'Close parenthesis', '(100)'],
+      ])(
+        'continues %s when pressed after refocusing',
+        (draft, key, expected) => {
+          const screen = renderScreen({ item: baseLocalItem });
+          const input = screen.getByTestId('quantity-input');
+          fireEvent(input, 'focus');
+          fireEvent.changeText(input, draft);
+          fireEvent.press(screen.getByLabelText('Hide keyboard'));
+          fireEvent(input, 'blur');
+          fireEvent(input, 'focus');
+          fireEvent.press(screen.getByLabelText(key));
+          expect(input.props.value).toBe(expected);
+        }
+      );
+
+      it('keeps the unfinished calculation when hiding the keypad', () => {
+        const screen = renderScreen({ item: baseLocalItem });
+        const input = screen.getByTestId('quantity-input');
+        fireEvent(input, 'focus');
+        fireEvent.press(screen.getByLabelText('Multiply'));
+        fireEvent.press(screen.getByLabelText('Open parenthesis'));
+        fireEvent.press(screen.getByLabelText('Hide keyboard'));
+        expect(input.props.value).toBe('1*(');
+        expect(screen.UNSAFE_getByType(FooterSaveBar).props.disabled).toBe(
+          true
+        );
+        expect(mockAddEntry).not.toHaveBeenCalled();
+      });
+    });
+
+    it('dismisses the native keyboard when resizing back to the number pad', () => {
+      const window = Dimensions.get('window');
+      const screen = Dimensions.get('screen');
+      const portrait = { width: 360, height: 800, scale: 3, fontScale: 1 };
+      const dismiss = jest.spyOn(Keyboard, 'dismiss');
+      try {
+        mockUseRealStepperInput = true;
+        act(() =>
+          Dimensions.set({
+            window: { ...portrait, width: 800, height: 360 },
+            screen,
+          })
+        );
+        const form = renderScreen({ item: baseLocalItem });
+        const input = form.getByTestId('quantity-input');
+        fireEvent(input, 'focus');
+        fireEvent.changeText(input, '17');
+        expect(form.getByText('Done')).toBeTruthy();
+        dismiss.mockClear();
+        act(() => Dimensions.set({ window: portrait, screen }));
+        expect(input.props.showSoftInputOnFocus).toBe(false);
+        expect(form.queryByText('Done')).toBeNull();
+        expect(dismiss).toHaveBeenCalled();
+        expect(input.props.value).toBe('17');
+      } finally {
+        dismiss.mockRestore();
+        act(() => Dimensions.set({ window, screen }));
+      }
     });
 
     it('evaluates an arithmetic expression typed into the quantity field', () => {

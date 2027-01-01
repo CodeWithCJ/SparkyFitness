@@ -11,6 +11,7 @@ import { useTrainingCalendar } from '../../src/hooks/useTrainingCalendar';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 import { initializeI18n } from '../../src/localization/i18n';
 
+jest.mock('../../src/components/timeOff/TimeOffCard', () => () => null);
 jest.mock('../../src/hooks/useTrainingCalendarColors', () => ({
   useTrainingCalendarColors: () => ({
     sport: {},

@@ -41,6 +41,8 @@ interface ApiFetchOptions {
    * must never reach another one switched to meanwhile.
    */
   serverConfig?: ServerConfig;
+  /** An answer the caller expects, which is then no error in the app log. */
+  expectedStatus?: number;
   /** Public probes use proxy headers only. A 401 cannot expire the session. */
   publicEndpoint?: boolean;
 }
@@ -57,6 +59,7 @@ export async function apiFetch<T>(options: ApiFetchOptions): Promise<T> {
     logResponseBody = true,
     signal,
     serverConfig,
+    expectedStatus,
   } = options;
 
   const config = serverConfig ?? (await getActiveServerConfig());
@@ -117,11 +120,12 @@ export async function apiFetch<T>(options: ApiFetchOptions): Promise<T> {
         notifySessionExpired(config.id);
       }
       const errorText = await response.text();
-      addLog(
-        `[${serviceName}] Failed to ${operation}: ${response.status}`,
-        'ERROR',
-        logResponseBody ? [errorText] : undefined
-      );
+      if (response.status !== expectedStatus)
+        addLog(
+          `[${serviceName}] Failed to ${operation}: ${response.status}`,
+          'ERROR',
+          logResponseBody ? [errorText] : undefined
+        );
       throw new ApiError(
         `Server error: ${response.status} - ${errorText}`,
         response.status,
@@ -138,7 +142,11 @@ export async function apiFetch<T>(options: ApiFetchOptions): Promise<T> {
 
     return await response.json();
   } catch (error) {
-    if (signal?.aborted) throw error;
+    if (
+      signal?.aborted ||
+      (error instanceof ApiError && error.statusCode === expectedStatus)
+    )
+      throw error;
     // An ApiError's message embeds the response body, so with body logging off
     // only its status is logged.
     const message =

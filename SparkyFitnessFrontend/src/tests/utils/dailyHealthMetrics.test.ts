@@ -30,6 +30,19 @@ describe('selectDisplayableHealthMetrics', () => {
     expect(selected?.resting_heart_rate).toBe(54);
   });
 
+  it('ignores out-of-range levels when selecting a provider', () => {
+    const unavailable = row({
+      avg_stress_level: -1,
+      max_stress_level: -2,
+      body_battery_charged: -1,
+      body_battery_highest: 101,
+      body_battery_lowest: -1,
+    });
+    const polar = row({ source_provider: 'polar', resting_heart_rate: 54 });
+    expect(selectDisplayableHealthMetrics([unavailable, polar])).toBe(polar);
+    expect(selectDisplayableHealthMetrics([unavailable])).toBeUndefined();
+  });
+
   it('selects provider row when acute_training_load is present', () => {
     const selected = selectDisplayableHealthMetrics([
       row({ source_provider: 'polar', acute_training_load: 45.2 }),
@@ -56,12 +69,78 @@ describe('selectDisplayableHealthMetrics', () => {
     expect(selected?.source_provider).toBe('garmin');
   });
 
+  it.each([
+    'body_battery_lowest',
+    'body_battery_charged',
+    'body_battery_drained',
+  ] as const)('selects the provider when only %s is zero', (field) => {
+    const garmin = row({ source_provider: 'garmin', [field]: 0 });
+
+    expect(
+      selectDisplayableHealthMetrics([
+        row({ source_provider: 'healthkit' }),
+        garmin,
+      ])
+    ).toBe(garmin);
+  });
+
   it('handles an undefined or empty list', () => {
     expect(selectDisplayableHealthMetrics(undefined)).toBeUndefined();
     expect(selectDisplayableHealthMetrics([])).toBeUndefined();
   });
 
-  it('ignores fields the card does not display as headline values', () => {
+  it('keeps the existing provider visible when another only has partial Battery', () => {
+    const partial = row({ source_provider: 'garmin', body_battery_charged: 0 });
+    const withRestingHeartRate = row({
+      source_provider: 'polar',
+      resting_heart_rate: 52,
+    });
+
+    expect(
+      selectDisplayableHealthMetrics([partial, withRestingHeartRate])
+    ).toBe(withRestingHeartRate);
+    expect(
+      selectDisplayableHealthMetrics([withRestingHeartRate, partial])
+    ).toBe(withRestingHeartRate);
+  });
+
+  it.each([
+    'max_stress_level',
+    'heart_rate_recovery_1min',
+    'fitness_age',
+    'recovery_time_hours',
+  ] as const)(
+    'uses %s alone only after existing headline readings',
+    (field) => {
+      const supplemental = row({ source_provider: 'garmin', [field]: 0 });
+      const headline = row({
+        source_provider: 'polar',
+        resting_heart_rate: 52,
+      });
+
+      expect(selectDisplayableHealthMetrics([row({}), supplemental])).toBe(
+        supplemental
+      );
+      expect(selectDisplayableHealthMetrics([supplemental, headline])).toBe(
+        headline
+      );
+    }
+  );
+
+  it('ignores unavailable supplemental readings', () => {
+    expect(
+      selectDisplayableHealthMetrics([
+        row({
+          max_stress_level: 101,
+          heart_rate_recovery_1min: -1,
+          fitness_age: Number.NaN,
+          recovery_time_hours: -1,
+        }),
+      ])
+    ).toBeUndefined();
+  });
+
+  it('ignores fields the card does not display', () => {
     expect(
       selectDisplayableHealthMetrics([
         row({

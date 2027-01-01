@@ -1,6 +1,12 @@
 import React from 'react';
-import { Share } from 'react-native';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Dimensions, Share, Text } from 'react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -24,6 +30,13 @@ import type {
   PresetSessionResponse,
 } from '@workspace/shared';
 
+jest.mock('../../src/components/WorkoutFeedbackCard', () => () => null);
+jest.mock('../../src/services/api/plateInventoryApi', () => ({
+  fetchPlateInventory: async () => ({ inventory: null }),
+}));
+jest.mock('../../src/services/api/workoutCoachingApi', () => ({
+  fetchWorkoutCoachingSettings: async () => ({ variation_suggestions: false }),
+}));
 jest.mock('../../src/services/storage', () => ({
   ...jest.requireActual('../../src/services/storage'),
   getActiveServerConfig: jest.fn(),
@@ -256,7 +269,7 @@ describe('WorkoutDetailScreen', () => {
       params: { session },
     };
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
     });
     return render(
       <QueryClientProvider client={queryClient}>
@@ -270,7 +283,12 @@ describe('WorkoutDetailScreen', () => {
     );
   };
 
+  afterEach(() => jest.restoreAllMocks());
+
   beforeEach(async () => {
+    jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ ...frame, scale: 3, fontScale: 1 });
     jest.clearAllMocks();
     mockSheet.props = null;
     mockDeletePending = false;
@@ -333,7 +351,9 @@ describe('WorkoutDetailScreen', () => {
 
     fireEvent.press(screen.getByLabelText('Expand Bench Press'));
 
-    expect(screen.getByText('Reps')).toBeTruthy();
+    expect(
+      within(screen.getByTestId('workout-set-header')).getByText('Reps')
+    ).toBeOnTheScreen();
     expect(screen.getByLabelText('Change metric column')).toBeTruthy();
     expect(screen.getByTestId('set-row')).toBeTruthy();
     // View mode: no live-workout editing affordances.
@@ -410,6 +430,47 @@ describe('WorkoutDetailScreen', () => {
     await waitFor(() => expect(screen.getByText('Bench Press')).toBeTruthy());
     expect(screen.queryByText('Heart Rate Zones')).toBeNull();
     expect(mockFetchWorkoutHrZones).not.toHaveBeenCalled();
+  });
+
+  describe('summary layout', () => {
+    it.each([
+      [320, 256, 1, 'w-1/3'],
+      [320, 256, 1.15, 'w-1/3'],
+      [360, 296, 1.12, 'w-1/3'],
+      [360, 296, 1.5, 'w-1/2'],
+      [320, 256, 3.2, 'w-full'],
+      [360, 296, 3.571, 'w-full'],
+      [1024, 288, 3.2, 'w-full'],
+      [1024, 960, 3.2, 'w-1/3'],
+    ])(
+      'fits a %i dp window, %i dp grid and %f font scale',
+      (width, gridWidth, fontScale, column) => {
+        jest
+          .spyOn(Dimensions, 'get')
+          .mockReturnValue({ width, height: 800, scale: 3, fontScale });
+        const screen = renderScreen(
+          buildSession({
+            exercises: [
+              buildExercise({ sets: [buildSet({ weight: 235, reps: 10 })] }),
+            ],
+          })
+        );
+        const grid = screen.getByTestId('workout-summary-grid');
+        fireEvent(grid, 'layout', {
+          nativeEvent: { layout: { width: gridWidth } },
+        });
+        const label = within(grid).getByText('Volume');
+        for (const tile of grid.children) {
+          expect(tile).toMatchObject({
+            props: { className: expect.stringContaining(column) },
+          });
+        }
+        expect(label.props.numberOfLines).toBeUndefined();
+        expect(
+          within(grid).getByText('2,350 kg').props.numberOfLines
+        ).toBeUndefined();
+      }
+    );
   });
 
   it('summarises heart rate across the session when a watch reported it', () => {
@@ -747,6 +808,14 @@ describe('WorkoutDetailScreen', () => {
   });
 
   describe('edit mode', () => {
+    it('keeps a long editable date and its chevron inside the card', () => {
+      const screen = renderScreen(buildSession());
+      fireEvent.press(screen.getByLabelText('Edit workout'));
+      expect(
+        screen.getByTestId('workout-edit-date').findByType(Text).props.className
+      ).toContain('shrink');
+    });
+
     it('excludes the viewed and edited session from the stats baseline', () => {
       const screen = renderScreen(buildSession());
 

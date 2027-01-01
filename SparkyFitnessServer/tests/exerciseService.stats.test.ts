@@ -7,6 +7,9 @@ vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
   getSystemClient: vi.fn(),
 }));
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
+}));
 vi.mock('../models/exerciseRepository', () => ({}));
 vi.mock('../models/exercise', () => ({ default: {} }));
 vi.mock('../models/exerciseEntry', () => ({
@@ -83,6 +86,10 @@ describe('exerciseService.getExerciseStats', () => {
       userId,
       exerciseId,
       null
+    );
+    // This one first learns which days were light after time off.
+    await vi.waitFor(() =>
+      expect(exerciseEntryDb.getRecentSessionsForExercise).toHaveBeenCalled()
     );
     expect(exerciseEntryDb.getRecentSessionsForExercise).toHaveBeenCalledWith(
       userId,

@@ -96,8 +96,10 @@ import {
   SafeRouteDetail,
   SafeRouteDraw,
   SafeRouteGenerate,
+  SafeActivityMap,
   SafeRunProgramRace,
   SafeSeasonPlan,
+  SafeTimeOff,
   SafeRunProgramBrowse,
   SafeFitnessTest,
   SafeFitnessTestResult,
@@ -202,6 +204,7 @@ import {
   SafeWorkoutSettings,
   SafeWarmupSettings,
   SafeTreadmillSettings,
+  SafeRunWindowSettings,
   SafeHeartRateZonesSettings,
   SafeServerSettings,
   SafePasskeySettings,
@@ -231,6 +234,7 @@ import {
   SafeReportsSettings,
   SafeCardioSession,
   SafeActivityShare,
+  SafeTrimActivity,
   SafeShareCard,
   SafeRecordActivity,
   SafeRunSummary,
@@ -520,6 +524,9 @@ function AppContent() {
     handleAddMindfulness,
     handleAddOralCare,
     handleAddBowel,
+    handleAddBloodPressure,
+    handleAddLabResult,
+    handleImportLabResult,
     handleCopyFromYesterday,
     handleRecordActivity,
     handleAskSparky,
@@ -646,6 +653,7 @@ function AppContent() {
         BowelLog: { path: 'bowel/log', parse: { bristolType: Number } },
         // Route generation; without a routing provider the screen explains that.
         RouteGenerate: 'routes/generate',
+        ActivityMap: 'routes/my-map',
         // Planned against completed training: sparkyfitnessmobile://training-calendar
         TrainingCalendar: 'training-calendar',
         // The hybrid race screen: sparkyfitnessmobile://hybrid-race
@@ -881,6 +889,14 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.seasonPlan', { defaultValue: 'Season plan' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
           />
           <Stack.Screen
+            name="TimeOff"
+            component={SafeTimeOff}
+            options={createStackScreenOptions(
+              t('screens.timeOff', { defaultValue: 'Time off' }),
+              { headerBackButtonDisplayMode: 'minimal' }
+            )}
+          />
+          <Stack.Screen
             name="FitnessTest"
             component={SafeFitnessTest}
             options={createStackScreenOptions(t('screens.fitnessTest', { defaultValue: 'Fitness tests' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
@@ -929,6 +945,11 @@ function AppContent() {
             name="RouteGenerate"
             component={SafeRouteGenerate}
             options={createStackScreenOptions(t('screens.routeGenerate', { defaultValue: 'Generate a route' }), { headerBackTitle: t('screens.routes', { defaultValue: 'Routes' }) })}
+          />
+          <Stack.Screen
+            name="ActivityMap"
+            component={SafeActivityMap}
+            options={createStackScreenOptions(t('screens.activityMap', { defaultValue: 'My map' }), { headerBackTitle: t('screens.routes', { defaultValue: 'Routes' }) })}
           />
           <Stack.Screen
             name="PersonalRecords"
@@ -1506,6 +1527,11 @@ function AppContent() {
             options={({ route }) => createStackScreenOptions(route.params.session.name ?? t('screens.activity', { defaultValue: 'Activity' }), { headerBackTitle: t('navigation.diary', { defaultValue: 'Diary' }) })}
           />
           <Stack.Screen
+            name="TrimActivity"
+            component={SafeTrimActivity}
+            options={createStackScreenOptions(t('screens.trimActivity', { defaultValue: 'Trim activity' }), { headerBackButtonDisplayMode: 'minimal', fullScreenGestureEnabled: false })}
+          />
+          <Stack.Screen
             name="FastingDetail"
             component={SafeFastingDetail}
             options={{
@@ -1824,6 +1850,11 @@ function AppContent() {
             options={createStackScreenOptions(t('treadmillSettings.title', { defaultValue: 'Treadmill & Stride' }), { headerBackTitle: t('screens.workoutSettings', { defaultValue: 'Workout Settings' }) })}
           />
           <Stack.Screen
+            name="RunWindowSettings"
+            component={SafeRunWindowSettings}
+            options={createStackScreenOptions(t('runWindowSettings.title', { defaultValue: 'Best time to run' }), { headerBackTitle: t('screens.workoutSettings', { defaultValue: 'Workout Settings' }) })}
+          />
+          <Stack.Screen
             name="HeartRateZonesSettings"
             component={SafeHeartRateZonesSettings}
             options={createStackScreenOptions(t('screens.heartRateZonesSettings', { defaultValue: 'Heart Rate Zones' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
@@ -2055,6 +2086,9 @@ function AppContent() {
           onAddMindfulness={handleAddMindfulness}
           onAddOralCare={handleAddOralCare}
           onAddBowel={handleAddBowel}
+          onAddBloodPressure={handleAddBloodPressure}
+          onAddLabResult={handleAddLabResult}
+          onImportLabResult={handleImportLabResult}
           onCopyFromYesterday={handleCopyFromYesterday}
           onRecordActivity={handleRecordActivity}
           onAskSparky={handleAskSparky}

@@ -18,6 +18,7 @@ import { getConversionFactor } from '@workspace/shared';
 import { formatLocalizedNumber } from '../localization';
 import Button from './ui/Button';
 import SafeAreaModalBackdrop from './SafeAreaModalBackdrop';
+import { useQuantityKeypad } from './QuantityKeypad';
 import StepperInput from './StepperInput';
 import Icon from './Icon';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
@@ -75,6 +76,12 @@ export default function IngredientQuantityModal({
   onRemove,
 }: IngredientQuantityModalProps) {
   const { t } = useTranslation();
+  const {
+    field: quantityField,
+    pad: quantityPad,
+    scrollRef: quantityScrollRef,
+    hide: hideQuantityPad,
+  } = useQuantityKeypad();
   const energyUnit = useEnergyUnit();
   const inputRef = useRef<TextInputInstance>(null);
   const [accentColorRaw, textSecondaryColorRaw] = useCSSVariable([
@@ -177,10 +184,12 @@ export default function IngredientQuantityModal({
     }
   };
 
-  const handleAdjust = (delta: number) => {
-    const current = parsedQuantity;
-    const next = Math.max(0, current + delta);
-    setQuantityText(String(next));
+  const handleAdjust = (delta: number, text: string) => {
+    const value = parseDecimalInput(text);
+    const current = Number.isFinite(value) && value > 0 ? value : 0;
+    const next = String(Math.max(0, current + delta));
+    setQuantityText(next);
+    return next;
   };
 
   const handleSelectVariant = (variant: FoodUnitVariant) => {
@@ -271,7 +280,7 @@ export default function IngredientQuantityModal({
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onClose}
+      onRequestClose={quantityPad ? hideQuantityPad : onClose}
       onShow={() => inputRef.current?.focus()}
     >
       <KeyboardProvider>
@@ -286,6 +295,7 @@ export default function IngredientQuantityModal({
             >
               {/* Scrolls when the keyboard leaves less room than the card. */}
               <ScrollView
+                ref={quantityScrollRef}
                 className="grow-0"
                 contentContainerClassName="gap-4"
                 bounces={false}
@@ -389,11 +399,12 @@ export default function IngredientQuantityModal({
                     <>
                       <View className="flex-row items-center justify-center my-1">
                         <StepperInput
+                          keypad={quantityField}
                           inputRef={inputRef}
                           value={quantityText}
                           onChangeText={handleTextChange}
-                          onDecrement={() => handleAdjust(-10)}
-                          onIncrement={() => handleAdjust(10)}
+                          onDecrement={(text) => handleAdjust(-10, text)}
+                          onIncrement={(text) => handleAdjust(10, text)}
                         />
                       </View>
                       <Text className="text-text-muted text-xs">
@@ -458,6 +469,7 @@ export default function IngredientQuantityModal({
               </ScrollView>
             </Pressable>
           </SafeAreaModalBackdrop>
+          {quantityPad}
         </KeyboardAvoidingView>
       </KeyboardProvider>
     </Modal>
