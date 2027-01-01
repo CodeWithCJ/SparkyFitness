@@ -299,6 +299,76 @@ describe('ChartTouchOverlay', () => {
     expect(onTap).not.toHaveBeenCalled();
   });
 
+  it('resolves the tapped zone from the release position, not a stale earlier point', () => {
+    // No touchMove between start and end: lastPointRef would otherwise still hold the
+    // touchStart position, resolving the wrong zone for a release right at a boundary.
+    const onTap = jest.fn();
+    const screen = render(
+      <ChartTouchOverlay
+        layout={layout}
+        onSelect={jest.fn()}
+        onTap={onTap}
+        testIDPrefix="touch-overlay"
+      />
+    );
+
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchStart',
+      createTouchEvent(19, 20)
+    );
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchEnd',
+      createTouchEvent(21, 20)
+    );
+
+    expect(onTap).toHaveBeenCalledWith(1);
+  });
+
+  it('keeps a tap cancelled if movement ever exceeded the threshold, even after returning to the start', () => {
+    // Once the hold activates, ordinary drag tracking no longer re-checks the
+    // cancel threshold (dragging across columns is the point). Without remembering
+    // that the threshold was crossed at all, a drag-then-return-then-release would
+    // wrongly read as a tap because the net displacement from start to end is zero.
+    const onSelect = jest.fn();
+    const onTap = jest.fn();
+    const screen = render(
+      <ChartTouchOverlay
+        layout={layout}
+        onSelect={onSelect}
+        onTap={onTap}
+        testIDPrefix="touch-overlay"
+      />
+    );
+
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchStart',
+      createTouchEvent(25, 20)
+    );
+    act(() => {
+      jest.advanceTimersByTime(CHART_TOUCH_LONG_PRESS_DELAY_MS);
+    });
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchMove',
+      createTouchEvent(55, 20)
+    );
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchMove',
+      createTouchEvent(25, 20)
+    );
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchEnd',
+      createTouchEvent(25, 20)
+    );
+
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
   it('reports the raw touch point via onPointMove on every update, even within the same zone', () => {
     const onSelect = jest.fn();
     const onPointMove = jest.fn();

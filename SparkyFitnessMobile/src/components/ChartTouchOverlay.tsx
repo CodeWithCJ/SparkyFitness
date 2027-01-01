@@ -236,6 +236,7 @@ const ChartTouchOverlay: React.FC<ChartTouchOverlayProps> = ({
   const isSelectionActiveRef = useRef(false);
   const selectedIndexRef = useRef<number | null>(null);
   const pendingIndexRef = useRef<number | null>(null);
+  const exceededMoveThresholdRef = useRef(false);
 
   const clearActivationTimeout = () => {
     if (!timeoutRef.current) {
@@ -299,29 +300,26 @@ const ChartTouchOverlay: React.FC<ChartTouchOverlayProps> = ({
     publishSelection(nextIndex);
   };
 
-  const resetGesture = (wasRelease: boolean) => {
+  const resetGesture = (
+    wasRelease: boolean,
+    releasePoint: TouchPoint | null = null
+  ) => {
     clearActivationTimeout();
     clearTapWindowTimeout();
 
     const releasedInTapWindow = isWithinTapWindow();
-    const stayedUnderMoveThreshold =
-      startPointRef.current != null &&
-      lastPointRef.current != null &&
-      getDistanceMoved(startPointRef.current, lastPointRef.current) <=
-        MOVE_CANCEL_THRESHOLD_PX;
+    const stayedUnderMoveThreshold = !exceededMoveThresholdRef.current;
+    // Prefer the release event's own coordinates: lastPointRef only reflects the most
+    // recent touchMove, which a release with no intervening move would leave stale.
+    const tapPoint = releasePoint ?? lastPointRef.current;
 
     const tapIndex =
       wasRelease &&
       releasedInTapWindow &&
       stayedUnderMoveThreshold &&
-      lastPointRef.current &&
+      tapPoint &&
       layout.chartBounds
-        ? findZoneIndexForPoint(
-            lastPointRef.current,
-            zones,
-            layout.chartBounds,
-            true
-          )
+        ? findZoneIndexForPoint(tapPoint, zones, layout.chartBounds, true)
         : null;
 
     const shouldClear =
@@ -333,6 +331,7 @@ const ChartTouchOverlay: React.FC<ChartTouchOverlayProps> = ({
     isSelectionActiveRef.current = false;
     selectedIndexRef.current = null;
     pendingIndexRef.current = null;
+    exceededMoveThresholdRef.current = false;
 
     if (shouldClear) {
       onClear?.();
@@ -404,12 +403,17 @@ const ChartTouchOverlay: React.FC<ChartTouchOverlayProps> = ({
 
     lastPointRef.current = point;
 
+    if (
+      startPointRef.current &&
+      getDistanceMoved(startPointRef.current, point) > MOVE_CANCEL_THRESHOLD_PX
+    ) {
+      // Sticky for the rest of the gesture -- a drag that later returns to the start
+      // must still disqualify a tap, not just the instantaneous displacement at release.
+      exceededMoveThresholdRef.current = true;
+    }
+
     if (!isSelectionActiveRef.current) {
-      if (
-        startPointRef.current &&
-        getDistanceMoved(startPointRef.current, point) >
-          MOVE_CANCEL_THRESHOLD_PX
-      ) {
+      if (exceededMoveThresholdRef.current) {
         clearActivationTimeout();
         clearTapWindowTimeout();
         startPointRef.current = null;
@@ -429,12 +433,12 @@ const ChartTouchOverlay: React.FC<ChartTouchOverlayProps> = ({
       testID={testIDPrefix}
       onTouchStart={beginTrackingTouch}
       onTouchMove={handleTouchMove}
-      onTouchEnd={() => resetGesture(true)}
+      onTouchEnd={(event) => resetGesture(true, getTouchPoint(event))}
       onTouchCancel={() => resetGesture(false)}
       onMoveShouldSetResponderCapture={() => isSelectionActiveRef.current}
       onMoveShouldSetResponder={() => isSelectionActiveRef.current}
       onResponderMove={handleTouchMove}
-      onResponderRelease={() => resetGesture(true)}
+      onResponderRelease={(event) => resetGesture(true, getTouchPoint(event))}
       onResponderTerminate={() => resetGesture(false)}
       onResponderTerminationRequest={() => !isSelectionActiveRef.current}
     />
