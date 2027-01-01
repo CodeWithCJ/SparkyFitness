@@ -207,9 +207,9 @@ function FocusSetWheelSheet({
   ]) as [string, string];
   // A wheel that a new unit replaces never reports that it stopped, so the
   // flag names the unit it was spinning in.
+  const unitKey = unit?.value ?? '';
   const [weightMovingIn, setWeightMovingIn] = useState<string | null>(null);
   const weightMoving = weightMovingIn === unitKey;
-  const unitKey = unit?.value ?? '';
   const [unitMovingIn, setUnitMovingIn] = useState<string | null>(null);
   const unitMoving = unitMovingIn === unitKey;
   const [repsMoving, setRepsMoving] = useState(false);
@@ -265,9 +265,13 @@ function FocusSetWheelSheet({
             if (picked == null) return;
             const differs = picked !== unit.value;
             if (weightMoving) setPendingUnit(differs ? picked : null);
-            else if (differs) {
-              commitShown();
-              unit.onSwitch();
+            else {
+              // A pick made now replaces any earlier one that was waiting.
+              setPendingUnit(null);
+              if (differs) {
+                commitShown();
+                unit.onSwitch();
+              }
             }
           },
         }
