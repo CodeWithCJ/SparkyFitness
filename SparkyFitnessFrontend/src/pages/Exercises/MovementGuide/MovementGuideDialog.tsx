@@ -782,7 +782,7 @@ export default function MovementGuideDialog({
       </div>
     );
 
-  const saveKey = `${view}:${joint}:${side}:${selectedPartIdx}:${marks.join()}`;
+  const saveKey = `${view}:${joint}:${side}:${slowMotion}:${selectedPartIdx}:${marks.join()}`;
   const [savedKey, setSavedKey] = useState<string | null>(null);
 
   const commitSave = async (guideToSave: CameraGuide) => {

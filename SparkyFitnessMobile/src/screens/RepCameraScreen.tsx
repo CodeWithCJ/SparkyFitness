@@ -625,7 +625,8 @@ export default function RepCameraScreen({ navigation, route }: Props) {
       frames: frames.current,
       aspectRatio,
       confirmedReps: reps,
-      videoUri: videoUri.current,
+      // The review may have released the video; do not bring it back.
+      videoUri: heldRecording()?.videoUri,
     });
 
   const saveSet = () => {
