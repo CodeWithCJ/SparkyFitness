@@ -521,6 +521,7 @@ const WorkoutPresetsManager = () => {
     ],
     [
       adjustmentsOn,
+      coachingSettings?.session_adjustments,
       t,
       exportProgram,
       isExporting,
