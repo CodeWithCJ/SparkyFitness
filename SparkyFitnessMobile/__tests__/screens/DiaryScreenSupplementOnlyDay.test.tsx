@@ -25,9 +25,17 @@ jest.mock('../../src/hooks/useMeasurements', () => ({
   useMeasurements: () => ({ measurements: null, customMeasurements: [] }),
 }));
 
-// This suite is about supplement-driven emptiness, so sleep is settled and empty. Without
-// the mock the real query stays pending against the test client, and the screen's loading
-// gate would hide the day these cases are asserting on.
+// This suite is about supplement-driven emptiness, so blood pressure and sleep are both
+// settled and empty. Without these mocks the real queries stay pending against the test
+// client, and the screen's loading gate would hide the day these cases are asserting on.
+jest.mock('../../src/hooks/useBloodPressure', () => ({
+  useBloodPressureRange: () => ({
+    readings: [],
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  }),
+}));
 jest.mock('../../src/hooks/useSleepDay', () => ({
   useSleepDay: () => ({
     wakeUp: null,
