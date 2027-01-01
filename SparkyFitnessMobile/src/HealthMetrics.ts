@@ -183,6 +183,11 @@ const ALL_HEALTH_METRICS: HealthMetric[] = [
     permissions: [{ accessType: 'read', recordType: 'SleepSession' }],
     type: 'sleep_session',
     category: 'Common',
+    // Health Connect filters sessions by start time, so a night that began more
+    // than 6h before the last sync (and was written late) would fall outside a
+    // background window; read from the previous local day. The server merges
+    // repeated sessions.
+    rollingLookbackDays: 1,
   },
   {
     id: 'stress',

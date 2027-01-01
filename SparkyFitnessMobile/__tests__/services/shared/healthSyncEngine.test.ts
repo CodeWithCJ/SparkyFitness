@@ -8,7 +8,7 @@ import {
   sessionTelemetryOutcomesUsable,
 } from '../../../src/services/shared/healthSyncEngine';
 import { createTransformHealthRecords } from '../../../src/services/shared/dataTransformation';
-import type { HealthMetric } from '../../../src/HealthMetrics';
+import { HEALTH_METRICS, type HealthMetric } from '../../../src/HealthMetrics';
 import type { SyncWindows } from '../../../src/utils/syncUtils';
 import {
   createTelemetryRunContext,
@@ -434,6 +434,29 @@ describe('collectHealthData', () => {
       raw,
       telemetry,
       'wb:profile:'
+    );
+  });
+
+  test('sleep session reads reach back to the previous local day in a background window', async () => {
+    const provider = fakeProvider();
+    const sleep = HEALTH_METRICS.find((m) => m.id === 'sleepSession')!;
+    // Cursor at 10:00 → sessionStart is 04:00 (cursor − 6h), after a 23:00 bedtime.
+    const backgroundWindows: SyncWindows = {
+      sessionStart: new Date(2026, 6, 3, 4, 0, 0),
+      aggregatedStart: new Date(2026, 6, 3, 0, 0, 0, 0),
+      end: new Date(2026, 6, 3, 10, 0, 0),
+    };
+
+    await collectHealthData(provider, [sleep], backgroundWindows, {
+      timeoutLabelPrefix: 'Test query',
+      telemetry: createTelemetryRunContext(),
+    });
+
+    expect(provider.readRaw).toHaveBeenCalledWith(
+      'SleepSession',
+      new Date(2026, 6, 2, 0, 0, 0, 0),
+      backgroundWindows.end,
+      expect.anything()
     );
   });
 
