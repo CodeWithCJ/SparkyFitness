@@ -42,13 +42,15 @@ function editSelection(
       : '-' + text.replace(/^\+/, '');
     return { text: next, caret: next.length };
   }
-  // A first digit replaces the selected quantity. A binary operator uses it
-  // as the left operand, e.g. tap a serving of 100 then divide by 2.
+  // Digits replace the selected quantity. Operators continue it, as do
+  // parentheses when the selected text is already an expression.
   if (
     mode === 'expression' &&
     start === 0 &&
     end === text.length &&
-    /^[+*/-]$/.test(String(key))
+    (/^[+*/-]$/.test(String(key)) ||
+      ((key === '(' || key === ')') &&
+        /[+*/()−-]/.test(text.replace(/^[+−-]/, ''))))
   ) {
     start = end;
   }

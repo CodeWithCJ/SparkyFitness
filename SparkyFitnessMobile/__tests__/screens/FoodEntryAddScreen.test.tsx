@@ -5442,6 +5442,25 @@ describe('FoodEntryAddScreen', () => {
         }
       });
 
+      it.each([
+        ['(100+50', 'Close parenthesis', '(100+50)'],
+        ['1*', 'Open parenthesis', '1*('],
+        ['(100', 'Close parenthesis', '(100)'],
+      ])(
+        'continues %s when pressed after refocusing',
+        (draft, key, expected) => {
+          const screen = renderScreen({ item: baseLocalItem });
+          const input = screen.getByTestId('quantity-input');
+          fireEvent(input, 'focus');
+          fireEvent.changeText(input, draft);
+          fireEvent.press(screen.getByLabelText('Hide keyboard'));
+          fireEvent(input, 'blur');
+          fireEvent(input, 'focus');
+          fireEvent.press(screen.getByLabelText(key));
+          expect(input.props.value).toBe(expected);
+        }
+      );
+
       it('keeps the unfinished calculation when hiding the keypad', () => {
         const screen = renderScreen({ item: baseLocalItem });
         const input = screen.getByTestId('quantity-input');
