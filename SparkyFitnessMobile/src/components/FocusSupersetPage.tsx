@@ -66,6 +66,7 @@ import { withAlpha } from '../utils/colors';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
 import {
   HOLD_STEP_SEC,
+  EFFORT_WHEEL_RANGE,
   HOLD_WHEEL_RANGE,
   REPS_WHEEL_RANGE,
   weightWheelRange,
@@ -471,6 +472,9 @@ function StepEditor({
   weightUnit: preferredWeightUnit,
   onCommitField,
   omitDuration = false,
+  holdTargetSec = null,
+  holdSecondsInputRef,
+  openWheelsRef,
   flushRef,
   onLog,
   footer,
@@ -478,6 +482,12 @@ function StepEditor({
   onCommitField: (setId: string, patch: ActiveSetPatch) => void;
   /** Leave the seconds stepper out (the hold card edits the length). */
   omitDuration?: boolean;
+  /** That card's length, which the wheels here show beside the weight. */
+  holdTargetSec?: number | null;
+  /** That card's seconds input, for Type instead. */
+  holdSecondsInputRef?: React.RefObject<TextInputInstance | null>;
+  /** Receives a function that opens the wheels here from that card's seconds. */
+  openWheelsRef?: React.RefObject<(() => void) | null>;
   /** Receives a function that commits any typed drafts now (before Log set). */
   flushRef?: React.RefObject<(() => void) | null>;
   /** The keyboard bar's Log, after the drafts are committed; none on a logged set. */
@@ -487,7 +497,7 @@ function StepEditor({
 }) {
   const { t } = useTranslation();
   const { exercise, set } = step;
-  const { weightUnit } = useLiveExerciseUnits(
+  const { weightUnit, toggle: switchUnit } = useLiveExerciseUnits(
     String(exercise.id),
     preferredWeightUnit
   );
@@ -560,8 +570,11 @@ function StepEditor({
     onCommit: (next) => onCommitField(setId, { reps: next }),
   });
   const seconds = useStepperField({
-    value: effectiveSetDurationSec(set, modality) ?? null,
-    assumed: null,
+    value: omitDuration
+      ? holdTargetSec
+      : (effectiveSetDurationSec(set, modality) ?? null),
+    // A hold with no length opens its wheel on the shortest one.
+    assumed: omitDuration ? HOLD_STEP_SEC : null,
     step: HOLD_STEP_SEC,
     min: HOLD_STEP_SEC,
     wheelRange: HOLD_WHEEL_RANGE,
@@ -581,6 +594,8 @@ function StepEditor({
     stepFrom: effortField === 'rpe' ? stepRpe : undefined,
     min: 0,
     max: 10,
+    wheelRange: EFFORT_WHEEL_RANGE[effortField ?? 'rpe'],
+    wheelClears: true,
     format: formatRpe,
     parse: (text) =>
       (effortField === 'rir' ? parseRirInput : parseRpeInput)(text) ?? NaN,
@@ -637,13 +652,22 @@ function StepEditor({
   const weightInputRef = useRef<TextInputInstance>(null);
   const repsInputRef = useRef<TextInputInstance>(null);
   const secondsInputRef = useRef<TextInputInstance>(null);
+  const effortInputRef = useRef<TextInputInstance>(null);
   const wheels = useSetWheels({
     weight: weightInputRef,
     reps: repsInputRef,
-    seconds: secondsInputRef,
+    seconds: holdSecondsInputRef ?? secondsInputRef,
+    effort: effortInputRef,
   });
+  const openWheels = wheels.onPressSeconds;
+  useEffect(() => {
+    if (openWheelsRef == null) return;
+    openWheelsRef.current = openWheels ?? null;
+    return () => {
+      openWheelsRef.current = null;
+    };
+  }, [openWheelsRef, openWheels]);
   const logLocked = useFocusLogLocked();
-  const effortInputRef = useRef<TextInputInstance>(null);
   const inputRefFor = useCallback(
     (field: SetInputField) =>
       field === 'weight'
@@ -764,6 +788,7 @@ function StepEditor({
                 {...effort.inputProps}
                 placeholder={effortLabel}
                 inputRef={effortInputRef}
+                onPressValue={wheels.onPressEffort}
                 onFocus={() => onActivateRpe(renderKey)}
                 accessibilityLabel={t('activeWorkout.focus.sets.effortInput', {
                   defaultValue: '{{metric}} for set {{setNumber}}',
@@ -786,13 +811,26 @@ function StepEditor({
           weight={
             showWeight ? { ...weight.wheel, label: weightLabel } : undefined
           }
+          unit={{ value: weightUnit, onSwitch: () => switchUnit('weight') }}
           reps={timed ? undefined : { ...reps.wheel, label: repsLabel }}
           seconds={
-            timed && !omitDuration
-              ? { ...seconds.wheel, label: secondsLabel }
+            timed ? { ...seconds.wheel, label: secondsLabel } : undefined
+          }
+          effort={
+            effortField != null
+              ? { ...effort.wheel, label: effortLabel }
               : undefined
           }
-          onLog={onLog}
+          onLog={
+            onLog != null
+              ? () => {
+                  // With no length set the wheel shows the shortest: start that.
+                  if (omitDuration && holdTargetSec == null)
+                    seconds.wheel.onChange(seconds.wheel.value);
+                  onLog();
+                }
+              : undefined
+          }
           logLabel={
             timed
               ? t('activeWorkout.focus.hold.startHold', {
@@ -898,6 +936,8 @@ function FocusSupersetPage({
     preferredWeightUnit
   );
   const flushCurrentRef = useRef<(() => void) | null>(null);
+  const openHoldWheelsRef = useRef<(() => void) | null>(null);
+  const holdSecondsInputRef = useRef<TextInputInstance>(null);
   // Next Set from a finished row moves the keyboard to the set to do now.
   const handleAdvance = () => {
     const field = current != null ? firstFieldOf(current) : null;
@@ -997,6 +1037,13 @@ function FocusSupersetPage({
   };
 
   // A timed member's round: the hold timer in place of steppers and Log set.
+  const holdTargetOf = (s: SupersetStep) => {
+    const setId = String(s.set.id);
+    return hold.setId === setId
+      ? hold.targetSec
+      : (timedTargetForSet(s.exercise, setId, plannedSetValues)?.targetSec ??
+          null);
+  };
   const renderHold = (s: SupersetStep) => {
     const setId = String(s.set.id);
     const setLabel = t('activeWorkout.focus.hold.setNumber', {
@@ -1006,16 +1053,18 @@ function FocusSupersetPage({
     if (hold.setId === setId && hold.phase !== 'idle') {
       return <FocusHoldPanel compact hold={hold} setLabel={setLabel} />;
     }
-    const target =
-      hold.setId === setId
-        ? hold.targetSec
-        : (timedTargetForSet(s.exercise, setId, plannedSetValues)?.targetSec ??
-          null);
     return (
       <FocusHoldReadyCard
         compact
         setLabel={setLabel}
-        targetSec={target}
+        targetSec={holdTargetOf(s)}
+        inputRef={holdSecondsInputRef}
+        // A weighted hold's weight and length share the editor's wheels.
+        onOpenWheels={
+          carriesWeight(s.exercise)
+            ? () => openHoldWheelsRef.current?.()
+            : undefined
+        }
         onChangeSeconds={(seconds) =>
           onCommitField(setId, { duration: seconds })
         }
@@ -1134,6 +1183,9 @@ function FocusSupersetPage({
                       weightUnit={preferredWeightUnit}
                       onCommitField={onCommitField}
                       omitDuration
+                      holdTargetSec={holdTargetOf(s)}
+                      holdSecondsInputRef={holdSecondsInputRef}
+                      openWheelsRef={openHoldWheelsRef}
                       flushRef={flushCurrentRef}
                       onLog={
                         hold.phase === 'idle' ? () => startHold(s) : undefined

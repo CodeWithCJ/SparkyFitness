@@ -23,12 +23,18 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 const ITEM_HEIGHT = 48;
 /** Time the sheet needs to slide away before the keyboard opens. */
 const SHEET_CLOSE_MS = 350;
+const UNITS = ['kg', 'lbs'] as const;
 
-type WheelField = 'weight' | 'reps' | 'seconds';
+type WheelField = 'weight' | 'reps' | 'seconds' | 'effort';
+
+/** From this many columns on, the numbers are smaller so they all fit. */
+const COMPACT_COLUMNS = 3;
+/** Column widths relative to each other: a weight is the longest number. */
+const COLUMN_FLEX = { weight: 1.5, unit: 0.85, reps: 1, seconds: 1, effort: 1 };
 
 /**
- * Opens the wheels from an editor's weight, reps or seconds, when Workout settings ask
- * for them; otherwise the press handlers are undefined and the numbers keep
+ * Opens the wheels from an editor's weight, reps, seconds or effort, when Workout
+ * settings ask for them; otherwise the press handlers are undefined and the numbers keep
  * the keyboard. `active` false (the set was logged elsewhere) closes them.
  */
 export function useSetWheels(
@@ -53,6 +59,7 @@ export function useSetWheels(
     onPressWeight: enabled ? () => setField('weight') : undefined,
     onPressReps: enabled ? () => setField('reps') : undefined,
     onPressSeconds: enabled ? () => setField('seconds') : undefined,
+    onPressEffort: enabled ? () => setField('effort') : undefined,
     onClose: () => setField(null),
     /** Hands over to the keyboard, on the number that was tapped. */
     onType: () => {
@@ -78,14 +85,18 @@ export interface SetWheel {
 function WheelColumn({
   wheel,
   testID,
+  flex,
+  compact,
   onMovingChange,
   shownRef,
 }: {
   wheel: SetWheel;
   testID: string;
+  flex: number;
+  compact: boolean;
   onMovingChange: (moving: boolean) => void;
   /** Kept at the value the wheel shows, for Log set to commit. */
-  shownRef: { current: number | null };
+  shownRef?: { current: number | null };
 }) {
   const [textPrimary, control] = useCSSVariable([
     '--color-text-primary',
@@ -98,7 +109,7 @@ function WheelColumn({
   );
   const [value, setValue] = useState(wheel.value);
   useEffect(() => {
-    shownRef.current = value;
+    if (shownRef != null) shownRef.current = value;
   }, [value, shownRef]);
   const select = (next: number) => {
     setValue(next);
@@ -109,8 +120,12 @@ function WheelColumn({
     if (next != null) select(next.value);
   };
   return (
-    <View className="flex-1 gap-1">
-      <Text className="text-center text-sm font-bold text-text-secondary">
+    <View className="min-w-0 gap-1" style={{ flex }}>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        className="text-center text-sm font-bold text-text-secondary"
+      >
         {wheel.label}
       </Text>
       <WheelPicker
@@ -123,10 +138,11 @@ function WheelColumn({
         selectedIndicatorStyle={{ backgroundColor: control, borderRadius: 14 }}
         itemTextStyle={{
           color: textPrimary,
-          fontSize: 28,
+          fontSize: compact ? 24 : 28,
           fontWeight: '700',
           fontVariant: ['tabular-nums'],
         }}
+        itemMaxFontSizeMultiplier={compact ? 1.1 : undefined}
         flatListProps={{ testID: `${testID}-list` }}
         containerProps={{
           testID,
@@ -146,9 +162,13 @@ function WheelColumn({
 interface Props {
   title: string;
   weight?: SetWheel;
+  /** Adds a kg/lb wheel beside the weight; it switches the whole workout. */
+  unit?: { value: 'kg' | 'lbs'; onSwitch: () => void };
   reps?: SetWheel;
   /** A timed hold's length. */
   seconds?: SetWheel;
+  /** RPE or RIR, when the set table shows it. */
+  effort?: SetWheel;
   /** Logs the set; left out while a logged set is being corrected. */
   onLog?: () => void;
   /** Names that button when it is not "Log set" (a hold starts instead). */
@@ -160,15 +180,17 @@ interface Props {
 }
 
 /**
- * Weight and reps (or a hold's seconds) on wheels, for a tired thumb between sets (#4825). Mount
- * it to open it. Each pick is written to the set at once, as the +/- buttons
+ * The whole set on wheels side by side, for a tired thumb between sets (#4825):
+ * weight, its unit, reps (or a hold's seconds) and effort. Mount it to open it. Each pick is written to the set at once, as the +/- buttons
  * do, so closing the sheet any way keeps it.
  */
 function FocusSetWheelSheet({
   title,
   weight,
+  unit,
   reps,
   seconds,
+  effort,
   onLog,
   logLabel,
   logDisabled = false,
@@ -184,11 +206,44 @@ function FocusSetWheelSheet({
     '--color-text-muted',
   ]) as [string, string];
   const [weightMoving, setWeightMoving] = useState(false);
+  const [unitMoving, setUnitMoving] = useState(false);
   const [repsMoving, setRepsMoving] = useState(false);
   const [secondsMoving, setSecondsMoving] = useState(false);
+  const [effortMoving, setEffortMoving] = useState(false);
   const weightShown = useRef<number | null>(null);
   const repsShown = useRef<number | null>(null);
   const secondsShown = useRef<number | null>(null);
+  const effortShown = useRef<number | null>(null);
+  // A switch redraws the weight wheel in the other unit, so one picked while
+  // that wheel still spins waits until it has reported its weight.
+  const [unitSwitchWaits, setUnitSwitchWaits] = useState(false);
+  const handleWeightMoving = (moving: boolean) => {
+    setWeightMoving(moving);
+    if (!moving && unitSwitchWaits) {
+      setUnitSwitchWaits(false);
+      unit?.onSwitch();
+    }
+  };
+  const unitWheel: SetWheel | null =
+    weight != null && unit != null
+      ? {
+          label: t('activeWorkout.focus.wheels.unit', { defaultValue: 'Unit' }),
+          value: UNITS.indexOf(unit.value),
+          values: () => UNITS.map((_, index) => index),
+          format: (index) =>
+            UNITS[index] === 'kg'
+              ? t('workout.kg', { defaultValue: 'kg' })
+              : t('workout.lbs', { defaultValue: 'lb' }),
+          onChange: (index) => {
+            const differs = UNITS[index] !== unit.value;
+            if (weightMoving) setUnitSwitchWaits(differs);
+            else if (differs) unit.onSwitch();
+          },
+        }
+      : null;
+  const compact =
+    [weight, unitWheel, reps, seconds, effort].filter((w) => w != null)
+      .length >= COMPACT_COLUMNS;
   // A value that changed under the open wheel (the watch) is not what it
   // shows: write the shown one before logging, so the set keeps it.
   const commitShown = () => {
@@ -196,6 +251,7 @@ function FocusSetWheelSheet({
       { wheel: weight, shown: weightShown },
       { wheel: reps, shown: repsShown },
       { wheel: seconds, shown: secondsShown },
+      { wheel: effort, shown: effortShown },
     ];
     for (const { wheel, shown } of columns) {
       if (wheel != null && shown.current != null) {
@@ -230,19 +286,44 @@ function FocusSetWheelSheet({
         >
           {title}
         </Text>
-        <View className="flex-row gap-3">
+        <View className={compact ? 'flex-row gap-1.5' : 'flex-row gap-3'}>
           {weight != null && (
             <WheelColumn
-              wheel={weight}
+              // The other unit has its own steps: start the wheel over.
+              key={unit?.value}
+              wheel={
+                unitWheel == null
+                  ? weight
+                  : {
+                      ...weight,
+                      // The unit has its own column, so this one is named.
+                      label: t('activeWorkout.focus.wheels.weight', {
+                        defaultValue: 'Weight',
+                      }),
+                    }
+              }
               testID="focus-wheel-weight"
-              onMovingChange={setWeightMoving}
+              flex={COLUMN_FLEX.weight}
+              compact={compact}
+              onMovingChange={handleWeightMoving}
               shownRef={weightShown}
+            />
+          )}
+          {unitWheel != null && (
+            <WheelColumn
+              wheel={unitWheel}
+              testID="focus-wheel-unit"
+              flex={COLUMN_FLEX.unit}
+              compact={compact}
+              onMovingChange={setUnitMoving}
             />
           )}
           {reps != null && (
             <WheelColumn
               wheel={reps}
               testID="focus-wheel-reps"
+              flex={COLUMN_FLEX.reps}
+              compact={compact}
               onMovingChange={setRepsMoving}
               shownRef={repsShown}
             />
@@ -251,8 +332,20 @@ function FocusSetWheelSheet({
             <WheelColumn
               wheel={seconds}
               testID="focus-wheel-seconds"
+              flex={COLUMN_FLEX.seconds}
+              compact={compact}
               onMovingChange={setSecondsMoving}
               shownRef={secondsShown}
+            />
+          )}
+          {effort != null && (
+            <WheelColumn
+              wheel={effort}
+              testID="focus-wheel-effort"
+              flex={COLUMN_FLEX.effort}
+              compact={compact}
+              onMovingChange={setEffortMoving}
+              shownRef={effortShown}
             />
           )}
         </View>
@@ -261,7 +354,12 @@ function FocusSetWheelSheet({
           <Button
             variant="primary"
             disabled={
-              logDisabled || weightMoving || repsMoving || secondsMoving
+              logDisabled ||
+              weightMoving ||
+              unitMoving ||
+              repsMoving ||
+              secondsMoving ||
+              effortMoving
             }
             onPress={() => {
               dismiss();

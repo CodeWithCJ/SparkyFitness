@@ -94,6 +94,7 @@ import FocusSetWheelSheet, { useSetWheels } from './FocusSetWheelSheet';
 import UnitChip from './UnitChip';
 import type { ExerciseUnitKind } from '../utils/exerciseUnits';
 import {
+  EFFORT_WHEEL_RANGE,
   REPS_WHEEL_RANGE,
   formatFocusWeight,
   machineStackStepper,
@@ -253,6 +254,8 @@ interface FocusSetRowProps {
   entryId: string;
   /** Sets in the exercise, for the active-set card's "Set 2 of 4". */
   setCount: number;
+  /** Switches the workout between kg and lb, from the wheels. */
+  onSwitchUnit?: (kind: ExerciseUnitKind) => void;
   onActivateSet: (setKey: string, field: Exclude<SetInputField, 'rpe'>) => void;
   onAddSet: (entryId: string) => void;
   onRegisterAccessoryHandle: (
@@ -272,6 +275,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
   reLogAllowed,
   metricColumn,
   weightUnit,
+  onSwitchUnit,
   weightStep,
   weightStepFrom,
   onCompleteSet,
@@ -399,6 +403,8 @@ const FocusSetRow = React.memo(function FocusSetRow({
     stepFrom: effortField === 'rpe' ? stepRpe : undefined,
     min: 0,
     max: 10,
+    wheelRange: EFFORT_WHEEL_RANGE[effortField],
+    wheelClears: true,
     format: formatRpe,
     parse: (text) => parseEffort(text) ?? NaN,
     commitKey: effortField,
@@ -489,7 +495,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
   }, [isFocused, activeField, inputRefFor]);
   const isCurrent = state === 'current';
   const wheels = useSetWheels(
-    { weight: weightInputRef, reps: repsInputRef },
+    { weight: weightInputRef, reps: repsInputRef, effort: effortInputRef },
     isCurrent
   );
   const effortLabel =
@@ -750,6 +756,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
                 {...effortInput.inputProps}
                 placeholder={effortLabel}
                 inputRef={effortInputRef}
+                onPressValue={wheels.onPressEffort}
                 onFocus={() => onActivateRpe(renderKey)}
                 accessibilityLabel={effortInputLabel}
                 textColor={effortColor}
@@ -790,10 +797,23 @@ const FocusSetRow = React.memo(function FocusSetRow({
             weight={
               showWeight ? { ...weight.wheel, label: unitLabel } : undefined
             }
+            unit={
+              onSwitchUnit != null
+                ? {
+                    value: weightUnit,
+                    onSwitch: () => onSwitchUnit('weight'),
+                  }
+                : undefined
+            }
             reps={{
               ...reps.wheel,
               label: t('activeWorkout.setRow.reps', { defaultValue: 'Reps' }),
             }}
+            effort={
+              isEffortColumn
+                ? { ...effortInput.wheel, label: effortLabel }
+                : undefined
+            }
             onLog={handleComplete}
             logDisabled={logLocked}
             onType={wheels.onType}
@@ -1424,6 +1444,7 @@ function ActiveWorkoutFocusSets({
             reLogAllowed={reLogAllowed}
             metricColumn={effectiveColumn}
             weightUnit={weightUnit}
+            onSwitchUnit={onSwitchUnit}
             weightStep={weightStep}
             weightStepFrom={weightStepFrom}
             bodyWeightKg={bodyWeightKg}

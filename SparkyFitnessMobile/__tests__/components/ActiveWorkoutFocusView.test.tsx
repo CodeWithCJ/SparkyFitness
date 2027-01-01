@@ -1195,6 +1195,33 @@ describe('ActiveWorkoutFocusView', () => {
         fireEvent.press(within(card).getByRole('button', { name: 'kg' }));
         expect(list('focus-wheel-weight')).toBeTruthy();
         expect(screen.queryByTestId('focus-wheel-reps')).toBeNull();
+        expect(list('focus-wheel-unit')).toBeTruthy();
+        expect(list('focus-wheel-seconds')).toBeTruthy();
+      });
+
+      it("opens the same wheels from a weighted hold's seconds", () => {
+        const start = jest.fn();
+        render(
+          viewElement(
+            'h',
+            {
+              supersetBorders: holdBorders,
+              activeSetId: 'h-0',
+              hold: { ...IDLE_HOLD, start },
+            },
+            timed('weight_duration')
+          )
+        );
+        const card = screen.getByTestId('focus-superset-round-card');
+        fireEvent.press(
+          within(card).getByRole('button', { name: 'Hold time in seconds' })
+        );
+        expect(screen.getAllByTestId('focus-wheel-seconds')).toHaveLength(1);
+        expect(list('focus-wheel-weight')).toBeTruthy();
+        fireEvent.press(
+          screen.getAllByRole('button', { name: 'Start hold' })[0]
+        );
+        expect(start).toHaveBeenCalled();
       });
 
       it('opens weight and seconds together on a finished hold', () => {

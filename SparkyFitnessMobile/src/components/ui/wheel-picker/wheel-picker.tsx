@@ -36,6 +36,8 @@ interface Props {
   selectedIndicatorStyle?: StyleProp<ViewStyle>;
   itemTextStyle?: TextStyle;
   itemTextClassName?: string;
+  /** Caps how far the system text size grows the rows, whose height is fixed. */
+  itemMaxFontSizeMultiplier?: number;
   itemStyle?: ViewStyle;
   selectedIndicatorClassName?: string;
   itemHeight?: number;
@@ -63,6 +65,7 @@ const WheelPicker: React.FC<Props> = ({
   itemTextStyle = {},
   selectedIndicatorClassName = '',
   itemTextClassName = '',
+  itemMaxFontSizeMultiplier,
   itemHeight = 40,
   scaleFunction = (x: number) => 1.0 ** x,
   rotationFunction = (x: number) => 1 - Math.pow(1 / 2, x),
@@ -284,6 +287,7 @@ const WheelPicker: React.FC<Props> = ({
               style={itemStyle}
               textStyle={itemTextStyle}
               textClassName={itemTextClassName}
+              maxFontSizeMultiplier={itemMaxFontSizeMultiplier}
               height={itemHeight}
               currentScrollIndex={currentScrollIndex}
               scaleFunction={scaleFunction}

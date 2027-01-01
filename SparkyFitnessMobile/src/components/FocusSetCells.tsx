@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
-import { setWheelValues } from '../utils/focusView';
+import { setWheelValues, WHEEL_EMPTY } from '../utils/focusView';
 
 type FocusKeyboardType =
   'decimal-pad' | 'number-pad' | 'numbers-and-punctuation' | 'numeric';
@@ -29,6 +29,32 @@ interface CellInputProps {
   ringColor?: string;
   /** False shows the value read-only (e.g. while a set stopwatch runs). */
   editable?: boolean;
+  /** Opens the wheels from the number, in place of the keyboard. */
+  onPressValue?: () => void;
+}
+
+/**
+ * The tap target that opens the wheels. It lies over the input rather than in
+ * its place, so the screen can still move the keyboard there (Next Set, Type
+ * instead).
+ */
+function WheelTapTarget({
+  onPress,
+  accessibilityLabel,
+  value,
+  placeholder,
+}: Pick<CellInputProps, 'accessibilityLabel' | 'value' | 'placeholder'> & {
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityValue={{ text: value !== '' ? value : placeholder }}
+      style={StyleSheet.absoluteFill}
+    />
+  );
 }
 
 /**
@@ -49,6 +75,7 @@ export function TableCellInput({
   textColor,
   ringColor,
   editable = true,
+  onPressValue,
 }: CellInputProps) {
   const [focused, setFocused] = useState(false);
   const [accent, muted, primary] = useCSSVariable([
@@ -82,6 +109,10 @@ export function TableCellInput({
         placeholder={placeholder}
         placeholderTextColor={muted}
         accessibilityLabel={accessibilityLabel}
+        accessibilityElementsHidden={onPressValue != null}
+        importantForAccessibility={
+          onPressValue != null ? 'no-hide-descendants' : 'auto'
+        }
         style={{
           height: 30,
           padding: 0,
@@ -93,6 +124,14 @@ export function TableCellInput({
           fontVariant: ['tabular-nums'],
         }}
       />
+      {onPressValue != null && (
+        <WheelTapTarget
+          onPress={onPressValue}
+          accessibilityLabel={accessibilityLabel}
+          value={value}
+          placeholder={placeholder}
+        />
+      )}
     </View>
   );
 }
@@ -102,8 +141,6 @@ interface HeroStepperProps extends CellInputProps {
   onDecrement: () => void;
   incrementLabel: string;
   decrementLabel: string;
-  /** Opens the wheels from the number, in place of the keyboard. */
-  onPressValue?: () => void;
 }
 
 /** A round 40 pt −/+ button inside an active-set card pill. */
@@ -190,15 +227,12 @@ export function HeroStepper({
             fontVariant: ['tabular-nums'],
           }}
         />
-        {/* Over the input rather than in its place, so the screen can still
-            move the keyboard here (Next Set, Type instead). */}
         {onPressValue != null && (
-          <Pressable
+          <WheelTapTarget
             onPress={onPressValue}
-            accessibilityRole="button"
             accessibilityLabel={accessibilityLabel}
-            accessibilityValue={{ text: value !== '' ? value : placeholder }}
-            style={StyleSheet.absoluteFill}
+            value={value}
+            placeholder={placeholder}
           />
         )}
       </View>
@@ -250,6 +284,8 @@ interface StepperFieldOptions {
   max?: number;
   /** How far the wheel reaches; the field itself takes values past it. */
   wheelRange?: { min?: number; max: number };
+  /** Starts the wheel with a dash, which clears the field (effort). */
+  wheelClears?: boolean;
   format: (value: number) => string;
   parse: (text: string) => number;
   onCommit: (value: number | null) => void;
@@ -274,6 +310,7 @@ export function useStepperField({
   min,
   max = Infinity,
   wheelRange,
+  wheelClears = false,
   format,
   parse,
   onCommit,
@@ -321,21 +358,35 @@ export function useStepperField({
     commit(next);
   };
 
+  const wheelEmpty =
+    wheelClears && (draft === null ? value === null : Number.isNaN(typed));
+  const wheelMin = wheelRange?.min ?? Math.max(min, 0);
+  // An empty field walks its steps from the bottom of the range.
+  const wheelBase = wheelEmpty ? wheelMin : base;
+
   return {
     flush,
     /** The same field on a wheel; a pick commits like a press of +/-. */
     wheel: {
-      value: base,
-      values: () =>
-        setWheelValues({
-          base,
+      value: wheelEmpty ? WHEEL_EMPTY : base,
+      values: () => {
+        const values = setWheelValues({
+          base: wheelBase,
           step,
           stepFrom,
-          min: wheelRange?.min ?? Math.max(min, 0),
+          min: wheelMin,
           max: wheelRange?.max ?? Math.max(base, 0),
-        }),
-      format,
-      onChange: commit,
+        });
+        return wheelClears ? [WHEEL_EMPTY, ...values] : values;
+      },
+      format: (next: number) =>
+        wheelClears && next === WHEEL_EMPTY ? '–' : format(next),
+      onChange: (next: number) => {
+        if (wheelClears && next === WHEEL_EMPTY) {
+          setDraft(null);
+          onCommit(null);
+        } else commit(next);
+      },
     },
     /** Drops the typed draft, e.g. when a fill has just committed the field. */
     reset: () => setDraft(null),

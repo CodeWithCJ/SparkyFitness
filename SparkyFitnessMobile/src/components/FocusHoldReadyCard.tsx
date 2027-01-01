@@ -33,6 +33,10 @@ interface FocusHoldReadyCardProps {
   onStart: () => void;
   /** A smaller timer without its own frame, for a superset's round card. */
   compact?: boolean;
+  /** The seconds input, for a parent whose wheels hand back to the keyboard. */
+  inputRef?: React.RefObject<TextInputInstance | null>;
+  /** Opens wheels the parent owns (weight and seconds together) in place of this card's. */
+  onOpenWheels?: () => void;
 }
 
 /**
@@ -46,6 +50,8 @@ function FocusHoldReadyCard({
   onChangeSeconds,
   onStart,
   compact = false,
+  inputRef: parentInputRef,
+  onOpenWheels,
 }: FocusHoldReadyCardProps) {
   const { t } = useTranslation();
   const logLocked = useFocusLogLocked();
@@ -69,7 +75,8 @@ function FocusHoldReadyCard({
     const next = Math.max(MIN_SEC, (targetSec ?? 0) + delta);
     if (next !== targetSec) onChangeSeconds(next);
   };
-  const inputRef = useRef<TextInputInstance>(null);
+  const ownInputRef = useRef<TextInputInstance>(null);
+  const inputRef = parentInputRef ?? ownInputRef;
   const wheels = useSetWheels({ seconds: inputRef });
   const wheelBase = targetSec ?? MIN_SEC;
   const timeLabel = t('activeWorkout.focus.hold.timeSeconds', {
@@ -156,7 +163,9 @@ function FocusHoldReadyCard({
         <HeroLabel>{timeLabel}</HeroLabel>
         <HeroStepper
           inputRef={inputRef}
-          onPressValue={wheels.onPressSeconds}
+          onPressValue={
+            wheels.onPressSeconds && (onOpenWheels ?? wheels.onPressSeconds)
+          }
           value={draft ?? seedText}
           onChangeText={setDraft}
           onBlur={commitDraft}
