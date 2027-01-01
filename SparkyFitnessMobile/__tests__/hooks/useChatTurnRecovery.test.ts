@@ -221,6 +221,30 @@ describe('an answer that is written while its thread was left', () => {
     expect(stopChatTurn).toHaveBeenCalledWith(OWNER, TURN);
   });
 
+  it('shows what was written also when the chat was left on Stop', async () => {
+    const first = setup();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    let fail = (_error: Error) => {};
+    jest.mocked(stopChatTurn).mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      })
+    );
+    await act(async () => void first.result.current.stopUnseen());
+    first.unmount();
+    await act(async () => fail(new Error('offline')));
+
+    jest.mocked(stopChatTurn).mockReset().mockResolvedValue(undefined);
+    const { result, onRecovered } = setup();
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(result.current.unseen).toBe('stopping');
+    jest.mocked(loadChatHistory).mockResolvedValue(answered);
+    await act(() => jest.advanceTimersByTimeAsync(2000));
+    expect(stopChatTurn).toHaveBeenCalledWith(OWNER, TURN);
+    expect(onRecovered).toHaveBeenCalledTimes(1);
+    expect(result.current.unseen).toBeUndefined();
+  });
+
   it('loads what was written again when that failed after Stop', async () => {
     const { result, onRecovered } = setup();
     await act(() => jest.advanceTimersByTimeAsync(0));

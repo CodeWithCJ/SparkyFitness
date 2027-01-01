@@ -352,21 +352,19 @@ export function useChatTurnRecovery(
       reader.current = undefined;
       setUnseen(undefined);
     }
-    if (AppState.currentState !== 'background') {
-      retryStops();
-      void recover();
+    function resume() {
+      // The thread or the app was left before this Stop was delivered.
+      if (pending.current && cancellationFor(owner, pending.current)) {
+        void stopUnseen();
+      } else {
+        retryStops();
+        void recover();
+      }
     }
+    if (AppState.currentState !== 'background') resume();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        if (backgrounded.current) {
-          // The app was left before this Stop was delivered.
-          if (pending.current && cancellationFor(owner, pending.current)) {
-            void stopUnseen();
-          } else {
-            retryStops();
-            void recover();
-          }
-        }
+        if (backgrounded.current) resume();
         backgrounded.current = false;
       } else if (state === 'background') {
         backgrounded.current = true;
