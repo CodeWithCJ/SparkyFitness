@@ -90,6 +90,8 @@ export interface SleepTimelineDay {
    * Tokyo and a night recorded in Berlin each belong at the hour they were slept.
    */
   zone: RecordZone | null;
+  /** The main sleep session's id, for opening its details; null on a day with none. */
+  entryId: string | null;
 }
 
 /**

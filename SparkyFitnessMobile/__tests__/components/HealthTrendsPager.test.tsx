@@ -33,7 +33,8 @@ jest.mock('../../src/components/SleepTimelineChart', () => {
   const { View } = require('react-native');
   return {
     __esModule: true,
-    default: () => ReactModule.createElement(View, { testID: 'sleep-chart' }),
+    default: (props: Record<string, unknown>) =>
+      ReactModule.createElement(View, { testID: 'sleep-chart', ...props }),
   };
 });
 
@@ -174,6 +175,10 @@ const caloriesSeries = populated({
   fat: 60,
 });
 
+const stubNavigation = {
+  navigate: jest.fn(),
+} as unknown as PagerProps['navigation'];
+
 const baseProps = (): PagerProps => ({
   steps: stepsSeries,
   weight: emptySeries(),
@@ -186,6 +191,7 @@ const baseProps = (): PagerProps => ({
   visibleTrends: ['steps', 'weight', 'sleep', 'hydration'],
   activePage: 0,
   onPageSelected: jest.fn(),
+  navigation: stubNavigation,
 });
 
 const renderPager = (overrides: Partial<PagerProps> = {}) => {
@@ -623,6 +629,14 @@ describe('HealthTrendsPager', () => {
 
     expect(screen.getByTestId('weight-chart').props.goal).toBe(70);
     expect(screen.getByTestId('hydration-chart').props.goals).toBeUndefined();
+  });
+
+  test('forwards navigation to the sleep page', () => {
+    renderPager({ sleep: sleepSeries });
+
+    expect(screen.getByTestId('sleep-chart').props.navigation).toBe(
+      stubNavigation
+    );
   });
 
   test('passes calorieGoals only to the calories page', () => {
