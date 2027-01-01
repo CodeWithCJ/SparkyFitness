@@ -12,7 +12,42 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 
 const REST_STEP_SEC = 15;
 const MAX_REST_SEC = 60 * 60;
-const HOLD_OPTIONS = ['keep', 'log'] as const;
+
+/** Two or more choices side by side, the chosen one filled. */
+function SettingTabs<K extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { key: K; label: string }[];
+  value: K;
+  onChange: (key: K) => void;
+}) {
+  const textPrimary = String(useCSSVariable('--color-text-primary'));
+  return (
+    <View className="mt-3 flex-row rounded-xl bg-raised p-1">
+      {options.map((option) => {
+        const selected = value === option.key;
+        return (
+          <Pressable
+            key={option.key}
+            onPress={() => onChange(option.key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected }}
+            className={`min-h-[44px] flex-1 items-center justify-center rounded-lg px-2 ${selected ? 'bg-accent-fill' : ''}`}
+          >
+            <Text
+              className={`text-center text-sm font-bold ${selected ? 'text-white' : ''}`}
+              style={selected ? undefined : { color: textPrimary }}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 interface FocusWorkoutSettingsPageProps {
   visible: boolean;
@@ -31,7 +66,6 @@ function FocusWorkoutSettingsPage({
   const { t } = useTranslation();
   const textPrimary = String(useCSSVariable('--color-text-primary'));
   const accent = String(useCSSVariable('--color-accent-primary'));
-  const onAccent = String(useCSSVariable('--color-accent-text'));
   const askEffort = useAppPreferencesStore((s) => s.watchRpeEnabled);
   const setAskEffort = useAppPreferencesStore((s) => s.setWatchRpeEnabled);
   const defaultRestSec = useAppPreferencesStore((s) => s.defaultRestSec);
@@ -42,6 +76,8 @@ function FocusWorkoutSettingsPage({
   const setMediaDefault = useAppPreferencesStore((s) => s.setFocusMediaDefault);
   const holdAtZero = useAppPreferencesStore((s) => s.focusHoldAtZero);
   const setHoldAtZero = useAppPreferencesStore((s) => s.setFocusHoldAtZero);
+  const setInput = useAppPreferencesStore((s) => s.focusSetInput);
+  const setSetInput = useAppPreferencesStore((s) => s.setFocusSetInput);
   const showPrevious = useAppPreferencesStore((s) => s.focusShowPrevious);
   const setShowPrevious = useAppPreferencesStore((s) => s.setFocusShowPrevious);
   const celebrateRecords = useAppPreferencesStore(
@@ -177,6 +213,37 @@ function FocusWorkoutSettingsPage({
             />
           }
         />
+        <View className="px-4 py-3" testID="focus-settings-set-input">
+          <Text className="text-base font-medium text-text-primary">
+            {t('activeWorkout.focus.settings.setInput', {
+              defaultValue: 'Enter weight and reps with',
+            })}
+          </Text>
+          <Text className="mt-0.5 text-sm text-text-secondary">
+            {t('activeWorkout.focus.settings.setInputSubtitle', {
+              defaultValue:
+                'What opens when you tap the weight or reps of the current set. The wheels move in the same steps as the + and − buttons.',
+            })}
+          </Text>
+          <SettingTabs
+            options={[
+              {
+                key: 'keyboard',
+                label: t('activeWorkout.focus.settings.setInputKeyboard', {
+                  defaultValue: 'Keyboard',
+                }),
+              },
+              {
+                key: 'wheels',
+                label: t('activeWorkout.focus.settings.setInputWheels', {
+                  defaultValue: 'Wheels',
+                }),
+              },
+            ]}
+            value={setInput}
+            onChange={setSetInput}
+          />
+        </View>
         <View className="px-4 py-3" testID="focus-settings-hold-at-zero">
           <Text className="text-base font-medium text-text-primary">
             {t('activeWorkout.focus.settings.holdAtZero', {
@@ -189,41 +256,32 @@ function FocusWorkoutSettingsPage({
                 'Keep going: the timer counts up past zero so you can hold longer; tap to finish, or it stops by itself at 2× the plan time (a 45 s plan stops at 1:30). Log at zero: the hold ends and logs the plan time.',
             })}
           </Text>
-          <View className="mt-3 flex-row rounded-xl bg-raised p-1">
-            {HOLD_OPTIONS.map((option) => {
-              const selected = holdAtZero === option;
-              return (
-                <Pressable
-                  key={option}
-                  onPress={() => setHoldAtZero(option)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                  className="min-h-[44px] flex-1 items-center justify-center rounded-lg px-2"
-                  style={selected ? { backgroundColor: accent } : undefined}
-                >
-                  <Text
-                    className="text-center text-sm font-bold"
-                    style={{ color: selected ? onAccent : textPrimary }}
-                  >
-                    {option === 'keep'
-                      ? t('activeWorkout.focus.settings.holdKeep', {
-                          defaultValue: 'Keep going',
-                        })
-                      : t('activeWorkout.focus.settings.holdLog', {
-                          defaultValue: 'Log at zero',
-                        })}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <SettingTabs
+            options={[
+              {
+                key: 'keep',
+                label: t('activeWorkout.focus.settings.holdKeep', {
+                  defaultValue: 'Keep going',
+                }),
+              },
+              {
+                key: 'log',
+                label: t('activeWorkout.focus.settings.holdLog', {
+                  defaultValue: 'Log at zero',
+                }),
+              },
+            ]}
+            value={holdAtZero}
+            onChange={setHoldAtZero}
+          />
         </View>
         <SettingsRow
           title={t('activeWorkout.focus.settings.previousValues', {
             defaultValue: 'Previous values',
           })}
           subtitle={t('activeWorkout.focus.settings.previousValuesSubtitle', {
-            defaultValue: 'Shown once per row in the table.',
+            defaultValue:
+              "Last time's values in each row, and your recent sessions under the sets.",
           })}
           subtitleNumberOfLines={0}
           rightAccessory={

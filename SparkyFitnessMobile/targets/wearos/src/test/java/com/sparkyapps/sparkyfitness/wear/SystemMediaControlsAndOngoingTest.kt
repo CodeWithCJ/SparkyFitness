@@ -1000,7 +1000,7 @@ class SystemMediaControlsAndOngoingTest {
     fun `visiblePages pins WORKOUT last only when workout is active and pinWorkoutLast is true`() {
         val ctx = WatchContext(
             pageOrder = listOf("goals", "workout", "water", "steps"),
-            hiddenPages = listOf("medications", "entry", "trend", "fasting")
+            hiddenPages = listOf("medications", "entry", "trend", "fasting", "bowel")
         )
 
         // Idle: WORKOUT stays in its configured slot even if pinWorkoutLast is passed defensively.
@@ -1024,7 +1024,7 @@ class SystemMediaControlsAndOngoingTest {
         // Even when WORKOUT was hidden in user settings, an active workout surfaces it at lastIndex.
         val hiddenWorkoutCtx = WatchContext(
             pageOrder = listOf("goals", "water"),
-            hiddenPages = listOf("workout", "medications", "entry", "trend", "fasting", "steps")
+            hiddenPages = listOf("workout", "medications", "entry", "trend", "fasting", "steps", "bowel")
         )
         assertEquals(
             listOf(WatchPage.GOALS, WatchPage.WATER),

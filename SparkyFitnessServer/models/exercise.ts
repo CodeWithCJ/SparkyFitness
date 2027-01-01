@@ -1328,6 +1328,11 @@ async function deleteExerciseAndDependencies(
       );
       await lockCalorieLinkParticipantsWithClient(client, userId, entryIds);
       await clearCalorieLinksOfEntriesWithClient(client, userId, entryIds);
+      // The saved originals of trimmed activities go with them.
+      await client.query(
+        'DELETE FROM exercise_entry_edits WHERE exercise_entry_id = ANY($1::uuid[]) AND user_id = $2',
+        [entryIds, userId]
+      );
 
       const entriesResult = await client.query(
         'DELETE FROM exercise_entries WHERE exercise_id = $1 AND user_id = $2',

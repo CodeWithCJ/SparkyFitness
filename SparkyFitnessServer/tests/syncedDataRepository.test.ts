@@ -171,6 +171,21 @@ describe('syncedDataRepository', () => {
       }
     });
 
+    it('deletes the saved originals of trimmed activities before the entries', async () => {
+      await deleteSyncedDataBySource('user-1', 'garmin');
+
+      const statements = mockQuery.mock.calls.map(([sql]) => String(sql));
+      const rules = statements.findIndex((sql) =>
+        sql.includes('DELETE FROM exercise_entry_edits')
+      );
+      const entries = statements.findIndex((sql) =>
+        sql.startsWith('DELETE FROM exercise_entries ')
+      );
+      expect(rules).toBeGreaterThan(-1);
+      expect(rules).toBeLessThan(entries);
+      expect(mockQuery.mock.calls[rules]?.[1]).toEqual(['user-1', 'garmin']);
+    });
+
     it('rolls back before deleting provider data if snapshot policies are missing', async () => {
       mockQuery.mockResolvedValue({ rows: [{ ready: false }] });
       await expect(

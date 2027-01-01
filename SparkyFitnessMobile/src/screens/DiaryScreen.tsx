@@ -66,6 +66,8 @@ import FoodSummary from '../components/FoodSummary';
 import MeasurementsSummary from '../components/MeasurementsSummary';
 import RoutinesCard from '../components/RoutinesCard';
 import { useRoutinesForDay } from '../hooks/useRoutines';
+import { useBloodPressureRange } from '../hooks/useBloodPressure';
+import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import ServingAdjustSheet, {
   type ServingAdjustSheetRef,
 } from '../components/ServingAdjustSheet';
@@ -87,6 +89,7 @@ import {
   useServerConnection,
 } from '../hooks';
 import RunProgramBanner from '../components/recording/RunProgramBanner';
+import RunWindowCard from '../components/recording/RunWindowCard';
 import RunEffortPrompt from '../components/recording/RunEffortPrompt';
 import ProgramRetestPrompt from '../components/recording/ProgramRetestPrompt';
 import { useActiveWorkoutPlans } from '../hooks/useActiveWorkoutPlan';
@@ -437,6 +440,24 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     useMobileFeatures();
   const { data: customMeasurements, refetch: refetchCustomMeasurements } =
     useCustomMeasurementsByDate(selectedDate, { enabled: isConnected });
+  const {
+    readings: bloodPressureReadingsRaw,
+    isLoading: isBloodPressureLoading,
+    refetch: refetchBloodPressure,
+  } = useBloodPressureRange(selectedDate, selectedDate, {
+    enabled: isConnected && isFeatureOn('bloodPressure'),
+  });
+  useRefetchOnFocus(
+    refetchBloodPressure,
+    isConnected && isFeatureOn('bloodPressure')
+  );
+  // The feature switch hides UI only, but a day's readings can still sit in
+  // the query cache from before it was turned off; gate the value itself so
+  // a stale cache entry cannot show the tile while the feature is off.
+  const bloodPressureReadingsForDay = useMemo(
+    () => (isFeatureOn('bloodPressure') ? bloodPressureReadingsRaw : []),
+    [isFeatureOn, bloodPressureReadingsRaw]
+  );
   const { data: routinesData, refetch: refetchRoutines } = useRoutinesForDay(
     selectedDate,
     isConnected && isFeatureOn('routines')
@@ -484,6 +505,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   );
 
   const hasAnyMeasurement = useMemo(() => {
+    if (bloodPressureReadingsForDay.length > 0) return true;
     // Only MANUAL custom entries make the Measurements section meaningful — a
     // user with pages of health-synced custom entries should not see the
     // section flash on their behalf.
@@ -502,7 +524,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       measurements.hips != null ||
       measurements.steps != null
     );
-  }, [measurements, manualCustomMeasurements]);
+  }, [measurements, manualCustomMeasurements, bloodPressureReadingsForDay]);
 
   const { plans: activePlans } = useActiveWorkoutPlans(selectedDate);
 
@@ -531,6 +553,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         refetch(),
         refetchMeasurements(),
         refetchCustomMeasurements(),
+        refetchBloodPressure(),
         refetchRoutines(),
         refetchCustomNutrients(),
         refetchNutrientPrefs(),
@@ -544,6 +567,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     refetch,
     refetchMeasurements,
     refetchCustomMeasurements,
+    refetchBloodPressure,
     refetchRoutines,
     refetchCustomNutrients,
     refetchNutrientPrefs,
@@ -562,6 +586,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       // A workout waiting to upload is on the day too (#1983), whether or
       // not the server has it yet.
       offlineDay.waiting.length === 0 &&
+      !isBloodPressureLoading &&
       !hasAnyMeasurement &&
       // A progress photo is something the user recorded for this day, so it
       // defeats the empty state exactly as a logged supplement does. Gated on
@@ -579,6 +604,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     wakeUp,
     summary,
     offlineDay.waiting,
+    isBloodPressureLoading,
     hasAnyMeasurement,
     isPhotosLoading,
     dayPhotos,
@@ -994,6 +1020,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         ) : (
           renderFoodSection(summary.foodEntries)
         )}
+        {/* A morning with nothing logged yet is when the best time to run
+            matters most, and the exercise section is left out then. */}
+        {isDayEmpty && selectedDate === toLocalDateString(new Date()) ? (
+          <RunWindowCard className="mt-2" />
+        ) : null}
         {sectionAnchor('exercise')}
         {!isDayEmpty && (
           <>
@@ -1031,6 +1062,9 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                       })
                     }
                   />
+                  {selectedDate === toLocalDateString(new Date()) ? (
+                    <RunWindowCard className="mb-2" />
+                  ) : null}
                 </>
               }
               onPressPlanAssignment={handleStartPlanAssignment}
@@ -1050,6 +1084,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             <MeasurementsSummary
               measurements={measurements}
               customMeasurements={manualCustomMeasurements}
+              bloodPressureReadings={bloodPressureReadingsForDay}
               weightMode={weightMode}
               energyUnit={normalizeEnergyUnit(preferences?.energy_unit)}
               bodyUnit={bodyUnit}
@@ -1057,6 +1092,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
               onPress={() =>
                 navigation.navigate('MeasurementsAdd', { date: selectedDate })
               }
+              onPressBloodPressure={() => navigation.navigate('BloodPressure')}
             />
 
             {/* Below the measurements: both are the same check-in, keyed on

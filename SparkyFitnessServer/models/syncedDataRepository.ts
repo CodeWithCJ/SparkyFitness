@@ -215,6 +215,16 @@ async function deleteSyncedDataBySource(
         { rememberForResync: true }
       );
     }
+    // A trim keeps the full route for as long as its rule exists, so the rules go
+    // with the entries, also those whose entry a sync already replaced.
+    await client.query(
+      `DELETE FROM exercise_entry_edits ed
+       WHERE ed.user_id = $1
+         AND (LOWER(ed.source) = LOWER($2)
+           OR ed.exercise_entry_id IN (
+             SELECT e.id FROM exercise_entries e WHERE ${removed}))`,
+      [userId, source]
+    );
     const byTable: Record<string, number> = {};
     let totalDeleted = 0;
     for (const [table, column] of SYNCED_TABLE_COLUMNS) {

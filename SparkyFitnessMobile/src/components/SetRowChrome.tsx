@@ -15,6 +15,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
   TextInput,
   type TextInputInstance,
@@ -126,6 +127,7 @@ export function SetCellInput({
   textColor,
   editable = true,
 }: SetCellInputProps) {
+  const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
   const [raisedBg, borderSubtle, accentPrimary] = useCSSVariable([
     '--color-raised',
@@ -159,14 +161,14 @@ export function SetCellInput({
       selectTextOnFocus
       placeholder={placeholder}
       accessibilityLabel={accessibilityLabel}
-      className={`text-center ${className ?? ''}`}
+      className={`text-center ${Platform.OS === 'android' ? 'w-full' : (className ?? '')}`}
       style={{
         // Tighter than FormInput's default 12 so the cell fits the 5-column row.
         paddingLeft: 4,
         paddingRight: 4,
         ...(Platform.OS === 'android'
           ? {
-              height: 32,
+              height: Math.max(32, Math.ceil(22 * fontScale)),
               paddingTop: 0,
               paddingBottom: 0,
               backgroundColor: 'transparent',
@@ -194,7 +196,7 @@ export function SetCellInput({
   const chipVisible = focused || !flat;
   return (
     <View
-      className="rounded-lg"
+      className={`rounded-lg ${className ?? ''}`}
       style={{
         borderWidth: 1,
         borderColor: chipVisible

@@ -231,6 +231,9 @@ describe('runBackfill', () => {
     expect(result.recordsUploaded).toBe(3);
 
     expect(engine.collectHealthData).toHaveBeenCalledTimes(2);
+    for (const call of engine.collectHealthData.mock.calls) {
+      expect(call[3].telemetry.importScope).toBe('server-1');
+    }
     const firstWindows = engine.collectHealthData.mock
       .calls[0][2] as WindowsLike;
     const secondWindows = engine.collectHealthData.mock

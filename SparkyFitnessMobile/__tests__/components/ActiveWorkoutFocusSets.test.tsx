@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import {
   act,
   render,
@@ -17,6 +17,7 @@ import {
   __resetAppPreferencesStoreForTests,
   useAppPreferencesStore,
 } from '../../src/stores/appPreferencesStore';
+import i18n from '../../src/localization/i18n';
 import type {
   ExerciseRecentSessionSet,
   PresetSessionResponse,
@@ -167,8 +168,21 @@ function renderSets(rawOptions: RenderOptions = {}) {
   return { ...utils, callbacks, rerenderSets };
 }
 
+function mockRegularText() {
+  // The React Native Jest preset defaults to 2x text, which hides table headers.
+  jest.spyOn(Dimensions, 'get').mockReturnValue({
+    width: 390,
+    height: 844,
+    scale: 3,
+    fontScale: 1,
+  });
+}
+
 describe('ActiveWorkoutFocusSets', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   beforeEach(() => {
+    mockRegularText();
     __resetAppPreferencesStoreForTests();
   });
 
@@ -1217,6 +1231,68 @@ describe('ActiveWorkoutFocusSets', () => {
     });
   });
 
+  it.each([
+    [2, 600],
+    [1.15, 240],
+  ])('preserves distance input at %fx, %i dp', (fontScale, width) => {
+    const size = jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 768, height: 1024, scale: 2, fontScale });
+    try {
+      const row = renderSets({
+        modality: 'duration_distance',
+        sets: [
+          makeSet({ weight: null, reps: null, duration: 754, distance: null }),
+          makeSet({
+            id: 102,
+            set_number: 2,
+            weight: null,
+            reps: null,
+            duration: 754,
+            distance: null,
+          }),
+        ],
+      });
+      expect(row.getAllByText('Sec')).toHaveLength(fontScale === 2 ? 2 : 1);
+      const input = row.getAllByLabelText('Distance')[0];
+      fireEvent.changeText(input, '12.34');
+      fireEvent(row.getByTestId('focus-set-table'), 'layout', {
+        nativeEvent: { layout: { width } },
+      });
+      expect(row.getAllByText('Sec')).toHaveLength(2);
+      expect(row.getAllByText('km')).toHaveLength(2);
+      expect(row.getAllByLabelText('Distance')[0]).toBe(input);
+      expect(input.props.value).toBe('12.34');
+      expect(
+        StyleSheet.flatten(input.props.style).height
+      ).toBeGreaterThanOrEqual(19 * fontScale);
+    } finally {
+      size.mockRestore();
+    }
+  });
+
+  it('gives the current and previous focus sets room for scaled digits', () => {
+    const size = jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 320, height: 800, scale: 3, fontScale: 3.2 });
+    try {
+      const row = renderSets({ tail: true });
+      expect(row.getByTestId('focus-set-values').props.className).not.toContain(
+        'flex-row'
+      );
+      expect(
+        StyleSheet.flatten(row.getByLabelText('Weight for set 1').props.style)
+          .height
+      ).toBeGreaterThanOrEqual(19 * 3.2);
+      expect(
+        StyleSheet.flatten(row.getByLabelText('Weight for set 99').props.style)
+          .height
+      ).toBeGreaterThanOrEqual(28 * 3.2);
+    } finally {
+      size.mockRestore();
+    }
+  });
+
   it('edits the distance of a multi-set cardio table in the focus fallback rows', () => {
     const { getByText, getAllByLabelText, callbacks } = renderSets({
       modality: 'duration_distance',
@@ -1460,5 +1536,120 @@ describe('start set tap (#2840)', () => {
     serveSession(true);
     renderSets({ activeSetId: '101', modality: 'duration' });
     expect(screen.queryByTestId('start-set')).toBeNull();
+  });
+});
+
+describe('column headings (#4825)', () => {
+  beforeEach(mockRegularText);
+  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    act(() => {
+      i18n.removeResourceBundle('de', 'translation');
+      void i18n.changeLanguage('en');
+    });
+  });
+
+  it('keeps long translations on one line with a short stand-in', async () => {
+    i18n.addResourceBundle('de', 'translation', {
+      workout: { set: 'Long set heading' },
+      activeWorkout: { setRow: { reps: 'Long reps heading' } },
+    });
+    await act(async () => {
+      await i18n.changeLanguage('de');
+    });
+    renderSets({ tail: true });
+    const reps = screen.getByLabelText('Long reps heading');
+    expect(reps).toHaveTextContent('Reps');
+    expect(reps.props.numberOfLines).toBe(1);
+    expect(screen.getByLabelText('Long set heading')).toHaveTextContent('#');
+  });
+});
+
+describe('weight and reps wheels (#4825)', () => {
+  const ITEM_HEIGHT = 48;
+  const spin = (testID: string, event: string, index = 0) =>
+    fireEvent(screen.getByTestId(testID), event, {
+      nativeEvent: { contentOffset: { y: index * ITEM_HEIGHT } },
+    });
+  const options = (testID: string): { value: number }[] =>
+    screen.getByTestId(testID).props.data.filter(Boolean);
+  const logButtons = () => screen.getAllByText('Log set');
+
+  beforeEach(() => {
+    __resetActiveWorkoutStoreForTests();
+    __resetAppPreferencesStoreForTests();
+  });
+
+  it('keeps the keyboard unless wheels are chosen', () => {
+    renderSets();
+    expect(screen.getAllByLabelText('Weight for set 1')).toHaveLength(1);
+    expect(screen.queryByTestId('focus-wheel-weight')).toBeNull();
+  });
+
+  it('writes a pick to the set and logs it, waiting for a spinning wheel', () => {
+    useAppPreferencesStore.setState({ focusSetInput: 'wheels' });
+    const { callbacks } = renderSets();
+    fireEvent.press(screen.getByRole('button', { name: 'Weight for set 1' }));
+
+    const weights = options('focus-wheel-weight-list');
+    const target = weights.findIndex((o) => o.value === 60) + 1;
+    spin('focus-wheel-weight-list', 'scrollBeginDrag');
+    fireEvent.press(logButtons().at(-1)!);
+    expect(callbacks.onCompleteSet).not.toHaveBeenCalled();
+
+    spin('focus-wheel-weight-list', 'momentumScrollEnd', target);
+    expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+      weight: weights[target].value,
+    });
+    fireEvent.press(logButtons().at(-1)!);
+    expect(callbacks.onCompleteSet).toHaveBeenCalledWith('101');
+  });
+
+  it('steps with a screen reader and offers a typed weight off the grid', () => {
+    useAppPreferencesStore.setState({ focusSetInput: 'wheels' });
+    const { callbacks } = renderSets({ sets: [makeSet({ weight: 61.3 })] });
+    fireEvent.press(screen.getByRole('button', { name: 'Reps for set 1' }));
+    expect(
+      options('focus-wheel-weight-list').some((o) => o.value === 61.3)
+    ).toBe(true);
+    fireEvent(screen.getByTestId('focus-wheel-reps'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'increment' },
+    });
+    expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { reps: 11 });
+  });
+});
+
+describe('deleting sets', () => {
+  const two = [makeSet(), makeSet({ id: 102, set_number: 2 })];
+
+  it('deletes the current set from its card, whatever the exercise tracks', () => {
+    for (const modality of ['weight_reps', 'duration'] as const) {
+      const { callbacks, unmount } = renderSets({
+        sets: two,
+        modality,
+        activeSetId: '101',
+        withDelete: true,
+      });
+      fireEvent.press(screen.getByTestId('focus-set-delete'));
+      expect(callbacks.onDeleteSet).toHaveBeenCalledWith('101');
+      unmount();
+    }
+  });
+
+  it('takes the last set off beside Add set, but never a logged one', () => {
+    const { callbacks, rerenderSets } = renderSets({
+      sets: two,
+      activeSetId: '101',
+      withDelete: true,
+    });
+    fireEvent.press(screen.getByTestId('focus-remove-last-set'));
+    expect(callbacks.onDeleteSet).toHaveBeenCalledWith('102');
+    rerenderSets({
+      sets: two,
+      activeSetId: '101',
+      withDelete: true,
+      completedSetIds: { '102': 1 },
+    });
+    expect(screen.getByTestId('focus-remove-last-set')).toBeDisabled();
   });
 });

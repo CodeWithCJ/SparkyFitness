@@ -22,6 +22,7 @@ import LabMarkerSearch from '../components/labs/LabMarkerSearch';
 import LabFastingPicker from '../components/labs/LabFastingPicker';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { useLabMarkers, useSaveLabResult } from '../hooks/useLabResults';
 import { useProfile } from '../hooks/useProfile';
 import {
@@ -68,6 +69,13 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const calendarRef = useRef<CalendarSheetRef>(null);
+  const { isEnabled } = useMobileFeatures();
+  const featureOn = isEnabled('labResults');
+  // A screen reached after the feature was turned off (an old navigation
+  // state or link) closes instead of letting results be added.
+  useEffect(() => {
+    if (!featureOn) navigation.goBack();
+  }, [featureOn, navigation]);
 
   const {
     markers,
@@ -318,7 +326,7 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
         notes,
         fasting,
       });
-      navigation.goBack();
+      if (navigation.isFocused()) navigation.goBack();
     } catch {
       Toast.show({
         type: 'error',

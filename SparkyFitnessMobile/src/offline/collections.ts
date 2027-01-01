@@ -95,6 +95,8 @@ export const CACHE_COLLECTIONS = {
   symptomDay: 'symptom_day',
   /** Symptom definitions, ongoing episodes, single entries and the like. */
   symptomOther: 'symptom_other',
+  /** A day's bowel movement summary, keyed by YYYY-MM-DD. */
+  bowelDay: 'bowel_day',
   /** A day marked symptom-free, keyed by YYYY-MM-DD. */
   symptomFreeDay: 'symptom_free_day',
   /** Journal lists, stats and prompts, keyed by what was asked. */

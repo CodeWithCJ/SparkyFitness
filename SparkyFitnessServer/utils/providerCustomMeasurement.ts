@@ -60,7 +60,7 @@ export async function upsertCustomMeasurementLogic(
   } else {
     categoryId = category.id;
   }
-  await measurementRepository.upsertCustomMeasurement(
+  const written = await measurementRepository.upsertCustomMeasurement(
     userId,
     createdByUserId,
     categoryId,
@@ -70,6 +70,14 @@ export async function upsertCustomMeasurementLogic(
     entryTimestamp,
     null, // notes
     frequency,
-    source
+    source,
+    undefined,
+    unit || undefined
   );
+  if (written === null) {
+    log(
+      'warn',
+      `Skipped ${source} measurement for '${categoryName}' (user ${userId}): incompatible unit '${unit}'.`
+    );
+  }
 }

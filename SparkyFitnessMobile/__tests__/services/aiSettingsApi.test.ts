@@ -2,6 +2,7 @@ import {
   fetchActiveAiServiceSetting,
   isFoodPhotoAvailable,
 } from '../../src/services/api/aiSettingsApi';
+import { ApiError } from '../../src/services/api/errors';
 import { notifySessionExpired } from '../../src/services/api/authService';
 import {
   getActiveServerConfig,
@@ -166,6 +167,23 @@ describe('aiSettingsApi.fetchActiveAiServiceSetting', () => {
     mockFetch.mockRejectedValue(new Error('boom'));
     await expect(fetchActiveAiServiceSetting()).resolves.toBeNull();
   });
+
+  test.each([429, 502])(
+    'throwOnFailure keeps the HTTP status %i on the error',
+    async (status) => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status,
+        headers: { get: () => null },
+      });
+      const error = await fetchActiveAiServiceSetting({
+        throwOnFailure: true,
+      }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).statusCode).toBe(status);
+    }
+  );
 });
 
 describe('isFoodPhotoAvailable', () => {

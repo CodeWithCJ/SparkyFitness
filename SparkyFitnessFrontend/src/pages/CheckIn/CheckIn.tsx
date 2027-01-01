@@ -31,10 +31,12 @@ import {
   Sparkles,
   Gauge,
   type LucideIcon,
+  Toilet,
 } from 'lucide-react';
 import { filterByFeature, type FeatureKey } from '@workspace/shared';
 import Tooth from '@/components/icons/Tooth';
 import { useTranslation } from 'react-i18next';
+import { BowelSection } from './BowelSection';
 import { MindfulnessSection } from './MindfulnessSection';
 import { OralCareSection } from './OralCareSection';
 import { BloodPressureSection } from './BloodPressureSection';
@@ -153,6 +155,12 @@ const CheckIn = () => {
       label: t('checkIn.tabs.oralCare', 'Oral care'),
       icon: Tooth,
       feature: 'oralCare',
+    },
+    {
+      id: 'bowel',
+      label: t('checkIn.tabs.bowel', 'Bowel'),
+      icon: Toilet,
+      feature: 'bowelTracking',
     },
     {
       id: 'bloodPressure',
@@ -342,6 +350,21 @@ const CheckIn = () => {
         <TabsContent value="oralCare" className="focus-visible:outline-none">
           <FeatureRoute feature="oralCare">
             <OralCareSection selectedDate={selectedDate} />
+          </FeatureRoute>
+        </TabsContent>
+
+        <TabsContent value="bowel" className="focus-visible:outline-none">
+          <FeatureRoute feature="bowelTracking">
+            <BowelSection
+              selectedDate={selectedDate}
+              onDateChange={(dateString) => {
+                setSelectedDate(dateString);
+                setSearchParams((prev) => {
+                  prev.set('date', dateString);
+                  return prev;
+                });
+              }}
+            />
           </FeatureRoute>
         </TabsContent>
 

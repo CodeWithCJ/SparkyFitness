@@ -3,31 +3,15 @@ import type {
   SymptomContextDay,
   SymptomEpisodeContext,
 } from '@workspace/shared';
-import measurementRepository from '../models/measurementRepository.js';
 import symptomContextRepository from '../models/symptomContextRepository.js';
+import { loadDiaryDays } from './diaryDayContext.js';
 import cycleService from './cycleService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { log } from '../config/logging.js';
 
-/** A day's worth of names shown per entry; keeps the report readable. */
-const MAX_NAMES_PER_DAY = 30;
-
 const unique = (values: string[]): string[] => [...new Set(values)];
 
-function groupNames<T extends { entry_date: string }>(
-  rows: T[],
-  pick: (row: T) => string
-): Map<string, string[]> {
-  const byDay = new Map<string, string[]>();
-  for (const row of rows) {
-    const list = byDay.get(row.entry_date) ?? [];
-    list.push(pick(row));
-    byDay.set(row.entry_date, list);
-  }
-  return byDay;
-}
-
-const doseLabel = (
+export const doseLabel = (
   amount: number | null,
   unit: string | null
 ): string | null =>
@@ -53,15 +37,10 @@ async function getEpisodeContext(
   const dayOf = (a: { entry_date: string }) => a.entry_date;
   const dayBefore = (a: { entry_date: string }) => addDays(a.entry_date, -1);
   const dates = unique(anchors.flatMap((a) => [dayBefore(a), dayOf(a)])).sort();
-  const first = dates[0] as string;
-  const last = dates[dates.length - 1] as string;
   const now = new Date();
 
-  const [foods, water, steps, workouts, sleep, doses] = await Promise.all([
-    symptomContextRepository.getFoodNames(userId, first, last),
-    measurementRepository.getWaterIntakesByDates(userId, dates),
-    symptomContextRepository.getSteps(userId, dates),
-    symptomContextRepository.getWorkoutNames(userId, dates),
+  const [buildDiaryDay, sleep, doses] = await Promise.all([
+    loadDiaryDays(userId, dates),
     symptomContextRepository.getPreviousSleep(
       userId,
       anchors.map((a) => ({ id: a.id, at: a.at }))
@@ -78,24 +57,6 @@ async function getEpisodeContext(
     ),
   ]);
 
-  const foodsByDay = groupNames(foods, (r) => r.food_name);
-  const alcoholByDay = new Map<string, number>();
-  for (const row of foods) {
-    const g = Number(row.alcohol_g) || 0;
-    if (g > 0) {
-      alcoholByDay.set(
-        row.entry_date,
-        (alcoholByDay.get(row.entry_date) ?? 0) + g
-      );
-    }
-  }
-  const workoutsByDay = groupNames(workouts, (r) => r.exercise_name);
-  const waterByDay = new Map<string, number>(
-    (water as Array<{ entry_date: string; water_ml: number | string }>).map(
-      (r) => [r.entry_date, Number(r.water_ml)]
-    )
-  );
-  const stepsByDay = new Map(steps.map((r) => [r.entry_date, Number(r.steps)]));
   const sleepByEntry = new Map(sleep.map((r) => [r.entry_id, r]));
 
   // Cycle phase is looked up once per distinct day, and only for the owner.
@@ -125,15 +86,11 @@ async function getEpisodeContext(
   const buildDay = (
     date: string,
     label: SymptomContextDay['label']
-  ): SymptomContextDay => ({
-    date,
-    label,
-    foods: (foodsByDay.get(date) ?? []).slice(0, MAX_NAMES_PER_DAY),
-    alcohol_g: alcoholByDay.get(date) ?? 0,
-    water_ml: waterByDay.has(date) ? (waterByDay.get(date) as number) : null,
-    steps: stepsByDay.has(date) ? (stepsByDay.get(date) as number) : null,
-    workouts: unique(workoutsByDay.get(date) ?? []).slice(0, MAX_NAMES_PER_DAY),
-  });
+  ): SymptomContextDay => {
+    // Fibre is part of the bowel context only; symptoms do not show it.
+    const { fibre_g: _fibre, ...day } = buildDiaryDay(date);
+    return { date, label, ...day };
+  };
 
   return anchors.map((a) => {
     const slept = sleepByEntry.get(a.id);

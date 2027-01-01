@@ -1,9 +1,17 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Modal, Pressable, Text, View, ScrollView } from 'react-native';
+import {
+  Modal,
+  Pressable,
+  Text,
+  View,
+  ScrollView,
+  useWindowDimensions,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 
+import { formatRpe } from './ActiveWorkoutSetRow';
 import { FocusPageButton } from './FocusPage';
 import FocusEffortSlider, {
   EFFORT_SCALE,
@@ -59,6 +67,8 @@ function FocusEffortSheet({
   const insets = useSafeAreaInsets();
   const side = useSideInsets();
   const rest = useRestCountdown();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = (width - side.left - side.right - 32) / fontScale < 240;
   const [effort, restColor] = useCSSVariable([
     '--color-effort',
     '--color-rest',
@@ -77,10 +87,49 @@ function FocusEffortSheet({
           })
         : t('activeWorkout.focus.effort.repsLeft', {
             count: repsLeft,
+            // "1.5" in the app's language; `count` still picks the plural.
+            replace: { count: formatRpe(repsLeft) },
             defaultValue: '{{count}} reps left',
             defaultValue_one: '{{count}} rep left',
             defaultValue_other: '{{count}} reps left',
           });
+  const footer = (
+    <>
+      <View className={stacked ? 'gap-3' : 'flex-row gap-3'}>
+        <View className={stacked ? undefined : 'flex-1'}>
+          <FocusPageButton
+            testID="focus-effort-skip"
+            variant="neutral"
+            label={t('activeWorkout.focus.effort.skip', {
+              defaultValue: 'Skip',
+            })}
+            onPress={onSkip}
+          />
+        </View>
+        <View className={stacked ? undefined : 'flex-[1.6]'}>
+          <Pressable
+            testID="focus-effort-save"
+            onPress={() => onSave(value)}
+            accessibilityRole="button"
+            className="min-h-14 px-3 py-2 items-center justify-center rounded-full active:opacity-80"
+            style={{ backgroundColor: effort }}
+          >
+            <Text className="text-center text-[18px] font-bold text-black">
+              {t('activeWorkout.focus.effort.save', {
+                defaultValue: 'Save',
+              })}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+      <Text className="text-center text-[13px] text-text-secondary">
+        {t('activeWorkout.focus.effort.footer', {
+          defaultValue:
+            'Only when Ask for effort is on. Rest already started at Log set.',
+        })}
+      </Text>
+    </>
+  );
   return (
     <Modal
       supportedOrientations={['portrait', 'landscape']}
@@ -101,23 +150,28 @@ function FocusEffortSheet({
           }}
         >
           <View className="h-1.5 w-10 self-center rounded-full bg-border-strong" />
-          {/* Scrolls in a short window; Skip and Save stay below it. */}
+          {/* A tall footer must scroll too, or it can push the slider off screen. */}
           <ScrollView
             className="shrink grow-0"
             contentContainerClassName="gap-2"
             bounces={false}
           >
-            <View className="flex-row items-center justify-between gap-2">
-              <View className="min-w-0 flex-1" accessibilityRole="header">
-                <Text
-                  numberOfLines={1}
-                  className="text-[16px] font-bold text-text-primary"
-                >
+            <View
+              className={
+                stacked
+                  ? 'gap-2'
+                  : 'flex-row items-center justify-between gap-2'
+              }
+            >
+              <View
+                className={stacked ? undefined : 'min-w-0 flex-1'}
+                accessibilityRole="header"
+              >
+                <Text className="text-[16px] font-bold text-text-primary">
                   {title}
                 </Text>
                 <Text
                   testID="focus-effort-summary"
-                  numberOfLines={1}
                   className="text-[14px] text-text-secondary"
                   style={{ fontVariant: ['tabular-nums'] }}
                 >
@@ -160,43 +214,13 @@ function FocusEffortSheet({
             <FocusEffortSlider
               metric={metric}
               value={value}
+              halfPoints
               onChange={setValue}
               caption={caption}
             />
+            {stacked && footer}
           </ScrollView>
-          <View className="flex-row gap-3">
-            <View className="flex-1">
-              <FocusPageButton
-                testID="focus-effort-skip"
-                variant="neutral"
-                label={t('activeWorkout.focus.effort.skip', {
-                  defaultValue: 'Skip',
-                })}
-                onPress={onSkip}
-              />
-            </View>
-            <View className="flex-[1.6]">
-              <Pressable
-                testID="focus-effort-save"
-                onPress={() => onSave(value)}
-                accessibilityRole="button"
-                className="h-14 items-center justify-center rounded-full active:opacity-80"
-                style={{ backgroundColor: effort }}
-              >
-                <Text className="text-[18px] font-bold text-black">
-                  {t('activeWorkout.focus.effort.save', {
-                    defaultValue: 'Save',
-                  })}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-          <Text className="text-center text-[13px] text-text-secondary">
-            {t('activeWorkout.focus.effort.footer', {
-              defaultValue:
-                'Only when Ask for effort is on. Rest already started at Log set.',
-            })}
-          </Text>
+          {!stacked && footer}
         </View>
       </View>
     </Modal>

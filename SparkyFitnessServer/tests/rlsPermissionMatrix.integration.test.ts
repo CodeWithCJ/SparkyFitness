@@ -324,6 +324,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     symptom_entry_photos: 'symptom',
     symptom_entry_treatments: 'symptom',
     symptom_free_days: 'symptom',
+    bowel_movements: 'symptom',
+    bowel_no_movement_days: 'symptom',
     user_custom_symptoms: 'symptom',
     user_symptom_options: 'symptom',
     // library (read shared, write owner-only)
@@ -348,6 +350,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     exercise_entry_gps_points: 'custom',
     exercise_entry_hr_zones: 'custom',
     exercise_entry_distance_series: 'custom',
+    exercise_entry_edits: 'diary',
     exercise_entry_laps: 'custom',
     exercise_entry_sets: 'custom',
     external_data_providers: 'custom',

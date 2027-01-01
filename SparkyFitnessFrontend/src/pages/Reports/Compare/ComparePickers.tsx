@@ -32,6 +32,7 @@ const GROUP_ORDER: readonly CompareMetricDef['group'][] = [
   'training',
   'bloodPressure',
   'body',
+  'bowel',
 ];
 
 interface CompareMetricPickerProps {

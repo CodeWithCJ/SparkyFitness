@@ -1,5 +1,6 @@
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import type { BowelDaySummaryResponse } from '@workspace/shared';
 import { useCSSVariable } from 'uniwind';
 import { addDays } from '../../utils/dateUtils';
 import { formatLocalizedTimeOfDay } from '../../utils/medicationScheduleLocalization';
@@ -14,6 +15,7 @@ import CalorieRingCard from '../CalorieRingCard';
 import ExerciseProgressCard from '../ExerciseProgressCard';
 import HydrationGauge from '../HydrationGauge';
 import MacroCard from '../MacroCard';
+import { BowelCardView } from '../bowel/BowelCard';
 import { LabResultsCardView } from '../labs/LabResultsCard';
 import { MindfulnessCard } from '../mindfulness/MindfulnessCard';
 import { OralCareCardView } from '../oralCare/OralCareCard';
@@ -24,6 +26,7 @@ import { useDiscreetMode } from '../../hooks/useDiscreetMode';
 import { CycleCardRingContent } from '../CycleCard';
 import { FastingIdleCardView } from '../FastingCard';
 import HealthTrendsPager from '../HealthTrendsPager';
+import type { SleepTimelineChartNavigation } from '../SleepTimelineChart';
 import Icon from '../Icon';
 import { MedicationsCardFrame } from '../MedicationsCard';
 import DoseRow from '../medications/DoseRow';
@@ -201,6 +204,12 @@ function RoutinesExample() {
 
 const EMPTY_TREND = { data: [], isLoading: false, isError: false };
 
+// `visibleTrends` below only shows Steps, so the sleep page -- the only page that would
+// call this -- never mounts; a stub is enough to satisfy the prop.
+const previewNavigation = {
+  navigate: noop,
+} as unknown as SleepTimelineChartNavigation;
+
 function HealthTrendsExample({ date }: { date: string }) {
   const { t } = useTranslation();
   return (
@@ -243,6 +252,7 @@ function HealthTrendsExample({ date }: { date: string }) {
         visibleTrends={['steps']}
         activePage={0}
         onPageSelected={noop}
+        navigation={previewNavigation}
       />
     </View>
   );
@@ -476,6 +486,41 @@ export function renderDashboardCardExample(
             brushing_count: 1,
             brushing_seconds: 115,
             streak: 6,
+          }}
+        />
+      );
+    case 'bowel':
+      return (
+        <BowelCardView
+          sampleHistory={
+            [0, 1, 3, 4].map((index) => ({
+              id: `sample-${index}`,
+              user_id: 'sample',
+              entry_date: addDays(date, index - 6),
+              occurred_at: instant('08:10'),
+              bristol_type: index % 2 === 0 ? 4 : 3,
+            })) as BowelDaySummaryResponse['entries']
+          }
+          day={{
+            count: 1,
+            no_movement: false,
+            week: Array.from({ length: 7 }, (_, index) => ({
+              date: addDays(date, index - 6),
+              count: index % 3 === 2 ? 0 : 1,
+              no_movement: false,
+              typical: 1,
+              hard: 0,
+              loose: 0,
+            })),
+            entries: [
+              {
+                id: 'sample',
+                user_id: 'sample',
+                entry_date: date,
+                occurred_at: instant('08:10'),
+                bristol_type: 4,
+              },
+            ] as BowelDaySummaryResponse['entries'],
           }}
         />
       );

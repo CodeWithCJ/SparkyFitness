@@ -3,7 +3,15 @@ import {
   exerciseHistoryQuerySchema,
   exerciseHistoryResponseSchema,
   exerciseSessionResponseSchema,
+  trimActivityRequestSchema,
 } from '@workspace/shared';
+import {
+  ActivityEditError,
+  getTrimState,
+  trimEntry,
+  undoTrim,
+} from '../../services/activityEditService.js';
+import { demoGuard } from '../../middleware/demoGuardMiddleware.js';
 import {
   getExerciseEntryHistory,
   getExerciseEntriesByDateV2,
@@ -220,6 +228,93 @@ const byDateHandler: RequestHandler = async (req, res, next) => {
     next(error);
   }
 };
+
+const entryIdSchema = z.string().uuid();
+
+function trimRoute(
+  run: (
+    userId: string,
+    actingUserId: string,
+    entryId: string,
+    body: unknown
+  ) => Promise<unknown>
+): RequestHandler {
+  return async (req, res, next) => {
+    const id = entryIdSchema.safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: 'Exercise entry ID must be a UUID.' });
+      return;
+    }
+    try {
+      const result = await run(
+        req.userId,
+        req.originalUserId || req.userId,
+        id.data,
+        req.body
+      );
+      if (result === undefined) res.status(204).send();
+      else res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof ActivityEditError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      if (error instanceof z.ZodError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      next(error);
+    }
+  };
+}
+
+/**
+ * @swagger
+ * /v2/exercise-entries/{id}/trim:
+ *   get:
+ *     summary: What a recorded activity can be trimmed to
+ *     tags: [Fitness & Workouts]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: The whole recording, the current cut and a suggestion. }
+ *       404: { description: Exercise entry not found. }
+ *   post:
+ *     summary: Trim the start or end off a recorded activity
+ *     tags: [Fitness & Workouts]
+ *     description: Totals, laps and heart rate zones follow. Can be undone at any time.
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [keep_from, keep_to]
+ *             properties:
+ *               keep_from: { type: string, format: date-time }
+ *               keep_to: { type: string, format: date-time }
+ *     responses:
+ *       204: { description: Trimmed. }
+ *       400: { description: Nothing to trim, or too little would be left. }
+ *   delete:
+ *     summary: Undo a trim
+ *     tags: [Fitness & Workouts]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *     responses:
+ *       204: { description: The recording is as it was. }
+ */
+router.get('/:id/trim', trimRoute(getTrimState));
+router.post(
+  '/:id/trim',
+  demoGuard,
+  trimRoute((userId, actingUserId, id, body) =>
+    trimEntry(userId, actingUserId, id, trimActivityRequestSchema.parse(body))
+  )
+);
+router.delete('/:id/trim', demoGuard, trimRoute(undoTrim));
 
 router.get('/by-date', byDateHandler);
 

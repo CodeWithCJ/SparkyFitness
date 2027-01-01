@@ -4,6 +4,7 @@ import {
   checkInBodyFat,
 } from '../schemas/measurementSchemas.js';
 import { log } from '../config/logging.js';
+import { isConvertibleCustomUnit } from '@workspace/shared';
 import { dbContextStorage } from '../db/poolManager.js';
 import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
 import measurementRepository, {
@@ -1700,6 +1701,7 @@ interface CustomMeasurementWrite {
     frequency: any;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     source: any;
+    incomingUnit?: string;
   };
 }
 
@@ -1722,7 +1724,15 @@ async function flushCustomMeasurementWrites(
       writes.map((write) => write.row)
     );
     writes.forEach((write, position) => {
-      outcomes[write.index] = { status: 'success', data: written?.[position] };
+      const savedRow = written?.[position];
+      if (savedRow === null && write.row.incomingUnit !== undefined) {
+        outcomes[write.index] = {
+          status: 'error',
+          error: `${errorPrefix}Could not convert value from "${write.row.incomingUnit}" to the category's stored unit.`,
+        };
+        return;
+      }
+      outcomes[write.index] = { status: 'success', data: savedRow };
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -3266,7 +3276,7 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         .map((e) => e.parsedDate)
     ),
   ].sort();
-  const seenClinicalKeys = new Set<string>();
+  const existingClinicalKeys = new Set<string>();
   if (clinicalDates.length > 0) {
     const existingRows =
       (await measurementRepository.getCustomMeasurementEntriesByDateRange(
@@ -3280,10 +3290,12 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       if (row.source !== 'clinical_import' || !row.entry_timestamp) continue;
       const tsMs = new Date(row.entry_timestamp).getTime();
       if (Number.isFinite(tsMs)) {
-        seenClinicalKeys.add(`${row.category_id}|${tsMs}|${row.source}`);
+        existingClinicalKeys.add(`${row.category_id}|${tsMs}|${row.source}`);
       }
     }
   }
+  const activeClinicalAttemptIndex = new Map<string, number>();
+  const clinicalCandidatesByKey = new Map<string, CustomMeasurementWrite[]>();
 
   for (let i = 0; i < entries.length; i++) {
     const { entry, parsedDate, entryTimestamp, entryHour } = entries[i];
@@ -3291,6 +3303,7 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
     // Use unit from payload (e.g. HealthConnect sends "unit") or default so UI does not show "N/A"
     const unitFromPayload = entry.unit ?? entry.measurementType;
     let resolvedMeasurementType;
+    let suppliedIncomingUnit: string | undefined;
     if (
       unitFromPayload &&
       typeof unitFromPayload === 'string' &&
@@ -3305,10 +3318,16 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       ) {
         resolvedMeasurementType = 'ml/kg/min';
       }
+      if (resolvedMeasurementType.toLowerCase() !== 'n/a') {
+        suppliedIncomingUnit = resolvedMeasurementType;
+      }
     } else {
       resolvedMeasurementType =
         // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
         DEFAULT_UNITS_BY_HEALTH_TYPE[type] || 'N/A';
+      if (isConvertibleCustomUnit(resolvedMeasurementType)) {
+        suppliedIncomingUnit = resolvedMeasurementType;
+      }
     }
     let category;
     try {
@@ -3346,11 +3365,12 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       processedValue = numericValue;
     }
     const isClinicalImport = source === 'clinical_import';
+    let clinicalKey: string | null = null;
     if (isClinicalImport) {
       const tsMs = Date.parse(entryTimestamp);
       if (Number.isFinite(tsMs)) {
-        const clinicalKey = `${category.id}|${tsMs}|${source}`;
-        if (seenClinicalKeys.has(clinicalKey)) {
+        clinicalKey = `${category.id}|${tsMs}|${source}`;
+        if (existingClinicalKeys.has(clinicalKey)) {
           outcomes[i] = {
             status: 'skipped',
             reason:
@@ -3358,11 +3378,10 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
           };
           continue;
         }
-        seenClinicalKeys.add(clinicalKey);
       }
     }
     // If data_type is 'text', we use the value as is.
-    writes.push({
+    const write: CustomMeasurementWrite = {
       index: i,
       row: {
         categoryId: category.id,
@@ -3373,8 +3392,21 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         notes: entry.notes, // Pass notes if available
         frequency: isClinicalImport ? 'All' : category.frequency, // Pass the frequency from the category
         source, // Pass the source
+        ...(category.data_type === 'numeric' && suppliedIncomingUnit
+          ? { incomingUnit: suppliedIncomingUnit }
+          : {}),
       },
-    });
+    };
+    if (clinicalKey !== null) {
+      if (activeClinicalAttemptIndex.has(clinicalKey)) {
+        const queued = clinicalCandidatesByKey.get(clinicalKey) ?? [];
+        queued.push(write);
+        clinicalCandidatesByKey.set(clinicalKey, queued);
+        continue;
+      }
+      activeClinicalAttemptIndex.set(clinicalKey, i);
+    }
+    writes.push(write);
   }
   await flushCustomMeasurementWrites(
     writes,
@@ -3382,6 +3414,48 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
     ctx,
     'Failed to process entry: '
   );
+  // If a clinical_import candidate failed conversion, let a subsequent
+  // same-key candidate from the same batch attempt the write instead of
+  // falsely skipping it as a duplicate.
+  while (clinicalCandidatesByKey.size > 0) {
+    const retryWrites: CustomMeasurementWrite[] = [];
+    for (const [key, queue] of [...clinicalCandidatesByKey.entries()]) {
+      const attemptIdx = activeClinicalAttemptIndex.get(key);
+      if (
+        attemptIdx !== undefined &&
+        outcomes[attemptIdx]?.status === 'success'
+      ) {
+        for (const candidate of queue) {
+          outcomes[candidate.index] = {
+            status: 'skipped',
+            reason:
+              'Reading already exists for the same category, time, and source.',
+          };
+        }
+        clinicalCandidatesByKey.delete(key);
+        continue;
+      }
+      const nextCandidate = queue.shift();
+      if (!nextCandidate) {
+        clinicalCandidatesByKey.delete(key);
+        continue;
+      }
+      if (queue.length === 0) {
+        clinicalCandidatesByKey.delete(key);
+      }
+      activeClinicalAttemptIndex.set(key, nextCandidate.index);
+      retryWrites.push(nextCandidate);
+    }
+    if (retryWrites.length === 0) {
+      break;
+    }
+    await flushCustomMeasurementWrites(
+      retryWrites,
+      outcomes,
+      ctx,
+      'Failed to process entry: '
+    );
+  }
   return outcomes;
 };
 
