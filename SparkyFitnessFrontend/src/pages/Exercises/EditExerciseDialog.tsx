@@ -39,6 +39,8 @@ import {
 } from '@workspace/shared';
 import { resolveExerciseImageSrc } from '@/utils/exercises';
 import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect';
+import { MovementTypeSelect } from '@/components/MovementTypeSelect';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { TagInput } from '@/components/ui/TagInput';
 import { ExerciseEquipmentLinkField } from '@/pages/Exercises/ExerciseEquipmentLinkField';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
@@ -51,6 +53,7 @@ interface EditExerciseDialogProps {
 
 export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
   const { t } = useTranslation();
+  const canCountReps = useWebFeatures().isEnabled('repCounting');
   const { energyUnit, getEnergyUnitString } = usePreferences();
   const isDuplicate = form.dialogMode === 'duplicate';
 
@@ -185,6 +188,20 @@ export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
                 </p>
               </div>
             </div>
+            {canCountReps && (
+              <div className="grid grid-cols-4 items-start gap-4">
+                <Label htmlFor="edit-movement-type" className="text-right pt-2">
+                  {t('repCounting.movementTypes.label', 'Movement type')}
+                </Label>
+                <div className="col-span-3">
+                  <MovementTypeSelect
+                    id="edit-movement-type"
+                    value={form.editExerciseMovementType}
+                    onChange={form.setEditExerciseMovementType}
+                  />
+                </div>
+              </div>
+            )}
             <ExerciseLoadConventionField
               id="edit-load-convention"
               modality={form.editExerciseModality}

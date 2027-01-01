@@ -6,11 +6,12 @@ import type {
 } from '@workspace/shared';
 
 export const fetchMovementGuides = async (
-  exerciseId: string
+  exerciseId?: string
 ): Promise<MovementGuideListResponse> =>
-  api.get('/v2/exercise-movement-guides', {
-    params: { exercise_id: exerciseId },
-  });
+  api.get(
+    '/v2/exercise-movement-guides',
+    exerciseId ? { params: { exercise_id: exerciseId } } : undefined
+  );
 
 export const saveMovementGuide = async (
   body: SaveMovementGuideBody

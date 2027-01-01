@@ -103,6 +103,8 @@ export const exerciseLibraryItemSchema = z
     modality: exerciseModalitySchema.optional(),
     /** Health activity type override (#1750); null is Automatic. Optional: older servers omit it. */
     health_activity_type: z.string().nullable().optional(),
+    /** Chosen movement for camera counting; null is Automatic. Optional: older servers omit it. */
+    movement_type: z.string().nullable().optional(),
     load_convention: exerciseLoadConventionSchema.optional(),
     /** Own distance unit (#4307). Optional: older servers omit it. */
     distance_unit: exerciseDistanceUnitSchema.nullable().optional(),

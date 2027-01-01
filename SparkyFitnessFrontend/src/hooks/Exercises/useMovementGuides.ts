@@ -17,6 +17,13 @@ export const useMovementGuides = (exerciseId: string) =>
     queryFn: () => fetchMovementGuides(exerciseId),
   });
 
+export const useAllMovementGuides = (enabled = true) =>
+  useQuery({
+    queryKey: movementGuideKeys.all,
+    queryFn: () => fetchMovementGuides(),
+    enabled,
+  });
+
 export function useMovementGuideMutations() {
   const queryClient = useQueryClient();
   const refresh = () =>

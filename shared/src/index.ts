@@ -96,6 +96,7 @@ export * from './schemas/api/GoalWeight.api.zod.ts';
 export * from './schemas/api/Shoes.api.zod.ts';
 export * from './schemas/api/PlateInventory.api.zod.ts';
 export * from './schemas/api/ExerciseMovementGuide.api.zod.ts';
+export * from './schemas/api/FormCheck.api.zod.ts';
 export * from './schemas/api/GymMachines.api.zod.ts';
 export * from './schemas/api/ExerciseEquipmentLinks.api.zod.ts';
 export * from './schemas/api/CustomReports.api.zod.ts';

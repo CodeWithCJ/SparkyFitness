@@ -3641,6 +3641,7 @@ describe('workout presets', () => {
       modality: 'weight_reps',
       health_activity_type: 'weightlifting',
       distance_unit: null,
+      movement_type: null,
       calories_per_hour: 300,
       description: 'Flat bench',
       level: 'intermediate',

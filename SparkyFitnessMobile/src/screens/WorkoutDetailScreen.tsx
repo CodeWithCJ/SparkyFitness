@@ -11,6 +11,7 @@ import React, {
 import { useWorkoutTableWidth } from '../hooks/useWorkoutTableWidth';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity, Share } from 'react-native';
+import { getFormCheckLabel, getFormViewLabel } from '../utils/formFeedbackCopy';
 import { useFocusEffect } from '@react-navigation/native';
 import { isServerKnownUnreachable } from '../offline/connection';
 import { accountGeneration } from '../offline/accountGeneration';
@@ -118,6 +119,9 @@ import {
   canEditGroupedWorkout,
   entryCaloriesCounted,
   canOpenWorkoutLink,
+  FORM_CHECK_DETAIL_TYPE,
+  FORM_CHECK_PROVIDER_NAME,
+  formCheckDetailDataSchema,
   isLoggedWorkoutSource,
   isBodyweightModality,
   measuredRestSeconds,
@@ -958,6 +962,120 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     );
   };
 
+  const renderFormCheckDetails = () => {
+    const details = session.activity_details;
+    if (!details || details.length === 0) return null;
+    const raw = details.find((d) => d.detail_type === FORM_CHECK_DETAIL_TYPE);
+    if (!raw) return null;
+    const parsed = formCheckDetailDataSchema.safeParse(raw.detail_data);
+    if (!parsed.success || parsed.data.exercises.length === 0) return null;
+
+    const removeFormDetails = async () => {
+      if (isSaving) return;
+      try {
+        await updateSession({
+          id: session.id,
+          payload: {
+            activity_details: [
+              {
+                provider_name: FORM_CHECK_PROVIDER_NAME,
+                detail_type: FORM_CHECK_DETAIL_TYPE,
+                detail_data: { version: 1, exercises: [] },
+              },
+            ],
+            revision: session.revision,
+          },
+        });
+      } catch {
+        Toast.show({
+          type: 'error',
+          text1: t('repCounting.form.removeFailed', {
+            defaultValue: 'Could not remove form details',
+          }),
+        });
+      }
+    };
+
+    const visibleExercises = parsed.data.exercises
+      .map((ex) => {
+        const entry = session.exercises.find(
+          (e) => e.id === ex.exercise_entry_id
+        );
+        if (!entry) return null;
+        const validSets = ex.sets.filter((s) =>
+          s.set_id != null
+            ? entry.sets.some((es) => es.id === s.set_id)
+            : entry.sets.some((es) => es.set_number === s.set_number)
+        );
+        if (validSets.length === 0) return null;
+        return {
+          ...ex,
+          displayName: entry.exercise_snapshot?.name ?? ex.exercise,
+          sets: validSets,
+        };
+      })
+      .filter((ex): ex is NonNullable<typeof ex> => ex !== null);
+
+    if (visibleExercises.length === 0) return null;
+
+    return (
+      <View className="bg-surface rounded-xl p-4 mt-4 gap-3">
+        <View className="flex-row items-center justify-between">
+          <Text className="text-base font-semibold text-text-primary">
+            {t('repCounting.form.detailTitle', {
+              defaultValue: 'Form check',
+            })}
+          </Text>
+          <TouchableOpacity onPress={removeFormDetails} disabled={isSaving}>
+            <Text className="text-xs text-text-danger-subtle font-medium">
+              {t('repCounting.form.removeDetails', {
+                defaultValue: 'Remove form details',
+              })}
+            </Text>
+          </TouchableOpacity>
+        </View>
+        {visibleExercises.map((ex) => (
+          <View key={`${ex.exercise_entry_id}-${ex.view}`} className="gap-1.5">
+            <Text className="text-sm font-medium text-text-primary">
+              {ex.displayName} ·{' '}
+              {ex.view === 'diagonal'
+                ? t('repCounting.view.diagonal', { defaultValue: 'Diagonal' })
+                : getFormViewLabel(ex.view, t)}
+            </Text>
+            {ex.sets.map((s) => {
+              const offSet = new Set(s.reps.flatMap((r) => r.off));
+              return (
+                <View
+                  key={`${ex.exercise_entry_id}-${s.set_number}`}
+                  className="bg-background rounded-lg px-3 py-2 flex-row justify-between items-center"
+                >
+                  <Text className="text-xs text-text-secondary">
+                    {t('repCounting.form.detailSet', {
+                      defaultValue: 'Set {{num}} ({{count}} reps)',
+                      defaultValue_one: 'Set {{num}} ({{count}} rep)',
+                      defaultValue_other: 'Set {{num}} ({{count}} reps)',
+                      num: s.set_number,
+                      count: s.reps.length,
+                    })}
+                  </Text>
+                  <Text className="text-xs text-text-primary">
+                    {offSet.size === 0
+                      ? t('repCounting.form.detailClean', {
+                          defaultValue: 'In range',
+                        })
+                      : Array.from(offSet)
+                          .map((id) => getFormCheckLabel(id, t))
+                          .join(', ')}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+    );
+  };
+
   // --- Summary card ---
 
   const renderSummaryCard = () => {
@@ -1528,6 +1646,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         )}
 
         {renderActivityDetails()}
+        {renderFormCheckDetails()}
 
         {!isEditing && (
           <View className="px-4">

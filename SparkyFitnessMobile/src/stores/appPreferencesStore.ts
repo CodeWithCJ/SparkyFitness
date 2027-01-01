@@ -8,6 +8,10 @@ import {
 import {
   type ActivitySport,
   type ActivityStreamMetric,
+  type DepthGoal,
+  type FormCheckId,
+  type FormExercise,
+  type FormView,
   clampGuidedCountdownSec,
   clampGuidedSpeechRate,
   type CompareQuestion,
@@ -271,6 +275,16 @@ export const PREFERENCE_DEFAULTS = {
   workoutPresetsLibraryOwnershipFilter: 'all' as OwnershipFilter,
   exerciseSearchOwnershipFilter: 'all' as OwnershipFilter,
   presetSearchOwnershipFilter: 'all' as OwnershipFilter,
+  formCuesEnabled: true,
+  formSpokenCuesEnabled: false,
+  recordRepSet: false,
+  formSafetyNoticeVersion: 0,
+  formDisabledChecksByExercise: {} as Partial<
+    Record<FormExercise, FormCheckId[]>
+  >,
+  formDepthGoalByExercise: {} as Partial<Record<FormExercise, DepthGoal>>,
+  formLastViewByExercise: {} as Partial<Record<FormExercise, FormView>>,
+  formGuideOutdatedBanner: false,
 } as const;
 
 export type AppPreferencesData = {
@@ -519,6 +533,15 @@ export type AppPreferencesData = {
   workoutPresetsLibraryOwnershipFilter: OwnershipFilter;
   exerciseSearchOwnershipFilter: OwnershipFilter;
   presetSearchOwnershipFilter: OwnershipFilter;
+  formCuesEnabled: boolean;
+  formSpokenCuesEnabled: boolean;
+  /** Keep a temporary video of a camera set, to check the count against. */
+  recordRepSet: boolean;
+  formSafetyNoticeVersion: number;
+  formDisabledChecksByExercise: Partial<Record<FormExercise, FormCheckId[]>>;
+  formDepthGoalByExercise: Partial<Record<FormExercise, DepthGoal>>;
+  formLastViewByExercise: Partial<Record<FormExercise, FormView>>;
+  formGuideOutdatedBanner: boolean;
 };
 
 export interface AppPreferencesState extends AppPreferencesData {
@@ -658,6 +681,18 @@ export interface AppPreferencesState extends AppPreferencesData {
   setWorkoutPresetsLibraryOwnershipFilter: (value: OwnershipFilter) => void;
   setExerciseSearchOwnershipFilter: (value: OwnershipFilter) => void;
   setPresetSearchOwnershipFilter: (value: OwnershipFilter) => void;
+  setFormCuesEnabled: (value: boolean) => void;
+  setFormSpokenCuesEnabled: (value: boolean) => void;
+  setRecordRepSet: (value: boolean) => void;
+  setFormSafetyNoticeVersion: (version: number) => void;
+  setFormCheckDisabled: (
+    exercise: FormExercise,
+    checkId: FormCheckId,
+    disabled: boolean
+  ) => void;
+  setFormDepthGoal: (exercise: FormExercise, depth: DepthGoal | null) => void;
+  setFormLastView: (exercise: FormExercise, view: FormView) => void;
+  setFormGuideOutdatedBanner: (value: boolean) => void;
 }
 
 /** A place typed in for Best time to run, rounded as the forecast needs. */
@@ -1144,6 +1179,41 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ exerciseSearchOwnershipFilter: value }),
       setPresetSearchOwnershipFilter: (value) =>
         set({ presetSearchOwnershipFilter: value }),
+      setFormCuesEnabled: (value) => set({ formCuesEnabled: value }),
+      setFormSpokenCuesEnabled: (value) =>
+        set({ formSpokenCuesEnabled: value }),
+      setRecordRepSet: (value) => set({ recordRepSet: value }),
+      setFormSafetyNoticeVersion: (version) =>
+        set({ formSafetyNoticeVersion: version }),
+      setFormCheckDisabled: (exercise, checkId, disabled) =>
+        set((state) => {
+          const current = state.formDisabledChecksByExercise[exercise] ?? [];
+          return {
+            formDisabledChecksByExercise: {
+              ...state.formDisabledChecksByExercise,
+              [exercise]: withMembership(current, checkId, disabled),
+            },
+          };
+        }),
+      setFormDepthGoal: (exercise, depth) =>
+        set((state) => {
+          const next = { ...state.formDepthGoalByExercise };
+          if (depth === null) {
+            delete next[exercise];
+          } else {
+            next[exercise] = depth;
+          }
+          return { formDepthGoalByExercise: next };
+        }),
+      setFormLastView: (exercise, view) =>
+        set((state) => ({
+          formLastViewByExercise: {
+            ...state.formLastViewByExercise,
+            [exercise]: view,
+          },
+        })),
+      setFormGuideOutdatedBanner: (value) =>
+        set({ formGuideOutdatedBanner: value }),
     }),
     {
       name: STORE_KEY,
@@ -1299,6 +1369,14 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
           state.workoutPresetsLibraryOwnershipFilter,
         exerciseSearchOwnershipFilter: state.exerciseSearchOwnershipFilter,
         presetSearchOwnershipFilter: state.presetSearchOwnershipFilter,
+        formCuesEnabled: state.formCuesEnabled,
+        formSpokenCuesEnabled: state.formSpokenCuesEnabled,
+        recordRepSet: state.recordRepSet,
+        formSafetyNoticeVersion: state.formSafetyNoticeVersion,
+        formDisabledChecksByExercise: state.formDisabledChecksByExercise,
+        formDepthGoalByExercise: state.formDepthGoalByExercise,
+        formLastViewByExercise: state.formLastViewByExercise,
+        formGuideOutdatedBanner: state.formGuideOutdatedBanner,
       }),
       merge: (persisted, current) => {
         const saved = persisted as Partial<AppPreferencesData> | undefined;

@@ -581,6 +581,8 @@ const androidService = require('../../src/services/healthConnectService.ts');
 - Weekly calorie budget: a switch and a ±10–30% cap (`SegmentedControl`) on `CalorieSettingsScreen` (`weekly_calorie_budget_enabled`, `weekly_calorie_budget_max_shift_percent`, saved on change); `components/WeeklyCalorieBudgetCard.tsx` (used / remaining / today's target and why) on `DiaryScreen` and, with the calorie ring, on `DashboardScreen`, from the server's `summary.weeklyCalorieBudget`, never recomputed.
 - Calorie goal mode: `CalorieSettingsScreen` keeps existing percentage modes and offers `weekly`; `WeeklyWeightGoalFields` edits direction plus kg/g/lb or stone + pounds per week, initially using the profile weight unit, saved in `goal_mode_weekly_change_kg` (negative loss, positive gain, zero maintenance). The shared weekly-rate helpers format/parse inputs without changing stored kilograms on unit-only switches, and `getGoalModeDailyAdjustment` supplies the estimated daily calorie offset. Actual targets and safety-floor limits come from the server; preference changes invalidate all daily summaries and goal caches.
 
+- **Live form feedback:** `screens/RepCameraScreen.tsx`, `screens/MovementReviewScreen.tsx`, `screens/MovementGuideScreen.tsx`, `components/repCounting/FormSafetyNoticeModal.tsx`, `utils/formFeedbackCopy.ts`, and `screens/WorkoutDetailScreen.tsx` implement live pose counting, form cues gated by `FORM_SAFETY_NOTICE_VERSION`, slow-motion guide teaching, Play-as-live replay, and `form_check` saving on workouts (`stores/activeWorkoutStore.ts`, `utils/activeWorkoutPayload.ts`).
+
 ## Priority Rule
 
 - For work inside `SparkyFitnessMobile/`, this file is the package guide.

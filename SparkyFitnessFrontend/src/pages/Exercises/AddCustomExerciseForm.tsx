@@ -30,6 +30,8 @@ import {
   resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect';
+import { MovementTypeSelect } from '@/components/MovementTypeSelect';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { TagInput } from '@/components/ui/TagInput';
 import { ExerciseEquipmentLinkField } from '@/pages/Exercises/ExerciseEquipmentLinkField';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
@@ -44,6 +46,7 @@ export default function AddCustomExerciseForm({
   form,
 }: AddCustomExerciseFormProps) {
   const { t } = useTranslation();
+  const canCountReps = useWebFeatures().isEnabled('repCounting');
   const { energyUnit, getEnergyUnitString } = usePreferences();
   const {
     newExerciseName,
@@ -58,6 +61,8 @@ export default function AddCustomExerciseForm({
     setNewExerciseLoadConvention,
     newExerciseDistanceUnit,
     setNewExerciseDistanceUnit,
+    newExerciseMovementType,
+    setNewExerciseMovementType,
     newExerciseBodyweightPercentage,
     setNewExerciseBodyweightPercentage,
     newExerciseCalories,
@@ -159,6 +164,20 @@ export default function AddCustomExerciseForm({
         </Select>
       </div>
 
+      {canCountReps && (
+        <div className="grid grid-cols-4 items-start gap-4">
+          <Label htmlFor="movement-type" className="text-right pt-2">
+            {t('repCounting.movementTypes.label', 'Movement type')}
+          </Label>
+          <div className="col-span-3">
+            <MovementTypeSelect
+              id="movement-type"
+              value={newExerciseMovementType}
+              onChange={setNewExerciseMovementType}
+            />
+          </div>
+        </div>
+      )}
       {/* Health activity type (#1750) */}
       <div className="grid grid-cols-4 items-start gap-4">
         <Label htmlFor="health-activity-type" className="text-right pt-2">

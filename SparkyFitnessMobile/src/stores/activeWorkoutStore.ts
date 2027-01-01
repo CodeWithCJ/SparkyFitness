@@ -13,6 +13,7 @@ import {
   type ExerciseCoachingSignal,
   type ExerciseRecentSessionSet,
   type ExerciseSnapshotResponse,
+  type FormCheckSetResult,
   type IntervalEngineStep,
   type IntervalPhase,
   type PresetExerciseMachine,
@@ -20,6 +21,8 @@ import {
   type UpdatePresetSessionRequest,
   type WorkoutFormat,
   type DropSetWeightUnit,
+  FORM_CHECK_DETAIL_TYPE,
+  formCheckDetailDataSchema,
   buildIntervalPhases,
   calculateDropSetWeightsKg,
   calculateWarmupSets,
@@ -510,6 +513,63 @@ export function hasMatchingConfirmedWatchStampHandoff(
   return (handoff.startedAt ?? null) === (state.startedAt ?? null);
 }
 
+export interface StoredSetFormCheck {
+  exercise: string;
+  view: 'front' | 'side' | 'diagonal';
+  setResult: Omit<FormCheckSetResult, 'set_id' | 'set_number'>;
+}
+
+export type FormCheckMap = Record<string, StoredSetFormCheck>;
+
+function seedFormChecksFromSession(
+  session: PresetSessionResponse
+): FormCheckMap {
+  const details = session.activity_details;
+  if (!Array.isArray(details)) return {};
+  const found = details.find((d) => d.detail_type === FORM_CHECK_DETAIL_TYPE);
+  if (!found) return {};
+  const parsed = formCheckDetailDataSchema.safeParse(found.detail_data);
+  if (!parsed.success) return {};
+  const map: FormCheckMap = {};
+  for (const ex of parsed.data.exercises) {
+    const entry = session.exercises.find((e) => e.id === ex.exercise_entry_id);
+    for (const s of ex.sets) {
+      const targetSet =
+        s.set_id != null
+          ? entry?.sets.find((set) => set.id === s.set_id)
+          : entry?.sets.find((set) => set.set_number === s.set_number);
+      const key =
+        targetSet != null
+          ? String(targetSet.id)
+          : s.set_id != null
+            ? String(s.set_id)
+            : null;
+      if (!key) continue;
+      map[key] = {
+        exercise: ex.exercise,
+        view: ex.view,
+        setResult: {
+          reference: s.reference,
+          reps: s.reps,
+          cues: s.cues,
+        },
+      };
+    }
+  }
+  return map;
+}
+
+function remapFormChecks(
+  formChecks: FormCheckMap,
+  remap: (id: string) => string
+): FormCheckMap {
+  const next: FormCheckMap = {};
+  for (const id of Object.keys(formChecks)) {
+    next[remap(id)] = formChecks[id]!;
+  }
+  return next;
+}
+
 export interface ActiveWorkoutState {
   sessionId: string | null;
   /**
@@ -640,6 +700,8 @@ export interface ActiveWorkoutState {
   prBaseline: Record<string, PrBaselineEntry | null>;
   /** Set ids that earned a PR this session. Persisted; see {@link PrSetMap}. */
   prSetIds: PrSetMap;
+  /** Per-set form check results keyed by set id. Persisted across cold starts. */
+  formChecks: FormCheckMap;
   /**
    * Stored duration of each strength entry that already had completed sets
    * when this run started (a resumed session), keyed by entry id. Captured
@@ -1080,6 +1142,7 @@ export interface ActiveWorkoutState {
    * (the old sets no longer describe the new movement). The entry keeps its
    * position and superset grouping.
    */
+  setFormCheckForSet: (setId: string, data: StoredSetFormCheck | null) => void;
   replaceExercise: (entryId: string, exercise: Exercise) => void;
   /**
    * Machine settings edited during the workout (#3990): updates the machine
@@ -1212,6 +1275,7 @@ const initialData: Pick<
   | 'watchSaveConflictBaseRevision'
   | 'prBaseline'
   | 'prSetIds'
+  | 'formChecks'
   | 'resumedDurationMinutes'
   | 'setRenderKeys'
   | 'lastIssuedTempSetId'
@@ -1272,6 +1336,7 @@ const initialData: Pick<
   watchSaveConflictBaseRevision: null,
   prBaseline: {},
   prSetIds: {},
+  formChecks: {},
   resumedDurationMinutes: {},
   setRenderKeys: {},
   lastIssuedTempSetId: 0,
@@ -1946,6 +2011,7 @@ function buildSessionEditState(
     ActiveWorkoutState,
     | 'completedSetIds'
     | 'prSetIds'
+    | 'formChecks'
     | 'setStartedAt'
     | 'activeSetId'
     | 'rest'
@@ -1968,6 +2034,10 @@ function buildSessionEditState(
   const nextPr: PrSetMap = {};
   for (const id of Object.keys(state.prSetIds)) {
     if (newSetIds.has(id)) nextPr[id] = true;
+  }
+  const nextFormChecks: FormCheckMap = {};
+  for (const id of Object.keys(state.formChecks ?? {})) {
+    if (newSetIds.has(id)) nextFormChecks[id] = state.formChecks[id]!;
   }
   // Same for set starts: a deleted set's start goes with its row.
   const nextStarted: SetStartedMap = {};
@@ -1994,6 +2064,7 @@ function buildSessionEditState(
     steps: newSteps,
     completedSetIds: keepIfUnchanged(state.completedSetIds, nextCompleted),
     prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
+    formChecks: keepIfUnchanged(state.formChecks ?? {}, nextFormChecks),
     setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
     activeSetId: nextActiveSetId,
     rest: nextRest,
@@ -2310,6 +2381,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           // resume from the server.
           prBaseline: {},
           prSetIds: seedPrFromSession(session),
+          formChecks: seedFormChecksFromSession(session),
           // A fresh start has no id churn yet — every set keys by its own id.
           setRenderKeys: {},
           lastIssuedTempSetId: minTempSetIdInSession(session),
@@ -2409,6 +2481,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           // completeActiveSet); stamps resume from the server.
           prBaseline: {},
           prSetIds: seedPrFromSession(session),
+          formChecks: seedFormChecksFromSession(session),
           // A fresh start has no id churn yet — every set keys by its own id.
           setRenderKeys: {},
           lastIssuedTempSetId: minTempSetIdInSession(session),
@@ -3026,6 +3099,23 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         return true;
       },
 
+      setFormCheckForSet: (setId, data) => {
+        const state = get();
+        if (!state.session) return;
+        const next = { ...(state.formChecks ?? {}) };
+        if (data === null) {
+          if (!(setId in next)) return;
+          delete next[setId];
+        } else {
+          next[setId] = data;
+        }
+        set({
+          formChecks: next,
+          sessionRevision: state.sessionRevision + 1,
+          hasUnsavedChanges: true,
+        });
+      },
+
       uncompleteSet: (setId) => {
         const state = get();
         if (state.completedSetIds[setId] == null) return;
@@ -3290,6 +3380,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         for (const id of Object.keys(state.prSetIds)) {
           if (newSetIds.has(id)) nextPr[id] = true;
         }
+        const nextFormChecks: FormCheckMap = {};
+        for (const id of Object.keys(state.formChecks ?? {})) {
+          if (newSetIds.has(id)) nextFormChecks[id] = state.formChecks[id]!;
+        }
 
         // Prune render keys the same way — reconcile keeps ids stable (no
         // remap), so surviving entries carry over and dropped sets fall away.
@@ -3327,6 +3421,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             nextCompleted
           ),
           prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
+          formChecks: keepIfUnchanged(state.formChecks ?? {}, nextFormChecks),
           setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
           setStartedAt: keepIfUnchanged(state.setStartedAt, nextStarted),
           setStartSupported:
@@ -4054,6 +4149,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // stamps here or the edit would still treat them as performed.
         const completedSetIds = { ...state.completedSetIds };
         const prSetIds = { ...state.prSetIds };
+        const formChecks = { ...(state.formChecks ?? {}) };
         // A running set timer was started on the old exercise; keeping it
         // would write that time as the new exercise's duration on stop.
         const setTimerStartedAt = { ...state.setTimerStartedAt };
@@ -4068,6 +4164,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           if (completedSetIds[id] != null) clearedCompletion = true;
           delete completedSetIds[id];
           delete prSetIds[id];
+          delete formChecks[id];
           if (setStartedAt[id] != null) setStartedAt[id] = null;
         }
         const replacedSetIds = new Set(
@@ -4099,6 +4196,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               ...state,
               completedSetIds,
               prSetIds,
+              formChecks,
               setStartedAt,
               // Un-logged sets are due again, so send the cursor back to the
               // first one still to do.
@@ -4345,6 +4443,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           for (const id of Object.keys(state.prSetIds)) {
             nextPr[setIdMap.get(id) ?? id] = true;
           }
+          const nextFormChecks = remapFormChecks(
+            state.formChecks ?? {},
+            (id) => setIdMap.get(id) ?? id
+          );
           const nextTimers: Record<string, number> = {};
           for (const id of Object.keys(state.setTimerStartedAt)) {
             nextTimers[setIdMap.get(id) ?? id] = state.setTimerStartedAt[id];
@@ -4420,6 +4522,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               nextCompleted
             ),
             prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
+            formChecks: keepIfUnchanged(state.formChecks ?? {}, nextFormChecks),
             setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
             adoptedTempSetIds: keepIfUnchanged(
               state.adoptedTempSetIds,
@@ -4459,6 +4562,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         for (const id of Object.keys(state.prSetIds)) {
           const mapped = setIdMap.get(id) ?? id;
           if (newSetIds.has(mapped)) nextPr[mapped] = true;
+        }
+        const nextFormChecks: FormCheckMap = {};
+        for (const id of Object.keys(state.formChecks ?? {})) {
+          const mapped = setIdMap.get(id) ?? id;
+          if (newSetIds.has(mapped))
+            nextFormChecks[mapped] = state.formChecks[id]!;
         }
         const nextTimers: Record<string, number> = {};
         for (const id of Object.keys(state.setTimerStartedAt)) {
@@ -4558,6 +4667,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             nextCompleted
           ),
           prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
+          formChecks: keepIfUnchanged(state.formChecks ?? {}, nextFormChecks),
           setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
           adoptedTempSetIds: keepIfUnchanged(
             state.adoptedTempSetIds,
@@ -4740,6 +4850,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         for (const id of Object.keys(state.prSetIds)) {
           nextPr[remapKey(id)] = true;
         }
+        const nextFormChecks = remapFormChecks(
+          state.formChecks ?? {},
+          remapKey
+        );
         const nextTimers: Record<string, number> = {};
         for (const id of Object.keys(state.setTimerStartedAt)) {
           nextTimers[remapKey(id)] = state.setTimerStartedAt[id];
@@ -4786,6 +4900,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             nextCompleted
           ),
           prSetIds: keepIfUnchanged(state.prSetIds, nextPr),
+          formChecks: keepIfUnchanged(state.formChecks ?? {}, nextFormChecks),
           setRenderKeys: keepIfUnchanged(state.setRenderKeys, nextRenderKeys),
           adoptedTempSetIds: keepIfUnchanged(
             state.adoptedTempSetIds,
@@ -4843,6 +4958,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // Baseline and stamps survive a cold-start resume.
         prBaseline: state.prBaseline,
         prSetIds: state.prSetIds,
+        formChecks: state.formChecks,
         resumedDurationMinutes: state.resumedDurationMinutes,
         // Placeholder sources survive a cold start: the plan can't be
         // recaptured (the create payload is gone), and lock-screen completes

@@ -1,4 +1,4 @@
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import type { PoseFrame, RepExercise } from '@workspace/shared';
 
 /**
@@ -46,3 +46,16 @@ export const releaseHeldVideo = (): void => {
 };
 
 export const heldRecording = (): HeldRecording | null => held;
+
+/** Camera set videos left behind when the app was closed mid-review. */
+export const removeLeftoverSetVideos = (): void => {
+  try {
+    for (const item of new Directory(Paths.cache).list()) {
+      if (item instanceof File && item.name.startsWith('pose-set-')) {
+        item.delete();
+      }
+    }
+  } catch {
+    // The system clears the cache in its own time.
+  }
+};

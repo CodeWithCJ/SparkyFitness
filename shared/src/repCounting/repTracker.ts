@@ -26,6 +26,7 @@ export interface TrackedMovement {
 
 export interface RepTrackerOptions {
   startsAt: 'straight' | 'either';
+  startsBent?: true;
   minSwing: number;
   /** A known range (from a saved guide), so the first rep is judged fairly. */
   range?: MovementRange;
@@ -48,8 +49,11 @@ const median = (values: readonly number[]) => {
 export function createRepTracker(options: RepTrackerOptions) {
   const highs: number[] = options.range ? [options.range.high] : [];
   const lows: number[] = options.range ? [options.range.low] : [];
-  let straightStart: boolean | null =
-    options.startsAt === 'straight' ? true : null;
+  let straightStart: boolean | null = options.startsBent
+    ? false
+    : options.startsAt === 'straight'
+      ? true
+      : null;
   let everReady = false;
 
   // Movement since the last turning point.

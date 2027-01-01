@@ -60,6 +60,12 @@ public class PoseTrackingModule: Module, @unchecked Sendable {
       Events("onPose", "onCameraError")
       Prop("active") { (view: PoseCameraView, active: Bool) in view.setActive(active) }
       Prop("facing") { (view: PoseCameraView, facing: String) in view.setFacing(facing) }
+      // Only Android has to set the camera up differently for recording.
+      Prop("recordVideo") { (_: PoseCameraView, _: Bool) in }
+      AsyncFunction("startRecording") { (view: PoseCameraView) in view.startRecording() }
+      AsyncFunction("stopRecording") { (view: PoseCameraView, promise: Promise) in
+        view.stopRecording(promise)
+      }
     }
   }
 

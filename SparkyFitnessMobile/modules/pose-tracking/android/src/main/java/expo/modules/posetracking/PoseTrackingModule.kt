@@ -38,6 +38,11 @@ class PoseTrackingModule : Module() {
       Events("onPose", "onCameraError")
       Prop("active") { view: PoseCameraView, active: Boolean -> view.setActive(active) }
       Prop("facing") { view: PoseCameraView, facing: String -> view.setFacing(facing) }
+      Prop("recordVideo") { view: PoseCameraView, record: Boolean -> view.setRecordVideo(record) }
+      AsyncFunction("startRecording") { view: PoseCameraView -> view.startRecording() }
+      AsyncFunction("stopRecording") { view: PoseCameraView, promise: Promise ->
+        view.stopRecording(promise)
+      }
       OnViewDestroys { view: PoseCameraView -> view.release() }
     }
   }

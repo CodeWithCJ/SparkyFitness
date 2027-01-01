@@ -46,11 +46,14 @@ import {
   type ExerciseLoadConvention,
   type ExerciseModality,
   CANONICAL_MUSCLES,
+  MOVEMENT_TYPES,
   CANONICAL_EQUIPMENT,
   resolveCanonicalOrCustomMuscle,
   resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { localizeExerciseTaxonomyValue } from '../localization/exerciseTaxonomy';
+import { localizeMovementType } from '../localization/movementTypes';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { localizeHealthActivityType } from '../localization/healthActivityTypes';
 import type { Exercise } from '../types/exercise';
 import type {
@@ -163,6 +166,8 @@ interface ExerciseFormState {
    * Apple Health / Health Connect; `AUTOMATIC_HEALTH_ACTIVITY_TYPE` for none.
    */
   healthActivityType: string;
+  /** Movement for camera rep counting, or '' to go by the name. */
+  movementType: string;
   /** How logged weight and reps count toward volume (#3157). */
   loadConvention: ExerciseLoadConvention;
   /** Own distance unit (#4307), or `ACCOUNT_DISTANCE_UNIT` to follow the account. */
@@ -283,6 +288,7 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
     (text) => setState((prev) => ({ ...prev, caloriesPerHourText: text }))
   );
   const textMuted = useCSSVariable('--color-text-muted') as string;
+  const canCountReps = useMobileFeatures().isEnabled('repCounting');
   const [showAdvanced, setShowAdvanced] = useState(() =>
     hasAdvancedContent(state)
   );
@@ -582,6 +588,35 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
         </View>
       ) : null}
 
+      {canCountReps && (
+        <View className="gap-1.5">
+          {renderPicker(
+            t('repCounting.movementTypes.label', {
+              defaultValue: 'Movement type',
+            }),
+            [
+              {
+                label: t('repCounting.movementTypes.automatic', {
+                  defaultValue: 'Automatic (from the name)',
+                }),
+                value: '',
+              },
+              ...MOVEMENT_TYPES.map((type) => ({
+                label: localizeMovementType(t, type),
+                value: type as string,
+              })),
+            ],
+            state.movementType,
+            (movementType) => setState((prev) => ({ ...prev, movementType }))
+          )}
+          <Text className="text-text-muted text-xs">
+            {t('repCounting.movementTypes.hint', {
+              defaultValue: 'Used by camera rep counting and form checks.',
+            })}
+          </Text>
+        </View>
+      )}
+
       <View className="gap-1.5">
         {renderPicker(
           t('workout.healthActivityType', {
@@ -844,6 +879,7 @@ const buildCreatePayload = (
   if (isHealthActivityType(state.healthActivityType)) {
     payload.health_activity_type = state.healthActivityType;
   }
+  if (state.movementType) payload.movement_type = state.movementType;
   if (effectiveLoadConvention(state) !== 'total') {
     payload.load_convention = effectiveLoadConvention(state);
   }
@@ -883,6 +919,7 @@ const formStateFromExercise = (
   healthActivityType: isHealthActivityType(exercise.health_activity_type)
     ? exercise.health_activity_type
     : AUTOMATIC_HEALTH_ACTIVITY_TYPE,
+  movementType: exercise.movement_type ?? '',
   loadConvention: exercise.load_convention ?? 'total',
   distanceUnit: exercise.distance_unit ?? ACCOUNT_DISTANCE_UNIT,
   bodyweightPercentageText: String(exercise.bodyweight_percentage ?? 100),
@@ -924,6 +961,7 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
           modality: deriveExerciseModality('general'),
           modalityManuallySet: false,
           healthActivityType: AUTOMATIC_HEALTH_ACTIVITY_TYPE,
+          movementType: '',
           loadConvention: 'total',
           distanceUnit: ACCOUNT_DISTANCE_UNIT,
           bodyweightPercentageText: '100',
@@ -1079,6 +1117,9 @@ const buildEditPayload = (
     healthActivityTypeOrAutomatic(initial.health_activity_type)
   ) {
     payload.health_activity_type = nextHealthActivityType;
+  }
+  if (state.movementType !== (initial.movement_type ?? '')) {
+    payload.movement_type = state.movementType;
   }
   if (effectiveLoadConvention(state) !== (initial.load_convention ?? 'total')) {
     payload.load_convention = effectiveLoadConvention(state);

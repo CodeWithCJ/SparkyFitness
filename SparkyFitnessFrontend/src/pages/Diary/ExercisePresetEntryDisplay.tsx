@@ -35,15 +35,20 @@ import {
 } from '@/utils/timeFormatters';
 import { Exercise, ExerciseEntry, PresetSessionEntry } from '@/types/exercises';
 import {
+  FORM_CHECK_DETAIL_TYPE,
+  FORM_CHECK_PROVIDER_NAME,
   earliestEntryTime,
   entryCaloriesCounted,
+  formCheckDetailDataSchema,
   formatWorkoutAsText,
   canOpenWorkoutLink,
   isLoggedWorkoutSource,
   workoutWeightUnit,
+  type FormCheckId,
   type LinkedWorkoutStats,
   summarizeSavedSplits,
 } from '@workspace/shared';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
@@ -372,6 +377,85 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   const splitSummary = splitScore
     ? summarizeSavedSplits(presetEntry.exercises ?? [])
     : null;
+
+  const rawFormCheck = presetEntry.activity_details?.find(
+    (d) => d.detail_type === FORM_CHECK_DETAIL_TYPE
+  );
+  const parsedFormCheck = rawFormCheck
+    ? formCheckDetailDataSchema.safeParse(rawFormCheck.detail_data)
+    : null;
+  const visibleFormExercises = parsedFormCheck?.success
+    ? parsedFormCheck.data.exercises
+        .map((ex) => {
+          const entry = presetEntry.exercises?.find(
+            (e) => e.id === ex.exercise_entry_id
+          );
+          if (!entry) return null;
+          const validSets = ex.sets.filter((s) =>
+            s.set_id !== null
+              ? entry.sets.some((es) => es.id === s.set_id)
+              : entry.sets.some((es) => es.set_number === s.set_number)
+          );
+          if (validSets.length === 0) return null;
+          return {
+            ...ex,
+            displayName: entry.exercise_snapshot?.name ?? ex.exercise,
+            sets: validSets,
+          };
+        })
+        .filter((ex): ex is NonNullable<typeof ex> => ex !== null)
+    : [];
+
+  const checkLabel = (id: FormCheckId): string => {
+    switch (id) {
+      case 'hands':
+        return t('repCounting.form.check.hands', 'Hands');
+      case 'shoulders':
+        return t('repCounting.form.check.shoulders', 'Shoulders');
+      case 'hips':
+        return t('repCounting.form.check.hips', 'Hips');
+      case 'knees':
+        return t('repCounting.form.check.knees', 'Knees');
+      case 'depth':
+        return t('repCounting.form.check.depth', 'Depth');
+      case 'lean':
+        return t('repCounting.form.check.lean', 'Lean');
+      case 'heels':
+        return t('repCounting.form.check.heels', 'Heels');
+      case 'straight':
+        return t('repCounting.form.check.straight', 'Lockout');
+      case 'slowing':
+        return t('repCounting.form.check.slowing', 'Speed');
+    }
+  };
+
+  const handleRemoveFormDetails = async () => {
+    try {
+      await updatePresetSession({
+        presetEntryId: presetEntry.id,
+        payload: {
+          activity_details: [
+            {
+              provider_name: FORM_CHECK_PROVIDER_NAME,
+              detail_type: FORM_CHECK_DETAIL_TYPE,
+              detail_data: { version: 1, exercises: [] },
+            },
+          ],
+          ...(presetEntry.revision != null
+            ? { revision: Number(presetEntry.revision) }
+            : {}),
+        },
+      });
+    } catch {
+      toast({
+        title: t(
+          'repCounting.form.removeFailed',
+          'Could not remove form details'
+        ),
+        variant: 'destructive',
+      });
+    }
+  };
 
   return (
     <Card className="overflow-hidden border-0 shadow-md bg-white dark:bg-gray-900 rounded-xl">
@@ -714,6 +798,14 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
               />
             </div>
           )}
+          {visibleFormExercises.length > 0 && (
+            <FormCheckDiaryCard
+              visibleFormExercises={visibleFormExercises}
+              canGiveFeedback={canGiveFeedback}
+              onRemove={() => void handleRemoveFormDetails()}
+              checkLabel={checkLabel}
+            />
+          )}
           <div className="pt-3 space-y-2">
             {hasExercises ? (
               presetEntry.exercises!.map((exerciseEntry) => (
@@ -755,5 +847,81 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
     </Card>
   );
 };
+
+function FormCheckDiaryCard({
+  visibleFormExercises,
+  canGiveFeedback,
+  onRemove,
+  checkLabel,
+}: {
+  visibleFormExercises: {
+    exercise_entry_id: string;
+    view: 'front' | 'side' | 'diagonal';
+    displayName: string;
+    sets: {
+      set_number: number;
+      reps: { off: FormCheckId[] }[];
+    }[];
+  }[];
+  canGiveFeedback: boolean;
+  onRemove: () => void;
+  checkLabel: (id: FormCheckId) => string;
+}) {
+  const { t } = useTranslation();
+  const { isShown } = useWebFeatures();
+  if (!isShown('repCounting')) return null;
+
+  return (
+    <div className="mt-3 rounded-lg border bg-muted/30 p-3 space-y-2 text-sm">
+      <div className="flex items-center justify-between">
+        <span className="font-semibold">
+          {t('repCounting.form.detailTitle', 'Form check')}
+        </span>
+        {canGiveFeedback && (
+          <Button variant="ghost" size="sm" onClick={onRemove}>
+            {t('repCounting.form.removeDetails', 'Remove form details')}
+          </Button>
+        )}
+      </div>
+      {visibleFormExercises.map((ex) => (
+        <div key={`${ex.exercise_entry_id}-${ex.view}`} className="space-y-1">
+          <div className="font-medium">
+            {ex.displayName} ·{' '}
+            {ex.view === 'front'
+              ? t('repCounting.view.front', 'Front')
+              : ex.view === 'side'
+                ? t('repCounting.view.side', 'Side')
+                : t('repCounting.view.diagonal', 'Diagonal')}
+          </div>
+          {ex.sets.map((s) => {
+            const off = Array.from(new Set(s.reps.flatMap((r) => r.off)));
+            return (
+              <div
+                key={`${ex.exercise_entry_id}-${s.set_number}`}
+                className="flex items-center justify-between rounded bg-background px-2.5 py-1.5 text-xs"
+              >
+                <span className="text-muted-foreground">
+                  {t(
+                    'repCounting.form.detailSet',
+                    'Set {{num}} ({{count}} reps)',
+                    {
+                      num: s.set_number,
+                      count: s.reps.length,
+                    }
+                  )}
+                </span>
+                <span>
+                  {off.length === 0
+                    ? t('repCounting.form.detailClean', 'In range')
+                    : off.map(checkLabel).join(', ')}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default ExercisePresetEntryDisplay;

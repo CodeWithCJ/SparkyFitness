@@ -25,11 +25,28 @@ export interface RecordingAnalysis {
 
 export interface AnalyzeOptions extends Pick<
   RepExerciseDefaults,
-  'joint' | 'sideRule' | 'startsAt' | 'minSwing'
+  'joint' | 'sideRule' | 'startsAt' | 'startsBent' | 'minSwing'
 > {
   side?: BodySide | 'clearer';
   aspectRatio?: number;
   range?: MovementRange;
+}
+
+/** With one side picked, only that side is allowed to make reps. */
+export function onlySide(
+  frames: readonly PoseFrame[],
+  joint: AnalyzeOptions['joint'],
+  side: NonNullable<AnalyzeOptions['side']>
+): readonly PoseFrame[] {
+  if (side === 'clearer') return frames;
+  const hidden: readonly number[] =
+    JOINT_LANDMARKS[joint][side === 'left' ? 'right' : 'left'];
+  return frames.map((frame) => ({
+    ...frame,
+    landmarks: frame.landmarks.map((point, i) =>
+      hidden.includes(i) ? { ...point, visibility: 0 } : point
+    ),
+  }));
 }
 
 export function analyzeRecording(
@@ -38,28 +55,14 @@ export function analyzeRecording(
 ): RecordingAnalysis {
   const durationMs = frames.at(-1)?.timeMs ?? 0;
   const side = options.side ?? 'clearer';
-  // With one side picked, only that side is allowed to make reps.
-  const hidden: readonly number[] =
-    side === 'clearer'
-      ? []
-      : JOINT_LANDMARKS[options.joint][side === 'left' ? 'right' : 'left'];
   const counter = createRepCounter({
     ...options,
     sideRule: side === 'clearer' ? options.sideRule : 'together',
     autoStart: true,
     acceptJumps: true,
   });
-  for (const frame of frames) {
-    counter.update(
-      hidden.length === 0
-        ? frame
-        : {
-            ...frame,
-            landmarks: frame.landmarks.map((point, i) =>
-              hidden.includes(i) ? { ...point, visibility: 0 } : point
-            ),
-          }
-    );
+  for (const frame of onlySide(frames, options.joint, side)) {
+    counter.update(frame);
   }
   const marksMs = counter
     .finish()

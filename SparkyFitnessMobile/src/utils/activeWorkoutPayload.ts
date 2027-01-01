@@ -1,7 +1,12 @@
-import type {
-  CreatePresetSessionRequest,
-  PresetSessionResponse,
-  UpdatePresetSessionRequest,
+import {
+  FORM_CHECK_DETAIL_TYPE,
+  FORM_CHECK_PROVIDER_NAME,
+  formCheckDetailDataSchema,
+  type CreatePresetSessionRequest,
+  type FormCheckExerciseResult,
+  type FormCheckSetResult,
+  type PresetSessionResponse,
+  type UpdatePresetSessionRequest,
 } from '@workspace/shared';
 import type { ActiveWorkoutState } from '../stores/activeWorkoutStore';
 import {
@@ -36,7 +41,10 @@ export type ActiveWorkoutSnapshot = Pick<
   | 'intervalPhases'
   | 'splitClockEnabled'
   | 'splitTargetSeconds'
-> & { session: PresetSessionResponse };
+  | 'formChecks'
+> & {
+  session: PresetSessionResponse;
+};
 
 /**
  * The body that saves the live workout as it stands: every exercise and set,
@@ -69,7 +77,7 @@ export function buildActiveWorkoutUpdateBody(
         }
       : exercise;
   });
-  const activityDetails =
+  const details: NonNullable<UpdatePresetSessionRequest['activity_details']> =
     state.workoutFormat !== 'standard'
       ? [
           {
@@ -96,7 +104,57 @@ export function buildActiveWorkoutUpdateBody(
             },
           },
         ]
-      : undefined;
+      : [];
+
+  const formChecks = state.formChecks;
+  if (formChecks && Object.keys(formChecks).length > 0) {
+    const formExercises: FormCheckExerciseResult[] = [];
+    for (const ex of state.session.exercises) {
+      const byView = new Map<
+        'front' | 'side' | 'diagonal',
+        { exercise: string; sets: FormCheckSetResult[] }
+      >();
+      for (const s of ex.sets) {
+        const stored = formChecks[String(s.id)];
+        if (!stored) continue;
+        const group = byView.get(stored.view) ?? {
+          exercise: stored.exercise,
+          sets: [],
+        };
+        group.sets.push({
+          set_id: Number.isInteger(s.id) && s.id > 0 ? s.id : null,
+          set_number: s.set_number,
+          reference: stored.setResult.reference,
+          reps: stored.setResult.reps,
+          cues: stored.setResult.cues,
+        });
+        byView.set(stored.view, group);
+      }
+      for (const [view, group] of byView.entries()) {
+        formExercises.push({
+          exercise_entry_id: String(ex.id),
+          exercise: group.exercise,
+          view,
+          sets: group.sets,
+        });
+      }
+    }
+    if (formExercises.length > 0) {
+      const parsed = formCheckDetailDataSchema.safeParse({
+        version: 1,
+        exercises: formExercises,
+      });
+      if (parsed.success) {
+        details.push({
+          provider_name: FORM_CHECK_PROVIDER_NAME,
+          detail_type: FORM_CHECK_DETAIL_TYPE,
+          detail_data: parsed.data,
+        });
+      }
+    }
+  }
+
+  const activityDetails = details.length > 0 ? details : undefined;
 
   return {
     // Persist the (possibly renamed) session name; skip an empty string so

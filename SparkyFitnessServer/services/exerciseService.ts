@@ -76,8 +76,11 @@ import {
   EXERCISE_IMPORT_MAX_IMAGES_PER_ROW,
   EXERCISE_IMPORT_MAX_ROWS,
   EXERCISE_SESSION_MAX_EXERCISES,
+  FORM_CHECK_DETAIL_TYPE,
   WORKOUT_SESSION_MAX_TOTAL_SETS,
   exerciseImportImageUrls,
+  formCheckDetailDataSchema,
+  type FormCheckDetailData,
 } from '@workspace/shared';
 
 function assertExerciseWriteBounds(
@@ -557,6 +560,11 @@ async function createExerciseEntry(
 ) {
   try {
     assertExerciseWriteBounds(entryData, 'Exercise entry');
+    if (entryData.activity_details && entryData.activity_details.length > 0) {
+      for (const detail of entryData.activity_details) {
+        assertValidFormCheckDetail(detail.detail_type, detail.detail_data);
+      }
+    }
     const { entrySource = 'Manual', ...createOptions } = options;
     const snapshotEntryData = await prepareExerciseEntryForCreate(
       authenticatedUserId,
@@ -574,6 +582,7 @@ async function createExerciseEntry(
     // If activity_details are provided, create them
     if (entryData.activity_details && entryData.activity_details.length > 0) {
       for (const detail of entryData.activity_details) {
+        assertValidFormCheckDetail(detail.detail_type, detail.detail_data);
         await activityDetailsRepository.createActivityDetail(
           authenticatedUserId,
           {
@@ -668,6 +677,20 @@ async function updateExerciseEntry(
 ) {
   try {
     assertExerciseWriteBounds(updateData, 'Exercise entry update');
+    if (updateData.activity_details && updateData.activity_details.length > 0) {
+      for (const detail of updateData.activity_details) {
+        // Null data means "unchanged" only for a detail that already exists;
+        // a new one must be rejected here, before the entry is written.
+        if (
+          !detail.id ||
+          (detail.detail_data !== null &&
+            detail.detail_data !== undefined &&
+            detail.detail_data !== 'null')
+        ) {
+          assertValidFormCheckDetail(detail.detail_type, detail.detail_data);
+        }
+      }
+    }
     const existingEntry = await exerciseEntryDb.getExerciseEntryById(
       id,
       authenticatedUserId
@@ -882,6 +905,10 @@ async function updateExerciseEntry(
             incomingDetail.detail_data !== null &&
             incomingDetail.detail_data !== 'null'
           ) {
+            assertValidFormCheckDetail(
+              incomingDetail.detail_type,
+              incomingDetail.detail_data
+            );
             await activityDetailsRepository.updateActivityDetail(
               authenticatedUserId,
               incomingDetail.id,
@@ -892,6 +919,10 @@ async function updateExerciseEntry(
             );
           }
         } else {
+          assertValidFormCheckDetail(
+            incomingDetail.detail_type,
+            incomingDetail.detail_data
+          );
           // Create new detail
           await activityDetailsRepository.createActivityDetail(
             authenticatedUserId,
@@ -2260,6 +2291,194 @@ function stampAutosaveMutationReceiptDetailData(
   return sanitized;
 }
 
+function assertValidFormCheckDetail(
+  detailType: string | undefined,
+  detailData: unknown
+): FormCheckDetailData | null {
+  if (detailType !== FORM_CHECK_DETAIL_TYPE) return null;
+  let parsedInput = detailData;
+  if (typeof parsedInput === 'string') {
+    try {
+      parsedInput = JSON.parse(parsedInput);
+    } catch {
+      throw new ValidationError(
+        'Invalid form_check activity_details payload: malformed JSON.'
+      );
+    }
+  }
+  const parsed = formCheckDetailDataSchema.safeParse(parsedInput);
+  if (!parsed.success) {
+    throw new ValidationError(
+      `Invalid form_check activity_details payload: ${parsed.error.issues[0]?.message ?? 'validation failed'}`
+    );
+  }
+  return parsed.data;
+}
+
+interface GroupedSessionExerciseShape {
+  id: string;
+  sets?: { id?: number; set_number?: number }[];
+}
+
+function resolveFormCheckSetIds(
+  data: FormCheckDetailData,
+  groupedSession:
+    { exercises?: GroupedSessionExerciseShape[] } | null | undefined,
+  legacyEntryIdsBeforeRecreate?: string[] | null
+): FormCheckDetailData {
+  const sessionExercises = groupedSession?.exercises ?? [];
+  const remap = new Map<string, string>();
+  if (legacyEntryIdsBeforeRecreate) {
+    legacyEntryIdsBeforeRecreate.forEach((oldId, index) => {
+      const next = sessionExercises[index];
+      if (typeof oldId === 'string' && typeof next?.id === 'string') {
+        remap.set(oldId, next.id);
+      }
+    });
+  }
+  const entriesById = new Map<string, GroupedSessionExerciseShape>(
+    sessionExercises.map((e) => [e.id, e])
+  );
+
+  const exercises = data.exercises
+    .map((ex) => {
+      const targetEntryId =
+        remap.get(ex.exercise_entry_id) ?? ex.exercise_entry_id;
+      const entry = entriesById.get(targetEntryId);
+      if (!entry) return null;
+      const entrySets = entry.sets ?? [];
+      const sets = ex.sets
+        .map((s) => {
+          const matched =
+            (s.set_id !== null && s.set_id !== undefined
+              ? entrySets.find((es) => es.id === s.set_id)
+              : undefined) ??
+            // A missing stable id means that set was deleted; only a result
+            // without one, or a recreated session, may match by number.
+            (s.set_id === null ||
+            s.set_id === undefined ||
+            legacyEntryIdsBeforeRecreate
+              ? entrySets.find((es) => es.set_number === s.set_number)
+              : undefined);
+          if (!matched) return null;
+          return {
+            ...s,
+            set_id: typeof matched.id === 'number' ? matched.id : null,
+            set_number: matched.set_number ?? s.set_number,
+          };
+        })
+        .filter((s): s is NonNullable<typeof s> => s !== null);
+      if (sets.length === 0) return null;
+      return {
+        ...ex,
+        exercise_entry_id: targetEntryId,
+        sets,
+      };
+    })
+    .filter((ex): ex is NonNullable<typeof ex> => ex !== null);
+
+  return { version: 1, exercises };
+}
+
+interface SessionActivityDetailInput {
+  provider_name?: string;
+  detail_type?: string;
+  detail_data: unknown;
+}
+
+async function writeSessionActivityDetailsWithClient(
+  client: PoolClient,
+  params: {
+    userId: string;
+    actingUserId: string;
+    presetEntryId: string;
+    revision: unknown;
+    activityDetails: SessionActivityDetailInput[];
+    replaceExisting: boolean;
+    legacyEntryIdsBeforeRecreate?: string[] | null;
+  }
+) {
+  const {
+    userId,
+    actingUserId,
+    presetEntryId,
+    revision,
+    activityDetails,
+    replaceExisting,
+    legacyEntryIdsBeforeRecreate,
+  } = params;
+
+  const validatedForms = activityDetails.map((detail) =>
+    assertValidFormCheckDetail(
+      detail.detail_type || 'wod_score',
+      detail.detail_data
+    )
+  );
+
+  const groupedSession = await getGroupedExerciseSessionByIdWithClient(
+    client,
+    userId,
+    presetEntryId
+  );
+
+  if (replaceExisting) {
+    const providersToReplace = new Set<string>();
+    if (activityDetails.length > 0) {
+      for (const detail of activityDetails) {
+        const providerName = detail.provider_name || 'SparkyFitness';
+        const detailType = detail.detail_type || 'wod_score';
+        providersToReplace.add(`${providerName}::${detailType}`);
+      }
+    } else {
+      providersToReplace.add('SparkyFitness::wod_score');
+    }
+    for (const item of providersToReplace) {
+      const [providerName, detailType] = item.split('::');
+      await activityDetailsRepository._deleteActivityDetailsByEntryIdAndProviderWithClient(
+        client,
+        userId,
+        presetEntryId,
+        providerName,
+        detailType
+      );
+    }
+  }
+
+  for (let i = 0; i < activityDetails.length; i++) {
+    const detail = activityDetails[i];
+    const providerName = detail.provider_name || 'SparkyFitness';
+    const detailType = detail.detail_type || 'wod_score';
+    const parsedForm = validatedForms[i];
+    const rawDetailData = parsedForm
+      ? resolveFormCheckSetIds(
+          parsedForm,
+          groupedSession,
+          legacyEntryIdsBeforeRecreate
+        )
+      : detail.detail_data;
+    await activityDetailsRepository._createActivityDetailWithClient(client, {
+      exercise_entry_id: null,
+      exercise_preset_entry_id: presetEntryId,
+      provider_name: providerName,
+      detail_type: detailType,
+      detail_data: stampAutosaveMutationReceiptDetailData(
+        providerName,
+        detailType,
+        rawDetailData,
+        revision
+      ),
+      created_by_user_id: actingUserId || userId,
+      updated_by_user_id: actingUserId || userId,
+    });
+  }
+
+  return await getGroupedExerciseSessionByIdWithClient(
+    client,
+    userId,
+    presetEntryId
+  );
+}
+
 /** Preset exercises with each cardio set's targets kept as its plan (#4344). */
 function withPlannedTargets<
   T extends {
@@ -2398,37 +2617,21 @@ async function createGroupedWorkoutSession(
         preserveLegacyPresetDurationFallback,
       }
     );
-    if (
-      sessionData.activity_details &&
-      sessionData.activity_details.length > 0
-    ) {
-      for (const detail of sessionData.activity_details) {
-        const providerName = detail.provider_name || 'SparkyFitness';
-        const detailType = detail.detail_type || 'wod_score';
-        await activityDetailsRepository._createActivityDetailWithClient(
-          client,
-          {
-            exercise_entry_id: null,
-            exercise_preset_entry_id: presetEntry.id,
-            provider_name: providerName,
-            detail_type: detailType,
-            detail_data: stampAutosaveMutationReceiptDetailData(
-              providerName,
-              detailType,
-              detail.detail_data,
-              presetEntry?.revision
-            ),
-            created_by_user_id: actingUserId || userId,
-            updated_by_user_id: actingUserId || userId,
-          }
-        );
-      }
-    }
-    const groupedSession = await getGroupedExerciseSessionByIdWithClient(
-      client,
-      userId,
-      presetEntry.id
-    );
+    const groupedSession =
+      sessionData.activity_details && sessionData.activity_details.length > 0
+        ? await writeSessionActivityDetailsWithClient(client, {
+            userId,
+            actingUserId,
+            presetEntryId: presetEntry.id,
+            revision: presetEntry?.revision,
+            activityDetails: sessionData.activity_details,
+            replaceExisting: false,
+          })
+        : await getGroupedExerciseSessionByIdWithClient(
+            client,
+            userId,
+            presetEntry.id
+          );
     if (beforeCommit && groupedSession) {
       await beforeCommit(client, groupedSession);
     }
@@ -2554,6 +2757,7 @@ async function updateGroupedWorkoutSession(
         presetEntryId
       );
     }
+    let legacyEntryIdsBeforeRecreate: string[] | null = null;
     if (updateData.exercises !== undefined) {
       if (!canEditGroupedWorkout(existingSession.source)) {
         throw createServiceError(
@@ -2614,6 +2818,10 @@ async function updateGroupedWorkoutSession(
             'Exercise entry ids are required to edit a session with watch telemetry.'
           );
         }
+        legacyEntryIdsBeforeRecreate = (existingSession.exercises || []).map(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (e: any) => e.id as string
+        );
         await exerciseEntryDb.deleteExerciseEntriesByPresetEntryIdWithClient(
           client,
           userId,
@@ -2757,56 +2965,22 @@ async function updateGroupedWorkoutSession(
         actingUserId
       );
     }
-    if (updateData.activity_details !== undefined) {
-      const providersToReplace = new Set<string>();
-      if (updateData.activity_details.length > 0) {
-        for (const detail of updateData.activity_details) {
-          const providerName = detail.provider_name || 'SparkyFitness';
-          const detailType = detail.detail_type || 'wod_score';
-          providersToReplace.add(`${providerName}::${detailType}`);
-        }
-      } else {
-        providersToReplace.add('SparkyFitness::wod_score');
-      }
-      for (const item of providersToReplace) {
-        const [providerName, detailType] = item.split('::');
-        await activityDetailsRepository._deleteActivityDetailsByEntryIdAndProviderWithClient(
-          client,
-          userId,
-          presetEntryId,
-          providerName,
-          detailType
-        );
-      }
-      if (updateData.activity_details.length > 0) {
-        for (const detail of updateData.activity_details) {
-          const providerName = detail.provider_name || 'SparkyFitness';
-          const detailType = detail.detail_type || 'wod_score';
-          await activityDetailsRepository._createActivityDetailWithClient(
+    const groupedSession =
+      updateData.activity_details !== undefined
+        ? await writeSessionActivityDetailsWithClient(client, {
+            userId,
+            actingUserId,
+            presetEntryId,
+            revision: updatedPresetEntry?.revision,
+            activityDetails: updateData.activity_details,
+            replaceExisting: true,
+            legacyEntryIdsBeforeRecreate,
+          })
+        : await getGroupedExerciseSessionByIdWithClient(
             client,
-            {
-              exercise_entry_id: null,
-              exercise_preset_entry_id: presetEntryId,
-              provider_name: providerName,
-              detail_type: detailType,
-              detail_data: stampAutosaveMutationReceiptDetailData(
-                providerName,
-                detailType,
-                detail.detail_data,
-                updatedPresetEntry?.revision
-              ),
-              created_by_user_id: actingUserId || userId,
-              updated_by_user_id: actingUserId || userId,
-            }
+            userId,
+            presetEntryId
           );
-        }
-      }
-    }
-    const groupedSession = await getGroupedExerciseSessionByIdWithClient(
-      client,
-      userId,
-      presetEntryId
-    );
     await client.query('COMMIT');
     return groupedSession;
   } catch (error) {

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-30_
+_Last updated: 2026-12-31_
 
 SparkyFitness Frontend is the React web app for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessFrontend/`.
 
@@ -222,6 +222,8 @@ When searching, ignore `node_modules/`, `dist/`, and every locale except `public
 - Linked workouts (#3262): `ExerciseCard` draws sessions through shared `mergeLinkedSessions`; `LinkedWorkoutBar` shows the two stored copies, Edit link and Unlink. Totals, edit and delete use stored rows, never the merged one. `AddExercisesDialog` adds sets to a synced workout.
 - Diary modeled curves (active caffeine, estimated blood alcohol): `pages/Diary/CaffeineCard.tsx` and `pages/Diary/BloodAlcoholCard.tsx` both draw through `components/KineticsChart.tsx` (`KineticsChart`: hourly axis relative to the viewed day, themed grid and tooltip, curve and "now" marker, card marks as children; `KineticsDoseChips`), with day and time helpers in `utils/kineticsTime.ts` and the 30 s clock in `hooks/useNowTicker.ts`. The curve maths is shared (`caffeineKinetics.ts`, `alcoholKinetics.ts` in `@workspace/shared`) and recomputed client-side so the numbers match the server; the plotted window never widens to the wall clock on a past day. Blood alcohol (`GET /api/v2/nutrition/blood-alcohol`, `hooks/Diary/useBloodAlcohol.ts`, key `bloodAlcoholKeys`) is owner-only, so Diary registers its widget only when not acting on behalf, and the widget is shown by default like the caffeine card. The card always shows the estimate disclaimer, names missing profile data with links to the profile and Check-In, and never states a "sober at" or zero-crossing time. Formula, elimination rate and display unit are Preferences settings (`bacDistributionFormula`, `bacEliminationRate`, `bacDisplayUnit` in `PreferencesContext`).
 - Chart issue: Recharts usage in the domain page plus `src/components/ExerciseCharts/` or `ZoomableChart.tsx`.
+
+- **Live form feedback:** `pages/Exercises/MovementGuide/MovementGuideDialog.tsx` runs in-browser video replay gated by the safety notice, Add reps / Replace / Delete confirmation, multi-angle splitting, and `camera` guide saving; `pages/Diary/ExercisePresetEntryDisplay.tsx` renders `form_check` cards and clears them with `{ version: 1, exercises: [] }`.
 
 ## Priority Rule
 

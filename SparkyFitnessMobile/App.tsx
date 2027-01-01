@@ -268,6 +268,7 @@ import ReauthModal from './src/components/ReauthModal';
 import ServerConfigModal from './src/components/ServerConfigModal';
 import { useAuth } from './src/hooks/useAuth';
 import { addLog } from './src/services/LogService';
+import { removeLeftoverSetVideos } from './src/services/repRecordingHolder';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { FullWindowOverlay } from 'react-native-screens';
@@ -2191,6 +2192,10 @@ function UniwindInsetsBridge() {
 }
 
 function App() {
+  useEffect(() => {
+    removeLeftoverSetVideos();
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <KeyboardProvider>

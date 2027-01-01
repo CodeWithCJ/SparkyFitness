@@ -64,7 +64,9 @@ const SMOOTHING_MS = 120;
 const SMOOTHING_GAP_MS = 500;
 
 /** Middle of the last three readings, then a short moving average. Past only. */
-export function createSmoother(): (timeMs: number, value: number) => number {
+export function createSmoother(
+  smoothingMs: number = SMOOTHING_MS
+): (timeMs: number, value: number) => number {
   let recent: number[] = [];
   let smoothed = 0;
   let lastMs: number | null = null;
@@ -78,7 +80,7 @@ export function createSmoother(): (timeMs: number, value: number) => number {
     recent = [...recent.slice(-2), value];
     const middle =
       recent.length < 3 ? value : [...recent].sort((a, b) => a - b)[1]!;
-    const weight = 1 - Math.exp(-(timeMs - lastMs) / SMOOTHING_MS);
+    const weight = 1 - Math.exp(-(timeMs - lastMs) / smoothingMs);
     smoothed += weight * (middle - smoothed);
     lastMs = timeMs;
     return smoothed;

@@ -100,4 +100,82 @@ describe('movement guide routes', () => {
     expect((await request(app).delete(`${BASE}/${EXERCISE}`)).status).toBe(404);
     expect((await request(app).delete(`${BASE}/nope`)).status).toBe(404);
   });
+
+  it('saves a camera guide with form reference and rejects invalid form', async () => {
+    const cameraBody = {
+      exercise_id: EXERCISE,
+      source: 'camera' as const,
+      view: 'side' as const,
+      guide: {
+        kind: 'camera' as const,
+        version: 1 as const,
+        joint: 'knee' as const,
+        sideRule: 'together' as const,
+        startsAt: 'straight' as const,
+        minSwing: 30,
+        view: 'side' as const,
+        range: { low: 85, high: 175 },
+        repMs: 2500,
+        reps: 5,
+        form: {
+          version: 1 as const,
+          reps: 5,
+          timing: { lowerMs: 1200, liftMs: 1100 },
+          checks: {
+            depth: { usual: 0.58, spread: 0.03 },
+            lean: { usual: 35, spread: 3 },
+          },
+        },
+      },
+    };
+    vi.mocked(repo.saveMovementGuide).mockResolvedValue({
+      ...cameraBody,
+      id: EXERCISE,
+      reps_taught: 5,
+      updated_at: new Date().toISOString(),
+    } as Awaited<ReturnType<typeof repo.saveMovementGuide>>);
+
+    const ok = await request(app).put(BASE).send(cameraBody);
+    expect(ok.status).toBe(200);
+
+    const bad = await request(app)
+      .put(BASE)
+      .send({
+        ...cameraBody,
+        guide: {
+          ...cameraBody.guide,
+          form: { ...cameraBody.guide.form, unknownKey: true },
+        },
+      });
+    expect(bad.status).toBe(400);
+
+    const badDepth = await request(app)
+      .put(BASE)
+      .send({
+        ...cameraBody,
+        guide: {
+          ...cameraBody.guide,
+          form: {
+            ...cameraBody.guide.form,
+            checks: { depth: { usual: 45, spread: 0.03 } },
+          },
+        },
+      });
+    expect(badDepth.status).toBe(400);
+
+    const badLean = await request(app)
+      .put(BASE)
+      .send({
+        ...cameraBody,
+        guide: {
+          ...cameraBody.guide,
+          form: {
+            ...cameraBody.guide.form,
+            checks: { lean: { usual: 250, spread: 3 } },
+          },
+        },
+      });
+    expect(badLean.status).toBe(400);
+    expect(repo.saveMovementGuide).toHaveBeenCalledTimes(1);
+  });
 });

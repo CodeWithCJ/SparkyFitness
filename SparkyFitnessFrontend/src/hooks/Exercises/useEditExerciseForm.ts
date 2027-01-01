@@ -56,6 +56,7 @@ export function useEditExerciseForm() {
   // 'automatic' (no override) or a health activity type key (#1750).
   const [editExerciseHealthActivityType, setEditExerciseHealthActivityType] =
     useState(AUTOMATIC_HEALTH_ACTIVITY_TYPE);
+  const [editExerciseMovementType, setEditExerciseMovementType] = useState('');
   const [editExerciseLoadConvention, setEditExerciseLoadConvention] =
     useState<ExerciseLoadConvention>('total');
   const [editExerciseDistanceUnit, setEditExerciseDistanceUnit] =
@@ -105,6 +106,7 @@ export function useEditExerciseForm() {
     setEditExerciseHealthActivityType(
       healthActivityTypeSelectValue(exercise.health_activity_type)
     );
+    setEditExerciseMovementType(exercise.movement_type ?? '');
     setEditExerciseLoadConvention(
       isExerciseLoadConvention(exercise.load_convention)
         ? exercise.load_convention
@@ -179,6 +181,7 @@ export function useEditExerciseForm() {
         modality: editExerciseModality,
         // 'automatic' clears the override server-side.
         health_activity_type: editExerciseHealthActivityType,
+        movement_type: editExerciseMovementType,
         load_convention: loadConventionForModality(
           editExerciseLoadConvention,
           editExerciseModality
@@ -323,6 +326,8 @@ export function useEditExerciseForm() {
     setEditExerciseModality,
     editExerciseHealthActivityType,
     setEditExerciseHealthActivityType,
+    editExerciseMovementType,
+    setEditExerciseMovementType,
     editExerciseLoadConvention,
     setEditExerciseLoadConvention,
     editExerciseDistanceUnit,

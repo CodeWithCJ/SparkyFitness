@@ -64,7 +64,7 @@ export interface RepCounterSnapshot {
 
 export interface RepCounterOptions extends Pick<
   RepExerciseDefaults,
-  'joint' | 'sideRule' | 'startsAt' | 'minSwing'
+  'joint' | 'sideRule' | 'startsAt' | 'startsBent' | 'minSwing'
 > {
   /** Picture width over height. */
   aspectRatio?: number;

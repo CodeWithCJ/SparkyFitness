@@ -27,14 +27,18 @@ export function compareWithGuide(
   const slowing =
     reps.length >= 5 &&
     median(times.slice(-2)) > median(times.slice(0, -2)) * 1.3;
+  const slowMotionGuide =
+    guide.form !== undefined && guide.form.timing === null;
   return {
     depth: swing < 0.85 ? 'shallower' : swing > 1.15 ? 'deeper' : 'same',
     speed: slowing
       ? 'slowing'
-      : pace > 1.35
-        ? 'slower'
-        : pace < 0.7
-          ? 'faster'
-          : 'same',
+      : slowMotionGuide
+        ? 'same'
+        : pace > 1.35
+          ? 'slower'
+          : pace < 0.7
+            ? 'faster'
+            : 'same',
   };
 }

@@ -22,9 +22,14 @@ import {
 import { XCircle } from 'lucide-react';
 import { error } from '@/utils/logging';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { useUpdateExerciseMutation } from '@/hooks/Exercises/useExercises';
+import {
+  useStoredMovementType,
+  useUpdateExerciseMutation,
+} from '@/hooks/Exercises/useExercises';
 import { Exercise } from '@/types/exercises';
 import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect';
+import { MovementTypeSelect } from '@/components/MovementTypeSelect';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { healthActivityTypeSelectValue } from '@/utils/healthActivityType';
 import {
   EXERCISE_CATEGORIES,
@@ -81,6 +86,12 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
   const { mutateAsync: updateExercise } = useUpdateExerciseMutation();
   // The bar or plate-loaded machine the plate calculator loads for it.
   const equipmentLink = useExerciseEquipmentLinkChoice();
+  const canCountReps = useWebFeatures().isEnabled('repCounting');
+  // A diary entry does not carry the movement type, so read the exercise's own.
+  // It is saved only when changed here, never from what this window was given.
+  const storedMovementType = useStoredMovementType(
+    canCountReps ? (exerciseToEdit?.id ?? '') : ''
+  );
 
   // 1. Alle Hooks MÜSSEN am Anfang stehen
   const [prevId, setPrevId] = useState<string | undefined>(undefined);
@@ -285,6 +296,20 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
               </p>
             </div>
           </div>
+          {canCountReps && (
+            <div className="grid grid-cols-4 items-start gap-4">
+              <Label htmlFor="db-movement-type" className="text-right pt-2">
+                {t('repCounting.movementTypes.label', 'Movement type')}
+              </Label>
+              <div className="col-span-3">
+                <MovementTypeSelect
+                  id="db-movement-type"
+                  value={formData.movement_type ?? storedMovementType}
+                  onChange={(val) => handleFieldChange('movement_type', val)}
+                />
+              </div>
+            </div>
+          )}
           <ExerciseLoadConventionField
             id="diary-load-convention"
             modality={resolveExerciseModality(

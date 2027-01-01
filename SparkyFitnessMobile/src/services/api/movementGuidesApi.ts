@@ -1,5 +1,6 @@
 import { apiFetch } from './apiClient';
 import { getActiveServerConfigId, type ServerConfig } from '../storage';
+import { useAppPreferencesStore } from '../../stores/appPreferencesStore';
 import { getOfflineDb } from '../../offline/db';
 import { getCacheRow, putCacheRows } from '../../offline/cacheStore';
 import {
@@ -38,18 +39,46 @@ export const fetchMovementGuides = (): Promise<MovementGuideListResponse> =>
     },
   });
 
-export const saveMovementGuide = (
+export const saveMovementGuide = async (
   body: SaveMovementGuideBody,
   serverConfig?: ServerConfig
-): Promise<MovementGuideResponse> =>
-  apiFetch<MovementGuideResponse>({
-    endpoint: '/api/v2/exercise-movement-guides',
-    method: 'PUT',
-    body,
-    serverConfig,
-    serviceName: SERVICE,
-    operation: 'save movement guide',
-  });
+): Promise<MovementGuideResponse> => {
+  try {
+    const saved = await apiFetch<MovementGuideResponse>({
+      endpoint: '/api/v2/exercise-movement-guides',
+      method: 'PUT',
+      body,
+      serverConfig,
+      serviceName: SERVICE,
+      operation: 'save movement guide',
+    });
+    if (body.guide.kind === 'camera' && body.guide.form) {
+      useAppPreferencesStore.getState().setFormGuideOutdatedBanner(false);
+    }
+    return saved;
+  } catch (error) {
+    const status = (error as { statusCode?: number } | null)?.statusCode;
+    if (
+      status === 400 &&
+      body.guide.kind === 'camera' &&
+      'form' in body.guide &&
+      body.guide.form !== undefined
+    ) {
+      const { form: _dropped, ...legacyGuide } = body.guide;
+      const saved = await apiFetch<MovementGuideResponse>({
+        endpoint: '/api/v2/exercise-movement-guides',
+        method: 'PUT',
+        body: { ...body, guide: legacyGuide },
+        serverConfig,
+        serviceName: SERVICE,
+        operation: 'save movement guide (legacy fallback)',
+      });
+      useAppPreferencesStore.getState().setFormGuideOutdatedBanner(true);
+      return saved;
+    }
+    throw error;
+  }
+};
 
 // Reset deletes several guides at once, and each one rewrites the same saved list.
 let cacheWrites: Promise<unknown> = Promise.resolve();
