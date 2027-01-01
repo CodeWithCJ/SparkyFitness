@@ -394,6 +394,15 @@ function sync(): void {
       return;
     }
     await apply(next);
+    // The race clock runs with no event to say so, so an unfinished race
+    // repaints on its own until it ends.
+    const pacer =
+      source?.kind === 'phone'
+        ? getGpsRecordingSnapshot().session?.pacer
+        : undefined;
+    if (pacer != null && pacer.doneSeconds === undefined) {
+      scheduleRepaint(MIN_REPAINT_MS);
+    }
   }).catch((error) => logError('sync failed', error));
 }
 

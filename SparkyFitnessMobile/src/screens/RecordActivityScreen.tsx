@@ -150,7 +150,8 @@ import {
   buildRunSummary,
   type RunSummaryParams,
 } from '../utils/runSummary';
-import { getTodayDate, toLocalDateString } from '../utils/dateUtils';
+import { toLocalDateString } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useRecordingCaloriesPerHour } from '../hooks/useRecordingCaloriesPerHour';
 import { estimateRecordingKcal } from '../utils/recordingCalories';
@@ -476,6 +477,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   const [pacerOn, setPacerOn] = useState(route.params?.raceId !== undefined);
   const [pacerRaceId, setPacerRaceId] = useState(route.params?.raceId ?? null);
   const { data: raceLog } = useRaces();
+  const today = useToday();
   const pacerRaces = useMemo(
     () =>
       (raceLog?.races ?? [])
@@ -483,7 +485,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           (race) =>
             // The kept copy can be from an earlier day.
             race.race_date >= raceLog!.today &&
-            race.race_date >= getTodayDate() &&
+            race.race_date >= today &&
             !race.official_seconds &&
             buildRacePacePlan({
               distanceMeters: race.distance_km && race.distance_km * 1000,
@@ -492,7 +494,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
             }) !== null
         )
         .sort((a, b) => a.race_date.localeCompare(b.race_date)),
-    [raceLog]
+    [raceLog, today]
   );
   const pacerRace =
     pacerRaces.find((race) => race.id === pacerRaceId) ?? pacerRaces[0] ?? null;
@@ -756,11 +758,17 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   }, []);
 
   const isLive = session?.status === 'recording';
+  // A race clock keeps running through a pause, so its reading keeps moving.
+  const racePending =
+    session?.pacer !== undefined &&
+    session.pacer.doneSeconds === undefined &&
+    session.status !== 'finished';
+  const ticking = isLive || racePending;
   useEffect(() => {
-    if (!isLive) return;
+    if (!ticking) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [isLive]);
+  }, [ticking]);
 
   // Each second, let a timed plan move on to its next step.
   const hasIntervals =
@@ -2568,7 +2576,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           </Button>
         )}
         {/* This recording only: the saved preferences stay as they are. */}
-        {finished || session.indoor ? null : (
+        {finished || session.indoor || session.pacer ? null : (
           <RecordingSwitchRow
             testID="live-auto-pause-switch"
             title={t('recordActivity.autoPause.title', {

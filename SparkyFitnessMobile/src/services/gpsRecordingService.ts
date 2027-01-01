@@ -625,6 +625,8 @@ export function ingestFixes(
     let added = 0;
     let sessionChanged = false;
     let pointsRewritten = false;
+  // The time of the fix that crossed the race finish, when one did.
+  let pacerCrossedAt: number | undefined;
     for (const fix of fixes) {
       // A fix measured before the resumed segment started cannot affect the
       // route or the auto-pause detector, even when it arrives from a queued
@@ -718,10 +720,16 @@ export function ingestFixes(
         ) {
           sessionChanged = true;
         }
+        // The race time is the crossing fix's, not the batch's last fix.
+        if (pacerCrossedAt === undefined && crossPacerFinish(accepted.t)) {
+          pacerCrossedAt = accepted.t;
+          sessionChanged = true;
+        }
       }
     }
     const splitCueText = added > 0 ? cueSplit() : null;
-    const pacerStep = added > 0 ? advancePacer(splitCueText !== null) : null;
+    const pacerStep =
+      added > 0 ? advancePacer(splitCueText !== null, pacerCrossedAt) : null;
     if (splitCueText || pacerStep?.changed) sessionChanged = true;
     const splitText =
       [splitCueText, pacerStep?.text].filter(Boolean).join(' ') || null;
@@ -955,29 +963,42 @@ function cueSplit(): string | null {
  * distance is covered, and gives what to add to a split just announced.
  */
 function advancePacer(
-  splitDone: boolean
+  splitDone: boolean,
+  crossedAt?: number
 ): { changed: boolean; text: string | null } | null {
   const pacer = session?.pacer;
   const last = points[points.length - 1];
-  if (!session || !pacer || pacer.doneSeconds !== undefined || !last) {
-    return null;
-  }
+  if (!session || !pacer || !last) return null;
   const t = i18n.t.bind(i18n);
   const unit = session.audioCues;
-  const course = raceCourseMeters(recordedMeters(), pacer.marker);
-  if (course >= pacer.plan.distanceMeters) {
-    const doneSeconds = raceClockSeconds(session, last.t);
-    session = { ...session, pacer: { ...pacer, doneSeconds } };
+  if (crossedAt !== undefined && pacer.doneSeconds !== undefined) {
     fireImpactHaptic();
-    const reading = readRacePacer(session, recordedMeters(), last.t)!;
+    const reading = readRacePacer(session, recordedMeters(), crossedAt)!;
     return {
       changed: true,
-      text: unit ? pacerDoneCue(t, doneSeconds, reading.status) : null,
+      text: unit ? pacerDoneCue(t, pacer.doneSeconds, reading.status) : null,
     };
   }
+  if (pacer.doneSeconds !== undefined) return null;
   if (!splitDone || !unit) return null;
   const reading = readRacePacer(session, recordedMeters(), last.t)!;
   return { changed: false, text: pacerSplitCue(t, reading.status, unit) };
+}
+
+/**
+ * Notes the race time when the fix at t is the first to cover the race
+ * distance. True when it did.
+ */
+function crossPacerFinish(at: number): boolean {
+  const pacer = session?.pacer;
+  if (!session || !pacer || pacer.doneSeconds !== undefined) return false;
+  const course = raceCourseMeters(recordedMeters(), pacer.marker);
+  if (course < pacer.plan.distanceMeters) return false;
+  session = {
+    ...session,
+    pacer: { ...pacer, doneSeconds: raceClockSeconds(session, at) },
+  };
+  return true;
 }
 
 /**
@@ -1935,7 +1956,7 @@ export async function setRecordingAutoPause(
   const heldByIt = await enqueue(async () => {
     await hydrate();
     if (!session || session.status === 'finished') return false;
-    if (enabled && session.indoor) return false;
+    if (enabled && (session.indoor || session.pacer)) return false;
     if ((session.autoPause === true) === enabled) return false;
     const held = !enabled && session.status === 'paused' && session.autoPaused;
     session = { ...session, autoPause: enabled };
