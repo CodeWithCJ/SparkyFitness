@@ -1,4 +1,5 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
+import { reapplyActivityEdits } from '../services/activityEditService.js';
 import { MAX_WORKOUT_TRACK_POINTS } from '@workspace/shared';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
@@ -7,6 +8,10 @@ import { attachGpsTrackToExerciseEntry } from '../services/exerciseEntryService.
 import { attachWeatherToExerciseEntry } from '../services/weatherService.js';
 import { MAX_LAP_SAMPLE_WORK } from '../services/workoutTelemetryDerivation.js';
 
+// Runs after the write, on a connection of its own.
+vi.mock('../services/activityEditService.js', () => ({
+  reapplyActivityEdits: vi.fn(),
+}));
 vi.mock('../config/logging', () => ({ log: vi.fn() }));
 vi.mock('../db/poolManager', () => ({ getClient: vi.fn() }));
 // The weather lookup runs after the commit and would otherwise borrow this
@@ -80,6 +85,7 @@ describe('attachGpsTrackToExerciseEntry', () => {
       [entryId]
     );
     expect(client.query).toHaveBeenLastCalledWith('COMMIT');
+    expect(reapplyActivityEdits).toHaveBeenCalledWith(userId, 'actor-1');
     const lockOrder = client.query.mock.invocationCallOrder[1];
     const gpsInsertOrder = vi.mocked(
       workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient

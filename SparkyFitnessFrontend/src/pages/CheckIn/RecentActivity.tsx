@@ -19,7 +19,10 @@ import { useTranslation } from 'react-i18next';
 import { CombinedMeasurement } from '@/types/checkin';
 import { formatWeight, formatHeight } from '@/utils/numberFormatting';
 import { healthMetricLabel } from '@/utils/healthMetricLabels';
-import { isRawSeriesCategory } from '@workspace/shared';
+import {
+  isMetricStoredWeightUnit,
+  isRawSeriesCategory,
+} from '@workspace/shared';
 import { rawSeriesSummary } from '@/utils/rawStressSeries';
 
 // Every row shows the day it belongs to (entry_date). Standard check-in values
@@ -130,12 +133,9 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
                     // summarised, never printed.
                     displayString = rawSeriesSummary(t, measurement.value);
                   } else if (isConvertible) {
-                    const isWeight =
-                      measurement.custom_categories.measurement_type === 'kg' ||
-                      measurement.custom_categories.measurement_type ===
-                        'lbs' ||
-                      measurement.custom_categories.measurement_type ===
-                        'st_lbs';
+                    const isWeight = isMetricStoredWeightUnit(
+                      measurement.custom_categories.measurement_type
+                    );
                     displayString = isWeight
                       ? formatWeight(
                           Number(measurement.value),

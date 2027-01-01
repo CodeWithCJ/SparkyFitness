@@ -17,6 +17,7 @@ describe('Compare metrics of an optional feature (#3487)', () => {
     expect(COMPARE_GROUP_FEATURES).toEqual({
       meditation: 'mindfulness',
       bloodPressure: 'bloodPressure',
+      bowel: 'bowelTracking',
     });
   });
 

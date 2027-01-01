@@ -565,4 +565,14 @@
     <string name="workout_conflict_action_failed">Could not save. Try again.</string>
 
     <color name="iconBackground">#FFFFFF</color>
+    <string name="bowel_title">Bowel</string>
+    <string name="bowel_sent">Type %1$d sent</string>
+    <string name="bowel_type">Type %1$d</string>
+    <string name="bowel_name_1">Hard lumps</string>
+    <string name="bowel_name_2">Lumpy</string>
+    <string name="bowel_name_3">Cracked</string>
+    <string name="bowel_name_4">Smooth and soft</string>
+    <string name="bowel_name_5">Soft blobs</string>
+    <string name="bowel_name_6">Mushy</string>
+    <string name="bowel_name_7">Watery</string>
 </resources>

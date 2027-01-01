@@ -101,20 +101,20 @@ These tables are managed by Better Auth and are not exposed through family shari
 
 ### Food & Nutrition (Tier 2/3: Owner-Write, Delegate-Read/Write)
 
-| Table                            | Purpose                                                                                   |
-| -------------------------------- | ----------------------------------------------------------------------------------------- |
-| `foods`                          | Custom food items created by user                                                         |
-| `food_variants`                  | Serving size options for foods                                                            |
-| `food_entries`                   | Logged meals/calories for the day                                                         |
-| `food_entry_meals`               | Meal details associated with logged entries                                               |
-| `meal_copy_operations`           | Completed meal copy request IDs for safe retries                                          |
-| `meals`                          | Custom meal templates                                                                     |
-| `meal_foods`                     | Ingredients assigned to meals                                                             |
-| `meal_types`                     | Custom meal type definitions (breakfast, lunch, etc.)                                     |
-| `meal_plans`                     | Dated meal planner lines (a meal, food or note on a day and meal type; logged on request) |
-| `meal_plan_templates`            | Reusable meal plan templates (supports multiple active plans per user)                    |
-| `meal_plan_template_assignments` | Scheduled meal templates to calendar                                                      |
-| `meal_plan_assignment_sets`      | Sets within assigned meal plans                                                           |
+| Table                            | Purpose                                                                                                |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `foods`                          | Custom food items created by user                                                                      |
+| `food_variants`                  | Serving size options for foods                                                                         |
+| `food_entries`                   | Logged meals/calories for the day                                                                      |
+| `food_entry_meals`               | Meal details associated with logged entries                                                            |
+| `meal_copy_operations`           | Completed meal copy request IDs for safe retries                                                       |
+| `meals`                          | Custom meal templates                                                                                  |
+| `meal_foods`                     | Ingredients assigned to meals                                                                          |
+| `meal_types`                     | Custom meal type definitions (breakfast, lunch, etc.)                                                  |
+| `meal_plans`                     | Dated meal planner lines (a meal, food or note on a day and meal type; logged on request)              |
+| `meal_plan_templates`            | Reusable meal plan templates (supports multiple active plans per user)                                 |
+| `meal_plan_template_assignments` | Scheduled meal templates to calendar                                                                   |
+| `meal_plan_assignment_sets`      | Sets within assigned meal plans                                                                        |
 | `meal_share_links`               | Share links for a copy of a meal: code hash, encrypted code, expiry and a frozen snapshot (owner-only) |
 | `meal_share_redemptions`         | The copy a person got from a meal share link, so opening the link again returns it (owner-only)        |
 
@@ -150,6 +150,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `exercise_entry_laps`               | Lap split intervals for workouts                                                                                                                   |
 | `exercise_entry_hr_zones`           | Heart-rate time-in-zone splits per workout                                                                                                         |
 | `exercise_entry_distance_series`    | Distance-against-time rows for an indoor entry with no route, behind its pace chart. One row per workout (`points` is JSONB)                       |
+| `exercise_entry_edits`              | Trims of recorded activities, with the original recording for undo                                                                                 |
 | `exercise_entry_gps_points`         | GPS trackpoints & second-by-second telemetry. One row per workout (the `points` column holds the whole track as JSONB), not one row per trackpoint |
 | `workout_presets`                   | Custom workout/preset templates                                                                                                                    |
 | `workout_preset_exercises`          | Exercises assigned to presets                                                                                                                      |
@@ -215,6 +216,8 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `symptom_entry_treatments`   | Medications and relief methods used for a symptom entry, with effectiveness                                                                                                                                                                                                                                                |
 | `symptom_entry_photos`       | Photos attached to a symptom entry                                                                                                                                                                                                                                                                                         |
 | `symptom_free_days`          | Explicit "no symptoms today" markers                                                                                                                                                                                                                                                                                       |
+| `bowel_movements`            | Bowel movements: Bristol type, time, amount, colour, urgency, pain and flags                                                                                                                                                                                                                                               |
+| `bowel_no_movement_days`     | Days marked "no movement", a real zero unlike a day with nothing logged                                                                                                                                                                                                                                                    |
 
 ### Social (Tier 2: Audience-Checked)
 

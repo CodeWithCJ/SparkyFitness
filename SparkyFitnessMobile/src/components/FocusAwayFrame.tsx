@@ -6,17 +6,20 @@ interface Props {
   testID?: string;
   /** Gap between the children, like the page's own stack. */
   className?: string;
+  /** Fades the content: nothing can be logged from it right now. */
+  dimmed?: boolean;
   children: React.ReactNode;
 }
 
 /**
  * The look of every page for an exercise (or superset) that is not the current
- * one: a dashed border around slightly dimmed content. The page inside stays
- * interactive.
+ * one: a dashed border. The page inside stays interactive, so its Log set keeps
+ * its full color unless `dimmed`.
  */
 function FocusAwayFrame({
   testID = 'focus-away-frame',
   className,
+  dimmed = false,
   children,
 }: Props) {
   const borderStrong = useCSSVariable('--color-border-strong') as string;
@@ -30,7 +33,7 @@ function FocusAwayFrame({
         borderColor: borderStrong,
       }}
     >
-      <View className={className} style={{ opacity: 0.7 }}>
+      <View className={className} style={dimmed ? { opacity: 0.7 } : undefined}>
         {children}
       </View>
     </View>

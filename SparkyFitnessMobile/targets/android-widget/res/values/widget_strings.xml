@@ -47,6 +47,9 @@
     <string name="widget_preview_grams_protein">51 g</string>
     <string name="widget_preview_grams_carbs">136 g</string>
     <string name="widget_preview_grams_fat">32 g</string>
+    <string name="sparky_bowel_widget_name">Quick log</string>
+    <string name="sparky_bowel_widget_description">Log a bowel movement by Bristol type</string>
+    <string name="widget_bowel_title">Log a movement</string>
     <string name="sparky_fasting_widget_name">Fasting</string>
     <string name="sparky_fasting_widget_description">Your fast with a live timer, and a button to start or end it</string>
     <string name="widget_fasting_title">Fasting</string>

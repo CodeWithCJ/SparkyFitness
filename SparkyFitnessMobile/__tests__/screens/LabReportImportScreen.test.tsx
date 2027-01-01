@@ -14,6 +14,14 @@ import { buildLabMarkers } from '../../src/utils/labResults';
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+jest.mock('@react-navigation/native', () => {
+  const actual = jest.requireActual('@react-navigation/native');
+  const { useEffect } = jest.requireActual('react');
+  return {
+    ...actual,
+    useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
+  };
+});
 jest.mock('react-native-toast-message', () => ({ show: jest.fn() }));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
@@ -61,6 +69,10 @@ jest.mock('../../src/services/labReportPicker', () => ({
   pickLabReportFromLibrary: jest.fn(),
   pickLabReportFromCamera: jest.fn(),
 }));
+const mockFeatures = { on: true };
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({ isEnabled: () => mockFeatures.on }),
+}));
 
 const scanned = {
   report: {
@@ -87,7 +99,11 @@ const scanned = {
   },
 };
 
-const navigation = { goBack: jest.fn(), navigate: jest.fn() } as never;
+const navigation = {
+  goBack: jest.fn(),
+  navigate: jest.fn(),
+  isFocused: () => true,
+} as never;
 const route = { params: undefined } as never;
 const importAsync = jest.fn();
 
@@ -96,6 +112,7 @@ describe('LabReportImportScreen', () => {
     jest.clearAllMocks();
     mockMarkers = [];
     mockAliases = [];
+    mockFeatures.on = true;
     jest.mocked(useScanLabReport).mockReturnValue({
       mutateAsync: jest.fn().mockResolvedValue(scanned),
       isPending: false,
@@ -650,5 +667,11 @@ describe('LabReportImportScreen', () => {
     scanGives({ ...scanned.report, collected_on: null });
     const { getByText } = await openReview();
     expect(getByText(/The test date could not be read/)).toBeTruthy();
+  });
+
+  it('closes itself when the feature has been turned off', () => {
+    mockFeatures.on = false;
+    render(<LabReportImportScreen navigation={navigation} route={route} />);
+    expect(navigation.goBack).toHaveBeenCalled();
   });
 });

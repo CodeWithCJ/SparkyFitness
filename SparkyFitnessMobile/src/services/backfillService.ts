@@ -418,7 +418,10 @@ export const runBackfill = async (
       // a window whose upload fails must leave its own staging undrained so the
       // retry re-collects, without affecting any other window. A fresh context
       // per attempt also drops anything staged by a failed attempt.
-      let telemetry = createTelemetryRunContext({ interactive: false });
+      let telemetry = createTelemetryRunContext({
+        interactive: false,
+        importScope: configId,
+      });
 
       const collectWindow = async (
         telemetryBudget?: number
@@ -427,6 +430,7 @@ export const runBackfill = async (
         resetDatabaseInaccessibleCount();
         telemetry = createTelemetryRunContext({
           interactive: false,
+          importScope: configId,
           budget: telemetryBudget,
         });
         return collectHealthData(
@@ -531,7 +535,10 @@ export const runBackfill = async (
           // Only a fully accepted window commits the telemetry reuse cache;
           // see the invariant on markEnrichedSessions.
           if ((uploadSummary?.recordErrors?.length ?? 0) === 0) {
-            await markEnrichedSessions(telemetry.drainCollected());
+            await markEnrichedSessions(
+              telemetry.importScope,
+              telemetry.drainCollected()
+            );
           }
         } catch (error) {
           if (!owner.current()) return interrupted();

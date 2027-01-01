@@ -10,6 +10,7 @@ describe('FocusWorkoutSettingsPage', () => {
       focusNowBanner: true,
       focusHoldAtZero: 'keep',
       focusShowPrevious: true,
+      focusSetInput: 'keyboard',
       focusCelebrateRecords: true,
       focusMediaDefault: 'expanded',
       defaultRestSec: 90,
@@ -44,6 +45,9 @@ describe('FocusWorkoutSettingsPage', () => {
 
     fireEvent.press(getByText('Log at zero'));
     expect(useAppPreferencesStore.getState().focusHoldAtZero).toBe('log');
+
+    fireEvent.press(getByText('Wheels'));
+    expect(useAppPreferencesStore.getState().focusSetInput).toBe('wheels');
 
     fireEvent.press(getByLabelText('Longer default rest'));
     expect(useAppPreferencesStore.getState().defaultRestSec).toBe(105);

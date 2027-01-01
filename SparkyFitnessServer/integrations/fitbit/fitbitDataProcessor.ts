@@ -777,7 +777,7 @@ async function upsertCustomMeasurementLogic(
   } else {
     categoryId = category.id;
   }
-  await measurementRepository.upsertCustomMeasurement(
+  const written = await measurementRepository.upsertCustomMeasurement(
     userId,
     createdByUserId,
     categoryId,
@@ -787,8 +787,16 @@ async function upsertCustomMeasurementLogic(
     entryTimestamp,
     `Synced from Fitbit. Unit: ${unit}`,
     frequency,
-    'Fitbit'
+    'Fitbit',
+    undefined,
+    unit || undefined
   );
+  if (written === null) {
+    log(
+      'warn',
+      `Skipped Fitbit measurement for '${categoryName}' (user ${userId}): incompatible unit '${unit}'.`
+    );
+  }
 }
 export { processFitbitProfile };
 export { processFitbitHeartRate };

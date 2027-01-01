@@ -87,6 +87,7 @@ export interface SaveCustomMeasurementPayload {
   entry_timestamp?: string;
   notes?: string;
   source?: string;
+  expected_unit?: string;
 }
 
 /**

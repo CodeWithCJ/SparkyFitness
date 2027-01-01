@@ -28,7 +28,7 @@ type Place = { lat: number; lon: number };
  * when there is none to read (access off, or no position); undefined when the
  * read itself failed, which says nothing about the place.
  */
-async function readLastKnownPlace(): Promise<Place | null | undefined> {
+export async function readLastKnownPlace(): Promise<Place | null | undefined> {
   try {
     const permission = await Location.getForegroundPermissionsAsync();
     if (!permission.granted) return null;

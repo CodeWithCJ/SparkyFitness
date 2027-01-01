@@ -1,11 +1,20 @@
 import { tool } from 'ai';
 import {
+  addDays,
+  daysBetween,
+  instantForDay,
+  instantToDay,
   localDateTimeToUtc,
+  needsBowelWarning,
   todayInZone,
   type TreatmentEffectiveness,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
+import { actorUserIdFor } from '../../db/poolManager.js';
 import symptomService from '../../services/symptomService.js';
+import bowelTrackingService, {
+  MAX_HISTORY_DAYS,
+} from '../../services/bowelTrackingService.js';
 import { ERRORS } from './errors.js';
 import { normalizeActionArgs, normalizeDayValue } from './dates.js';
 import { formatActionZodError, settleDate } from './crossActionKeys.js';
@@ -36,6 +45,9 @@ const VALID_ACTIONS = [
   'list_options',
   'create_option',
   'get_metrics',
+  'log_bowel_movement',
+  'mark_no_bowel_movement',
+  'list_bowel_movements',
 ];
 
 const LOCAL_DATE_TIME =
@@ -79,6 +91,9 @@ Actions:
 - list_options(kind?)
 - create_option(kind, name)
 - get_metrics(from, to)
+- log_bowel_movement(bristol_type?, entry_date?, at?, amount?, colour?, urgency?, pain?, blood?, straining?, incomplete?, mucus?, duration_seconds?, context_text?)
+- mark_no_bowel_movement(entry_date?)
+- list_bowel_movements(from, to): also gives the totals. Use these three for bowel movements, not log_entry.
 
 symptom_id is a definition id (UUID); id is an entry id (from log_entry, list_entries or get_ongoing) for update_severity/end_episode and a definition id (from list_definitions) for update_definition/delete_definition. severity is 0-10. entry_date/from/to are YYYY-MM-DD; started_at/ended_at/at/taken_at are ISO datetimes in the user's local time without an offset (e.g. 2026-11-25T08:00:00). treatments: [{name_snapshot, kind?: medication|relief, effectiveness?, taken_at?, notes?}]`,
       inputSchema: manageSymptomsInput,
@@ -369,6 +384,78 @@ symptom_id is a definition id (UUID); id is an entry id (from log_entry, list_en
               return formatConfirmation(
                 `Symptom metrics from ${input.from} to ${input.to}: ${symptomDays} symptom day(s), ${episodeCount} episode(s), ${entries.length} total logged entries.`
               );
+            }
+
+            case 'log_bowel_movement': {
+              const occurredAt = input.at ?? new Date().toISOString();
+              const entryDate =
+                input.entry_date ?? instantToDay(occurredAt, tz);
+              const { row } = await bowelTrackingService.createMovement(
+                userId,
+                actorUserIdFor(userId),
+                {
+                  entry_date: entryDate,
+                  occurred_at:
+                    input.at ??
+                    (entryDate === todayInZone(tz)
+                      ? occurredAt
+                      : instantForDay(entryDate, tz).toISOString()),
+                  bristol_type: input.bristol_type,
+                  amount: input.amount,
+                  colour: input.colour,
+                  urgency: input.urgency,
+                  pain: input.pain,
+                  blood: input.blood,
+                  straining: input.straining,
+                  incomplete: input.incomplete,
+                  mucus: input.mucus,
+                  duration_seconds: input.duration_seconds,
+                  notes: input.context_text,
+                }
+              );
+              const warning = needsBowelWarning(row)
+                ? ' Blood, or black or red stool, is worth telling a doctor about; urgent help if bleeding is heavy or does not stop.'
+                : '';
+              return formatConfirmation(
+                `Logged a bowel movement for ${dayString(row.entry_date)}${row.bristol_type ? ` (Bristol type ${row.bristol_type})` : ''}. ID: ${row.id}.${warning}`
+              );
+            }
+
+            case 'mark_no_bowel_movement': {
+              const day = input.entry_date || todayInZone(tz);
+              const marked = await bowelTrackingService.markNoMovement(
+                userId,
+                actorUserIdFor(userId),
+                day
+              );
+              return marked
+                ? formatConfirmation(
+                    `Marked ${dayString(day)} as having no bowel movement.`
+                  )
+                : `A bowel movement is already logged for ${dayString(day)}, so it was not marked.`;
+            }
+
+            case 'list_bowel_movements': {
+              const earliest = addDays(input.to, 1 - MAX_HISTORY_DAYS);
+              const from =
+                daysBetween(input.from, input.to) >= MAX_HISTORY_DAYS
+                  ? earliest
+                  : input.from;
+              const history = await bowelTrackingService.getHistory(
+                userId,
+                userId,
+                from,
+                input.to
+              );
+              const { summary } = history;
+              const totals = `${summary.movements} movement(s) over ${summary.logged_days} logged day(s), ${summary.no_movement_days} marked with none. Hard (1-2): ${summary.consistency.hard}, typical (3-4): ${summary.consistency.typical}, loose (5-7): ${summary.consistency.loose}. Days with nothing logged are unknown, not zero.`;
+              if (history.entries.length === 0) return totals;
+              return `${totals}\n${formatList(
+                history.entries.slice(0, 30),
+                `Bowel movements from ${from} to ${input.to}, latest first`,
+                (m) =>
+                  `• ${dayString(m.entry_date)}: ${m.bristol_type ? `type ${m.bristol_type}` : 'type not noted'}${m.blood ? ', blood' : ''}${m.colour ? `, ${m.colour}` : ''} [ID: ${m.id}]`
+              )}`;
             }
 
             default: {

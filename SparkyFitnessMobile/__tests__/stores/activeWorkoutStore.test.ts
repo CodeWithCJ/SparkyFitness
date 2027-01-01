@@ -11,6 +11,7 @@ import {
   persistActiveWorkoutStoreNow,
   resolveLiveSetId,
   restSecAfterLoggingSet,
+  upcomingRestForSet,
   useActiveWorkoutStore,
 } from '../../src/stores/activeWorkoutStore';
 import {
@@ -4603,6 +4604,67 @@ describe('activeWorkoutStore', () => {
         expect(state.session!.exercises[0].superset_group).toBeNull();
         expect(state.steps.map((s) => s.setId)).toEqual(['101', '102', '301']);
         expect(state.steps.map((s) => s.restSec)).toEqual([60, 60, 45]);
+      });
+    });
+
+    describe('the rest shown on the set being done', () => {
+      const store = () => useActiveWorkoutStore.getState();
+      const rests = (i: number) =>
+        store().session!.exercises[i].sets.map((s) => s.rest_time);
+
+      it('is the round rest on every member, and none after the last set', () => {
+        store().startWorkout(makeSupersetSession(2));
+        const round = { seconds: 90, perRound: true };
+        expect(upcomingRestForSet(store(), '301')).toEqual(round);
+        expect(upcomingRestForSet(store(), '401')).toEqual(round);
+        const last = { ...store(), completedSetIds: { 301: 1, 401: 1 } };
+        expect(upcomingRestForSet(last, '302')).toBeNull();
+        expect(upcomingRestForSet(last, '402')).toBeNull();
+      });
+
+      it('is left out before a drop set, once logged and in a timed format', () => {
+        const session = makeSession();
+        session.exercises[0].sets[1].set_type = 'drop';
+        store().startWorkout(session);
+        expect(upcomingRestForSet(store(), '101')).toBeNull();
+        store().startWorkout(makeSession());
+        expect(upcomingRestForSet(store(), '101')?.perRound).toBe(false);
+        expect(
+          upcomingRestForSet({ ...store(), workoutFormat: 'emom' }, '101')
+        ).toBeNull();
+        expect(
+          upcomingRestForSet({ ...store(), completedSetIds: { 101: 1 } }, '101')
+        ).toBeNull();
+      });
+
+      it('stays on screen at 0 so it can be turned back on', () => {
+        store().startWorkout(makeSession());
+        store().setUpcomingRest('101', -15);
+        expect(upcomingRestForSet(store(), '101')).toEqual({
+          seconds: 0,
+          perRound: false,
+        });
+      });
+
+      it('carries a change to later rounds with the same rest only', () => {
+        const session = makeSupersetSession(3);
+        for (const e of session.exercises.slice(0, 2)) e.sets[2].rest_time = 60;
+        store().startWorkout(session);
+        store().setUpcomingRest('401', 105);
+        expect(rests(0)).toEqual([105, 105, 60]);
+        expect(rests(1)).toEqual([105, 105, 60]);
+      });
+
+      it('leaves finished sets, and a warm-up change off the working sets', () => {
+        const session = makeSupersetSession(3);
+        for (const e of session.exercises.slice(0, 2)) {
+          e.sets[0].set_type = 'warmup';
+        }
+        store().startWorkout(session);
+        store().setUpcomingRest('301', 30);
+        expect(rests(0)).toEqual([30, 90, 90]);
+        store().setUpcomingRest('302', 120);
+        expect(rests(0)).toEqual([30, 120, 120]);
       });
     });
 

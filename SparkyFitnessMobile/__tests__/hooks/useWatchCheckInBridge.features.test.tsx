@@ -4,7 +4,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import WatchConnectivity, {
   type WatchContextPayload,
 } from '../../modules/watch-connectivity';
-import { todayInZone, type FeatureChoicesResponse } from '@workspace/shared';
+import {
+  instantToDay,
+  todayInZone,
+  type FeatureChoicesResponse,
+} from '@workspace/shared';
 import { useWatchCheckInBridge } from '../../src/hooks/useWatchCheckInBridge';
 import { queryClient } from '../../src/hooks/queryClient';
 import { useDailySummary } from '../../src/hooks/useDailySummary';
@@ -22,6 +26,7 @@ import {
   fetchWaterIntakeLogLive,
 } from '../../src/services/api/measurementsApi';
 import { ApiError } from '../../src/services/api/errors';
+import { logBowelMovement } from '../../src/offline/bowelOffline';
 import { logDrinkOrQueue } from '../../src/offline/logDrink';
 import {
   cancelQueuedWaterDrink,
@@ -54,7 +59,11 @@ import {
   notifyAccountChanged,
   notifyUploadsConfirmed,
 } from '../../src/offline/events';
-import { addDays, getTodayDate } from '../../src/utils/dateUtils';
+import {
+  getDeviceTimezone,
+  addDays,
+  getTodayDate,
+} from '../../src/utils/dateUtils';
 import { createQueryWrapper, createTestQueryClient } from './queryTestUtils';
 
 const mockWatchListeners = new Map<string, (payload: unknown) => void>();
@@ -97,6 +106,9 @@ jest.mock('../../src/services/api/measurementsApi', () => ({
   fetchWaterIntakeLog: jest.fn(() => Promise.resolve([])),
   fetchWaterIntakeLogLive: jest.fn(() => Promise.resolve([])),
   deleteWaterIntakeLogEntry: jest.fn(() => Promise.resolve()),
+}));
+jest.mock('../../src/offline/bowelOffline', () => ({
+  logBowelMovement: jest.fn(() => Promise.resolve()),
 }));
 jest.mock('../../src/offline/logDrink', () => ({
   logDrinkOrQueue: jest.fn(),
@@ -245,6 +257,58 @@ function cleanupActiveBridges() {
 function renderBridge(cachedChoices?: FeatureChoicesResponse) {
   return renderBridgeWithHandle(cachedChoices).client;
 }
+
+describe('useWatchCheckInBridge and a movement tapped on the watch', () => {
+  const at = Date.parse('2026-05-10T12:00:00Z');
+  const tap = async (bristolType: number) => {
+    renderBridge();
+    await waitFor(() =>
+      expect(mockWatchListeners.has('onBowelLog')).toBe(true)
+    );
+    await act(async () => {
+      mockWatchListeners.get('onBowelLog')!({
+        clientId: '3f8b2c1a-9d4e-4f6a-8b7c-1a2b3c4d5e6f',
+        bristolType,
+        at,
+      });
+    });
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockWatchListeners.clear();
+    jest.mocked(isPayloadForActiveServer).mockResolvedValue(true);
+    mockFetchChoices.mockResolvedValue({ feature_choices: {} });
+  });
+
+  afterEach(cleanupActiveBridges);
+
+  it('saves it at the tapped time, with the watch id as the replay key', async () => {
+    await tap(4);
+    await waitFor(() =>
+      expect(logBowelMovement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          // The day depends on the time zone the test machine is in.
+          entry_date: instantToDay(new Date(at), getDeviceTimezone()),
+          occurred_at: '2026-05-10T12:00:00.000Z',
+          bristol_type: 4,
+        }),
+        '3f8b2c1a-9d4e-4f6a-8b7c-1a2b3c4d5e6f'
+      )
+    );
+  });
+
+  it('ignores a type outside the Bristol scale', async () => {
+    await tap(9);
+    expect(logBowelMovement).not.toHaveBeenCalled();
+  });
+
+  it('ignores a tap made for another server', async () => {
+    jest.mocked(isPayloadForActiveServer).mockResolvedValue(false);
+    await tap(4);
+    expect(logBowelMovement).not.toHaveBeenCalled();
+  });
+});
 
 describe('useWatchCheckInBridge and the Medications switch', () => {
   beforeEach(() => {

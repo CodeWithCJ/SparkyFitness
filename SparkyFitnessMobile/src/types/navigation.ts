@@ -18,6 +18,7 @@ import type {
   ImmunizationResponse,
   Injury,
   IndividualSessionResponse,
+  BowelMovementResponse,
   MedicationEntry,
   MindfulnessSessionResponse,
   OralCareSessionResponse,
@@ -424,6 +425,7 @@ export type RootStackParamList = {
   Reports: undefined;
   HydrationReport: undefined;
   OralCareReport: undefined;
+  BowelReport: undefined;
   SubstancesReport: undefined;
   MeasurementsReport: undefined;
   ReportsSettings: SettingsTargetParams;
@@ -616,12 +618,24 @@ export type RootStackParamList = {
     focusStyle?: boolean;
   };
   ActivityDetail: { session: IndividualSessionResponse };
+  TrimActivity: { entryId: string };
   FastingDetail: undefined;
   FastingSettings: SettingsTargetParams;
   MindfulnessDetail: { selectedDate?: string } | undefined;
   /** Logs a mindful session for `date`, or edits `session` when one is passed. */
   MindfulnessLog:
     { date?: string; session?: MindfulnessSessionResponse } | undefined;
+  /** A day of bowel movements (#4798). */
+  Bowel: { date?: string } | undefined;
+  /** Logs a movement for `date`, or edits `entry`. */
+  BowelLog:
+    | {
+        date?: string;
+        entry?: BowelMovementResponse;
+        /** Preselects a type; the home screen widget passes it. */
+        bristolType?: number;
+      }
+    | undefined;
   /** A day of oral care (#1862): the goal, streak and sessions. */
   OralCare: { date?: string } | undefined;
   /**
@@ -706,6 +720,7 @@ export type RootStackParamList = {
   WorkoutSettings: SettingsTargetParams;
   WarmupSettings: SettingsTargetParams;
   TreadmillSettings: { settingId?: string } | undefined;
+  RunWindowSettings: { settingId?: string } | undefined;
   HeartRateZonesSettings: SettingsTargetParams;
   ServerSettings: SettingsTargetParams;
   PasskeySettings: undefined;

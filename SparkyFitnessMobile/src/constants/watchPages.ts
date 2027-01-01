@@ -22,6 +22,7 @@ export const WATCH_PAGE_KEYS = [
   'workout',
   'fasting',
   'steps',
+  'bowel',
 ] as const;
 
 export type WatchPageKey = (typeof WATCH_PAGE_KEYS)[number];
@@ -36,6 +37,7 @@ export const WATCH_PAGE_FEATURES: Partial<
 > = {
   medications: 'medications',
   fasting: 'fasting',
+  bowel: 'bowelTracking',
 };
 
 /**
@@ -83,6 +85,7 @@ export const WATCH_PAGE_LABELS: Record<
   workout: (t) => t('watchSettings.pages.workout', { defaultValue: 'Workout' }),
   fasting: (t) => t('watchSettings.pages.fasting', { defaultValue: 'Fasting' }),
   steps: (t) => t('watchSettings.pages.steps', { defaultValue: 'Steps' }),
+  bowel: (t) => t('watchSettings.pages.bowel', { defaultValue: 'Bowel' }),
 };
 
 /** What the watch's Goals page lists until the wearer picks: the three macros. */

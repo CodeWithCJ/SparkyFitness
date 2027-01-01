@@ -40,6 +40,7 @@ enum OutboundPayloads {
         static let fastEnd = "fastEnd"
         static let runFinished = "runFinished"
         static let runEffort = "runEffort"
+        static let bowelLog = "bowelLog"
         static let workoutEffort = "workoutEffort"
         static let runLive = "runLive"
         static let runCue = "runCue"
@@ -106,6 +107,17 @@ enum OutboundPayloads {
     /// the next context.
     static func fastStart(presetId: String, clientId: String) -> [String: Any] {
         ["type": Kind.fastStart, "presetId": presetId, "clientId": clientId]
+    }
+
+    /// A movement tapped on the Bowel page. `at` keeps the time of the tap
+    /// for a message delivered later.
+    static func bowelLog(bristolType: Int, clientId: String, at: Date) -> [String: Any] {
+        [
+            "type": Kind.bowelLog,
+            "clientId": clientId,
+            "bristolType": bristolType,
+            "at": at.timeIntervalSince1970 * 1000,
+        ]
     }
 
     /// The wearer ended the fast that is running.
