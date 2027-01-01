@@ -54,7 +54,8 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
-  const { row, edit } = route.params;
+  const { row } = route.params;
+  const [edit, setEdit] = useState(route.params.edit);
 
   const { markers, labels: namedLabels } = useLabMarkers();
   const aliases = useLabMarkerAliases();
@@ -83,16 +84,19 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
     low: string;
     high: string;
   }>();
-  const { range, next, previewEdit } = labImportRowDraft(
-    row,
-    edit,
-    {
-      marker,
-      unit: unitText,
-      range: draftRange,
-    },
-    aliasLookups
-  );
+  const { range, next, previewEdit, rememberedEdit, boundDraft } =
+    labImportRowDraft(
+      row,
+      edit,
+      {
+        marker,
+        unit: unitText,
+        range: draftRange,
+      },
+      aliasLookups
+    );
+  if (rememberedEdit !== edit) setEdit(rememberedEdit);
+  if (boundDraft) setDraftRange(boundDraft);
   const preview = previewLabImportRow(
     row,
     markers,

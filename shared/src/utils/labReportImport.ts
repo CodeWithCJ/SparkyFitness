@@ -299,6 +299,48 @@ export function planLabImport(
   });
 }
 
+// Remember only the scale, never a stale marker match or a unit override.
+// A correction made before the lookup completed may still contain one of
+// the printed bounds. Bind that pair too, until the user replaces it.
+function rememberLabImportUnit(
+  row: LabImportRow,
+  edit: LabImportEdit,
+  unit: string
+) {
+  if (
+    !row.reportRange ||
+    row.result.unit?.trim() ||
+    !unit ||
+    edit.unit !== undefined ||
+    edit.firstUnit ||
+    edit.rangeUnit
+  ) {
+    return edit;
+  }
+  return {
+    ...edit,
+    firstUnit: unit,
+    ...(edit.range ? { rangeUnit: unit } : {}),
+  };
+}
+
+/** Capture inferred scales before the next lookup can fail. Preserve
+ * identity when unchanged so the review can reconcile during render. */
+export function rememberLabImportUnits(
+  rows: readonly LabImportRow[],
+  edits: Record<string, LabImportEdit>
+): Record<string, LabImportEdit> {
+  let next = edits;
+  for (const row of rows) {
+    const edit = edits[row.key] ?? {};
+    const remembered = rememberLabImportUnit(row, edit, row.unit);
+    if (remembered === edit) continue;
+    if (next === edits) next = { ...edits };
+    next[row.key] = remembered;
+  }
+  return next;
+}
+
 /**
  * One row as it would be planned with these corrections, for a form that
  * shows the unit and range a marker choice brings before it is applied. It is
@@ -444,17 +486,39 @@ export function labImportRowDraft(
       : undefined;
   // Reopening a row must not turn an untouched blank into an explicit clear.
   const effectiveUnit = unit ?? edit.unit ?? implicitUnit;
+  // A mobile editor receives a snapshot. It can learn the scale while
+  // open, independently of the parent review. The same applies to bounds
+  // still being typed in either editor. Respect an explicitly cleared unit.
+  const rememberedEdit = rememberLabImportUnit(
+    row,
+    edit,
+    row.unit || original.implicitUnit
+  );
+  const boundDraft =
+    draft &&
+    !draft.unit &&
+    unit === undefined &&
+    edit.unit === undefined &&
+    implicitUnit
+      ? { ...draft, unit: implicitUnit }
+      : undefined;
   const range =
     draft &&
     (!draft.unit.trim() || sameLabUnit(draft.unit, effectiveUnit, markerKey))
       ? draft
       : undefined;
   const fields = { marker, unit, implicitUnit, inferredUnit };
-  const next = labImportEditFromForm(edit, { ...fields, range }, markerKey);
+  const next = labImportEditFromForm(
+    rememberedEdit,
+    { ...fields, range },
+    markerKey
+  );
   // An invalid range blocks Apply, but the rest of the preview still updates.
   const previewEdit =
-    next ?? labImportEditFromForm(edit, fields, markerKey) ?? edit;
-  return { range, next, previewEdit };
+    next ??
+    labImportEditFromForm(rememberedEdit, fields, markerKey) ??
+    rememberedEdit;
+  return { range, next, previewEdit, rememberedEdit, boundDraft };
 }
 
 /** The body for saving the included rows as one report. */

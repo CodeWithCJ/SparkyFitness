@@ -125,6 +125,53 @@ describe('LabImportRowEditScreen', () => {
     );
   });
 
+  it.each([false, true])(
+    'remembers a ratio learned and lost inside the editor (draft started: %s)',
+    (started) => {
+      const [scan] = planLabImport(
+        [
+          {
+            name: 'BUN/Creatinine Ratio',
+            marker_key: 'bun_creatinine_ratio',
+            value: 16,
+            unit: '',
+            ref_low: 9,
+            ref_high: 25,
+          },
+        ],
+        [],
+        {},
+        null,
+        {},
+        { unverified: [] }
+      );
+      const route = { params: { row: scan, edit: {}, value: '16' } } as never;
+      const screen = () => (
+        <LabImportRowEditScreen navigation={navigation} route={route} />
+      );
+      const lookup = jest.mocked(useLabMarkerAliases);
+      const failed = { isSuccess: false, data: [] } as never;
+      lookup.mockReturnValue(failed);
+      const { getByLabelText, getByText, rerender } = render(screen());
+      if (started) fireEvent.changeText(getByLabelText('Low'), '7');
+      lookup.mockReturnValue({ isSuccess: true, data: [] } as never);
+      rerender(screen());
+      expect(getByLabelText('Unit').props.value).toBe('ratio');
+      expect(getByLabelText('High').props.value).toBe('25');
+      lookup.mockReturnValue(failed);
+      rerender(screen());
+      fireEvent.changeText(getByLabelText('Unit'), 'mg/L');
+      expect(getByLabelText('Low').props.value).toBe('');
+      expect(getByLabelText('High').props.value).toBe('');
+      fireEvent.changeText(getByLabelText('Low'), '6');
+      fireEvent.press(getByText('done-bar'));
+      expect(popTo.mock.calls[0][1].rowEdit.edit).toMatchObject({
+        unit: 'mg/L',
+        range: { low: 6, high: null },
+      });
+    }
+  );
+
   it('drops edited bounds when the unit changes to another scale', () => {
     const { getByLabelText, getByText } = renderScreen();
     fireEvent.changeText(getByLabelText('Low'), '70');

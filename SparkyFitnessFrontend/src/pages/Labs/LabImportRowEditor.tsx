@@ -90,7 +90,7 @@ const LabImportRowEditor = ({
     low: string;
     high: string;
   }>();
-  const { range, next, previewEdit } = labImportRowDraft(
+  const { range, next, previewEdit, boundDraft } = labImportRowDraft(
     row,
     edit,
     {
@@ -100,6 +100,7 @@ const LabImportRowEditor = ({
     },
     aliases
   );
+  if (boundDraft) setDraftRange(boundDraft);
   const preview = previewLabImportRow(
     row,
     markers,

@@ -4,6 +4,7 @@ import {
   labImportBody,
   labImportAliases,
   planLabImport,
+  rememberLabImportUnits,
   isDayString,
   todayInZone,
   type ImportLabReportBody,
@@ -117,6 +118,10 @@ const LabImportDialog = ({
   // The rows that body was made from. A locked review shows them, so a marker
   // refetched in the meantime does not show a range the retry does not send.
   const [sentRows, setSentRows] = useState<LabImportRow[] | null>(null);
+  if (plannedRows && !locked) {
+    const remembered = rememberLabImportUnits(plannedRows, edits);
+    if (remembered !== edits) setEdits(remembered);
+  }
   const rows = (locked && sentRows) || plannedRows;
   // While a save is under way, or after one that may have been stored, the
   // rows cannot be changed: the report being saved is the one on screen.
@@ -199,7 +204,7 @@ const LabImportDialog = ({
         labImportAliases(aliasList.data, nameList.data, aliasList.isSuccess)
       );
       setResults(response.report.results);
-      setEdits({});
+      setEdits(rememberLabImportUnits(planned, {}));
       setEditing(null);
       // randomUUID needs HTTPS; generateClientId falls back to
       // getRandomValues, so a plain-HTTP self-host gets a key too. Without any

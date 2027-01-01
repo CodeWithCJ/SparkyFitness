@@ -9,6 +9,7 @@ export {
   labImportUnitTooLong,
   labMarkerAliasLookups,
   planLabImport,
+  rememberLabImportUnits,
   previewLabImportRow,
   type LabImportBlock,
   type LabImportEdit,
