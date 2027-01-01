@@ -1,4 +1,5 @@
 import React from 'react';
+import { findProgram } from '@workspace/shared';
 import { Alert } from 'react-native';
 import {
   act,
@@ -25,6 +26,8 @@ jest.mock('../../src/services/runProgramService', () => ({
 jest.mock('../../src/services/api/exerciseStatsApi', () => ({
   fetchExerciseEntry: jest.fn(),
 }));
+// Watt targets read the power curve; they have their own place to be tested.
+jest.mock('../../src/components/recording/RideStepTarget', () => () => null);
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
@@ -94,6 +97,21 @@ describe('RunProgramWorkoutScreen', () => {
     );
     expect(screen.getByTestId('workout-steps')).toBeTruthy();
     expect(screen.getByText('Warm up')).toBeTruthy();
+  });
+
+  it('shows a ride by its total time alone', () => {
+    renderFor(0);
+    expect(screen.getByText('Running')).toBeTruthy();
+    use(
+      storedBeginnerProgram({
+        program_id: 'startRiding',
+        workouts: findProgram('startRiding')!.workouts,
+      })
+    );
+    renderFor(0, 'startRiding');
+    expect(screen.getByText('Total time')).toBeTruthy();
+    expect(screen.queryByText('Running')).toBeNull();
+    expect(screen.queryByText('Riding')).toBeNull();
   });
 
   it('opens the run it was done as', async () => {

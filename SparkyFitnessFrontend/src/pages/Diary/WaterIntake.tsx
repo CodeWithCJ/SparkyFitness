@@ -491,7 +491,10 @@ const WaterIntake = ({ selectedDate }: WaterIntakeProps) => {
                       {/* A preset is linked to a food and carries volume 0,
                           so describe the press by what it logs. */}
                       <span>
-                        {describeContainerPress(preset, { nonMlDecimals: 1 })}
+                        {describeContainerPress(preset, {
+                          nonMlDecimals: 1,
+                          perServing: true,
+                        })}
                       </span>
                       {preset.hydration_factor === 0 && (
                         <span className="text-[9px] text-amber-600 dark:text-amber-400 font-mono">

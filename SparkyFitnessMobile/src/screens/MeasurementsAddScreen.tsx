@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import Toast from 'react-native-toast-message';
+import { getApiErrorMessage } from '../services/api/errors';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../components/Icon';
 import Button from '../components/ui/Button';
@@ -86,6 +87,11 @@ import {
   type CustomRow,
   type CustomOp,
 } from '../utils/customMeasurementsForm';
+import {
+  customEntriesInShownUnit,
+  customOpsInStoredUnit,
+  isKgCategoryShownInLbs,
+} from '../utils/customWeightUnits';
 import { isAutoHealthSyncCustomCategoryName } from '../utils/autoHealthSyncCategories';
 import type { RootStackScreenProps } from '../types/navigation';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
@@ -165,11 +171,16 @@ const UseLastButton: React.FC<{
  * manual series for that day (#3848).
  */
 function isDailyCustomCategory(category: {
+  is_archived?: boolean;
   name: string;
   frequency: string | null | undefined;
   measurement_type: string | null | undefined;
 }): boolean {
-  return category.frequency === 'Daily' && !isRawSeriesCategory(category);
+  return (
+    !category.is_archived &&
+    category.frequency === 'Daily' &&
+    !isRawSeriesCategory(category)
+  );
 }
 
 // Compound measurements (such as stones and pounds) are one edit.
@@ -264,6 +275,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   // Per-row dirty tracking: a refetch preserves dirty rows (local values) and
   // drops untouched rows that no longer exist on the server.
   const dirtyCustomKeysRef = useRef<Set<string>>(new Set());
+  const dirtyCustomUnitsRef = useRef<Map<string, string>>(new Map());
   const lastCustomDateRef = useRef<string | null>(null);
 
   const {
@@ -314,7 +326,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     refetch: refetchCustomCategories,
   } = useCustomCategories();
   const {
-    data: customMeasurements,
+    data: storedCustomMeasurements,
     isLoading: isCustomMeasurementsLoading,
     isError: isCustomMeasurementsError,
     refetch: refetchCustomEntries,
@@ -323,7 +335,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   // eligible category so an account without custom measurements pays nothing.
   // The failure flag is surfaced in the UI because a failed lookup and "this
   // category has no earlier value" otherwise look identical on screen.
-  const { data: latestManualCustomEntries, isError: isCustomHintError } =
+  const { data: storedLatestManualCustomEntries, isError: isCustomHintError } =
     useLatestManualCustomEntriesOnOrBefore(selectedDate, {
       enabled: (customCategories ?? []).some(isDailyCustomCategory),
     });
@@ -372,6 +384,25 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const selectedDayValues = useMemo(
     () => selectedDayDisplayValues(measurements, units),
     [measurements, units]
+  );
+  // Kg categories are shown in the account's weight unit; saves convert back.
+  const customMeasurements = useMemo(
+    () =>
+      customEntriesInShownUnit(
+        storedCustomMeasurements,
+        dailyCustomCategories,
+        weightMode
+      ),
+    [storedCustomMeasurements, dailyCustomCategories, weightMode]
+  );
+  const latestManualCustomEntries = useMemo(
+    () =>
+      customEntriesInShownUnit(
+        storedLatestManualCustomEntries,
+        dailyCustomCategories,
+        weightMode
+      ),
+    [storedLatestManualCustomEntries, dailyCustomCategories, weightMode]
   );
   const customHints = useMemo(
     () =>
@@ -483,6 +514,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     if (lastCustomDateRef.current !== selectedDate) {
       lastCustomDateRef.current = selectedDate;
       dirtyCustomKeysRef.current = new Set();
+      dirtyCustomUnitsRef.current = new Map();
     }
     const dirtyKeys = new Set(dirtyCustomKeysRef.current);
     const synced = syncCustomForm({
@@ -598,6 +630,16 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       const existing = customFormRef.current[categoryId]?.rows[0] ?? null;
       const key = existing?.key ?? `single-${categoryId}`;
       dirtyCustomKeysRef.current.add(key);
+      if (existing?.entryId == null && value.trim() === '') {
+        dirtyCustomUnitsRef.current.delete(key);
+      } else {
+        const categoryUnit = shownCustomCategories.find(
+          (c) => c.id === categoryId
+        )?.measurement_type;
+        if (typeof categoryUnit === 'string' && categoryUnit.trim() !== '') {
+          dirtyCustomUnitsRef.current.set(key, categoryUnit);
+        }
+      }
       setCustomForm((prev) => {
         const catForm = prev[categoryId];
         const row = catForm?.rows[0] ?? null;
@@ -610,10 +652,11 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
         };
       });
     },
-    []
+    [shownCustomCategories]
   );
 
   const deleteCustomRow = useCallback((categoryId: string, row: CustomRow) => {
+    dirtyCustomUnitsRef.current.delete(row.key);
     setCustomForm((prev) => {
       const catForm = prev[categoryId];
       if (!catForm) return prev;
@@ -1110,6 +1153,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       categories: shownCustomCategories,
       form: customForm,
       dirtyKeys: new Set(dirtyCustomKeysRef.current),
+      draftUnits: dirtyCustomUnitsRef.current,
       onInvalid: (label) => {
         Toast.show({
           type: 'error',
@@ -1124,7 +1168,11 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       },
     });
     if (!customResult.ok) return;
-    const customOps = customResult.operations;
+    const customOps = customOpsInStoredUnit(
+      customResult.operations,
+      shownCustomCategories,
+      weightMode
+    );
 
     if (!hasAnyField && customOps.length === 0) {
       // With nothing to send, the check-in moves on rather than stopping on
@@ -1152,6 +1200,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       const remainingDirtyCustom = new Set(dirtyCustomKeysRef.current);
       const queuedBefore = queuedCount();
       let customSucceeded = true;
+      let customErrorMessage: string | null = null;
 
       try {
         for (const op of customOps) {
@@ -1188,14 +1237,21 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 value: op.value,
                 entry_date: selectedDate,
                 source: op.source,
+                ...(op.expectedUnit !== undefined && {
+                  expected_unit: op.expectedUnit,
+                }),
               });
             }
             // This operation reached the server successfully; it must not be
             // retried by a later partial-failure retry.
-            if (op.rowKey) remainingDirtyCustom.delete(op.rowKey);
+            if (op.rowKey) {
+              remainingDirtyCustom.delete(op.rowKey);
+              dirtyCustomUnitsRef.current.delete(op.rowKey);
+            }
             stepSavedRef.current = true;
-          } catch {
+          } catch (error) {
             // Stop at the first failure; later operations remain pending.
+            customErrorMessage = getApiErrorMessage(error);
             customSucceeded = false;
             break;
           }
@@ -1247,6 +1303,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
         text1: t('measurements.partialSave', {
           defaultValue: 'Some changes may not have been saved.',
         }),
+        ...(customErrorMessage && { text2: customErrorMessage }),
       });
     };
 
@@ -1443,7 +1500,10 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     cat: NonNullable<typeof customCategories>[number]
   ) => {
     const label = cat.display_name ?? cat.name;
-    const suffix = cat.measurement_type ? ` (${cat.measurement_type})` : '';
+    const unit = isKgCategoryShownInLbs(cat, weightMode)
+      ? 'lbs'
+      : cat.measurement_type;
+    const suffix = unit ? ` (${unit})` : '';
     const isBoolean = cat.data_type === 'boolean';
     const isNumeric = cat.data_type === 'numeric' || cat.data_type == null;
     const catForm = customForm[cat.id] ?? { rows: [], deleted: [] };
@@ -1615,6 +1675,33 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
               color={accentPrimary}
               weight="medium"
             />
+          </TouchableOpacity>
+        )}
+
+        {!guidedCheckIn && (
+          <TouchableOpacity
+            onPress={() =>
+              navigation.navigate('BodyCompositionScan', { date: selectedDate })
+            }
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            className="bg-surface rounded-xl px-4 py-3 mb-4 flex-row items-center gap-3"
+          >
+            <Icon name="document-text" size={24} color={accentPrimary} />
+            <View className="flex-1">
+              <Text className="text-accent-primary text-base font-medium">
+                {t('measurements.bodyScan.cta', {
+                  defaultValue: 'Scan a result sheet',
+                })}
+              </Text>
+              <Text className="text-text-muted text-xs mt-0.5">
+                {t('measurements.bodyScan.ctaHint', {
+                  defaultValue:
+                    'Fill these fields from an InBody, Tanita or similar printout',
+                })}
+              </Text>
+            </View>
+            <Icon name="chevron-forward" size={14} color={accentPrimary} />
           </TouchableOpacity>
         )}
 

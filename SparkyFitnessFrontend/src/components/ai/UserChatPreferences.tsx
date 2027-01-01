@@ -53,10 +53,15 @@ export const UserChatPreferences = ({
   const showAiAssistedConversionsRow =
     userAiConfigAllowed === true && !!activeAiService;
 
-  // Pure-local advanced toggle for the in-chat token-usage displays. Persisted
-  // to localStorage via the context, so it saves immediately without the chat
-  // preferences Save button below.
-  const { showTokenStats, setShowTokenStats } = useChatbotVisibility();
+  // Pure-local toggles for in-chat display options. Persisted to localStorage
+  // via the context, so they save immediately without the chat preferences
+  // Save button below.
+  const {
+    showTokenStats,
+    setShowTokenStats,
+    showMessageTimestamps,
+    setShowMessageTimestamps,
+  } = useChatbotVisibility();
 
   const onSave = async () => {
     try {
@@ -118,6 +123,27 @@ export const UserChatPreferences = ({
             id="show_token_stats"
             checked={showTokenStats}
             onCheckedChange={setShowTokenStats}
+          />
+        </div>
+
+        <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+          <div className="space-y-1">
+            <Label
+              htmlFor="show_message_timestamps"
+              className="text-sm font-medium"
+            >
+              {t('settings.aiService.userSettings.showMessageTimestamps')}
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'settings.aiService.userSettings.showMessageTimestampsDescription'
+              )}
+            </p>
+          </div>
+          <Switch
+            id="show_message_timestamps"
+            checked={showMessageTimestamps}
+            onCheckedChange={setShowMessageTimestamps}
           />
         </div>
 

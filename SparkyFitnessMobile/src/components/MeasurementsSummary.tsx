@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Text, Pressable } from 'react-native';
+import { View, Text, Pressable, useWindowDimensions } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
+import { READABLE_CONTENT_MAX_WIDTH } from './ReadableWidthLayout';
 import { MeasurementIcons, type MeasurementKind } from './icons/measurements';
 import {
   formatWeightDisplay,
@@ -13,7 +15,11 @@ import type { CustomMeasurementEntry } from '../types/customMeasurements';
 import { isManualSource } from '../utils/customMeasurementsForm';
 import { formatLocalizedNumber } from '../localization';
 import { formatEnergy } from '../utils/energyUnit';
-import { isRawSeriesCategory, type EnergyUnit } from '@workspace/shared';
+import {
+  isRawSeriesCategory,
+  type BloodPressureReading,
+  type EnergyUnit,
+} from '@workspace/shared';
 
 interface MeasurementsSummaryProps {
   measurements: CheckInMeasurement | undefined;
@@ -23,7 +29,11 @@ interface MeasurementsSummaryProps {
   heightMode?: 'cm' | 'inches' | 'ft_in';
   onPress?: () => void;
   customMeasurements?: CustomMeasurementEntry[];
+  bloodPressureReadings?: readonly BloodPressureReading[];
+  onPressBloodPressure?: () => void;
 }
+
+const ICON_SIZE = 56;
 
 const formatNumber = (value: number): string =>
   formatLocalizedNumber(Math.round(value * 10) / 10);
@@ -65,6 +75,8 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
   heightMode = 'cm',
   onPress,
   customMeasurements,
+  bloodPressureReadings,
+  onPressBloodPressure,
 }) => {
   const [accentPrimary, iconColor] = useCSSVariable([
     '--color-accent-primary',
@@ -72,8 +84,14 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
   ]) as [string, string];
 
   const { t } = useTranslation();
+  const { width, fontScale } = useWindowDimensions();
+  const [gridWidth, setGridWidth] = useState(0);
 
-  if (!measurements && (!customMeasurements || customMeasurements.length === 0))
+  if (
+    !measurements &&
+    (!customMeasurements || customMeasurements.length === 0) &&
+    (!bloodPressureReadings || bloodPressureReadings.length === 0)
+  )
     return null;
 
   const localizedMeasurement = (
@@ -116,6 +134,17 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
       label: localizedMeasurement('weight'),
       value: formatWeightDisplay(measurements.weight, weightMode, formatNumber),
     });
+  if (bloodPressureReadings) {
+    for (const reading of bloodPressureReadings) {
+      rows.push({
+        kind: 'blood_pressure',
+        label: t('measurements.fields.bloodPressure', {
+          defaultValue: 'Blood pressure',
+        }),
+        value: `${formatNumber(reading.systolic)}/${formatNumber(reading.diastolic)}`,
+      });
+    }
+  }
   if (measurements?.body_fat_percentage != null)
     rows.push({
       kind: 'body_fat_percentage',
@@ -222,46 +251,95 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
     </View>
   );
 
+  const availableWidth =
+    gridWidth || Math.min(width, READABLE_CONTENT_MAX_WIDTH) - 32;
+  const twoColumns = availableWidth / fontScale >= 250;
+  const tileWidth = twoColumns ? availableWidth * 0.48 : availableWidth;
+  // Keep the 12 dp padding and 8 dp gap, yielding icon space to the reading first.
+  const iconAbove = !twoColumns && tileWidth < ICON_SIZE + 32 + 80 * fontScale;
+  const iconSize =
+    twoColumns && tileWidth < ICON_SIZE + 32 + 68 * fontScale ? 40 : ICON_SIZE;
+
   const tiles = rows.map((row, idx) => {
     const IconComponent =
       row.kind !== 'custom' ? MeasurementIcons[row.kind] : null;
+    const key =
+      row.kind === 'custom' || row.kind === 'blood_pressure'
+        ? `${row.kind}-${idx}`
+        : row.kind;
+    const iconName =
+      row.kind === 'blood_pressure' ? 'blood-pressure' : 'chart-bar';
+    const tileClassName = `mb-2 bg-surface rounded-xl p-3 shadow-sm items-center gap-2 ${twoColumns ? 'w-[48%]' : 'w-full'} ${iconAbove ? 'flex-col' : 'flex-row'}`;
+    const tileContent = (
+      <>
+        {IconComponent ? (
+          <IconComponent
+            size={iconSize}
+            color={iconColor}
+            accentColor={accentPrimary}
+          />
+        ) : (
+          <Icon name={iconName} size={32} color={accentPrimary} />
+        )}
+        <View className={iconAbove ? 'w-full' : 'flex-1'}>
+          <Text className="text-center text-lg font-bold text-text-primary">
+            {row.value}
+          </Text>
+          <Text className="text-center text-sm text-text-secondary">
+            {row.label}
+          </Text>
+        </View>
+      </>
+    );
+    // Each tile is its own top-level Pressable, never nested inside another
+    // accessible element: React Native (and VoiceOver/TalkBack) treat an
+    // `accessible` view's whole subtree as one element, so a Pressable
+    // nested inside another accessible Pressable is unreachable on its own.
+    if (row.kind === 'blood_pressure' && onPressBloodPressure) {
+      return (
+        <Pressable
+          key={key}
+          testID={`measurement-tile-${key}`}
+          accessibilityRole="button"
+          accessibilityLabel={t('measurements.openBloodPressureReading', {
+            defaultValue: 'Open blood pressure, {{value}}',
+            value: row.value,
+          })}
+          onPress={onPressBloodPressure}
+          className={tileClassName}
+        >
+          {tileContent}
+        </Pressable>
+      );
+    }
+    if (onPress) {
+      return (
+        <Pressable
+          key={key}
+          testID={`measurement-tile-${key}`}
+          accessibilityRole="button"
+          accessibilityLabel={t('measurements.editReading', {
+            defaultValue: 'Edit measurements, {{label}}, {{value}}',
+            label: row.label,
+            value: row.value,
+          })}
+          onPress={onPress}
+          className={tileClassName}
+        >
+          {tileContent}
+        </Pressable>
+      );
+    }
     return (
       <View
-        key={row.kind === 'custom' ? `custom-${idx}` : row.kind}
-        className="w-[48%] mb-2"
+        key={key}
+        testID={`measurement-tile-${key}`}
+        className={tileClassName}
       >
-        <View className="bg-surface rounded-xl py-3 px-3 shadow-sm flex-row items-center">
-          {IconComponent ? (
-            <IconComponent
-              size={56}
-              color={iconColor}
-              accentColor={accentPrimary}
-            />
-          ) : (
-            <Icon name="chart-bar" size={32} color={accentPrimary} />
-          )}
-          <View className="flex-1 ml-2 items-center">
-            <Text
-              className="text-lg font-bold text-text-primary"
-              numberOfLines={1}
-            >
-              {row.value}
-            </Text>
-            <Text className="text-sm text-text-secondary" numberOfLines={1}>
-              {row.label}
-            </Text>
-          </View>
-        </View>
+        {tileContent}
       </View>
     );
   });
-
-  const content = (
-    <>
-      {header}
-      <View className="flex-row flex-wrap justify-between">{tiles}</View>
-    </>
-  );
 
   return (
     <View className="mb-2">
@@ -273,11 +351,18 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
             defaultValue: 'Edit measurements',
           })}
         >
-          {content}
+          {header}
         </Pressable>
       ) : (
-        content
+        header
       )}
+      <View
+        testID="measurements-grid"
+        className="flex-row flex-wrap justify-between"
+        onLayout={({ nativeEvent }) => setGridWidth(nativeEvent.layout.width)}
+      >
+        {tiles}
+      </View>
     </View>
   );
 };

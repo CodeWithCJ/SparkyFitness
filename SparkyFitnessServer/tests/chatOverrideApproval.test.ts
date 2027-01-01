@@ -20,6 +20,7 @@ import measurementService from '../services/measurementService.js';
 import preferenceService from '../services/preferenceService.js';
 import goalService from '../services/goalService.js';
 import goalRepository from '../models/goalRepository.js';
+import fastingRepository from '../models/fastingRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
@@ -77,6 +78,7 @@ const ADD_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   ],
   sparky_manage_habits: ['log_habit'],
   sparky_manage_meal_plans: ['duplicate_meal_plan'],
+  sparky_manage_run_program: ['create_own_run_program'],
   sparky_manage_medications: [
     'log',
     'log_injection',
@@ -90,6 +92,8 @@ const ADD_ACTIONS: Readonly<Record<string, readonly string[]>> = {
     'update_severity',
     'end_episode',
     'mark_symptom_free',
+    'log_bowel_movement',
+    'mark_no_bowel_movement',
     'create_option',
   ],
   sparky_manage_water_containers: [
@@ -217,6 +221,104 @@ describe('override cards', () => {
     );
   });
 
+  it('asks for a fast edit or delete, and not for a call without an action', async () => {
+    const gate = createChatApprovalGate(user, new Map(), [], async () => false);
+    for (const input of [
+      { action: 'delete_fasting', fast_id: 'f' },
+      { action: 'update_fasting', fast_id: 'f' },
+      { delete_fasting: { fast_id: 'f' } },
+      { log_mood: { delete_fasting: { fast_id: 'f' } } },
+    ]) {
+      expect(await decide(gate, 'sparky_manage_checkin', input)).toBe(
+        'user-approval'
+      );
+    }
+    for (const input of [
+      { weight: 80 },
+      { action: 'list_fasting' },
+      { action: 'log_fasting', start_time: '2026-06-01T20:00:00Z' },
+    ]) {
+      expect(await decide(gate, 'sparky_manage_checkin', input)).toBe(
+        'not-applicable'
+      );
+    }
+  });
+
+  it('names the saved fast on the card', async () => {
+    const fast_id = '11111111-1111-4111-8111-111111111111';
+    const read = vi.spyOn(fastingRepository, 'getFastingById');
+    read.mockResolvedValue({
+      id: fast_id,
+      start_time: new Date('2026-06-01T20:00:00Z'),
+      end_time: new Date('2026-06-02T12:00:00Z'),
+    });
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        { action: 'delete_fasting', fast_id },
+        'u'
+      )
+    ).toEqual({
+      text: 'Fast 2026-06-01 20:00 → 2026-06-02 12:00',
+      kind: 'delete',
+    });
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        {
+          action: 'update_fasting',
+          fast_id,
+          end_time: '2026-06-02T10:00:00Z',
+        },
+        'u'
+      )
+    ).toEqual({
+      text: 'Change Fast 2026-06-01 20:00 → 2026-06-02 12:00: end → 2026-06-02 10:00',
+      kind: 'change',
+    });
+    read.mockResolvedValue({
+      id: fast_id,
+      status: 'ACTIVE',
+      start_time: new Date('2026-06-01T20:00:00Z'),
+      end_time: null,
+    });
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        {
+          action: 'update_fasting',
+          fast_id,
+          end_time: '2026-06-02T10:00:00Z',
+        },
+        'u'
+      )
+    ).toEqual({
+      text: 'Change Fast 2026-06-01 20:00 → now: end → 2026-06-02 10:00, status → COMPLETED',
+      kind: 'change',
+    });
+    read.mockResolvedValue({
+      id: fast_id,
+      status: 'CANCELLED',
+      start_time: new Date('2026-06-01T20:00:00Z'),
+      end_time: null,
+    });
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        { action: 'delete_fasting', fast_id },
+        'u'
+      )
+    ).toEqual({ text: 'Fast 2026-06-01 20:00 → no end', kind: 'delete' });
+    read.mockResolvedValue(undefined);
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        { action: 'delete_fasting', fast_id },
+        'u'
+      )
+    ).toBeUndefined();
+  });
+
   function toolSet(name: string) {
     const execute = vi.fn(async (input: unknown) => input);
     const tools: ToolSet = {
@@ -238,6 +340,29 @@ describe('override cards', () => {
     await run({ action: 'create_workout_plan' });
     expect(execute).toHaveBeenLastCalledWith(
       { action: 'create_workout_plan' },
+      {}
+    );
+  });
+
+  it('passes confirmed=true to the approved training and run program changes', async () => {
+    const { tools, execute, run } = toolSet('sparky_manage_run_program');
+    confirmApprovedCalls(tools, 'always_ask');
+    for (const input of [
+      { action: 'update_own_run_program', program_id: 'p' },
+      { action: 'delete_own_run_program', program_id: 'p' },
+      { action: 'set_running_goals', race_date: null },
+    ]) {
+      await run(input);
+      expect(execute).toHaveBeenLastCalledWith(
+        { ...input, confirmed: true },
+        {}
+      );
+    }
+    const planner = toolSet('sparky_plan_training_week');
+    confirmApprovedCalls(planner.tools);
+    await planner.run({ action: 'undo_training_week', plan_id: 'p' });
+    expect(planner.execute).toHaveBeenLastCalledWith(
+      { action: 'undo_training_week', plan_id: 'p', confirmed: true },
       {}
     );
   });

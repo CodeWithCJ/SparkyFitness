@@ -79,12 +79,15 @@ import {
 import { useRunningTrends } from '@/hooks/Reports/useRunningTrends';
 import { useVo2MaxReadings } from '@/hooks/Reports/useVo2MaxReadings';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
+import { useZone2Trend } from '@/hooks/Reports/useZone2Trend';
+import { Zone2TrendCard } from '@/components/ExerciseCharts/Zone2TrendCard';
 import { usePaceByZone } from '@/hooks/Reports/usePaceByZone';
 import { PaceByZoneCard } from '@/components/ExerciseCharts/PaceByZoneCard';
 import { RunningTrendsCard } from '@/components/ExerciseCharts/RunningTrendsCard';
 import { BestEffortsCard } from '@/components/ExerciseCharts/BestEffortsCard';
 import { FitnessTestsCard } from '@/components/ExerciseCharts/FitnessTestsCard';
 import { useFitnessTests } from '@/hooks/Exercises/useFitnessTests';
+import { ActivityHeatMap } from '@/components/ExerciseCharts/ActivityHeatMap';
 
 interface ExerciseReportsDashboardProps {
   exerciseDashboardData: ExerciseDashboardData | undefined;
@@ -231,6 +234,11 @@ const ExerciseReportsDashboard = ({
     unitSystem
   );
   const { trends: runningTrends } = useRunningTrends(
+    heatmapToday,
+    toWeekStart(firstDayOfWeek),
+    activeUserId ?? undefined
+  );
+  const { data: zone2Trend } = useZone2Trend(
     heatmapToday,
     toWeekStart(firstDayOfWeek),
     activeUserId ?? undefined
@@ -1005,6 +1013,14 @@ const ExerciseReportsDashboard = ({
               }
             />
           )}
+          {zone2Trend && (
+            <Zone2TrendCard
+              trend={zone2Trend}
+              formatWeekLabel={(weekStart) =>
+                formatDateInUserTimezone(weekStart, 'MMM d')
+              }
+            />
+          )}
           {paceByZone?.some((zone) =>
             zone.months.some((month) => month.runs > 0)
           ) && (
@@ -1019,6 +1035,15 @@ const ExerciseReportsDashboard = ({
               distanceUnit={distanceUnit === 'miles' ? 'miles' : 'km'}
               runsAnalyzed={bestEfforts.runsAnalyzed}
               truncated={bestEfforts.truncated}
+              formatDay={(day) => formatDateInUserTimezone(day, 'MMM d, yyyy')}
+            />
+          )}
+          {/* Shows where the person lives, so never while acting for them. */}
+          {!isActingOnBehalf && (
+            <ActivityHeatMap
+              today={heatmapToday}
+              distanceUnit={distanceUnit === 'miles' ? 'miles' : 'km'}
+              convertDistance={convertDistance}
               formatDay={(day) => formatDateInUserTimezone(day, 'MMM d, yyyy')}
             />
           )}

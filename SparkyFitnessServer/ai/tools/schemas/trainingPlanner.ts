@@ -1,20 +1,35 @@
 import { z } from 'zod';
-import type { TrainingWeekMove } from '@workspace/shared';
+import { runDayStringSchema, type TrainingWeekMove } from '@workspace/shared';
+import { nullFrom, withDayNote } from './common.js';
 import { confirmedSchema, weekdaySchema } from './runProgram.js';
 
 export const TRAINING_PLANNER_ACTIONS = [
   'suggest_training_week',
   'apply_training_week',
+  'undo_training_week',
+  'get_training_calendar',
 ] as const;
 
 const planIdSchema = z.coerce.number().int().positive();
 
 export const trainingWeekMovesSchema = z
   .array(
-    z.object({ from: weekdaySchema, to: weekdaySchema.nullable() }).strict()
+    z
+      .object({
+        from: weekdaySchema,
+        to: z.preprocess(nullFrom('drop'), weekdaySchema.nullable()),
+      })
+      .strict()
   )
   .min(1)
   .max(7);
+
+const changeFields = {
+  plan_id: planIdSchema,
+  plan_version: z.string().datetime({ offset: true }),
+  moves: trainingWeekMovesSchema,
+  confirmed: confirmedSchema,
+};
 
 export const planTrainingWeekSchema = z.discriminatedUnion('action', [
   z
@@ -26,10 +41,20 @@ export const planTrainingWeekSchema = z.discriminatedUnion('action', [
   z
     .object({
       action: z.literal('apply_training_week'),
-      plan_id: planIdSchema,
-      plan_version: z.string().datetime({ offset: true }),
-      moves: trainingWeekMovesSchema,
-      confirmed: confirmedSchema,
+      ...changeFields,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('undo_training_week'),
+      ...changeFields,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('get_training_calendar'),
+      start_date: runDayStringSchema.optional(),
+      end_date: runDayStringSchema.optional(),
     })
     .strict(),
 ]);
@@ -43,22 +68,32 @@ export const planTrainingWeekInput = z.object({
   plan_version: z
     .string()
     .optional()
-    .describe('Copied unchanged from the suggestion.'),
+    .describe(
+      'Copied unchanged from the suggestion, or from the answer to the change being undone.'
+    ),
   moves: z
     .array(
       z.object({
         from: z.union([z.string(), z.number()]),
-        to: z.union([z.string(), z.number()]).nullable(),
+        to: z.union([z.string(), z.number()]).nullable().optional(),
       })
     )
     .optional()
     .describe(
-      'The changes exactly as suggested: weekdays as names like "fri" or 0 (Sunday) to 6. "to" is null for a day that is dropped.'
+      'The changes exactly as suggested: weekdays as names like "fri" or 0 (Sunday) to 6. "to" is null, or "drop", for a day that is dropped.'
     ),
+  start_date: z
+    .string()
+    .optional()
+    .describe(withDayNote('First day of the calendar (YYYY-MM-DD)')),
+  end_date: z
+    .string()
+    .optional()
+    .describe(withDayNote('Last day of the calendar (YYYY-MM-DD)')),
   confirmed: z.boolean().optional(),
 });
 
-const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** "Fri to Sun, drop Wed": also the text of the chat's approval card. */
 export function describeTrainingWeekMoves(

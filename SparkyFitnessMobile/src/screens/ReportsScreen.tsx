@@ -1,4 +1,5 @@
 import React from 'react';
+import ShareRow from '../components/share/ShareRow';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -134,6 +135,15 @@ const ReportsScreen: React.FC<ReportsScreenProps> = ({ navigation }) => {
       onPress: () => navigation.navigate('OralCareReport'),
     },
     {
+      key: 'bowel',
+      icon: 'bowel',
+      title: t('reports.bowel', { defaultValue: 'Bowel movements' }),
+      subtitle: t('reports.bowelSubtitle', {
+        defaultValue: 'How often, what consistency and when',
+      }),
+      onPress: () => navigation.navigate('BowelReport'),
+    },
+    {
       key: 'compare',
       icon: 'swap-vertical',
       title: t('reports.compare', { defaultValue: 'Compare' }),
@@ -218,6 +228,14 @@ const ReportsScreen: React.FC<ReportsScreenProps> = ({ navigation }) => {
           </Pressable>
         ))}
       </View>
+      <ShareRow
+        request={{ kind: 'week' }}
+        label={t('share.shareWeek', { defaultValue: 'Share my week' })}
+      />
+      <ShareRow
+        request={{ kind: 'progress' }}
+        label={t('share.shareProgress', { defaultValue: 'Share my progress' })}
+      />
     </ReportScreenLayout>
   );
 };

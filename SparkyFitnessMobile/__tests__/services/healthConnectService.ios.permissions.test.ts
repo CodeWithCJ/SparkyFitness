@@ -46,6 +46,20 @@ describe('refreshEnabledMetricPermissions (iOS)', () => {
     expect(mockRequest).toHaveBeenCalledWith(checked);
   });
 
+  it('repairs new read types without a verified profile', async () => {
+    mockHasUnrequested.mockResolvedValue(true);
+    await refreshEnabledMetricPermissions(
+      { isNutritionSyncEnabled: true },
+      null
+    );
+    expect(mockRequest).toHaveBeenCalledWith(
+      expect.arrayContaining([{ accessType: 'read', recordType: 'Nutrition' }])
+    );
+    expect(mockRequest.mock.calls[0][0]).not.toContainEqual(
+      expect.objectContaining({ accessType: 'write' })
+    );
+  });
+
   it('does not request when every enabled type was already asked about', async () => {
     mockHasUnrequested.mockResolvedValue(false);
 

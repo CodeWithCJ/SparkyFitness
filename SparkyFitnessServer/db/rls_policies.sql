@@ -29,6 +29,8 @@ BEGIN
     'custom_categories',
     'custom_measurements',
     'lab_markers',
+    'lab_marker_aliases',
+    'lab_marker_names',
     'lab_results',
     'lab_reports',
     'immunizations',
@@ -49,6 +51,7 @@ BEGIN
     'food_source_sync_job_items',
     'food_variants',
     'foods',
+    'garmin_exercise_links',
     'garmin_water_pushes',
     'garmin_weight_pushes',
     'goal_presets',
@@ -61,20 +64,30 @@ BEGIN
     'meal_types',
     'mood_entries',
     'mindfulness_sessions',
+    'breathing_patterns',
     'oral_care_sessions',
     'run_programs',
     'run_goals',
+    'races',
+    'training_blocks',
+    'training_breaks',
     'shoes',
     'bikes',
     'bike_components',
     'plate_inventories',
+    'plate_bars',
     'exercise_movement_guides',
     'gym_machines',
+    'exercise_equipment_links',
     'custom_reports',
     'user_webhooks',
     'lab_report_scan_jobs',
     'action_tags',
     'shopping_list_items',
+    'injuries',
+    'injury_checkins',
+    'meal_share_links',
+    'meal_share_redemptions',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -85,6 +98,7 @@ BEGIN
     'profiles',
     'rate_limit',
     'sparky_chat_history',
+    'sparky_chats',
     'food_assistant_preferences',
     'food_assistant_tasks',
     'food_assistant_operations',
@@ -133,6 +147,7 @@ BEGIN
     'workout_preset_exercises',
     'workout_presets',
     'sleep_entries',
+    'recovery_v4_morning_snapshots',
     'sleep_entry_stages',
     'fasting_logs',
     'user_custom_nutrients',
@@ -141,6 +156,7 @@ BEGIN
     'user_dashboard_layouts',
     'sleep_need_calculations',
     'daily_sleep_need',
+    'daily_walking_loads',
     'day_classification_cache',
     'medications',
     'medication_schedules',
@@ -155,6 +171,8 @@ BEGIN
     'symptom_entry_treatments',
     'symptom_entry_photos',
     'symptom_free_days',
+    'bowel_movements',
+    'bowel_no_movement_days',
     'cycle_settings',
     'cycle_daily_entries',
     'cycles',
@@ -171,7 +189,9 @@ BEGIN
     'passkey_registration_tickets',
     'exercise_entry_laps',
     'exercise_entry_gps_points',
+    'exercise_entry_map_lines',
     'exercise_entry_distance_series',
+    'exercise_entry_edits',
     'exercise_entry_hr_zones',
     'workout_feedback',
     'health_metric_samples',
@@ -185,6 +205,14 @@ BEGIN
     'challenge_results',
     'challenge_rule_changes',
     'challenge_score_queue',
+    'xp_profile',
+    'xp_daily',
+    'xp_weekly',
+    'xp_bests',
+    'user_badges',
+    'award_events',
+    'xp_score_queue',
+    'xp_leaderboard_members',
     'social_profiles',
     'social_follows',
     'social_blocks',
@@ -519,6 +547,24 @@ AS $function$
   );
 $function$;
 
+-- Meal share links: the one live link whose code hashes to p_code_hash, for
+-- the person opening it. SECURITY DEFINER because the row belongs to the
+-- link's owner (owner-only policy); it answers only for an exact sha256 of a
+-- 128-bit code, only while the link is live, and never returns the stored
+-- (encrypted) code. The row is held FOR SHARE until the caller's transaction
+-- ends, so a copy that read it finishes before the owner's stop or new link.
+CREATE OR REPLACE FUNCTION public.meal_share_link_by_hash(p_code_hash text)
+RETURNS TABLE (meal_id uuid, user_id uuid, snapshot jsonb, expires_at timestamptz)
+LANGUAGE sql VOLATILE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT l.meal_id, l.user_id, l.snapshot, l.expires_at
+    FROM public.meal_share_links l
+   WHERE l.code_hash = p_code_hash
+     AND l.expires_at > NOW()
+     FOR SHARE;
+$function$;
+
 -- Foods: which of these foods, all owned by the current profile, does another
 -- account still use (a family member logged, planned or saved one in their
 -- own account, or put it on an action tag)? merge_foods refuses to merge such
@@ -771,12 +817,22 @@ USING (
 SELECT create_owner_policy('api_key', 'reference_id');
 SELECT create_owner_policy('user_oidc_links');
 SELECT create_owner_policy('sparky_chat_history');
+SELECT create_owner_policy('sparky_chats');
 SELECT create_owner_policy('food_assistant_preferences');
 SELECT create_owner_policy('food_assistant_tasks');
 SELECT create_owner_policy('food_assistant_operations');
 SELECT create_owner_policy('coach_profile');
 SELECT create_owner_policy('user_coaches');
 SELECT create_owner_policy('coach_nudges');
+
+-- Fixed mornings are private and cannot be updated. The owner can purge
+-- imported data by source. Account deletion cascades through the foreign key.
+CREATE POLICY owner_select_policy ON public.recovery_v4_morning_snapshots FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id() AND user_id = current_user_id());
+CREATE POLICY owner_insert_policy ON public.recovery_v4_morning_snapshots FOR INSERT TO PUBLIC
+WITH CHECK (user_id = authenticated_user_id() AND user_id = current_user_id());
+CREATE POLICY owner_delete_policy ON public.recovery_v4_morning_snapshots FOR DELETE TO PUBLIC
+USING (user_id = authenticated_user_id() AND user_id = current_user_id());
 
 -- Profiles: delegates can read (with any meaningful permission) but only owner can write.
 -- Delegates do not need to modify another user's profile to manage their diary.
@@ -799,6 +855,7 @@ CREATE POLICY modify_policy ON public.profiles FOR ALL TO PUBLIC USING (authenti
 -- use_move_ring_active_calories inherits the existing preference read/write rules.
 -- default_temperature_unit inherits the existing preference read/write rules.
 -- running_critical_power_watts inherits the existing preference read/write rules.
+-- cycling_ftp_watts inherits the existing preference read/write rules.
 -- oral_care_daily_target and oral_care_target_seconds inherit the existing preference read/write rules.
 -- bac_distribution_formula, bac_elimination_rate and bac_display_unit inherit the existing preference read/write rules.
 -- feature_choices (optional features per platform, #3487) inherits the existing preference read/write rules.
@@ -984,9 +1041,13 @@ SELECT create_diary_policy('bikes');
 SELECT create_diary_policy('bike_components');
 -- Plate inventories are the person's own gear: owner-only, no delegates.
 SELECT create_owner_policy('plate_inventories');
+SELECT create_owner_policy('plate_bars');
 -- Gym machines (#3990) are exercise gear like shoes: diary delegates manage
 -- them, report viewers read them.
 SELECT create_diary_policy('gym_machines');
+-- Which bar or plate-loaded machine a person uses for an exercise: their own
+-- plate calculator setting, owner-only like the plate inventory.
+SELECT create_owner_policy('exercise_equipment_links');
 -- Saved report definitions are the person's own: owner-only, no delegates.
 SELECT create_owner_policy('custom_reports');
 SELECT create_owner_policy('user_webhooks');
@@ -998,8 +1059,18 @@ SELECT create_owner_policy('food_source_sync_job_items');
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
 SELECT create_owner_policy('shopping_list_items');
+SELECT create_owner_policy('daily_walking_loads');
+-- Injuries and pain ratings are sensitive health notes: owner-only.
+SELECT create_owner_policy('injuries');
+SELECT create_owner_policy('injury_checkins');
 -- Movement guides describe the person's own body (#2758): owner-only.
 SELECT create_owner_policy('exercise_movement_guides');
+-- Meal share links: owner-only. Opening a link is done by the server, which
+-- reads the one row whose code hash matches and copies its snapshot into the
+-- opener's own library under their own context.
+SELECT create_owner_policy('meal_share_links');
+-- Which copy a person got from a link: their own rows only.
+SELECT create_owner_policy('meal_share_redemptions');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (
@@ -1095,9 +1166,14 @@ SELECT create_owner_policy('pregnancy_checklist_state');
 SELECT create_owner_policy('health_appointments');
 SELECT create_owner_policy('run_programs');
 SELECT create_owner_policy('run_goals');
+SELECT create_owner_policy('races');
+SELECT create_owner_policy('training_blocks');
+SELECT create_owner_policy('training_breaks');
 SELECT create_owner_policy('custom_run_programs');
 -- Running fitness tests (5K, 30-minute run, Cooper) and the paces they gave: personal training data, owner-only.
 SELECT create_owner_policy('fitness_tests');
+-- Lines of the activity map show where someone lives, so unlike the tracks they come from they are never delegated.
+SELECT create_owner_policy('exercise_entry_map_lines');
 -- Recipe integration provenance and source-food mappings are never delegated.
 SELECT create_owner_policy('recipe_imports');
 SELECT create_owner_policy('recipe_food_mappings');
@@ -1108,6 +1184,8 @@ SELECT create_owner_policy('intervals_nutrition_pushes');
 SELECT create_owner_policy('garmin_weight_pushes');
 -- Garmin water push log: owner-only, never shared.
 SELECT create_owner_policy('garmin_water_pushes');
+-- Exercises sent to Garmin under each Garmin code: owner-only, never shared.
+SELECT create_owner_policy('garmin_exercise_links');
 
 -- User-defined mood tags. Mood is check-in data (mood_entries uses the check-in
 -- policy), and custom check-in definitions like custom_categories are shared with
@@ -1115,11 +1193,14 @@ SELECT create_owner_policy('garmin_water_pushes');
 -- consistency (a delegate managing the owner's check-in sees the owner's moods).
 SELECT create_checkin_policy('user_custom_moods');
 SELECT create_checkin_policy('mindfulness_sessions');
+SELECT create_checkin_policy('breathing_patterns');
 -- Oral care (brushing, flossing, ...) is check-in data like mindfulness (#1862).
 SELECT create_checkin_policy('oral_care_sessions');
 -- Lab results are check-in data. Built-in markers live in @workspace/shared; only a
 -- user's own markers and their results are stored, both under the check-in policy.
 SELECT create_checkin_policy('lab_markers');
+SELECT create_checkin_policy('lab_marker_aliases');
+SELECT create_checkin_policy('lab_marker_names');
 SELECT create_checkin_policy('lab_results');
 SELECT create_checkin_policy('lab_reports');
 -- Immunization records (#2765) are check-in data like lab results.
@@ -1142,6 +1223,7 @@ WITH CHECK (EXISTS (SELECT 1 FROM public.exercise_entries ee WHERE ee.id = exerc
 SELECT create_diary_policy('exercise_entry_laps');
 SELECT create_diary_policy('exercise_entry_gps_points');
 SELECT create_diary_policy('exercise_entry_distance_series');
+SELECT create_diary_policy('exercise_entry_edits');
 SELECT create_diary_policy('exercise_entry_hr_zones');
 
 SELECT create_checkin_policy('health_metric_samples');
@@ -1415,6 +1497,10 @@ SELECT create_symptom_policy('user_symptom_options');
 SELECT create_symptom_policy('symptom_entry_treatments');
 SELECT create_symptom_policy('symptom_entry_photos');
 SELECT create_symptom_policy('symptom_free_days');
+-- Bowel tracking (#4798) uses the symptom permission: the same data was logged
+-- as symptoms before, and check-in access must not reveal it.
+SELECT create_symptom_policy('bowel_movements');
+SELECT create_symptom_policy('bowel_no_movement_days');
 
 -- symptom_entries also stores cycle-hub symptoms (source = 'cycle'). Cycle data
 -- is owner-only (Tier 1), so those rows are hidden from every delegate even
@@ -1789,3 +1875,67 @@ CREATE POLICY select_policy ON public.social_reports FOR SELECT
   USING (reporter_id = authenticated_user_id());
 CREATE POLICY insert_policy ON public.social_reports FOR INSERT
   WITH CHECK (reporter_id = authenticated_user_id() AND status = 'open');
+
+-- =============================================================================
+-- Achievements (owner-read, server-write)
+--
+-- A person reads their own XP and badges; a family delegate never does, so
+-- every check uses authenticated_user_id(). Only the server's owner pool
+-- writes, so nobody can award themselves anything: the app role gets no write
+-- policy.
+-- =============================================================================
+CREATE POLICY select_policy ON public.xp_profile FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+CREATE POLICY select_policy ON public.xp_daily FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+CREATE POLICY select_policy ON public.xp_weekly FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+CREATE POLICY select_policy ON public.xp_bests FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+CREATE POLICY select_policy ON public.user_badges FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+CREATE POLICY select_policy ON public.xp_leaderboard_members FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id());
+-- The project's own limited-time awards: the same for everyone signed in.
+CREATE POLICY select_policy ON public.award_events FOR SELECT TO PUBLIC
+USING (authenticated_user_id() IS NOT NULL);
+-- Internal to the score job and its triggers.
+CREATE POLICY deny_all_policy ON public.xp_score_queue FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
+
+-- The only way to see anyone else's XP: the people who joined, to someone who
+-- joined, acting as themselves. It returns names and points, never an id.
+CREATE OR REPLACE FUNCTION public.xp_leaderboard(p_from date, p_to date)
+RETURNS TABLE(handle text, total_xp integer, period_xp integer, is_me boolean)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT m.handle::text,
+         COALESCE(p.total_xp, 0),
+         COALESCE((SELECT SUM(d.xp + d.quest_xp) FROM public.xp_daily d
+                    WHERE d.user_id = m.user_id AND d.day BETWEEN p_from AND p_to), 0)::integer,
+         m.user_id = authenticated_user_id()
+    FROM public.xp_leaderboard_members m
+    JOIN public."user" u ON u.id = m.user_id AND u.banned IS NOT TRUE
+    LEFT JOIN public.xp_profile p ON p.user_id = m.user_id
+   WHERE current_user_id() = authenticated_user_id()
+     AND EXISTS (SELECT 1 FROM public.xp_leaderboard_members me
+                  WHERE me.user_id = authenticated_user_id() AND NOT me.hidden)
+     AND NOT public.social_is_child(authenticated_user_id())
+     AND NOT m.hidden
+     AND NOT public.social_is_child(m.user_id)
+     AND NOT public.social_is_blocked(m.user_id);
+$function$;
+
+-- The one thing a member changes on their own board row: hidden while the
+-- feature is off on every app. The app role cannot write the table itself.
+CREATE OR REPLACE FUNCTION public.xp_set_leaderboard_hidden(p_hidden boolean)
+RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  UPDATE public.xp_leaderboard_members
+     SET hidden = p_hidden
+   WHERE user_id = authenticated_user_id()
+     AND current_user_id() = authenticated_user_id()
+     AND hidden <> p_hidden;
+$function$;

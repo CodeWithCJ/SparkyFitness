@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { SYMPTOM_TREATMENTS_MAX } from '@workspace/shared';
+import {
+  BOWEL_AMOUNTS,
+  BOWEL_COLOURS,
+  BOWEL_MAX_DURATION_SECONDS,
+  SYMPTOM_TREATMENTS_MAX,
+} from '@workspace/shared';
 import { dateSchema, optionalDateSchema, withDayNote } from './common.js';
 
 const scaleTypeEnum = z.enum(['1-5', '1-10', 'none-severe', 'count', 'text']);
@@ -285,6 +290,49 @@ const getMetricsSchema = z
   })
   .strict();
 
+const logBowelMovementSchema = z
+  .object({
+    action: z.literal('log_bowel_movement'),
+    entry_date: optionalDateSchema.describe(
+      withDayNote('Calendar date (YYYY-MM-DD), defaults to today')
+    ),
+    at: z.string().datetime({ offset: true }).optional(),
+    bristol_type: z.number().int().min(1).max(7).optional(),
+    amount: z.enum(BOWEL_AMOUNTS).optional(),
+    colour: z.enum(BOWEL_COLOURS).optional(),
+    urgency: z.number().int().min(0).max(3).optional(),
+    pain: z.number().int().min(0).max(10).optional(),
+    blood: z.boolean().optional(),
+    straining: z.number().int().min(0).max(2).optional(),
+    incomplete: z.boolean().optional(),
+    mucus: z.boolean().optional(),
+    duration_seconds: z
+      .number()
+      .int()
+      .min(1)
+      .max(BOWEL_MAX_DURATION_SECONDS)
+      .optional(),
+    context_text: z.string().max(2000).optional(),
+  })
+  .strict();
+
+const markNoBowelMovementSchema = z
+  .object({
+    action: z.literal('mark_no_bowel_movement'),
+    entry_date: optionalDateSchema.describe(
+      withDayNote('Calendar date (YYYY-MM-DD), defaults to today')
+    ),
+  })
+  .strict();
+
+const listBowelMovementsSchema = z
+  .object({
+    action: z.literal('list_bowel_movements'),
+    from: dateSchema.describe('Start date (YYYY-MM-DD)'),
+    to: dateSchema.describe('End date (YYYY-MM-DD)'),
+  })
+  .strict();
+
 export const manageSymptomsSchema = z.discriminatedUnion('action', [
   listDefinitionsSchema,
   createDefinitionSchema,
@@ -300,15 +348,23 @@ export const manageSymptomsSchema = z.discriminatedUnion('action', [
   listOptionsSchema,
   createOptionSchema,
   getMetricsSchema,
+  logBowelMovementSchema,
+  markNoBowelMovementSchema,
+  listBowelMovementsSchema,
 ]);
 
 export type ManageSymptomsInput = z.infer<typeof manageSymptomsSchema>;
 
-// Offset datetime for the published schema: keeps `format: date-time` but
-// drops Zod's long regex, which every chat request would otherwise resend
-// (as uuidSchema does); the per-action schemas still validate with it.
+// Datetime for the published schema. A time without an offset is the user's own
+// time: the tool adds their offset before the per-action schemas, which require
+// one, see it (the model is never told the offset, so it could only guess).
+// `format: date-time` would refuse such a time in clients that check it, and
+// Zod's long regex would be resent on every chat request, so both are dropped.
 const flatDateTime = () =>
-  z.string().datetime({ offset: true }).meta({ pattern: undefined });
+  z
+    .string()
+    .datetime({ offset: true, local: true })
+    .meta({ pattern: undefined, format: undefined });
 
 export const manageSymptomsInput = z.object({
   action: z
@@ -327,6 +383,9 @@ export const manageSymptomsInput = z.object({
       'list_options',
       'create_option',
       'get_metrics',
+      'log_bowel_movement',
+      'mark_no_bowel_movement',
+      'list_bowel_movements',
     ])
     .describe('The action to perform with symptoms'),
   symptom_name: z
@@ -344,7 +403,7 @@ export const manageSymptomsInput = z.object({
   at: flatDateTime()
     .optional()
     .describe(
-      'update_severity: ISO timestamp with offset of the measurement (e.g. 2026-11-25T08:00:00+01:00), defaults to now'
+      "update_severity, log_bowel_movement: ISO datetime it happened, in the user's local time without an offset (e.g. 2026-11-25T08:00:00), defaults to now"
     ),
   entry_date: z
     .string()
@@ -354,10 +413,14 @@ export const manageSymptomsInput = z.object({
   date: z.string().optional().describe(withDayNote('Same as entry_date')),
   started_at: flatDateTime()
     .optional()
-    .describe('ISO timestamp when symptom/episode started'),
+    .describe(
+      "ISO datetime when the symptom/episode started, in the user's local time without an offset"
+    ),
   ended_at: flatDateTime()
     .optional()
-    .describe('ISO timestamp when symptom/episode ended'),
+    .describe(
+      "ISO datetime when the symptom/episode ended, in the user's local time without an offset"
+    ),
   body_locations: z
     .array(z.string())
     .optional()
@@ -379,6 +442,40 @@ export const manageSymptomsInput = z.object({
     .optional()
     .describe('Impact on daily activities'),
   context_text: z.string().optional().describe('Notes, context or description'),
+  bristol_type: z
+    .number()
+    .int()
+    .min(1)
+    .max(7)
+    .optional()
+    .describe('log_bowel_movement: Bristol stool type, 1 hard to 7 watery'),
+  amount: z.enum(BOWEL_AMOUNTS).optional(),
+  colour: z.enum(BOWEL_COLOURS).optional().describe('Stool colour'),
+  urgency: z
+    .number()
+    .int()
+    .min(0)
+    .max(3)
+    .optional()
+    .describe('Bowel urgency, 0 none to 3 severe'),
+  pain: z.number().int().min(0).max(10).optional().describe('Bowel pain 0-10'),
+  blood: z.boolean().optional().describe('Blood in the stool'),
+  straining: z
+    .number()
+    .int()
+    .min(0)
+    .max(2)
+    .optional()
+    .describe('Bowel straining: 0 none, 1 mild, 2 severe'),
+  incomplete: z.boolean().optional().describe('Felt incomplete emptying'),
+  mucus: z.boolean().optional().describe('Mucus in the stool'),
+  duration_seconds: z
+    .number()
+    .int()
+    .min(1)
+    .max(BOWEL_MAX_DURATION_SECONDS)
+    .optional()
+    .describe('Time spent on the bowel movement, in seconds'),
   treatments: z
     .array(
       z.object({
@@ -388,7 +485,7 @@ export const manageSymptomsInput = z.object({
         taken_at: flatDateTime()
           .optional()
           .describe(
-            'ISO timestamp with offset when it was taken, e.g. 2026-11-25T08:00:00+01:00'
+            "ISO datetime when it was taken, in the user's local time without an offset, e.g. 2026-11-25T08:00:00"
           ),
         notes: z.string().max(500).optional(),
       })

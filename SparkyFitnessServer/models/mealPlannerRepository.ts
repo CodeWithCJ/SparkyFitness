@@ -5,6 +5,7 @@ import type {
   RepeatingPlanLine,
   UpdateMealPlannerEntryBody,
 } from '@workspace/shared';
+import type { TransactionClient } from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 
 /**
@@ -202,55 +203,106 @@ export function deletePlannerRow(
   });
 }
 
+/** Reads a line and locks it until the transaction ends; null when gone. */
+export async function lockPlannerLine(
+  client: TransactionClient,
+  userId: string,
+  id: string
+): Promise<PlannerRow | null> {
+  if (client.getTransactionStatus() !== 'T') {
+    throw new Error('Locking a planner line requires an active transaction');
+  }
+  const result = await client.query(
+    `${SELECT} WHERE mp.id = $1 AND mp.user_id = $2 AND ${PLANNER_ROWS}
+     FOR UPDATE OF mp`,
+    [id, userId]
+  );
+  return result.rows[0] ? mapRow(result.rows[0]) : null;
+}
+
 /**
- * Points a line at the diary entry it was logged as, only while it is still
- * unlogged and still the version that was logged (same day and amount);
- * false when another request logged it first or changed it meanwhile.
+ * Points a line at the diary entry it was logged as. The caller holds the
+ * line's lock (`lockPlannerLine`) and has checked it is unlogged.
  */
-export function markPlannerRowLogged(
+export async function linkPlannerLine(
+  client: TransactionClient,
   userId: string,
   id: string,
-  logged: { foodEntryId?: string; foodEntryMealId?: string },
-  actorId?: string,
-  version?: {
-    planDate: string;
-    mealTypeId: string;
-    quantity: number | null;
-    unit: string | null;
+  logged: { foodEntryId?: string; foodEntryMealId?: string }
+): Promise<void> {
+  const result = await client.query(
+    `UPDATE meal_plans SET
+       logged_food_entry_id = $3, logged_food_entry_meal_id = $4,
+       updated_at = now()
+     WHERE id = $1 AND user_id = $2
+       AND logged_food_entry_id IS NULL AND logged_food_entry_meal_id IS NULL`,
+    [id, userId, logged.foodEntryId ?? null, logged.foodEntryMealId ?? null]
+  );
+  if (result.rowCount !== 1) {
+    throw new Error('The planned line could not be linked to its diary entry.');
   }
-): Promise<boolean> {
-  return withClient(userId, actorId, async (client) => {
-    const result = await client.query(
-      `UPDATE meal_plans SET
-         logged_food_entry_id = $3, logged_food_entry_meal_id = $4,
-         updated_at = now()
-       WHERE id = $1 AND user_id = $2
-         AND logged_food_entry_id IS NULL AND logged_food_entry_meal_id IS NULL
-         AND ($5::date IS NULL OR (
-           plan_date = $5::date
-           AND meal_type_id = $8
-           AND quantity IS NOT DISTINCT FROM $6::numeric
-           AND unit IS NOT DISTINCT FROM $7::text))`,
-      [
-        id,
-        userId,
-        logged.foodEntryId ?? null,
-        logged.foodEntryMealId ?? null,
-        version?.planDate ?? null,
-        version?.quantity ?? null,
-        version?.unit ?? null,
-        version?.mealTypeId ?? null,
-      ]
-    );
-    return (result.rowCount ?? 0) > 0;
-  });
+}
+
+/** A diary entry the older day logger may have written for a line. */
+export interface OlderLoggerEntry {
+  id: string;
+  food_id: string | null;
+  variant_id: string | null;
+  quantity: number;
+  unit: string | null;
+}
+
+/**
+ * Diary entries on a line's date and meal type that only the older day logger
+ * can have written: it stored loose entries with no creator, which every other
+ * diary path records (or a source, template or logged meal). Entries already
+ * linked to a line are left out. Locked, so two lines cannot claim the same
+ * one; the links are read after the locks are held for the same reason.
+ */
+export async function findOlderLoggerEntries(
+  client: TransactionClient,
+  userId: string,
+  lineId: string
+): Promise<OlderLoggerEntry[]> {
+  const candidates = await client.query(
+    `SELECT fe.id, fe.food_id, fe.variant_id, fe.quantity, fe.unit
+       FROM food_entries fe
+       JOIN meal_plans mp ON mp.id = $2 AND mp.user_id = fe.user_id
+      WHERE fe.user_id = $1
+        AND fe.entry_date = mp.plan_date
+        AND fe.meal_type_id = mp.meal_type_id
+        AND fe.created_at >= mp.created_at
+        AND fe.created_by_user_id IS NULL
+        AND fe.food_entry_meal_id IS NULL
+        AND fe.meal_plan_template_id IS NULL
+        AND fe.source IS NULL
+        AND fe.client_id IS NULL
+      ORDER BY fe.created_at, fe.id
+      FOR UPDATE OF fe`,
+    [userId, lineId]
+  );
+  if (candidates.rows.length === 0) return [];
+  const linked = await client.query<{ id: string }>(
+    `SELECT logged_food_entry_id AS id FROM meal_plans
+      WHERE logged_food_entry_id = ANY($1::uuid[])`,
+    [candidates.rows.map((row) => row.id)]
+  );
+  const taken = new Set(linked.rows.map((row) => row.id));
+  return candidates.rows
+    .filter((row) => !taken.has(String(row.id)))
+    .map((row) => ({
+      id: String(row.id),
+      food_id: textOrNull(row.food_id),
+      variant_id: textOrNull(row.variant_id),
+      quantity: Number(row.quantity),
+      unit: textOrNull(row.unit),
+    }));
 }
 
 /**
  * Whether the planner already logged a line on a date (its link is set, and it
  * logs on the planned date). Logging the same line to a different date is not
- * a duplicate. The older day logger keeps no link on its diary entries, so a
- * line it logged cannot be recognised here.
+ * a duplicate.
  */
 export function plannerLineLoggedOn(
   userId: string,

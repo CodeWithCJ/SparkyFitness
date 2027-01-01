@@ -23,6 +23,7 @@ import {
   requestHealthPermissions,
 } from './healthConnectService';
 import { getActiveServerConfig } from './storage';
+import { healthImportAccount } from './shared/writebackAccount';
 import {
   tryClaimAutoSync,
   setBackfillRunning,
@@ -69,6 +70,7 @@ export type BackfillOutcome =
   | 'quota'
   | 'device-locked'
   | 'app-inactive'
+  | 'consent-changed'
   | 'server-changed'
   | 'window-failed'
   | 'upload-failed'
@@ -93,6 +95,7 @@ export interface BackfillResult {
 }
 
 interface RunBackfillOptions {
+  expectedScope?: string;
   shouldCancel: () => boolean;
   onProgress: (progress: BackfillProgress) => void;
 }
@@ -130,16 +133,18 @@ const classifyOutcomes = (
  * windows (30 → 7 → 1 day); a single day that still times out is retried once
  * with a capped workout-telemetry budget. Never touches lastSyncedTime and never runs writeback
  * — this is a third shell over collectHealthData, beside foreground/background
- * sync, with its own resumable per-server checkpoint.
+ * sync, with its own resumable per-profile checkpoint.
  */
 export const runBackfill = async (
   opts: RunBackfillOptions
 ): Promise<BackfillResult> => {
-  const config = await getActiveServerConfig();
-  if (!config) {
+  const owner = await healthImportAccount();
+  if (!owner) {
     return { outcome: 'no-server', recordsUploaded: 0 };
   }
-  const configId = config.id;
+  const configId = owner.importKey('');
+  if (opts.expectedScope !== undefined && opts.expectedScope !== configId)
+    return { outcome: 'server-changed', recordsUploaded: 0 };
 
   const release = tryClaimAutoSync();
   if (!release) {
@@ -164,6 +169,10 @@ export const runBackfill = async (
   });
 
   let recordsUploaded = 0;
+  const interrupted = (): BackfillResult => ({
+    outcome: owner.accountCurrent() ? 'consent-changed' : 'server-changed',
+    recordsUploaded,
+  });
 
   try {
     const historyAccessGranted = await ensureHistoryReadPermission();
@@ -218,24 +227,22 @@ export const runBackfill = async (
       recordsUploaded = checkpoint.recordsUploaded;
     }
 
-    // Fresh runs freeze the currently enabled metric set into the checkpoint; a
-    // resume uses the frozen set VERBATIM — a single cursor cannot express "metric
-    // enabled halfway through", so changing toggles requires Start Over.
-    let metrics: HealthMetric[];
-    if (checkpoint) {
-      const frozen = new Set(checkpoint.enabledRecordTypes);
-      metrics = dedupeByRecordType(
-        HEALTH_METRICS.filter((m) => frozen.has(m.recordType))
-      );
-    } else {
-      const enabled: HealthMetric[] = [];
-      for (const metric of HEALTH_METRICS) {
-        if (await loadHealthPreference<boolean>(metric.preferenceKey)) {
-          enabled.push(metric);
-        }
-      }
-      metrics = dedupeByRecordType(enabled);
+    // A checkpoint bounds the set being resumed. Turning another metric on
+    // requires Start Over, but a revoked metric must never be re-enabled by resume.
+    const frozen = checkpoint ? new Set(checkpoint.enabledRecordTypes) : null;
+    const enabled: HealthMetric[] = [];
+    for (const metric of HEALTH_METRICS) {
+      if (frozen && !frozen.has(metric.recordType)) continue;
+      if (
+        (await loadHealthPreference<boolean>(
+          owner.importKey(metric.preferenceKey),
+          'permission'
+        )) === true
+      )
+        enabled.push(metric);
     }
+    if (!owner.current()) return interrupted();
+    const metrics = dedupeByRecordType(enabled);
     if (metrics.length === 0) {
       return { outcome: 'no-metrics', recordsUploaded: 0 };
     }
@@ -281,8 +288,10 @@ export const runBackfill = async (
         if (opts.shouldCancel()) {
           return { outcome: 'cancelled', recordsUploaded: 0 };
         }
+        if (!owner.current()) return interrupted();
         let result = await probe(metric);
         if (result.error && !isQuotaExceededError(result.error)) {
+          if (!owner.current()) return interrupted();
           result = await probe(metric);
         }
         if (result.error) {
@@ -353,6 +362,7 @@ export const runBackfill = async (
       await saveBackfillCheckpoint(configId, checkpoint);
     }
 
+    if (!owner.current()) return interrupted();
     const cp = checkpoint;
     const floor = new Date(cp.floor);
 
@@ -360,6 +370,9 @@ export const runBackfill = async (
       newCursor: Date,
       currentWindow: { start: Date; end: Date } | null
     ): Promise<void> => {
+      // Once we advance without a revoked type, restoring it mid-run would
+      // leave a permanent hole in its history. Start Over can add it back.
+      cp.enabledRecordTypes = metrics.map((metric) => metric.recordType);
       cp.cursor = newCursor.toISOString();
       cp.recordsUploaded = recordsUploaded;
       cp.updatedAt = new Date().toISOString();
@@ -385,9 +398,10 @@ export const runBackfill = async (
       if (opts.shouldCancel()) {
         return { outcome: 'cancelled', recordsUploaded };
       }
-      if ((await getActiveServerConfig())?.id !== configId) {
+      if ((await getActiveServerConfig())?.id !== owner.serverConfig.id) {
         return { outcome: 'server-changed', recordsUploaded };
       }
+      if (!owner.current()) return interrupted();
 
       const windowMetrics = metrics.filter((metric) => {
         const earliest = cp.earliestByRecordType[metric.recordType];
@@ -404,7 +418,10 @@ export const runBackfill = async (
       // a window whose upload fails must leave its own staging undrained so the
       // retry re-collects, without affecting any other window. A fresh context
       // per attempt also drops anything staged by a failed attempt.
-      let telemetry = createTelemetryRunContext({ interactive: false });
+      let telemetry = createTelemetryRunContext({
+        interactive: false,
+        importScope: configId,
+      });
 
       const collectWindow = async (
         telemetryBudget?: number
@@ -413,6 +430,7 @@ export const runBackfill = async (
         resetDatabaseInaccessibleCount();
         telemetry = createTelemetryRunContext({
           interactive: false,
+          importScope: configId,
           budget: telemetryBudget,
         });
         return collectHealthData(
@@ -420,6 +438,8 @@ export const runBackfill = async (
           windowMetrics,
           buildBackfillWindows(window.start, window.end),
           {
+            configId,
+            current: owner.current,
             timeoutLabelPrefix: 'History import query',
             timeoutMs: BACKFILL_METRIC_TIMEOUT_MS,
             // Non-interactive: a months-deep import over sessions from other
@@ -432,6 +452,7 @@ export const runBackfill = async (
       };
 
       let outcomes = await collectWindow();
+      if (!owner.current()) return interrupted();
       let issue = classifyOutcomes(outcomes);
       const timedOut = (list: MetricSyncOutcome[]): boolean =>
         list.some((outcome) => outcome.timedOut === true);
@@ -466,6 +487,7 @@ export const runBackfill = async (
         issue = classifyOutcomes(outcomes);
       }
 
+      if (!owner.current()) return interrupted();
       if (issue?.kind === 'quota') {
         return { outcome: 'quota', error: issue.error, recordsUploaded };
       }
@@ -503,18 +525,23 @@ export const runBackfill = async (
         // window must upload alone — never batched with a non-contiguous one. Recheck
         // the pinned server right before the upload (a switch mid-window would
         // otherwise land this window's data on the wrong server).
-        if ((await getActiveServerConfig())?.id !== configId) {
+        if ((await getActiveServerConfig())?.id !== owner.serverConfig.id) {
           return { outcome: 'server-changed', recordsUploaded };
         }
+        if (!owner.current()) return interrupted();
         let uploadSummary: HealthDataSyncSummary | undefined;
         try {
-          uploadSummary = await syncHealthData(payload);
+          uploadSummary = await syncHealthData(payload, owner);
           // Only a fully accepted window commits the telemetry reuse cache;
           // see the invariant on markEnrichedSessions.
           if ((uploadSummary?.recordErrors?.length ?? 0) === 0) {
-            await markEnrichedSessions(telemetry.drainCollected());
+            await markEnrichedSessions(
+              telemetry.importScope,
+              telemetry.drainCollected()
+            );
           }
         } catch (error) {
+          if (!owner.current()) return interrupted();
           return {
             outcome: 'upload-failed',
             error: getErrorMessage(error),
@@ -534,6 +561,7 @@ export const runBackfill = async (
 
       // Per-record server rejections (recordErrors) never hold the checkpoint;
       // only read errors and thrown uploads do, and both returned above.
+      if (!owner.current()) return interrupted();
       await advance(window.start, null);
     }
 
@@ -548,6 +576,7 @@ export const runBackfill = async (
     );
     return { outcome: 'completed', recordsUploaded };
   } catch (error) {
+    if (!owner.current()) return interrupted();
     const message = getErrorMessage(error);
     addLog(
       `[Backfill] History import failed unexpectedly: ${message}`,

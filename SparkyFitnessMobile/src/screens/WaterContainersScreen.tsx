@@ -43,7 +43,7 @@ import { updatePreferences } from '../services/api/preferencesApi';
 import type { WaterContainer } from '../types/measurements';
 import type { UserPreferences } from '../types/preferences';
 import type { RootStackScreenProps } from '../types/navigation';
-import { WATER_UNIT_LABELS, volumeFromMl } from '../utils/unitConversions';
+import { formatContainerPressLabel } from '../utils/waterContainerLabels';
 
 type WaterContainersScreenProps = RootStackScreenProps<'WaterContainers'>;
 
@@ -287,10 +287,9 @@ const WaterContainersScreen: React.FC<WaterContainersScreenProps> = ({
     item: WaterContainer;
     index: number;
   }) => {
-    const displayVolume = volumeFromMl(item.volume, item.unit).toFixed(
-      item.unit === 'liter' ? 2 : item.unit === 'oz' ? 1 : 0
-    );
-    const unitLabel = WATER_UNIT_LABELS[item.unit] ?? item.unit;
+    const pressLabel = formatContainerPressLabel(item, {
+      perServing: Boolean(item.is_quick_add),
+    });
     return (
       <View className="bg-surface rounded-xl px-4 py-4 mb-3 shadow-sm">
         <Pressable
@@ -303,22 +302,31 @@ const WaterContainersScreen: React.FC<WaterContainersScreenProps> = ({
           style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
         >
           <View className="flex-row items-center justify-between">
-            <View className="flex-1 mr-3 flex-row items-center">
+            <View className="flex-1 mr-3 flex-row items-center flex-wrap gap-2">
               {item.is_primary ? (
                 <Icon
                   name="star"
                   size={16}
                   color={starColor}
-                  style={{ marginRight: 6 }}
+                  style={{ marginRight: -2 }}
                 />
               ) : null}
               <Text className="text-lg font-semibold text-text-primary">
                 {item.name}
               </Text>
+              {item.is_quick_add ? (
+                <View className="bg-accent-primary/15 rounded-full px-2 py-0.5">
+                  <Text className="text-xs font-medium text-accent-primary">
+                    {t('waterContainers.quickAddBadge', {
+                      defaultValue: 'Quick-add',
+                    })}
+                  </Text>
+                </View>
+              ) : null}
             </View>
-            <Text className="text-sm text-text-secondary">
-              {displayVolume} {unitLabel}
-            </Text>
+            {pressLabel ? (
+              <Text className="text-sm text-text-secondary">{pressLabel}</Text>
+            ) : null}
           </View>
           {item.linked_food_name || item.linked_meal_name ? (
             <Text className="text-sm text-text-secondary mt-1">
@@ -361,7 +369,7 @@ const WaterContainersScreen: React.FC<WaterContainersScreenProps> = ({
             </Pressable>
           </View>
           <View className="flex-row">
-            {!item.is_primary ? (
+            {!item.is_primary && !item.is_quick_add ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('waterContainers.setPrimaryNamed', {
@@ -503,13 +511,35 @@ const WaterContainersScreen: React.FC<WaterContainersScreenProps> = ({
                 })}
               </Text>
             </View>
-            {presetCatalog.length > 0 ? (
-              <View className="mb-4">
-                <Text className="text-sm font-semibold text-text-secondary mb-2">
+            <View className="mb-4">
+              <View className="flex-row items-center justify-between mb-2">
+                <Text className="text-sm font-semibold text-text-secondary">
                   {t('waterContainers.presets', {
                     defaultValue: 'Quick-add presets',
                   })}
                 </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('waterContainers.addCustomPreset', {
+                    defaultValue: 'Custom',
+                  })}
+                  className="flex-row items-center bg-surface rounded-full px-3 py-1.5 shadow-sm"
+                  style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
+                  onPress={() =>
+                    navigation.navigate('WaterContainerEdit', {
+                      defaultQuickAdd: true,
+                    })
+                  }
+                >
+                  <Icon name="add" size={16} color={accentColor} />
+                  <Text className="text-sm font-medium text-accent-primary ml-1">
+                    {t('waterContainers.addCustomPreset', {
+                      defaultValue: 'Custom',
+                    })}
+                  </Text>
+                </Pressable>
+              </View>
+              {presetCatalog.length > 0 ? (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   {presetCatalog.map((preset) => (
                     <Pressable
@@ -530,8 +560,8 @@ const WaterContainersScreen: React.FC<WaterContainersScreenProps> = ({
                     </Pressable>
                   ))}
                 </ScrollView>
-              </View>
-            ) : null}
+              ) : null}
+            </View>
           </>
         }
         ListEmptyComponent={

@@ -15,6 +15,7 @@ import type {
   CaloriesDataPoint,
   HealthTrendDateRange,
 } from '../types/healthTrends';
+import ChartTitleRow from './charts/ChartTitleRow';
 import ChartTouchOverlay, {
   EMPTY_CHART_TOUCH_LAYOUT,
   type ChartTouchLayout,
@@ -54,6 +55,8 @@ type CaloriesBarChartProps = {
   /** The resolved calorie goal for each day in `data`, same order. A day omitted or
    * `<= 0` draws no segment for that day; the whole line is omitted when none resolve. */
   goals?: (number | null)[];
+  /** Opens this chart's own detailed report. Omitted hides the link. */
+  onSeeMore?: () => void;
 };
 
 const PLOT_HEIGHT = 150;
@@ -202,6 +205,7 @@ const CaloriesBarChart: React.FC<CaloriesBarChartProps> = ({
   averageCalories: averageKcal,
   includedDays,
   goals: goalsKcal,
+  onSeeMore,
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
@@ -388,9 +392,10 @@ const CaloriesBarChart: React.FC<CaloriesBarChartProps> = ({
 
   return (
     <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">
-      <Text className="text-text-primary text-lg font-semibold mb-2">
-        {t('charts.calories.title', { defaultValue: 'Calories' })}
-      </Text>
+      <ChartTitleRow
+        title={t('charts.calories.title', { defaultValue: 'Calories' })}
+        onSeeMore={onSeeMore}
+      />
 
       <View className="flex-row mb-1">
         <StatTile label={averageLabel} testID="calories-stat-average" />

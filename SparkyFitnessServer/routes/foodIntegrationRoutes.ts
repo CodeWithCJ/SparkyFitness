@@ -2,7 +2,6 @@ import express from 'express';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'multer'
 import multer from 'multer';
 import { authenticate, isAdmin } from '../middleware/authMiddleware.js';
-import { makeIpRateLimit } from '../middleware/ipRateLimit.js';
 import preferenceService from '../services/preferenceService.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import foodService from '../services/foodService.js';
@@ -30,15 +29,21 @@ import {
 } from '../services/cnfBulkImportService.js';
 import {
   startOpenNutritionImport,
-  getOpenNutritionImportStatus,
-  deleteOpenNutritionLibraryFoods,
+  getOpenNutritionCatalogStatus,
+  deleteOpenNutritionCatalog,
   OFFICIAL_OPENNUTRITION_ARCHIVE_URL,
 } from '../services/openNutritionBulkImportService.js';
 import {
   cnfBulkImportRequestSchema,
   livsmedelsverketBulkImportRequestSchema,
   blsBulkImportRequestSchema,
-  blsCatalogDeleteRequestSchema,
+  fineliBulkImportRequestSchema,
+  matvaretabellenBulkImportRequestSchema,
+  cofidBulkImportRequestSchema,
+  fridaBulkImportRequestSchema,
+  ausnutBulkImportRequestSchema,
+  ciqualBulkImportRequestSchema,
+  openNutritionBulkImportRequestSchema,
 } from '@workspace/shared';
 import {
   getLivsmedelsverketImportStatus,
@@ -51,6 +56,42 @@ import {
   deleteBlsCatalog,
   OFFICIAL_BLS_ARCHIVE_URL,
 } from '../services/blsBulkImportService.js';
+import {
+  startFineliImport,
+  getFineliCatalogStatus,
+  deleteFineliCatalog,
+} from '../services/fineliBulkImportService.js';
+import {
+  startMatvaretabellenImport,
+  getMatvaretabellenCatalogStatus,
+  deleteMatvaretabellenCatalog,
+  MATVARETABELLEN_API_URL,
+} from '../services/matvaretabellenBulkImportService.js';
+import {
+  OFFICIAL_COFID_XLSX_URL,
+  startCofidImport,
+  getCofidCatalogStatus,
+  deleteCofidCatalog,
+} from '../services/cofidBulkImportService.js';
+import {
+  OFFICIAL_FRIDA_XLSX_URL,
+  startFridaImport,
+  getFridaCatalogStatus,
+  deleteFridaCatalog,
+} from '../services/fridaBulkImportService.js';
+import {
+  OFFICIAL_AUSNUT_PROFILES_URL,
+  startAusnutImport,
+  getAusnutCatalogStatus,
+  deleteAusnutCatalog,
+} from '../services/ausnutBulkImportService.js';
+import {
+  OFFICIAL_CIQUAL_XML_ZIP_URL,
+  startCiqualImport,
+  getCiqualCatalogStatus,
+  deleteCiqualCatalog,
+} from '../services/ciqualBulkImportService.js';
+import { registerCatalogAdminRoutes } from './foodCatalogAdminRoutes.js';
 
 const cnfUpload = multer({
   storage: multer.memoryStorage(),
@@ -60,6 +101,42 @@ const cnfUpload = multer({
 const blsUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 },
+});
+
+// The Fineli packages are about 2 MB, within the proxy's default body limit.
+const fineliUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+const matvaretabellenUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 48 * 1024 * 1024 },
+});
+
+const cofidUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 32 * 1024 * 1024 },
+});
+
+const fridaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 48 * 1024 * 1024 },
+});
+
+const ausnutUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 32 * 1024 * 1024 },
+});
+
+const ciqualUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 48 * 1024 * 1024 },
+});
+
+const openNutritionUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 100 * 1024 * 1024 },
 });
 
 const router = express.Router();
@@ -1311,74 +1388,28 @@ router.delete(
  *       409:
  *         description: A BLS import is already running (the catalog lock is shared across admins)
  */
-router.post(
-  '/bls/bulk-import',
-  authenticate,
-  isAdmin,
-  blsUpload.single('file'),
-  async (req, res, next) => {
-    try {
-      // The signed-in administrator, not the profile they may be acting in
-      // (`req.userId`): the import can create the instance-wide BLS provider
-      // row, and that row must belong to an admin account. isAdmin has already
-      // refused a request with no authenticated user.
-      const userId = req.authenticatedUserId;
-      if (!userId) {
-        return res.status(401).json({ error: 'Authentication required.' });
-      }
-
-      // The strict schema refuses a `url` field: the server only downloads the
-      // official release, so no caller chooses what it fetches.
-      const validation = blsBulkImportRequestSchema.safeParse(req.body ?? {});
-
-      if (!validation.success) {
-        return res.status(400).json({
-          error: 'Invalid request body',
-          details: validation.error.issues,
-        });
-      }
-
-      const runWait = req.query.wait === 'true';
-
-      const uploadedFile = (req as unknown as { file?: { buffer: Buffer } })
-        .file;
-
-      const started = await startBlsImport(
-        userId,
-        uploadedFile?.buffer
-          ? { zip: uploadedFile.buffer }
-          : { url: OFFICIAL_BLS_ARCHIVE_URL }
-      );
-      if (!started) {
-        return res.status(409).json({
-          error: 'A BLS import is already running.',
-        });
-      }
-
-      if (runWait) {
-        const status = await started.done;
-        return res.json({
-          message: 'Bulk import completed successfully',
-          ...status,
-        });
-      }
-
-      trackBackgroundWork(started.done).catch((err) => {
-        log('error', `Background BLS import failed for user ${userId}:`, err);
+registerCatalogAdminRoutes(router, {
+  path: 'bls',
+  label: 'BLS',
+  upload: blsUpload,
+  readSource: (req, res, file) => {
+    // The strict schema refuses a `url` field: the server only downloads the
+    // official release, so no caller chooses what it fetches.
+    const validation = blsBulkImportRequestSchema.safeParse(req.body ?? {});
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
       });
-
-      return res.status(202).json({
-        message: 'Bulk import started',
-        // The admitted run's own status. A second read here could fail after
-        // the job is already running (an error for an import that started),
-        // or describe another administrator's later run.
-        status: started.status,
-      });
-    } catch (error) {
-      next(error);
+      return null;
     }
-  }
-);
+    return file ? { zip: file } : { url: OFFICIAL_BLS_ARCHIVE_URL };
+  },
+  // Wrapped so the imports are read per request, not at load time.
+  startImport: (userId, archive) => startBlsImport(userId, archive),
+  getCatalogStatus: (userId) => getBlsCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteBlsCatalog(userId, releaseId),
+});
 
 /**
  * @swagger
@@ -1393,14 +1424,6 @@ router.post(
  *       200:
  *         description: Current bulk import status and catalog summary
  */
-router.get('/bls/status', authenticate, isAdmin, async (req, res, next) => {
-  try {
-    res.json(await getBlsCatalogStatus(req.userId));
-  } catch (error) {
-    next(error);
-  }
-});
-
 /**
  * @swagger
  * /foods/bls:
@@ -1423,37 +1446,551 @@ router.get('/bls/status', authenticate, isAdmin, async (req, res, next) => {
  *       409:
  *         description: A BLS import is currently running, or the live release is not the one named by releaseId
  */
-router.delete('/bls', authenticate, isAdmin, async (req, res, next) => {
-  try {
-    const validation = blsCatalogDeleteRequestSchema.safeParse(req.query);
+/**
+ * @swagger
+ * /foods/fineli/bulk-import:
+ *   post:
+ *     summary: Import an uploaded Fineli (Finnish food database) package into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       400:
+ *         description: No file was uploaded
+ *       409:
+ *         description: A Fineli import is already running
+ * /foods/fineli/status:
+ *   get:
+ *     summary: Get the Fineli import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/fineli:
+ *   delete:
+ *     summary: Delete the Fineli catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'fineli',
+  label: 'Fineli',
+  upload: fineliUpload,
+  readSource: (req, res, file) => {
+    const validation = fineliBulkImportRequestSchema.safeParse(req.body ?? {});
     if (!validation.success) {
-      return res.status(400).json({
-        error: 'Invalid request',
+      res.status(400).json({
+        error: 'Invalid request body',
         details: validation.error.issues,
       });
+      return null;
     }
-    const result = await deleteBlsCatalog(
-      req.userId,
-      validation.data.releaseId
+    // fineli.fi refuses automated downloads, so the file is always uploaded.
+    if (!file) {
+      res.status(400).json({ error: 'Upload a Fineli ZIP file.' });
+      return null;
+    }
+    return { zip: file };
+  },
+  // Wrapped so the imports are read per request, not at load time.
+  startImport: (userId, archive) => startFineliImport(userId, archive),
+  getCatalogStatus: (userId) => getFineliCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteFineliCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/matvaretabellen/bulk-import:
+ *   post:
+ *     summary: Download Matvaretabellen (the Norwegian food composition table) into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A Matvaretabellen import is already running
+ * /foods/matvaretabellen/status:
+ *   get:
+ *     summary: Get the Matvaretabellen import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/matvaretabellen:
+ *   delete:
+ *     summary: Delete the Matvaretabellen catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'matvaretabellen',
+  label: 'Matvaretabellen',
+  upload: matvaretabellenUpload,
+  readSource: (req, res, file) => {
+    const validation = matvaretabellenBulkImportRequestSchema.safeParse(
+      req.body ?? {}
     );
-    if ('busy' in result) {
-      return res.status(409).json({
-        error: 'A BLS import is currently running. Try again when it finishes.',
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
       });
+      return null;
     }
-    if ('changed' in result) {
-      return res.status(409).json({
-        error:
-          'The BLS catalog is not the release you confirmed (it was replaced, or no releaseId was given). Reload the status and confirm again.',
+    return file ? { zip: file } : { url: MATVARETABELLEN_API_URL };
+  },
+  // Wrapped so the imports are read per request, not at load time.
+  startImport: (userId, archive) => startMatvaretabellenImport(userId, archive),
+  getCatalogStatus: (userId) => getMatvaretabellenCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) =>
+    deleteMatvaretabellenCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/cofid/bulk-import:
+ *   post:
+ *     summary: Download or upload the UK CoFID dataset into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A CoFID import is already running
+ * /foods/cofid/status:
+ *   get:
+ *     summary: Get the CoFID import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/cofid:
+ *   delete:
+ *     summary: Delete the CoFID catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'cofid',
+  label: 'CoFID',
+  upload: cofidUpload,
+  readSource: (req, res, file) => {
+    const validation = cofidBulkImportRequestSchema.safeParse(req.body ?? {});
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
       });
+      return null;
     }
-    res.json({
-      message: `Deleted the BLS catalog (${result.deletedCount} foods).`,
-      ...result,
-    });
-  } catch (error) {
-    next(error);
-  }
+    return file ? { zip: file } : { url: OFFICIAL_COFID_XLSX_URL };
+  },
+  // Wrapped so the imports are read per request, not at load time.
+  startImport: (userId, source) => startCofidImport(userId, source),
+  getCatalogStatus: (userId) => getCofidCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteCofidCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/frida/bulk-import:
+ *   post:
+ *     summary: Download or upload the DTU Frida dataset into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A Frida import is already running
+ * /foods/frida/status:
+ *   get:
+ *     summary: Get the Frida import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/frida:
+ *   delete:
+ *     summary: Delete the Frida catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'frida',
+  label: 'Frida',
+  upload: fridaUpload,
+  readSource: (req, res, file) => {
+    const validation = fridaBulkImportRequestSchema.safeParse(req.body ?? {});
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
+      });
+      return null;
+    }
+    return file ? { zip: file } : { url: OFFICIAL_FRIDA_XLSX_URL };
+  },
+  startImport: (userId, source) => startFridaImport(userId, source),
+  getCatalogStatus: (userId) => getFridaCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteFridaCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/ausnut/bulk-import:
+ *   post:
+ *     summary: Download or upload the AUSNUT 2023 dataset into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: An AUSNUT import is already running
+ * /foods/ausnut/status:
+ *   get:
+ *     summary: Get the AUSNUT import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/ausnut:
+ *   delete:
+ *     summary: Delete the AUSNUT catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'ausnut',
+  label: 'AUSNUT',
+  upload: ausnutUpload,
+  readSource: (req, res, file) => {
+    const validation = ausnutBulkImportRequestSchema.safeParse(req.body ?? {});
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
+      });
+      return null;
+    }
+    return file ? { zip: file } : { url: OFFICIAL_AUSNUT_PROFILES_URL };
+  },
+  startImport: (userId, source) => startAusnutImport(userId, source),
+  getCatalogStatus: (userId) => getAusnutCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteAusnutCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/ciqual/bulk-import:
+ *   post:
+ *     summary: Download or upload the ANSES Ciqual XML archive into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A Ciqual import is already running
+ * /foods/ciqual/status:
+ *   get:
+ *     summary: Get the Ciqual import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/ciqual:
+ *   delete:
+ *     summary: Delete the Ciqual catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'ciqual',
+  label: 'Ciqual',
+  upload: ciqualUpload,
+  readSource: (req, res, file) => {
+    const validation = ciqualBulkImportRequestSchema.safeParse(req.body ?? {});
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
+      });
+      return null;
+    }
+    return file ? { zip: file } : { url: OFFICIAL_CIQUAL_XML_ZIP_URL };
+  },
+  startImport: (userId, source) => startCiqualImport(userId, source),
+  getCatalogStatus: (userId) => getCiqualCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteCiqualCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/opennutrition/bulk-import:
+ *   post:
+ *     summary: Start OpenNutrition bulk food import
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     requestBody:
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *                 description: Optional OpenNutrition ZIP archive (max 100 MB). When omitted, downloads the official dataset.
+ *     responses:
+ *       200:
+ *         description: Import completed synchronously (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: An OpenNutrition import is already running (the catalog lock is shared across admins)
+ */
+/**
+ * @swagger
+ * /foods/opennutrition/status:
+ *   get:
+ *     summary: Get the OpenNutrition import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Current bulk import status and catalog summary
+ */
+/**
+ * @swagger
+ * /foods/opennutrition:
+ *   delete:
+ *     summary: Delete the OpenNutrition catalog (source row and all its items)
+ *     description: Deletes the catalog and switches the global OpenNutrition provider off in one transaction. The releaseId of the release shown by GET /foods/opennutrition/status must be given while a release is live.
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'opennutrition',
+  label: 'OpenNutrition',
+  upload: openNutritionUpload,
+  readSource: (req, res, file) => {
+    const validation = openNutritionBulkImportRequestSchema.safeParse(
+      req.body ?? {}
+    );
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
+      });
+      return null;
+    }
+    return file ? { zip: file } : { url: OFFICIAL_OPENNUTRITION_ARCHIVE_URL };
+  },
+  startImport: (userId, source) => startOpenNutritionImport(userId, source),
+  getCatalogStatus: (userId) => getOpenNutritionCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) =>
+    deleteOpenNutritionCatalog(userId, releaseId),
 });
 
 /**
@@ -1563,161 +2100,6 @@ router.delete(
       const result = await deleteLivsmedelsverketLibraryFoods(req.userId);
       res.json({
         message: `Deleted ${result.deletedCount} Swedish Food Agency library items.`,
-        ...result,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-const openNutritionRateLimit = makeIpRateLimit('opennutrition', 60, 60_000);
-
-/**
- * @swagger
- * /foods/opennutrition/sync:
- *   post:
- *     summary: Start OpenNutrition bulk food import
- *     tags: [External Integrations]
- *     security:
- *       - cookieAuth: []
- *       - apiKeyAuth: []
- *     parameters:
- *       - in: query
- *         name: wait
- *         schema:
- *           type: string
- *           enum: ['true', 'false']
- *         description: Wait for import completion before responding (200) instead of running in background (202).
- *     requestBody:
- *       content:
- *         multipart/form-data:
- *           schema:
- *             type: object
- *             properties:
- *               file:
- *                 type: string
- *                 format: binary
- *               archiveUrl:
- *                 type: string
- *               maxFoods:
- *                 type: integer
- *     responses:
- *       200:
- *         description: Import completed synchronously (when wait=true)
- *       202:
- *         description: Import started in background
- *       409:
- *         description: An OpenNutrition import is already running
- */
-router.post(
-  '/opennutrition/sync',
-  openNutritionRateLimit,
-  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
-  authenticate,
-  isAdmin,
-  cnfUpload.single('file'),
-  async (req, res, next) => {
-    try {
-      const userId = req.userId!;
-      const rawUrl = req.body?.archiveUrl;
-      const archiveUrl =
-        typeof rawUrl === 'string' && rawUrl.trim() ? rawUrl.trim() : undefined;
-      const maxFoods =
-        req.body?.maxFoods !== undefined
-          ? Math.max(1, Number(req.body.maxFoods) || 0) || undefined
-          : undefined;
-      const uploadedFile = (
-        req as unknown as { file?: { buffer: Buffer; originalname?: string } }
-      ).file;
-
-      const input = uploadedFile?.buffer
-        ? uploadedFile.originalname?.toLowerCase().endsWith('.tsv')
-          ? { tsv: uploadedFile.buffer }
-          : { zip: uploadedFile.buffer }
-        : { url: archiveUrl || OFFICIAL_OPENNUTRITION_ARCHIVE_URL };
-
-      const started = await startOpenNutritionImport(userId, input, {
-        maxFoods,
-      });
-      if (!started) {
-        return res
-          .status(409)
-          .json({ error: 'An OpenNutrition import is already running.' });
-      }
-      if (req.query.wait === 'true') {
-        const result = await started.done;
-        if (result.interrupted) {
-          return res.status(503).json({
-            error: 'OpenNutrition import interrupted by server shutdown.',
-          });
-        }
-        return res.json({
-          message: 'OpenNutrition import completed successfully',
-          ...result,
-        });
-      }
-      trackBackgroundWork(started.done).catch((err) => {
-        log('error', 'Background OpenNutrition import failed:', err);
-      });
-      return res.status(202).json({
-        message: 'OpenNutrition import started',
-        status: await getOpenNutritionImportStatus(userId),
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-/**
- * @swagger
- * /foods/opennutrition/status:
- *   get:
- *     summary: Get status of OpenNutrition bulk import
- *     tags: [External Integrations]
- *     security:
- *       - cookieAuth: []
- *       - apiKeyAuth: []
- *     responses:
- *       200:
- *         description: Current OpenNutrition bulk import status
- */
-router.get(
-  '/opennutrition/status',
-  openNutritionRateLimit,
-  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
-  authenticate,
-  isAdmin,
-  async (req, res) => {
-    res.json(await getOpenNutritionImportStatus(req.userId!));
-  }
-);
-
-/**
- * @swagger
- * /foods/opennutrition:
- *   delete:
- *     summary: Delete OpenNutrition library items
- *     tags: [External Integrations]
- *     security:
- *       - cookieAuth: []
- *       - apiKeyAuth: []
- *     responses:
- *       200:
- *         description: Items deleted successfully
- */
-router.delete(
-  '/opennutrition',
-  openNutritionRateLimit,
-  // codeql[js/missing-rate-limiting] openNutritionRateLimit above (makeIpRateLimit) is this repo's DB-backed rate limiter
-  authenticate,
-  isAdmin,
-  async (_req, res, next) => {
-    try {
-      const result = await deleteOpenNutritionLibraryFoods();
-      res.json({
-        message: `Deleted ${result.deletedCount} OpenNutrition library items.`,
         ...result,
       });
     } catch (error) {

@@ -36,6 +36,10 @@ import {
   updateCustomRunProgram,
   upsertRunProgram,
 } from '../../models/runProgramRepository.js';
+import {
+  getRunProgramWithTimeOff,
+  withTimeOff,
+} from '../../services/trainingBreakService.js';
 
 /**
  * A person's run program and their place in it. Owner-only: a training plan is
@@ -48,10 +52,28 @@ const router = express.Router();
 router.use(requireSelfActor);
 
 /**
+ * Apps that predate ride programs would treat one as a run, so a ride is only
+ * handed to a client that says it knows them (`rides=1`). To the others the
+ * person has no program.
+ */
+function visibleTo(
+  program: RunProgramResponse | null,
+  query: express.Request['query']
+): RunProgramResponse | null {
+  if (!program || query.rides === '1') return program;
+  return programActivity(program.program_id) === 'ride' ? null : program;
+}
+
+/**
  * @swagger
  * /v2/run-program:
  *   get:
  *     summary: Get the run program
+ *     parameters:
+ *       - in: query
+ *         name: rides
+ *         schema: { type: string, enum: ['1'] }
+ *         description: The client understands ride programs. Without it a ride program reads as none.
  *     description: Returns the person's run program and place in it, or null.
  *     tags: [Exercise]
  *     responses:
@@ -68,8 +90,11 @@ router.use(requireSelfActor);
  */
 router.get('/', async (req, res, next) => {
   try {
-    const program = await getRunProgram(req.userId, req.authenticatedUserId);
-    res.json({ program });
+    const program = await getRunProgramWithTimeOff(
+      req.userId,
+      req.authenticatedUserId
+    );
+    res.json({ program: visibleTo(program, req.query) });
   } catch (error) {
     next(error);
   }
@@ -88,7 +113,10 @@ router.get('/', async (req, res, next) => {
  */
 router.get('/next', async (req, res, next) => {
   try {
-    const program = await getRunProgram(req.userId, req.authenticatedUserId);
+    const program = visibleTo(
+      await getRunProgramWithTimeOff(req.userId, req.authenticatedUserId),
+      req.query
+    );
     const due = program?.enabled ? program.workouts[program.next_index] : null;
     if (!program || !due) {
       const empty: RunProgramNextResponse = { workout: null };
@@ -128,7 +156,7 @@ router.put('/', async (req, res, next) => {
       parsed.data,
       req.authenticatedUserId
     );
-    res.json({ program });
+    res.json({ program: await withTimeOff(req.userId, program) });
   } catch (error) {
     if (error instanceof UnknownRunProgramError) {
       return res.status(400).json({ error: 'Unknown run program' });
@@ -160,6 +188,11 @@ router.post('/complete', async (req, res, next) => {
         details: parsed.error.format(),
       });
     }
+    // A client that does not know rides must not advance one it cannot see.
+    const existing = await getRunProgram(req.userId, req.authenticatedUserId);
+    if (existing && !visibleTo(existing, req.query)) {
+      return res.json({ program: null });
+    }
     await completeRunProgramWorkout(
       req.userId,
       parsed.data.index,
@@ -170,7 +203,10 @@ router.post('/complete', async (req, res, next) => {
         entryId: parsed.data.entry_id,
       }
     );
-    const program = await getRunProgram(req.userId, req.authenticatedUserId);
+    const program = visibleTo(
+      await getRunProgramWithTimeOff(req.userId, req.authenticatedUserId),
+      req.query
+    );
     res.json({ program });
   } catch (error) {
     next(error);
@@ -204,7 +240,12 @@ router.post('/effort', async (req, res, next) => {
       req.authenticatedUserId,
       parsed.data.program_id
     );
-    const program = await getRunProgram(req.userId, req.authenticatedUserId);
+    // The app rates without rides=1 and keeps this answer, so a ride program
+    // is returned as it is.
+    const program = await getRunProgramWithTimeOff(
+      req.userId,
+      req.authenticatedUserId
+    );
     res.json({ program });
   } catch (error) {
     next(error);
@@ -248,7 +289,7 @@ router.post('/adjust', async (req, res, next) => {
     if (!program) {
       return res.status(400).json({ error: 'There is no run program.' });
     }
-    res.json({ program });
+    res.json({ program: await withTimeOff(req.userId, program) });
   } catch (error) {
     if (error instanceof ProgramAdjustError) {
       return res.status(400).json({ error: error.message });
@@ -296,7 +337,10 @@ router.post('/realign', async (req, res, next) => {
       });
     };
     if (body.confirmed !== true) {
-      const program = await getRunProgram(req.userId, req.authenticatedUserId);
+      const program = await getRunProgramWithTimeOff(
+        req.userId,
+        req.authenticatedUserId
+      );
       if (!program) {
         return res.status(400).json({ error: 'There is no run program.' });
       }
@@ -306,15 +350,37 @@ router.post('/realign', async (req, res, next) => {
         program: null,
       });
     }
-    const program = await adjustRunProgram(
+    // Time off is read once the program is locked, so a break saved while
+    // this request ran is in the plan; the token then no longer matches the
+    // preview and the save is refused.
+    let timeOff: Pick<
+      RunProgramResponse,
+      'pauses' | 'time_off_quiet' | 'time_off_handled_on'
+    > = {};
+    const saved = await adjustRunProgram(
       req.userId,
       'user',
-      (state) => applyRealign(inputFor(state.program), body.token),
+      async (state) => {
+        const held = await getRunProgramWithTimeOff(
+          req.userId,
+          req.authenticatedUserId
+        );
+        timeOff = {
+          pauses: held?.pauses,
+          time_off_quiet: held?.time_off_quiet,
+          time_off_handled_on: held?.time_off_handled_on,
+        };
+        return applyRealign(
+          inputFor({ ...state.program, ...timeOff }),
+          body.token
+        );
+      },
       req.authenticatedUserId
     );
-    if (!program) {
+    if (!saved) {
       return res.status(400).json({ error: 'There is no run program.' });
     }
+    const program = { ...saved, ...timeOff };
     res.json({
       realign: toRealignResult(realignProgram(inputFor(program))),
       applied: true,

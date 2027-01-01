@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import { scheduleJob, type ScheduledTask } from './scheduledJobs.js';
 import type { PoolClient } from 'pg';
 import { getSystemClient } from '../db/poolManager.js';
+import { lockAccountChatsForDelete } from '../models/chatRepository.js';
 import userRepository from '../models/userRepository.js';
 import { log } from '../config/logging.js';
 import { todayInZone, addDays } from '@workspace/shared';
@@ -17,6 +18,7 @@ import {
 
 import { createDefaultNutrientPreferencesForUser } from './nutrientDisplayPreferenceService.js';
 import { lockWaterAggregates } from '../models/measurementRepository.js';
+import { lockRecoveryV4Snapshots } from '../models/recoveryV4MorningRepository.js';
 import {
   DEFAULT_DEMO_SEED_DAYS,
   normalizeSeedDays,
@@ -253,6 +255,7 @@ export async function cleanDemoUserData(
   client: PoolClient,
   userId: string
 ): Promise<DeferredDemoFiles> {
+  await lockRecoveryV4Snapshots(client, userId);
   // Collect upload paths now; unlink them only after the transaction commits.
   const deferredFiles = await collectDemoUploadedFiles(client, userId);
 
@@ -288,9 +291,11 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM journal_entries WHERE user_id = $1', [
     userId,
   ]);
+  await lockAccountChatsForDelete(client, userId);
   await client.query('DELETE FROM sparky_chat_history WHERE user_id = $1', [
     userId,
   ]);
+  await client.query('DELETE FROM sparky_chats WHERE user_id = $1', [userId]);
   await client.query('DELETE FROM injection_entries WHERE user_id = $1', [
     userId,
   ]);
@@ -316,6 +321,10 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM medications WHERE user_id = $1', [userId]);
   await client.query(
     'DELETE FROM user_medication_display_preferences WHERE user_id = $1',
+    [userId]
+  );
+  await client.query(
+    'DELETE FROM recovery_v4_morning_snapshots WHERE user_id = $1',
     [userId]
   );
   await client.query(
@@ -423,6 +432,12 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM oral_care_sessions WHERE user_id = $1', [
     userId,
   ]);
+  await client.query('DELETE FROM bowel_movements WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM bowel_no_movement_days WHERE user_id = $1', [
+    userId,
+  ]);
   await client.query('DELETE FROM immunizations WHERE user_id = $1', [userId]);
   await client.query('DELETE FROM lab_results WHERE user_id = $1', [userId]);
   await client.query('DELETE FROM lab_reports WHERE user_id = $1', [userId]);
@@ -443,6 +458,18 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM workout_presets WHERE user_id = $1', [
     userId,
   ]);
+  // Achievements start again with the new data.
+  for (const table of [
+    'xp_daily',
+    'xp_weekly',
+    'xp_bests',
+    'user_badges',
+    'xp_leaderboard_members',
+    'xp_score_queue',
+    'xp_profile',
+  ]) {
+    await client.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
+  }
   return deferredFiles;
 }
 

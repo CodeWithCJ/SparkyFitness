@@ -29,6 +29,7 @@ import {
   goalPresetsQueryKey,
   goalsQueryKey,
   goalsRangeQueryKey,
+  nutrientGoalPreferencesQueryKey,
   weeklyGoalPlansQueryKey,
   dietPhasesQueryKey,
 } from './queryKeys';
@@ -85,10 +86,6 @@ export function useSaveGoalsMutation() {
     isPending: mutation.isPending,
   };
 }
-
-export const nutrientGoalPreferencesQueryKey = [
-  'nutrientGoalPreferences',
-] as const;
 
 export function useNutrientGoalPreferences({ enabled = true } = {}) {
   const query = useQuery({

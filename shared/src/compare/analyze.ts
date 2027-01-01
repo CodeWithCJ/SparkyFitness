@@ -33,7 +33,8 @@ export type CompareDirectionCheck =
   'firstComesFirst' | 'strongerOtherWay' | 'cantTell';
 export type CompareWeekendCheck = 'holds' | 'mayBeWeekends';
 
-export interface CompareResult {
+/** `K` names the two sides; a caller outside Compare's metric list passes its own ids. */
+export interface CompareResult<K extends string = CompareMetricKey> {
   status: 'ok' | 'not_enough';
   n: number;
   needed: number; // 14 days / 8 weeks / 5 per yes-no group
@@ -48,7 +49,7 @@ export interface CompareResult {
   strength?: CompareStrength; // only when linked and method is pearson/spearman
   sign?: 'positive' | 'negative';
   binary?: {
-    yesKey: CompareMetricKey;
+    yesKey: K;
     yesMean: number;
     noMean: number;
     yesCount: number;
@@ -115,9 +116,13 @@ export function deviationsFromOwnNormal(
   return out;
 }
 
-/** One metric as given to the analysis: its daily series. */
-interface MetricInput {
-  key: CompareMetricKey;
+/**
+ * One side as given to the analysis: its daily series. A Compare metric's kind
+ * comes from its key; anything else (a routine) says its own.
+ */
+export interface MetricInput<K extends string = CompareMetricKey> {
+  key: K;
+  kind?: CompareMetricKind;
   values: DaySeries;
 }
 
@@ -126,27 +131,27 @@ interface MetricInput {
  * only; in day mode a yes/no metric stays its raw 0/1. `raw` is the daily series given (day
  * mode) or one value per week start (week mode).
  */
-export interface CompareSide {
-  key: CompareMetricKey;
+export interface CompareSide<K extends string = CompareMetricKey> {
+  key: K;
   kind: CompareMetricKind;
   raw: DaySeries;
   values: DaySeries;
 }
 
 /** Both sides as the analysis pairs them. `keys` are A's: the days start..end, or the week starts; B's values reach one step either side. */
-export interface CompareSides {
+export interface CompareSides<K extends string = CompareMetricKey> {
   keys: string[];
-  a: CompareSide;
-  b: CompareSide;
+  a: CompareSide<K>;
+  b: CompareSide<K>;
 }
 
 /** The sides analyzeDays pairs: A on the days start..end, B a day either side. */
-export function daySides(input: {
-  a: MetricInput;
-  b: MetricInput;
+export function daySides<K extends string = CompareMetricKey>(input: {
+  a: MetricInput<K>;
+  b: MetricInput<K>;
   start: string;
   end: string;
-}): CompareSides {
+}): CompareSides<K> {
   const days = daysInRange(input.start, input.end);
   // B can sit a day either side of A: the timing, and the mirrored pairing.
   const around = daysInRange(addDays(input.start, -1), addDays(input.end, 1));
@@ -158,13 +163,13 @@ export function daySides(input: {
 }
 
 /** Pairs A on each day d in start..end with B on d + timing, both against their own normal. */
-export function analyzeDays(input: {
-  a: MetricInput;
-  b: MetricInput;
+export function analyzeDays<K extends string = CompareMetricKey>(input: {
+  a: MetricInput<K>;
+  b: MetricInput<K>;
   timing: CompareTiming;
   start: string;
   end: string;
-}): CompareResult {
+}): CompareResult<K> {
   return analyzePairs({
     ...daySides(input),
     timing: input.timing,
@@ -289,9 +294,20 @@ function weekRange(first: string, last: string): string[] {
   return weeks;
 }
 
+function kindOf(metric: MetricInput<string>): CompareMetricKind {
+  if (metric.kind) return metric.kind;
+  if (Object.hasOwn(COMPARE_METRICS, metric.key)) {
+    return COMPARE_METRICS[metric.key as CompareMetricKey].kind;
+  }
+  throw new RangeError(`no kind for metric ${metric.key}`);
+}
+
 /** A yes/no metric stays raw 0/1 by day; anything else is its deviation from its own normal. */
-function daySide(metric: MetricInput, days: readonly string[]): CompareSide {
-  const kind = COMPARE_METRICS[metric.key].kind;
+function daySide<K extends string>(
+  metric: MetricInput<K>,
+  days: readonly string[]
+): CompareSide<K> {
+  const kind = kindOf(metric);
   const values =
     kind === 'binary'
       ? valuesOn(metric.values, days)
@@ -303,10 +319,10 @@ function daySide(metric: MetricInput, days: readonly string[]): CompareSide {
  * A's keys in order, each paired with B's key `timing` steps later; `shift` moves a key by whole
  * steps. `maxLag` is how many steps back the effective n counts carry-over: the own-normal window.
  */
-interface PairInput {
+interface PairInput<K extends string = string> {
   keys: readonly string[];
-  a: CompareSide;
-  b: CompareSide;
+  a: CompareSide<K>;
+  b: CompareSide<K>;
   timing: number;
   shift: (key: string, steps: number) => string;
   needed: number;
@@ -332,7 +348,7 @@ interface Fit {
 }
 
 /** Pairing, test, verdict and checks; nothing here depends on the keys being days. */
-function analyzePairs(input: PairInput): CompareResult {
+function analyzePairs<K extends string>(input: PairInput<K>): CompareResult<K> {
   const pairs = pairUp(input, input.timing);
   const n = pairs.a.length;
   if (n < input.needed) return notEnough(n, input.needed, 'tooFew');
@@ -347,7 +363,7 @@ function analyzePairs(input: PairInput): CompareResult {
   const fit = correlate(pairs, method, input.maxLag);
   if (!fit) return notEnough(n, input.needed, 'noVariation');
 
-  const result: CompareResult = {
+  const result: CompareResult<K> = {
     status: 'ok',
     n,
     needed: input.needed,
@@ -416,7 +432,10 @@ function correlate(
  * the deviations (the point-biserial view, as on the correlation path), and each group gets its
  * share of it. The checks after a Yes use the same point-biserial view.
  */
-function compareGroups(input: PairInput, pairs: Pairs): CompareResult {
+function compareGroups<K extends string>(
+  input: PairInput<K>,
+  pairs: Pairs
+): CompareResult<K> {
   const yesOnA = input.a.kind === 'binary';
   const flags = yesOnA ? pairs.a : pairs.b;
   const deviations = yesOnA ? pairs.b : pairs.a;
@@ -448,7 +467,7 @@ function compareGroups(input: PairInput, pairs: Pairs): CompareResult {
     share(yesCount),
     share(noCount)
   );
-  const result: CompareResult = {
+  const result: CompareResult<K> = {
     status: 'ok',
     n,
     needed: input.needed,
@@ -549,11 +568,11 @@ function strengthOf(r: number): CompareStrength {
  * `tooFew`: below the minimum. `noVariation`: the minimum is met but a side never varies.
  * `fewYes` / `fewNo`: a yes/no group has under 5 days; `n` is that group's count.
  */
-function notEnough(
+function notEnough<K extends string>(
   n: number,
   needed: number,
   reason: NonNullable<CompareResult['reason']>
-): CompareResult {
+): CompareResult<K> {
   return {
     status: 'not_enough',
     n,

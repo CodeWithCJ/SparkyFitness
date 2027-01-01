@@ -24,6 +24,8 @@ export interface RecentExerciseRow {
   detail_data: unknown;
   exercise_source_id: string | null;
   exercise_preset_entry_id?: string | null;
+  /** Name of the logged session the entry belongs to. */
+  exercise_preset_entry_name?: string | null;
   distance?: number | null;
   created_at?: Date | string | null;
   first_set_at?: Date | string | null;
@@ -156,7 +158,8 @@ async function getEntriesCreatedSince(
       `SELECT ee.id, ee.exercise_name, ee.category, ee.notes,
               ee.entry_date::text AS entry_date, ee.entry_time, ee.record_timezone,
               ee.duration_minutes, ee.avg_heart_rate, ee.workout_effort,
-              ee.exercise_preset_entry_id, ee.distance, ee.created_at, ee.source,
+              ee.exercise_preset_entry_id, epe.name AS exercise_preset_entry_name,
+              ee.distance, ee.created_at, ee.source,
               epe.finished_at AS session_finished_at,
               sets.first_set_at, sets.has_touched_set,
               ${plannedEntryEditedSql('ee')} AS edited,

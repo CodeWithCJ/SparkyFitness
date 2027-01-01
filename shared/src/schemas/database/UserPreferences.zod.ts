@@ -6,6 +6,8 @@ import {
   CALORIE_SAFETY_FLOOR_MODES,
   MAX_CALORIE_SAFETY_FLOOR,
   MIN_CALORIE_SAFETY_FLOOR,
+  WEEKLY_CALORIE_BUDGET_MAX_SHIFT_PERCENT,
+  WEEKLY_CALORIE_BUDGET_MIN_SHIFT_PERCENT,
 } from '../../constants/calorieConstants.ts';
 import { CHART_SCALE_MODES } from '../../constants/chartConstants.ts';
 import { MAX_GOAL_MODE_WEEKLY_CHANGE_KG } from '../../utils/calorieCalculations.ts';
@@ -53,6 +55,13 @@ export const SUPPORTED_DATE_FORMATS = [
 export type SupportedDateFormat = (typeof SUPPORTED_DATE_FORMATS)[number];
 
 const externalDataProvidersIdSchema = z.any();
+
+/** Weekly calorie budget: the largest daily change, as a % of the day's target. */
+const weeklyCalorieBudgetShiftSchema = z
+  .number()
+  .int()
+  .min(WEEKLY_CALORIE_BUDGET_MIN_SHIFT_PERCENT)
+  .max(WEEKLY_CALORIE_BUDGET_MAX_SHIFT_PERCENT);
 
 /** Calorie cycling (#2327): one whole percentage per weekday, index 0 = Sunday. */
 const calorieCyclingOffsetsSchema = z
@@ -119,6 +128,7 @@ export const userPreferencesSchema = z.object({
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),
   default_temperature_unit: z.enum(TEMPERATURE_UNITS),
   running_critical_power_watts: z.number().int().nullable().optional(),
+  cycling_ftp_watts: z.number().int().nullable().optional(),
   language: z.string().nullable(),
   calorie_goal_adjustment_mode: z.string().nullable(),
   energy_unit: z.string(),
@@ -153,10 +163,16 @@ export const userPreferencesSchema = z.object({
   calorie_safety_floor_mode: z.enum(CALORIE_SAFETY_FLOOR_MODES),
   calorie_cycling_mode: z.enum(CALORIE_CYCLING_MODES),
   calorie_cycling_offsets: calorieCyclingOffsetsSchema,
+  weekly_calorie_budget_enabled: z.boolean(),
+  weekly_calorie_budget_max_shift_percent: weeklyCalorieBudgetShiftSchema,
   exercise_macro_split_mode: z.enum(EXERCISE_MACRO_SPLIT_MODES),
   exercise_macro_split: exerciseMacroSplitSchema,
   // Off by default (#2613): only explicit opt-in suppresses overlapping burns.
   calorie_burn_dedup_mode: z.enum(CALORIE_BURN_DEDUP_MODES),
+  // Percentage of logged workouts added to an adaptive goal; 0 is off.
+  workout_refuel_percentage: z.number().int().min(0).max(100),
+  // Garmin's step goal for each day replaces the fixed one.
+  use_garmin_step_goal: z.boolean(),
   breastfeeding_mode: z.enum(BREASTFEEDING_MODES),
   breastfeeding_baby_birth_date: breastfeedingBirthDateSchema,
   breastfeeding_kcal_override: breastfeedingKcalOverrideSchema,
@@ -258,6 +274,7 @@ export const userPreferencesInitializerSchema = z.object({
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),
   default_temperature_unit: z.enum(TEMPERATURE_UNITS).optional(),
   running_critical_power_watts: z.number().int().nullable().optional(),
+  cycling_ftp_watts: z.number().int().nullable().optional(),
   language: z.string().optional().nullable(),
   calorie_goal_adjustment_mode: z.string().optional().nullable(),
   energy_unit: z.string().optional(),
@@ -299,9 +316,14 @@ export const userPreferencesInitializerSchema = z.object({
   calorie_safety_floor_mode: z.enum(CALORIE_SAFETY_FLOOR_MODES).optional(),
   calorie_cycling_mode: z.enum(CALORIE_CYCLING_MODES).optional(),
   calorie_cycling_offsets: calorieCyclingOffsetsSchema.optional(),
+  weekly_calorie_budget_enabled: z.boolean().optional(),
+  weekly_calorie_budget_max_shift_percent:
+    weeklyCalorieBudgetShiftSchema.optional(),
   exercise_macro_split_mode: z.enum(EXERCISE_MACRO_SPLIT_MODES).optional(),
   exercise_macro_split: exerciseMacroSplitSchema.optional(),
   calorie_burn_dedup_mode: z.enum(CALORIE_BURN_DEDUP_MODES).optional(),
+  workout_refuel_percentage: z.number().int().min(0).max(100).optional(),
+  use_garmin_step_goal: z.boolean().optional(),
   breastfeeding_mode: z.enum(BREASTFEEDING_MODES).optional(),
   breastfeeding_baby_birth_date: breastfeedingBirthDateSchema.optional(),
   breastfeeding_kcal_override: breastfeedingKcalOverrideSchema.optional(),
@@ -393,6 +415,7 @@ export const userPreferencesMutatorSchema = z.object({
   default_glucose_unit: z.enum(GLUCOSE_UNITS).optional(),
   default_temperature_unit: z.enum(TEMPERATURE_UNITS).optional(),
   running_critical_power_watts: z.number().int().nullable().optional(),
+  cycling_ftp_watts: z.number().int().nullable().optional(),
   language: z.string().optional().nullable(),
   calorie_goal_adjustment_mode: z.string().optional().nullable(),
   energy_unit: z.string().optional(),
@@ -434,9 +457,14 @@ export const userPreferencesMutatorSchema = z.object({
   calorie_safety_floor_mode: z.enum(CALORIE_SAFETY_FLOOR_MODES).optional(),
   calorie_cycling_mode: z.enum(CALORIE_CYCLING_MODES).optional(),
   calorie_cycling_offsets: calorieCyclingOffsetsSchema.optional(),
+  weekly_calorie_budget_enabled: z.boolean().optional(),
+  weekly_calorie_budget_max_shift_percent:
+    weeklyCalorieBudgetShiftSchema.optional(),
   exercise_macro_split_mode: z.enum(EXERCISE_MACRO_SPLIT_MODES).optional(),
   exercise_macro_split: exerciseMacroSplitSchema.optional(),
   calorie_burn_dedup_mode: z.enum(CALORIE_BURN_DEDUP_MODES).optional(),
+  workout_refuel_percentage: z.number().int().min(0).max(100).optional(),
+  use_garmin_step_goal: z.boolean().optional(),
   breastfeeding_mode: z.enum(BREASTFEEDING_MODES).optional(),
   breastfeeding_baby_birth_date: breastfeedingBirthDateSchema.optional(),
   breastfeeding_kcal_override: breastfeedingKcalOverrideSchema.optional(),

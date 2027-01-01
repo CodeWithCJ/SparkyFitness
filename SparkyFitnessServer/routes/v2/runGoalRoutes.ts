@@ -1,5 +1,6 @@
 import express from 'express';
-import { upsertRunGoalsBodySchema } from '@workspace/shared';
+import { todayInZone, upsertRunGoalsBodySchema } from '@workspace/shared';
+import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import {
   InvalidRunGoalsError,
@@ -54,7 +55,13 @@ router.put('/', async (req, res, next) => {
         details: parsed.error.format(),
       });
     }
-    await upsertRunGoals(req.userId, parsed.data, req.authenticatedUserId);
+    const today = todayInZone(await loadUserTimezone(req.userId));
+    await upsertRunGoals(
+      req.userId,
+      parsed.data,
+      today,
+      req.authenticatedUserId
+    );
     res.json(
       await getRunGoalsWithProgress(req.userId, req.authenticatedUserId)
     );

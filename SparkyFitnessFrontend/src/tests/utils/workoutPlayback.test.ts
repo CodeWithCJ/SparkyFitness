@@ -408,6 +408,54 @@ describe('workoutPlayback utils', () => {
     expect(payload.exercises?.[0]?.sets?.[0]?.distance).toBe(5.2);
   });
 
+  it('keeps what a preset planned next to what was done (#4344)', () => {
+    const presetWith = (targets: Record<string, number | null>) =>
+      ({
+        ...createPresetFixture(),
+        exercises: [
+          {
+            exercise_id: 'exercise-3',
+            exercise_name: 'Treadmill Run',
+            modality: 'duration_distance',
+            sets: [
+              { set_number: 1, duration: 720, distance: 2.414, ...targets },
+            ],
+          },
+        ],
+      }) as unknown as WorkoutPreset;
+    const planned = { duration: 720, distance: 2.414, pace: 298.258, rpe: 8 };
+
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      presetWith({ target_pace: 298.258, target_rpe: 8 }),
+      '2026-04-27'
+    );
+    const ran = [0, 1].reduce(
+      (current, setIndex) =>
+        toggleWorkoutSetCompletion(current, { exerciseIndex: 0, setIndex }),
+      updateWorkoutSetAtPointer(
+        addWorkoutSetToExercise(draft, 0),
+        { exerciseIndex: 0, setIndex: 0 },
+        { duration: 700 }
+      )
+    );
+    const sets = buildPresetSessionCreateRequestFromDraft(ran, 'UTC')
+      .exercises?.[0]?.sets;
+    expect(sets?.[0]).toMatchObject({ duration: 700, planned });
+    // An added set was never planned.
+    expect(sets?.[1]).not.toHaveProperty('planned');
+
+    // A server without targets refuses the key, so it is not sent there.
+    const older = toggleWorkoutSetCompletion(
+      createWorkoutPlaybackDraftFromPreset(presetWith({}), '2026-04-27'),
+      { exerciseIndex: 0, setIndex: 0 }
+    );
+    expect(older.exercises[0]?.sets).toHaveLength(1);
+    expect(
+      buildPresetSessionCreateRequestFromDraft(older, 'UTC').exercises?.[0]
+        ?.sets?.[0]
+    ).not.toHaveProperty('planned');
+  });
+
   it('stamps completed_at on toggle-on and clears it on toggle-off', () => {
     const initialDraft = createWorkoutPlaybackDraftFromPreset(
       createPresetFixture(),
@@ -1082,6 +1130,88 @@ describe('#1995 phase 1 resume lifecycle', () => {
     expect(draft!.exercises[0]!.sets[1]!.completed).toBe(false);
   });
 
+  it('keeps an ordinary session on the standard format', () => {
+    const draft = createWorkoutPlaybackDraftFromSession(
+      buildResumedSession(5)
+    )!;
+    expect(draft.workout_format).toBe('standard');
+    expect(draft.split_clock).toBeUndefined();
+  });
+
+  it('resumes a saved split-clock race on its clock with its target', () => {
+    const saved = buildResumedSession(5);
+    const session = {
+      ...saved,
+      activity_details: [
+        {
+          id: 'detail-1',
+          provider_name: 'sparky',
+          detail_type: 'wod_score',
+          detail_data: {
+            workout_format: 'for_time',
+            kind: 'hybrid_race',
+            target_seconds: 3600,
+            score_type: 'time',
+          },
+        },
+      ],
+      exercises: saved.exercises.map((exercise) => ({
+        ...exercise,
+        sets: exercise.sets.map((set, index) =>
+          index === 0 ? { ...set, started_at: '2026-11-10T16:50:00.000Z' } : set
+        ),
+      })),
+    };
+    const draft = createWorkoutPlaybackDraftFromSession(session)!;
+    expect(draft.workout_format).toBe('for_time');
+    expect(draft.split_clock).toBe(true);
+    expect(draft.split_target_seconds).toBe(3600);
+    expect(draft.split_started_at).toBe('2026-11-10T16:50:00.000Z');
+    expect(draft.exercises[0]!.sets[1]!.completed).toBe(false);
+  });
+
+  it('rewrites a resumed race score with the saved provider and metadata', () => {
+    const session = {
+      ...buildResumedSession(5),
+      activity_details: [
+        {
+          id: 'detail-1',
+          provider_name: 'SparkyFitness',
+          detail_type: 'wod_score',
+          detail_data: {
+            workout_format: 'for_time',
+            kind: 'hybrid_race',
+            score_type: 'time',
+            elapsed_seconds: 300,
+            status: 'scaled',
+            scaling_notes: 'lighter sled',
+          },
+        },
+      ],
+    };
+    const draft = createWorkoutPlaybackDraftFromSession(session)!;
+    const update = buildPresetSessionUpdateRequestFromDraft(draft, 'UTC');
+    expect(update.activity_details).toHaveLength(1);
+    const detail = update.activity_details![0]!;
+    expect(detail.provider_name).toBe('SparkyFitness');
+    expect(detail.detail_type).toBe('wod_score');
+    expect(detail.detail_data).toMatchObject({
+      status: 'scaled',
+      scaling_notes: 'lighter sled',
+    });
+    expect(
+      (detail.detail_data as { elapsed_seconds: number }).elapsed_seconds
+    ).toBeGreaterThan(300);
+  });
+
+  it('sends no score update when resuming an ordinary session', () => {
+    const draft = createWorkoutPlaybackDraftFromSession(
+      buildResumedSession(5)
+    )!;
+    const update = buildPresetSessionUpdateRequestFromDraft(draft, 'UTC');
+    expect(update.activity_details).toBeUndefined();
+  });
+
   it('keeps the stored set rows, sides and volume counting through a resume and finish', () => {
     const draft = createWorkoutPlaybackDraftFromSession(
       buildResumedSession(5)
@@ -1151,6 +1281,27 @@ describe('saved warm-ups in the targets (#3835)', () => {
     ]);
     // With no bar known, the 20 kg warm-up scales too (1/3 of 102.5 is 35).
     expect(weightsOf(saved, lastTime(102.5))).toEqual([35, 67.5, 102.5]);
+  });
+
+  it('keeps the bar remembered for the exercise', () => {
+    const saved = exercise([20, 40, 60]);
+    const inventory = {
+      ...presetInventory('kg'),
+      bars: [
+        ...presetInventory('kg').bars,
+        { id: 'ssb', name: 'SSB', kind: 'barbell' as const, weight: 30 },
+      ],
+    };
+    const link = { bar_id: 'ssb', gym_machine_id: null };
+    const firstWarmup = (withLink: typeof link | null) =>
+      resolveDraftExerciseTargets(saved, lastTime(102.5), {
+        weightUnit: 'kg',
+        workoutFormat: 'standard',
+        inventory,
+        link: withLink,
+      }).exercise.sets[0]?.weight;
+    expect(firstWarmup(link)).toBe(30);
+    expect(firstWarmup(null)).toBe(20);
   });
 
   it('caps a warm-up saved at the working weight under it after a deload', () => {

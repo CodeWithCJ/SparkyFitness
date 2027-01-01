@@ -13,6 +13,8 @@ type StepsBarChartProps = {
   range: HealthTrendDateRange;
   /** The steps goal for each day in `data`, same order; null draws no line. */
   stepsGoals?: (number | null)[];
+  /** Opens this chart's own detailed report. Omitted hides the link. */
+  onSeeMore?: () => void;
 };
 
 const getSteps = (point: StepsDataPoint): number => point.steps;
@@ -46,6 +48,7 @@ const StepsBarChart: React.FC<StepsBarChartProps> = ({
   isError,
   range,
   stepsGoals,
+  onSeeMore,
 }) => {
   const { t } = useTranslation();
 
@@ -71,6 +74,7 @@ const StepsBarChart: React.FC<StepsBarChartProps> = ({
         defaultValue: 'No step data for this period',
       })}
       testIDPrefix="steps-touch-overlay"
+      onSeeMore={onSeeMore}
     />
   );
 };

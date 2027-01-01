@@ -1,22 +1,26 @@
 import {
   foodPhotoEstimateResponseSchema,
   isDayString,
+  lastUserImageSources,
   type FoodPhotoEstimateResponse,
 } from '@workspace/shared';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { ToolCallMessagePart } from '@assistant-ui/react-native';
+import { useAui, type ToolCallMessagePart } from '@assistant-ui/react-native';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import { useEnergyUnit } from '../../hooks/useEnergyUnit';
 import { useMealTypes } from '../../hooks/useMealTypes';
 import type { RootStackParamList } from '../../types/navigation';
+import { chatPhotosToFiles } from '../../utils/chatPhotoFiles';
 import { formatEnergy } from '../../utils/energyUnit';
 import { formatLocalizedNumber } from '../../localization';
 
+const PHOTO_ESTIMATE_TOOL_NAME = 'sparky_analyze_food_image';
+
 /** Chat tools whose result carries a meal estimate the photo flow can review. */
 export const MEAL_ESTIMATE_TOOL_NAMES: readonly string[] = [
-  'sparky_analyze_food_image',
+  PHOTO_ESTIMATE_TOOL_NAME,
   'sparky_estimate_meal_description',
 ];
 
@@ -24,6 +28,8 @@ interface MealEstimateToolResult {
   estimate: FoodPhotoEstimateResponse;
   mealType: string | null;
   entryDate: string | null;
+  /** False for a meal described in words, which has no photo of its own. */
+  fromPhoto: boolean;
 }
 
 /**
@@ -49,7 +55,12 @@ export function readMealEstimateToolResult(
     typeof record.entry_date === 'string' && isDayString(record.entry_date)
       ? record.entry_date
       : null;
-  return { estimate: parsed.data, mealType, entryDate };
+  return {
+    estimate: parsed.data,
+    mealType,
+    entryDate,
+    fromPhoto: part.toolName === PHOTO_ESTIMATE_TOOL_NAME,
+  };
 }
 
 const MAX_LISTED_ITEMS = 6;
@@ -68,9 +79,10 @@ export default function MealEstimateCard({
   const { t } = useTranslation();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const aui = useAui();
   const energyUnit = useEnergyUnit();
   const { mealTypes, isLoading: mealTypesLoading } = useMealTypes();
-  const { estimate, mealType, entryDate } = result;
+  const { estimate, mealType, entryDate, fromPhoto } = result;
   const { totals } = estimate;
 
   const mealTypeId = mealType
@@ -83,13 +95,26 @@ export default function MealEstimateCard({
   // open the review without it.
   const waitingForMealType = Boolean(mealType) && mealTypesLoading;
 
+  // The photo the estimate was made from: the latest one sent before this
+  // message, never one sent after it.
+  const readPhotoUris = (): string[] => {
+    if (!fromPhoto) return [];
+    const { messages } = aui.thread().getState();
+    const ownId = aui.message().getState().id;
+    const own = messages.findIndex((message) => message.id === ownId);
+    if (own < 0) return [];
+    return chatPhotosToFiles(lastUserImageSources(messages.slice(0, own)));
+  };
+
   const openReview = () => {
     if (waitingForMealType) return;
+    const photoUris = readPhotoUris();
     navigation.navigate('FoodPhotoFlow', {
       screen: 'EstimateReview',
       params: {
         estimate,
         request: {},
+        ...(photoUris.length > 0 ? { photoUris } : {}),
         ...(entryDate ? { date: entryDate } : {}),
         ...(mealTypeId ? { mealTypeId } : {}),
       },

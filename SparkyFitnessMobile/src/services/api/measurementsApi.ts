@@ -1,4 +1,4 @@
-import type { ServerConfig } from '../storage';
+import { getActiveServerConfig, type ServerConfig } from '../storage';
 import { apiFetch } from './apiClient';
 import { getCacheRow, putCacheRows } from '../../offline/cacheStore';
 import {
@@ -18,6 +18,7 @@ import type {
   WaterIntakeResponse,
 } from '../../types/measurements';
 import type {
+  CustomCategoryDeleteMode,
   CreateWaterContainerBody,
   UpdateWaterContainerBody,
   DrinkPresetCatalogEntry,
@@ -29,6 +30,7 @@ import type {
   CustomMeasurementRangeRow,
   LatestManualCustomEntry,
   SaveCustomCategoryPayload,
+  UpdateCustomCategoryPayload,
   SaveCustomMeasurementPayload,
 } from '../../types/customMeasurements';
 import { reduceLatestManualEntries } from '../../utils/measurementHistory';
@@ -426,7 +428,7 @@ export const createCustomCategory = async (
 
 export const updateCustomCategory = async (
   id: string,
-  payload: SaveCustomCategoryPayload
+  payload: UpdateCustomCategoryPayload
 ): Promise<CustomCategory> => {
   return apiFetch<CustomCategory>({
     endpoint: `/api/measurements/custom-categories/${id}`,
@@ -437,12 +439,48 @@ export const updateCustomCategory = async (
   });
 };
 
-export const deleteCustomCategory = async (id: string): Promise<void> => {
+export class CustomCategoryArchiveUnsupportedError extends Error {
+  constructor() {
+    super(
+      'Update the server before hiding custom categories so logged history is kept.'
+    );
+    this.name = 'CustomCategoryArchiveUnsupportedError';
+  }
+}
+
+const serverSupportsCategoryArchive = (
+  categories: CustomCategory[] | undefined,
+  id: string
+): boolean => {
+  if (!Array.isArray(categories) || categories.length === 0) return false;
+  const target = categories.find((cat) => cat?.id === id);
+  if (target) return typeof target.is_archived === 'boolean';
+  return categories.every((cat) => typeof cat?.is_archived === 'boolean');
+};
+
+export const deleteCustomCategory = async (
+  id: string,
+  mode: CustomCategoryDeleteMode = 'hide',
+  serverConfig?: ServerConfig
+): Promise<void> => {
+  const config = serverConfig ?? (await getActiveServerConfig());
+  if (!config) {
+    throw new Error('Server configuration not found.');
+  }
+  // Pre-archive servers ignore ?mode=hide and permanently delete the category
+  // and its history. Check the live category payload before sending DELETE.
+  if (mode === 'hide') {
+    const categories = await fetchCustomCategories(config);
+    if (!serverSupportsCategoryArchive(categories, id)) {
+      throw new CustomCategoryArchiveUnsupportedError();
+    }
+  }
   return apiFetch<void>({
-    endpoint: `/api/measurements/custom-categories/${id}`,
+    endpoint: `/api/measurements/custom-categories/${encodeURIComponent(id)}?mode=${mode}`,
     serviceName: 'Measurements API',
     operation: 'delete custom category',
     method: 'DELETE',
+    serverConfig: config,
   });
 };
 
@@ -574,6 +612,9 @@ export const saveCustomMeasurement = async (
       entry_timestamp: payload.entry_timestamp,
       notes: payload.notes,
       source: payload.source,
+      ...(payload.expected_unit !== undefined && {
+        expected_unit: payload.expected_unit,
+      }),
     },
   });
 };

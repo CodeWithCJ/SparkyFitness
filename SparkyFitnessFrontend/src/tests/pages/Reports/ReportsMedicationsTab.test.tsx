@@ -391,6 +391,24 @@ describe('Reports > Symptoms by address', () => {
   });
 });
 
+it('includes hidden measurement categories only with readings in the report range', () => {
+  const active = { id: 'active', name: 'Waist' };
+  const recorded = { id: 'recorded', name: 'Pulse', is_archived: true };
+  mockReportsData = {
+    customCategories: [
+      active,
+      recorded,
+      { id: 'empty', name: 'Steps', is_archived: true },
+    ],
+    customMeasurementsData: [{ category_id: 'recorded', value: '70' }],
+  };
+  renderReports('measurements');
+  expect(mockUseMeasurementChartWidgets).toHaveBeenLastCalledWith(
+    expect.objectContaining({ customCategories: [active, recorded] })
+  );
+  mockReportsData = {};
+});
+
 describe('Reports > Measurements medication marks', () => {
   const lastMarks = () =>
     mockUseMeasurementChartWidgets.mock.calls.at(-1)?.[0].medicationMarks;

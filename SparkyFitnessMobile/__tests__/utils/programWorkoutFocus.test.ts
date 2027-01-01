@@ -1,5 +1,9 @@
+import type { TFunction } from 'i18next';
 import type { IntervalPlan } from '@workspace/shared';
-import { workoutFocus } from '../../src/utils/programWorkoutFocus';
+import {
+  workoutFocus,
+  workoutFocusLabel,
+} from '../../src/utils/programWorkoutFocus';
 
 const step = (
   kind: 'warmup' | 'work' | 'recovery' | 'cooldown',
@@ -65,5 +69,18 @@ describe('workoutFocus', () => {
         steps: [step('work', 1800, 'easy'), step('work', 20, 'stride')],
       })
     ).toEqual({ focus: 'strides', zone: 5 });
+  });
+});
+
+describe('workoutFocusLabel', () => {
+  const t = ((_key: string, options: { defaultValue: string }) =>
+    options.defaultValue) as unknown as TFunction;
+
+  it('words a ride as a ride', () => {
+    expect(workoutFocusLabel(t, 'easy', 'ride')).toBe('Easy ride');
+    expect(workoutFocusLabel(t, 'long', 'ride')).toBe('Long ride');
+    expect(workoutFocusLabel(t, 'tempo', 'ride')).toBe('Tempo ride');
+    expect(workoutFocusLabel(t, 'intervals', 'ride')).toBe('Intervals');
+    expect(workoutFocusLabel(t, 'easy', 'run')).toBe('Easy run');
   });
 });

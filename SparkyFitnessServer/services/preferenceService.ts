@@ -1,6 +1,7 @@
 import preferenceRepository, {
   type FeatureChoicesMergeResult,
 } from '../models/preferenceRepository.js';
+import achievementRepository from '../models/achievementRepository.js';
 import { log } from '../config/logging.js';
 import {
   isValidTimeZone,
@@ -12,8 +13,10 @@ import {
   MAX_CALORIE_SAFETY_FLOOR,
   DEFAULT_CUSTOM_CALORIE_SAFETY_FLOOR,
   CHART_SCALE_MODES,
-  MAX_CRITICAL_POWER_WATTS,
   MIN_CRITICAL_POWER_WATTS,
+  MAX_CRITICAL_POWER_WATTS,
+  MIN_CYCLING_FTP_WATTS,
+  MAX_CYCLING_FTP_WATTS,
   FRONT_OF_PACK_REGIONS,
   TEMPERATURE_UNITS,
   WEIGHT_PREFERENCE_UNITS,
@@ -33,6 +36,9 @@ import {
   MAX_WEIGHT_TREND_EMA_ALPHA,
   MIN_WEIGHT_TREND_EMA_ALPHA,
   WEIGHT_TREND_METHODS,
+  WEEKLY_CALORIE_BUDGET_DEFAULT_SHIFT_PERCENT,
+  WEEKLY_CALORIE_BUDGET_MAX_SHIFT_PERCENT,
+  WEEKLY_CALORIE_BUDGET_MIN_SHIFT_PERCENT,
   type FeatureChoices,
   type FeatureChoicesPatch,
   type UserPreferencesMutator,
@@ -150,6 +156,25 @@ function validateCalorieBurnDedupMode(
     throw Object.assign(
       new Error(
         `Invalid calorie_burn_dedup_mode: '${String(value)}'. Must be one of: ${CALORIE_BURN_DEDUP_MODES.join(', ')}.`
+      ),
+      { status: 400 }
+    );
+  }
+}
+/** Workout refuel: a whole percentage from 0 (off) to 100. */
+function validateWorkoutRefuel(
+  preferences: Pick<UserPreferencesMutator, 'workout_refuel_percentage'>
+): void {
+  const value = preferences.workout_refuel_percentage;
+  if (
+    value !== undefined &&
+    !userPreferencesMutatorSchema.shape.workout_refuel_percentage.safeParse(
+      value
+    ).success
+  ) {
+    throw Object.assign(
+      new Error(
+        'workout_refuel_percentage must be a whole percentage between 0 and 100.'
       ),
       { status: 400 }
     );
@@ -329,6 +354,38 @@ function validateWeightTrendPreferences(
     throw Object.assign(
       new Error(
         `weight_trend_ema_alpha must be a number between ${MIN_WEIGHT_TREND_EMA_ALPHA} and ${MAX_WEIGHT_TREND_EMA_ALPHA}.`
+      ),
+      { status: 400 }
+    );
+  }
+}
+/** Weekly calorie budget: a boolean switch and a whole daily cap within range. */
+function validateWeeklyCalorieBudget(
+  preferences: Pick<
+    UserPreferencesMutator,
+    'weekly_calorie_budget_enabled' | 'weekly_calorie_budget_max_shift_percent'
+  >
+): void {
+  if (
+    preferences.weekly_calorie_budget_enabled !== undefined &&
+    !userPreferencesMutatorSchema.shape.weekly_calorie_budget_enabled.safeParse(
+      preferences.weekly_calorie_budget_enabled
+    ).success
+  ) {
+    throw Object.assign(
+      new Error('weekly_calorie_budget_enabled must be a boolean.'),
+      { status: 400 }
+    );
+  }
+  if (
+    preferences.weekly_calorie_budget_max_shift_percent !== undefined &&
+    !userPreferencesMutatorSchema.shape.weekly_calorie_budget_max_shift_percent.safeParse(
+      preferences.weekly_calorie_budget_max_shift_percent
+    ).success
+  ) {
+    throw Object.assign(
+      new Error(
+        `weekly_calorie_budget_max_shift_percent must be a whole percentage between ${WEEKLY_CALORIE_BUDGET_MIN_SHIFT_PERCENT} and ${WEEKLY_CALORIE_BUDGET_MAX_SHIFT_PERCENT}.`
       ),
       { status: 400 }
     );
@@ -533,23 +590,32 @@ function assertValidGlucoseUnit(
     );
   }
 }
-/** Rejects a critical power outside the supported range; null clears it. */
-function assertValidRunningCriticalPower(
-  preferenceData: Pick<UserPreferencesMutator, 'running_critical_power_watts'>
+/** Rejects a threshold power outside the supported range; null clears it. */
+function assertValidPowerThresholds(
+  preferenceData: Pick<
+    UserPreferencesMutator,
+    'running_critical_power_watts' | 'cycling_ftp_watts'
+  >
 ) {
-  const watts = preferenceData.running_critical_power_watts;
-  if (watts === undefined || watts === null) return;
-  if (
-    !Number.isInteger(watts) ||
-    watts < MIN_CRITICAL_POWER_WATTS ||
-    watts > MAX_CRITICAL_POWER_WATTS
-  ) {
-    throw Object.assign(
-      new Error(
-        `Invalid running_critical_power_watts. Must be a whole number from ${MIN_CRITICAL_POWER_WATTS} to ${MAX_CRITICAL_POWER_WATTS}, or null.`
-      ),
-      { status: 400 }
-    );
+  const limits = [
+    [
+      'running_critical_power_watts',
+      MIN_CRITICAL_POWER_WATTS,
+      MAX_CRITICAL_POWER_WATTS,
+    ],
+    ['cycling_ftp_watts', MIN_CYCLING_FTP_WATTS, MAX_CYCLING_FTP_WATTS],
+  ] as const;
+  for (const [field, min, max] of limits) {
+    const watts = preferenceData[field];
+    if (watts === undefined || watts === null) continue;
+    if (!Number.isInteger(watts) || watts < min || watts > max) {
+      throw Object.assign(
+        new Error(
+          `Invalid ${field}. Must be a whole number from ${min} to ${max}, or null.`
+        ),
+        { status: 400 }
+      );
+    }
   }
 }
 function getDefaultPreferences() {
@@ -572,6 +638,7 @@ function getDefaultPreferences() {
     front_of_pack_region: 'none',
     default_temperature_unit: DEFAULT_TEMPERATURE_UNIT,
     running_critical_power_watts: null,
+    cycling_ftp_watts: null,
     default_glucose_unit: DEFAULT_GLUCOSE_UNIT,
     goal_mode_weekly_change_kg: 0,
     calorie_cycling_mode: 'off',
@@ -579,11 +646,16 @@ function getDefaultPreferences() {
     exercise_macro_split_mode: 'goal',
     exercise_macro_split: [...DEFAULT_EXERCISE_MACRO_SPLIT],
     calorie_burn_dedup_mode: DEFAULT_CALORIE_BURN_DEDUP_MODE,
+    workout_refuel_percentage: 0,
+    use_garmin_step_goal: false,
     breastfeeding_mode: 'off',
     breastfeeding_baby_birth_date: null,
     breastfeeding_kcal_override: null,
     weight_trend_smoothing: DEFAULT_WEIGHT_TREND_METHOD,
     weight_trend_ema_alpha: DEFAULT_WEIGHT_TREND_EMA_ALPHA,
+    weekly_calorie_budget_enabled: false,
+    weekly_calorie_budget_max_shift_percent:
+      WEEKLY_CALORIE_BUDGET_DEFAULT_SHIFT_PERCENT,
     default_food_quantity_mode: DEFAULT_FOOD_QUANTITY_MODE,
     nutrient_display_mode: DEFAULT_NUTRIENT_DISPLAY_MODE,
     default_food_share_public: false,
@@ -629,15 +701,17 @@ async function updateUserPreferences(
     validateCalorieCycling(preferenceData);
     validateExerciseMacroSplit(preferenceData);
     validateCalorieBurnDedupMode(preferenceData);
+    validateWorkoutRefuel(preferenceData);
     await validateBreastfeeding(targetUserId, preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);
+    validateWeeklyCalorieBudget(preferenceData);
     validateFoodLoggingPreferences(preferenceData);
     await validateEnumPreferences(preferenceData);
     assertValidTemperatureUnit(preferenceData);
     normalizeWeightUnitPreference(preferenceData);
     assertValidGlucoseUnit(preferenceData);
-    assertValidRunningCriticalPower(preferenceData);
+    assertValidPowerThresholds(preferenceData);
     const updatedPreferences = await preferenceRepository.updateUserPreferences(
       targetUserId,
       preferenceData
@@ -767,15 +841,17 @@ async function upsertUserPreferences(
     validateCalorieCycling(preferenceData);
     validateExerciseMacroSplit(preferenceData);
     validateCalorieBurnDedupMode(preferenceData);
+    validateWorkoutRefuel(preferenceData);
     await validateBreastfeeding(authenticatedUserId, preferenceData);
     validateBloodAlcoholPreferences(preferenceData);
     validateWeightTrendPreferences(preferenceData);
+    validateWeeklyCalorieBudget(preferenceData);
     validateFoodLoggingPreferences(preferenceData);
     await validateEnumPreferences(preferenceData);
     assertValidTemperatureUnit(preferenceData);
     normalizeWeightUnitPreference(preferenceData);
     assertValidGlucoseUnit(preferenceData);
-    assertValidRunningCriticalPower(preferenceData);
+    assertValidPowerThresholds(preferenceData);
     // Provide a default for calorie_goal_adjustment_mode if it's not present
     if (!preferenceData.calorie_goal_adjustment_mode) {
       preferenceData.calorie_goal_adjustment_mode = 'dynamic';
@@ -821,6 +897,16 @@ async function updateFeatureChoices(
   patch: FeatureChoicesPatch
 ): Promise<FeatureChoicesMergeResult> {
   try {
+    // Nobody stays ranked on a screen they cannot see (Achievements).
+    if (
+      patch.web?.achievements !== undefined ||
+      patch.mobile?.achievements !== undefined
+    )
+      return await achievementRepository.syncLeaderboardVisibility(
+        userId,
+        (client) =>
+          preferenceRepository.mergeFeatureChoices(userId, patch, client)
+      );
     return await preferenceRepository.mergeFeatureChoices(userId, patch);
   } catch (error) {
     log('error', `Error updating feature choices for user ${userId}:`, error);

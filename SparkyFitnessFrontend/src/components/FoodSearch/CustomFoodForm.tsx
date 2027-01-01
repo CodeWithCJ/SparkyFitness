@@ -1,3 +1,4 @@
+import FoodSourceCredit from '@/components/FoodSourceCredit';
 import { useState, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -623,6 +624,10 @@ const CustomFoodForm = ({
                       id="dataSource"
                       readOnly
                       value={getProviderDisplayName(food.provider_type)}
+                      className="mt-1"
+                    />
+                    <FoodSourceCredit
+                      providerType={food.provider_type}
                       className="mt-1"
                     />
                     {food.provider_external_id && food.id ? (

@@ -11,6 +11,8 @@ import { labKeys } from '@/api/keys/labs';
 import type {
   CreateLabResultBody,
   ImportLabReportBody,
+  LabMarkerRef,
+  MergeLabMarkersBody,
   UpdateLabResultBody,
 } from '@workspace/shared';
 
@@ -63,6 +65,108 @@ export const useLabHistory = (
       ),
     },
   });
+
+/** Every result (up to `LAB_HISTORY_LIMIT`), for the by-date view. */
+export const useAllLabResults = (enabled = true) =>
+  useQuery({
+    queryKey: labKeys.allResults(),
+    queryFn: labApi.listAllLabResults,
+    enabled,
+    meta: {
+      errorMessage: i18n.t(
+        'labs.loadFailed',
+        'Could not load your lab results.'
+      ),
+    },
+  });
+
+/** The other names saved by merges; imports use them to pick a marker. */
+export const useLabMarkerAliases = () =>
+  useQuery({
+    queryKey: labKeys.aliases(),
+    queryFn: labApi.listLabMarkerAliases,
+    // A server older than aliases answers 404; import then works as before.
+    // No error message, so a failed read shows nothing.
+    retry: false,
+  });
+
+/** The user's own names for built-in markers, shown in place of the catalog names. */
+export const useLabMarkerNames = () =>
+  useQuery({
+    queryKey: labKeys.names(),
+    queryFn: labApi.listLabMarkerNames,
+    // A server older than built-in names answers 404; the catalog names stay.
+    retry: false,
+  });
+
+/**
+ * Names a built-in marker (`name` null goes back to the catalog name). A name
+ * another marker has is a 409.
+ */
+export const useRenameBuiltinLabMarker = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      key,
+      name,
+    }: {
+      key: string;
+      name: string | null;
+    }): Promise<void> => {
+      if (name === null) await labApi.deleteLabMarkerName(key);
+      else await labApi.setLabMarkerName(key, name);
+    },
+    onSuccess: () => invalidateLabs(queryClient),
+    meta: { silentError: true },
+  });
+};
+
+/** Moves one result to another marker. */
+export const useMoveLabResult = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, to }: { id: string; to: LabMarkerRef }) =>
+      labApi.moveLabResult(id, to),
+    onSuccess: () => invalidateLabs(queryClient),
+    meta: {
+      errorMessage: i18n.t('labs.move.failed', 'Could not move the result.'),
+    },
+  });
+};
+
+/** Whether a rename failed because the user has a marker with that name. */
+export const labMarkerNameTaken = (error: unknown): boolean =>
+  error instanceof HttpApiError && error.status === 409;
+
+/** Renames one of the user's own markers. A taken name is a 409. */
+export const useRenameLabMarker = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      labApi.updateLabMarker(id, { name }),
+    onSuccess: () => invalidateLabs(queryClient),
+    meta: { silentError: true },
+  });
+};
+
+/** Previews (`dry_run`) or runs a merge of markers. */
+export const useMergeLabMarkers = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MergeLabMarkersBody) => labApi.mergeLabMarkers(body),
+    // A failed merge may still have moved results, so a real merge refreshes
+    // the lab data whichever way it ends.
+    onSettled: (_data, _error, body) => {
+      if (!body.dry_run) return invalidateLabs(queryClient);
+    },
+    meta: {
+      errorMessage: i18n.t(
+        'labs.merge.failed',
+        'The merge may not have finished. Your markers were refreshed; check them before trying again.'
+      ),
+    },
+  });
+};
 
 export const useSaveLabResult = () => {
   const queryClient = useQueryClient();

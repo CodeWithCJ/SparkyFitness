@@ -50,5 +50,5 @@ export function useOfflineDiaryDay(date: string) {
     };
   }, [queryClient]);
 
-  return query.data ?? EMPTY;
+  return { ...(query.data ?? EMPTY), isLoading: query.isLoading };
 }

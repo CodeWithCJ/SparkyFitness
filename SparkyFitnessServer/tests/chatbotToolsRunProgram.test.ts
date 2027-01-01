@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
+}));
 vi.mock('../models/runProgramRepository.js', () => ({
   getRunProgram: vi.fn(),
   upsertRunProgram: vi.fn(),
@@ -124,6 +127,20 @@ describe('sparky_manage_run_program', () => {
     expect(text).toContain('4 of 27 workouts done');
     expect(text).toContain('week 2, run 2');
     expect(text).toContain('Repeating week 2.');
+  });
+
+  it('describes a ride program as rides, not runs', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue(
+      program({
+        program_id: 'startRiding',
+        workouts: findProgram('startRiding')!.workouts,
+        next_index: 0,
+      })
+    );
+    const text = await run({ action: 'get_run_program' });
+    expect(text).toContain('week 1, ride 1:');
+    expect(text).toContain('min main set');
+    expect(text).not.toContain('min of running');
   });
 
   it('asks for confirmation and changes nothing without it', async () => {
@@ -509,7 +526,7 @@ describe('sparky_manage_run_program: realign_run_program', () => {
     vi.mocked(adjustRunProgram).mockImplementation(
       async (_u, source, change) => {
         expect(source).toBe('assistant');
-        const result = change({
+        const result = await change({
           workouts: held.workouts,
           next: held.next_index,
           programId: held.program_id,

@@ -48,6 +48,8 @@ describe('measurementRepository.bulkUpsertCustomMeasurements', () => {
     const insertedRow = { id: 'cm-new', value: '42' };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mockClient.query.mockImplementation(async (text: string) => {
+      if (text.includes('FROM custom_categories'))
+        return { rows: [{ id: 'cat-1' }] };
       if (text.includes('INSERT INTO custom_measurements')) {
         return { rows: [insertedRow] };
       }
@@ -79,6 +81,8 @@ describe('measurementRepository.bulkUpsertCustomMeasurements', () => {
     const insertedRow = { id: 'cm-new', value: '20' };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mockClient.query.mockImplementation(async (text: string) => {
+      if (text.includes('FROM custom_categories'))
+        return { rows: [{ id: 'cat-1' }] };
       if (text.includes('INSERT INTO custom_measurements')) {
         return { rows: [insertedRow] };
       }
@@ -110,6 +114,8 @@ describe('measurementRepository.bulkUpsertCustomMeasurements', () => {
     ];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mockClient.query.mockImplementation(async (text: string) => {
+      if (text.includes('FROM custom_categories'))
+        return { rows: [{ id: 'cat-1' }] };
       if (text.includes('INSERT INTO custom_measurements')) {
         return { rows: insertedRows };
       }
@@ -143,6 +149,8 @@ describe('measurementRepository.bulkUpsertCustomMeasurements', () => {
     const updatedRow = { id: 'cm-existing', value: '42' };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mockClient.query.mockImplementation(async (text: string) => {
+      if (text.includes('FROM custom_categories'))
+        return { rows: [{ id: 'cat-1' }] };
       if (text.includes('SELECT id, category_id')) {
         return { rows: [existingRow] };
       }
@@ -173,6 +181,8 @@ describe('measurementRepository.bulkUpsertCustomMeasurements', () => {
   it('rolls back the transaction and rethrows when a write fails', async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mockClient.query.mockImplementation(async (text: string) => {
+      if (text.includes('FROM custom_categories'))
+        return { rows: [{ id: 'cat-1' }] };
       if (text.includes('INSERT INTO custom_measurements')) {
         throw new Error('insert failed');
       }

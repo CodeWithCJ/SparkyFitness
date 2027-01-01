@@ -12,6 +12,11 @@ export const labReportResultSchema = z.object({
   unit: z.string().trim().max(40).nullable(),
   ref_low: z.number().nonnegative().nullable(),
   ref_high: z.number().nonnegative().nullable(),
+  /**
+   * Whether the report marks this result as fasting (for example "Glucose,
+   * Fasting" or an "F" flag). Null or missing when it does not say.
+   */
+  fasting: z.boolean().nullable().optional(),
 });
 
 export const labReportExtractionSchema = z.object({
@@ -21,6 +26,11 @@ export const labReportExtractionSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .nullable(),
+  /**
+   * Whether the whole report says the patient was fasting ("Fasting: Yes").
+   * Null or missing when it does not say.
+   */
+  fasting: z.boolean().nullable().optional(),
   results: z.array(labReportResultSchema).max(200),
 });
 
@@ -44,6 +54,8 @@ export const labReportScanResponseSchema = z.object({
   report: z.object({
     lab_name: z.string().nullable(),
     collected_on: z.string().nullable(),
+    /** Missing from servers that do not read it; treat as not recorded. */
+    fasting: z.boolean().nullable().optional(),
     results: z.array(labReportScanResultSchema),
   }),
 });

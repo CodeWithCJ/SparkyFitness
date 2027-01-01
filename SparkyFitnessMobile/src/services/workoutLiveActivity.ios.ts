@@ -179,6 +179,7 @@ export function computeWorkoutLiveActivityProps(
     | 'plannedSetValues'
     | 'exerciseConfigs'
     | 'coachingSignals'
+    | 'returnEase'
     | 'declinedAdaptive'
     | 'weightUnit'
     | 'exerciseUnits'
@@ -468,6 +469,7 @@ export async function initWorkoutLiveActivity(): Promise<void> {
       // kept the weight from before the progression bump.
       state.exerciseConfigs === prevState.exerciseConfigs &&
       state.coachingSignals === prevState.coachingSignals &&
+      state.returnEase === prevState.returnEase &&
       state.declinedAdaptive === prevState.declinedAdaptive &&
       state.workoutFormat === prevState.workoutFormat
     ) {

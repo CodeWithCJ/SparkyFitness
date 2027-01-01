@@ -675,6 +675,8 @@ jest.mock('@shopify/react-native-skia', () => {
     Path: () => null,
     Line: () => null,
     DashPathEffect: () => null,
+    LinearGradient: () => null,
+    vec: jest.fn((x, y) => ({ x, y })),
     Group: ({ children }) => children,
     Skia: {
       Path: {
@@ -755,6 +757,7 @@ jest.mock('react-native-enriched-markdown', () => {
   const { Text } = require('react-native');
   const Markdown = ({
     markdown,
+    flavor,
     onLinkPress,
     selectable,
     streamingAnimation,
@@ -763,6 +766,7 @@ jest.mock('react-native-enriched-markdown', () => {
       Text,
       {
         testID: 'enriched-markdown',
+        flavor,
         onLinkPress,
         selectable,
         streamingAnimation,

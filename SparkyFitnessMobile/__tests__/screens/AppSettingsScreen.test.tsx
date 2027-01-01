@@ -215,6 +215,7 @@ describe('AppSettingsScreen', () => {
     ['Diary', 'DiarySettings'],
     ['Reports', 'ReportsSettings'],
     ['Quick Actions', 'AddMenuSettings'],
+    ['App Icon Shortcuts', 'AppIconShortcutsSettings'],
   ])('opens %s settings from its row', (label, screenName) => {
     const { getByText } = renderScreen();
 

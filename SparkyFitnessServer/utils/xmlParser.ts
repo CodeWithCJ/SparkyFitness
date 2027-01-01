@@ -20,9 +20,13 @@ export interface XmlElementBudget {
   remaining: number;
 }
 
+/** The most elements one document may hold unless the caller allows more. */
+const DEFAULT_MAX_ELEMENT_COUNT = 200_000;
+
 export function parseXml(
   xmlString: string,
-  sharedBudget?: XmlElementBudget
+  sharedBudget?: XmlElementBudget,
+  maxElementCount = DEFAULT_MAX_ELEMENT_COUNT
 ): XmlNode {
   const MAX_XML_CHARS = 10 * 1024 * 1024;
   if (xmlString.length > MAX_XML_CHARS) {
@@ -147,14 +151,13 @@ export function parseXml(
   }
 
   const MAX_ELEMENT_DEPTH = 128;
-  const MAX_ELEMENT_COUNT = 200_000;
   let elementCount = 0;
 
   function countElement() {
     elementCount += 1;
     if (sharedBudget) sharedBudget.remaining -= 1;
     if (
-      elementCount > MAX_ELEMENT_COUNT ||
+      elementCount > maxElementCount ||
       (sharedBudget && sharedBudget.remaining < 0)
     ) {
       throw new Error(

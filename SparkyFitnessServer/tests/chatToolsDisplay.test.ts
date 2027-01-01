@@ -5,6 +5,7 @@ import {
   chatPreviewValue,
   chatApprovalDescriptionKey,
   chatApprovalState,
+  chatCallApproval,
   chatServerList,
   outsideToolResult,
 } from '@workspace/shared';
@@ -63,6 +64,34 @@ it('does not label an expired unresolved approval as allowed', () => {
   expect(state.status).toBeUndefined();
 });
 
+it('keeps an unanswered approval as cancelled once the chat library drops it', () => {
+  const dropped = { toolCallId: 'call', isError: true };
+  chatCallApproval('m1', { toolCallId: 'call', approval: { id: 'approval' } });
+  const kept = chatCallApproval('m1', dropped);
+  expect(
+    chatApprovalState(kept, undefined, 'error', true, false)
+  ).toMatchObject({ pending: false, title: 'notRun', status: 'cancelled' });
+  expect(chatCallApproval('m2', dropped)).toBeUndefined();
+  expect(chatCallApproval('m1', { toolCallId: 'call' })).toBeUndefined();
+});
+it('keeps an expired approval as expired once the chat library drops it', () => {
+  const approval = { id: 'approval', resolution: 'expired' as const };
+  chatCallApproval('m4', { toolCallId: 'call', approval });
+  expect(chatCallApproval('m4', { toolCallId: 'call', isError: true })).toEqual(
+    approval
+  );
+});
+it('forgets an approval once it is answered, since the call may have run', () => {
+  const call = { toolCallId: 'call', approval: { id: 'approval' } };
+  chatCallApproval('m3', call);
+  chatCallApproval('m3', {
+    ...call,
+    approval: { ...call.approval, approved: true },
+  });
+  expect(
+    chatCallApproval('m3', { toolCallId: 'call', isError: true })
+  ).toBeUndefined();
+});
 it('formats calendar dates in the locale without moving the day, retaining older years', () => {
   const now = new Date('2026-11-13T00:00:00Z');
   expect(chatPreviewValue('2026-01-02', 'en-US', now)).toBe('Jan 2');

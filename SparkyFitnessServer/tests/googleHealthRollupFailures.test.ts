@@ -48,3 +48,43 @@ describe('Google Health daily rollups', () => {
     expect(log).not.toHaveBeenCalledWith('warn', expect.anything());
   });
 });
+
+describe('Google Health daily SpO2 fetch', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('fetches daily-oxygen-saturation and filters by payload date', async () => {
+    const inRange = {
+      dailyOxygenSaturation: {
+        date: { year: 2026, month: 11, day: 1 },
+        averagePercentage: 97.2,
+        lowerBoundPercentage: 94.0,
+        upperBoundPercentage: 99.0,
+      },
+    };
+    const outOfRange = {
+      dailyOxygenSaturation: {
+        date: { year: 2026, month: 10, day: 20 },
+        averagePercentage: 96.0,
+      },
+    };
+    vi.mocked(axios.get).mockResolvedValueOnce({
+      data: { dataPoints: [outOfRange, inRange] },
+    });
+
+    await expect(
+      googleHealthIntegrationService.fetchDailySpO2(
+        'user-1',
+        '2026-10-31',
+        '2026-11-01',
+        'token'
+      )
+    ).resolves.toEqual({ dataPoints: [inRange] });
+    expect(axios.get).toHaveBeenCalledWith(
+      'https://health.googleapis.com/v4/users/me/dataTypes/daily-oxygen-saturation/dataPoints',
+      expect.objectContaining({
+        params: { pageSize: 1000 },
+        headers: { Authorization: 'Bearer token' },
+      })
+    );
+  });
+});

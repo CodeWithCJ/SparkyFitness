@@ -129,7 +129,9 @@ export type WorkoutSetField =
   | 'weight'
   | 'duration'
   | 'rest_time'
-  | 'rpe';
+  | 'rpe'
+  | 'target_pace'
+  | 'target_rpe';
 interface SortableExerciseItemProps {
   ex: SortableExerciseItemData & {
     progression_mode?:
@@ -385,6 +387,12 @@ export const SortableExerciseItem = ({
   const cardioHr =
     ('avg_heart_rate' in ex ? ex.avg_heart_rate : undefined) ?? '';
   const cardioRpe = cardioSet?.rpe ?? '';
+  const targetPace =
+    (cardioSet && 'target_pace' in cardioSet ? cardioSet.target_pace : null) ??
+    null;
+  const targetRpe =
+    (cardioSet && 'target_rpe' in cardioSet ? cardioSet.target_rpe : null) ??
+    null;
 
   const handleCardioSetChange = (
     field: SetFieldKey,
@@ -1297,6 +1305,14 @@ export const SortableExerciseItem = ({
           }
           onRpeChange={(v) =>
             handleCardioSetChange('rpe', v === '' ? null : Number(v))
+          }
+          targetPace={targetPace}
+          targetRpe={targetRpe}
+          onTargetPaceChange={(v) =>
+            handleCardioSetChange('target_pace' as SetFieldKey, v)
+          }
+          onTargetRpeChange={(v) =>
+            handleCardioSetChange('target_rpe' as SetFieldKey, v)
           }
         />
       )}

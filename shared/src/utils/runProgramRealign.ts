@@ -8,10 +8,11 @@ import type {
 } from '../schemas/api/RunProgram.api.zod.ts';
 import { ProgramAdjustError, adjustRunning } from './runProgramAdjust.ts';
 import type { ProgramState } from './runProgramAdjust.ts';
-import { suggestFromBreak } from './runProgramBreak.ts';
+import { gapSettledDay, suggestFromBreak } from './runProgramBreak.ts';
 import {
   planMinutes,
   programActivity,
+  type ProgramActivity,
   runMinutes,
   type ProgramWorkout,
 } from './runPrograms.ts';
@@ -77,7 +78,7 @@ export interface RealignInput {
   /** The local day the plan was last changed on. */
   lastAdjustedDay?: string | null;
   /** A walking program is not eased after a break. */
-  activity?: 'run' | 'walk';
+  activity?: ProgramActivity;
   /** The person's own plan: its week and day only number the workouts. */
   custom?: boolean;
   /** The race distance, when known; otherwise it is read from the longest run. */
@@ -134,6 +135,9 @@ export function realignInputFromProgram(
     | 'last_done_date'
     | 'activity'
     | 'adjustment_log'
+    | 'pauses'
+    | 'time_off_quiet'
+    | 'time_off_handled_on'
   >,
   options: {
     today: string;
@@ -149,11 +153,16 @@ export function realignInputFromProgram(
       runDays: program.run_days,
       startDay: program.start_date,
       endDay: program.end_date,
+      pauses: program.pauses,
     },
     today: options.today,
     doneToday: program.last_done_date === options.today,
     lastDoneDay: program.last_done_date,
-    lastAdjustedDay: options.lastAdjustedDay ?? null,
+    lastAdjustedDay: gapSettledDay(
+      program,
+      options.lastAdjustedDay ?? null,
+      options.today
+    ),
     activity: program.activity ?? programActivity(program.program_id),
     custom: isCustomProgramId(program.program_id),
     distance: options.distance ?? null,
@@ -178,9 +187,10 @@ export class ProgramRealignStaleError extends ProgramAdjustError {}
 /** The race distance a plan builds towards, read from its longest run; null for a walking plan. */
 export function inferRealignDistance(
   workouts: readonly ProgramWorkout[],
-  activity: 'run' | 'walk' = 'run'
+  activity: ProgramActivity = 'run'
 ): RaceDistance | null {
-  if (activity === 'walk') return null;
+  // Only a running plan builds towards a race distance.
+  if (activity !== 'run') return null;
   const peak = workouts.reduce(
     (max, w) => Math.max(max, runMinutes(w.plan)),
     0
@@ -508,8 +518,9 @@ export function realignProgram(input: RealignInput): RealignOutcome {
   );
   const tail = n - tailStart;
 
+  // Easing back after a break cuts running time, so only runs get it.
   const breakOffer =
-    activity === 'walk'
+    activity !== 'run'
       ? null
       : suggestFromBreak({
           lastDoneDay: input.lastDoneDay,

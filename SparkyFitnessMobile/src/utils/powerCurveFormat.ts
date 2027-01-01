@@ -15,3 +15,19 @@ export function powerDurationLabel(t: Translator, seconds: number): string {
         value: Math.round(seconds / 60),
       });
 }
+
+/** Room one duration label such as "10 min" needs without touching the next. */
+const LABEL_WIDTH = 52;
+
+/**
+ * Which of `count` evenly spaced durations get an axis label in a chart this
+ * wide: every one that fits, else every second or third, so labels never run
+ * into each other on a phone.
+ */
+export function powerCurveTicks(count: number, width: number): number[] {
+  const fits = Math.max(1, Math.floor(width / LABEL_WIDTH));
+  const step = width > 0 ? Math.max(1, Math.ceil(count / fits)) : 2;
+  return Array.from({ length: count }, (_, i) => i).filter(
+    (i) => i % step === 0
+  );
+}

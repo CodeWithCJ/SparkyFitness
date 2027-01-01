@@ -785,7 +785,9 @@ enum ContextPayloadMapper {
             startedAt: startedAt,
             armedAt: isoDate(from: payload["armedAt"]),
             capEndsAt: isoDate(from: payload["capEndsAt"]),
-            fromPreset: payload["fromPreset"] as? Bool
+            fromPreset: payload["fromPreset"] as? Bool,
+            splitClock: payload["splitClock"] as? Bool,
+            splitStartedAt: isoDate(from: payload["splitStartedAt"])
         )
     }
 
@@ -824,6 +826,13 @@ enum ContextPayloadMapper {
             }
         }
         return timers
+    }
+
+    /// Split clock: when the phone says the part still to do began. Nil from a
+    /// phone that does not send it.
+    static func partStartedAt(from payload: [String: Any]) -> Date? {
+        guard let ms = doubleValue(payload["partStartedAt"]) else { return nil }
+        return Date(timeIntervalSince1970: ms / 1000)
     }
 
     /// Current weight/reps targets for the live session's sets. `revision`

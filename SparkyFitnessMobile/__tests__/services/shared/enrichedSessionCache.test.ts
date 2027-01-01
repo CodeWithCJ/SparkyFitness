@@ -11,21 +11,15 @@ import {
   sessionTelemetryKey,
   shouldCacheEnrichedSession,
 } from '../../../src/services/shared/enrichedSessionCache';
-import { getActiveServerConfigId } from '../../../src/services/storage';
-
-jest.mock('../../../src/services/storage', () => ({
-  getActiveServerConfigId: jest.fn(),
-}));
-
-const mockActiveConfig = getActiveServerConfigId as jest.Mock;
-const keyFor = (scope: string) => `@SparkyFitness/enrichedSessions.v2:${scope}`;
+const profileA = 'wb:destination-a:';
+const profileB = 'wb:destination-b:';
+const keyFor = (scope: string) => `@SparkyFitness/enrichedSessions.v3:${scope}`;
 const v1KeyFor = (scope: string) => `@SparkyFitness/enrichedSessions:${scope}`;
 
 describe('enrichedSessionCache', () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
     _resetEnrichedSessionCacheForTests();
-    mockActiveConfig.mockResolvedValue('server-a');
   });
 
   describe('sessionTelemetryKey', () => {
@@ -43,25 +37,21 @@ describe('enrichedSessionCache', () => {
 
   describe('per-server scoping', () => {
     it("does not let one server's keys suppress collection for another", async () => {
-      await markEnrichedSessions(['rec-1:m']);
-      expect(await hasEnrichedSession('rec-1:m')).toBe(true);
+      await markEnrichedSessions(profileA, ['rec-1:m']);
+      expect(await hasEnrichedSession(profileA, 'rec-1:m')).toBe(true);
 
       // The user switches to a second server. That server has never received
       // this session's telemetry, so it must be collected again — otherwise it
       // only ever gets the summary, with no window that re-covers it.
-      mockActiveConfig.mockResolvedValue('server-b');
-      expect(await hasEnrichedSession('rec-1:m')).toBe(false);
+      expect(await hasEnrichedSession(profileB, 'rec-1:m')).toBe(false);
 
       // Switching back still sees the original server's entry.
-      mockActiveConfig.mockResolvedValue('server-a');
-      expect(await hasEnrichedSession('rec-1:m')).toBe(true);
+      expect(await hasEnrichedSession(profileA, 'rec-1:m')).toBe(true);
     });
 
-    it('writes under the active config key', async () => {
-      await markEnrichedSessions(['rec-1:m']);
-      expect(await AsyncStorage.getItem(keyFor('server-a'))).toContain(
-        'rec-1:m'
-      );
+    it('writes under the verified destination key', async () => {
+      await markEnrichedSessions(profileA, ['rec-1:m']);
+      expect(await AsyncStorage.getItem(keyFor(profileA))).toContain('rec-1:m');
     });
 
     it('never reads the unscoped key this cache first shipped with', async () => {
@@ -72,7 +62,7 @@ describe('enrichedSessionCache', () => {
 
       // A legacy entry means "some server has it", which is exactly the
       // ambiguity scoping removes — re-collecting is the safe direction.
-      expect(await hasEnrichedSession('legacy:m')).toBe(false);
+      expect(await hasEnrichedSession(profileA, 'legacy:m')).toBe(false);
       expect(
         await AsyncStorage.getItem('@SparkyFitness/enrichedSessions')
       ).toBeNull();
@@ -86,7 +76,7 @@ describe('enrichedSessionCache', () => {
         JSON.stringify(['rec-1:m'])
       );
 
-      expect(await hasEnrichedSession('rec-1:m')).toBe(false);
+      expect(await hasEnrichedSession(profileA, 'rec-1:m')).toBe(false);
     });
 
     it('sweeps the v1 per-server keys so they do not linger', async () => {
@@ -99,7 +89,7 @@ describe('enrichedSessionCache', () => {
         JSON.stringify(['rec-2:m'])
       );
 
-      await hasEnrichedSession('anything');
+      await hasEnrichedSession(profileA, 'anything');
 
       expect(await AsyncStorage.getItem(v1KeyFor('server-a'))).toBeNull();
       expect(await AsyncStorage.getItem(v1KeyFor('server-b'))).toBeNull();
@@ -108,25 +98,57 @@ describe('enrichedSessionCache', () => {
     it('leaves unrelated app keys alone while sweeping', async () => {
       await AsyncStorage.setItem('@SparkyFitness/app-preferences', '{"a":1}');
 
-      await hasEnrichedSession('anything');
+      await hasEnrichedSession(profileA, 'anything');
 
       expect(await AsyncStorage.getItem('@SparkyFitness/app-preferences')).toBe(
         '{"a":1}'
       );
     });
 
-    it('falls back to an unscoped bucket when no server is configured', async () => {
-      mockActiveConfig.mockResolvedValue(null);
-      await markEnrichedSessions(['rec-1:m']);
-      expect(await AsyncStorage.getItem(keyFor('none'))).toContain('rec-1:m');
+    it('discards v2 connection receipts without assigning them to the next login', async () => {
+      const legacy = '@SparkyFitness/enrichedSessions.v2:server-a';
+      await AsyncStorage.setItem(legacy, JSON.stringify(['old:m']));
+      expect(await hasEnrichedSession(profileA, 'old:m')).toBe(false);
+      expect(await AsyncStorage.getItem(legacy)).toBeNull();
     });
 
-    it("treats a failed config lookup as a miss rather than another server's hit", async () => {
-      await markEnrichedSessions(['rec-1:m']);
-      _resetEnrichedSessionCacheForTests();
-      mockActiveConfig.mockRejectedValue(new Error('storage unavailable'));
+    it('never reuses or stores receipts for an unverified run', async () => {
+      await markEnrichedSessions(profileA, ['rec:m']);
+      await markEnrichedSessions(undefined, ['unverified:m']);
+      expect(await hasEnrichedSession(undefined, 'rec:m')).toBe(false);
+      expect(await hasAnyEnrichedSessions(undefined)).toBe(false);
+      expect((await enrichedSessionOrder(undefined)).size).toBe(0);
+      expect(await AsyncStorage.getAllKeys()).toEqual([keyFor(profileA)]);
+    });
 
-      expect(await hasEnrichedSession('rec-1:m')).toBe(false);
+    it('keeps queued uploads and forced refresh ordering with the initiating profile after restart', async () => {
+      await Promise.all([
+        markEnrichedSessions(profileA, ['a:m']),
+        markEnrichedSessions(profileB, ['b:m']),
+        markEnrichedSessions(profileA, ['a2:m']),
+      ]);
+      _resetEnrichedSessionCacheForTests();
+      expect([...(await enrichedSessionOrder(profileB)).keys()]).toEqual([
+        'b:m',
+      ]);
+      expect([...(await enrichedSessionOrder(profileA)).keys()]).toEqual([
+        'a:m',
+        'a2:m',
+      ]);
+    });
+
+    it('returns the correct snapshot when two profile reads finish out of order', async () => {
+      await AsyncStorage.setItem(keyFor(profileB), JSON.stringify(['b:m']));
+      let resolve!: (raw: string | null) => void;
+      const delayed = new Promise<string | null>((done) => {
+        resolve = done;
+      });
+      jest.mocked(AsyncStorage.getItem).mockImplementationOnce(() => delayed);
+      const a = hasEnrichedSession(profileA, 'a:m');
+      expect(await hasEnrichedSession(profileB, 'b:m')).toBe(true);
+      resolve(JSON.stringify(['a:m']));
+      expect(await a).toBe(true);
+      expect(await hasEnrichedSession(profileB, 'a:m')).toBe(false);
     });
   });
 
@@ -136,28 +158,27 @@ describe('enrichedSessionCache', () => {
       // the cache, then both write — an unserialised merge computes from a
       // stale base and discards the other run's keys.
       await Promise.all([
-        markEnrichedSessions(['run-a:m']),
-        markEnrichedSessions(['run-b:m']),
+        markEnrichedSessions(profileA, ['run-a:m']),
+        markEnrichedSessions(profileA, ['run-b:m']),
       ]);
 
-      expect(await hasEnrichedSession('run-a:m')).toBe(true);
-      expect(await hasEnrichedSession('run-b:m')).toBe(true);
+      expect(await hasEnrichedSession(profileA, 'run-a:m')).toBe(true);
+      expect(await hasEnrichedSession(profileA, 'run-b:m')).toBe(true);
 
       _resetEnrichedSessionCacheForTests();
-      expect(await hasEnrichedSession('run-a:m')).toBe(true);
-      expect(await hasEnrichedSession('run-b:m')).toBe(true);
+      expect(await hasEnrichedSession(profileA, 'run-a:m')).toBe(true);
+      expect(await hasEnrichedSession(profileA, 'run-b:m')).toBe(true);
     });
 
     it('keeps committing after one commit fails', async () => {
-      const setItem = jest
-        .spyOn(AsyncStorage, 'setItem')
+      jest
+        .mocked(AsyncStorage.setItem)
         .mockRejectedValueOnce(new Error('disk full'));
 
-      await markEnrichedSessions(['run-a:m']);
-      await markEnrichedSessions(['run-b:m']);
+      await markEnrichedSessions(profileA, ['run-a:m']);
+      await markEnrichedSessions(profileA, ['run-b:m']);
 
-      expect(await hasEnrichedSession('run-b:m')).toBe(true);
-      setItem.mockRestore();
+      expect(await hasEnrichedSession(profileA, 'run-b:m')).toBe(true);
     });
   });
 
@@ -167,35 +188,39 @@ describe('enrichedSessionCache', () => {
         { length: MAX_ENRICHED_SESSION_KEYS + 10 },
         (_, i) => `rec-${i}:m`
       );
-      await markEnrichedSessions(keys);
+      await markEnrichedSessions(profileA, keys);
 
-      expect(await hasEnrichedSession('rec-0:m')).toBe(false);
+      expect(await hasEnrichedSession(profileA, 'rec-0:m')).toBe(false);
       expect(
-        await hasEnrichedSession(`rec-${MAX_ENRICHED_SESSION_KEYS + 9}:m`)
+        await hasEnrichedSession(
+          profileA,
+          `rec-${MAX_ENRICHED_SESSION_KEYS + 9}:m`
+        )
       ).toBe(true);
     });
 
     it('re-adding an existing key moves it to the newest end', async () => {
-      await markEnrichedSessions(['keep:m']);
+      await markEnrichedSessions(profileA, ['keep:m']);
       await markEnrichedSessions(
+        profileA,
         Array.from(
           { length: MAX_ENRICHED_SESSION_KEYS - 1 },
           (_, i) => `rec-${i}:m`
         )
       );
-      await markEnrichedSessions(['keep:m']);
-      await markEnrichedSessions(['newest:m']);
+      await markEnrichedSessions(profileA, ['keep:m']);
+      await markEnrichedSessions(profileA, ['newest:m']);
 
-      expect(await hasEnrichedSession('keep:m')).toBe(true);
+      expect(await hasEnrichedSession(profileA, 'keep:m')).toBe(true);
     });
   });
 
   it('clearEnrichedSessions drops the active scope', async () => {
-    await markEnrichedSessions(['rec-1:m']);
-    await clearEnrichedSessions();
+    await markEnrichedSessions(profileA, ['rec-1:m']);
+    await clearEnrichedSessions(profileA);
 
-    expect(await hasEnrichedSession('rec-1:m')).toBe(false);
-    expect(await AsyncStorage.getItem(keyFor('server-a'))).toBeNull();
+    expect(await hasEnrichedSession(profileA, 'rec-1:m')).toBe(false);
+    expect(await AsyncStorage.getItem(keyFor(profileA))).toBeNull();
   });
 
   describe('hasHeartRateTelemetry', () => {
@@ -307,31 +332,26 @@ describe('hasAnyEnrichedSessions', () => {
   });
 
   it('is false before anything has been collected', async () => {
-    mockActiveConfig.mockResolvedValue('server-1');
-    expect(await hasAnyEnrichedSessions()).toBe(false);
+    expect(await hasAnyEnrichedSessions(profileA)).toBe(false);
   });
 
   it('is true once a session is recorded', async () => {
-    mockActiveConfig.mockResolvedValue('server-1');
-    await markEnrichedSessions(['rec-1:m']);
-    expect(await hasAnyEnrichedSessions()).toBe(true);
+    await markEnrichedSessions(profileA, ['rec-1:m']);
+    expect(await hasAnyEnrichedSessions(profileA)).toBe(true);
   });
 
   it('is false again after the cache is cleared', async () => {
-    mockActiveConfig.mockResolvedValue('server-1');
-    await markEnrichedSessions(['rec-1:m']);
-    await clearEnrichedSessions();
-    expect(await hasAnyEnrichedSessions()).toBe(false);
+    await markEnrichedSessions(profileA, ['rec-1:m']);
+    await clearEnrichedSessions(profileA);
+    expect(await hasAnyEnrichedSessions(profileA)).toBe(false);
   });
 
   it('is scoped per server, like the rest of the cache', async () => {
-    mockActiveConfig.mockResolvedValue('server-1');
-    await markEnrichedSessions(['rec-1:m']);
-    expect(await hasAnyEnrichedSessions()).toBe(true);
+    await markEnrichedSessions(profileA, ['rec-1:m']);
+    expect(await hasAnyEnrichedSessions(profileA)).toBe(true);
 
     _resetEnrichedSessionCacheForTests();
-    mockActiveConfig.mockResolvedValue('server-2');
-    expect(await hasAnyEnrichedSessions()).toBe(false);
+    expect(await hasAnyEnrichedSessions(profileB)).toBe(false);
   });
 });
 
@@ -345,24 +365,21 @@ describe('enrichedSessionOrder', () => {
   });
 
   it('is empty before anything has been collected', async () => {
-    mockActiveConfig.mockResolvedValue('server-1');
-    expect((await enrichedSessionOrder()).size).toBe(0);
+    expect((await enrichedSessionOrder(profileA)).size).toBe(0);
   });
 
   it('ranks least recently collected first', async () => {
-    mockActiveConfig.mockResolvedValue('server-1');
-    await markEnrichedSessions(['a:1', 'b:1', 'c:1']);
-    const order = await enrichedSessionOrder();
+    await markEnrichedSessions(profileA, ['a:1', 'b:1', 'c:1']);
+    const order = await enrichedSessionOrder(profileA);
     expect(order.get('a:1')).toBeLessThan(order.get('b:1') as number);
     expect(order.get('b:1')).toBeLessThan(order.get('c:1') as number);
   });
 
   it('moves a re-collected session to the back, so the next run skips past it', async () => {
-    mockActiveConfig.mockResolvedValue('server-1');
-    await markEnrichedSessions(['a:1', 'b:1', 'c:1']);
+    await markEnrichedSessions(profileA, ['a:1', 'b:1', 'c:1']);
     // A forced run re-reads the oldest, "a", and re-commits it.
-    await markEnrichedSessions(['a:1']);
-    const order = await enrichedSessionOrder();
+    await markEnrichedSessions(profileA, ['a:1']);
+    const order = await enrichedSessionOrder(profileA);
     // "b" is now the least recently collected, so the next forced run takes it
     // rather than "a" again.
     expect(order.get('b:1')).toBe(0);
@@ -370,9 +387,8 @@ describe('enrichedSessionOrder', () => {
   });
 
   it('leaves a never-collected session outranking every cached one', async () => {
-    mockActiveConfig.mockResolvedValue('server-1');
-    await markEnrichedSessions(['a:1']);
-    const order = await enrichedSessionOrder();
+    await markEnrichedSessions(profileA, ['a:1']);
+    const order = await enrichedSessionOrder(profileA);
     // Absent from the map: callers rank it -1, ahead of position 0.
     expect(order.has('never-seen:1')).toBe(false);
     expect(order.get('a:1')).toBe(0);

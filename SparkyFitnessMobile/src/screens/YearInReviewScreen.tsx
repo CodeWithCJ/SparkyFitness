@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import ShareRow from '../components/share/ShareRow';
 import {
   ActivityIndicator,
   Pressable,
@@ -540,6 +541,11 @@ const YearInReviewScreen: React.FC<
             </View>
           )}
         </View>
+        {data && slide ? (
+          <View className="px-4" style={{ paddingBottom: insets.bottom }}>
+            <ShareRow request={{ kind: 'year', data }} />
+          </View>
+        ) : null}
       </ScrollView>
     </View>
   );

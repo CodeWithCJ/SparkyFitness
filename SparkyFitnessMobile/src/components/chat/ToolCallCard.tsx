@@ -55,7 +55,9 @@ export default function ToolCallCard({ part }: { part: ToolCallMessagePart }) {
 
   const status = deriveStatus(part);
   const finishedRunProgramCall =
-    part.toolName === 'sparky_manage_run_program' && status === 'complete';
+    (part.toolName === 'sparky_manage_run_program' ||
+      part.toolName === 'sparky_plan_season') &&
+    status === 'complete';
   // The assistant may have moved or paused the program: refresh what the Record
   // screen and the weekly reminders are built from.
   useEffect(() => {

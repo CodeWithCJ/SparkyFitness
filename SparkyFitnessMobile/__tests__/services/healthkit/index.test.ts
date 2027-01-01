@@ -3548,8 +3548,12 @@ describe('handleWorkout telemetry cache handoff and budget allocation', () => {
     mockQueryQuantitySamples.mockResolvedValue([]);
   });
 
-  const readWorkouts = async (budget: number) => {
-    const ctx = createTelemetryRunContext({ budget, interactive: true });
+  const readWorkouts = async (budget: number, importScope = 'owner') => {
+    const ctx = createTelemetryRunContext({
+      budget,
+      interactive: true,
+      importScope,
+    });
     await readHealthRecordsDetailed(
       'Workout',
       new Date(hoursAgo(48)),
@@ -3616,8 +3620,9 @@ describe('handleWorkout telemetry cache handoff and budget allocation', () => {
       workout('already', r1),
       workout('fresh', r2),
     ]);
-    await markEnrichedSessions([`already:${r1}:v2`]);
+    await markEnrichedSessions('owner', [`already:${r1}:v2`]);
 
     expect(await readWorkouts(1)).toEqual([`fresh:${r2}:v2`]);
+    expect(await readWorkouts(1, 'second')).toEqual([`already:${r1}:v2`]);
   });
 });

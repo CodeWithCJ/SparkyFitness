@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { formatWaterContainerPressLabel } from '@workspace/shared';
 import { convertMlToSelectedUnit } from '@/utils/nutritionCalculations';
 import type { WaterContainer } from '@/types/settings';
 
@@ -25,26 +26,19 @@ export function describeContainerPress(
     | 'linked_quantity'
     | 'linked_variant_serving_size'
     | 'linked_variant_serving_unit'
-  >,
-  options: { nonMlDecimals?: number } = {}
+  > &
+    Partial<Pick<WaterContainer, 'servings_per_container'>>,
+  options: { nonMlDecimals?: number; perServing?: boolean } = {}
 ): string {
-  const { nonMlDecimals = 2 } = options;
+  const { nonMlDecimals = 2, perServing = false } = options;
 
-  if (container.linked_food_id) {
-    const unit = container.linked_variant_serving_unit || '';
-    const quantity = Number(container.linked_quantity ?? 1);
-    if (unit && Number.isFinite(quantity) && quantity > 0) {
-      return `${Number(quantity.toFixed(2))} ${unit}`;
-    }
-    const servingSize = Number(container.linked_variant_serving_size);
-    if (unit && Number.isFinite(servingSize) && servingSize > 0) {
-      return `${servingSize} ${unit}`;
-    }
-    return container.linked_food_name || '';
-  }
-
-  const volume = convertMlToSelectedUnit(container.volume, container.unit);
-  return `${volume.toFixed(container.unit === 'ml' ? 0 : nonMlDecimals)} ${container.unit}`;
+  return formatWaterContainerPressLabel(container, {
+    perServing,
+    convertMlToUnit: convertMlToSelectedUnit,
+    formatLinkedNumber: (value) => String(Number(value.toFixed(2))),
+    formatVolumeNumber: (value, unit) =>
+      value.toFixed(unit === 'ml' ? 0 : nonMlDecimals),
+  });
 }
 
 /** "Linked meal: Shake (1 serving) • Breakfast" for a meal-linked drink (#2898). */

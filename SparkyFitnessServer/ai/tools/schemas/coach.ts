@@ -49,7 +49,9 @@ export const DetectPatternsSchema = DaysRangeSchema.extend({
     .min(1)
     .max(90)
     .default(30)
-    .describe('Number of days to analyze for patterns (1-90)'),
+    .describe(
+      'Accepted for compatibility and ignored: patterns always use the last 90 days'
+    ),
 }).strict();
 
 export const GenerateCoachingPlanSchema = z

@@ -7,7 +7,7 @@ import { useTemperatureUnit } from '../../hooks/useTemperatureUnit';
 import type { HeatConditions } from '../../hooks/useHeatConditions';
 import RecordingSwitchRow from './RecordingSwitchRow';
 
-const degrees = (
+export const degrees = (
   t: TFunction,
   celsius: number,
   unit: TemperatureUnit

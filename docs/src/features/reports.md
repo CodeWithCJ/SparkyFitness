@@ -236,7 +236,7 @@ While Oral care is turned off on the website (**Settings → Features**), the **
 
 ![A custom report built from a formula](/screenshots/reports/custom.png)
 
-The **Custom** tab (web only) lets you build your own chart instead of waiting for one to be added. The mobile app shows the reports you saved here under **Reports → Custom charts**: pick a report and a range to see its chart and summary. Tap **New report** (or **Edit** on a chart) to create, change or delete a report in the app: give it a name, choose whether values are grouped by day, week or month, and add up to six metrics, measurements of your own or formulas, each with its own axis, chart type, colour, smoothing and optional trend line. Under **Mark medication changes**, switch on the medications to mark. Tab placements and templates are set on the website; editing a report in the app keeps them as they were. Turn on **Show on Dashboard** for a chart (up to three) to add it to the Health Trends on your Dashboard; it follows the 7, 30 or 90 day choice there. You can also pin them in **Dashboard Settings → Health Trends**, where the up and down buttons set their order; pins are kept on that phone only.
+The **Custom** tab (web only) lets you build your own chart instead of waiting for one to be added. The mobile app shows the reports you saved here under **Reports → Custom charts**: pick a report and a range to see its chart and summary. Tap **New report** (or **Edit** on a chart) to create, change or delete a report in the app: give it a name, choose whether values are grouped by day, week or month, and add up to six metrics, measurements of your own or formulas, each with its own axis, chart type, colour, smoothing and optional trend line. Under **Mark medication changes**, switch on the medications to mark. Tab placements and templates are set on the website; editing a report in the app keeps them as they were. Turn on **Show on Dashboard** for a chart (up to three) to add it to the Health Trends on your Dashboard; it follows the 7, 30 or 90 day choice there. To manage pins, go to **Settings → App Settings → Dashboard → Dashboard pages** and tap the page with the **Health Trends** card. Select the card, tap **Health Trends**, then use the switches under **Custom charts** to pin or unpin them. The up and down buttons set their order. Pins stay on that phone.
 
 - **Pick up to six series.** Each is either a tracked metric or a **formula** over them, for example `calories / steps` or `protein * 4 / calories * 100`. The metrics are the ones [Compare](#compare) uses, **blood pressure** among them (top and bottom numbers and the **cuff's pulse**, the day's average of manual and synced readings), plus:
   - estimated **expenditure** and raw scale **weight**,
@@ -278,6 +278,23 @@ The **Compare** tab answers one question: does one thing go with another? Build 
 ![The Compare report](/screenshots/reports/compare.png)
 
 The answer is a plain sentence, a chart over time and a table of the days behind it, with a note on how sure the answer is. A question about something that is turned off leaves both lists while it is off, and comes back with the feature.
+
+**What affects me** sits above the question. It checks the last 90 days of your own logs and lists up to five things that seem to go with better or worse time asleep, sleep score, overnight HRV, resting heart rate, mood or energy. It shows nothing rather than a weak finding, and these are links, not proof that one causes the other.
+
+![The What affects me card with four findings and the quick log](/screenshots/reports/cards/what-affects-me.png)
+
+| Control | What it does |
+|---|---|
+| A finding | Says what differed, with the days on each side. It opens the same question in Compare. |
+| A routine finding | Opens the average on the days you did it and the days you didn't. |
+| **needs … more days** | Shown when there is nothing to list: what the closest things still need before they can be checked. |
+| **Quick log**: **Today** / **Yesterday** | Picks the day you are answering for. |
+| **Yes** / **No** | Answers a routine due that day. A **No** counts as a day without it. |
+| **Something to track** and **Track** | Adds a daily yes/no [routine](/features/check-in), such as *Sauna*. |
+| **+ Late meal**, **+ Screen in bed**, **+ Nap** | Adds that routine in one tap. |
+| **Back to What affects me** | Shown while a question is open. |
+
+It checks your routines (the 10 you log most), caffeine, alcohol, protein, meditation, training load, workout minutes, steps and bedtime. A routine's due day counts as not done when you answered no, or logged any routine that day; other days are left out. Turned-off features are not checked, and cycle data never is. The quick log is shown only while Routines is on. The AI assistant answers pattern questions from these same findings.
 
 To see what changed around a medication, open the timing menu and choose **Started, changed or stopped** under **Since a medication**:
 

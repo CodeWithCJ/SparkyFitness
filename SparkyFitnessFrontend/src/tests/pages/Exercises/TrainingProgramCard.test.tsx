@@ -165,4 +165,15 @@ describe('TrainingProgramCard', () => {
     ).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
   });
+
+  it('says the next workout waits while time off is on', () => {
+    setup({
+      start_date: '2026-09-01',
+      pauses: [{ start: '2026-10-12', end: null }],
+    });
+    expect(
+      screen.getByText('Your next workout waits until your time off ends.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/scheduled from today/)).toBeNull();
+  });
 });

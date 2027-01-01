@@ -1,4 +1,5 @@
 import {
+  customProgramStyle,
   MAX_CUSTOM_PROGRAM_WORKOUTS,
   type RunProgram,
   type CustomRunProgramInput,
@@ -73,7 +74,7 @@ export function draftFromProgram(
  * since a custom plan has no weeks to say where a workout came from.
  */
 export function draftFromBuiltIn(
-  program: RunProgram,
+  program: Omit<RunProgram, 'activity'> & { activity: DraftActivity },
   name: string,
   titleOf: (workout: RunProgram['workouts'][number]) => string
 ): ProgramDraft {
@@ -93,7 +94,7 @@ export function draftFromBuiltIn(
 }
 
 export function draftToInput(draft: ProgramDraft): CustomRunProgramInput {
-  const style = draft.activity === 'walk' ? 'briskWalk' : 'runWalk';
+  const style = customProgramStyle(draft.activity);
   return {
     name: draft.name.trim(),
     activity: draft.activity,

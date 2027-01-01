@@ -21,14 +21,22 @@ export function useExerciseDashboard(
   }, [queryClient]);
   const { startDate, endDate } = useTrendRangeBounds(range, refresh, custom);
 
-  const query = useQuery({
-    queryKey: exerciseDashboardQueryKey(startDate, endDate),
-    queryFn: () => fetchExerciseDashboard(startDate, endDate),
-  });
-
+  const query = useExerciseDashboardWindow(startDate, endDate);
   return {
     data: query.data,
     isLoading: query.isLoading,
     isError: query.isError,
   };
+}
+
+export function useExerciseDashboardWindow(
+  startDate: string,
+  endDate: string,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: exerciseDashboardQueryKey(startDate, endDate),
+    queryFn: () => fetchExerciseDashboard(startDate, endDate),
+    enabled,
+  });
 }

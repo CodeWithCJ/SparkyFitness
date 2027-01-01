@@ -1,3 +1,8 @@
+const account = {
+  key: (name: string) => name,
+  current: () => true,
+  check: () => {},
+};
 import {
   saveQuantitySample,
   deleteObjects,
@@ -64,7 +69,7 @@ describe('isOwnWrittenVo2Sample', () => {
 
 describe('writeVo2MaxForDate', () => {
   it('saves the estimate in ml/(kg*min) with the marker, once', async () => {
-    await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
+    await writeVo2MaxForDate(account, DATE, 47.5, 1, AFTER);
     expect(mockSave).toHaveBeenCalledWith(
       'HKQuantityTypeIdentifierVO2Max',
       'ml/(kg*min)',
@@ -75,18 +80,18 @@ describe('writeVo2MaxForDate', () => {
     );
     expect(store[`writebackVo2MaxUuids:${DATE}`]).toEqual(['u1']);
 
-    await writeVo2MaxForDate(DATE, 47.5, 2, AFTER);
+    await writeVo2MaxForDate(account, DATE, 47.5, 2, AFTER);
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
   it('waits for noon on the day itself', async () => {
-    await writeVo2MaxForDate(DATE, 47.5, 1, MORNING);
+    await writeVo2MaxForDate(account, DATE, 47.5, 1, MORNING);
     expect(mockSave).not.toHaveBeenCalled();
   });
 
   it('replaces the sample when the estimate changes', async () => {
-    await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
-    await writeVo2MaxForDate(DATE, 48.1, 2, AFTER);
+    await writeVo2MaxForDate(account, DATE, 47.5, 1, AFTER);
+    await writeVo2MaxForDate(account, DATE, 48.1, 2, AFTER);
     expect(mockDelete).toHaveBeenCalledWith('HKQuantityTypeIdentifierVO2Max', {
       uuids: ['u1'],
     });
@@ -94,17 +99,19 @@ describe('writeVo2MaxForDate', () => {
   });
 
   it('removes the sample when the day no longer has an estimate', async () => {
-    await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
-    await writeVo2MaxForDate(DATE, null, 2, AFTER);
+    await writeVo2MaxForDate(account, DATE, 47.5, 1, AFTER);
+    await writeVo2MaxForDate(account, DATE, null, 2, AFTER);
     expect(mockDelete).toHaveBeenCalledTimes(1);
     expect(mockSave).toHaveBeenCalledTimes(1);
     expect(store[`writebackVo2MaxUuids:${DATE}`]).toEqual([]);
   });
 
-  it('keeps the old sample and signature when deleting it fails', async () => {
-    await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
+  it('keeps the old sample and invalidates the signature when deleting it fails', async () => {
+    await writeVo2MaxForDate(account, DATE, 47.5, 1, AFTER);
     mockDelete.mockRejectedValueOnce(new Error('locked'));
-    await writeVo2MaxForDate(DATE, 48.1, 2, AFTER);
+    await expect(
+      writeVo2MaxForDate(account, DATE, 48.1, 2, AFTER)
+    ).rejects.toThrow('locked');
     expect(mockSave).toHaveBeenCalledTimes(1);
     expect(store[`writebackVo2MaxUuids:${DATE}`]).toEqual(['u1']);
     expect(store[`writebackVo2MaxSig:${DATE}`]).toBe('');
@@ -112,7 +119,7 @@ describe('writeVo2MaxForDate', () => {
 
   it('leaves a day alone when another app has a reading on it', async () => {
     mockQuery.mockResolvedValue([{ quantity: 52, metadata: {} }]);
-    await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
+    await writeVo2MaxForDate(account, DATE, 47.5, 1, AFTER);
     expect(mockSave).not.toHaveBeenCalled();
   });
 
@@ -120,14 +127,14 @@ describe('writeVo2MaxForDate', () => {
     mockQuery.mockResolvedValue([
       { quantity: 47.5, metadata: { SparkyVo2MaxWriteback: 'x' } },
     ]);
-    await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
+    await writeVo2MaxForDate(account, DATE, 47.5, 1, AFTER);
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
   it('changes nothing when the read of other readings fails', async () => {
-    await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
+    await writeVo2MaxForDate(account, DATE, 47.5, 1, AFTER);
     mockQuery.mockRejectedValue(new Error('locked'));
-    await writeVo2MaxForDate(DATE, 48.1, 2, AFTER);
+    await writeVo2MaxForDate(account, DATE, 48.1, 2, AFTER);
     expect(mockDelete).not.toHaveBeenCalled();
     expect(mockSave).toHaveBeenCalledTimes(1);
     expect(store[`writebackVo2MaxUuids:${DATE}`]).toEqual(['u1']);
@@ -135,9 +142,9 @@ describe('writeVo2MaxForDate', () => {
   });
 
   it('removes its sample when another app adds a reading later', async () => {
-    await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
+    await writeVo2MaxForDate(account, DATE, 47.5, 1, AFTER);
     mockQuery.mockResolvedValue([{ quantity: 52, metadata: {} }]);
-    await writeVo2MaxForDate(DATE, 47.5, 2, AFTER);
+    await writeVo2MaxForDate(account, DATE, 47.5, 2, AFTER);
     expect(mockDelete).toHaveBeenCalledTimes(1);
     expect(mockSave).toHaveBeenCalledTimes(1);
     expect(store[`writebackVo2MaxUuids:${DATE}`]).toEqual([]);
@@ -145,10 +152,10 @@ describe('writeVo2MaxForDate', () => {
 
   it('writes once the other app reading is gone', async () => {
     mockQuery.mockResolvedValue([{ quantity: 52, metadata: {} }]);
-    await writeVo2MaxForDate(DATE, 47.5, 1, AFTER);
+    await writeVo2MaxForDate(account, DATE, 47.5, 1, AFTER);
     expect(mockSave).not.toHaveBeenCalled();
     mockQuery.mockResolvedValue([]);
-    await writeVo2MaxForDate(DATE, 47.5, 2, AFTER);
+    await writeVo2MaxForDate(account, DATE, 47.5, 2, AFTER);
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 });

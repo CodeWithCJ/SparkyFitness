@@ -1,0 +1,134 @@
+import React from 'react';
+import { useTranslation } from 'react-i18next';
+import { useCSSVariable } from 'uniwind';
+import { toDisplayCarbs } from '@workspace/shared';
+
+import DashboardNutrientsFrame from './dashboard/DashboardNutrientsFrame';
+import MacroCard from './MacroCard';
+import {
+  dashboardNutrientMeta,
+  getNutrientLabel,
+} from '../constants/nutrients';
+import type { UserCustomNutrient } from '../hooks/useCustomNutrients';
+import type { DailySummary } from '../types/dailySummary';
+import type { RootStackParamList } from '../types/navigation';
+import { fromExerciseNote } from '../utils/breastfeedingLabel';
+import { dayNutrient, getNetCarbsValue } from '../utils/nutrientUtils';
+
+interface DashboardNutrientsCardProps {
+  summary: DailySummary;
+  /** The picked nutrients, in the order they show. */
+  nutrientKeys: readonly string[];
+  customNutrients: readonly UserCustomNutrient[];
+  showNetCarbs: boolean;
+  onOpenDetails: () => void;
+  onOpenNutrient: (params: RootStackParamList['NutrientTrends']) => void;
+}
+
+/** The Dashboard's Nutrients card: the picked nutrients, each opening its day. */
+const DashboardNutrientsCard: React.FC<DashboardNutrientsCardProps> = ({
+  summary,
+  nutrientKeys,
+  customNutrients,
+  showNetCarbs,
+  onOpenDetails,
+  onOpenNutrient,
+}) => {
+  const { t } = useTranslation();
+  // CSS variable macro colors are theme-aware (lower saturation than hardcoded hex)
+  const [protein, carbs, fat, fiber, accentColor, overfillColor] =
+    useCSSVariable([
+      '--color-macro-protein',
+      '--color-macro-carbs',
+      '--color-macro-fat',
+      '--color-macro-fiber',
+      '--color-accent-primary',
+      '--color-progress-overfill',
+    ]) as [string, string, string, string, string, string];
+  const macroColors: Record<string, string> = {
+    protein,
+    carbs,
+    fat,
+    dietary_fiber: fiber,
+  };
+
+  // A picked key that is neither built in nor one of the person's own (a custom
+  // nutrient since deleted, or the glycemic index, which is no amount) is left out.
+  const items = nutrientKeys.flatMap((key) => {
+    if (key === 'calories' || key === 'glycemic_index') return [];
+    const meta = dashboardNutrientMeta(key);
+    const custom = meta
+      ? undefined
+      : customNutrients.find((nutrient) => nutrient.name === key);
+    if (!meta && !custom) return [];
+    return [
+      {
+        key,
+        label: meta ? getNutrientLabel(t, key) : key,
+        unit: meta?.unit ?? (custom?.unit || 'g'),
+        ...dayNutrient(summary, key),
+      },
+    ];
+  });
+  if (items.length === 0) return null;
+
+  return (
+    <DashboardNutrientsFrame onPressDetails={onOpenDetails}>
+      {(widthClassName) =>
+        items.map(({ key, label, unit, consumed, goal }) => {
+          const isNetCarbs = key === 'carbs' && showNetCarbs;
+          return (
+            <MacroCard
+              key={key}
+              widthClassName={widthClassName}
+              testID={`dashboard-nutrient-${key}`}
+              label={
+                isNetCarbs
+                  ? t('nutrients.netCarbs', {
+                      context: 'short',
+                      defaultValue: 'Net Carbs',
+                    })
+                  : label
+              }
+              consumed={
+                isNetCarbs
+                  ? getNetCarbsValue(consumed, summary.fiber.consumed)
+                  : consumed
+              }
+              goal={
+                isNetCarbs && goal !== undefined
+                  ? toDisplayCarbs(
+                      goal,
+                      summary.fiber.goal ?? 0,
+                      'excluding_fiber'
+                    )
+                  : goal
+              }
+              color={macroColors[key] ?? accentColor}
+              overfillColor={overfillColor}
+              unit={unit}
+              note={
+                key === 'protein' || key === 'carbs' || key === 'fat'
+                  ? fromExerciseNote(summary.exerciseMacroAdded?.[key], t)
+                  : undefined
+              }
+              // Trends hold total carbs, so a net carbs card opens them under
+              // their own name and goal.
+              onPress={() =>
+                onOpenNutrient({
+                  nutrientKey: key,
+                  nutrientLabel: label,
+                  unit,
+                  goal,
+                  initialDay: summary.date,
+                })
+              }
+            />
+          );
+        })
+      }
+    </DashboardNutrientsFrame>
+  );
+};
+
+export default DashboardNutrientsCard;

@@ -45,6 +45,8 @@ describe('#1835 UK/EU carbohydrate normalization helpers', () => {
   it('detects UK/EU Open Food Facts products vs US/Canada', () => {
     expect(isUkEuOpenFoodFactsProduct(['en:united-kingdom'])).toBe(true);
     expect(isUkEuOpenFoodFactsProduct(['en:france', 'en:germany'])).toBe(true);
+    expect(isUkEuOpenFoodFactsProduct(['en:slovakia'])).toBe(true);
+    expect(isUkEuOpenFoodFactsProduct(['en:bulgaria'])).toBe(true);
     expect(isUkEuOpenFoodFactsProduct(['en:united-states'])).toBe(false);
     expect(
       isUkEuOpenFoodFactsProduct(['en:united-states', 'en:united-kingdom'])

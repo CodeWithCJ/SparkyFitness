@@ -3,7 +3,10 @@ import { emailLoginGuard } from './middleware/emailLoginGuard.js';
 import { passkeyLoginGuard } from './middleware/passkeyLoginGuard.js';
 import { magicLinkLoginGuard } from './middleware/magicLinkLoginGuard.js';
 import { restoreWriteFence } from './middleware/restoreWriteFence.js';
-import { blsImportJsonTooLarge } from './middleware/blsImportRequestLimit.js';
+import {
+  blsImportJsonTooLarge,
+  openNutritionImportJsonTooLarge,
+} from './middleware/blsImportRequestLimit.js';
 import { UPLOAD_STAGING_DIR, isSafePathSegment } from './utils/uploadsPath.js';
 
 import fs from 'fs';
@@ -114,8 +117,10 @@ import reportRoutesV2 from './routes/v2/reportRoutes.js';
 import nutritionKineticsRoutesV2 from './routes/v2/nutritionKineticsRoutes.js';
 import mindfulnessRoutesV2 from './routes/v2/mindfulnessRoutes.js';
 import oralCareRoutesV2 from './routes/v2/oralCareRoutes.js';
+import bowelTrackingRoutesV2 from './routes/v2/bowelTrackingRoutes.js';
 import labResultRoutesV2 from './routes/v2/labResultRoutes.js';
 import labReportRoutesV2 from './routes/v2/labReportRoutes.js';
+import bodyCompositionRoutesV2 from './routes/v2/bodyCompositionRoutes.js';
 import immunizationRoutesV2 from './routes/v2/immunizationRoutes.js';
 import heartRateZoneRoutesV2 from './routes/v2/heartRateZoneRoutes.js';
 import recipeImportRoutesV2 from './routes/v2/recipeImportRoutes.js';
@@ -126,24 +131,34 @@ import mealPlannerRoutesV2 from './routes/v2/mealPlannerRoutes.js';
 import googleTakeoutRoutesV2 from './routes/v2/googleTakeoutRoutes.js';
 import runProgramRoutesV2 from './routes/v2/runProgramRoutes.js';
 import fitnessTestRoutesV2 from './routes/v2/fitnessTestRoutes.js';
+import seasonPlanRoutesV2 from './routes/v2/seasonPlanRoutes.js';
 import runGoalRoutesV2 from './routes/v2/runGoalRoutes.js';
+import raceRoutesV2 from './routes/v2/raceRoutes.js';
+import activityMapRoutesV2 from './routes/v2/activityMapRoutes.js';
+import trainingBreakRoutesV2 from './routes/v2/trainingBreakRoutes.js';
 import workoutSplitRoutesV2 from './routes/v2/workoutSplitRoutes.js';
 import runnerRoutineRoutesV2 from './routes/v2/runnerRoutineRoutes.js';
+import hybridRaceRoutesV2 from './routes/v2/hybridRaceRoutes.js';
 import workoutProgramRoutesV2 from './routes/v2/workoutProgramRoutes.js';
 import shoppingListRoutesV2 from './routes/v2/shoppingListRoutes.js';
+import injuryRoutesV2 from './routes/v2/injuryRoutes.js';
 import coachRoutesV2 from './routes/v2/coachRoutes.js';
 import dietPhaseRoutesV2 from './routes/v2/dietPhaseRoutes.js';
+import sparkyChatRoutesV2 from './routes/v2/sparkyChatRoutes.js';
 import shoeRoutesV2 from './routes/v2/shoeRoutes.js';
 import bikeRoutesV2 from './routes/v2/bikeRoutes.js';
 import gymMachineRoutesV2 from './routes/v2/gymMachineRoutes.js';
 import plateInventoryRoutesV2 from './routes/v2/plateInventoryRoutes.js';
+import exerciseEquipmentLinkRoutesV2 from './routes/v2/exerciseEquipmentLinkRoutes.js';
 import movementGuideRoutesV2 from './routes/v2/movementGuideRoutes.js';
 import weatherRoutesV2 from './routes/v2/weatherRoutes.js';
 import customReportRoutesV2 from './routes/v2/customReportRoutes.js';
 import webhookRoutesV2 from './routes/v2/webhookRoutes.js';
 import actionTagRoutesV2 from './routes/v2/actionTagRoutes.js';
 import routeRoutesV2 from './routes/v2/routeRoutes.js';
+import achievementRoutesV2 from './routes/v2/achievementRoutes.js';
 import challengeRoutesV2 from './routes/v2/challengeRoutes.js';
+import mealShareRoutesV2 from './routes/v2/mealShareRoutes.js';
 import dailyCompletenessRoutesV2 from './routes/v2/dailyCompletenessRoutes.js';
 import journalRoutesV2 from './routes/v2/journalRoutes.js';
 import socialRoutesV2 from './routes/v2/socialRoutes.js';
@@ -376,6 +391,14 @@ export function createApp(): express.Express {
   // An oversized body is answered with a message about this route, not the
   // shared handler's image-size one.
   app.use('/api/foods/bls/bulk-import', blsImportJsonTooLarge);
+  app.use(
+    '/api/foods/opennutrition/bulk-import',
+    express.json({ limit: '64kb' })
+  );
+  app.use(
+    '/api/foods/opennutrition/bulk-import',
+    openNutritionImportJsonTooLarge
+  );
   // Middleware to parse JSON bodies for all incoming requests
   // Increased limit to 50mb to accommodate image uploads. A public demo instance
   // takes a much lower cap: the routes that need the headroom (image analysis,
@@ -903,6 +926,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/workout-presets', workoutPresetRoutesV2);
   app.use('/api/food-entries', foodEntryRoutes);
   app.use('/api/v2/meal-copies', mealCopyRoutes);
+  app.use('/api/v2/meal-shares', mealShareRoutesV2);
   app.use('/api/food-entry-meals', foodEntryMealRoutes);
   app.use('/api/meals', mealRoutes);
   app.use('/api/daily-summary', dailySummaryRoutes);
@@ -972,8 +996,10 @@ export function createApp(): express.Express {
   app.use('/api/v2/nutrition', nutritionKineticsRoutesV2);
   app.use('/api/v2/mindfulness', mindfulnessRoutesV2);
   app.use('/api/v2/oral-care', oralCareRoutesV2);
+  app.use('/api/v2/bowel-tracking', bowelTrackingRoutesV2);
   app.use('/api/v2/lab-results', labResultRoutesV2);
   app.use('/api/v2/lab-reports', labReportRoutesV2);
+  app.use('/api/v2/body-composition', bodyCompositionRoutesV2);
   app.use('/api/v2/immunizations', immunizationRoutesV2);
   app.use('/api/v2/heart-rate-zones', heartRateZoneRoutesV2);
   app.use('/api/v2/recipe-imports', recipeImportRoutesV2);
@@ -984,17 +1010,25 @@ export function createApp(): express.Express {
   app.use('/api/v2/training-planner', trainingPlannerRoutesV2);
   app.use('/api/v2/meal-planner', mealPlannerRoutesV2);
   app.use('/api/v2/fitness-tests', fitnessTestRoutesV2);
+  app.use('/api/v2/season-plan', seasonPlanRoutesV2);
   app.use('/api/v2/run-goals', runGoalRoutesV2);
   app.use('/api/v2/diet-phases', dietPhaseRoutesV2);
+  app.use('/api/v2/races', raceRoutesV2);
+  app.use('/api/v2/activity-map', activityMapRoutesV2);
+  app.use('/api/v2/training-breaks', trainingBreakRoutesV2);
   app.use('/api/v2/workout-splits', workoutSplitRoutesV2);
   app.use('/api/v2/runner-routines', runnerRoutineRoutesV2);
+  app.use('/api/v2/hybrid-race', hybridRaceRoutesV2);
   app.use('/api/v2/workout-programs', workoutProgramRoutesV2);
   app.use('/api/v2/shopping-list', shoppingListRoutesV2);
+  app.use('/api/v2/injuries', injuryRoutesV2);
   app.use('/api/v2/coaches', coachRoutesV2);
+  app.use('/api/v2/chats', sparkyChatRoutesV2);
   app.use('/api/v2/shoes', shoeRoutesV2);
   app.use('/api/v2/bikes', bikeRoutesV2);
   app.use('/api/v2/gym-machines', gymMachineRoutesV2);
   app.use('/api/v2/plate-inventory', plateInventoryRoutesV2);
+  app.use('/api/v2/exercise-equipment-links', exerciseEquipmentLinkRoutesV2);
   app.use('/api/v2/exercise-movement-guides', movementGuideRoutesV2);
   app.use('/api/v2/weather', weatherRoutesV2);
   app.use('/api/v2/custom-reports', customReportRoutesV2);
@@ -1002,6 +1036,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/action-tags', actionTagRoutesV2);
   app.use('/api/v2/routes', routeRoutesV2);
   app.use('/api/v2/challenges', challengeRoutesV2);
+  app.use('/api/v2/achievements', achievementRoutesV2);
   app.use('/api/v2/daily-completeness', dailyCompletenessRoutesV2);
   app.use('/api/v2/journal', journalRoutesV2);
   app.use('/api/v2/social', socialRoutesV2);

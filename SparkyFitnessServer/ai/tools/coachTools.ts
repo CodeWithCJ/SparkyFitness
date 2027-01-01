@@ -4,7 +4,6 @@ import {
   kgInUnit,
   todayInZone,
   ENERGY_DENSITY_KCAL_PER_KG,
-  chatScoreToMoodValue,
 } from '@workspace/shared';
 import type { CalorieTargetReview } from '@workspace/shared';
 import { log } from '../../config/logging.js';
@@ -16,6 +15,7 @@ import coachRepository from '../../models/coachRepository.js';
 import reportRepository from '../../models/reportRepository.js';
 import symptomRepository from '../../models/symptomRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
+import { canReadGoals } from './goalAccess.js';
 import { normalizeDayKeywords } from './dates.js';
 import { toolDateRangeError } from './schemas/common.js';
 import { getResolvedExerciseCaloriesTotal } from '../../services/exerciseCalorieRangeService.js';
@@ -29,6 +29,15 @@ import {
   ReviewCalorieTargetSchema,
 } from './schemas/coach.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
+import { getInsights } from '../../services/insightsService.js';
+import {
+  insightNeededSentence,
+  insightOutcomeName,
+  insightSentence,
+  insightThingName,
+  insightUnit,
+  insightValue,
+} from '../../services/insightText.js';
 
 // Trend math and pattern classification ported from MCP's coachService; the
 // SQL lives in models/coachRepository.ts.
@@ -68,7 +77,10 @@ async function getHealthSummary(
     startDate,
     end
   );
-  const daysLogged = nutritionDays.length;
+  // Synced caffeine on its own is not a logged day, and would lower the averages.
+  const daysLogged = nutritionDays.filter(
+    (day: Record<string, unknown>) => !day.is_standalone_caffeine_only
+  ).length;
   const sumOf = (key: string) =>
     nutritionDays.reduce(
       (sum: number, day: Record<string, unknown>) =>
@@ -379,6 +391,7 @@ async function getGoalAdherence(
   end: string,
   today: string
 ) {
+  if (!(await canReadGoals(userId))) return null;
   const [nutritionDays, goalsByDate] = await Promise.all([
     reportRepository.getDailyNutritionTotalsRange(userId, start, end),
     goalService.getUserGoalsForRange(userId, start, end, true) as Promise<
@@ -388,115 +401,28 @@ async function getGoalAdherence(
   return goalAdherence(nutritionDays, goalsByDate, end, today);
 }
 
-async function detectPatterns(
-  userId: string,
-  tz: string,
-  days: number
-): Promise<Record<string, unknown>> {
-  const data = await coachRepository.getDailyCorrelationRows(
-    userId,
-    days,
-    todayInZone(tz)
-  );
-  const patterns: string[] = [];
-
-  if (data.length >= 7) {
-    // 1. High Sugar vs Sleep Score
-    const highSugarDays = data.filter(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (r: any) => Number(r.sugars) > 50 && r.sleep_score
-    );
-    if (highSugarDays.length >= 3) {
-      const avgHighSugarSleep =
-        highSugarDays.reduce(
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (sum: number, r: any) => sum + Number(r.sleep_score),
-          0
-        ) / highSugarDays.length;
-      const avgNormalSleep =
-        data
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          .filter((r: any) => Number(r.sugars) <= 50 && r.sleep_score)
-          .reduce(
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (sum: number, r: any) => sum + Number(r.sleep_score),
-            0
-          ) /
-        (data.length - highSugarDays.length);
-
-      if (avgHighSugarSleep < avgNormalSleep - 5) {
-        patterns.push(
-          'High sugar intake (>50g) correlates with a lower sleep score.'
-        );
-      }
-    }
-
-    // 2. Calories vs Mood
-    const highCalDays = data.filter(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (r: any) => Number(r.calories) > 2500 && r.mood_value
-    );
-    if (highCalDays.length >= 3) {
-      const avgHighCalMood =
-        highCalDays.reduce(
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (sum: number, r: any) => sum + Number(r.mood_value),
-          0
-        ) / highCalDays.length;
-      // The threshold is 7 on the 1-10 scale it was written for, expressed on
-      // the scale the value is stored in. Compared against the stored value as
-      // a bare 7 it was true of every mood on record, so the pattern was
-      // reported whenever the days existed, whatever the moods were. Converting
-      // the average instead would round it, quietly moving the cut to 7.5.
-      if (avgHighCalMood > chatScoreToMoodValue(7))
-        patterns.push(
-          'High calorie days (>2500) are associated with higher reported mood.'
-        );
-    }
-
-    // 3. Sodium vs Sleep (High sodium can cause nighttime thirst/disruption)
-    const highSodiumDays = data.filter(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (r: any) => Number(r.sodium) > 2300 && r.sleep_score
-    );
-    if (highSodiumDays.length >= 3) {
-      patterns.push(
-        'Frequent high sodium intake (>2300mg) detected; this may impact morning weight fluctuations.'
-      );
-    }
-  }
-
+/** "What affects me" for the model: the same tested findings the apps show. */
+async function detectPatterns(userId: string) {
+  const insights = await getInsights(userId);
   return {
-    period_days: days,
-    data_points: data.length,
-    detected_patterns:
-      patterns.length > 0
-        ? patterns
-        : ['No strong patterns detected in the current data range.'],
-    raw_correlations: data
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .map((r: any) => ({
-        date: dayString(r.entry_date),
-        nutrition: {
-          calories: Number(r.calories),
-          protein: Number(r.protein),
-          carbs: Number(r.carbs),
-          fat: Number(r.fat),
-          sugars: Number(r.sugars),
-          sodium: Number(r.sodium),
-          fiber: Number(r.fiber),
-          saturated_fat: Number(r.sat_fat),
-          cholesterol: Number(r.cholesterol),
-          potassium: Number(r.potassium),
-          vitamin_a: Number(r.vit_a),
-          vitamin_c: Number(r.vit_c),
-          calcium: Number(r.calcium),
-          iron: Number(r.iron),
-        },
-        sleep_score: r.sleep_score,
-        mood_value: r.mood_value,
-      }))
-      .slice(0, 7),
+    period_days: 90,
+    through: insights.through,
+    pairs_tested: insights.tested,
+    findings: insights.findings.map((finding) => ({
+      summary: insightSentence(finding),
+      thing: insightThingName(finding.thing),
+      outcome: insightOutcomeName(finding.outcome),
+      unit: insightUnit(finding.outcome),
+      average_with: insightValue(finding.outcome, finding.with.mean),
+      average_without: insightValue(finding.outcome, finding.without.mean),
+      days_with: finding.with.count,
+      days_without: finding.without.count,
+    })),
+    still_needed: insights.needed.map(insightNeededSentence),
+    note:
+      insights.findings.length > 0
+        ? 'These go together. That does not mean one causes the other.'
+        : 'No pattern is strong enough to report. Do not infer one from other data.',
   };
 }
 
@@ -717,7 +643,7 @@ export function buildCoachTools(userId: string, tz: string) {
 
     sparky_detect_patterns: tool({
       description:
-        'Health Detective: Scans historical data for correlations between nutrition, sleep, and mood.',
+        'Health Detective: the tested patterns from the user\'s last 90 days (the app\'s "What affects me"): routines, caffeine, alcohol, meditation, training, steps, protein and bedtime against sleep, overnight HRV, resting heart rate, mood and energy. Only strong findings are returned, often none. They are associations, never causes. Owner only.',
       inputSchema: DetectPatternsSchema,
       execute: async (rawArgs) => {
         const parsed = DetectPatternsSchema.safeParse(
@@ -726,8 +652,13 @@ export function buildCoachTools(userId: string, tz: string) {
         if (!parsed.success) {
           return formatZodError(parsed.error);
         }
+        if (actorUserIdFor(userId) !== userId) {
+          return ERRORS.VALIDATION(
+            'Patterns are only available to the account owner.'
+          );
+        }
         try {
-          const result = await detectPatterns(userId, tz, parsed.data.days);
+          const result = await detectPatterns(userId);
           return formatSuccess(result, 'Pattern Detection');
         } catch (error) {
           log('error', '[Coach Tool] detectPatterns error:', error);
@@ -771,6 +702,7 @@ export function buildCoachTools(userId: string, tz: string) {
           return formatZodError(parsed.error);
         }
         try {
+          if (!(await canReadGoals(userId))) return ERRORS.NOT_ALLOWED();
           const [review, prefs] = await Promise.all([
             calorieTargetReviewService.getCalorieTargetReview(
               userId,

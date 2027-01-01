@@ -146,6 +146,9 @@ export type AdjustedGoals = z.infer<typeof adjustedGoalsSchema>;
  * `NutritionSummaryCard` can render. It carried only the five macro fields until #2145,
  * which is exactly how a supplement's calcium could reach Reports and not the Diary.
  *
+ * `caffeine_mg` also carries the day's standalone synced caffeine (Apple Health samples
+ * kept out of `foodEntries`), so that diary rows plus these totals stay the day's intake.
+ *
  * `custom_nutrients` is the other half of that fix and the larger one. Only six of the
  * micronutrient catalog's entries map to a fixed column (calcium, iron, potassium, sodium,
  * vitamin_a, vitamin_c); magnesium, vitamin D, vitamin K, zinc and the B vitamins are all
@@ -217,6 +220,47 @@ export const calorieCyclingDaySchema = z.object({
 
 export type CalorieCyclingDay = z.infer<typeof calorieCyclingDaySchema>;
 
+/**
+ * The weekly calorie budget on this day, when the person has it switched on
+ * for that day. `baseTarget` is the day's target before the budget moved it
+ * (after cycling and weekly plans) and `target` the moved one (equal to
+ * `calorieBalance.goal`). `eatenSoFar` and `allowanceSoFar` cover the
+ * completed days counted so far this week; add the day's own eaten calories
+ * to show what the week has used. Optional, so older clients ignore it. The
+ * maths is `weeklyBudgetDayTarget` in `utils/weeklyCalorieBudget.ts`.
+ */
+export const weeklyCalorieBudgetDaySchema = z.object({
+  weekStart: z.string(),
+  weekEnd: z.string(),
+  daysLeft: z.number().int(),
+  baseTarget: z.number(),
+  target: z.number(),
+  shift: z.number(),
+  uncappedShift: z.number(),
+  limitedBy: z.enum(['none', 'cap', 'floor']),
+  maxShift: z.number(),
+  maxShiftPercent: z.number(),
+  floor: z.number().nullable(),
+  carryover: z.number(),
+  allowanceSoFar: z.number(),
+  eatenSoFar: z.number(),
+  countedDays: z.number().int(),
+  unloggedDays: z.number().int(),
+  /**
+   * Calories of the days before this one that `eatenSoFar` leaves out: days
+   * not logged (taken as eaten to their allowance) and a day still open (today,
+   * when a later day is shown). Counts toward what the week has used.
+   */
+  openEaten: z.number().optional(),
+  weekBudget: z.number(),
+  /** The days left are planned at different targets (calorie cycling). */
+  followsCycling: z.boolean(),
+});
+
+export type WeeklyCalorieBudgetDay = z.infer<
+  typeof weeklyCalorieBudgetDaySchema
+>;
+
 export const dailySummaryResponseSchema = z.object({
   goals: dailyGoalsResponseSchema,
   foodEntries: z.array(foodEntryResponseSchema),
@@ -228,6 +272,7 @@ export const dailySummaryResponseSchema = z.object({
   calorieInputs: calorieInputsSchema,
   adjustedGoals: adjustedGoalsSchema.nullable(),
   calorieCycling: calorieCyclingDaySchema.optional(),
+  weeklyCalorieBudget: weeklyCalorieBudgetDaySchema.optional(),
   // Extra calories while breastfeeding (#1929), when the setting is on. Never
   // carries the baby's birth date.
   breastfeeding: z
@@ -243,6 +288,15 @@ export const dailySummaryResponseSchema = z.object({
   // there are none. Optional, so older clients ignore it.
   exerciseMacroAdded: z
     .object({ protein: z.number(), carbs: z.number(), fat: z.number() })
+    .optional(),
+  // What the day's workouts added to an adaptive goal (Workout refuel), already
+  // in the goal. Omitted when nothing was added.
+  workoutRefuel: z
+    .object({
+      percentage: z.number(),
+      workoutKcal: z.number(),
+      addedKcal: z.number(),
+    })
     .optional(),
   supplementTotals: supplementTotalsSchema,
 });

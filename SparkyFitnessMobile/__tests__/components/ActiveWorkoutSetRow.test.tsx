@@ -1,7 +1,13 @@
 import React from 'react';
-import { Platform, StyleSheet, TextInput } from 'react-native';
+import {
+  Dimensions,
+  Platform,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 import { KeyboardController } from 'react-native-keyboard-controller';
-import { act, render, fireEvent } from '@testing-library/react-native';
+import { act, render, fireEvent, within } from '@testing-library/react-native';
 import { useCSSVariable } from 'uniwind';
 import type {
   ExerciseEntrySetResponse,
@@ -68,6 +74,7 @@ interface RenderOverrides {
   modality?: ExerciseModality;
   state?: SetRowState;
   metricColumn?: ActiveWorkoutMetricColumn;
+  stackedMetricLabel?: string;
   weightUnit?: 'kg' | 'lbs';
   distanceUnit?: 'km' | 'miles';
   displayNumber?: number;
@@ -114,6 +121,7 @@ function renderRow(overrides?: RenderOverrides) {
       displayNumber={current?.displayNumber ?? 1}
       state={current?.state ?? 'current'}
       metricColumn={current?.metricColumn ?? 'rpe'}
+      stackedMetricLabel={current?.stackedMetricLabel}
       weightUnit={current?.weightUnit ?? 'kg'}
       distanceUnit={current?.distanceUnit}
       mode={current?.mode ?? (current?.readOnly ? 'view' : undefined)}
@@ -291,6 +299,57 @@ describe('ActiveWorkoutSetRow', () => {
   });
 
   describe('current state — focused, editing', () => {
+    it('preserves the mounted input and its uncommitted draft when the table reflows', () => {
+      const row = renderRow({ isFocused: true });
+      const input = row.getByLabelText('Weight');
+      fireEvent.changeText(input, '123.5');
+      row.rerenderRow({ isFocused: true, stackedMetricLabel: 'RPE' });
+      expect(row.getByLabelText('Weight')).toBe(input);
+      expect(row.getByTestId('set-row').props.accessible).toBe(false);
+      expect(input.props.value).toBe('123.5');
+      expect(row.getByText('kg')).toBeOnTheScreen();
+      expect(row.getByText('Reps')).toBeOnTheScreen();
+      expect(row.getByText('RPE')).toBeOnTheScreen();
+      row.rerenderRow({ isFocused: true });
+      // The old stacked height can exceed the row width after a font change.
+      expect(row.getByTestId('set-row-content').props.className).toContain(
+        'shrink'
+      );
+      expect(row.getByLabelText('Weight')).toBe(input);
+      expect(input.props.value).toBe('123.5');
+      expect(row.getByLabelText('Reps')).toBeOnTheScreen();
+      expect(row.getByLabelText('RPE')).toBeOnTheScreen();
+      expect(row.callbacks.onCommitField).not.toHaveBeenCalled();
+      fireEvent(input, 'blur');
+      expect(row.callbacks.onCommitField).toHaveBeenCalledWith('101', {
+        weight: 123.5,
+      });
+    });
+
+    it('keeps seconds, distance and effort labels on a stacked read-only set', () => {
+      const row = renderRow({
+        readOnly: true,
+        displayNumber: 12,
+        modality: 'duration_distance',
+        distanceUnit: 'miles',
+        stackedMetricLabel: 'RPE',
+        set: { duration: 4525, distance: 1.609344, rpe: 8.5 },
+      });
+      const fields = row
+        .getByTestId('set-row-content')
+        .findAllByType(View)
+        .filter((node) => node.props.className?.includes('flex-wrap'))
+        .map((node) => within(node));
+      for (const [label, value] of [
+        ['Sec', '4525'],
+        ['mi', '1'],
+        ['RPE', '8.5'],
+      ]) {
+        const pair = fields.find((field) => field.queryByText(label));
+        expect(pair?.getByText(value)).toBeOnTheScreen();
+      }
+    });
+
     it('commits weight in kg on blur', () => {
       const { getByLabelText, callbacks } = renderRow({
         state: 'current',
@@ -1545,37 +1604,48 @@ describe('ActiveWorkoutSetRow', () => {
         expect(queryByLabelText('RPE')).toBeNull();
       });
 
-      it('gives Android cells the StepperInput shape so focus cannot clip them', () => {
-        // Android EditText mislays its text on the first focus — half-clipped
-        // digits, persisting after blur — unless the input is bone-stock:
-        // explicit height, zero vertical padding, lineHeight = fontSize + 2,
-        // and NO border or background (the chip chrome lives on a wrapper
-        // View instead, the shape StepperInput has proven on-device; borders,
-        // vertical padding, includeFontPadding: false, textAlignVertical, and
-        // a forced 18px line box each broke it).
-        const osSpy = jest.replaceProperty(Platform, 'OS', 'android');
-        try {
-          const { getByLabelText } = renderRow({
-            mode: 'edit',
-            state: 'current',
-            set: editSet(),
-          });
-          const style = StyleSheet.flatten(
-            getByLabelText('Weight').props.style
-          );
-          expect(style.height).toBe(32);
-          expect(style.paddingTop).toBe(0);
-          expect(style.paddingBottom).toBe(0);
-          expect(style.borderWidth).toBe(0);
-          expect(style.backgroundColor).toBe('transparent');
-          expect(style.fontSize).toBe(14);
-          expect(style.lineHeight).toBe(16);
-          expect(style.includeFontPadding).toBeUndefined();
-          expect(style.textAlignVertical).toBeUndefined();
-        } finally {
-          osSpy.restore();
+      it.each([
+        [1, 32],
+        [1.15, 32],
+        [3.2, 71],
+      ])(
+        'gives Android cells the StepperInput shape at %f font scale',
+        (fontScale, height) => {
+          const dimensions = jest
+            .spyOn(Dimensions, 'get')
+            .mockReturnValue({ width: 320, height: 800, scale: 3, fontScale });
+          // Android EditText mislays its text on the first focus — half-clipped
+          // digits, persisting after blur — unless the input is bone-stock:
+          // explicit height, zero vertical padding, lineHeight = fontSize + 2,
+          // and NO border or background (the chip chrome lives on a wrapper
+          // View instead, the shape StepperInput has proven on-device; borders,
+          // vertical padding, includeFontPadding: false, textAlignVertical, and
+          // a forced 18px line box each broke it).
+          const osSpy = jest.replaceProperty(Platform, 'OS', 'android');
+          try {
+            const { getByLabelText } = renderRow({
+              mode: 'edit',
+              state: 'current',
+              set: editSet(),
+            });
+            const style = StyleSheet.flatten(
+              getByLabelText('Weight').props.style
+            );
+            expect(style.height).toBe(height);
+            expect(style.paddingTop).toBe(0);
+            expect(style.paddingBottom).toBe(0);
+            expect(style.borderWidth).toBe(0);
+            expect(style.backgroundColor).toBe('transparent');
+            expect(style.fontSize).toBe(14);
+            expect(style.lineHeight).toBe(16);
+            expect(style.includeFontPadding).toBeUndefined();
+            expect(style.textAlignVertical).toBeUndefined();
+          } finally {
+            dimensions.mockRestore();
+            osSpy.restore();
+          }
         }
-      });
+      );
 
       it('attaches no per-input accessory ids — the edit bar is screen-owned too', () => {
         const { getByLabelText } = renderRow({

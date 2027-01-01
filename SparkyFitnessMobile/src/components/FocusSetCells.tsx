@@ -1,18 +1,27 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Pressable,
+  StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type TextInputInstance,
 } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
+import { setWheelValues } from '../utils/focusView';
+import {
+  useNumericKeypadField,
+  type KeypadField,
+} from '../hooks/useNumericKeypadField';
+import { WorkoutKeypadContext } from './WorkoutKeypad';
 
 type FocusKeyboardType =
   'decimal-pad' | 'number-pad' | 'numbers-and-punctuation' | 'numeric';
 
 interface CellInputProps {
+  keypad?: KeypadField;
   value: string;
   onChangeText: (text: string) => void;
   onFocus?: () => void;
@@ -38,6 +47,7 @@ interface CellInputProps {
 export function TableCellInput({
   value,
   onChangeText,
+  keypad,
   onFocus,
   onBlur,
   keyboardType = 'decimal-pad',
@@ -48,7 +58,15 @@ export function TableCellInput({
   ringColor,
   editable = true,
 }: CellInputProps) {
+  const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
+  const { inputProps, selectAll } = useNumericKeypadField(
+    React.useContext(WorkoutKeypadContext),
+    keypad,
+    focused,
+    value,
+    onChangeText
+  );
   const [accent, muted, primary] = useCSSVariable([
     '--color-accent-primary',
     '--color-text-secondary',
@@ -56,7 +74,7 @@ export function TableCellInput({
   ]) as [string, string, string];
   return (
     <View
-      className="h-[34px] justify-center rounded-[12px] bg-raised"
+      className="min-h-[34px] justify-center rounded-[12px] bg-raised"
       style={{
         borderWidth: 2,
         borderColor: focused ? accent : (ringColor ?? 'transparent'),
@@ -64,10 +82,13 @@ export function TableCellInput({
     >
       <TextInput
         ref={inputRef}
+        selectTextOnFocus
         value={value}
         onChangeText={onChangeText}
+        {...inputProps}
         onFocus={() => {
           setFocused(true);
+          selectAll();
           onFocus?.();
         }}
         onBlur={() => {
@@ -76,12 +97,11 @@ export function TableCellInput({
         }}
         keyboardType={keyboardType}
         editable={editable}
-        selectTextOnFocus
         placeholder={placeholder}
         placeholderTextColor={muted}
         accessibilityLabel={accessibilityLabel}
         style={{
-          height: 30,
+          height: Math.max(30, Math.ceil(22 * fontScale)),
           padding: 0,
           textAlign: 'center',
           fontSize: 16,
@@ -100,9 +120,11 @@ interface HeroStepperProps extends CellInputProps {
   onDecrement: () => void;
   incrementLabel: string;
   decrementLabel: string;
+  /** Opens the wheels from the number, in place of the keyboard. */
+  onPressValue?: () => void;
 }
 
-/** A round 34 pt −/+ button inside an active-set card pill. */
+/** A round 40 pt −/+ button inside an active-set card pill. */
 function StepButton({
   icon,
   onPress,
@@ -119,9 +141,9 @@ function StepButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={6}
-      className="h-[34px] w-[34px] items-center justify-center rounded-full bg-text-primary/10 active:opacity-70"
+      className="h-10 w-10 items-center justify-center rounded-full bg-text-primary/10 active:opacity-70"
     >
-      <Icon name={icon} size={18} color={primary} weight="bold" />
+      <Icon name={icon} size={20} color={primary} weight="bold" />
     </Pressable>
   );
 }
@@ -132,8 +154,10 @@ export function HeroStepper({
   onDecrement,
   incrementLabel,
   decrementLabel,
+  onPressValue,
   value,
   onChangeText,
+  keypad,
   onFocus,
   onBlur,
   keyboardType = 'decimal-pad',
@@ -142,46 +166,72 @@ export function HeroStepper({
   inputRef,
   textColor,
 }: HeroStepperProps) {
+  const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
+  const { inputProps, selectAll } = useNumericKeypadField(
+    React.useContext(WorkoutKeypadContext),
+    keypad,
+    focused,
+    value,
+    onChangeText
+  );
   const [muted, primary] = useCSSVariable([
     '--color-text-secondary',
     '--color-text-primary',
   ]) as [string, string];
+  const stacked = fontScale > 1.3;
   return (
     <View
-      className={`h-[46px] flex-row items-center rounded-[14px] px-1.5 ${focused ? 'bg-accent-primary/20' : 'bg-control'}`}
+      className={`min-h-[52px] items-center ${stacked ? 'gap-1 py-1' : 'flex-row'} rounded-[16px] px-1.5 ${focused ? 'bg-accent-primary/20' : 'bg-control'}`}
     >
       <StepButton icon="remove" onPress={onDecrement} label={decrementLabel} />
-      <TextInput
-        ref={inputRef}
-        value={value}
-        onChangeText={onChangeText}
-        onFocus={() => {
-          setFocused(true);
-          onFocus?.();
-        }}
-        onBlur={() => {
-          setFocused(false);
-          onBlur?.();
-        }}
-        keyboardType={keyboardType}
-        selectTextOnFocus
-        placeholder={placeholder}
-        placeholderTextColor={muted}
-        accessibilityLabel={accessibilityLabel}
-        style={{
-          flex: 1,
-          minWidth: 0,
-          height: 40,
-          padding: 0,
-          textAlign: 'center',
-          fontSize: 24,
-          lineHeight: 28,
-          fontWeight: '700',
-          color: textColor ?? primary,
-          fontVariant: ['tabular-nums'],
-        }}
-      />
+      <View className={stacked ? 'self-stretch' : 'min-w-0 flex-1'}>
+        <TextInput
+          ref={inputRef}
+          selectTextOnFocus
+          value={value}
+          onChangeText={onChangeText}
+          {...inputProps}
+          onFocus={() => {
+            setFocused(true);
+            selectAll();
+            onFocus?.();
+          }}
+          onBlur={() => {
+            setFocused(false);
+            onBlur?.();
+          }}
+          keyboardType={keyboardType}
+          placeholder={placeholder}
+          placeholderTextColor={muted}
+          accessibilityLabel={accessibilityLabel}
+          accessibilityElementsHidden={onPressValue != null}
+          importantForAccessibility={
+            onPressValue != null ? 'no-hide-descendants' : 'auto'
+          }
+          style={{
+            height: Math.max(40, Math.ceil(32 * fontScale)),
+            padding: 0,
+            textAlign: 'center',
+            fontSize: 24,
+            lineHeight: 28,
+            fontWeight: '700',
+            color: textColor ?? primary,
+            fontVariant: ['tabular-nums'],
+          }}
+        />
+        {/* Over the input rather than in its place, so the screen can still
+            move the keyboard here (Next Set, Type instead). */}
+        {onPressValue != null && (
+          <Pressable
+            onPress={onPressValue}
+            accessibilityRole="button"
+            accessibilityLabel={accessibilityLabel}
+            accessibilityValue={{ text: value !== '' ? value : placeholder }}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+      </View>
       <StepButton icon="add" onPress={onIncrement} label={incrementLabel} />
     </View>
   );
@@ -214,6 +264,7 @@ export function HeroLabel({
 }
 
 interface StepperFieldOptions {
+  keypadMode?: KeypadField['mode'];
   /** Committed value in display units; null when empty. */
   value: number | null;
   /** Assumed value in display units, shown grey and stepped from while empty. */
@@ -228,6 +279,8 @@ interface StepperFieldOptions {
   min: number;
   /** Upper bound for +/- (RPE and RIR stop at 10). */
   max?: number;
+  /** How far the wheel reaches; the field itself takes values past it. */
+  wheelRange?: { min?: number; max: number };
   format: (value: number) => string;
   parse: (text: string) => number;
   onCommit: (value: number | null) => void;
@@ -245,12 +298,14 @@ interface StepperFieldOptions {
  * (typed, committed, or assumed). Both clamp to `min` / `max`.
  */
 export function useStepperField({
+  keypadMode,
   value,
   assumed,
   step,
   stepFrom,
   min,
   max = Infinity,
+  wheelRange,
   format,
   parse,
   onCommit,
@@ -283,22 +338,49 @@ export function useStepperField({
   // typed for RPE is never routed to RIR after a metric switch.
   useEffect(() => () => latestFlushRef.current(), [commitKey]);
 
-  const adjust = (direction: 1 | -1) => {
-    const typed = draft === null ? NaN : parse(draft);
-    const base = Number.isNaN(typed) ? (value ?? assumed ?? 0) : typed;
+  // A keypad press can follow a digit before React has rendered its draft.
+  const baseFrom = (text: string | null) => {
+    const typed = text === null ? NaN : parse(text);
+    return Number.isNaN(typed) ? (value ?? assumed ?? 0) : typed;
+  };
+  const base = baseFrom(draft);
+  const commit = (next: number) => {
     setDraft(null);
+    const clamped = Math.min(max, Math.max(min, next));
+    onCommit(clamped);
+    return clamped;
+  };
+  const adjust = (direction: 1 | -1, text = draft) => {
+    const current = baseFrom(text);
     // Round to cents so 0.1 + 0.2 style float residue never reaches the store.
     const next = stepFrom
-      ? (stepFrom(base, direction) ?? base)
-      : Math.round((base + direction * step) * 100) / 100;
-    onCommit(Math.min(max, Math.max(min, next)));
+      ? (stepFrom(current, direction) ?? current)
+      : Math.round((current + direction * step) * 100) / 100;
+    return format(commit(next));
   };
 
   return {
     flush,
+    /** The same field on a wheel; a pick commits like a press of +/-. */
+    wheel: {
+      value: base,
+      values: () =>
+        setWheelValues({
+          base,
+          step,
+          stepFrom,
+          min: wheelRange?.min ?? Math.max(min, 0),
+          max: wheelRange?.max ?? Math.max(base, 0),
+        }),
+      format,
+      onChange: commit,
+    },
     /** Drops the typed draft, e.g. when a fill has just committed the field. */
     reset: () => setDraft(null),
     inputProps: {
+      keypad: keypadMode
+        ? { mode: keypadMode, hasDraft: draft !== null, adjust }
+        : undefined,
       value: draft ?? (value != null ? format(value) : ''),
       onChangeText: setDraft,
       onBlur: flush,

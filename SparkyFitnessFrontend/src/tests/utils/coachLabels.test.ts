@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { COACH_SIGNAL_KEYS } from '@workspace/shared';
-import { becauseText, coachName } from '@/utils/coachLabels';
+import { becauseText, coachName, signalUnit } from '@/utils/coachLabels';
 import en from '../../../public/locales/en/translation.json';
 
 // Returns the default value, so the test reads the English wording.
@@ -35,6 +35,26 @@ describe('coachLabels', () => {
         { signal: 'stalled_lifts', value: 2, op: 'gte', threshold: 1 },
       ])
     ).toBe('stalled_lifts: 2');
+  });
+
+  it('ignores a translated unit for a signal that has none', () => {
+    const translated = ((key: string) =>
+      key.startsWith('coaches.units.') ? '数量' : key) as unknown as TFunction;
+    expect(signalUnit(translated, 'new_prs_since_last_checkin')).toBe('');
+    expect(signalUnit(translated, 'workout_is_strength')).toBe('');
+    expect(signalUnit(translated, 'training_load_ratio')).toBe('');
+    expect(signalUnit(translated, 'days_since_last_log')).toBe('数量');
+  });
+
+  it('looks up exactly the units English has, none of them empty', () => {
+    const lookedUp = new Set<string>();
+    const recorder = ((key: string) => {
+      lookedUp.add(key.replace('coaches.units.', ''));
+      return key;
+    }) as unknown as TFunction;
+    COACH_SIGNAL_KEYS.forEach((signal) => signalUnit(recorder, signal));
+    expect([...lookedUp].sort()).toEqual(Object.keys(units).sort());
+    expect(Object.values(units)).not.toContain('');
   });
 
   it('names a custom coach by its own name and a built-in by its key', () => {

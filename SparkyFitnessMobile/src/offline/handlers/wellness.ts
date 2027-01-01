@@ -16,8 +16,14 @@ import {
   symptomFreeDaysRootQueryKey,
   symptomOngoingQueryKey,
   journalRootQueryKey,
+  bowelTrackingQueryKeyRoot,
 } from '../../hooks/queryKeys';
 import { ApiError } from '../../services/api/errors';
+import {
+  createBowelMovement,
+  deleteBowelMovement,
+  updateBowelMovement,
+} from '../../services/api/bowelTrackingApi';
 import {
   createJournalEntry,
   deleteJournalEntry,
@@ -72,6 +78,7 @@ import type {
   SendResult,
 } from '../types';
 import {
+  BOWEL_LOG,
   CHECK_IN_UPSERT,
   CUSTOM_MEASUREMENT_SET,
   INJECTION_LOG,
@@ -83,6 +90,7 @@ import {
   SYMPTOM_FREE_SET,
   SYMPTOM_LOG,
   WELLNESS_PAYLOAD_VERSION,
+  type BowelPayload,
   type CheckInPayload,
   type CustomMeasurementPayload,
   type DosePayload,
@@ -143,7 +151,7 @@ async function sendCustomMeasurement(
   row: OutboxRow,
   config: Config
 ): Promise<void> {
-  const { entryDate, value, source, entryId, category, ...rest } =
+  const { entryDate, value, source, expectedUnit, entryId, category, ...rest } =
     row.payload as CustomMeasurementPayload;
   let { categoryId } = rest;
   if (categoryId.startsWith(NEW_CATEGORY_PREFIX)) {
@@ -168,6 +176,7 @@ async function sendCustomMeasurement(
         value,
         entry_date: entryDate,
         ...(source && { source }),
+        ...(expectedUnit !== undefined && { expected_unit: expectedUnit }),
       },
       config
     );
@@ -403,6 +412,16 @@ const sendInjection = sendEntry<
   remove: deleteInjection,
 });
 
+const sendBowel = sendEntry<
+  NonNullable<BowelPayload['create']>,
+  NonNullable<BowelPayload['patch']>
+>({
+  create: (body, clientId, config) =>
+    createBowelMovement({ ...body, client_id: clientId }, config),
+  patch: updateBowelMovement,
+  remove: deleteBowelMovement,
+});
+
 const sendSymptom = sendEntry<
   NonNullable<SymptomPayload['create']>,
   NonNullable<SymptomPayload['patch']>
@@ -477,6 +496,7 @@ const refreshSymptoms = () =>
 
 /** Makes the queued health logs sendable. Called once at app start. */
 export function registerWellnessHandlers(): void {
+  register(BOWEL_LOG, sendBowel, () => invalidate(bowelTrackingQueryKeyRoot));
   register(CHECK_IN_UPSERT, sendCheckIn, (row) => {
     if (!row.entryDate) return;
     invalidate(

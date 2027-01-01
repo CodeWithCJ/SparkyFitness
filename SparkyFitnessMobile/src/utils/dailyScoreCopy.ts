@@ -1,18 +1,113 @@
 import type { TFunction } from 'i18next';
 import {
-  sourceDisplayName,
+  dailyScoreStage,
+  morningNeedsSevenNightFallback,
+  type ReadinessLevel,
   type RecoveryScore,
-  type SleepDayScore,
   type StrainScore,
 } from '@workspace/shared';
+
+import type { MorningRecoveryDay } from '../services/api/reportsApi';
+
+export function recoveryTitle(t: TFunction, weekly: boolean) {
+  return weekly
+    ? t('dailyScores.weeklyRecovery', { defaultValue: '7-night recovery' })
+    : t('dailyScores.morningRecovery', { defaultValue: 'Morning recovery' });
+}
+
+export function morningRecoveryScore(day?: MorningRecoveryDay) {
+  if (!day) return null;
+  return day.morning.state === 'historical' ? day.score : day.morning.score;
+}
+
+/** An incomplete or failed morning request can fall back to an available weekly score. */
+export function shouldShowWeeklyRecovery(
+  weeklyScore: number | null,
+  morningDay: MorningRecoveryDay | undefined,
+  query: { isFuture: boolean; isUnsupported: boolean; isError: boolean }
+): boolean {
+  const morningScore = morningRecoveryScore(morningDay);
+  return (
+    query.isFuture ||
+    query.isUnsupported ||
+    (weeklyScore !== null &&
+      ((query.isError && morningScore === null) ||
+        morningNeedsSevenNightFallback(morningDay, morningScore)))
+  );
+}
+
+export function morningFallbackReason(t: TFunction, day?: MorningRecoveryDay) {
+  if (!day || !morningNeedsSevenNightFallback(day, morningRecoveryScore(day))) {
+    return undefined;
+  }
+  if (day.status === 'learning') {
+    return t('dailyScores.morningFallbackLearning', {
+      defaultValue: 'Morning recovery is still building your baseline.',
+    });
+  }
+  if (
+    !day.source ||
+    !day.missing?.some((key) => key === 'hrv' || key === 'rhr')
+  ) {
+    return undefined;
+  }
+  return t('dailyScores.morningFallbackMissing', {
+    defaultValue: 'Morning recovery needs HRV and resting heart rate.',
+  });
+}
+
+export function morningRecoverySubLabel(
+  t: TFunction,
+  day: MorningRecoveryDay | undefined,
+  status?: { isLoading: boolean; isError: boolean }
+) {
+  if (!day && status?.isError) {
+    return t('dailyScores.morningLoadFailed', {
+      defaultValue: 'Morning recovery unavailable',
+    });
+  }
+  if (!day && status?.isLoading) {
+    return t('common.loading', { defaultValue: 'Loading...' });
+  }
+  const score = morningRecoveryScore(day);
+  if (score !== null) return morningRecoveryAssessment(t, score);
+  if (day?.status === 'learning') {
+    return t('dailyScores.learning', { defaultValue: 'Learning' });
+  }
+  if (day?.morning.state === 'historical') {
+    return t('dailyScores.noData', { defaultValue: 'No data' });
+  }
+  return t('dailyScores.morningAwaiting', { defaultValue: 'Awaiting data' });
+}
+
+export function morningRecoveryHistoryLabel(
+  t: TFunction,
+  day: MorningRecoveryDay
+) {
+  if (day.morning.state === 'fixed') {
+    return t('dailyScores.morningFixed', { defaultValue: 'Fixed' });
+  }
+  if (day.morning.state === 'historical') {
+    return t('dailyScores.morningRecalculated', {
+      defaultValue: 'Recalculated',
+    });
+  }
+  return t('dailyScores.morningProvisional', { defaultValue: 'Provisional' });
+}
 
 export type DailyScoreTone = 'recovery' | 'strain' | 'sleep';
 
 // Neutral hues on purpose: none of the three reads as a warning colour.
 export const DAILY_SCORE_COLOR_VARS: Record<DailyScoreTone, string> = {
   recovery: '--color-cat-green',
-  strain: '--color-cat-blue',
+  strain: '--color-daily-score-strain',
   sleep: '--color-cat-violet',
+};
+
+export const DAILY_SCORE_HIGHLIGHT_VARS: Record<DailyScoreTone, string> = {
+  recovery: '--color-daily-score-recovery-highlight',
+  strain: '--color-daily-score-strain-highlight',
+  sleep: '--color-daily-score-sleep-highlight',
 };
 
 export const recoverySubLabel = (
@@ -26,50 +121,48 @@ export const recoverySubLabel = (
           defaultValue: 'Needs a watch or ring',
         });
   }
-  switch (recovery.readiness.level) {
-    case 'high':
-      return t('dailyScores.recoveryLevel.high', { defaultValue: 'Ready' });
-    case 'moderate':
-      return t('dailyScores.recoveryLevel.moderate', {
-        defaultValue: 'Steady',
-      });
-    case 'low':
-      return t('dailyScores.recoveryLevel.low', {
-        defaultValue: 'Take it easy',
-      });
-    default:
-      return t('dailyScores.noData', { defaultValue: 'No data' });
-  }
+  return (
+    weeklyRecoveryLevel(t, recovery.readiness.level) ??
+    t('dailyScores.noData', { defaultValue: 'No data' })
+  );
 };
 
-export const recoveryHeroLabel = (
+export function weeklyRecoveryLevel(
   t: TFunction,
-  recovery: RecoveryScore
-): string => {
-  if (recovery.score === null) {
-    return recovery.status === 'learning'
-      ? t('dailyScores.recoveryWords.learning', {
-          defaultValue: 'Learning your usual',
-        })
-      : t('dailyScores.needsWatch', {
-          defaultValue: 'Needs a watch or ring',
-        });
-  }
-  switch (recovery.readiness.level) {
+  level: ReadinessLevel
+): string | undefined {
+  switch (level) {
     case 'high':
-      return t('dailyScores.recoveryWords.high', {
-        defaultValue: 'Ready to go',
+      return t('exerciseStatistics.fitness.trendLevel.high', {
+        defaultValue: 'High 7-night score',
       });
     case 'moderate':
-      return t('dailyScores.recoveryWords.moderate', {
-        defaultValue: 'Steady',
+      return t('exerciseStatistics.fitness.trendLevel.moderate', {
+        defaultValue: 'Moderate 7-night score',
       });
-    default:
-      return t('dailyScores.recoveryWords.low', {
-        defaultValue: 'Take it easy',
+    case 'low':
+      return t('exerciseStatistics.fitness.trendLevel.low', {
+        defaultValue: 'Low 7-night score',
       });
+    case 'noData':
+      return undefined;
   }
-};
+}
+
+export function weeklyRecoveryWarning(
+  t: TFunction,
+  warning: NonNullable<RecoveryScore['readiness']['warnings']>[number]
+) {
+  return warning === 'respiration'
+    ? t('dailyScores.weeklyBreathingContext', {
+        defaultValue:
+          'Your breathing rate last night was well above your usual. This limits the 7-night score; it is not a diagnosis.',
+      })
+    : t('dailyScores.weeklyTemperatureContext', {
+        defaultValue:
+          'Your skin temperature has been well above your usual two nights running. This limits the 7-night score; it is not a diagnosis.',
+      });
+}
 
 export const strainSubLabel = (t: TFunction, strain: StrainScore): string => {
   if (strain.score === null) {
@@ -95,14 +188,54 @@ export const strainSubLabel = (t: TFunction, strain: StrainScore): string => {
   }
 };
 
-export const sleepSubLabel = (t: TFunction, sleep: SleepDayScore): string => {
-  if (sleep.score === null) {
+export function sleepAssessment(t: TFunction, score: number | null): string {
+  if (score === null)
     return t('dailyScores.noData', { defaultValue: 'No data' });
+  switch (dailyScoreStage(score, 'sleep')) {
+    case 1:
+      return t('dailyScores.scoreStages.sleep.stage1', {
+        defaultValue: 'Very poor',
+      });
+    case 2:
+      return t('dailyScores.scoreStages.sleep.stage2', {
+        defaultValue: 'Poor',
+      });
+    case 3:
+      return t('dailyScores.scoreStages.sleep.stage3', {
+        defaultValue: 'Fair',
+      });
+    case 4:
+      return t('dailyScores.scoreStages.sleep.stage4', {
+        defaultValue: 'Solid night',
+      });
+    default:
+      return t('dailyScores.scoreStages.sleep.stage5', {
+        defaultValue: 'Restorative',
+      });
   }
-  if (sleep.scoreSource === 'device') {
-    return sleep.source
-      ? sourceDisplayName(sleep.source)
-      : t('dailyScores.device', { defaultValue: 'Your device' });
+}
+
+export function morningRecoveryAssessment(t: TFunction, score: number): string {
+  switch (dailyScoreStage(score, 'recovery')) {
+    case 1:
+      return t('dailyScores.scoreStages.recovery.stage1', {
+        defaultValue: 'Rest up',
+      });
+    case 2:
+      return t('dailyScores.scoreStages.recovery.stage2', {
+        defaultValue: 'Take it easy',
+      });
+    case 3:
+      return t('dailyScores.scoreStages.recovery.stage3', {
+        defaultValue: 'Steady',
+      });
+    case 4:
+      return t('dailyScores.scoreStages.recovery.stage4', {
+        defaultValue: 'Well recovered',
+      });
+    default:
+      return t('dailyScores.scoreStages.recovery.stage5', {
+        defaultValue: 'Ready to go',
+      });
   }
-  return t('dailyScores.sparkyScore', { defaultValue: 'Sparky score' });
-};
+}

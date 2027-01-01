@@ -5,6 +5,7 @@ import type { SaveCustomCategoryPayload } from '../types/customMeasurements';
  * the screens, the overlays and the upload handlers agree on them.
  */
 import type {
+  CreateBowelMovementBody,
   CreateJournalEntryRequest,
   CreateMedicationEntryInput,
   CreateSymptomDefinitionBody,
@@ -14,6 +15,7 @@ import type {
   MedicationEntryStatus,
   MoodCheckinCreateBody,
   MoodCheckinUpdateBody,
+  UpdateBowelMovementBody,
   UpdateInjectionInput,
   UpdateJournalEntryRequest,
   UpdateMedicationEntryInput,
@@ -44,6 +46,7 @@ export const MEDICATION_PRN_LOG = 'medication_prn.log';
 export const INJECTION_LOG = 'injection.log';
 export const SYMPTOM_LOG = 'symptom.log';
 export const SYMPTOM_FREE_SET = 'symptom_free.set';
+export const BOWEL_LOG = 'bowel.log';
 export const MEDICATION_SETUP = 'medication.setup';
 export const SCHEDULE_SETUP = 'medication_schedule.setup';
 export const PEN_SETUP = 'medication_pen.setup';
@@ -71,6 +74,7 @@ export const WELLNESS_KINDS = [
   INJECTION_LOG,
   SYMPTOM_LOG,
   SYMPTOM_FREE_SET,
+  BOWEL_LOG,
   ...MEDICATION_SETUP_KINDS,
 ];
 
@@ -105,6 +109,8 @@ export interface CustomMeasurementPayload {
   /** Null clears the day's value. */
   value: string | number | boolean | null;
   source?: string;
+  /** Category unit observed when the value was entered. */
+  expectedUnit?: string;
   /** The stored entry being cleared, when the phone knows it. */
   entryId?: string;
   /** The category to add first, when the server does not have it yet. */
@@ -148,6 +154,10 @@ export type PrnDosePayload = EntryPayload<
 export type InjectionPayload = EntryPayload<
   LogInjectionInput,
   UpdateInjectionInput
+>;
+export type BowelPayload = EntryPayload<
+  CreateBowelMovementBody,
+  UpdateBowelMovementBody
 >;
 export type SymptomPayload = EntryPayload<
   CreateSymptomEntryBody & { definition?: CreateSymptomDefinitionBody },
@@ -228,6 +238,7 @@ const MERGES: Record<string, (waiting: unknown, next: unknown) => unknown> = {
   [MEDICATION_PRN_LOG]: mergeEntry,
   [INJECTION_LOG]: mergeEntry,
   [SYMPTOM_LOG]: mergeEntry,
+  [BOWEL_LOG]: mergeEntry,
   [MEDICATION_SETUP]: mergeEntry,
   [SCHEDULE_SETUP]: mergeEntry,
   [PEN_SETUP]: mergeEntry,

@@ -909,6 +909,39 @@ export function buildMoodEntries(today: string, days: number): MoodEntrySeed[] {
   return entries;
 }
 
+export interface BowelSeed {
+  id: string;
+  day: string;
+  occurredAt: Date;
+  bristolType: number;
+  amount: 'small' | 'medium' | 'large';
+}
+
+/** Mostly one typical movement in the morning, now and then none or two. */
+export function buildBowelMovements(today: string, days: number): BowelSeed[] {
+  const totalDays = Math.max(1, Math.round(days));
+  const movements: BowelSeed[] = [];
+  const types = [2, 3, 3, 4, 4, 4, 4, 4, 5, 6] as const;
+  const amounts = ['small', 'medium', 'medium', 'large'] as const;
+  for (let offset = totalDays - 1; offset >= 0; offset--) {
+    const day = addDays(today, -offset);
+    const roll = intBetween(`${day}:bowel:count`, 0, 99);
+    const count = roll < 10 ? 0 : roll < 85 ? 1 : 2;
+    for (let i = 0; i < count; i++) {
+      const key = `${day}:bowel:${i}`;
+      const minutes = (i === 0 ? 7 * 60 : 17 * 60) + intBetween(key, 0, 110);
+      movements.push({
+        id: uuidv4(),
+        day,
+        occurredAt: new Date(atTime(day, '00:00').getTime() + minutes * 60_000),
+        bristolType: types[intBetween(`${key}:type`, 0, types.length - 1)]!,
+        amount: amounts[intBetween(`${key}:amount`, 0, amounts.length - 1)]!,
+      });
+    }
+  }
+  return movements;
+}
+
 export interface OralCareSeed {
   id: string;
   day: string;
@@ -1462,6 +1495,36 @@ export async function insertHealthSeedData(
       o.careType,
       'manual',
       o.notes,
+      userId,
+      userId,
+      now,
+      now,
+    ])
+  );
+
+  const bowel = buildBowelMovements(today, days);
+  await insertRows(
+    client,
+    'bowel_movements',
+    [
+      'id',
+      'user_id',
+      'entry_date',
+      'occurred_at',
+      'bristol_type',
+      'amount',
+      'created_by_user_id',
+      'updated_by_user_id',
+      'created_at',
+      'updated_at',
+    ],
+    bowel.map((m): SeedSqlValue[] => [
+      m.id,
+      userId,
+      m.day,
+      m.occurredAt,
+      m.bristolType,
+      m.amount,
       userId,
       userId,
       now,

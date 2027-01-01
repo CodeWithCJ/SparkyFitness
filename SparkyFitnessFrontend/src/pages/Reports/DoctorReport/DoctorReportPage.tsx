@@ -2,14 +2,18 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   averageBloodPressure,
+  BOWEL_CONSISTENCIES,
+  needsBowelWarning,
   formatDoseWithTotal,
   homeBloodPressureAverage,
   SINCE_STRETCH_MIN_DAYS,
   SINCE_STRETCH_MIN_VALUES,
   summarizeBloodPressure,
   type BloodPressureReading,
+  type BowelHistoryResponse,
   type CompareSinceMedicationResponse,
 } from '@workspace/shared';
+import { consistencyLabel } from '@/components/bowel/bowelLabels';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import type {
@@ -388,6 +392,69 @@ const Medications = ({ medications, changes, today }: MedicationsProps) => {
   );
 };
 
+const Bowel = ({ history }: { history: BowelHistoryResponse }) => {
+  const { t } = useTranslation();
+  const { formatDateInUserTimezone } = usePreferences();
+  const { summary } = history;
+  if (summary.logged_days === 0) {
+    return (
+      <p className="text-sm">
+        {t('doctorReport.noBowel', 'Nothing logged in these days.')}
+      </p>
+    );
+  }
+  // The entries a doctor would ask about.
+  const flagged = history.entries.filter(needsBowelWarning);
+  const rows = [
+    {
+      label: t('doctorReport.bowelMovements', 'Movements'),
+      value: String(summary.movements),
+    },
+    {
+      label: t('doctorReport.bowelDays', 'Days logged'),
+      value: String(summary.logged_days),
+    },
+    {
+      label: t('doctorReport.bowelNone', 'Days marked with none'),
+      value: String(summary.no_movement_days),
+    },
+    ...BOWEL_CONSISTENCIES.map((group) => ({
+      label: consistencyLabel(t, group),
+      value: String(summary.consistency[group]),
+    })),
+  ];
+  return (
+    <>
+      <Table>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.label} className={ROW}>
+              <th scope="row" className={`${CELL} text-left font-medium`}>
+                {row.label}
+              </th>
+              <td className={CELL}>{row.value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+      {flagged.length > 0 && (
+        <p className="text-sm">
+          {t('doctorReport.bowelFlagged', 'Blood, or black or red, logged on:')}{' '}
+          {[...new Set(flagged.map((m) => m.entry_date))]
+            .map((day) => formatDateInUserTimezone(day, 'PP'))
+            .join(', ')}
+        </p>
+      )}
+      <p className={NOTE}>
+        {t(
+          'doctorReport.bowelNote',
+          'Bristol types: 1-2 hard, 3-4 typical, 5-7 loose. Days with nothing logged are unknown, not zero.'
+        )}
+      </p>
+    </>
+  );
+};
+
 /** The report as it prints: dark on white in either theme. */
 export function DoctorReportPage({
   startDate,
@@ -458,6 +525,13 @@ export function DoctorReportPage({
                 changes={report.changes}
                 today={endDate}
               />
+            </Section>
+          )}
+          {sections.bowel && report.bowel && (
+            <Section
+              title={t('doctorReport.sections.bowel', 'Bowel movements')}
+            >
+              <Bowel history={report.bowel} />
             </Section>
           )}
           {sections.associations && (

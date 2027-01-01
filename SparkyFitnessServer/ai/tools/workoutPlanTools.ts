@@ -103,6 +103,7 @@ const PROPOSAL_REASONS: Record<PlanProposal['reason'], string> = {
   low_effort: 'the logged effort was well short of failure',
   pain_reported: 'pain was reported in this exercise',
   pain_repeated: 'pain was reported in this exercise twice in a row',
+  time_off: 'coming back after time off',
   session_pain: 'pain was reported for the last session',
   stalled: 'the estimated one-rep max has stopped improving',
 };
@@ -290,6 +291,8 @@ async function resolvePlanAssignments(
             weight: s.weight ?? null,
             duration: s.duration ?? null,
             distance: s.distance ?? null,
+            target_pace: s.target_pace ?? null,
+            target_rpe: s.target_rpe ?? null,
             rest_time: s.rest_time ?? null,
             notes: s.notes ?? null,
           }))

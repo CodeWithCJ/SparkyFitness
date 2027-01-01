@@ -9,6 +9,7 @@ import { getUserPreferences } from '../services/preferenceService.js';
 import { getExerciseStats } from '../services/exerciseService.js';
 import { getWorkoutCoachingSignals } from '../services/adaptiveWorkoutService.js';
 import { getPlateInventory } from '../models/plateInventoryRepository.js';
+import { getExerciseEquipmentLinks } from '../models/exerciseEquipmentLinkRepository.js';
 
 vi.mock('../services/workoutPresetService.js', () => ({
   getWorkoutPresetById: vi.fn(),
@@ -16,11 +17,17 @@ vi.mock('../services/workoutPresetService.js', () => ({
 vi.mock('../services/preferenceService.js', () => ({
   getUserPreferences: vi.fn(),
 }));
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
+}));
 vi.mock('../services/exerciseService.js', () => ({
   getExerciseStats: vi.fn(),
 }));
 vi.mock('../services/adaptiveWorkoutService.js', () => ({
   getWorkoutCoachingSignals: vi.fn(),
+}));
+vi.mock('../models/exerciseEquipmentLinkRepository.js', () => ({
+  getExerciseEquipmentLinks: vi.fn(),
 }));
 vi.mock('../models/plateInventoryRepository.js', () => ({
   getPlateInventory: vi.fn(),
@@ -132,6 +139,7 @@ beforeEach(() => {
     default_weight_unit: 'kg',
   } as Awaited<ReturnType<typeof getUserPreferences>>);
   vi.mocked(getPlateInventory).mockResolvedValue(null);
+  vi.mocked(getExerciseEquipmentLinks).mockResolvedValue([]);
   vi.mocked(getWorkoutCoachingSignals).mockResolvedValue({
     adaptive_suggestions: true,
     signals: [],
@@ -370,6 +378,55 @@ describe('getSuggestedSetTargets', () => {
     expect(ownBar.exercises[0]!.sets[0]!.weight_kg).toBe(15);
   });
 
+  it('keeps planned warm-ups at or above the bar remembered for the exercise', async () => {
+    mockPreset([
+      presetExercise(
+        1,
+        BENCH,
+        [presetSet(21, 1, 20, 10, 'warmup'), presetSet(22, 2, 60, 8)],
+        { equipment: ['barbell'] }
+      ),
+    ]);
+    mockHistory({ [BENCH]: [session([[40, 8]])] });
+    vi.mocked(getPlateInventory).mockResolvedValue({
+      id: 'inventory-1',
+      user_id: 'owner-1',
+      weight_unit: 'kg',
+      bars: [
+        { id: 'bar-1', name: null, kind: 'barbell', weight: 15 },
+        { id: 'ssb', name: 'Safety squat bar', kind: 'barbell', weight: 25 },
+      ],
+      plates: [],
+      collars_enabled: false,
+      collar_weight: 0,
+      created_at: '2026-12-01T00:00:00.000Z',
+      updated_at: '2026-12-01T00:00:00.000Z',
+    } as unknown as Awaited<ReturnType<typeof getPlateInventory>>);
+
+    const suggested = await getSuggestedSetTargets(
+      'owner-1',
+      'owner-1',
+      7,
+      null
+    );
+    vi.mocked(getExerciseEquipmentLinks).mockResolvedValue([
+      { exercise_id: BENCH, bar_id: 'ssb', gym_machine_id: null },
+    ] as Awaited<ReturnType<typeof getExerciseEquipmentLinks>>);
+    const remembered = await getSuggestedSetTargets(
+      'owner-1',
+      'owner-1',
+      7,
+      null
+    );
+
+    expect(suggested.exercises[0]!.sets[0]!.weight_kg).toBe(15);
+    expect(remembered.exercises[0]!.sets[0]!.weight_kg).toBe(25);
+    expect(getExerciseEquipmentLinks).toHaveBeenCalledWith(
+      'owner-1',
+      'owner-1'
+    );
+  });
+
   it('reads at most five exercises’ history at a time', async () => {
     const ids = Array.from(
       { length: 12 },
@@ -513,13 +570,15 @@ describe('getSuggestedSetTargets', () => {
       'member-1',
       BENCH,
       SESSION,
-      7
+      7,
+      []
     );
     expect(getExerciseStats).toHaveBeenCalledWith(
       'member-1',
       LEG_EXTENSION,
       SESSION,
-      7
+      7,
+      []
     );
     expect(getWorkoutCoachingSignals).toHaveBeenCalledWith(
       'member-1',

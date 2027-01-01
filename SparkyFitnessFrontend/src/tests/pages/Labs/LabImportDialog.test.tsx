@@ -479,6 +479,61 @@ describe('LabImportDialog', () => {
     expect(screen.queryByLabelText('Result for HbA1c')).not.toBeInTheDocument();
   });
 
+  it('does not lock a newer report when an earlier save fails', async () => {
+    let failSave: () => void = () => undefined;
+    api.scanLabReport
+      .mockResolvedValueOnce(scanResponse)
+      .mockResolvedValueOnce({
+        report: {
+          lab_name: 'Second lab',
+          collected_on: '2026-10-01',
+          results: [
+            {
+              name: 'LDL',
+              marker_key: 'ldl',
+              value: 99,
+              unit: 'mg/dL',
+              ref_low: null,
+              ref_high: null,
+            },
+          ],
+        },
+      });
+    api.importLabReport.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failSave = () => reject(new Error('network'));
+        })
+    );
+    api.importLabReport.mockResolvedValueOnce({
+      report: {} as never,
+      results: [result()],
+    });
+    renderDialog();
+    pick(new File(['a'], 'first.pdf', { type: 'application/pdf' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^Save \d results$/ })
+    );
+    await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Choose a different report' })
+    );
+    pick(new File(['b'], 'second.pdf', { type: 'application/pdf' }));
+    await screen.findByLabelText('Result for LDL Cholesterol');
+    await act(async () => failSave());
+
+    expect(screen.queryByText(/this review is locked/)).toBeNull();
+    const save = screen.getByRole('button', { name: 'Save 1 result' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(2));
+    expect(api.importLabReport.mock.calls[1]?.[0]).toMatchObject({
+      lab_name: 'Second lab',
+      results: [expect.objectContaining({ value_numeric: 99 })],
+    });
+  });
+
   it('applies the photo limit and sends a type when the browser gives none', async () => {
     api.scanLabReport.mockResolvedValue(scanResponse);
     renderDialog();
@@ -520,6 +575,64 @@ describe('LabImportDialog', () => {
     expect(importLabReportBodySchema.safeParse(firstTry).success).toBe(true);
     expect(firstTry?.client_request_id).toEqual(expect.any(String));
     expect(retry?.client_request_id).toBe(firstTry?.client_request_id);
+  });
+
+  it('sends a retry exactly as the first try, even after the markers change', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    api.importLabReport
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({ report: {} as never, results: [result()] });
+    const { Wrapper } = wrapper();
+    const dialog = (markers: ReturnType<typeof buildLabMarkers>) => (
+      <LabImportDialog
+        open
+        onOpenChange={jest.fn()}
+        markers={markers}
+        labels={{}}
+        sex={null}
+      />
+    );
+    const { rerender } = render(dialog(buildLabMarkers([], [], {}, null)), {
+      wrapper: Wrapper,
+    });
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^Save \d results$/ })
+    );
+    expect(
+      await screen.findByText(/this review is locked/)
+    ).toBeInTheDocument();
+
+    // A marker made elsewhere now gives the Ferritin x row a range.
+    rerender(
+      dialog(
+        buildLabMarkers(
+          [
+            {
+              id: 'm1',
+              user_id: 'u1',
+              name: 'Ferritin x',
+              unit: 'ng/mL',
+              ref_range_low: 10,
+              ref_range_high: 20,
+              created_at: '2026-03-01T10:00:00.000Z',
+              updated_at: '2026-03-01T10:00:00.000Z',
+            },
+          ],
+          [],
+          {},
+          null
+        )
+      )
+    );
+    // The locked review still shows the rows that were sent.
+    expect(screen.queryByText('10 - 20')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Save \d results$/ }));
+    await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(2));
+
+    const [firstTry, retry] = api.importLabReport.mock.calls.map(([b]) => b);
+    expect(retry).toEqual(firstTry);
   });
 
   it('uses a new key for a different report', async () => {
@@ -576,6 +689,24 @@ describe('LabImportDialog', () => {
     ).toBeEnabled();
   });
 
+  it('takes no row correction while a save is under way', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    api.importLabReport.mockReturnValue(new Promise(() => {}));
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    const edit = await screen.findByRole('button', {
+      name: 'Edit LDL Cholesterol',
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Save \d results$/ }));
+
+    await waitFor(() => expect(edit).toBeDisabled());
+    fireEvent.click(edit);
+    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+    expect(screen.getByLabelText('Lab')).toBeDisabled();
+    expect(screen.getByLabelText('Date of test')).toBeDisabled();
+  });
+
   it('keeps the review editable when the server refused the save', async () => {
     api.scanLabReport.mockResolvedValue(scanResponse);
     api.importLabReport.mockRejectedValueOnce(
@@ -624,5 +755,254 @@ describe('LabImportDialog', () => {
         configurable: true,
       });
     }
+  });
+
+  it('labels each row with where its result goes', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    expect(await screen.findAllByText('Built-in')).toHaveLength(3);
+    expect(screen.getByText('New marker')).toBeInTheDocument();
+  });
+
+  it('moves a result to a built-in marker and saves the corrected range', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    api.importLabReport.mockResolvedValue({
+      report: {} as never,
+      results: [result()],
+    });
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit Ferritin x' })
+    );
+    expect(screen.getByText(/On the report: Ferritin x/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.change(screen.getByLabelText('Search markers'), {
+      target: { value: 'ferritin' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ferritin' }));
+    fireEvent.change(screen.getByLabelText('High'), {
+      target: { value: '300' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(screen.queryByText('New marker')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save 3 results' }));
+
+    await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(1));
+    const body = first(api.importLabReport.mock.calls)[0];
+    expect(importLabReportBodySchema.safeParse(body).success).toBe(true);
+    expect(body.results.at(1)).toEqual({
+      marker_key: 'ferritin',
+      explicit_marker: true,
+      value_numeric: 80,
+      unit: 'ng/mL',
+      // The marker's own low bound, as no range was printed.
+      ref_range_low: 30,
+      ref_range_high: 300,
+    });
+  });
+
+  it('includes a blocked duplicate once it is moved to another marker', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    // The second HbA1c row is the blocked one.
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: 'Edit HbA1c' }))[1]!
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.change(screen.getByLabelText('Search markers'), {
+      target: { value: 'HbA1c (lab 2)' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Add "HbA1c (lab 2)" as a new marker',
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(
+      screen.queryByText('Already included from this report.')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Save 4 results' })
+    ).toBeEnabled();
+  });
+
+  it('includes the other duplicate once the first is moved to another marker', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    // The first HbA1c row is moved; the second, blocked, one is unblocked.
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: 'Edit HbA1c' }))[0]!
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.change(screen.getByLabelText('Search markers'), {
+      target: { value: 'HbA1c (lab 2)' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Add "HbA1c (lab 2)" as a new marker',
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(
+      screen.queryByText('Already included from this report.')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Save 4 results' })
+    ).toBeEnabled();
+  });
+
+  it('starts the marker search empty when the printed name finds nothing', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit Ferritin x' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+
+    expect(screen.getByLabelText('Search markers')).toHaveValue('');
+    const newBefore = screen.getAllByText('New marker').length;
+    fireEvent.click(screen.getByRole('button', { name: /^Ferritin\b/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(screen.queryAllByText('New marker')).toHaveLength(newBefore - 1);
+  });
+
+  it('changes the value of a row with an open form only in that form', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit LDL Cholesterol' })
+    );
+    expect(screen.getByLabelText('Result for LDL Cholesterol')).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Result for LDL Cholesterol')).toBeEnabled();
+  });
+
+  it('keeps a row the person left out out after correcting it', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: 'Include LDL Cholesterol' })
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Edit LDL Cholesterol' })
+    );
+    fireEvent.change(screen.getByLabelText('Unit'), {
+      target: { value: 'mg/dL' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(
+      screen.getByRole('checkbox', { name: 'Include LDL Cholesterol' })
+    ).not.toBeChecked();
+  });
+
+  it('flags a unit too long to save on a row whose name is too long too', async () => {
+    api.scanLabReport.mockResolvedValue({
+      report: {
+        lab_name: null,
+        collected_on: '2026-09-12',
+        results: [
+          {
+            name: 'x'.repeat(121),
+            marker_key: null,
+            value: 1,
+            unit: 'mg/dL',
+            ref_low: null,
+            ref_high: null,
+          },
+        ],
+      },
+    });
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: `Edit ${'x'.repeat(121)}` })
+    );
+    fireEvent.change(screen.getByLabelText('Unit'), {
+      target: { value: 'u'.repeat(41) },
+    });
+
+    expect(
+      screen.getByText(
+        'This unit is too long. Shorten it to 40 characters or fewer.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  });
+
+  it('keeps Save off while a row form is open', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit LDL Cholesterol' })
+    );
+    expect(
+      screen.getByRole('button', { name: /^Save \d results$/ })
+    ).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      screen.getByRole('button', { name: /^Save \d results$/ })
+    ).toBeEnabled();
+  });
+
+  it('does not apply a range that runs backwards', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit LDL Cholesterol' })
+    );
+    fireEvent.change(screen.getByLabelText('Low'), { target: { value: '9' } });
+    fireEvent.change(screen.getByLabelText('High'), { target: { value: '1' } });
+
+    expect(
+      screen.getByText(
+        'Enter numbers, with the low value not above the high value.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  });
+
+  it('does not apply a unit too long to save', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit LDL Cholesterol' })
+    );
+    fireEvent.change(screen.getByLabelText('Unit'), {
+      target: { value: 'u'.repeat(41) },
+    });
+
+    expect(
+      screen.getByText(
+        'This unit is too long. Shorten it to 40 characters or fewer.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
   });
 });

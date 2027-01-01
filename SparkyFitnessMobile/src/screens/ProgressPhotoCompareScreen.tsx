@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
+import ShareRow from '../components/share/ShareRow';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -277,6 +278,24 @@ const ProgressPhotoCompareScreen: React.FC<Props> = ({ navigation, route }) => {
             )}
           </View>
         )}
+
+        {beforeDay?.photos[angle] && afterDay?.photos[angle] ? (
+          <ShareRow
+            request={{
+              kind: 'photos',
+              before: {
+                id: beforeDay.photos[angle]!.id,
+                date: beforeDay.entry_date,
+                weightKg: beforeDay.weight,
+              },
+              after: {
+                id: afterDay.photos[angle]!.id,
+                date: afterDay.entry_date,
+                weightKg: afterDay.weight,
+              },
+            }}
+          />
+        ) : null}
 
         <Text className="text-text-secondary text-xs mt-5 text-center">
           {t('progressPhotos.pickWhich', {

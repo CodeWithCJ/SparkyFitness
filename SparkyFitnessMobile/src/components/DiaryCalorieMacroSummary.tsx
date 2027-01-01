@@ -6,6 +6,7 @@ import {
   Text,
   TouchableOpacity,
   LayoutAnimation,
+  useWindowDimensions,
 } from 'react-native';
 import Animated, {
   useSharedValue,
@@ -24,9 +25,10 @@ import {
   breastfeedingLabel,
   fromExerciseNote,
 } from '../utils/breastfeedingLabel';
+import { workoutRefuelLabel } from '../utils/workoutRefuelLabel';
 import NutrientPill from './NutrientPill';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import { getNetCarbsValue } from '../utils/nutrientUtils';
+import { dayNutrient, getNetCarbsValue } from '../utils/nutrientUtils';
 import { toDisplayCarbs } from '@workspace/shared';
 import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
 import type { DailySummary } from '../types/dailySummary';
@@ -115,11 +117,11 @@ const CalorieBar: React.FC<CalorieBarProps> = ({
 
   return (
     <View>
-      <View className="flex-row justify-between items-baseline mb-3">
-        <Text className="text-lg font-bold text-text-primary">
+      <View className="flex-row flex-wrap justify-between items-baseline gap-x-2 gap-y-1 mb-3">
+        <Text className="max-w-full text-lg font-bold text-text-primary">
           {formatEnergyNumber(eaten, energyUnit)}
           {hasGoal && (
-            <Text className="text-lg font-semibold text-text-muted">
+            <Text className="text-lg font-semibold text-text-secondary">
               {/* i18n-audit-ignore-next-line hardcoded-ui-text -- slash and spacing are numeric presentation punctuation. */}
               {t('nutrition.goalSeparator', {
                 defaultValue: ' / {{value}}',
@@ -127,15 +129,15 @@ const CalorieBar: React.FC<CalorieBarProps> = ({
               })}
             </Text>
           )}
-          <Text className="text-sm font-normal text-text-muted">
+          <Text className="text-sm font-normal text-text-secondary">
             {' '}
             {energyUnitLabel(energyUnit, t)}
           </Text>
         </Text>
         {hasGoal && (
-          <Text className="text-sm font-bold text-text-primary">
+          <Text className="max-w-full text-sm font-bold text-text-primary">
             {formatEnergyNumber(Math.abs(remaining), energyUnit)}
-            <Text className="text-sm font-normal text-text-muted">
+            <Text className="text-sm font-normal text-text-secondary">
               {' '}
               {remaining >= 0
                 ? t('diarySummary.remaining', { defaultValue: 'remaining' })
@@ -194,7 +196,7 @@ const CalorieBar: React.FC<CalorieBarProps> = ({
 interface DiaryCalorieMacroSummaryProps {
   summary: DailySummary;
   showNetCarbs: boolean;
-  /** Diary-specific custom nutrient keys (view_group='diary'), already capped to 4. */
+  /** Nutrients pinned to the diary (view_group='diary'), built-in or custom, already capped to 4. */
   customNutrientKeys: string[];
   customNutrients: UserCustomNutrient[];
 }
@@ -208,6 +210,12 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
   const { t } = useTranslation();
   const navigation = useContext(NavigationContext) as
     NativeStackNavigationProp<RootStackParamList> | undefined;
+  const { width, fontScale } = useWindowDimensions();
+  const [gridWidth, setGridWidth] = useState(0);
+  // Match the Diary gutters before the grid reports its actual width.
+  const scaledWidth = (gridWidth || width - 32) / fontScale;
+  const pillWidth =
+    scaledWidth >= 250 ? '23%' : scaledWidth >= 180 ? '48%' : '100%';
   const [showFullBreakdown, setShowFullBreakdown] = useState(false);
   const energyUnit = useEnergyUnit();
   const diarySummaryVisible = useAppPreferencesStore(
@@ -303,6 +311,8 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
     t
   );
 
+  const refuelLabel = workoutRefuelLabel(summary.workoutRefuel, energyUnit, t);
+
   const handleToggleExpanded = () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setDiarySummaryExpanded(!diarySummaryExpanded);
@@ -367,13 +377,13 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
         }
       >
         <View className="flex-row justify-between items-center mb-2">
-          <View className="flex-row items-center">
-            <Text className="text-md font-bold text-text-secondary">
+          <View className="flex-1 flex-row flex-wrap items-center gap-x-2 gap-y-1">
+            <Text className="max-w-full text-md font-bold text-text-secondary">
               {t('diarySummary.title', { defaultValue: 'Summary' })}
             </Text>
             {cyclingLabel && (
               <Text
-                className="ml-2 text-xs font-semibold text-accent-primary"
+                className="max-w-full text-xs font-semibold text-accent-primary"
                 testID="calorie-cycling-label"
               >
                 {cyclingLabel}
@@ -396,6 +406,14 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
             testID="breastfeeding-label"
           >
             {lactationLabel}
+          </Text>
+        )}
+        {refuelLabel && (
+          <Text
+            className="text-xs text-text-muted mt-1"
+            testID="workout-refuel-label"
+          >
+            {refuelLabel}
           </Text>
         )}
       </TouchableOpacity>
@@ -485,7 +503,13 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
       )}
       {diarySummaryExpanded && (
         <View className="mt-3 gap-2">
-          <View className="flex-row flex-wrap justify-between gap-y-2">
+          <View
+            testID="diary-nutrient-grid"
+            className="flex-row flex-wrap justify-between gap-y-2"
+            onLayout={({ nativeEvent }) =>
+              setGridWidth(nativeEvent.layout.width)
+            }
+          >
             {CORE_MACROS.map((key) => {
               const {
                 label,
@@ -495,14 +519,17 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
               return (
                 <TouchableOpacity
                   key={key}
-                  className="w-[23%]"
+                  testID="diary-nutrient-pill"
+                  style={{ width: pillWidth }}
                   activeOpacity={0.7}
                   onPress={() =>
                     navigation?.navigate('NutrientTrends', {
                       nutrientKey: key,
-                      nutrientLabel: label,
+                      // Trends hold total carbs, so net carbs open them under
+                      // their own name and goal.
+                      nutrientLabel: getNutrientLabel(t, key),
                       unit: 'g',
-                      goal: macroGoal,
+                      goal: dayNutrient(summary, key).goal,
                       initialDay: summary.date,
                     })
                   }
@@ -512,7 +539,6 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                     consumed={consumed}
                     goal={macroGoal}
                     accentColor={nutrientColorMap[key]}
-                    fullWidth
                     note={
                       key === 'dietary_fiber'
                         ? undefined
@@ -529,13 +555,17 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                 ? getNutrientLabel(t, name)
                 : (customDef?.name ?? name);
               const unit = meta?.unit ?? customDef?.unit ?? 'g';
-              const consumed = summary.customNutrientTotals[name] ?? 0;
-              const nutrientGoal =
-                summary.customNutrientGoals[name] || undefined;
+              // A pinned nutrient can be a built-in one (caffeine, alcohol), whose
+              // amounts are not among the custom totals (#4581).
+              const { consumed, goal: nutrientGoal } = dayNutrient(
+                summary,
+                name
+              );
               return (
                 <TouchableOpacity
                   key={name}
-                  className="w-[23%]"
+                  testID="diary-nutrient-pill"
+                  style={{ width: pillWidth }}
                   activeOpacity={0.7}
                   onPress={() =>
                     navigation?.navigate('NutrientTrends', {
@@ -553,7 +583,6 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                     goal={nutrientGoal}
                     unit={unit}
                     accentColor={nutrientColorMap[name] ?? accentPrimary}
-                    fullWidth
                   />
                 </TouchableOpacity>
               );
@@ -563,24 +592,12 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                 const meta = NUTRIENT_META[key];
                 const label = getNutrientLabel(t, key);
                 const unit = meta?.unit ?? 'g';
-                const consumed = (summary.foodEntries ?? []).reduce(
-                  (sum, entry) => {
-                    const raw = Number(
-                      (entry as unknown as Record<string, unknown>)[key] ?? 0
-                    );
-                    if (!Number.isFinite(raw) || raw === 0) return sum;
-                    const scale =
-                      entry.serving_size && entry.serving_size > 0
-                        ? entry.quantity / entry.serving_size
-                        : 1;
-                    return sum + raw * scale;
-                  },
-                  0
-                );
+                const { consumed } = dayNutrient(summary, key);
                 return (
                   <TouchableOpacity
                     key={key}
-                    className="w-[23%]"
+                    testID="diary-nutrient-pill"
+                    style={{ width: pillWidth }}
                     activeOpacity={0.7}
                     onPress={() =>
                       navigation?.navigate('NutrientTrends', {
@@ -596,7 +613,6 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                       consumed={consumed}
                       unit={unit}
                       accentColor={nutrientColorMap[key]}
-                      fullWidth
                     />
                   </TouchableOpacity>
                 );

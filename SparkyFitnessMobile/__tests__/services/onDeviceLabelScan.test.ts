@@ -1689,6 +1689,77 @@ describe('onDeviceLabelScan', () => {
     expect(r.serving_unit).toBe('g');
   });
 
+  it('works out alcohol from the strength in the label text', () => {
+    const drink = { serving_size: 50, serving_unit: 'ml' };
+    const read = toLabelScanResult(
+      label({ ...drink, ocr_text: 'Cream liqueur 17% vol Serving size 50 ml' })
+    );
+    expect(read.abv_percent).toBe(17);
+    expect(read.alcohol_g).toBeCloseTo(6.707, 3);
+
+    const per100 = toLabelScanResult(
+      label({ ...drink, values_are_per_100: true, ocr_text: 'Alc. 17% vol' })
+    );
+    expect(per100.alcohol_g).toBeCloseTo(13.413, 3);
+
+    const none = toLabelScanResult(label({ ocr_text: 'Fat 7 g 9%' }));
+    expect(none.abv_percent).toBeNull();
+    expect(none.alcohol_g).toBeNull();
+  });
+
+  it('reads caffeine from the label text and works out the water', () => {
+    const drink = {
+      serving_size: 250,
+      serving_unit: 'ml',
+      carbs: 27.5,
+      protein: 0,
+      fat: 0,
+    };
+    const energy = 'High caffeine content (32 mg/100 ml)';
+    expect(
+      toLabelScanResult(label({ ...drink, ocr_text: energy }))
+    ).toMatchObject({ caffeine_mg: 80, water_ml: 233 });
+    expect(
+      toLabelScanResult(
+        label({
+          ...drink,
+          values_are_per_100: true,
+          carbs: 11,
+          ocr_text: energy,
+        })
+      )
+    ).toMatchObject({ caffeine_mg: 32, water_ml: 93 });
+    // A bare amount on a per 100 ml label may be for the whole can.
+    expect(
+      toLabelScanResult(
+        label({
+          ...drink,
+          values_are_per_100: true,
+          ocr_text: 'Caffeine 80 mg',
+        })
+      ).caffeine_mg
+    ).toBeNull();
+    expect(toLabelScanResult(label({ ocr_text: 'Protein 4 g' }))).toMatchObject(
+      { caffeine_mg: null, water_ml: null }
+    );
+  });
+
+  it('scales per serving caffeine only by the serving size line', () => {
+    const text =
+      'Serving size 250 ml\nNutrition per 100 ml\nCaffeine 80 mg per serving';
+    const per100 = {
+      serving_size: 250,
+      serving_unit: 'ml',
+      values_are_per_100: true,
+      ocr_text: text,
+    };
+    expect(toLabelScanResult(label(per100)).caffeine_mg).toBe(32);
+    // A 100 ml size is the header, not the serving, so nothing is scaled.
+    expect(
+      toLabelScanResult(label({ ...per100, serving_size: 100 })).caffeine_mg
+    ).toBeNull();
+  });
+
   it('returns the mapped result when the model output is valid', async () => {
     mockModule.scanLabel.mockResolvedValue(
       label({

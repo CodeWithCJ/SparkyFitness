@@ -48,12 +48,12 @@ export function useCoachSettings() {
   });
 }
 
-export function useCoachUnread() {
+export function useCoachUnread(enabled = true) {
   const available = useCoachesAvailable();
   return useQuery({
     queryKey: coachUnreadQueryKey,
     queryFn: fetchCoachUnread,
-    enabled: available,
+    enabled: available && enabled,
     refetchInterval: UNREAD_REFETCH_MS,
   });
 }
@@ -117,7 +117,13 @@ export function useUpdateCustomCoach() {
 export function useMarkCoachThreadRead() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (coachId: string) => markCoachThreadRead(coachId),
+    mutationFn: ({
+      coachId,
+      upToMessageId,
+    }: {
+      coachId: string;
+      upToMessageId: string;
+    }) => markCoachThreadRead(coachId, upToMessageId),
     onSuccess: (unread) => {
       queryClient.setQueryData(coachUnreadQueryKey, unread);
       void queryClient.invalidateQueries({ queryKey: coachSettingsQueryKey });

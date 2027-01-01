@@ -22,6 +22,7 @@ import {
   healthMetricLabel,
   healthMetricUnitLabel,
 } from '@/utils/healthMetricLabels';
+import { resolveCustomCategoryDisplayUnit } from '@/utils/reportUtil';
 import { useTranslation } from 'react-i18next';
 import ZoomableChart from '@/components/ZoomableChart';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
@@ -1313,15 +1314,13 @@ export function useMeasurementChartWidgets({
           category.display_name,
           t
         );
-        const categoryUnit = healthMetricUnitLabel(
+        const resolvedDisplayUnit = resolveCustomCategoryDisplayUnit(
           category.measurement_type,
-          t
+          measurementUnit,
+          weightUnit
         );
-        const title =
-          category.measurement_type.toLowerCase() === 'length' ||
-          category.measurement_type.toLowerCase() === 'distance'
-            ? `${categoryLabel} (${measurementUnit})`
-            : `${categoryLabel} (${categoryUnit})`;
+        const categoryUnit = healthMetricUnitLabel(resolvedDisplayUnit, t);
+        const title = `${categoryLabel} (${categoryUnit})`;
 
         const categoryData = customMeasurementsData.filter(
           (m) => m.category_id === category.id

@@ -82,6 +82,20 @@ describe('invalidateFoodCache', () => {
     invalidateSpy.mockRestore();
   });
 
+  test('marks the later days summaries stale, since the weekly budget moves their targets', () => {
+    const before = dailySummaryQueryKey('2026-09-17');
+    const written = dailySummaryQueryKey('2026-09-18');
+    const after = dailySummaryQueryKey('2026-09-20');
+    for (const key of [before, written, after]) {
+      queryClient.setQueryData(key, {});
+    }
+
+    invalidateFoodCache(queryClient, '2026-09-18');
+
+    expect(queryClient.getQueryState(before)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(after)?.isInvalidated).toBe(true);
+  });
+
   test('invalidates the next day blood alcohol estimate, which carries drinks over', () => {
     const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
 

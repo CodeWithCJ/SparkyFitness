@@ -8,6 +8,7 @@ import {
   workoutEntryPredicateSql,
   workoutSessionKeySql,
 } from '../utils/exerciseLoadSql.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 // Aggregate queries backing the chatbot coach tools (sparky_get_health_summary,
 // sparky_analyze_trends, sparky_get_30day_trends, sparky_detect_patterns,
@@ -31,7 +32,8 @@ async function getNutritionAggregates(
     const result = await client.query(
       `SELECT COUNT(*)::int AS entry_count
        FROM food_entries
-       WHERE user_id = $1 AND entry_date >= $2 AND entry_date <= $3`,
+       WHERE user_id = $1 AND entry_date >= $2 AND entry_date <= $3
+         AND NOT ${standaloneCaffeineSql('food_entries')}`,
       [userId, startDate, endDate]
     );
     return result.rows[0];
@@ -133,6 +135,7 @@ async function getDailyCalorieSeries(
       `SELECT entry_date, SUM(calories * quantity / NULLIF(serving_size, 0))::numeric AS daily_calories
        FROM food_entries
        WHERE user_id = $1 AND entry_date > ($3::date - $2::int) AND entry_date <= $3::date
+         AND NOT ${standaloneCaffeineSql('food_entries')}
        GROUP BY entry_date
        ORDER BY entry_date ASC`,
       [userId, days, today]
@@ -157,6 +160,7 @@ async function get30DayFoodAggregates(userId: string, endDate: string) {
                 SUM(protein * quantity / NULLIF(serving_size, 0)) AS daily_protein
          FROM food_entries
          WHERE user_id = $1 AND entry_date > ($2::date - INTERVAL '30 days') AND entry_date <= $2::date
+           AND NOT ${standaloneCaffeineSql('food_entries')}
          GROUP BY entry_date
        ) sub`,
       [userId, endDate]
@@ -249,68 +253,6 @@ async function get30DayWeightSeries(userId: string, endDate: string) {
   }
 }
 
-// Daily nutrition totals joined with same-day sleep and mood, for pattern
-// detection (sparky_detect_patterns). The trailing window anchors on `today`,
-// the caller's user-timezone day string, and covers exactly `days` days
-// ending on it.
-async function getDailyCorrelationRows(
-  userId: string,
-  days: number,
-  today: string
-) {
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
-      `WITH daily_food AS (
-        SELECT
-          entry_date,
-          SUM(calories * quantity / NULLIF(serving_size, 0)) as calories,
-          SUM(protein * quantity / NULLIF(serving_size, 0)) as protein,
-          SUM(carbs * quantity / NULLIF(serving_size, 0)) as carbs,
-          SUM(fat * quantity / NULLIF(serving_size, 0)) as fat,
-          SUM(sugars * quantity / NULLIF(serving_size, 0)) as sugars,
-          SUM(sodium * quantity / NULLIF(serving_size, 0)) as sodium,
-          SUM(dietary_fiber * quantity / NULLIF(serving_size, 0)) as fiber,
-          SUM(saturated_fat * quantity / NULLIF(serving_size, 0)) as sat_fat,
-          SUM(cholesterol * quantity / NULLIF(serving_size, 0)) as cholesterol,
-          SUM(potassium * quantity / NULLIF(serving_size, 0)) as potassium,
-          SUM(vitamin_a * quantity / NULLIF(serving_size, 0)) as vit_a,
-          SUM(vitamin_c * quantity / NULLIF(serving_size, 0)) as vit_c,
-          SUM(calcium * quantity / NULLIF(serving_size, 0)) as calcium,
-          SUM(iron * quantity / NULLIF(serving_size, 0)) as iron
-        FROM food_entries
-        WHERE user_id = $1 AND entry_date > $3::date - $2::int AND entry_date <= $3::date
-        GROUP BY entry_date
-      ),
-      daily_sleep AS (
-        SELECT DISTINCT ON (entry_date) entry_date, duration_in_seconds, COALESCE(NULLIF(sleep_score, 0), sparky_sleep_score) AS sleep_score
-        FROM sleep_entries
-        WHERE user_id = $1 AND entry_date > $3::date - $2::int AND entry_date <= $3::date
-        ORDER BY ${MAIN_SLEEP_ORDER_SQL}
-      ),
-      daily_mood AS (
-        SELECT entry_date, ${DAILY_MOOD_VALUE_SQL} AS mood_value
-        FROM mood_entries
-        WHERE user_id = $1 AND entry_date > $3::date - $2::int AND entry_date <= $3::date
-        GROUP BY entry_date
-        HAVING ${DAILY_MOOD_VALUE_SQL} IS NOT NULL
-      )
-      SELECT
-        f.*,
-        s.duration_in_seconds, s.sleep_score,
-        m.mood_value
-      FROM daily_food f
-      LEFT JOIN daily_sleep s ON f.entry_date = s.entry_date
-      LEFT JOIN daily_mood m ON f.entry_date = m.entry_date
-      ORDER BY f.entry_date DESC`,
-      [userId, days, today]
-    );
-    return result.rows;
-  } finally {
-    client.release();
-  }
-}
-
 // Most frequently logged foods with >10g protein, for shopping-list
 // suggestions (sparky_generate_coaching_plan).
 async function getFrequentHighProteinFoods(userId: string) {
@@ -392,7 +334,6 @@ export {
   get30DayMoodAggregates,
   get30DaySleepAggregates,
   get30DayWeightSeries,
-  getDailyCorrelationRows,
   getFrequentHighProteinFoods,
 };
 export default {
@@ -408,6 +349,5 @@ export default {
   get30DayMoodAggregates,
   get30DaySleepAggregates,
   get30DayWeightSeries,
-  getDailyCorrelationRows,
   getFrequentHighProteinFoods,
 };

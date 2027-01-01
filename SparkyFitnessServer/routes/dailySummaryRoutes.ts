@@ -105,6 +105,10 @@ async function resolveSummaryAccess(
  *     tags: [Dashboard]
  *     description: >
  *       Returns goals, food entries, exercise sessions, and water intake for a single date in one response.
+ *       When the user has the weekly calorie budget switched on for the day, `weeklyCalorieBudget` gives the
+ *       week's carryover, the day's base and adjusted target, the days left and what limited the change
+ *       (shared `WeeklyCalorieBudgetDay`). `followsCycling` is true when the remaining days' targets differ (calorie
+ *       cycling or a weekly plan), and the carryover is then shared in proportion to each day's target.
  *       When the user has calorie cycling switched on, `calorieCycling` says how it set the day's calorie
  *       goal: status (active, paused_earn_back, paused_weekly_plan), the base target, the cycled target,
  *       the change, the day type (high, low, even) and the safety floor it respected.

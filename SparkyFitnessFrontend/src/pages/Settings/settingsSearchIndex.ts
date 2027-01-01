@@ -350,10 +350,12 @@ export function buildSettingsSearchIndex(
       [
         'data-import',
         t('settings.dataImport.title', 'Data Import'),
-        t(
+        // Format names read the same in every language, so they stay out of the
+        // translated list.
+        `${t(
           'settings.search.keywords.dataImport',
           'CSV, FIT, Flo, diary, exercise'
-        ),
+        )}, GPX, TCX`,
       ],
       [
         'data-export',
@@ -591,6 +593,16 @@ export function buildSettingsSearchIndex(
         ),
       ],
       [
+        'weekly-calorie-budget-enabled',
+        t('settings.weeklyCalorieBudget.title', 'Weekly calorie budget'),
+      ],
+      [
+        'weekly-calorie-budget-cap',
+        t('settings.weeklyCalorieBudget.maxShift', 'Largest daily change'),
+        undefined,
+        'weekly-calorie-budget-enabled',
+      ],
+      [
         'calorie-safety-floor-mode',
         t(
           'settings.goalMode.weeklySafetyFloorModeLabel',
@@ -603,6 +615,16 @@ export function buildSettingsSearchIndex(
           'calculationSettings.calorieBurnDedupMode',
           'Calorie burn deduplication'
         ),
+      ],
+      [
+        'workout-refuel',
+        t('calculationSettings.workoutRefuel.title', 'Workout refuel'),
+      ],
+      [
+        'workout-refuel-percentage',
+        t('calculationSettings.workoutRefuel.amount', 'How much to add back'),
+        undefined,
+        'workout-refuel',
       ],
       [
         'adjust-macros-with-exercise',
@@ -939,6 +961,14 @@ export function buildSettingsSearchIndex(
         'show_token_stats',
         t('settings.search.tokenStats', 'Show token usage'),
         t('settings.search.keywords.tokenStats', 'cost'),
+      ],
+      [
+        'show_message_timestamps',
+        t('settings.search.messageTimestamps', 'Show message timestamps'),
+        t(
+          'settings.search.keywords.messageTimestamps',
+          'date, time, clock, coach'
+        ),
       ],
       ...(available.aiServices
         ? ([

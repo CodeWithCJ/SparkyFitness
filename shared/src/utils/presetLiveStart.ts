@@ -21,8 +21,15 @@ import {
   resolveExerciseModality,
   type ExerciseModality,
 } from '../constants/exercise.ts';
+import {
+  plannedTargetsFromTemplate,
+  type TemplateSetTargets,
+} from './cardioTargets.ts';
 import type { MachineWeightStack } from './machineWeightStack.ts';
-import type { PlateInventoryConfig } from './plateCalculator.ts';
+import type {
+  ExerciseEquipmentLinkRef,
+  PlateInventoryConfig,
+} from './plateCalculator.ts';
 import {
   DEFAULT_WARMUP_DUMBBELL_ROUNDING,
   DEFAULT_WARMUP_PLATE_ROUNDING,
@@ -55,6 +62,14 @@ export function makeDefaultStartSet(
     rpe: null,
     completed_at: null,
   };
+}
+
+function plannedField(
+  set: TemplateSetTargets,
+  modality: ExerciseModality
+): Pick<ExerciseEntrySetRequest, 'planned'> {
+  const planned = plannedTargetsFromTemplate(set, modality);
+  return planned ? { planned } : {};
 }
 
 /**
@@ -105,6 +120,8 @@ export function buildPresetStartExercises(
               notes: set.notes ?? null,
               rpe: null,
               completed_at: null,
+              // Left out without a plan: older servers refuse the key.
+              ...plannedField(set, modality),
             })),
     };
   });
@@ -257,7 +274,8 @@ export interface WarmupPreferences {
  * the step to round to. A dumbbell exercise rounds to the dumbbell step, every
  * other to the plate step, each in the lifter's display unit. A value that was
  * never set or is not a usable step falls back to the default. With the plate
- * inventory, a barbell exercise also gets its bar's weight, so no warm-up goes
+ * inventory, a barbell exercise also gets its bar's weight (the bar linked to
+ * the exercise, else the one its equipment suggests), so no warm-up goes
  * under the empty bar. On a gym machine with a weight stack (#3990), the
  * warm-ups are lowered to weights the machine has instead.
  */
@@ -266,7 +284,8 @@ export function resolveWarmupOptions(
   unit: 'kg' | 'lbs',
   equipment: readonly string[] | string | null | undefined,
   inventory?: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null,
-  machineStack?: MachineWeightStack | null
+  machineStack?: MachineWeightStack | null,
+  link?: ExerciseEquipmentLinkRef | null
 ): WarmupOptions {
   const dumbbells = usesDumbbells(equipment);
   const chosen = dumbbells
@@ -275,7 +294,7 @@ export function resolveWarmupOptions(
   const fallback = dumbbells
     ? DEFAULT_WARMUP_DUMBBELL_ROUNDING[unit]
     : DEFAULT_WARMUP_PLATE_ROUNDING[unit];
-  const barWeightKg = warmupBarWeightKg(equipment, inventory);
+  const barWeightKg = warmupBarWeightKg(equipment, inventory, link);
   return {
     method: normalizeWarmupMethod(preferences.warmupMethod),
     increment: chosen != null && chosen > 0 ? chosen : fallback,
@@ -287,15 +306,17 @@ export function resolveWarmupOptions(
 /**
  * Each exercise's live config with how its planned warm-ups follow the
  * working weight (#3835): the lifter's warm-up rounding step and, for a
- * barbell exercise, the bar from `inventory`. Positional with
- * `equipmentByExercise`.
+ * barbell exercise, the bar from `inventory` (the one linked to the
+ * exercise in `linkByExercise`, else the one its equipment suggests).
+ * Positional with `equipmentByExercise` and `linkByExercise`.
  */
 export function withWarmupScaling(
   configs: LiveExerciseConfig[] | undefined,
   equipmentByExercise: readonly (readonly string[] | null | undefined)[],
   preferences: WarmupPreferences,
   inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null,
-  unit: 'kg' | 'lbs'
+  unit: 'kg' | 'lbs',
+  linkByExercise?: readonly (ExerciseEquipmentLinkRef | null | undefined)[]
 ): LiveExerciseConfig[] | undefined {
   if (configs == null) return configs;
   return configs.map((config, index) => {
@@ -303,7 +324,9 @@ export function withWarmupScaling(
       preferences,
       unit,
       equipmentByExercise[index],
-      inventory
+      inventory,
+      undefined,
+      linkByExercise?.[index]
     );
     return {
       ...config,

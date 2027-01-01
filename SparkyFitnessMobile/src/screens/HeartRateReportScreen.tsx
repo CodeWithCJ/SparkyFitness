@@ -44,13 +44,14 @@ const X_TICK_COUNT = {
 
 const HeartRateReportScreen: React.FC<HeartRateReportScreenProps> = ({
   navigation,
+  route,
 }) => {
   const { t } = useTranslation();
   const {
     window: reportWindow,
     rangeProps,
     isSectionShown,
-  } = useReportCustomization();
+  } = useReportCustomization(route?.params?.range);
 
   const header = useScreenHeader({
     title: t('reports.heartRate', { defaultValue: 'Heart Rate' }),

@@ -104,6 +104,28 @@ describe('waterContainerRepository single-primary enforcement', () => {
       expect(queryTexts()).not.toContain('COMMIT');
       expect(mockClient.release).toHaveBeenCalled();
     });
+
+    it('casts linked_quantity to numeric so fractional values are accepted', async () => {
+      await waterContainerRepository.createWaterContainer('user-1', {
+        name: 'Custom Drink',
+        volume: 0,
+        unit: 'ml',
+        linked_food_id: 'food-1',
+        linked_variant_id: 'var-1',
+        linked_quantity: 3.3,
+        is_quick_add: true,
+      });
+
+      const calls = mockClient.query.mock.calls as [string, unknown[]][];
+      const insertCall = calls.find(
+        ([text]) =>
+          typeof text === 'string' &&
+          text.includes('INSERT INTO user_water_containers')
+      );
+      expect(insertCall).toBeDefined();
+      expect(insertCall?.[0]).toContain('COALESCE($13::numeric, 1.0)');
+      expect(insertCall?.[1][12]).toBe(3.3);
+    });
   });
 
   describe('updateWaterContainer', () => {

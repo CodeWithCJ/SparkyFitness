@@ -17,6 +17,7 @@ import {
   type ProgramStatus,
   type RunProgramAdjustment,
   type RunProgramResponse,
+  type TimeOffDays,
 } from '@workspace/shared';
 import { queryClient } from '../hooks/queryClient';
 import { accountGeneration } from '../offline/accountGeneration';
@@ -26,6 +27,8 @@ import {
   customRunProgramsQueryKey,
   runProgramQueryKey,
   trainingCalendarRootQueryKey,
+  seasonPlanQueryKey,
+  workoutPlansRootQueryKey,
 } from '../hooks/queryKeys';
 import {
   adjustRunProgramRunning,
@@ -160,11 +163,14 @@ const freshProgram = async (): Promise<RunProgramResponse | null> => {
 
 const syncedToolCalls = new Set<string>();
 
-/** The assistant may have changed the program: drop the cached copy, once per tool call. */
+/** The assistant may have changed the program or the season: drop the cached copies, once per tool call. */
 export function syncAfterAssistantChange(toolCallId: string): void {
   if (syncedToolCalls.has(toolCallId)) return;
   syncedToolCalls.add(toolCallId);
   void queryClient.invalidateQueries({ queryKey: runProgramQueryKey });
+  void queryClient.invalidateQueries({ queryKey: seasonPlanQueryKey });
+  // Starting a season block can change the rotating plan's training days.
+  void queryClient.invalidateQueries({ queryKey: workoutPlansRootQueryKey });
 }
 
 /** The program being used, or null when none is chosen or it is switched off. */
@@ -320,7 +326,7 @@ export async function rateProgramWorkout(
 const clockNow = (): number => Date.now();
 
 /** The current program status, or null when none is active. */
-export function useRunProgram(): {
+export function useRunProgram(queryEnabled = true): {
   /** The program as the server holds it, including its logs, or null. */
   program: RunProgramResponse | null;
   /** The place in the program, even while it is switched off. */
@@ -334,6 +340,8 @@ export function useRunProgram(): {
     days: number[];
     startDay: string | null;
     endDay: string | null;
+    /** Time off: nothing falls on these days. */
+    pauses?: readonly TimeOffDays[];
   };
   /** The local day a program workout was last completed, or null. */
   doneDay: string | null;
@@ -342,11 +350,14 @@ export function useRunProgram(): {
   /** What the last two rated workouts say about pace: ease off, move on or neither. */
   effortSuggestion: EffortSuggestion | null;
   loaded: boolean;
+  /** Whether reading it failed. */
+  isError: boolean;
   refetch: () => Promise<unknown>;
 } {
-  const { data, isSuccess, refetch } = useQuery({
+  const { data, isSuccess, isError, refetch } = useQuery({
     queryKey: runProgramQueryKey,
     queryFn: load,
+    enabled: queryEnabled,
     // Always re-read on opening a screen: the assistant may have changed it.
     staleTime: 0,
   });
@@ -362,16 +373,20 @@ export function useRunProgram(): {
       days: data?.run_days ?? [],
       startDay: data?.start_date ?? null,
       endDay: data?.end_date ?? null,
+      pauses: data?.pauses,
     },
     doneDay: data?.last_done_date ?? null,
     pendingEffort:
       pending && data
         ? { programId: data.program_id, index: pending.index }
         : null,
-    effortSuggestion: data
-      ? suggestFromEffort(data.effort_log, data.next_index)
-      : null,
+    // Time off and the way back decide how hard it is, not the last ratings.
+    effortSuggestion:
+      data && !data.time_off_quiet
+        ? suggestFromEffort(data.effort_log, data.next_index)
+        : null,
     loaded: isSuccess,
+    isError,
     refetch,
   };
 }

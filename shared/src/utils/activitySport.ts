@@ -25,6 +25,7 @@
  */
 
 import { COROS_SPORT_TYPES } from '../constants/corosSportTypes.ts';
+import { WORKOUT_FILE_SOURCE } from '../constants/exercise.ts';
 import { HUAWEI_SPORT_TYPES } from '../constants/huaweiSportTypes.ts';
 
 /** Canonical sports, named after the ANT+/FIT SDK `sport` enum. */
@@ -316,7 +317,8 @@ function extractProviderSport(
 
   switch (providerName.toLowerCase()) {
     case 'garmin':
-    case 'garmin_fit': {
+    case 'garmin_fit':
+    case WORKOUT_FILE_SOURCE: {
       const activity = asRecord(data['activity']) ?? data;
       const activityType = asRecord(activity['activityType']);
       return asString(activityType?.['typeKey']) ?? asString(activity['sport']);

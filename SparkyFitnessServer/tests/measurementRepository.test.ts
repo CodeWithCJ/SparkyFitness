@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import measurementRepository from '../models/measurementRepository.js';
 import { getClient } from '../db/poolManager.js';
@@ -251,6 +252,43 @@ describe('measurementRepository.getLatestWeightHeight', () => {
 });
 
 describe('measurementRepository.getCustomMeasurementsByDateRange', () => {
+  it('excludes a reading linked to another user’s category but keeps archived history', async () => {
+    // Execute the range query with both valid and mismatched ownership.
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec(`
+        CREATE TABLE custom_categories (id TEXT, user_id TEXT, is_archived BOOLEAN);
+        CREATE TABLE custom_measurements (category_id TEXT, user_id TEXT, entry_date TEXT, entry_timestamp TEXT, entry_hour INTEGER, value TEXT);
+        INSERT INTO custom_categories VALUES ('own', 'u1', true), ('other', 'u2', false);
+        INSERT INTO custom_measurements VALUES
+          ('own','u1','2026-08-01',NULL,NULL,'10'),
+          ('other','u1','2026-08-01',NULL,NULL,'20'),
+          ('own','u2','2026-08-01',NULL,NULL,'30');
+      `);
+      vi.mocked(getClient).mockResolvedValue({
+        query: async (sql: string, [user, category, from, to]: string[]) => ({
+          rows: db
+            .prepare(sql)
+            .all({ $1: user, $2: category, $3: from, $4: to }),
+        }),
+        release: vi.fn(),
+      } as never);
+      const range = (id: string) =>
+        measurementRepository.getCustomMeasurementsByDateRange(
+          'u1',
+          id,
+          '2026-08-01',
+          '2026-08-30'
+        );
+      expect(await range('other')).toEqual([]);
+      expect(await range('own')).toEqual([
+        expect.objectContaining({ value: '10' }),
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
   it('selects entry_date and entry_timestamp next to the older date and timestamp aliases', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
     vi.mocked(getClient).mockResolvedValue({
@@ -270,11 +308,150 @@ describe('measurementRepository.getCustomMeasurementsByDateRange', () => {
     const selected = columns.split(',').map((c) => c.trim());
     expect(selected).toEqual(
       expect.arrayContaining([
-        'entry_date',
-        'entry_timestamp',
-        'entry_date AS date',
-        'entry_timestamp AS timestamp',
+        'cm.entry_date',
+        'cm.entry_timestamp',
+        'cm.entry_date AS date',
+        'cm.entry_timestamp AS timestamp',
       ])
     );
+    expect(sql).toMatch(
+      /JOIN custom_categories cc\s+ON cc\.id = cm\.category_id\s+AND cc\.user_id = cm\.user_id/i
+    );
+  });
+});
+
+describe('measurementRepository.deleteCustomCategory', () => {
+  it('deletes custom_measurements before deleting the category inside a transaction', async () => {
+    const query = vi.fn().mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT id FROM custom_categories')) {
+        return { rows: [{ id: 'cat-1' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+    vi.mocked(getClient).mockResolvedValue({
+      query,
+      release: vi.fn(),
+    } as never);
+
+    const deleted = await measurementRepository.deleteCustomCategory(
+      'cat-1',
+      'user-1'
+    );
+
+    expect(deleted).toBe(true);
+    const sqls = query.mock.calls.map((c) => String(c[0]));
+    const delReadingsIdx = sqls.findIndex((s) =>
+      s.includes('DELETE FROM custom_measurements')
+    );
+    const delCatIdx = sqls.findIndex((s) =>
+      s.includes('DELETE FROM custom_categories')
+    );
+    expect(sqls[0]).toBe('BEGIN');
+    expect(delReadingsIdx).toBeGreaterThan(0);
+    expect(delCatIdx).toBeGreaterThan(delReadingsIdx);
+    expect(sqls[sqls.length - 1]).toBe('COMMIT');
+  });
+
+  it('returns false without deleting measurements when the category does not exist', async () => {
+    const query = vi.fn().mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT id FROM custom_categories')) {
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    vi.mocked(getClient).mockResolvedValue({
+      query,
+      release: vi.fn(),
+    } as never);
+
+    const deleted = await measurementRepository.deleteCustomCategory(
+      'missing-cat',
+      'user-1'
+    );
+
+    expect(deleted).toBe(false);
+    const sqls = query.mock.calls.map((c) => String(c[0]));
+    expect(
+      sqls.some((s) => s.includes('DELETE FROM custom_measurements'))
+    ).toBe(false);
+    expect(sqls.some((s) => s.includes('DELETE FROM custom_categories'))).toBe(
+      false
+    );
+  });
+});
+
+describe('measurementRepository.upsertCustomMeasurement category lock', () => {
+  it('acquires the day advisory lock before FOR SHARE on custom_categories', async () => {
+    const query = vi.fn().mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM custom_categories')) {
+        return { rows: [{ id: 'cat-1' }], rowCount: 1 };
+      }
+      if (sql.includes('INSERT INTO custom_measurements')) {
+        return { rows: [{ id: 'cm-1' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    vi.mocked(getClient).mockResolvedValue({
+      query,
+      release: vi.fn(),
+    } as never);
+
+    await measurementRepository.upsertCustomMeasurement(
+      'user-1',
+      'user-1',
+      'cat-1',
+      75,
+      '2026-12-01',
+      0,
+      '2026-12-01T00:00:00Z',
+      null,
+      'Daily',
+      'manual'
+    );
+
+    const sqls = query.mock.calls.map((c) => String(c[0]));
+    const unitLockIdx = sqls.findIndex((s) =>
+      s.includes('pg_advisory_xact_lock_shared(')
+    );
+    const dayLockIdx = sqls.findIndex((s) =>
+      s.includes('pg_advisory_xact_lock(')
+    );
+    const catLockIdx = sqls.findIndex(
+      (s) => s.includes('FROM custom_categories') && s.includes('FOR SHARE')
+    );
+    expect(unitLockIdx).toBeGreaterThan(0);
+    expect(dayLockIdx).toBeGreaterThan(unitLockIdx);
+    expect(catLockIdx).toBeGreaterThan(dayLockIdx);
+  });
+
+  it('surfaces 42501/403 when a read-only delegate can select the category but not lock it FOR SHARE', async () => {
+    const query = vi.fn().mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM custom_categories') && sql.includes('FOR SHARE')) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('FROM custom_categories')) {
+        return { rows: [{ id: 'cat-1' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    vi.mocked(getClient).mockResolvedValue({
+      query,
+      release: vi.fn(),
+    } as never);
+
+    await expect(
+      measurementRepository.upsertCustomMeasurement(
+        'user-1',
+        'delegate-reports',
+        'cat-1',
+        90,
+        '2026-01-09',
+        0,
+        '2026-01-09T00:00:00Z',
+        null,
+        'Daily',
+        'manual'
+      )
+    ).rejects.toMatchObject({ code: '42501', statusCode: 403 });
   });
 });

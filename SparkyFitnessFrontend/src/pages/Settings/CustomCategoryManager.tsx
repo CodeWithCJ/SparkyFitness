@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,12 +22,12 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { TimeInput } from '@/components/ui/TimeInput';
-import { Plus, Trash2, Edit, X } from 'lucide-react';
+import { Plus, Trash2, Edit, Eye, X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { toast } from '@/hooks/use-toast';
-import { routineSummary, todayInZone } from '@workspace/shared';
+import { ROUTINE_UNIT, routineSummary, todayInZone } from '@workspace/shared';
 import { weekdayLabel } from '@/utils/runPrograms';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
 import {
@@ -38,6 +39,7 @@ import {
 import {
   CreateCustomCategoriesRequest,
   CustomCategoriesResponse,
+  CustomCategoryDeleteMode,
 } from '@workspace/shared';
 
 const MAX_ROUTINE_REMINDERS = 3;
@@ -410,12 +412,21 @@ const CustomCategoryManager = () => {
   const { mutateAsync: addCategory } = useAddCategoryMutation(
     user?.activeUserId
   );
-  const { mutateAsync: updateCategory } = useUpdateCategoryMutation(
-    user?.activeUserId
+  const { mutateAsync: updateCategory, isPending: isUpdating } =
+    useUpdateCategoryMutation(user?.activeUserId);
+  const { mutateAsync: deleteCategory, isPending: isDeleting } =
+    useDeleteCategoryMutation(user?.activeUserId);
+  const activeCategories = categories.filter(
+    (category) => !category.is_archived
   );
-  const { mutateAsync: deleteCategory } = useDeleteCategoryMutation(
-    user?.activeUserId
+  const hiddenCategories = categories.filter(
+    (category) => category.is_archived
   );
+  const [removal, setRemoval] = useState<{
+    category: CustomCategoriesResponse;
+    permanent: boolean;
+  } | null>(null);
+  const removalName = removal?.category.display_name || removal?.category.name;
   const [editingCategory, setEditingCategory] =
     useState<CustomCategoriesResponse | null>(null);
   const [newCategory, setNewCategory] = useState<CreateCustomCategoriesRequest>(
@@ -433,6 +444,28 @@ const CustomCategoryManager = () => {
   const [editRoutine, setEditRoutine] = useState<RoutineDraft>(() =>
     routineDraftFromCategory(null, today)
   );
+  // `?add=routine` (the routine setup links) opens the usual Add dialog with
+  // Yes / No and Show as a routine already chosen.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const addingRoutine = routinesShown && searchParams.get('add') === 'routine';
+  const [routinePreset, setRoutinePreset] = useState(false);
+  if (addingRoutine !== routinePreset) {
+    setRoutinePreset(addingRoutine);
+    setNewCategory((current) => ({
+      ...current,
+      measurement_type: addingRoutine ? ROUTINE_UNIT : '',
+      data_type: addingRoutine ? 'boolean' : 'numeric',
+    }));
+    setNewRoutine((current) => ({ ...current, is_routine: addingRoutine }));
+  }
+  const setAddDialogOpen = (open: boolean) => {
+    setIsAddDialogOpen(open);
+    if (!open && searchParams.has('add')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('add');
+      setSearchParams(next, { replace: true });
+    }
+  };
   const routineGroups = Array.from(
     new Set(
       categories
@@ -506,7 +539,7 @@ const CustomCategoryManager = () => {
         data_type: 'numeric',
       });
       setNewRoutine(routineDraftFromCategory(null, today));
-      setIsAddDialogOpen(false);
+      setAddDialogOpen(false);
     } catch (error) {
       console.error('Error adding custom category:', error);
     }
@@ -551,7 +584,9 @@ const CustomCategoryManager = () => {
     }
   };
 
-  const handleDeleteCategory = async (categoryId: string) => {
+  const handleDeleteCategory = async (mode: CustomCategoryDeleteMode) => {
+    if (!removal) return;
+    const categoryId = removal.category.id;
     const idToDelete = String(categoryId || ''); // Ensure it's a string here, fallback to empty
     if (!idToDelete || idToDelete === 'undefined' || idToDelete === 'null') {
       console.error(
@@ -583,7 +618,8 @@ const CustomCategoryManager = () => {
     }
 
     try {
-      await deleteCategory(idToDelete);
+      await deleteCategory({ categoryId: idToDelete, mode });
+      setRemoval(null);
     } catch (error) {
       console.error('Error deleting custom category:', error);
     }
@@ -598,14 +634,17 @@ const CustomCategoryManager = () => {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-end">
-        <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
+        <Dialog
+          open={isAddDialogOpen || addingRoutine}
+          onOpenChange={setAddDialogOpen}
+        >
           <DialogTrigger asChild>
             <Button size="sm">
               <Plus className="w-4 h-4 mr-2" />
               {t('customCategoryManager.addCategoryButton', 'Add Category')}
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {t(
@@ -811,7 +850,7 @@ const CustomCategoryManager = () => {
         </p>
       ) : (
         <div className="space-y-2">
-          {categories.map((category, index) => (
+          {activeCategories.map((category, index) => (
             <div
               key={category.id || `UNDEFINED_ID-${index}`}
               className="flex items-center justify-between p-3 border rounded"
@@ -852,7 +891,7 @@ const CustomCategoryManager = () => {
                     'customCategoryManager.deleteCategoryButton',
                     'Delete'
                   )}
-                  onClick={() => handleDeleteCategory(category.id)}
+                  onClick={() => setRemoval({ category, permanent: false })}
                 >
                   <Trash2 className="w-4 h-4" />
                 </Button>
@@ -862,9 +901,135 @@ const CustomCategoryManager = () => {
         </div>
       )}
 
+      {hiddenCategories.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h4 className="text-sm font-semibold">
+            {t('customCategoryManager.hidden', 'Hidden')}
+          </h4>
+          <ul className="flex flex-col divide-y rounded-lg border">
+            {hiddenCategories.map((category) => (
+              <li
+                key={category.id}
+                className="flex flex-wrap items-center justify-between gap-2 p-2.5 text-sm text-muted-foreground"
+              >
+                <span className="break-words">
+                  {category.display_name || category.name}
+                </span>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isUpdating}
+                    onClick={async () => {
+                      try {
+                        await updateCategory({
+                          categoryId: category.id,
+                          categoryData: { is_archived: false },
+                        });
+                      } catch {
+                        // Global mutationCache handles logging and error toast.
+                      }
+                    }}
+                  >
+                    <Eye className="mr-1 h-3.5 w-3.5" />
+                    {t('customCategoryManager.showAgain', 'Show again')}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-destructive"
+                    onClick={() => setRemoval({ category, permanent: true })}
+                  >
+                    {t('customCategoryManager.deleteCategoryButton', 'Delete')}
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <Dialog
+        open={!!removal}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) setRemoval(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="break-words">
+              {removal?.permanent
+                ? t(
+                    'customCategoryManager.permanentTitle',
+                    'Delete permanently?'
+                  )
+                : t(
+                    'customCategoryManager.removeTitle',
+                    'Hide or delete {{name}}?',
+                    { name: removalName }
+                  )}
+            </DialogTitle>
+            <DialogDescription className="break-words">
+              {removal?.permanent
+                ? t(
+                    'customCategoryManager.permanentMessage',
+                    'This permanently deletes {{name}} and all measurements logged under it. This cannot be undone.',
+                    { name: removalName }
+                  )
+                : t(
+                    'customCategoryManager.removeMessage',
+                    'Hide this category to keep its history and remove it from new check-ins. You can show it again later. Deleting it also removes its history.'
+                  )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            {removal?.permanent ? (
+              <Button
+                variant="destructive"
+                disabled={isDeleting}
+                onClick={() => handleDeleteCategory('delete_with_history')}
+              >
+                {t(
+                  'customCategoryManager.deletePermanently',
+                  'Delete permanently'
+                )}
+              </Button>
+            ) : (
+              <>
+                <Button
+                  disabled={isDeleting}
+                  onClick={() => handleDeleteCategory('hide')}
+                >
+                  {t('customCategoryManager.hide', 'Hide (keep history)')}
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={isDeleting}
+                  onClick={() =>
+                    removal && setRemoval({ ...removal, permanent: true })
+                  }
+                >
+                  {t(
+                    'customCategoryManager.deleteWithHistory',
+                    'Delete including history'
+                  )}
+                </Button>
+              </>
+            )}
+            <Button
+              variant="outline"
+              disabled={isDeleting}
+              onClick={() => setRemoval(null)}
+            >
+              {t('common.cancel', 'Cancel')}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* Edit Dialog */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {t(

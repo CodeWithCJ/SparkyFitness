@@ -35,6 +35,10 @@ describe('refreshHealthSyncCache', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['dailySummary'] });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['measurements'] });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['bloodAlcohol'] });
+    // Apple Health and Health Connect can sync blood pressure readings.
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ['bloodPressure'],
+    });
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: ['measurementsRange'],
     });

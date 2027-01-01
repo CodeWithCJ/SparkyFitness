@@ -36,10 +36,15 @@ describe('normalizeLanguage', () => {
     expect(normalizeLanguage('ES')).toBe('es');
   });
 
+  it('maps Swedish tags to sv', () => {
+    expect(normalizeLanguage('sv')).toBe('sv');
+    expect(normalizeLanguage('sv-SE')).toBe('sv');
+    expect(normalizeLanguage('SV')).toBe('sv');
+  });
+
   it('maps everything else to en', () => {
     expect(normalizeLanguage('en')).toBe('en');
-    // `sv` has a Weblate directory but is not in the registry, so it is not shipped.
-    expect(normalizeLanguage('sv')).toBe('en');
+    expect(normalizeLanguage('xx')).toBe('en');
     expect(normalizeLanguage(null)).toBe('en');
     expect(normalizeLanguage(undefined)).toBe('en');
   });
@@ -86,12 +91,24 @@ describe('getDeviceLanguage', () => {
     expect(getDeviceLanguage()).toBe('en');
   });
 
-  it('returns en for unsupported device locale (sv-SE)', () => {
+  it('returns sv for Swedish locale (sv-SE)', () => {
     (getLocales as jest.Mock).mockReturnValue([
       {
         languageCode: 'sv',
         languageTag: 'sv-SE',
         regionCode: 'SE',
+        textDirection: 'ltr',
+      },
+    ]);
+    expect(getDeviceLanguage()).toBe('sv');
+  });
+
+  it('returns en for unsupported device locale (xx-XX)', () => {
+    (getLocales as jest.Mock).mockReturnValue([
+      {
+        languageCode: 'xx',
+        languageTag: 'xx-XX',
+        regionCode: 'XX',
         textDirection: 'ltr',
       },
     ]);

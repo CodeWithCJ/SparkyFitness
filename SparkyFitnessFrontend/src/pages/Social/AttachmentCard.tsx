@@ -1,7 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import type { SocialAttachmentSnapshot } from '@workspace/shared';
+import {
+  achievementRankForLevel,
+  type SocialAttachmentSnapshot,
+} from '@workspace/shared';
 import { Dumbbell, Flame, Trophy, Utensils, CalendarDays } from 'lucide-react';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { BadgeArt } from '@/pages/Achievements/BadgeArt';
+import { earnedTitle, rankName } from '@/pages/Achievements/achievementCopy';
 import { RouteMap } from './RouteMap';
 
 type Of<K extends SocialAttachmentSnapshot['kind']> = Extract<
@@ -246,6 +251,40 @@ const Workout = ({ card }: { card: Of<'workout'> }) => {
   );
 };
 
+/** Named here from its ids, so the reader sees it in their own language. */
+const Award = ({ card }: { card: Of<'award'> }) => {
+  const { t } = useTranslation();
+  const { formatDate } = usePreferences();
+  const level = t('achievements.level', 'Level {{level}}', {
+    level: card.level,
+  });
+  const badge = card.badge
+    ? { badge: card.badge, tier: card.tier, event: card.event }
+    : null;
+  return (
+    <div className="flex items-center gap-4">
+      {badge ? (
+        <BadgeArt {...badge} />
+      ) : (
+        <span className="grid h-16 w-16 shrink-0 place-items-center rounded-full border-4 border-primary text-2xl font-bold tabular-nums">
+          {card.level}
+        </span>
+      )}
+      <div className="min-w-0">
+        <p className="truncate text-lg font-semibold">
+          {badge ? earnedTitle(t, badge) : level}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {[
+            badge ? level : rankName(t, achievementRankForLevel(card.level)),
+            formatDate(card.date),
+          ].join(' · ')}
+        </p>
+      </div>
+    </div>
+  );
+};
+
 export const AttachmentCard = ({
   snapshot,
 }: {
@@ -294,6 +333,7 @@ export const AttachmentCard = ({
           )}
         </div>
       )}
+      {snapshot.kind === 'award' && <Award card={snapshot} />}
       {snapshot.kind === 'day' && (
         <div className="space-y-3">
           <Header icon={CalendarDays} title={formatDate(snapshot.date)} />

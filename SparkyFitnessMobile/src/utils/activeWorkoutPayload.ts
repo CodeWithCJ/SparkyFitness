@@ -4,7 +4,16 @@ import type {
   UpdatePresetSessionRequest,
 } from '@workspace/shared';
 import type { ActiveWorkoutState } from '../stores/activeWorkoutStore';
-import { buildSessionExercisesPayload, storesSetStart } from './workoutSession';
+import {
+  splitClockKindOf,
+  splitExerciseTiming,
+  splitSummaryOf,
+} from './splitClock';
+import {
+  buildSessionExercisesPayload,
+  storesSetStart,
+  toEntryTimeString,
+} from './workoutSession';
 
 /** The parts of the live workout a save is built from. */
 export type ActiveWorkoutSnapshot = Pick<
@@ -23,6 +32,10 @@ export type ActiveWorkoutSnapshot = Pick<
   | 'pendingCreate'
   | 'setStartedAt'
   | 'setStartSupported'
+  | 'steps'
+  | 'intervalPhases'
+  | 'splitClockEnabled'
+  | 'splitTargetSeconds'
 > & { session: PresetSessionResponse };
 
 /**
@@ -35,6 +48,27 @@ export function buildActiveWorkoutUpdateBody(
   now: number = Date.now()
 ): UpdatePresetSessionRequest {
   const trimmedName = state.session.name.trim();
+  // A finished split clock stops at the last tap, not at the save.
+  const splits = splitSummaryOf(state);
+  const splitKind = splitClockKindOf(state);
+  const splitTiming = splitExerciseTiming(state);
+  const exercises = buildSessionExercisesPayload(
+    state.session,
+    state.completedSetIds,
+    state.prSetIds,
+    state.startedAt,
+    state.resumedDurationMinutes,
+    storesSetStart(state) ? state.setStartedAt : undefined
+  ).map((exercise, index) => {
+    const timed = splitTiming.get(state.session.exercises[index]!.id);
+    return timed
+      ? {
+          ...exercise,
+          duration_minutes: timed.minutes,
+          entry_time: toEntryTimeString(timed.startedAtMs),
+        }
+      : exercise;
+  });
   const activityDetails =
     state.workoutFormat !== 'standard'
       ? [
@@ -48,9 +82,15 @@ export function buildActiveWorkoutUpdateBody(
               rounds_completed: state.intervalRoundsCompleted,
               reps_completed: state.intervalRepsCompleted,
               time_cap_seconds: state.timeCapSeconds ?? undefined,
-              elapsed_seconds: state.startedAt
-                ? Math.floor((now - state.startedAt) / 1000)
-                : undefined,
+              elapsed_seconds: splits?.finished
+                ? splits.totalSeconds
+                : state.startedAt
+                  ? Math.floor((now - state.startedAt) / 1000)
+                  : undefined,
+              ...(splitKind ? { kind: splitKind } : {}),
+              ...(splitKind && state.splitTargetSeconds
+                ? { target_seconds: state.splitTargetSeconds }
+                : {}),
               status: state.intervalStatus,
               scaling_notes: state.intervalScalingNotes || undefined,
             },
@@ -63,14 +103,7 @@ export function buildActiveWorkoutUpdateBody(
     // the server's min(1) name validation isn't tripped.
     ...(trimmedName.length > 0 ? { name: trimmedName } : {}),
     location: state.session.location ?? null,
-    exercises: buildSessionExercisesPayload(
-      state.session,
-      state.completedSetIds,
-      state.prSetIds,
-      state.startedAt,
-      state.resumedDurationMinutes,
-      storesSetStart(state) ? state.setStartedAt : undefined
-    ),
+    exercises,
     activity_details: activityDetails,
   };
 }
