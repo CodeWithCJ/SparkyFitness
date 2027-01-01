@@ -22,7 +22,7 @@ const NO_STREETS: ActivityMapStreet[] = [];
 export function useActivityMap() {
   const query = useQuery({
     queryKey: activityMapQueryKey,
-    queryFn: fetchActivityMap,
+    queryFn: ({ signal }) => fetchActivityMap(signal),
     refetchInterval: ({ state }) =>
       (state.data?.pendingCount ?? 0) > 0 ? PENDING_REFETCH_MS : false,
   });
