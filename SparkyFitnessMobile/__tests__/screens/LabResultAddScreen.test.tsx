@@ -37,7 +37,11 @@ jest.mock('../../src/hooks/useMobileFeatures', () => ({
   useMobileFeatures: () => ({ isEnabled: () => mockFeatures.on }),
 }));
 
-const navigation = { goBack: jest.fn(), navigate: jest.fn() } as never;
+const navigation = {
+  goBack: jest.fn(),
+  navigate: jest.fn(),
+  isFocused: () => true,
+} as never;
 const route = { params: { marker: 'builtin:hba1c' } } as never;
 
 // An HbA1c result saved earlier in mmol/mol with its own range.

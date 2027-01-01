@@ -14,6 +14,14 @@ import { buildLabMarkers } from '../../src/utils/labResults';
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+jest.mock('@react-navigation/native', () => {
+  const actual = jest.requireActual('@react-navigation/native');
+  const { useEffect } = jest.requireActual('react');
+  return {
+    ...actual,
+    useFocusEffect: (callback: () => void) => useEffect(callback, [callback]),
+  };
+});
 jest.mock('react-native-toast-message', () => ({ show: jest.fn() }));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
@@ -91,7 +99,11 @@ const scanned = {
   },
 };
 
-const navigation = { goBack: jest.fn(), navigate: jest.fn() } as never;
+const navigation = {
+  goBack: jest.fn(),
+  navigate: jest.fn(),
+  isFocused: () => true,
+} as never;
 const route = { params: undefined } as never;
 const importAsync = jest.fn();
 

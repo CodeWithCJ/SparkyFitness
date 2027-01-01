@@ -326,7 +326,7 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
         notes,
         fasting,
       });
-      navigation.goBack();
+      if (navigation.isFocused()) navigation.goBack();
     } catch {
       Toast.show({
         type: 'error',
