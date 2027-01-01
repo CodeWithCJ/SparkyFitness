@@ -485,7 +485,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'custom_nutrients',
         'goal_directions',
       ],
-      actions: ['set_goals', 'list_goal_timeline'],
+      actions: ['set_goals', 'list_goal_timeline', 'get_diet_phases'],
     },
     {
       name: 'manageProfileInput',

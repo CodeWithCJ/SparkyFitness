@@ -27,10 +27,10 @@ You see the new target on the Diary at once: the calorie card, the macro bars an
 
 ### The three macro units
 
-| Unit | What it means |
-| --- | --- |
-| g | A fixed number of grams a day |
-| % | A share of the calorie goal. Three percentages must add up to 100 |
+| Unit | What it means                                                       |
+| ---- | ------------------------------------------------------------------- |
+| g    | A fixed number of grams a day                                       |
+| %    | A share of the calorie goal. Three percentages must add up to 100   |
 | g/kg | Grams per kilogram of body weight. Set the **Reference Weight** too |
 
 With g/kg, a **Reference Weight** field appears. It starts from your latest weigh-in, and **Use latest weigh-in** brings it up to date. Turn on **Auto-update g/kg macro goals after weigh-ins** in [Calculation Settings](/features/settings/calculation-settings) and the targets follow every new weigh-in.
@@ -46,10 +46,10 @@ A preset is a full set of targets with a name, kept for later. Use one for a tra
 
 Each preset then has its own row: its name, the calories and the three macros, and two buttons.
 
-| Button | What it does |
-| --- | --- |
-| Edit | Opens the preset with its values filled, so you can change one number |
-| Delete | Removes the preset. It asks you to confirm first |
+| Button | What it does                                                          |
+| ------ | --------------------------------------------------------------------- |
+| Edit   | Opens the preset with its values filled, so you can change one number |
+| Delete | Removes the preset. It asks you to confirm first                      |
 
 With no preset saved, the block reads **No goal presets defined yet. Create one to get started!**
 
@@ -70,6 +70,68 @@ A weekly plan gives each weekday its own preset, so the week repeats by itself. 
 5. Press **Save Weekly Plan**.
 
 A stopped or finished plan keeps its row, with **Active** beside it, and **Edit** and **Delete** buttons.
+
+## Diet Phases
+
+A **diet phase** plan changes your Goal Mode by date: for example a 12-week cut, two weeks of maintenance, then another cut. Plan it under **Goals → Diet Phases** on the web or **Settings → Goals → Diet phases** in the mobile app.
+
+![The Diet Phases section with a current maintenance phase and a later cut](/screenshots/goals/cards/diet-phases.png)
+
+Each phase has:
+
+- **A type and weekly rate:** lose, maintain or gain, with the same weekly weight change you set in [Goal Mode → Weekly weight change](/features/settings/calculation-settings#weekly-weight-change) (kg, g, lb or st + lb per week, up to 2 kg). Maintenance has no rate.
+- **A start date and an end:** a last day, or a number of whole weeks counted from the start day (4 weeks from Monday 5 January ends on Sunday 1 February).
+- **An optional target weight (loss and gain only):** the phase ends as soon as your smoothed weight trend (the same trend the weight chart shows: the 7-day average, or the exponential smoothing you chose in Calculation Settings) reaches it, at or below the target for a loss phase, at or above it for a gain phase. A phase can also run with only a target and no end date, until the trend gets there. It ends on the day SparkyFitness sees the trend reach the target (when you log or sync a weight, or when the plan or a day's calorie target is next loaded), never earlier, so weighing in late cannot change a day you already logged.
+
+While a phase covers a day, it **replaces your Goal Mode** for that day with **Weekly weight change** at the phase's rate. Everything else in Calculation Settings still applies as you set it: the calculation method (Adaptive or Manual), the daily calorie goal adjustment mode, the safety floor and calorie cycling. Days outside every phase, including gaps between phases, use your Goal Mode from Calculation Settings. With no phases planned, nothing changes.
+
+**Controls** (Goals page; the mobile app has the same actions on its phase screens):
+
+- **Add phase** opens the phase form. Fill in the type, rate, start, end and optional target weight, then press **Save**. The whole plan is checked together, and a refused save says why (overlap, no end, or a change to past days).
+- **Edit** on a phase opens the same form. A phase that has started can only change its end.
+- **End today** stops a running phase today. Days before today keep their targets.
+- **Delete** removes a phase that has not started.
+
+**Rules for a plan:**
+
+- **Phases cannot overlap.** Each day belongs to at most one phase. A phase with only a target weight (no end) must be the last one.
+- **Past days keep their targets.** A phase that has started can only change its end: you can end it today (or yesterday) or move its end later, but not change its type, rate or start, or delete it. New phases start today or later. This keeps every logged day on the target it was logged against, like every other calculation setting.
+
+The Goals page shows the current phase, the days left in it and what comes next, and warns you three days before a phase starts or ends. Calculation Settings notes when a phase sets your Goal Mode today; its live preview still shows the Goal Mode chosen there, while the Diary shows today's target with the phase. The AI assistant can read your plan ("Which diet phase am I in?"), but phases are edited on the Goals page.
+
+### How phases, weekly plans, presets and calorie cycling fit together
+
+For each day, in this order:
+
+1. **The day's base goal** comes from a goal set for that exact date, else from an active [weekly goal plan](#weekly-goal-plans) (its preset for that weekday), else your daily goals. Phases do not change it.
+2. **Goal Mode** comes from the diet phase covering the day, else from Calculation Settings. It adjusts the base goal as described in [Goal Mode](/features/settings/calculation-settings#_4-goal-mode-caloric-deficits).
+3. **Calorie cycling** then spreads the result over the week, unless a weekly plan sets the day (cycling is paused on those days).
+
+So a weekly plan and a diet phase work together: the plan picks the numbers you start from on each weekday, and the phase picks how much to add or cut.
+
+---
+
+## Keeping weight off
+
+Once your Goal Mode is maintenance (also through a diet phase), you can pick a **range to stay in**. It is offered at 3% either side of your weight trend, and you can change it. **No thanks** turns the question off.
+
+![The weight report with the heads-up card for a trend above the range](/screenshots/goals/cards/maintenance-range.png)
+
+You find the range on the **Goals** page, and on the web Reports → Measurements weight chart it is a light band. The mobile app shows the same card on the Dashboard and the Measurements report.
+
+| What you see               | When                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Pick a range to stay in    | You are maintaining and have not picked or declined a range                                              |
+| A heads-up above the range | Your smoothed trend has been above it for 7 days, with at least 5 weigh-ins in the last 14               |
+| A note below the range     | The same, below it. It suggests telling your doctor if you were not trying to lose                       |
+| **See my last 4 weeks**    | On the heads-up above: average calories, days logged, steps and workout days, against the 4 weeks before |
+| **Change my range**        | Edits both ends                                                                                          |
+| **Not now**                | Hides the card for 30 days, sooner only if the trend moves another 1.5%                                  |
+| In your range for N months | On the first day of a month, after a full month inside                                                   |
+
+A single weigh-in never counts, and with too few weigh-ins nothing is said. The card stays quiet if your body fat readings show it steady or down, if you are under 18, during a pregnancy and for 12 months after one unless you save a range since. It never suggests losing weight to someone who is underweight, or towards a goal weight that would be. If you stopped a weight-loss medicine that you track, the heads-up adds that some gain is common after stopping. Your calorie target is never changed.
+
+---
 
 ## Goal weight
 
@@ -106,11 +168,11 @@ The body fat goal does not change your calorie target; the weekly weight-change 
 
 **Settings → Nutrient Goal Direction** decides what progress means for each nutrient:
 
-| Direction | Shown as |
-| --- | --- |
-| Minimum | More is better. The bar fills towards the goal |
-| Maximum | A ceiling. Green under it, red with the amount over it |
-| Target range | A band. Green inside, amber or red outside |
+| Direction    | Shown as                                               |
+| ------------ | ------------------------------------------------------ |
+| Minimum      | More is better. The bar fills towards the goal         |
+| Maximum      | A ceiling. Green under it, red with the amount over it |
+| Target range | A band. Green inside, amber or red outside             |
 
 ## If it does not work
 

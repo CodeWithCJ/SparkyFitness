@@ -23,6 +23,11 @@ vi.mock('../services/preferenceService', () => ({
 vi.mock('../db/poolManager', () => ({
   actorUserIdFor: (userId: string) => userId,
 }));
+vi.mock('../services/maintenanceRangeService', () => ({
+  default: {
+    getMaintenanceRange: vi.fn(async () => ({ card: 'none' })),
+  },
+}));
 vi.mock('../config/logging', () => ({
   log: vi.fn(),
 }));

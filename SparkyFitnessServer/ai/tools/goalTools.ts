@@ -3,6 +3,8 @@ import { z } from 'zod';
 import {
   BUILTIN_MAXIMUM_GOAL_NUTRIENTS,
   todayInZone,
+  type DietPhase,
+  type DietPhasesResponse,
   type CalorieCyclingDay,
   type LactationEnergy,
   type WeeklyCalorieBudgetDay,
@@ -25,6 +27,7 @@ import {
   formatZodError,
   isPermissionDenied,
 } from './errors.js';
+import { getDietPhaseOverview } from '../../services/dietPhaseService.js';
 import { canReadGoals } from './goalAccess.js';
 import {
   dayString,
@@ -43,7 +46,7 @@ import { optionalDateSchema } from './schemas/common.js';
 import { normalizeActionArgs, normalizeDayKeywords } from './dates.js';
 import { resolveRemovedToolCall, runTool } from './toolAliases.js';
 
-const VALID_ACTIONS = ['set_goals', 'list_goal_timeline'];
+const VALID_ACTIONS = ['set_goals', 'list_goal_timeline', 'get_diet_phases'];
 
 // Goals and their units, as sparky_get_goal_snapshot reports them.
 const GOAL_SNAPSHOT_FIELDS = [
@@ -104,6 +107,54 @@ const isGoalPreferenceValidationError = (error: unknown): error is Error =>
 // Adjusted goals come from the goal-mode calculation and can carry float noise
 // (e.g. 88.30000000000001). Round to 1 decimal for chat display — integers stay
 // integers, so raw stored goals render exactly as before.
+/** One line per diet phase: dates, type, weekly rate (kg) and target. */
+function describeDietPhase(phase: DietPhase): string {
+  const end = phase.effective_end_date
+    ? `to ${phase.effective_end_date}`
+    : 'until the target weight is reached';
+  const rate =
+    phase.phase_type === 'maintenance'
+      ? 'maintenance'
+      : `${phase.phase_type} ${phase.weekly_change_kg} kg/week`;
+  const label = phase.label ? ` "${phase.label}"` : '';
+  const target =
+    phase.target_weight_kg !== null
+      ? `, target ${phase.target_weight_kg} kg${phase.target_reached_on ? ` (reached ${phase.target_reached_on})` : ''}`
+      : '';
+  return `- ${phase.start_date} ${end}:${label} ${rate}${target}`;
+}
+
+/** The diet phase plan as chat text: today's phase, what comes next, every phase. */
+export function formatDietPhases(overview: DietPhasesResponse): string {
+  if (overview.phases.length === 0) {
+    return 'No diet phases are planned. Every day uses the Goal Mode from Calculation Settings.';
+  }
+  const { status } = overview;
+  const lines = [`**Diet phases** (today ${overview.today})`];
+  if (status.current) {
+    lines.push(
+      `Current phase: ${describeDietPhase(status.current).slice(2)}` +
+        (status.days_left !== null ? ` (${status.days_left} days left)` : '')
+    );
+  } else {
+    lines.push(
+      'No phase today: the Goal Mode from Calculation Settings applies.'
+    );
+  }
+  if (status.next) {
+    lines.push(`Next phase: ${describeDietPhase(status.next).slice(2)}`);
+  }
+  if (status.change_soon && status.change_on) {
+    lines.push(`Goal Mode changes on ${status.change_on}.`);
+  }
+  lines.push('', 'All phases:', ...overview.phases.map(describeDietPhase));
+  lines.push(
+    '',
+    'During a phase its weekly weight change replaces Goal Mode; other settings and calorie cycling still apply. Phases are edited on the Goals page.'
+  );
+  return lines.join('\n');
+}
+
 function roundGoalValue(value: unknown): unknown {
   // Not set stays null: Number(null) would read as a goal of 0.
   if (isMissing(value)) return value;
@@ -125,7 +176,8 @@ This tool takes a FLAT object with an "action" field. Do NOT nest fields under t
 
 Actions:
 - action: 'set_goals' (fields: start_date, calories?, protein?, carbs?, fat?, water_goal_ml?, weight?, weight_unit?, caffeine_mg?, alcohol_g?, added_sugars?, goal_directions?, ...) — sets new goals from a start date. goal_directions sets the direction of a nutrient's goal, e.g. {"calories":"maximum","protein":"minimum"}; "default" drops the user's choice, so the built-in default applies again (maximum for ${BUILTIN_MAXIMUM_GOAL_NUTRIENTS.join(', ')}; minimum for the rest), {"direction":"target","min":1800,"max":2000} sets a range. Directions have no start date: they apply to every day, and nutrients left out keep theirs. A call with only goal_directions (and weight) adds no goal entry and ignores start_date. For a start_date of today or later, it replaces goals already scheduled in the six months from start_date. For a start_date before today (in the user's timezone), only that date is written. Fields left out take the values active on start_date. If protein/carbs/fat are stored as percentages and none of them is given, their grams follow the new calories; giving any of them clears the stored percentages. weight is the target body weight. It has no start date and replaces the current one. A call with only weight (and weight_unit) saves just the target weight, adds no goal entry and ignores start_date. weight_unit is kg or lbs; pass it unless the user has a weight unit set in their preferences. No tool can change the step goal: tell the user to set it on the app's Goals page. Only the account owner can set the target weight: on another account, a call with weight is refused entirely
-- action: 'list_goal_timeline' — lists the dated goal changes (calories, macros, water), newest first, then the default goals used when no dated goal applies`,
+- action: 'list_goal_timeline' — lists the dated goal changes (calories, macros, water), newest first, then the default goals used when no dated goal applies
+- action: 'get_diet_phases' — the diet phase plan (dated loss / maintenance / gain phases that set Goal Mode per day): today's phase, days left, the next phase and every phase`,
       inputSchema: manageGoalsInput,
       execute: async (rawArgs, options): Promise<string> => {
         const normalized = normalizeActionArgs(
@@ -507,6 +559,12 @@ Actions:
                 ];
                 return `**${label}**: ${values.join(' | ') || 'no values'}`;
               });
+            }
+
+            case 'get_diet_phases': {
+              // The same grants as the HTTP route: diary or reports access.
+              if (!(await canReadGoals(userId))) return ERRORS.NOT_ALLOWED();
+              return formatDietPhases(await getDietPhaseOverview(userId));
             }
 
             default:

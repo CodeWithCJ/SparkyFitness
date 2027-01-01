@@ -4,11 +4,11 @@ import measurementRepository from '../models/measurementRepository.js';
 import { getDedupedDailyExerciseCalorieSplits } from './exerciseCalorieSplitService.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
-import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import {
   calorieBurnDedupModeOnDay,
   calorieRuleChangeDays,
-  preferencesOnDay,
+  loadCalorieRuleTimeline,
+  preferencesOnTimelineDay,
 } from './calorieRuleHistoryService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import { getUsualActivityCalories } from './adaptiveActivityService.js';
@@ -118,7 +118,7 @@ export async function getDailySummaryRange({
     latestWeightHeight,
     userProfile,
     userPreferences,
-    calorieRuleHistory,
+    calorieRuleTimeline,
     deviceTotalRows,
   ] = await Promise.all([
     // Only `calories` is needed, so the custom-nutrient catalog is deliberately not
@@ -154,11 +154,7 @@ export async function getDailySummaryRange({
       : { weightKg: null, heightCm: null },
     userRepository.getUserProfile(targetUserId),
     preferenceRepository.getUserPreferences(targetUserId),
-    calorieRuleHistoryRepository.getCalorieRuleHistory(
-      targetUserId,
-      startDate,
-      endDate
-    ),
+    loadCalorieRuleTimeline(targetUserId, startDate, endDate),
     includeCheckin
       ? genericHealthRepository
           .getDeviceTotalCaloriesByDateRange(
@@ -183,8 +179,12 @@ export async function getDailySummaryRange({
     startDate,
     endDate,
     (day) =>
-      calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day),
-    calorieRuleChangeDays(calorieRuleHistory, startDate, endDate)
+      calorieBurnDedupModeOnDay(
+        userPreferences,
+        calorieRuleTimeline.history,
+        day
+      ),
+    calorieRuleChangeDays(calorieRuleTimeline.history, startDate, endDate)
   );
 
   const eatenByDate = new Map<string, number>();
@@ -307,7 +307,7 @@ export async function getDailySummaryRange({
         userProfile,
         userPreferences:
           userPreferences &&
-          preferencesOnDay(userPreferences, calorieRuleHistory, date),
+          preferencesOnTimelineDay(userPreferences, calorieRuleTimeline, date),
         measurements: { ...carried, bmr: bmrByDate.get(date) ?? null },
         extraGoalKcal: projectionExtraKcal(dayGoals),
         weeklyBudgetShiftKcal: weeklyBudgetShiftKcal(dayGoals),

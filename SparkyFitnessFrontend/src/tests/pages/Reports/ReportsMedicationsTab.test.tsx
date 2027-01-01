@@ -129,6 +129,12 @@ jest.mock('@/hooks/Goals/useGoals', () => ({
 const mockUseMeasurementChartWidgets = jest.fn(
   (_args: { medicationMarks?: unknown[] }) => []
 );
+jest.mock('@/hooks/Onboarding/useMaintenanceRange', () => ({
+  useMaintenanceRange: () => ({ data: undefined }),
+}));
+jest.mock('@/pages/Goals/MaintenanceRangeCard', () => ({
+  MaintenanceRangeCard: () => null,
+}));
 jest.mock('@/pages/Reports/MeasurementChartsGrid', () => ({
   generateReportsMeasurementsDefaultLayouts: () => ({}),
   useMeasurementChartWidgets: (args: { medicationMarks?: unknown[] }) =>

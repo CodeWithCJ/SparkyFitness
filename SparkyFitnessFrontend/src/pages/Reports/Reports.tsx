@@ -42,6 +42,8 @@ import { RacesCard } from '@/pages/Reports/Races/RacesCard';
 import BodyBatteryCard from '@/pages/Reports/BodyBatteryCard';
 import AppleHealthNightCard from '@/pages/Reports/AppleHealthNightCard';
 import { WeightPlateauCard } from '@/pages/Reports/WeightPlateauCard';
+import { MaintenanceRangeCard } from '@/pages/Goals/MaintenanceRangeCard';
+import { useMaintenanceRange } from '@/hooks/Onboarding/useMaintenanceRange';
 import RespirationCard from '@/pages/Reports/RespirationCard';
 import HeartRateAnalyticsCard from '@/pages/Reports/HeartRateAnalyticsCard';
 
@@ -280,7 +282,9 @@ const Reports = () => {
     }
   );
 
+  const { data: maintenance } = useMaintenanceRange();
   const measurementChartWidgets = useMeasurementChartWidgets({
+    maintenanceRange: maintenance?.maintaining ? maintenance.range : null,
     // Pass the raw (possibly undefined) value so the hook's stable
     // EMPTY_MEASUREMENTS fallback is used while loading. The destructured
     // `measurementData` above defaults to a fresh `[]` each render, which
@@ -534,8 +538,15 @@ const Reports = () => {
         return (
           <div className="space-y-6">
             <ChartErrorBoundary>
-              <WeightPlateauCard />
+              <MaintenanceRangeCard place="reports" />
             </ChartErrorBoundary>
+            {/* One weight card at a time: a diet phase can put today at
+                maintenance while the saved Goal Mode still aims to lose. */}
+            {!maintenance?.maintaining && (
+              <ChartErrorBoundary>
+                <WeightPlateauCard />
+              </ChartErrorBoundary>
+            )}
             {medicationMarks.available && (
               <label className="flex w-fit items-center gap-2 text-sm">
                 <Checkbox

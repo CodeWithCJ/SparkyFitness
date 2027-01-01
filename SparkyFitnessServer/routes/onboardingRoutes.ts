@@ -1,5 +1,7 @@
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
+import { getClientIp } from '../utils/clientIp.js';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { createRequireSelfActor } from '../middleware/requireSelfMiddleware.js';
 import {
@@ -8,11 +10,21 @@ import {
   isValidBodyFatGoal,
   roundBodyFatPercent,
   setGoalWeightBodySchema,
+  setMaintenanceRangeBodySchema,
 } from '@workspace/shared';
 import onboardingService from '../services/onboardingService.js';
 import goalWeightPlanService from '../services/goalWeightPlanService.js';
+import maintenanceRangeService from '../services/maintenanceRangeService.js';
 const router = express.Router();
 router.use(express.json());
+// The maintenance range answers read the weight history, so they are limited.
+const maintenanceRangeLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 // Only the account owner can answer, skip or reset their onboarding, or set
 // their goal weight or body fat goal: RLS lets only the owner write onboarding_status and
 // onboarding_data, so for someone acting for them a skip or reset would match
@@ -229,6 +241,134 @@ router.get(
       res
         .status(200)
         .json(await goalWeightPlanService.getGoalWeightPlan(req.userId));
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /onboarding/maintenance-range:
+ *   get:
+ *     summary: Where the weight trend stands against the maintenance range
+ *     tags: [Goals & Personalization]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: The range and which card, if any, to show.
+ *   put:
+ *     summary: Save the maintenance range (kg), or null for no range
+ *     tags: [Goals & Personalization]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               range:
+ *                 type: object
+ *                 nullable: true
+ *                 properties:
+ *                   lowKg: { type: number }
+ *                   highKg: { type: number }
+ *             required: [range]
+ *     responses:
+ *       200:
+ *         description: Saved.
+ *       400:
+ *         description: Invalid range.
+ *       403:
+ *         description: Acting for another account.
+ * /onboarding/maintenance-range/dismiss:
+ *   post:
+ *     summary: Hide the maintenance card for 30 days
+ *     tags: [Goals & Personalization]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: Hidden.
+ * /onboarding/maintenance-range/review:
+ *   get:
+ *     summary: The last 4 weeks of eating and activity beside the 4 before
+ *     tags: [Goals & Personalization]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: Averages; facts only.
+ */
+router.get(
+  '/maintenance-range',
+  maintenanceRangeLimit,
+  authenticate,
+  selfOnly,
+  async (req, res, next) => {
+    try {
+      res
+        .status(200)
+        .json(await maintenanceRangeService.getMaintenanceRange(req.userId));
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+router.put(
+  '/maintenance-range',
+  maintenanceRangeLimit,
+  authenticate,
+  selfOnly,
+  async (req, res, next) => {
+    try {
+      const parsed = setMaintenanceRangeBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error:
+            'range must be null, or lowKg and highKg above 0 with lowKg under highKg.',
+        });
+      }
+      return res
+        .status(200)
+        .json(
+          await maintenanceRangeService.setMaintenanceRange(
+            req.userId,
+            parsed.data.range
+          )
+        );
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+router.post(
+  '/maintenance-range/dismiss',
+  maintenanceRangeLimit,
+  authenticate,
+  selfOnly,
+  async (req, res, next) => {
+    try {
+      res
+        .status(200)
+        .json(await maintenanceRangeService.dismissMaintenanceCard(req.userId));
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+router.get(
+  '/maintenance-range/review',
+  maintenanceRangeLimit,
+  authenticate,
+  selfOnly,
+  async (req, res, next) => {
+    try {
+      res
+        .status(200)
+        .json(await maintenanceRangeService.getMaintenanceReview(req.userId));
     } catch (error) {
       next(error);
     }

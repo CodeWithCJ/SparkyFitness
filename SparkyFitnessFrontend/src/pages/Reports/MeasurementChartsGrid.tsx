@@ -10,6 +10,7 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  ReferenceArea,
   ReferenceLine,
 } from 'recharts';
 import { Scale, Ruler, Percent, Activity, Flame, Droplet } from 'lucide-react';
@@ -294,6 +295,8 @@ interface UseMeasurementChartWidgetsArgs {
   medicationMarks?: readonly MedicationMark[];
   /** Profile target weight in kg; enables the projected goal date. */
   targetWeightKg?: number | null;
+  /** The maintenance range in kg; drawn as a light band on the weight chart. */
+  maintenanceRange?: { lowKg: number; highKg: number } | null;
   /** Profile body fat goal in percent; draws the Body Fat % goal line. */
   targetBodyFatPercent?: number | null;
   /** Sex from the profile, for the sex-specific derived indices (RFM, Navy, waist-to-hip reference). */
@@ -317,6 +320,7 @@ interface UseMeasurementChartWidgetsArgs {
 export function useMeasurementChartWidgets({
   measurementData = EMPTY_MEASUREMENTS,
   targetWeightKg = null,
+  maintenanceRange = null,
   targetBodyFatPercent = null,
   gender = null,
   dateOfBirth = null,
@@ -1122,6 +1126,23 @@ export function useMeasurementChartWidgets({
                         dot={false}
                         isAnimationActive={false}
                       />
+                      {metric.dataKey === 'weight' && maintenanceRange && (
+                        <ReferenceArea
+                          y1={convertWeight(
+                            maintenanceRange.lowKg,
+                            'kg',
+                            displayWeightUnit
+                          )}
+                          y2={convertWeight(
+                            maintenanceRange.highKg,
+                            'kg',
+                            displayWeightUnit
+                          )}
+                          fill="hsl(var(--primary))"
+                          fillOpacity={0.1}
+                          ifOverflow="extendDomain"
+                        />
+                      )}
                       {'goalKey' in metric &&
                         metric.goalKey &&
                         targetBodyFatPercent != null && (
@@ -1348,5 +1369,8 @@ export function useMeasurementChartWidgets({
     customMeasurementsData,
     measurementUnit,
     medicationMarks,
+    maintenanceRange,
+    convertWeight,
+    displayWeightUnit,
   ]);
 }

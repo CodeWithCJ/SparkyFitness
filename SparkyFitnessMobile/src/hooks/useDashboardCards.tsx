@@ -16,6 +16,8 @@ import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
 import HealthTrendsPager from '../components/HealthTrendsPager';
 import WeightPlateauCard from '../components/WeightPlateauCard';
+import MaintenanceRangeCard from '../components/MaintenanceRangeCard';
+import { useMaintenanceRange } from '../hooks/useMaintenanceRange';
 import { useCustomReportList } from '../hooks/useCustomReports';
 import { selectPinnedCustomReports } from '../utils/pinnedCustomReports';
 import { useWeightTrendOptions } from '../hooks/useWeightTrendOptions';
@@ -267,6 +269,8 @@ export function useDashboardCards({
   }, [trends.weight, weightUnit]);
   const weightGoal = resolveWeightGoal(profile?.target_weight, weightUnit);
   const weightTrendOptions = useWeightTrendOptions(dependencies.has('trends'));
+  // One weight card at a time: no plateau note while maintaining.
+  const maintenance = useMaintenanceRange({ enabled: isConnected });
 
   const accentColor = useCSSVariable('--color-accent-primary') as string;
 
@@ -695,7 +699,10 @@ export function useDashboardCards({
               onPageSelected={(index) => setTrendView({ index })}
               navigation={navigation}
             />
-            <WeightPlateauCard enabled={isConnected} />
+            <MaintenanceRangeCard place="reports" enabled={isConnected} />
+            <WeightPlateauCard
+              enabled={isConnected && !maintenance?.maintaining}
+            />
           </View>
         );
       case 'trainingLoad':

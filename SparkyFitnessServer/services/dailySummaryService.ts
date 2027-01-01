@@ -6,10 +6,10 @@ import hydrationTotalsService from './hydrationTotalsService.js';
 import foodRepository from '../models/foodMisc.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
-import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import {
   calorieBurnDedupModeOnDay,
-  preferencesOnDay,
+  loadCalorieRuleTimeline,
+  preferencesOnTimelineDay,
 } from './calorieRuleHistoryService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import { getUsualActivityCalories } from './adaptiveActivityService.js';
@@ -79,7 +79,7 @@ export async function getDailySummary({
     waterResult,
     userProfile,
     userPreferences,
-    calorieRuleHistory,
+    calorieRuleTimeline,
     measurements,
     loggedSupplementTotals,
     deviceTotalRows,
@@ -107,11 +107,7 @@ export async function getDailySummary({
       : null,
     userRepository.getUserProfile(targetUserId),
     preferenceRepository.getUserPreferences(targetUserId),
-    calorieRuleHistoryRepository.getCalorieRuleHistory(
-      targetUserId,
-      date,
-      date
-    ),
+    loadCalorieRuleTimeline(targetUserId, date, date),
     includeCheckin
       ? measurementRepository
           .getLatestCheckInMeasurementsOnOrBeforeDate(targetUserId, date)
@@ -201,7 +197,7 @@ export async function getDailySummary({
   // (#2613); the returned sessions carry the per-entry status for the Diary badge.
   const dedupMode = calorieBurnDedupModeOnDay(
     userPreferences,
-    calorieRuleHistory,
+    calorieRuleTimeline.history,
     date
   );
   const exerciseBurn = applyExerciseCalorieBurnDedup(
@@ -213,7 +209,7 @@ export async function getDailySummary({
   const timezone = userPreferences?.timezone || 'UTC';
   const dayPreferences =
     userPreferences &&
-    preferencesOnDay(userPreferences, calorieRuleHistory, date);
+    preferencesOnTimelineDay(userPreferences, calorieRuleTimeline, date);
   const [stepCalories, usualActivityCalories] = await Promise.all([
     includeCheckin
       ? measurementRepository.getStepCaloriesForDate(

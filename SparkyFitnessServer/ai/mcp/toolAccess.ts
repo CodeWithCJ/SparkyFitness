@@ -113,7 +113,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'list_bowel_movements',
   ],
   // goals
-  sparky_manage_goals: ['list_goal_timeline'],
+  sparky_manage_goals: ['list_goal_timeline', 'get_diet_phases'],
   sparky_get_goal_snapshot: 'read',
   // coaching
   sparky_get_health_summary: 'read',

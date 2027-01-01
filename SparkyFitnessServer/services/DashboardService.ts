@@ -4,11 +4,11 @@ import measurementRepository from '../models/measurementRepository.js';
 import { getDedupedDailyExerciseCalorieSplits } from './exerciseCalorieSplitService.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
-import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import {
   calorieBurnDedupModeOnDay,
   calorieRuleChangeDays,
-  preferencesOnDay,
+  loadCalorieRuleTimeline,
+  preferencesOnTimelineDay,
 } from './calorieRuleHistoryService.js';
 import nutrientGoalPreferenceService from './nutrientGoalPreferenceService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
@@ -48,7 +48,7 @@ async function getDashboardStats(
       nutritionData,
       userProfile,
       userPreferences,
-      calorieRuleHistory,
+      calorieRuleTimeline,
       effectiveGoalTypes,
       measurements,
       checkInMeasurements,
@@ -68,7 +68,7 @@ async function getDashboardStats(
       reportRepository.getNutritionData(userId, date, date, []),
       userRepository.getUserProfile(userId),
       preferenceRepository.getUserPreferences(userId),
-      calorieRuleHistoryRepository.getCalorieRuleHistory(userId, date, date),
+      loadCalorieRuleTimeline(userId, date, date),
       nutrientGoalPreferenceService.getEffectiveGoalTypes(userId, {
         markDefaults: true,
       }),
@@ -103,8 +103,12 @@ async function getDashboardStats(
       date,
       date,
       (day) =>
-        calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day),
-      calorieRuleChangeDays(calorieRuleHistory, date, date)
+        calorieBurnDedupModeOnDay(
+          userPreferences,
+          calorieRuleTimeline.history,
+          day
+        ),
+      calorieRuleChangeDays(calorieRuleTimeline.history, date, date)
     );
     const split = exerciseSplits[0];
     const exercise = {
@@ -131,7 +135,7 @@ async function getDashboardStats(
     });
     const dayPreferences =
       userPreferences &&
-      preferencesOnDay(userPreferences, calorieRuleHistory, date);
+      preferencesOnTimelineDay(userPreferences, calorieRuleTimeline, date);
     // The dashboard shows no maintenance, so only Device Projection needs it.
     const usualActivityCalories =
       normalizeCalorieGoalAdjustmentMode(

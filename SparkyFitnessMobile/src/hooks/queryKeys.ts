@@ -67,6 +67,8 @@ export const preferencesQueryKey = ['userPreferences'] as const;
 
 export const profileQueryKey = ['userProfile'] as const;
 export const goalWeightPlanQueryKey = ['goalWeightPlan'] as const;
+export const maintenanceRangeQueryKey = ['maintenanceRange'] as const;
+export const maintenanceReviewQueryKey = ['maintenanceReview'] as const;
 
 export const waterContainersQueryKey = ['waterContainers'] as const;
 
@@ -164,6 +166,8 @@ export const goalPresetsQueryKey = ['goalPresets'] as const;
 
 export const weeklyGoalPlansQueryKey = ['weeklyGoalPlans'] as const;
 
+/** The diet phase plan (cut -> maintain -> cut) and today's status. */
+export const dietPhasesQueryKey = ['dietPhases'] as const;
 export const goalsRangeRootQueryKey = ['goalsRange'] as const;
 
 export const goalsRangeQueryKey = (

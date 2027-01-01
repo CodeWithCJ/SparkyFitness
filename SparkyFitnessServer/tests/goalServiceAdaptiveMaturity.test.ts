@@ -10,6 +10,10 @@ import adaptiveTdeeService from '../services/AdaptiveTdeeService.js';
 import { computeCalorieTarget } from '@workspace/shared';
 import { adaptiveTdeeForEstimateOf } from '../services/calorieBalanceService.js';
 
+// No diet phases: the calorie maths is exactly as without the feature.
+vi.mock('../services/dietPhaseService.js', () => ({
+  loadDietPhasesForCalories: vi.fn(async () => []),
+}));
 vi.mock('../models/calorieRuleHistoryRepository.js', () => ({
   default: { getCalorieRuleHistory: async () => [] },
 }));

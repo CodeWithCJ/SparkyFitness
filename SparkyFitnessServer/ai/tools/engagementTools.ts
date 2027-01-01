@@ -11,6 +11,7 @@ import { log } from '../../config/logging.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
 import engagementRepository from '../../models/engagementRepository.js';
 import preferenceService from '../../services/preferenceService.js';
+import maintenanceRangeService from '../../services/maintenanceRangeService.js';
 import { ERRORS } from './errors.js';
 import { dayString, formatSuccess } from './formatting.js';
 import {
@@ -98,6 +99,29 @@ export function buildEngagementTools(userId: string, tz: string) {
               type: 'weight_plateau',
               message: `The weight trend has been flat for ${plateau.days} days (${plateau.weighIns} weigh-ins) while the goal is ${goal}. This is common: check that logging is complete, see whether the adaptive TDEE is still adjusting, allow for water and scale noise, or consider a stretch at maintenance.`,
             });
+          }
+
+          // Maintenance range: the same answer the web and mobile cards give,
+          // and only for the person's own account.
+          if (actorUserIdFor(userId) === userId) {
+            const maintenance =
+              await maintenanceRangeService.getMaintenanceRange(userId);
+            if (maintenance.card === 'above') {
+              triggers.push({
+                type: 'above_maintenance_range',
+                message: `The weight trend has been a little above the maintenance range for a week. Small changes are easiest now: portions, snacks and drinks, weekends and steps are worth a look. Do not describe it as a failure.${
+                  maintenance.stoppedMedicine
+                    ? ' Some gain is common after stopping a weight-loss medicine; their doctor can help. Do not suggest restarting it.'
+                    : ''
+                }`,
+              });
+            } else if (maintenance.card === 'below') {
+              triggers.push({
+                type: 'below_maintenance_range',
+                message:
+                  'The weight trend has been below the maintenance range for a week. If they were not trying to lose, suggest mentioning it to their doctor.',
+              });
+            }
           }
 
           // Achievements (logged days in the past week)

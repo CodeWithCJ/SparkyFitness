@@ -22,7 +22,7 @@ Track your diet, manage meals, and analyze your nutritional intake.
 
 | Feature                | Tool Action                         | Example Prompt                                                                  |
 | :--------------------- | :---------------------------------- | :------------------------------------------------------------------------------ |
-| **Log Food**           | `log_food`                          | "I had a 250g steak and a salad."                                          |
+| **Log Food**           | `log_food`                          | "I had a 250g steak and a salad."                                               |
 | **Quick Add**          | `log_external_food` / `create_food` | "Quick add my restaurant tasting menu, ~1200 kcal — don't save it to my foods." |
 | **Meal Templates**     | `log_meal`                          | "Log my 'Standard Breakfast' for today."                                        |
 | **Water Tracking**     | `log_water`                         | "I drank 500ml of water."                                                       |
@@ -44,18 +44,18 @@ Track your diet, manage meals, and analyze your nutritional intake.
 
 Manage your workouts, track strength progress, and use presets.
 
-| Feature               | Tool Action             | Example Prompt                                         |
-| :-------------------- | :---------------------- | :----------------------------------------------------- |
-| **Log Workout**       | `log_exercise`          | "Log 3 sets of Bench Press at 80kg for 10 reps."       |
-| **Workout Presets**   | `log_workout_preset`    | "Start my 'Leg Day' workout."                          |
-| **Exercise Details**  | `sparky_get_exercise_details` | "How do I perform a Bulgarian Split Squat?"            |
-| **Progress Tracking** | `sparky_get_exercise_progress` | "Show me my Bench Press progress over the last month." |
-| **Search Library**    | `sparky_search_exercises` | "Find some advanced chest exercises using dumbbells."  |
-| **Alternatives**      | `suggest_alternatives`  | "What can I do instead of bench press? Only dumbbells." |
-| **Rate a Workout**    | `rate_workout`          | "Yesterday's workout felt too hard; my knee hurt."     |
-| **Adaptive Coaching** | `get_workout_coaching`  | "Will my Push Day change next time, and why?"          |
+| Feature               | Tool Action                                                              | Example Prompt                                                                      |
+| :-------------------- | :----------------------------------------------------------------------- | :---------------------------------------------------------------------------------- |
+| **Log Workout**       | `log_exercise`                                                           | "Log 3 sets of Bench Press at 80kg for 10 reps."                                    |
+| **Workout Presets**   | `log_workout_preset`                                                     | "Start my 'Leg Day' workout."                                                       |
+| **Exercise Details**  | `sparky_get_exercise_details`                                            | "How do I perform a Bulgarian Split Squat?"                                         |
+| **Progress Tracking** | `sparky_get_exercise_progress`                                           | "Show me my Bench Press progress over the last month."                              |
+| **Search Library**    | `sparky_search_exercises`                                                | "Find some advanced chest exercises using dumbbells."                               |
+| **Alternatives**      | `suggest_alternatives`                                                   | "What can I do instead of bench press? Only dumbbells."                             |
+| **Rate a Workout**    | `rate_workout`                                                           | "Yesterday's workout felt too hard; my knee hurt."                                  |
+| **Adaptive Coaching** | `get_workout_coaching`                                                   | "Will my Push Day change next time, and why?"                                       |
 | **Workout Programs**  | `list_workout_splits`, `recommend_workout_split`, `import_workout_split` | "I train at home with dumbbells three days a week. Which program fits, and add it." |
-| **Activity Samples**  | `sparky_get_activity_samples` | "How did my heart rate change during yesterday's run?" |
+| **Activity Samples**  | `sparky_get_activity_samples`                                            | "How did my heart rate change during yesterday's run?"                              |
 
 ### 📈 Biometrics & Check-ins
 
@@ -81,7 +81,7 @@ Monitor your weight, sleep, mood, and daily habits.
 Set targets and get consolidated performance reviews.
 
 - **Habit Tracking** (`sparky_manage_habits`): "Did I take my vitamins today?"
-- **Goal Management** (`sparky_manage_goals`): "Set a new weight goal of 175 lbs by July." or "Treat my calorie goal as a limit, not a minimum."
+- **Goal Management** (`sparky_manage_goals`): "Set a new weight goal of 175 lbs by July." or "Treat my calorie goal as a limit, not a minimum." The read-only `get_diet_phases` action answers "Which diet phase am I in, and when does it end?"
 - **Your Goals** (`sparky_get_goal_snapshot`): "What are my goals for today?"
 - **Today at a Glance** (`sparky_get_day_status`): "How many calories do I have left, and how many steps have I taken?"
 - **Weekly Reports** (`sparky_get_report`): "Give me a weekly performance summary."

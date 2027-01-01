@@ -70,6 +70,8 @@ import type {
 import type { WaterContainerResponse } from '@workspace/shared';
 import hydrationTotalsService from './hydrationTotalsService.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
+import { checkDietPhaseTargetsAfterWeight } from './dietPhaseService.js';
+import { TYPE_ALIASES } from './healthDataHandlers.js';
 
 /**
  * The parts of a linked container's food and variant this path actually reads.
@@ -615,6 +617,16 @@ async function processHealthData(
       'DEBUG',
       `[processHealthData] Timezone metadata present by type: ${details}`
     );
+  }
+  // A synced weight can end a diet phase whose target the trend reached.
+  if (
+    Array.isArray(healthDataArray) &&
+    healthDataArray.some((entry: { type?: unknown } | null) => {
+      const type = typeof entry?.type === 'string' ? entry.type : '';
+      return (TYPE_ALIASES[type] ?? type) === 'weight';
+    })
+  ) {
+    await checkDietPhaseTargetsAfterWeight(userId, actingUserId);
   }
   // The workouts were replaced above; link again those that came back.
   if (
@@ -1389,6 +1401,9 @@ async function upsertCheckInMeasurements(
       measurements,
       'manual'
     );
+    if (measurements?.weight !== undefined && measurements?.weight !== null) {
+      await checkDietPhaseTargetsAfterWeight(authenticatedUserId, actingUserId);
+    }
     if (result && isUserInitiatedWebhookSource(measurements?.source)) {
       emitWebhookEvent(
         authenticatedUserId,
@@ -1477,6 +1492,9 @@ async function updateCheckInMeasurements(
     throw new Error(
       'Check-in measurement not found or not authorized to update.'
     );
+  }
+  if (updateData?.weight !== undefined && updateData?.weight !== null) {
+    await checkDietPhaseTargetsAfterWeight(userId, actingUserId);
   }
   return updated;
 }
