@@ -3,7 +3,7 @@ import {
   getChatMcpServers,
   updateChatMcpServers,
 } from '../services/chatMcpService.js';
-import express from 'express';
+import express, { type Request } from 'express';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 // @ts-expect-error multer does not ship TypeScript declarations in this package.
 import multer from 'multer';
@@ -154,6 +154,20 @@ const writeModeRateLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
 });
+
+// An app that waits for an answer asks every second or two, and a household may
+// share one address. Sending has its own limit, so that this never uses it up.
+const conversationLimit = {
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => ipKeyGenerator(getClientIp(req)),
+  // The apps show `error` to the person.
+  message: { error: 'Too many requests. Please try again later.' },
+};
+const readRateLimiter = rateLimit(conversationLimit);
+const sendRateLimiter = rateLimit(conversationLimit);
 
 /**
  * @swagger
@@ -562,7 +576,8 @@ router.post('/', authenticate, async (req, res, next) => {
   }
 });
 // The coach whose thread a request is about; absent for the main Sparky chat.
-const coachIdSchema = z.uuid().optional();
+// Messages hold the ID as text, in lower case.
+const coachIdSchema = z.uuid().toLowerCase().optional();
 const coachIdFrom = (value: unknown) => coachIdSchema.safeParse(value);
 
 // The chat a request names; absent for the original chat. Answers the request
@@ -706,6 +721,7 @@ async function sendChatTurn(
 // after a switch in another tab the session's own would be the wrong one.
 router.get(
   '/turns/:turnId/stream',
+  readRateLimiter,
   authenticate,
   onBehalfOfMiddleware,
   async (req, res) => {
@@ -720,6 +736,7 @@ router.get(
 
 router.post(
   '/turns/:turnId/stop',
+  sendRateLimiter,
   authenticate,
   onBehalfOfMiddleware,
   async (req, res) => {
@@ -803,6 +820,7 @@ router.post(
  */
 router.post(
   '/stream',
+  sendRateLimiter,
   authenticate,
   onBehalfOfMiddleware,
   async (req, res, next) => {
@@ -1281,6 +1299,7 @@ router.delete(
  */
 router.get(
   '/sparky-chat-history',
+  readRateLimiter,
   authenticate,
   onBehalfOfMiddleware,
   async (req, res, next) => {

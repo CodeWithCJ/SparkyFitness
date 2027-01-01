@@ -43,6 +43,7 @@ import {
   createTurnStorage,
   isApprovalBeingSaved,
   pause,
+  hasAnswerTo,
   pendingTurnId,
   turnStreamUrl,
 } from '@/utils/chatTurn';
@@ -72,6 +73,8 @@ interface SparkyChatInnerProps {
   onStartChat: () => Promise<string>;
   /** Loads the thread's saved messages again. */
   onReload: () => void;
+  /** Whether the server has saved that turn's answer by now. */
+  isAnswerSaved: (turnId: string | null) => Promise<boolean>;
   /** Gives, once, what was not sent when this thread was last closed. */
   takeDraft: () => ChatDraft | undefined;
   /** Runs as the thread closes. False when its chat was deleted. */
@@ -96,6 +99,7 @@ const SparkyChatInner = ({
   chatId,
   onStartChat,
   onReload,
+  isAnswerSaved,
   takeDraft,
   keepDraft,
   readOnly,
@@ -409,9 +413,12 @@ const SparkyChatInner = ({
     setIsStopping(true);
     turn.onStop();
     await endTurn(turn.joinable, true, false);
-    // Another server process notices the Stop, and saves what it has, within a
-    // second or so.
-    await pause(undefined);
+    // Another server process notices the Stop, and saves what it has, a little
+    // later. Not every Stop leaves an answer of its own, so this gives up.
+    for (let tries = 0; tries < 3; tries++) {
+      await pause(undefined);
+      if (isLeaving.current || (await isAnswerSaved(turn.joinable))) break;
+    }
     if (isLeaving.current) return;
     onReload();
   };
@@ -551,6 +558,9 @@ const SparkyChatInterface = ({
       chatId={chatId}
       onStartChat={onStartChat}
       onReload={onReload}
+      isAnswerSaved={async (turnId) =>
+        hasAnswerTo(turnId, (await refetch()).data ?? [])
+      }
       takeDraft={takeDraft}
       keepDraft={keepDraft}
       readOnly={!activeAIServiceSetting}

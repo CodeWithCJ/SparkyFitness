@@ -28,6 +28,13 @@ export const pendingTurnId = (
   return text(last.metadata, 'turnId') ?? null;
 };
 
+export const hasAnswerTo = (
+  turnId: string | null,
+  messages: readonly { isUser: boolean; metadata?: unknown }[]
+): boolean =>
+  turnId !== null &&
+  messages.some((m) => !m.isUser && text(m.metadata, 'turnId') === turnId);
+
 /**
  * Whether the answer goes on after an approval that is not saved yet. It can be
  * joined only once it is: before, the message lacks the call that is run.

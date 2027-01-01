@@ -82,3 +82,14 @@ it('refuses a profile that is not shared', async () => {
   expect(chatService.getSparkyChatHistory).not.toHaveBeenCalled();
   expect(cancelChatTurn).not.toHaveBeenCalled();
 });
+
+it("finds a coach's messages by an ID in capitals", async () => {
+  const coach = 'abcdefab-1111-4111-8111-111111111111';
+  const shown = await request(app)
+    .get(`/api/chat/sparky-chat-history?coachId=${coach.toUpperCase()}`)
+    .set(header, 'signed-in');
+  expect(shown.status).toBe(200);
+  expect(vi.mocked(chatService.getSparkyChatHistory).mock.calls[0]).toContain(
+    coach
+  );
+});

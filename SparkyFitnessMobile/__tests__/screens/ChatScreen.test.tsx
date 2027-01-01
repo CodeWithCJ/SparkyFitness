@@ -3175,6 +3175,87 @@ describe('ChatScreen with several chats', () => {
     expect(mockRuntimeMount).toHaveBeenCalledTimes(mounted);
   });
 
+  it('saves another chat for a new one opened after a look at a coach', async () => {
+    mockCoaches.available = true;
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    let saveFirst: (chat: { id: string }) => void = () => {};
+    mockCreateChat.mockReturnValueOnce(
+      new Promise((resolve) => (saveFirst = resolve))
+    );
+    fireEvent.press(screen.getByTestId('chat-list-new'));
+    const first = send();
+    screen.rerenderThread('coach-1');
+    screen.rerenderThread(undefined);
+    await act(async () => {
+      saveFirst({ id: 'c2' });
+      await first;
+    });
+    // The thread on screen is empty, and its first message saves its own chat.
+    expect(historyFor()).toMatchObject({ enabled: false, chatId: undefined });
+    mockCreateChat.mockResolvedValueOnce({ id: 'c3' });
+    await act(async () => {
+      expect((await send()).body.chatId).toBe('c3');
+    });
+  });
+
+  it('keeps what was typed while a new chat was being saved', async () => {
+    const composer = global as unknown as { __mockComposerText: string };
+    mockRuntimeMount.mockImplementation(() => {
+      composer.__mockComposerText = '';
+    });
+    try {
+      const screen = renderScreen();
+      await screen.findByTestId('composer-send');
+      let save: (chat: { id: string }) => void = () => {};
+      mockCreateChat.mockReturnValueOnce(
+        new Promise((resolve) => (save = resolve))
+      );
+      fireEvent.press(screen.getByTestId('chat-list-new'));
+      const first = send();
+      composer.__mockComposerText = 'a follow-up';
+      fireEvent.press(screen.getByTestId('chat-row-original'));
+      await act(async () => {
+        // The chat in the list stands for the one that was saved.
+        save({ id: 'c1' });
+        await first;
+      });
+      fireEvent.press(screen.getByTestId('chat-list-new'));
+      expect(composer.__mockComposerText).toBe('');
+      fireEvent.press(screen.getByTestId('chat-row-c1'));
+      expect(composer.__mockComposerText).toBe('a follow-up');
+    } finally {
+      mockRuntimeMount.mockReset();
+    }
+  });
+
+  it('gives what was typed back to New when the chat cannot be saved', async () => {
+    const composer = global as unknown as { __mockComposerText: string };
+    mockRuntimeMount.mockImplementation(() => {
+      composer.__mockComposerText = '';
+    });
+    try {
+      const screen = renderScreen();
+      await screen.findByTestId('composer-send');
+      let fail: (error: Error) => void = () => {};
+      mockCreateChat.mockReturnValueOnce(
+        new Promise((_, reject) => (fail = reject))
+      );
+      fireEvent.press(screen.getByTestId('chat-list-new'));
+      const first = send().catch(() => {});
+      composer.__mockComposerText = 'a follow-up';
+      fireEvent.press(screen.getByTestId('chat-row-original'));
+      await act(async () => {
+        fail(new Error('offline'));
+        await first;
+      });
+      fireEvent.press(screen.getByTestId('chat-list-new'));
+      expect(composer.__mockComposerText).toBe('a follow-up');
+    } finally {
+      mockRuntimeMount.mockReset();
+    }
+  });
+
   it('starts a new chat empty, whatever the original has cached', async () => {
     mockUseChatHistory.mockReturnValue({
       data: [{ id: 'old', role: 'user', parts: [] }],

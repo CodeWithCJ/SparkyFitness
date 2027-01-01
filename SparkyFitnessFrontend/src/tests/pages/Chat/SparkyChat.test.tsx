@@ -17,10 +17,20 @@ jest.mock('@/pages/Chat/SparkyChatInterface', () => ({
     takeDraft: () => object | undefined;
     keepDraft: (draft: object) => void;
   }) {
-    const [mountedWith] = jest
-      .requireActual<typeof import('react')>('react')
-      .useState(String(props.chatId));
+    const { useLayoutEffect, useRef, useState } =
+      jest.requireActual<typeof import('react')>('react');
+    const [mountedWith] = useState(String(props.chatId));
     mockThread = props;
+    // What is in the composer is kept as the thread closes.
+    const { keepDraft } = props;
+    const onClose = useRef(() => {});
+    useLayoutEffect(() => {
+      onClose.current = () => {
+        if (mockUnsent) keepDraft(mockUnsent);
+        mockUnsent = undefined;
+      };
+    });
+    useLayoutEffect(() => () => onClose.current(), []);
     return <div data-testid="thread">{mountedWith}</div>;
   },
 }));
@@ -31,6 +41,7 @@ let mockThread: {
   takeDraft: () => object | undefined;
   keepDraft: (draft: object) => void;
 };
+let mockUnsent: object | undefined;
 let mockCoachId: string | null = null;
 let mockIsOpen = true;
 jest.mock('@/contexts/ChatbotVisibilityContext', () => ({
@@ -105,6 +116,7 @@ jest.mock('@/hooks/AI/useAIServiceSettings', () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockUnsent = undefined;
   mockCoachId = null;
   mockIsOpen = true;
   mockActingOnBehalf = false;
@@ -327,4 +339,148 @@ it('keeps what was not sent for each chat', async () => {
   expect(mockThread.takeDraft()).toBeUndefined();
   await press('New');
   expect(mockThread.takeDraft()).toEqual(draft('for a new one'));
+});
+
+describe('a chat that is still being saved for its first message', () => {
+  const draft = { text: 'and a follow-up', attachments: [] };
+  const start = async () => {
+    let finish: { saved: (chat: { id: string }) => void; failed: () => void };
+    mockCreate.mockReturnValue(
+      new Promise((resolve, reject) => {
+        finish = { saved: resolve, failed: () => reject(new Error('offline')) };
+      })
+    );
+    const view = render(<SparkyChat />);
+    await press('New');
+    const starting = mockThread.onStartChat().catch(() => {});
+    return { ...view, starting, finish: finish! };
+  };
+
+  it('keeps what was typed after it, also when it was left', async () => {
+    const { starting, finish } = await start();
+    mockUnsent = draft;
+    await press('New chat');
+    fireEvent.click(
+      within(screen.getAllByRole('listitem')[0]!).getAllByRole('button')[0]!
+    );
+    mockChats = {
+      ...mockChats,
+      data: [{ id: 'race', title: 'Race', last_message_at: ago(0) }, ...chats],
+    };
+    await act(async () => {
+      finish.saved({ id: 'race' });
+      await starting;
+    });
+    await press('New');
+    expect(mockThread.takeDraft()).toBeUndefined();
+    await press('New chat');
+    fireEvent.click(
+      within(screen.getAllByRole('listitem')[0]!).getAllByRole('button')[0]!
+    );
+    expect(mockThread.chatId).toBe('race');
+    expect(mockThread.takeDraft()).toEqual(draft);
+  });
+
+  it('gives what was typed back to New when it cannot be saved', async () => {
+    const { starting, finish } = await start();
+    mockThread.keepDraft(draft);
+    await act(async () => {
+      finish.failed();
+      await starting;
+    });
+    expect(mockThread.takeDraft()).toEqual(draft);
+  });
+
+  it('shows what was typed again when its thread is loaded again', async () => {
+    const { starting, finish } = await start();
+    mockThread.keepDraft(draft);
+    await act(async () => mockThread.onReload());
+    expect(mockThread.takeDraft()).toEqual(draft);
+    await act(async () => {
+      finish.saved({ id: 'race' });
+      await starting;
+    });
+  });
+
+  it('does not mix it with a second one after the panel was closed', async () => {
+    const { rerender, starting, finish } = await start();
+    mockThread.keepDraft(draft);
+    mockIsOpen = false;
+    rerender(<SparkyChat />);
+    mockIsOpen = true;
+    rerender(<SparkyChat />);
+    await press('New');
+    mockCreate.mockReturnValue(new Promise(() => {}));
+    void mockThread.onStartChat();
+    mockThread.keepDraft({ text: 'for the second', attachments: [] });
+    mockChats = {
+      ...mockChats,
+      data: [{ id: 'race', title: 'Race', last_message_at: ago(0) }, ...chats],
+    };
+    await act(async () => {
+      finish.saved({ id: 'race' });
+      await starting;
+    });
+    rerender(<SparkyChat />);
+    await press('New chat');
+    fireEvent.click(
+      within(screen.getAllByRole('listitem')[0]!).getAllByRole('button')[0]!
+    );
+    expect(mockThread.chatId).toBe('race');
+    expect(mockThread.takeDraft()).toEqual(draft);
+  });
+
+  it('is not taken for the one opened after a look at a coach', async () => {
+    const { rerender, starting, finish } = await start();
+    mockCoachId = 'coach-1';
+    rerender(<SparkyChat />);
+    mockCoachId = null;
+    rerender(<SparkyChat />);
+    await act(async () => {
+      finish.saved({ id: 'race' });
+      await starting;
+    });
+    // This thread would save another chat with its next message.
+    expect(thread()).toBe('undefined');
+    expect(mockThread.chatId).toBeUndefined();
+  });
+});
+
+it('closes the question about a chat when the profile is switched', async () => {
+  const { rerender } = render(<SparkyChat />);
+  await press('Delete chat');
+  expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  mockActingOnBehalf = true;
+  rerender(<SparkyChat />);
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});
+
+it('deletes nothing in the other profile while the question fades out', async () => {
+  const original = window.getComputedStyle;
+  // jsdom runs no animations; with one, the question stays until it ends.
+  const styles = jest
+    .spyOn(window, 'getComputedStyle')
+    .mockImplementation((element, pseudo) => {
+      const style = original.call(window, element, pseudo);
+      Object.defineProperty(style, 'animationName', {
+        configurable: true,
+        get: () =>
+          element.getAttribute('data-state') === 'closed' ? 'exit' : 'enter',
+      });
+      return style;
+    });
+  try {
+    const { rerender, unmount } = render(<SparkyChat />);
+    await press('Delete chat');
+    mockActingOnBehalf = true;
+    rerender(<SparkyChat />);
+    const question = screen.getByRole('alertdialog', { hidden: true });
+    fireEvent.click(
+      within(question).getByRole('button', { name: 'Delete', hidden: true })
+    );
+    expect(mockDelete).not.toHaveBeenCalled();
+    unmount();
+  } finally {
+    styles.mockRestore();
+  }
 });

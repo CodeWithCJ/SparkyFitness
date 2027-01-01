@@ -1,6 +1,7 @@
 import {
   createTurnFetch,
   createTurnStorage,
+  hasAnswerTo,
   isApprovalBeingSaved,
   pendingTurnId,
 } from '@/utils/chatTurn';
@@ -31,6 +32,19 @@ describe('pendingTurnId', () => {
   ])('is %s', (_name, messages, expected) => {
     expect(pendingTurnId(messages)).toBe(expected);
   });
+});
+
+it.each([
+  ['its own answer', 't', true],
+  ['the answer to another message', 'other', false],
+  ['no turn to look for', null, false],
+])('finds %s', (_name, turnId, expected) => {
+  const messages = [
+    answer(),
+    user({ turnId: 'other' }),
+    answer({ turnId: 't' }),
+  ];
+  expect(hasAnswerTo(turnId, messages)).toBe(expected);
 });
 
 it('tells listeners when the turn changes', () => {

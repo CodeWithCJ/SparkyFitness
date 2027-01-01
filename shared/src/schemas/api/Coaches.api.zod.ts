@@ -264,7 +264,7 @@ export type CoachCheckInNowResponse = z.infer<
 >;
 
 export const markCoachReadBodySchema = z.object({
-  coach_id: z.string().uuid(),
+  coach_id: z.string().uuid().toLowerCase(),
   /** The newest message the thread showed: later ones stay unread. Without it
    * the whole thread is read. */
   up_to_message_id: z.string().uuid().optional(),

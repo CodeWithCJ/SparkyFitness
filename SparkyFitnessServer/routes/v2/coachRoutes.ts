@@ -324,7 +324,8 @@ router.delete('/custom/:id', async (req, res, next) => {
  *         description: Not the account owner.
  */
 router.delete('/:coachId/messages', async (req, res, next) => {
-  const coachId = z.uuid().safeParse(req.params.coachId);
+  // Messages hold the ID as text, in lower case.
+  const coachId = z.uuid().toLowerCase().safeParse(req.params.coachId);
   if (!coachId.success) {
     return res.status(400).json({ error: 'Invalid coach.' });
   }

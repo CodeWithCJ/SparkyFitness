@@ -259,11 +259,11 @@ describe('an answer that is written while its thread was left', () => {
 
   it('is no longer announced once the answer has ended', async () => {
     mockJoin.mockReset().mockResolvedValue(null);
+    const { result } = setup();
     jest
       .mocked(loadChatHistory)
       .mockResolvedValueOnce([prompt])
       .mockReturnValue(new Promise(() => {}));
-    const { result } = setup();
     await act(() => jest.advanceTimersByTimeAsync(0));
     expect(mockJoin).toHaveBeenCalled();
     expect(result.current.unseen).toBeUndefined();

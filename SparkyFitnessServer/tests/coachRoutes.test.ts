@@ -104,9 +104,9 @@ describe('coach routes', () => {
   });
 
   it("clears one coach's thread", async () => {
-    const coach = '11111111-1111-4111-8111-111111111111';
+    const coach = 'abcdefab-1111-4111-8111-111111111111';
     const cleared = await request(app).delete(
-      `/api/v2/coaches/${coach}/messages`
+      `/api/v2/coaches/${coach.toUpperCase()}/messages`
     );
     expect(cleared.status).toBe(204);
     expect(clearCoachThread).toHaveBeenCalledWith('test-user-id', coach);
@@ -220,9 +220,10 @@ describe('coach routes', () => {
       total: 1,
       by_coach: [],
     });
-    const ok = await request(app)
-      .post('/api/v2/coaches/read')
-      .send({ coach_id: coachId, up_to_message_id: messageId });
+    const ok = await request(app).post('/api/v2/coaches/read').send({
+      coach_id: coachId.toUpperCase(),
+      up_to_message_id: messageId,
+    });
     expect(ok.status).toBe(200);
     expect(
       vi.mocked(coachService.markThreadRead).mock.calls[0]?.slice(1)

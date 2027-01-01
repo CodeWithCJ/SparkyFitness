@@ -2012,14 +2012,40 @@ export default function ChatScreen({
   if (opened?.startedIn !== undefined && opened.startedIn !== threadId) {
     setOpened({ chatId, visit });
   }
+  // A coach's thread in between starts the chat afresh: one being saved for its
+  // first message is then no longer the one on screen.
+  const [shownCoachId, setShownCoachId] = useState(coachId);
+  if (shownCoachId !== coachId) {
+    setShownCoachId(coachId);
+    setOpened((prev) => prev && { ...prev, visit: prev.visit + 1 });
+  }
+  // What is typed after a new chat's first message belongs to that chat, also
+  // when it is left before it has an ID.
+  const savingVisit = useRef<number>(undefined);
+  const openDraftKey = () =>
+    !coachId && chatId === undefined && savingVisit.current === visit
+      ? JSON.stringify({ visit })
+      : shownDraftKey;
   const startChat = useCallback(async () => {
-    const { id } = await createSparkyChat();
+    savingVisit.current = visit;
+    const settle = (id?: string) => {
+      if (savingVisit.current === visit) savingVisit.current = undefined;
+      drafts.move(JSON.stringify({ visit }), JSON.stringify({ chatId: id }));
+    };
+    let id: string;
+    try {
+      ({ id } = await createSparkyChat());
+    } catch (error) {
+      settle();
+      throw error;
+    }
+    settle(id);
     // Unless another chat was opened meanwhile.
     setOpened((prev) =>
       prev?.visit === visit ? { chatId: id, visit, startedIn: threadId } : prev
     );
     return id;
-  }, [visit, threadId]);
+  }, [drafts, visit, threadId]);
   const { mutate: renameChat } = useRenameSparkyChat();
   const { mutate: deleteChat } = useDeleteSparkyChat();
   const wasRunning = useRef(false);
@@ -2323,8 +2349,8 @@ export default function ChatScreen({
           </View>
         ) : (
           <ChatThread
-            takeDraft={() => drafts.take(shownDraftKey)}
-            keepDraft={(draft) => drafts.keep(shownDraftKey, draft)}
+            takeDraft={() => drafts.take(openDraftKey())}
+            keepDraft={(draft) => drafts.keep(openDraftKey(), draft)}
             key={`${threadKey}:${visit}:${coachId ?? ''}`}
             coachId={coachId}
             chatId={chatId}

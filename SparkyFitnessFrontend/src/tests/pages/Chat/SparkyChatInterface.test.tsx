@@ -604,7 +604,10 @@ it.each([
   state.mockRestore();
 });
 
-it('can stop an answer it cannot show', async () => {
+it.each([
+  ['until its answer is saved', 'slow', 2],
+  ['three times at most, whatever older answers there are', 'older', 3],
+])('can stop an answer it cannot show, and looks %s', async (_, id, looks) => {
   jest.useFakeTimers();
   const original = globalThis.fetch;
   globalThis.fetch = jest.fn().mockResolvedValue({
@@ -618,8 +621,16 @@ it('can stop an answer it cannot show', async () => {
   mockCoachId = null;
   mockEndTurn.mockReset().mockResolvedValue(undefined);
   reload.mockClear();
+  const prompt = { ...message('m1'), isUser: true };
+  const refetch = jest
+    .fn()
+    .mockResolvedValueOnce({ data: [prompt] })
+    .mockResolvedValue({
+      data: [prompt, { ...message('m2'), metadata: { turnId: id } }],
+    });
   mockHistory = {
-    data: [{ ...message('m1'), isUser: true, metadata: { turnId: 'slow' } }],
+    data: [{ ...prompt, metadata: { turnId: 'slow' } }],
+    refetch,
     dataUpdatedAt: Infinity,
   };
   try {
@@ -647,7 +658,8 @@ it('can stop an answer it cannot show', async () => {
       status: 410,
       headers: new Map(),
     } as never);
-    await act(() => jest.advanceTimersByTimeAsync(1999));
+    await act(() => jest.advanceTimersByTimeAsync(looks * 2000 - 1));
+    expect(refetch).toHaveBeenCalledTimes(looks - 1);
     expect(reload).not.toHaveBeenCalled();
     await act(() => jest.advanceTimersByTimeAsync(1));
     expect(mockEndTurn).toHaveBeenCalledWith('slow', true, false);

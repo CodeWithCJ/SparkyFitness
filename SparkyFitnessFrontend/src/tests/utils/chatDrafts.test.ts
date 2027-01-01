@@ -26,3 +26,21 @@ it('forgets that of a deleted chat, also when it closes only then', () => {
   drafts.keep('a', draft('new'));
   expect(drafts.take('a')).toEqual(draft('new'));
 });
+
+it('adds to a draft that is there already', () => {
+  const drafts = createChatDrafts<ReturnType<typeof draft>>();
+  drafts.keep('a', draft('half'));
+  drafts.keep('a', draft('other', ['meal.png']));
+  expect(drafts.take('a')).toEqual(draft('half\nother', ['meal.png']));
+});
+
+it('moves the draft of a chat that got its ID, after one already there', () => {
+  const drafts = createChatDrafts<ReturnType<typeof draft>>();
+  drafts.keep('saving', draft('half'));
+  drafts.move('saving', 'a');
+  drafts.move('saving', 'a');
+  drafts.keep('saving', draft('other', ['meal.png']));
+  drafts.move('saving', 'a');
+  expect(drafts.take('saving')).toBeUndefined();
+  expect(drafts.take('a')).toEqual(draft('half\nother', ['meal.png']));
+});

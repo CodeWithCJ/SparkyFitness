@@ -8,7 +8,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { useRef, useState } from 'react';
 import { createChatDrafts } from '@workspace/shared';
+import { generateClientId } from '@/utils/generateClientId';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -28,7 +30,6 @@ import {
   useUserAIPreferences,
   useUpdateUserAIPreferences,
 } from '@/hooks/AI/useAIServiceSettings';
-import { useState } from 'react';
 import {
   useCreateSparkyChat,
   useDeleteSparkyChat,
@@ -96,6 +97,13 @@ const SparkyChat = () => {
   if (!current && areChatsLoaded && !areChatsLoading) {
     setOpened({ profileId, chatId: chats[0]?.id ?? null, visit: 0 });
   }
+  // A coach's thread in between starts the chat afresh: one being saved for its
+  // first message is then no longer the one on screen.
+  const [shownCoachId, setShownCoachId] = useState(coachId);
+  if (shownCoachId !== coachId) {
+    setShownCoachId(coachId);
+    setOpened((prev) => prev && { ...prev, visit: prev.visit + 1 });
+  }
   const visit = current?.visit ?? 0;
   const open = (chatId: ChatId) =>
     setOpened({ profileId, chatId, visit: visit + 1 });
@@ -115,9 +123,30 @@ const SparkyChat = () => {
   const shownDraftKey = draftKey(
     coachId ? { coachId } : { chatId: current?.chatId }
   );
+  const isNewChat = !coachId && current?.chatId === undefined;
   const { mutateAsync: createChat } = useCreateSparkyChat(profileId);
+  // What is typed after a new chat's first message belongs to that chat, also
+  // when it is left before it has an ID.
+  const saving = useRef<{ chat: typeof current; draftKey: string }>(null);
+  const openDraftKey = () =>
+    isNewChat && current && saving.current?.chat === current
+      ? saving.current.draftKey
+      : shownDraftKey;
   const startChat = async () => {
-    const { id } = await createChat();
+    const save = { chat: current, draftKey: generateClientId() };
+    saving.current = save;
+    const settle = (chatId?: string) => {
+      if (saving.current === save) saving.current = null;
+      drafts.move(save.draftKey, draftKey({ chatId }));
+    };
+    let id: string;
+    try {
+      ({ id } = await createChat());
+    } catch (error) {
+      settle();
+      throw error;
+    }
+    settle(id);
     // Unless another chat was opened meanwhile.
     setOpened((prev) =>
       prev === current ? { profileId, chatId: id, visit } : prev
@@ -135,6 +164,12 @@ const SparkyChat = () => {
     { coachId: string; name: string } | { chatId: string | null; name: string }
   >();
   const [isConfirming, setIsConfirming] = useState(false);
+  // The chat it names is not in the profile that was switched to.
+  const [confirmingFor, setConfirmingFor] = useState(profileId);
+  if (confirmingFor !== profileId) {
+    setConfirmingFor(profileId);
+    setIsConfirming(false);
+  }
   const askToDelete = (chat: { id: string | null; title: string | null }) => {
     setTarget({
       chatId: chat.id,
@@ -142,7 +177,6 @@ const SparkyChat = () => {
     });
     setIsConfirming(true);
   };
-  const isNewChat = !coachId && current?.chatId === undefined;
   const handleClearChat = () => {
     if (coachId) {
       setTarget({
@@ -156,7 +190,8 @@ const SparkyChat = () => {
     }
   };
   const handleConfirmed = () => {
-    if (!target) return;
+    // The button can still be pressed while the question fades out.
+    if (!target || !isConfirming) return;
     if ('coachId' in target) {
       clearCoach(target.coachId, {
         onSuccess: async () => {
@@ -398,8 +433,8 @@ const SparkyChat = () => {
                     chatId={current?.chatId}
                     onStartChat={startChat}
                     onReload={reload}
-                    takeDraft={() => drafts.take(shownDraftKey)}
-                    keepDraft={(draft) => drafts.keep(shownDraftKey, draft)}
+                    takeDraft={() => drafts.take(openDraftKey())}
+                    keepDraft={(draft) => drafts.keep(openDraftKey(), draft)}
                     onClearChat={handleClearChat}
                   />
                 )}
