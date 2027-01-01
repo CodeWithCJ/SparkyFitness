@@ -16,6 +16,7 @@ const mockComposer = {
   addAttachment: jest.fn(),
 };
 const mockEndTurn = jest.fn();
+const mockToast = jest.fn();
 let mockCoachId: string | null = 'coach-1';
 const mockUseHistory = jest.fn((..._args: unknown[]) => mockHistory);
 let mockHistory: {
@@ -51,7 +52,7 @@ jest.mock('@/lib/utils', () => ({
   formatDateToYYYYMMDD: () => '2026-12-28',
 }));
 jest.mock('@/hooks/use-toast', () => ({
-  useToast: () => ({ toast: jest.fn() }),
+  useToast: () => ({ toast: mockToast }),
 }));
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'me' } }),
@@ -558,6 +559,49 @@ it('hands over what was not sent as it closes, for the chat it has become', () =
   expect(keepFor.saved.mock.calls).toEqual([
     [{ text: 'half a thought', attachments: [] }],
   ]);
+});
+
+it.each([
+  ['hands over', true],
+  ['says nothing, its chat deleted, about', false],
+])('%s a message whose photo is still being read at close', (_, isKept) => {
+  mockCoachId = null;
+  mockHistory = { data: [], dataUpdatedAt: Infinity };
+  const [sent, next] = [{ id: 'sent' }, { id: 'next' }];
+  mockToast.mockClear();
+  mockKeepDraft.mockReturnValueOnce(isKept);
+  const { unmount } = render(
+    <SparkyChatInterface
+      chatId="chat-1"
+      onStartChat={startChat}
+      onReload={reload}
+      takeDraft={mockTakeDraft}
+      keepDraft={mockKeepDraft}
+    />
+  );
+  const state = jest.spyOn(mockComposer, 'getState').mockReturnValue({
+    text: 'and this',
+    attachments: [next],
+    submission: { text: 'How many calories?', attachments: [sent] },
+  } as never);
+  unmount();
+  expect(mockKeepDraft.mock.lastCall![0]).toMatchObject({
+    text: 'How many calories?\nand this',
+    attachments: [sent, next],
+  });
+  expect(mockToast.mock.calls).toMatchObject(
+    isKept
+      ? [
+          [
+            {
+              description:
+                'Sparky did not get your last message. Please send it again.',
+            },
+          ],
+        ]
+      : []
+  );
+  state.mockRestore();
 });
 
 it('can stop an answer it cannot show', async () => {

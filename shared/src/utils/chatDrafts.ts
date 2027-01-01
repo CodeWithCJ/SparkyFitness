@@ -15,10 +15,11 @@ export function createChatDrafts<T extends Draft>() {
       kept.delete(key);
       return draft;
     },
-    /** For when a thread closes. */
+    /** For when a thread closes. False when its chat was deleted. */
     keep: (key: string, draft: T) => {
-      if (deleted.has(key)) return;
+      if (deleted.has(key)) return false;
       if (draft.text || draft.attachments.length) kept.set(key, draft);
+      return true;
     },
     /** For a deleted chat, which may still have to close. */
     drop: (key: string) => {

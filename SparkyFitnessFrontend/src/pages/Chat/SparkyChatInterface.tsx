@@ -14,6 +14,7 @@ import {
   useEndChatTurn,
 } from '@/hooks/AI/useSparkyChat';
 import { useChatRuntime } from '@assistant-ui/react-ai-sdk';
+import { createChatAttachmentAdapter } from '@/utils/chatAttachments';
 import { ThreadTransport } from '@/utils/threadTransport';
 import type { AssistantRuntime } from '@assistant-ui/react';
 import { Thread } from '@/components/thread';
@@ -73,8 +74,8 @@ interface SparkyChatInnerProps {
   onReload: () => void;
   /** Gives, once, what was not sent when this thread was last closed. */
   takeDraft: () => ChatDraft | undefined;
-  /** Runs as the thread closes. */
-  keepDraft: (draft: ChatDraft) => void;
+  /** Runs as the thread closes. False when its chat was deleted. */
+  keepDraft: (draft: ChatDraft) => boolean;
   /** No AI provider: coach messages can be read but not answered. */
   readOnly: boolean;
   history: Array<{
@@ -129,6 +130,11 @@ const SparkyChatInner = ({
       variant: 'destructive',
     });
 
+  const messageLost = t(
+    'chat.sparkyChatInterface.messageLost',
+    'Sparky did not get your last message. Please send it again.'
+  );
+
   const [isWaiting, setIsWaiting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
@@ -172,11 +178,7 @@ const SparkyChatInner = ({
             showError(
               new Error(
                 isLost
-                  ? (reason ??
-                      t(
-                        'chat.sparkyChatInterface.messageLost',
-                        'Sparky did not get your last message. Please send it again.'
-                      ))
+                  ? (reason ?? messageLost)
                   : t(
                       'chat.sparkyChatInterface.messageUnsure',
                       'Could not check whether Sparky got your last message. Look in its chat before you send it again.'
@@ -273,6 +275,18 @@ const SparkyChatInner = ({
 
   const runtime = useChatRuntime({
     joinStrategy: 'none',
+    adapters: {
+      attachments: createChatAttachmentAdapter(() =>
+        showError(
+          new Error(
+            t(
+              'chat.sparkyChatInterface.attachmentUnreadable',
+              'Could not read an attached file. Remove it, or attach it again.'
+            )
+          )
+        )
+      ),
+    },
     sendAutomaticallyWhen: chatApprovalResponsesReady,
     transport: new ThreadTransport({
       api: '/api/chat/stream',
@@ -361,8 +375,23 @@ const SparkyChatInner = ({
   // The latest, as the thread may have become a saved chat since it was opened.
   const onClose = useRef(() => {});
   useLayoutEffect(() => {
-    onClose.current = () => keepDraft(runtime.thread.composer.getState());
-  }, [runtime, keepDraft]);
+    onClose.current = () => {
+      const draft = runtime.thread.composer.getState();
+      const { submission } = draft;
+      if (!submission) {
+        keepDraft(draft);
+        return;
+      }
+      // Sent while an attachment was still being read, so it never went out.
+      const isKept = keepDraft({
+        ...draft,
+        submission: undefined,
+        text: [submission.text, draft.text].filter(Boolean).join('\n'),
+        attachments: [...submission.attachments, ...draft.attachments],
+      });
+      if (isKept) showError(new Error(messageLost));
+    };
+  });
   useLayoutEffect(() => () => onClose.current(), []);
   useEffect(() => {
     const draft = takeDraft();
