@@ -9789,7 +9789,7 @@
       "setsTitle": "Sets per muscle",
       "noSets": "No sets logged this week or last.",
       "loadFailed": "Could not load your training consistency.",
-      "weeksWithOff": "{{weeks}}, {{off}} off"
+      "weeksOff": "{{off}} off"
     },
     "watch": {
       "title": "From your watch",
@@ -10996,6 +10996,7 @@
       "switchTitle": "Switch to {{name}}?",
       "switchMessage": "You will start the new program at week 1. Your place in the current one is not kept.",
       "switchConfirm": "Switch",
+      "startDayOff": "Your next workout waits until your time off ends.",
       "startDayPast": "Started {{date}}. Your next workout is scheduled from today.",
       "customWorkoutLabel": "{{name}} · {{workout}}",
       "goalUseRaceDay": "Use race day ({{date}})",

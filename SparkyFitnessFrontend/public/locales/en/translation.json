@@ -13054,6 +13054,7 @@
       "skip": "Skip",
       "startClear": "Start today",
       "startDay": "First workout",
+      "startDayOff": "Your next workout waits until your time off ends.",
       "startDayPast": "Started {{date}}. Your next workout is scheduled from today.",
       "startDaySet": "Starts {{date}}. Nothing shows in the Diary before then.",
       "startDayToday": "Starts today, {{date}}. Pick a later date if you want to begin then.",

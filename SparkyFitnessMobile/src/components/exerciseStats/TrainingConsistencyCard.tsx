@@ -30,10 +30,17 @@ const MONTH_LABEL_HEIGHT = 14;
 // the weekday labels (one pitch tall each) line up with their rows.
 const CELL_GAP = 2;
 
-const Stat: React.FC<{ label: string; value: string }> = ({ label, value }) => (
+const Stat: React.FC<{ label: string; value: string; note?: string }> = ({
+  label,
+  value,
+  note,
+}) => (
   <View className="flex-1 items-center">
     <Text className="text-text-secondary text-xs mb-1">{label}</Text>
     <Text className="text-text-primary text-lg font-bold">{value}</Text>
+    {note ? (
+      <Text className="text-text-secondary text-xs text-center">{note}</Text>
+    ) : null}
   </View>
 );
 
@@ -90,14 +97,13 @@ const TrainingConsistencyCard: React.FC<TrainingConsistencyCardProps> = ({
     });
 
   // A streak that skips weeks says so.
-  const streakLabel = (weeks: number, off: number | undefined) =>
+  const weeksOffNote = (off: number | undefined) =>
     off
-      ? t('exerciseStatistics.consistency.weeksWithOff', {
-          weeks: weeksLabel(weeks),
+      ? t('exerciseStatistics.consistency.weeksOff', {
           off: weeksLabel(off),
-          defaultValue: '{{weeks}}, {{off}} off',
+          defaultValue: '{{off}} off',
         })
-      : weeksLabel(weeks);
+      : undefined;
 
   const renderBody = () => {
     if (isLoading) return <StatusView inline loading />;
@@ -118,19 +124,15 @@ const TrainingConsistencyCard: React.FC<TrainingConsistencyCardProps> = ({
             label={t('exerciseStatistics.consistency.streak', {
               defaultValue: 'Week streak',
             })}
-            value={streakLabel(
-              data.weeklyStreak.current,
-              data.weeklyStreak.currentWeeksOff
-            )}
+            value={weeksLabel(data.weeklyStreak.current)}
+            note={weeksOffNote(data.weeklyStreak.currentWeeksOff)}
           />
           <Stat
             label={t('exerciseStatistics.consistency.longest', {
               defaultValue: 'Longest',
             })}
-            value={streakLabel(
-              data.weeklyStreak.longest,
-              data.weeklyStreak.longestWeeksOff
-            )}
+            value={weeksLabel(data.weeklyStreak.longest)}
+            note={weeksOffNote(data.weeklyStreak.longestWeeksOff)}
           />
           <Stat
             label={t('exerciseStatistics.consistency.thisWeek', {

@@ -127,4 +127,26 @@ describe('TrainingConsistencyCard', () => {
     expect(getByText('Wed')).toBeTruthy();
     expect(getByText('Fri')).toBeTruthy();
   });
+
+  it('shows weeks off on their own line under the streak', () => {
+    const { getByText, getAllByText } = render(
+      <TrainingConsistencyCard
+        data={{
+          ...DATA,
+          weeklyStreak: {
+            current: 6,
+            longest: 9,
+            currentWeeksOff: 1,
+            longestWeeksOff: 2,
+          },
+        }}
+        isLoading={false}
+        isError={false}
+      />
+    );
+    expect(getByText('6 weeks')).toBeTruthy();
+    expect(getByText('1 week off')).toBeTruthy();
+    expect(getByText('9 weeks')).toBeTruthy();
+    expect(getAllByText('2 weeks off')).toHaveLength(1);
+  });
 });
