@@ -59,7 +59,7 @@ import {
 import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
   labImportBody,
-  labMarkerAliasLookups,
+  labImportAliases,
   planLabImport,
   type LabImportBlock,
   type LabImportEdit,
@@ -157,8 +157,8 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   useFocusEffect(closeIfFeatureOff);
 
   const aliasLookups = useMemo(
-    () => labMarkerAliasLookups(aliases.data ?? [], names.data ?? []),
-    [aliases.data, names.data]
+    () => labImportAliases(aliases.data, names.data, aliases.isSuccess),
+    [aliases.isSuccess, aliases.data, names.data]
   );
   const plannedRows = useMemo(
     () =>

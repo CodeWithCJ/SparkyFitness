@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   labImportBody,
-  labMarkerAliasLookups,
+  labImportAliases,
   planLabImport,
   isDayString,
   todayInZone,
@@ -83,8 +83,8 @@ const LabImportDialog = ({
   const aliases = useLabMarkerAliases();
   const markerNames = useLabMarkerNames();
   const aliasLookups = useMemo(
-    () => labMarkerAliasLookups(aliases.data ?? [], markerNames.data ?? []),
-    [aliases.data, markerNames.data]
+    () => labImportAliases(aliases.data, markerNames.data, aliases.isSuccess),
+    [aliases.isSuccess, aliases.data, markerNames.data]
   );
   const plannedRows = useMemo(
     () =>
@@ -196,7 +196,7 @@ const LabImportDialog = ({
         labels,
         sex,
         {},
-        labMarkerAliasLookups(aliasList.data ?? [], nameList.data ?? [])
+        labImportAliases(aliasList.data, nameList.data, aliasList.isSuccess)
       );
       setResults(response.report.results);
       setEdits({});

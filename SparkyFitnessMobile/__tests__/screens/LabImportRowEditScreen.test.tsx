@@ -73,7 +73,9 @@ const renderScreen = () =>
 describe('LabImportRowEditScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest.mocked(useLabMarkerAliases).mockReturnValue({ data: [] } as never);
+    jest
+      .mocked(useLabMarkerAliases)
+      .mockReturnValue({ isSuccess: true, data: [] } as never);
   });
 
   it('starts the marker search empty when the printed name finds nothing', () => {
@@ -165,11 +167,17 @@ describe('LabImportRowEditScreen', () => {
         <LabImportRowEditScreen navigation={navigation} route={route} />
       );
       const lookup = jest.mocked(useLabMarkerAliases);
-      lookup.mockReturnValue({ data: sodium ? [] : [alias] } as never);
+      lookup.mockReturnValue({
+        isSuccess: true,
+        data: sodium ? [] : [alias],
+      } as never);
       const { getByLabelText, getByText, rerender } = render(screen());
       fireEvent.changeText(getByLabelText('Low'), '136');
       fireEvent.changeText(getByLabelText('High'), '144');
-      lookup.mockReturnValue({ data: sodium ? [alias] : [] } as never);
+      lookup.mockReturnValue({
+        isSuccess: true,
+        data: sodium ? [alias] : [],
+      } as never);
       rerender(screen());
       fireEvent.changeText(getByLabelText('Unit'), 'mmol/L');
       expect(getByLabelText('Low').props.value).toBe(sodium ? '136' : '');

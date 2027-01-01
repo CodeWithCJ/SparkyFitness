@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   LAB_MARKER_PRESETS,
-  sameLabUnit,
+  labRangeForUnit,
   resolveLabMarkerAlias,
   labMarkerAliasLookups,
   labPrefillUnitKey,
@@ -167,11 +167,11 @@ const LabResultDialog = ({
     !result && picked?.kind === 'builtin' && !aliases.isSuccess
       ? null
       : destinationKey;
-  const { low, high } =
-    !bounds.unit.trim() ||
-    sameLabUnit(unit, bounds.unit, labPrefillUnitKey(markerKey, rangeKey))
-      ? bounds
-      : { low: '', high: '' };
+  const {
+    low,
+    high,
+    unit: boundsUnit,
+  } = labRangeForUnit(bounds, unit, labPrefillUnitKey(markerKey, rangeKey));
   const [labName, setLabName] = useState(result?.lab_name ?? '');
   const [notes, setNotes] = useState(result?.notes ?? '');
   const [fasting, setFasting] = useState<boolean | null>(
@@ -395,7 +395,7 @@ const LabResultDialog = ({
                     inputMode="decimal"
                     value={low}
                     onChange={(e) =>
-                      setBounds({ unit, low: e.target.value, high })
+                      setBounds({ unit: boundsUnit, low: e.target.value, high })
                     }
                   />
                   <Input
@@ -404,7 +404,7 @@ const LabResultDialog = ({
                     inputMode="decimal"
                     value={high}
                     onChange={(e) =>
-                      setBounds({ unit, low, high: e.target.value })
+                      setBounds({ unit: boundsUnit, low, high: e.target.value })
                     }
                   />
                 </div>

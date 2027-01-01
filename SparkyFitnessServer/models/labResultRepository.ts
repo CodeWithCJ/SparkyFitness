@@ -298,6 +298,7 @@ export async function listLatestLabResults(
          WHERE r.user_id = $1
        )
        SELECT DISTINCT ON (marker) *,
+              bool_or(unit ~ '[^[:space:]]') OVER (PARTITION BY marker) AS has_unit_history,
               first_value(numeric_unit) OVER (
                 PARTITION BY marker ORDER BY numeric_unit IS NULL, recency
               ) AS latest_numeric_unit
@@ -308,6 +309,7 @@ export async function listLatestLabResults(
     return result.rows.map((row: Record<string, unknown>) => ({
       ...mapRowToResult(row),
       latest_numeric_unit: toStringOrNull(row.latest_numeric_unit),
+      has_unit_history: row.has_unit_history === true,
     }));
   } finally {
     client.release();

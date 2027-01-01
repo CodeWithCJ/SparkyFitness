@@ -10,7 +10,7 @@ import {
   type LabImportMarkerChoice,
   type LabImportRow,
   type LabMarker,
-  type LabMarkerAliasLookup,
+  type LabImportAliases,
   type LabMarkerLabels,
   type LabSex,
 } from '@workspace/shared';
@@ -54,7 +54,7 @@ interface LabImportRowEditorProps {
   labels: LabMarkerLabels;
   sex: LabSex | null;
   /** The merged and renamed names the review itself was planned with. */
-  aliases: readonly LabMarkerAliasLookup[];
+  aliases: LabImportAliases;
   onApply: (edit: LabImportEdit, value: string) => void;
   onCancel: () => void;
 }

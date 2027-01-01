@@ -275,23 +275,6 @@ describe('LabResultAddScreen prefill', () => {
     expect(getByLabelText('Unit').props.value).toBe('%');
   });
 
-  it('keeps a range the person edited through later unit changes', () => {
-    markersState([hba1c], false);
-    const { getByLabelText } = render(
-      <LabResultAddScreen navigation={navigation} route={route} />
-    );
-    const unit = getByLabelText('Unit');
-
-    fireEvent.changeText(getByLabelText('Low'), '25');
-    fireEvent.changeText(unit, 'mmol');
-    fireEvent(unit, 'endEditing');
-    fireEvent.changeText(unit, 'mmol/L');
-    fireEvent(unit, 'endEditing');
-
-    expect(getByLabelText('Low').props.value).toBe('25');
-    expect(getByLabelText('High').props.value).toBe('38');
-  });
-
   const renderPrefilledResult = () => {
     markersState([hba1c], false);
     const mutateAsync = jest.fn();
@@ -328,24 +311,29 @@ describe('LabResultAddScreen prefill', () => {
       );
     });
 
-    it('keeps both bounds when the original number is typed after changing units', async () => {
-      const { getByLabelText, mutateAsync } = renderPrefilledResult();
-      fireEvent.changeText(getByLabelText(field), edit);
-      fireEvent.changeText(getByLabelText('Unit'), '%');
-      expect(getByLabelText(field).props.value).toBe(edit);
-      fireEvent.changeText(getByLabelText(field), original);
-
-      expect(getByLabelText('Low').props.value).toBe('20');
-      expect(getByLabelText('High').props.value).toBe('38');
-      await fireEvent.press(getByLabelText('save-bar'));
-      expect(mutateAsync).toHaveBeenCalledWith(
-        expect.objectContaining({
-          unit: '%',
-          ref_range_low: 20,
-          ref_range_high: 38,
-        })
-      );
-    });
+    it.each([false, true])(
+      'clears both bounds after switching units, re-enter one: %s',
+      async (reenter) => {
+        const { getByLabelText, mutateAsync } = renderPrefilledResult();
+        fireEvent.changeText(getByLabelText(field), edit);
+        fireEvent.changeText(getByLabelText('Unit'), '%');
+        expect(getByLabelText('Low').props.value).toBe('');
+        expect(getByLabelText('High').props.value).toBe('');
+        if (reenter) fireEvent.changeText(getByLabelText(field), original);
+        const low = reenter && field === 'Low' ? 20 : null;
+        const high = reenter && field === 'High' ? 38 : null;
+        expect(getByLabelText('Low').props.value).toBe(String(low ?? ''));
+        expect(getByLabelText('High').props.value).toBe(String(high ?? ''));
+        await fireEvent.press(getByLabelText('save-bar'));
+        expect(mutateAsync).toHaveBeenCalledWith(
+          expect.objectContaining({
+            unit: '%',
+            ref_range_low: low,
+            ref_range_high: high,
+          })
+        );
+      }
+    );
   });
 
   it('keeps matching numbers typed after the original range was hidden', async () => {

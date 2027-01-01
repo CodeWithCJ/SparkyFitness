@@ -25,7 +25,7 @@ import {
   labImportRowDraft,
   labImportSearchStart,
   labImportUnitTooLong,
-  labMarkerAliasLookups,
+  labImportAliases,
   previewLabImportRow,
   type LabImportMarkerChoice,
 } from '../utils/labReportImport';
@@ -60,8 +60,8 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
   const aliases = useLabMarkerAliases();
   const names = useLabMarkerNames();
   const aliasLookups = useMemo(
-    () => labMarkerAliasLookups(aliases.data ?? [], names.data ?? []),
-    [aliases.data, names.data]
+    () => labImportAliases(aliases.data, names.data, aliases.isSuccess),
+    [aliases.isSuccess, aliases.data, names.data]
   );
   const catalogLabels = useLabMarkerLabels();
   // The person's own names for built-in markers, as the review shows them.

@@ -38,16 +38,14 @@ import {
 } from '../utils/dateUtils';
 import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
-  dropStalePrefilledRange,
+  labRangeForUnit,
   effectiveLabRange,
-  type LabFormPrefill,
   labMarkerQueryFromId,
   labPresetDefaults,
   labPresetName,
   labSexFromGender,
   parseLabValue,
   parseRangeBound,
-  sameLabUnit,
   type LabMarker,
 } from '../utils/labResults';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -113,8 +111,7 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
       : null
   );
   const [unit, setUnit] = useState('');
-  const [lowText, setLowText] = useState('');
-  const [highText, setHighText] = useState('');
+  const [bounds, setBounds] = useState({ unit: '', low: '', high: '' });
   const [valueText, setValueText] = useState('');
   const [date, setDate] = useState(getTodayDate());
   const [notes, setNotes] = useState('');
@@ -129,10 +126,6 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
       ? markers.find((m) => m.markerId === selection.id)
       : undefined;
 
-  // What the form filled in last, so a range left over from another unit can
-  // be told apart from one the person typed.
-  const [prefill, setPrefill] = useState<LabFormPrefill | null>(null);
-
   const applyDefaults = (next: {
     unit: string;
     low: number | null;
@@ -143,10 +136,8 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
       low: rangeText(next.low),
       high: rangeText(next.high),
     };
-    setPrefill(filled);
+    setBounds(filled);
     setUnit(filled.unit);
-    setLowText(filled.low);
-    setHighText(filled.high);
   };
 
   // Changing the unit of a range the form filled in invalidates that range.
@@ -158,19 +149,9 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
     sourceKey,
     aliases.isSuccess ? destinationKey : null
   );
-  const settledRange = dropStalePrefilledRange(
-    { unit, low: lowText, high: highText },
-    prefill,
-    rangeKey
-  );
-  // Undoing an edit in the original unit restores the prefill. An edit in
-  // an incompatible unit starts a new range, even if the numbers match.
+  const settledRange = labRangeForUnit(bounds, unit, rangeKey);
   const editRange = (low: string, high: string) => {
-    if (prefill && !sameLabUnit(unit, prefill.unit, rangeKey)) {
-      setPrefill(null);
-    }
-    setLowText(low);
-    setHighText(high);
+    setBounds({ unit: settledRange.unit, low, high });
   };
 
   // The form is filled in from the marker's latest result and the profile's
@@ -451,6 +432,15 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 <TextInput
                   value={unit}
                   onChangeText={setUnit}
+                  onEndEditing={() => {
+                    if (
+                      !bounds.unit.trim() &&
+                      unit.trim() &&
+                      (bounds.low || bounds.high)
+                    ) {
+                      setBounds({ ...bounds, unit: unit.trim() });
+                    }
+                  }}
                   placeholder={t('labs.unit', { defaultValue: 'Unit' })}
                   placeholderTextColor={textMuted}
                   autoCapitalize="none"

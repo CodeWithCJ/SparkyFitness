@@ -39,7 +39,7 @@ export interface LabMarker {
   latest: LabResultResponse | null;
 }
 
-/** Warning context only. Older servers return just the latest result. */
+/** Older servers return just the latest result, without its earlier unit. */
 export const labComparisonUnit = (
   latest: LabResultResponse | null | undefined
 ): string | null => {
@@ -232,33 +232,20 @@ export const sameLabUnit = (
   markerKey?: string | null
 ): boolean => normalizeUnit(a, markerKey) === normalizeUnit(b, markerKey);
 
-/** What the add form filled in for a marker: its unit and the range typed alongside. */
-export interface LabFormPrefill {
-  unit: string;
-  low: string;
-  high: string;
-}
-
-/**
- * The range texts to use once the unit may have been changed. A range the
- * form filled in belongs to the unit it was filled in for, so when that unit
- * is changed and the range was not edited, it is dropped rather than saved
- * under the new unit. A range the person typed or edited is theirs and stays.
- */
-export const dropStalePrefilledRange = (
-  current: LabFormPrefill,
-  prefill: LabFormPrefill | null,
+// Both bounds belong to the unit in which they were entered. Keep the
+// original pair while a unit is being typed, but expose only compatible bounds.
+export function labRangeForUnit(
+  bounds: { unit: string; low: string; high: string },
+  unit: string,
   markerKey?: string | null
-): { low: string; high: string } => {
-  const stale =
-    prefill !== null &&
-    !sameLabUnit(current.unit, prefill.unit, markerKey) &&
-    current.low === prefill.low &&
-    current.high === prefill.high;
-  return stale
-    ? { low: '', high: '' }
-    : { low: current.low, high: current.high };
-};
+) {
+  // Keep the source spelling while editing one bound. An alias arriving
+  // later may invalidate a marker-specific equivalence for the other one.
+  if (!bounds.unit.trim()) return { ...bounds, unit };
+  return sameLabUnit(unit, bounds.unit, markerKey)
+    ? bounds
+    : { unit, low: '', high: '' };
+}
 
 type Range = {
   ref_range_low: number | null;
@@ -268,10 +255,37 @@ type Range = {
 type LabRangeBounds = { low: number | null; high: number | null };
 
 /** A marker's fallback range, with the unit that range is in. */
-type FallbackRange = Range & {
-  ref_range_unit?: string;
-  markerKey?: string | null;
-};
+type FallbackRange = Range &
+  Partial<
+    Pick<
+      LabMarker,
+      'ref_range_unit' | 'markerKey' | 'markerId' | 'unit' | 'latest'
+    >
+  > & { hasUnitHistory?: boolean };
+
+// An empty unit is meaningful only for a custom marker with no known scale.
+// Summary views need confirmation from /latest. With an older server,
+// only a loaded, unfiltered history can establish that a unit is absent.
+function unitlessMarkerId(marker: FallbackRange) {
+  const { markerId, markerKey, latest, hasUnitHistory } = marker;
+  if (
+    !markerId ||
+    markerKey ||
+    marker.unit?.trim() ||
+    marker.ref_range_unit?.trim() !== ''
+  )
+    return null;
+  if (
+    latest?.unit.trim() ||
+    labComparisonUnit(latest) ||
+    latest?.has_unit_history ||
+    hasUnitHistory
+  )
+    return null;
+  return latest?.has_unit_history === false || hasUnitHistory === false
+    ? markerId
+    : null;
+}
 
 /**
  * The range a result is read against: the one saved with it, else the
@@ -281,7 +295,10 @@ type FallbackRange = Range & {
  * another unit has no range to judge it by, rather than a wrong one.
  */
 export const effectiveLabRange = (
-  result: (Range & { unit?: string }) | null | undefined,
+  result:
+    | (Range & { unit?: string; custom_marker_id?: string | null })
+    | null
+    | undefined,
   fallback: FallbackRange
 ): LabRangeBounds => {
   const own =
@@ -292,9 +309,10 @@ export const effectiveLabRange = (
   }
   if (
     result &&
-    (!result.unit?.trim() ||
-      !fallback.ref_range_unit?.trim() ||
-      !sameLabUnit(result.unit, fallback.ref_range_unit, fallback.markerKey))
+    (result.unit?.trim()
+      ? !sameLabUnit(result.unit, fallback.ref_range_unit, fallback.markerKey)
+      : !result.custom_marker_id ||
+        result.custom_marker_id !== unitlessMarkerId(fallback))
   ) {
     return { low: null, high: null };
   }
@@ -306,7 +324,8 @@ export const effectiveLabRange = (
 
 /** A result is judged by its own range, else the marker's. */
 export const labResultStatus = (
-  result: Pick<LabResultResponse, 'value_numeric' | 'unit'> & Range,
+  result: Pick<LabResultResponse, 'value_numeric' | 'unit'> &
+    Range & { custom_marker_id?: string | null },
   fallback: FallbackRange
 ): LabRangeStatus => {
   if (result.value_numeric === null) return 'unknown';
@@ -337,32 +356,78 @@ export type LabHistoryPoint = {
  * values in different units do not share a scale. On a given day, timed results
  * follow date-only results. Break ties in reverse of the newest-first API.
  *
- * Missing units stay in history, outside every chart. If no scale was
- * requested, use the first numeric result with a recorded unit.
+ * A blank can only be plotted for a confirmed unitless custom marker.
+ * A range unit alone is never evidence of a result's unit.
  */
 export const labPlottedResults = (
   results: LabResultResponse[],
   unit = results.find((r) => r.value_numeric !== null && r.unit.trim())?.unit,
-  // Older callers pass the marker range unit. It cannot supply a result unit.
-  _markerRangeUnit?: string
-): LabResultResponse[] =>
-  results
+  marker?: FallbackRange | string
+): LabResultResponse[] => {
+  const unitlessId =
+    !unit?.trim() &&
+    marker &&
+    typeof marker !== 'string' &&
+    !results.some((r) => r.unit.trim())
+      ? unitlessMarkerId(marker)
+      : null;
+  return results
     .filter((r) => {
-      if (r.value_numeric === null || !r.unit.trim()) return false;
+      if (r.value_numeric === null) return false;
+      if (!r.unit.trim())
+        return unitlessId !== null && r.custom_marker_id === unitlessId;
       return sameLabUnit(r.unit, unit, r.marker_key);
     })
     .sort(compareLabResults);
+};
 
-export const labHistoryPoints = (
-  results: LabResultResponse[],
-  unit?: string,
-  markerRangeUnit?: string
-): LabHistoryPoint[] =>
-  labPlottedResults(results, unit, markerRangeUnit).map((r) => ({
+const chartPoints = (plotted: LabResultResponse[]): LabHistoryPoint[] =>
+  plotted.map((r) => ({
     day: r.entry_date,
     value: r.value_numeric as number,
     fasting: r.fasting ?? null,
   }));
+
+export const labHistoryPoints = (
+  results: LabResultResponse[],
+  unit?: string,
+  marker?: FallbackRange | string
+): LabHistoryPoint[] => chartPoints(labPlottedResults(results, unit, marker));
+
+/** Check for a known unit before filtering. Choose the chart scale afterwards. */
+export function labMarkerHistory(
+  allResults: LabResultResponse[],
+  marker: LabMarker | null | undefined,
+  filter: LabFastingFilter
+) {
+  const hasFasting = allResults.some((r) => r.fasting != null);
+  const results = hasFasting
+    ? allResults.filter((r) => matchesLabFastingFilter(r, filter))
+    : allResults;
+  const fallback: FallbackRange = marker
+    ? {
+        ...marker,
+        hasUnitHistory: allResults.length
+          ? allResults.some((r) => r.unit.trim())
+          : undefined,
+      }
+    : { ref_range_low: null, ref_range_high: null };
+  const plotted = labPlottedResults(results, undefined, fallback);
+  const lastPlotted = plotted.at(-1);
+  return {
+    results,
+    hasFasting,
+    fallback,
+    lastPlotted,
+    unitless: unitlessMarkerId(fallback) !== null,
+    points: chartPoints(plotted),
+    notPlotted:
+      results.filter((r) => r.value_numeric !== null).length - plotted.length,
+    range: lastPlotted
+      ? effectiveLabRange(lastPlotted, fallback)
+      : { low: null, high: null },
+  };
+}
 
 /** Profile gender as a lab sex; anything else (unset, other) is unknown. */
 export const labSexFromGender = (

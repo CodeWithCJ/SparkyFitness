@@ -163,10 +163,29 @@ describe.runIf(RUN)('lab report imports', () => {
       id: blank!.id,
       unit: '',
       latest_numeric_unit: 'mg/dL',
+      has_unit_history: true,
     });
     expect(latest.find((row) => row.custom_marker_id)).toMatchObject({
       unit: '',
       latest_numeric_unit: null,
+      has_unit_history: false,
+    });
+    // A text observation still establishes that the marker has had a unit.
+    await createLabResult(otherUserId, {
+      custom_marker_name: 'Unqualified',
+      entry_date: '2026-01-01',
+      source: 'manual',
+      unit: 'mg/dL',
+      value_text: 'trace',
+    });
+    expect(
+      (await listLatestLabResults(otherUserId)).find(
+        (row) => row.custom_marker_id
+      )
+    ).toMatchObject({
+      unit: '',
+      latest_numeric_unit: null,
+      has_unit_history: true,
     });
     expect(await listLatestLabResults(userId)).toEqual([]);
   });

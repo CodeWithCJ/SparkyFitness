@@ -1,5 +1,6 @@
 // The import planner is shared with the web app.
 export {
+  labImportAliases,
   labImportBody,
   labImportEditFromForm,
   labImportRowDraft,

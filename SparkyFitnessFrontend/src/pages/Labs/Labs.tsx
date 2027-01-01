@@ -16,14 +16,11 @@ import {
 import {
   LAB_MARKER_PRESETS,
   buildLabMarkers,
-  effectiveLabRange,
-  labHistoryPoints,
+  labMarkerHistory,
   labMarkerQueryFromId,
   labMergeDestinations,
-  labPlottedResults,
   labResultStatus,
   labSexFromGender,
-  matchesLabFastingFilter,
   withLabMarkerNames,
   type LabFastingFilter,
   type LabMarker,
@@ -131,29 +128,23 @@ const Labs = () => {
   const deleteImportsMutation = useDeleteLabImports();
 
   const allResults = history.data ?? [];
-  // The filter shows once any result of the marker has the flag set.
-  const hasFasting = allResults.some((r) => r.fasting != null);
-  const results = hasFasting
-    ? allResults.filter((r) => matchesLabFastingFilter(r, fastingFilter))
-    : allResults;
-  const plotted = selected ? labPlottedResults(results) : [];
-  const points = selected ? labHistoryPoints(results) : [];
-  const notPlotted =
-    results.filter((r) => r.value_numeric !== null).length - plotted.length;
-  const lastPlotted = plotted.at(-1);
+  const {
+    results,
+    hasFasting,
+    points,
+    notPlotted,
+    lastPlotted,
+    range,
+    fallback,
+    unitless,
+  } = labMarkerHistory(allResults, selected, fastingFilter);
   const chartUnit = lastPlotted?.unit ?? '';
-  const range =
-    selected && lastPlotted
-      ? effectiveLabRange(lastPlotted, selected)
-      : { low: null, high: null };
 
   const statusLabel = (result: LabResultResponse, marker: LabMarker) => {
-    const status = labResultStatus(result, {
-      ref_range_low: marker.ref_range_low,
-      ref_range_high: marker.ref_range_high,
-      ref_range_unit: marker.ref_range_unit,
-      markerKey: marker.markerKey,
-    });
+    const status = labResultStatus(
+      result,
+      marker === selected ? fallback : marker
+    );
     if (status === 'unknown') return null;
     const text =
       status === 'low'
@@ -460,6 +451,7 @@ const Labs = () => {
                                   <div className="text-sm font-medium">
                                     {labResultText(result)}
                                     {result.value_numeric !== null &&
+                                      !unitless &&
                                       !result.unit.trim() && (
                                         <span className="ml-2 text-xs text-muted-foreground">
                                           {t(

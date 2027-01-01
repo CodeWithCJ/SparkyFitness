@@ -6,7 +6,8 @@ import {
 import {
   buildLabMarkers,
   buildLabPickerOptions,
-  dropStalePrefilledRange,
+  labRangeForUnit,
+  labMarkerHistory,
   effectiveLabRange,
   formatLabRange,
   formatLabValue,
@@ -513,38 +514,100 @@ describe('effectiveLabRange with units', () => {
   });
 });
 
-describe('dropStalePrefilledRange', () => {
-  const prefill = { unit: 'mg/dL', low: '0', high: '100' };
+describe('labRangeForUnit', () => {
+  const bounds = { unit: 'mg/dL', low: '2', high: '100' };
 
-  it('drops a filled-in range when the unit changes', () => {
+  it('hides both bounds on a new scale and preserves equivalent spellings', () => {
+    expect(labRangeForUnit(bounds, 'mmol/L')).toEqual({
+      unit: 'mmol/L',
+      low: '',
+      high: '',
+    });
+    expect(labRangeForUnit(bounds, 'MG/DL')).toEqual(bounds);
+    expect(labRangeForUnit({ ...bounds, unit: '' }, 'mg/dL')).toEqual(bounds);
+  });
+});
+
+describe('labMarkerHistory', () => {
+  const ph = custom({
+    name: 'pH',
+    unit: '',
+    ref_range_low: 6,
+    ref_range_high: 8,
+  });
+  const newest = result({
+    marker_key: null,
+    custom_marker_id: ph.id,
+    unit: '',
+    fasting: true,
+    value_numeric: 7,
+  });
+  const older = {
+    ...newest,
+    id: 'r2',
+    entry_date: '2026-09-01',
+    fasting: false,
+    value_numeric: 6.5,
+  };
+
+  it('plots a unitless custom marker together and uses its range only for rows without bounds', () => {
+    const [marker] = buildLabMarkers([ph], [newest]);
+    const history = labMarkerHistory([newest, older], marker, 'all');
+    expect(history.points.map((p) => p.value)).toEqual([6.5, 7]);
+    expect(history.range).toEqual({ low: 6, high: 8 });
+    expect(history.notPlotted).toBe(0);
+    expect(labResultStatus(newest, history.fallback)).toBe('in_range');
     expect(
-      dropStalePrefilledRange(
-        { unit: 'mmol/L', low: '0', high: '100' },
-        prefill
+      effectiveLabRange({ ...older, ref_range_high: 7.5 }, history.fallback)
+    ).toEqual({ low: null, high: 7.5 });
+    expect(
+      effectiveLabRange(
+        { ...older, custom_marker_id: 'other' },
+        history.fallback
       )
-    ).toEqual({ low: '', high: '' });
+    ).toEqual({ low: null, high: null });
   });
 
-  it('keeps it when the unit is only spelled differently', () => {
-    expect(
-      dropStalePrefilledRange({ unit: 'MG/DL', low: '0', high: '100' }, prefill)
-    ).toEqual({ low: '0', high: '100' });
-  });
+  it.each([true, false, undefined])(
+    'checks all results before applying the marker range in a summary (has_unit_history: %s)',
+    (known) => {
+      const [marker] = buildLabMarkers(
+        [ph],
+        [{ ...newest, has_unit_history: known }]
+      );
+      expect(labResultStatus(newest, marker!)).toBe(
+        known === false ? 'in_range' : 'unknown'
+      );
+      const history = labMarkerHistory([newest], marker, 'all');
+      expect(history.points).toHaveLength(known === true ? 0 : 1);
+    }
+  );
 
-  it('keeps a range the person edited', () => {
-    expect(
-      dropStalePrefilledRange(
-        { unit: 'mmol/L', low: '2', high: '100' },
-        prefill
-      )
-    ).toEqual({ low: '2', high: '100' });
-  });
-
-  it('keeps everything when nothing was filled in', () => {
-    expect(
-      dropStalePrefilledRange({ unit: 'x', low: '1', high: '2' }, null)
-    ).toEqual({ low: '1', high: '2' });
-  });
+  it.each(['marker', 'filtered', 'earlier'])(
+    'excludes blank units when a unit is known from the %s data',
+    (source) => {
+      const [marker] = buildLabMarkers(
+        [{ ...ph, unit: source === 'marker' ? 'mg/dL' : '' }],
+        [
+          {
+            ...newest,
+            latest_numeric_unit: source === 'earlier' ? 'mg/dL' : null,
+          },
+        ]
+      );
+      const history = labMarkerHistory(
+        [newest, { ...older, unit: source === 'filtered' ? 'mg/dL' : '' }],
+        marker,
+        'fasting'
+      );
+      expect(history.points).toEqual([]);
+      expect(history.notPlotted).toBe(1);
+      expect(effectiveLabRange(newest, history.fallback)).toEqual({
+        low: null,
+        high: null,
+      });
+    }
+  );
 });
 
 describe('labMarkerQueryFromId', () => {

@@ -354,6 +354,11 @@ const options = {
             value_numeric: { type: 'number', nullable: true },
             value_text: { type: 'string', nullable: true },
             unit: { type: 'string' },
+            has_unit_history: {
+              type: 'boolean',
+              description:
+                'Only on /latest. True if any result for this marker has a recorded unit, including text results.',
+            },
             latest_numeric_unit: {
               type: 'string',
               nullable: true,

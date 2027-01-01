@@ -103,6 +103,37 @@ describe('Labs page', () => {
     expect(screen.getByText('2026-03-01')).toBeInTheDocument();
   });
 
+  it('charts a unitless custom marker against its own range without a missing-unit warning', async () => {
+    const marker = customMarker({
+      name: 'pH',
+      unit: '',
+      ref_range_low: 6,
+      ref_range_high: 8,
+    });
+    const ph = result({
+      marker_key: null,
+      custom_marker_id: marker.id,
+      unit: '',
+      value_numeric: 7,
+      ref_range_low: null,
+      ref_range_high: null,
+    });
+    api.listLabMarkers.mockResolvedValue([marker]);
+    api.listLatestLabResults.mockResolvedValue([ph]);
+    api.listLabResults.mockResolvedValue([
+      ph,
+      { ...ph, id: 'r0', entry_date: '2026-03-01', value_numeric: 6.5 },
+    ]);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /pH/ }));
+    expect(
+      await screen.findByText('Reference range: 6 - 8')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('lab-marker-chart')).toBeInTheDocument();
+    expect(screen.queryByText('Unit missing')).toBeNull();
+    expect(screen.queryByText(/not plotted/)).toBeNull();
+  });
+
   it('uses a known historical unit when the latest unit is missing', async () => {
     const missing = result({
       unit: '',

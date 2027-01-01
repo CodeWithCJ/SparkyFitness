@@ -34,21 +34,17 @@ import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
   effectiveLabRange,
   formatLabRange,
-  labHistoryPoints,
-  labPlottedResults,
+  labMarkerHistory,
   labMarkerQueryFromId,
   labMergeDestinations,
   labResultStatus,
   labResultText,
-  matchesLabFastingFilter,
   type LabFastingFilter,
 } from '../utils/labResults';
 import type { LabResultResponse } from '@workspace/shared';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'LabResultDetail'>;
-
-const NO_RANGE = { ref_range_low: null, ref_range_high: null };
 
 /** One marker: its range, a chart over time, and every result with delete. */
 const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
@@ -168,29 +164,19 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     ],
   });
 
-  const allResults = useMemo(() => history.data ?? [], [history.data]);
-  // The filter shows once any result of the marker has the flag set.
-  const hasFasting = allResults.some((r) => r.fasting != null);
-  const results = useMemo(
-    () =>
-      hasFasting
-        ? allResults.filter((r) => matchesLabFastingFilter(r, fastingFilter))
-        : allResults,
-    [allResults, hasFasting, fastingFilter]
+  const {
+    results,
+    hasFasting,
+    points,
+    notPlotted: otherUnitCount,
+    lastPlotted: newestPlotted,
+    range: chartBounds,
+    fallback,
+  } = useMemo(
+    () => labMarkerHistory(history.data ?? [], marker, fastingFilter),
+    [history.data, marker, fastingFilter]
   );
   const latest = results[0] ?? null;
-  const fallback = marker ?? NO_RANGE;
-
-  // A unitless result stays in history. The chart uses the newest numeric
-  // result with its own recorded unit, including after a fasting filter.
-  const points = labHistoryPoints(results);
-  const plotted = labPlottedResults(results);
-  const newestPlotted = plotted[plotted.length - 1] ?? null;
-  const chartBounds = newestPlotted
-    ? effectiveLabRange(newestPlotted, fallback)
-    : { low: null, high: null };
-  const otherUnitCount =
-    results.filter((r) => r.value_numeric !== null).length - points.length;
   const { low, high } = effectiveLabRange(latest, fallback);
   const range = formatLabRange(low, high, latest?.unit ?? marker?.unit ?? '');
 

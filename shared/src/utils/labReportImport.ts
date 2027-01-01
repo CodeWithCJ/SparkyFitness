@@ -14,6 +14,7 @@ import type { LabReportScanResult } from '../schemas/api/LabReportScan.api.zod.t
 import {
   buildLabPickerOptions,
   labComparisonUnit,
+  labMarkerAliasLookups,
   labPresetName,
   parseRangeBound,
   resolveLabMarkerAlias,
@@ -51,6 +52,8 @@ export interface LabImportEdit {
   /** First accepted unit for printed bounds when the scan had no unit. */
   firstUnit?: string;
   range?: RangeBounds;
+  /** A bound edited against an implicit unit must follow that scale. */
+  rangeUnit?: string;
 }
 
 export interface LabImportRow {
@@ -88,28 +91,50 @@ const FASTING_PRESET_KEYS = new Set(['fasting_glucose', 'fasting_insulin']);
 const presetByKey = (key: string | null): LabMarkerPreset | undefined =>
   key ? LAB_MARKER_PRESETS.find((p) => p.key === key) : undefined;
 
+export type LabImportAliases =
+  | readonly LabMarkerAliasLookup[]
+  | { unverified: readonly LabMarkerAliasLookup[] };
+
+// Keep independent renames and cached merges for matching and duplicate
+// detection, even when the merge lookup cannot confirm a missing unit.
+export function labImportAliases(
+  aliases: readonly LabMarkerAliasLookup[] | undefined,
+  names: Parameters<typeof labMarkerAliasLookups>[1],
+  resolved: boolean
+): LabImportAliases {
+  const lookups = labMarkerAliasLookups(aliases ?? [], names);
+  return resolved ? lookups : { unverified: lookups };
+}
+
 // Resolve both the preview and its editable bounds against the current
 // aliases. The row handed to a screen can predate a completed alias lookup.
 function importTarget(
   result: LabReportScanResult,
   choice: LabImportMarkerChoice | undefined,
-  aliases: readonly LabMarkerAliasLookup[]
+  aliases: LabImportAliases
 ) {
-  if (choice) {
-    return {
-      key: choice.kind === 'builtin' ? choice.key : null,
-      customId: null,
-    };
-  }
-  const alias = resolveLabMarkerAlias(
-    aliases,
-    result.name.trim(),
-    result.marker_key
-  );
-  return {
-    key: alias ? (alias.marker_key ?? null) : result.marker_key,
-    customId: alias?.custom_marker_id,
-  };
+  const pending = 'unverified' in aliases;
+  const alias = choice
+    ? null
+    : resolveLabMarkerAlias(
+        pending ? aliases.unverified : aliases,
+        result.name.trim(),
+        result.marker_key
+      );
+  const key = choice
+    ? choice.kind === 'builtin'
+      ? choice.key
+      : null
+    : alias
+      ? (alias.marker_key ?? null)
+      : result.marker_key;
+  // Reports often omit the unit for this dimensionless built-in. Only
+  // infer it once we know the target, or the person picked it explicitly.
+  const ratio =
+    key === 'bun_creatinine_ratio' && (choice !== undefined || !pending);
+  const implicitUnit =
+    result.unit?.trim() || (ratio ? (presetByKey(key)?.unit ?? '') : '');
+  return { key, customId: alias?.custom_marker_id, implicitUnit };
 }
 
 /** One row, before results for the same marker are compared. */
@@ -120,7 +145,7 @@ const planRow = (
   labels: LabMarkerLabels,
   sex: LabSex | null,
   edit: LabImportEdit,
-  aliases: readonly LabMarkerAliasLookup[] = []
+  aliases: LabImportAliases = []
 ): LabImportRow & { identity: string } => {
   const reportRange: RangeBounds | null =
     result.ref_low !== null || result.ref_high !== null
@@ -174,8 +199,12 @@ const planRow = (
     defaultRangeUnit = custom?.ref_range_unit ?? '';
   }
 
-  const unit = edit.unit?.trim() ?? printedUnit;
-  const rangeUnit = printedUnit || edit.firstUnit;
+  const unit = edit.unit?.trim() ?? resolved.implicitUnit;
+  const editedRange =
+    !edit.rangeUnit || sameLabUnit(edit.rangeUnit, unit, resolved.key)
+      ? edit.range
+      : undefined;
+  const rangeUnit = printedUnit || edit.firstUnit || edit.rangeUnit;
   const printedRangeApplies =
     !rangeUnit || sameLabUnit(rangeUnit, unit, preset?.key);
   const fallbackRange =
@@ -193,7 +222,7 @@ const planRow = (
     unit,
     earlierUnit,
     range:
-      edit.range ??
+      editedRange ??
       (reportRange === null
         ? fallbackRange
         : printedRangeApplies
@@ -247,7 +276,7 @@ export function planLabImport(
   labels: LabMarkerLabels,
   sex: LabSex | null,
   edits: Readonly<Record<string, LabImportEdit>> = {},
-  aliases: readonly LabMarkerAliasLookup[] = []
+  aliases: LabImportAliases = []
 ): LabImportRow[] {
   const seen = new Set<string>();
 
@@ -281,7 +310,7 @@ export function previewLabImportRow(
   labels: LabMarkerLabels,
   sex: LabSex | null,
   edit: LabImportEdit,
-  aliases: readonly LabMarkerAliasLookup[] = []
+  aliases: LabImportAliases = []
 ): LabImportRow {
   const { identity: _identity, ...preview } = planRow(
     row.key,
@@ -333,6 +362,8 @@ export function labImportEditFromForm(
   form: {
     marker?: LabImportMarkerChoice;
     unit?: string;
+    /** The current scan or marker unit when the user has not set one. */
+    implicitUnit?: string;
     range?: { low: string; high: string };
   },
   resolvedMarkerKey?: string | null
@@ -343,11 +374,14 @@ export function labImportEditFromForm(
       ? marker.key
       : null
     : resolvedMarkerKey;
+  const unit = form.unit ?? current.unit;
+  const effectiveUnit = unit ?? form.implicitUnit;
+  const originalUnit = current.unit ?? current.rangeUnit;
   let range = current.range;
   if (
-    form.unit !== undefined &&
-    current.unit &&
-    !sameLabUnit(current.unit, form.unit, markerKey)
+    effectiveUnit !== undefined &&
+    originalUnit &&
+    !sameLabUnit(originalUnit, effectiveUnit, markerKey)
   ) {
     range = undefined;
   }
@@ -363,19 +397,21 @@ export function labImportEditFromForm(
     }
     range = { low: low.value, high: high.value };
   }
-  const unit = form.unit ?? current.unit;
-  // The first accepted unit already lives in edit.unit. Remember it
-  // separately only when it would be overwritten, even by a blank.
+  const rangeUnit = effectiveUnit ?? current.rangeUnit;
+  // Keep the first accepted scale for printed bounds, even if a later
+  // edit overwrites or clears the unit.
   const firstUnit =
     current.firstUnit ??
-    (form.unit !== undefined && current.unit?.trim() !== form.unit.trim()
-      ? current.unit?.trim()
+    (effectiveUnit !== undefined &&
+    originalUnit?.trim() !== effectiveUnit.trim()
+      ? originalUnit?.trim()
       : undefined);
   return {
     ...(marker ? { marker } : {}),
     ...(firstUnit ? { firstUnit } : {}),
     ...(unit !== undefined ? { unit: unit.trim() } : {}),
     ...(range ? { range } : {}),
+    ...(range && rangeUnit && unit === undefined ? { rangeUnit } : {}),
   };
 }
 
@@ -389,31 +425,26 @@ export function labImportRowDraft(
     unit?: string;
     range?: { unit: string; low: string; high: string };
   },
-  aliases: readonly LabMarkerAliasLookup[]
+  aliases: LabImportAliases
 ) {
   const { marker, unit, range: draft } = form;
-  const markerKey = importTarget(
+  const { key: markerKey, implicitUnit } = importTarget(
     row.result,
     marker ?? edit.marker,
     aliases
-  ).key;
+  );
+  // Reopening a row must not turn an untouched blank into an explicit clear.
+  const effectiveUnit = unit ?? edit.unit ?? implicitUnit;
   const range =
     draft &&
-    (!draft.unit.trim() || sameLabUnit(draft.unit, unit ?? row.unit, markerKey))
+    (!draft.unit.trim() || sameLabUnit(draft.unit, effectiveUnit, markerKey))
       ? draft
       : undefined;
-  // An earlier correction can contain bounds without an explicit unit edit.
-  const previous = edit.range ? { ...edit, unit: row.unit } : edit;
-  const next = labImportEditFromForm(
-    previous,
-    { marker, unit, range },
-    markerKey
-  );
+  const fields = { marker, unit, implicitUnit };
+  const next = labImportEditFromForm(edit, { ...fields, range }, markerKey);
   // An invalid range blocks Apply, but the rest of the preview still updates.
   const previewEdit =
-    next ??
-    labImportEditFromForm(previous, { marker, unit }, markerKey) ??
-    edit;
+    next ?? labImportEditFromForm(edit, fields, markerKey) ?? edit;
   return { range, next, previewEdit };
 }
 

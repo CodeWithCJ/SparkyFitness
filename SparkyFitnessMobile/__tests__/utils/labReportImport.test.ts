@@ -3,7 +3,9 @@ import {
   type LabReportScanResult,
 } from '@workspace/shared';
 import {
+  labImportAliases,
   labImportBody,
+  labImportRowDraft,
   labImportEditFromForm,
   labImportMarkerSource,
   labImportSearchStart,
@@ -13,6 +15,7 @@ import {
 } from '../../src/utils/labReportImport';
 import {
   buildLabMarkers,
+  labMarkerHistory,
   withLabMarkerNames,
 } from '../../src/utils/labResults';
 
@@ -60,6 +63,167 @@ const custom = (name: string, id = 'm1') => ({
 
 describe('planLabImport', () => {
   const noMarkers = buildLabMarkers([], []);
+
+  const bun = scanned({
+    name: 'BUN/Creatinine Ratio',
+    marker_key: 'bun_creatinine_ratio',
+    unit: ' ',
+    ref_high: null,
+    value: 16,
+  });
+
+  it('keeps renames and cached merges in duplicate checks during a failed alias refresh', () => {
+    const aliases = labImportAliases(
+      [
+        {
+          alias_name: 'Old LDL',
+          alias_marker_key: null,
+          marker_key: 'ldl',
+          custom_marker_id: null,
+        },
+      ],
+      [{ marker_key: 'ldl', display_name: 'My LDL' }],
+      false
+    );
+    const rows = planLabImport(
+      ['Old LDL', 'My LDL'].map((name) => scanned({ name, marker_key: null })),
+      [],
+      {},
+      null,
+      {},
+      aliases
+    );
+    expect(rows[0]?.target).toMatchObject({
+      kind: 'builtin',
+      preset: { key: 'ldl' },
+    });
+    expect(rows[1]?.blocked).toBe('duplicate');
+    const picked = planLabImport(
+      [bun],
+      [],
+      {},
+      null,
+      { 0: { marker: { kind: 'builtin', key: 'bun_creatinine_ratio' } } },
+      aliases
+    );
+    expect(picked[0]?.unit).toBe('ratio');
+  });
+
+  it('imports an unlabelled BUN/Creatinine Ratio with the preset scale and plots the saved value', () => {
+    const rows = planLabImport([bun], noMarkers, {}, null);
+    const [saved] = labImportBody(rows, {
+      labName: null,
+      date: '2026-03-01',
+      values: {},
+    }).results;
+    expect(saved).toMatchObject({
+      marker_key: bun.marker_key,
+      unit: 'ratio',
+      value_numeric: 16,
+      ref_range_low: 10,
+      ref_range_high: 20,
+    });
+    const result = latest({ ...saved });
+    const [marker] = buildLabMarkers([], [result]);
+    const history = labMarkerHistory([result], marker, 'all');
+    expect(history.points).toEqual([
+      { day: '2026-03-01', value: 16, fasting: null },
+    ]);
+    expect(history.range).toEqual({ low: 10, high: 20 });
+  });
+
+  it('uses the resolved marker and respects printed or corrected units, cleared units and printed bounds', () => {
+    const empty = { low: null, high: null };
+    expect(
+      planLabImport([{ ...bun, unit: 'other' }], [], {}, null)[0]
+    ).toMatchObject({ unit: 'other', range: empty });
+    expect(
+      planLabImport([{ ...bun, ref_high: 21 }], [], {}, null)[0]
+    ).toMatchObject({ unit: 'ratio', range: { low: null, high: 21 } });
+    for (const unit of ['', 'other']) {
+      expect(
+        planLabImport([bun], [], {}, null, { 0: { unit } })[0]
+      ).toMatchObject({ unit, range: empty });
+    }
+    expect(
+      planLabImport([bun], [], {}, null, {
+        0: { marker: { kind: 'custom', name: bun.name } },
+      })[0]
+    ).toMatchObject({ unit: '', range: empty });
+    expect(
+      planLabImport([{ ...bun, marker_key: null }], [], {}, null, {
+        0: { marker: { kind: 'builtin', key: 'bun_creatinine_ratio' } },
+      })[0]?.unit
+    ).toBe('ratio');
+  });
+
+  it.each([false, true])(
+    'distinguishes a missing unit from an explicit clear after reopening a range edit (cleared: %s)',
+    (clear) => {
+      const scan = { ...bun, marker_key: null };
+      const [row] = planLabImport([scan], [], {}, null);
+      const range = { unit: '', low: '10', high: '19' };
+      const marker = { kind: 'builtin' as const, key: 'bun_creatinine_ratio' };
+      const inputs = { range, ...(clear ? { unit: '' } : {}) };
+      const { next } = labImportRowDraft(row!, {}, inputs, []);
+      const [reopened] = planLabImport([scan], [], {}, null, { 0: next! });
+      for (const edit of [
+        labImportRowDraft(row!, {}, { ...inputs, marker }, []).next,
+        labImportRowDraft(reopened!, next!, { marker }, []).next,
+      ]) {
+        const rows = planLabImport([scan], [], {}, null, { 0: edit! });
+        expect(
+          labImportBody(rows, { labName: null, date: '2026-03-01', values: {} })
+            .results[0]
+        ).toMatchObject({
+          marker_key: marker.key,
+          unit: clear ? '' : 'ratio',
+          ref_range_low: 10,
+          ref_range_high: 19,
+        });
+      }
+    }
+  );
+
+  it('does not restore printed bounds when leaving an accepted ratio scale', () => {
+    const scan = { ...bun, ref_low: 9, ref_high: 25 };
+    const [row] = planLabImport([scan], [], {}, null);
+    const { next } = labImportRowDraft(
+      row!,
+      {},
+      { range: { unit: 'ratio', low: '11', high: '20' } },
+      []
+    );
+    const [reopened] = planLabImport([scan], [], {}, null, { 0: next! });
+    const marker = { kind: 'custom' as const, name: 'Other' };
+    const moved = labImportRowDraft(reopened!, next!, { marker }, []).next!;
+    for (const edit of [next!, moved]) {
+      const changed = labImportRowDraft(reopened!, edit, { unit: 'mg/L' }, []);
+      expect(
+        planLabImport([scan], [], {}, null, { 0: changed.next! })[0]
+      ).toMatchObject({ unit: 'mg/L', range: { low: null, high: null } });
+    }
+  });
+
+  it('keeps corrections on the inferred ratio scale when the target changes', () => {
+    const [row] = planLabImport([bun], [], {}, null);
+    const range = { unit: 'ratio', low: '11', high: '21' };
+    const marker = { kind: 'custom' as const, name: 'Other' };
+    const { next } = labImportRowDraft(row!, {}, { range }, []);
+    expect(planLabImport([bun], [], {}, null, { 0: next! })[0]?.range).toEqual({
+      low: 11,
+      high: 21,
+    });
+    for (const edit of [
+      labImportRowDraft(row!, {}, { marker, range }, []).next,
+      labImportRowDraft(row!, next!, { marker }, []).next,
+      labImportRowDraft(row!, next!, { unit: 'other' }, []).next,
+    ]) {
+      expect(
+        planLabImport([bun], [], {}, null, { 0: edit! })[0]?.range
+      ).toEqual({ low: null, high: null });
+    }
+  });
 
   it('matches a recognised name to its built-in marker', () => {
     const [row] = planLabImport([scanned({})], noMarkers, {}, null);

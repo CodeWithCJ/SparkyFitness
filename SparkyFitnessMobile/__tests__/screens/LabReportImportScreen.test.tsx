@@ -51,10 +51,13 @@ jest.mock('../../src/components/FormScreenChrome', () => {
   };
 });
 let mockMarkers: unknown[] = [];
-let mockAliases: Partial<LabMarkerAliasResponse>[] = [];
+let mockAliases: Partial<LabMarkerAliasResponse>[] | undefined = [];
 jest.mock('../../src/hooks/useLabResults', () => ({
   useLabMarkers: () => ({ markers: mockMarkers }),
-  useLabMarkerAliases: () => ({ data: mockAliases }),
+  useLabMarkerAliases: () => ({
+    isSuccess: mockAliases !== undefined,
+    data: mockAliases,
+  }),
   useLabMarkerNames: () => ({ data: [] }),
 }));
 jest.mock('../../src/hooks/useProfile', () => ({
@@ -636,6 +639,45 @@ describe('LabReportImportScreen', () => {
       isError: false,
       reset: jest.fn(),
     } as never);
+
+  it.each(['unavailable', 'resolved', 'merged'])(
+    'infers a blank ratio unit only for a confirmed built-in (aliases: %s)',
+    async (state) => {
+      const key = 'bun_creatinine_ratio';
+      if (state === 'unavailable') mockAliases = undefined;
+      if (state === 'merged')
+        mockAliases = [
+          {
+            alias_name: null,
+            alias_marker_key: key,
+            marker_key: null,
+            custom_marker_id: 'other',
+          },
+        ];
+      scanGives({
+        ...scanned.report,
+        results: [
+          {
+            name: 'BUN/Creatinine Ratio',
+            marker_key: key,
+            value: 16,
+            unit: '',
+            ref_low: null,
+            ref_high: null,
+          },
+        ],
+      });
+      const { getByText } = await openReview();
+      fireEvent.press(getByText('save-bar'));
+      await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
+      const ratio = state === 'resolved';
+      expect(importAsync.mock.calls[0][0].results[0]).toMatchObject({
+        unit: ratio ? 'ratio' : '',
+        ref_range_low: ratio ? 10 : null,
+        ref_range_high: ratio ? 20 : null,
+      });
+    }
+  );
 
   it('uses merged names that had not loaded when the file was picked', async () => {
     mockAliases = [
