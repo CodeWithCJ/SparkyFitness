@@ -3843,6 +3843,29 @@ CREATE TABLE public.exercise_entry_distance_series (
 
 
 --
+-- Name: exercise_entry_edits; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exercise_entry_edits (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    exercise_entry_id uuid,
+    source text,
+    source_id text,
+    kind text NOT NULL,
+    keep_from timestamp with time zone NOT NULL,
+    keep_to timestamp with time zone NOT NULL,
+    original jsonb NOT NULL,
+    applied jsonb NOT NULL,
+    created_by_user_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT exercise_entry_edits_kind_check CHECK ((kind = 'trim'::text)),
+    CONSTRAINT exercise_entry_edits_window CHECK ((keep_to > keep_from))
+);
+
+
+--
 -- Name: exercise_entry_gps_points; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -10099,6 +10122,14 @@ ALTER TABLE ONLY public.exercise_entry_distance_series
 
 
 --
+-- Name: exercise_entry_edits exercise_entry_edits_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entry_edits
+    ADD CONSTRAINT exercise_entry_edits_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: exercise_entry_gps_points exercise_entry_gps_points_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12502,6 +12533,13 @@ CREATE INDEX idx_exercise_entry_distance_series_user_date ON public.exercise_ent
 
 
 --
+-- Name: idx_exercise_entry_edits_user_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_exercise_entry_edits_user_source ON public.exercise_entry_edits USING btree (user_id, source, source_id);
+
+
+--
 -- Name: idx_exercise_entry_gps_points_user_date; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -13983,6 +14021,13 @@ CREATE UNIQUE INDEX unique_backup_settings_row ON public.backup_settings USING b
 --
 
 CREATE UNIQUE INDEX uq_coach_nudges_entry ON public.coach_nudges USING btree (user_id, exercise_entry_id) WHERE (exercise_entry_id IS NOT NULL);
+
+
+--
+-- Name: uq_exercise_entry_edits_entry; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_exercise_entry_edits_entry ON public.exercise_entry_edits USING btree (exercise_entry_id, kind) WHERE (exercise_entry_id IS NOT NULL);
 
 
 --
@@ -15725,6 +15770,30 @@ ALTER TABLE ONLY public.exercise_entry_distance_series
 
 ALTER TABLE ONLY public.exercise_entry_distance_series
     ADD CONSTRAINT exercise_entry_distance_series_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_entry_edits exercise_entry_edits_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entry_edits
+    ADD CONSTRAINT exercise_entry_edits_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: exercise_entry_edits exercise_entry_edits_exercise_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entry_edits
+    ADD CONSTRAINT exercise_entry_edits_exercise_entry_id_fkey FOREIGN KEY (exercise_entry_id) REFERENCES public.exercise_entries(id) ON DELETE SET NULL;
+
+
+--
+-- Name: exercise_entry_edits exercise_entry_edits_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_entry_edits
+    ADD CONSTRAINT exercise_entry_edits_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -18908,6 +18977,12 @@ ALTER TABLE public.exercise_entry_activity_details ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exercise_entry_distance_series ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: exercise_entry_edits; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercise_entry_edits ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: exercise_entry_gps_points; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -19479,6 +19554,13 @@ CREATE POLICY modify_policy ON public.exercise_entry_activity_details USING ((((
 --
 
 CREATE POLICY modify_policy ON public.exercise_entry_distance_series USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
+-- Name: exercise_entry_edits modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.exercise_entry_edits USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
 
 
 --
@@ -20913,6 +20995,13 @@ CREATE POLICY select_policy ON public.exercise_entry_activity_details FOR SELECT
 --
 
 CREATE POLICY select_policy ON public.exercise_entry_distance_series FOR SELECT USING (public.has_diary_read_access(user_id));
+
+
+--
+-- Name: exercise_entry_edits select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.exercise_entry_edits FOR SELECT USING (public.has_diary_read_access(user_id));
 
 
 --
@@ -23084,6 +23173,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_entry_activity_detail
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_entry_distance_series TO sparky_app;
+
+
+--
+-- Name: TABLE exercise_entry_edits; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_entry_edits TO sparky_app;
 
 
 --
