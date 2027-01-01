@@ -625,8 +625,8 @@ export function ingestFixes(
     let added = 0;
     let sessionChanged = false;
     let pointsRewritten = false;
-  // The time of the fix that crossed the race finish, when one did.
-  let pacerCrossedAt: number | undefined;
+    // The time of the fix that crossed the race finish, when one did.
+    let pacerCrossedAt: number | undefined;
     for (const fix of fixes) {
       // A fix measured before the resumed segment started cannot affect the
       // route or the auto-pause detector, even when it arrives from a queued
@@ -986,7 +986,7 @@ function advancePacer(
 }
 
 /**
- * Notes the race time when the fix at t is the first to cover the race
+ * Notes the race time when the fix at time `at` is the first to cover the race
  * distance. True when it did.
  */
 function crossPacerFinish(at: number): boolean {
