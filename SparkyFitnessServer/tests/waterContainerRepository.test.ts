@@ -116,15 +116,15 @@ describe('waterContainerRepository single-primary enforcement', () => {
         is_quick_add: true,
       });
 
-      const insertCall = mockClient.query.mock.calls.find(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (call: any[]) =>
-          typeof call[0] === 'string' &&
-          call[0].includes('INSERT INTO user_water_containers')
+      const calls = mockClient.query.mock.calls as [string, unknown[]][];
+      const insertCall = calls.find(
+        ([text]) =>
+          typeof text === 'string' &&
+          text.includes('INSERT INTO user_water_containers')
       );
       expect(insertCall).toBeDefined();
-      expect(insertCall[0]).toContain('COALESCE($13::numeric, 1.0)');
-      expect(insertCall[1][12]).toBe(3.3);
+      expect(insertCall?.[0]).toContain('COALESCE($13::numeric, 1.0)');
+      expect(insertCall?.[1][12]).toBe(3.3);
     });
   });
 
