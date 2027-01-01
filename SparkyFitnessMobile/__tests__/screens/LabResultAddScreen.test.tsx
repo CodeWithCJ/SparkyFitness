@@ -287,6 +287,62 @@ describe('LabResultAddScreen prefill', () => {
     expect(getByLabelText('High').props.value).toBe('38');
   });
 
+  const renderPrefilledResult = () => {
+    markersState([hba1c], false);
+    const mutateAsync = jest.fn();
+    jest
+      .mocked(useSaveLabResult)
+      .mockReturnValue({ mutateAsync, isPending: false } as never);
+    const { getByLabelText } = render(
+      <LabResultAddScreen navigation={navigation} route={route} />
+    );
+    fireEvent.changeText(getByLabelText('Result'), '5.2');
+    return { getByLabelText, mutateAsync };
+  };
+
+  it.each([
+    ['Low', '21', '20'],
+    ['High', '39', '38'],
+  ])(
+    'drops restored %s and its paired bound on a unit change',
+    async (field, edit, original) => {
+      const { getByLabelText, mutateAsync } = renderPrefilledResult();
+      expect(getByLabelText(field).props.value).toBe(original);
+      fireEvent.changeText(getByLabelText(field), edit);
+      fireEvent.changeText(getByLabelText(field), original);
+      fireEvent.changeText(getByLabelText('Unit'), '%');
+
+      expect(getByLabelText('Low').props.value).toBe('');
+      expect(getByLabelText('High').props.value).toBe('');
+      await fireEvent.press(getByLabelText('save-bar'));
+      expect(mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          unit: '%',
+          ref_range_low: null,
+          ref_range_high: null,
+        })
+      );
+    }
+  );
+
+  it('keeps matching numbers typed after the original range was hidden', async () => {
+    const { getByLabelText, mutateAsync } = renderPrefilledResult();
+    fireEvent.changeText(getByLabelText('Unit'), '%');
+    expect(getByLabelText('Low').props.value).toBe('');
+    expect(getByLabelText('High').props.value).toBe('');
+    fireEvent.changeText(getByLabelText('Low'), '20');
+    fireEvent.changeText(getByLabelText('High'), '38');
+
+    await fireEvent.press(getByLabelText('save-bar'));
+    expect(mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        unit: '%',
+        ref_range_low: 20,
+        ref_range_high: 38,
+      })
+    );
+  });
+
   it('drops the range it filled in when the unit is changed', () => {
     markersState([hba1c], false);
     const { getByLabelText } = render(

@@ -158,10 +158,12 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
     prefill,
     labPrefillUnitKey(sourceKey, aliases.isSuccess ? destinationKey : null)
   );
-  // A slow lookup can temporarily hide the prefill. Keep its source unit
-  // until the person edits a bound, then take only the visible pair.
+  // Keep tracking a visible prefill in case the person undoes an edit.
+  // Typing into cleared fields starts a new range, even if the numbers match.
   const editRange = (low: string, high: string) => {
-    setPrefill(null);
+    if (settledRange.low !== lowText || settledRange.high !== highText) {
+      setPrefill(null);
+    }
     setLowText(low);
     setHighText(high);
   };
