@@ -356,6 +356,7 @@ export const UpsertCustomEntryBodySchema = z
     entry_timestamp: optionalLegacyString,
     notes: optionalLegacyString,
     source: optionalLegacyString,
+    expected_unit: optionalLegacyString,
   })
   .loose();
 

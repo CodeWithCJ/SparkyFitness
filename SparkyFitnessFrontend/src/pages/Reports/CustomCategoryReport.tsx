@@ -15,7 +15,10 @@ import { MedicationMarkLines } from '@/components/MedicationMarkLines';
 import type { MedicationMark } from '@/utils/medicationMarks';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { formatCustomChartData } from '@/utils/reportUtil';
+import {
+  formatCustomChartData,
+  resolveCustomCategoryDisplayUnit,
+} from '@/utils/reportUtil';
 import {
   ReadingSourceDot,
   ReadingSourceLegend,
@@ -63,6 +66,8 @@ export default function CustomMeasurementChart({
 }: CustomMeasurementChartProps) {
   const { t } = useTranslation();
   const {
+    weightUnit: defaultWeightUnit,
+    convertWeight,
     measurementUnit: defaultMeasurementUnit,
     convertMeasurement,
     loggingLevel,
@@ -89,7 +94,12 @@ export default function CustomMeasurementChart({
     category.display_name,
     t
   );
-  const categoryUnit = healthMetricUnitLabel(category.measurement_type, t);
+  const resolvedDisplayUnit = resolveCustomCategoryDisplayUnit(
+    category.measurement_type,
+    defaultMeasurementUnit,
+    defaultWeightUnit
+  );
+  const categoryUnit = healthMetricUnitLabel(resolvedDisplayUnit, t);
 
   const chartData = useMemo(
     () =>
@@ -100,7 +110,9 @@ export default function CustomMeasurementChart({
             data,
             loggingLevel,
             convertMeasurement,
-            defaultMeasurementUnit
+            defaultMeasurementUnit,
+            convertWeight,
+            defaultWeightUnit
           ),
           chartScaleMode
         ),
@@ -113,6 +125,8 @@ export default function CustomMeasurementChart({
       loggingLevel,
       convertMeasurement,
       defaultMeasurementUnit,
+      convertWeight,
+      defaultWeightUnit,
       chartScaleMode,
     ]
   );
@@ -126,11 +140,7 @@ export default function CustomMeasurementChart({
     [sources]
   );
 
-  const displayTitle =
-    category.measurement_type.toLowerCase() === 'length' ||
-    category.measurement_type.toLowerCase() === 'distance'
-      ? `${categoryLabel} (${defaultMeasurementUnit})`
-      : `${categoryLabel} (${categoryUnit})`;
+  const displayTitle = `${categoryLabel} (${categoryUnit})`;
 
   return (
     <ZoomableChart
@@ -194,7 +204,7 @@ export default function CustomMeasurementChart({
                     domain={getCustomYAxisDomain(chartData) || undefined}
                     tickFormatter={(value) =>
                       value.toFixed(
-                        getPrecision('measurement', category.measurement_type)
+                        getPrecision('measurement', resolvedDisplayUnit)
                       )
                     }
                   />
@@ -202,12 +212,7 @@ export default function CustomMeasurementChart({
                     content={({ active, payload, label }) => {
                       if (active && payload && payload.length) {
                         const dataPoint = payload[0]?.payload;
-                        const unit =
-                          category.measurement_type.toLowerCase() ===
-                            'length' ||
-                          category.measurement_type.toLowerCase() === 'distance'
-                            ? defaultMeasurementUnit
-                            : category.measurement_type;
+                        const unit = resolvedDisplayUnit;
                         const numericValue = Number(dataPoint?.value);
                         const trendValue = dataPoint?.trend;
                         const sourceName = readingSourceName(dataPoint?.source);
@@ -216,14 +221,14 @@ export default function CustomMeasurementChart({
                           <div className="p-2 bg-background border rounded-md shadow-md">
                             <p className="label">{`${formatChartDate(label)} `}</p>
                             {!isNaN(numericValue) ? (
-                              <p className="intro">{`${numericValue.toFixed(getPrecision('measurement', unit))} ${unit} `}</p>
+                              <p className="intro">{`${numericValue.toFixed(getPrecision('measurement', unit))} ${categoryUnit} `}</p>
                             ) : (
                               <p className="intro">
                                 {t('reports.notApplicable', 'N/A')}
                               </p>
                             )}
                             {typeof trendValue === 'number' && (
-                              <p className="desc">{`${t('reports.weightTrend', 'Trend')}: ${trendValue.toFixed(getPrecision('measurement', unit))} ${unit}`}</p>
+                              <p className="desc">{`${t('reports.weightTrend', 'Trend')}: ${trendValue.toFixed(getPrecision('measurement', unit))} ${categoryUnit}`}</p>
                             )}
                             {sourceName && (
                               <p className="desc">

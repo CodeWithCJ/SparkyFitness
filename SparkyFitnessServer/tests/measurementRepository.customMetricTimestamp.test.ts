@@ -53,9 +53,11 @@ describe('measurementRepository custom metric entry_timestamp defaulting', () =>
     );
 
     const calls = mockClient.query.mock.calls as unknown as QueryTuple[];
-    const [query, values] = calls.find((c) =>
+    const insertCall = calls.find((c) =>
       c[0].includes('INSERT INTO custom_measurements')
-    )!;
+    );
+    expect(insertCall).toBeDefined();
+    const [query, values] = insertCall!;
     expect(query).toContain('INSERT INTO custom_measurements');
     expect(values).toBeDefined();
 
