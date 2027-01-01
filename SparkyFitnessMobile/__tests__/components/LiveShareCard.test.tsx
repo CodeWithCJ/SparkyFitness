@@ -15,6 +15,7 @@ import {
 } from '../../src/services/liveShareService';
 
 jest.mock('../../src/services/liveShareService', () => ({
+  cancelLiveShareCreation: jest.fn(),
   startLiveShare: jest.fn(),
   stopLiveShare: jest.fn(() => Promise.resolve(true)),
   useLiveShare: jest.fn(() => null),

@@ -73,6 +73,8 @@ let creation: Promise<LiveShare> | null = null;
 let creationSawSession = false;
 /** Bumped to drop a link whose answer has not come back yet. */
 let creationGeneration = 0;
+/** A cancelled creation, until it has settled and removed its own link. */
+let cancelledCreation: Promise<unknown> | null = null;
 let running: Promise<void> | null = null;
 let runAgain = false;
 let sending: AbortController | null = null;
@@ -185,11 +187,9 @@ async function send(
   lastSentAt = now;
   lastPaused = paused;
   const onTrail = fresh ? isOnLiveShareTrail(points[0], fresh) : false;
+  // The break stays pending until a position on the trail has been delivered.
   const trailGap = onTrail && lastOnTrail === false;
-  if (fresh) {
-    lastPointAt = fresh.t;
-    lastOnTrail = onTrail;
-  }
+  if (fresh) lastPointAt = fresh.t;
   // Stop sharing may have been pressed while the config was read.
   if (getShare()?.ending) return;
   sending = new AbortController();
@@ -211,6 +211,7 @@ async function send(
       },
       sending.signal
     );
+    if (fresh) lastOnTrail = onTrail;
   } catch (error) {
     // Anything else is dropped on purpose: the next position replaces it.
     if (isGone(error)) await setShare(null);
@@ -254,11 +255,15 @@ async function step(): Promise<void> {
     } else if (session && current.recordingId === null) {
       // A link made on another server is not for this recording.
       const active = await getActiveServerConfig();
-      await setShare(
-        active?.id === current.serverConfigId
-          ? { ...current, recordingId: session.id }
-          : { ...current, ending: 'stop' }
-      );
+      // Stop may have been pressed while the configuration was read.
+      const latest = getShare();
+      if (latest && latest.id === current.id && !latest.ending) {
+        await setShare(
+          active?.id === latest.serverConfigId
+            ? { ...latest, recordingId: session.id }
+            : { ...latest, ending: 'stop' }
+        );
+      }
     }
     current = getShare();
     if (!current) return;
@@ -316,6 +321,9 @@ export class LiveShareCancelled extends Error {
 /** Drops a link still being made: the answer is deleted when it arrives. */
 export function cancelLiveShareCreation(): void {
   creationGeneration += 1;
+  // A new link waits for this one to settle: the server does not order the two
+  // creates, and the late one would otherwise remove the newer row.
+  if (creation) cancelledCreation = creation.catch(() => undefined);
   creation = null;
 }
 
@@ -328,6 +336,7 @@ export function startLiveShare(body: CreateLiveShareBody): Promise<LiveShare> {
     await load();
     const config = await getActiveServerConfig();
     if (!config) throw new Error('No server is connected');
+    await cancelledCreation;
     const created = await createLiveShare(config, body);
     if (generation !== creationGeneration) {
       await deleteLiveShare(config, created.id).catch(() => undefined);
@@ -389,6 +398,7 @@ export function resetLiveShareForTests(): void {
   creation = null;
   creationSawSession = false;
   creationGeneration = 0;
+  cancelledCreation = null;
   running = null;
   runAgain = false;
   sending = null;

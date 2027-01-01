@@ -141,6 +141,7 @@ it('sends the newest position about every 15 seconds', async () => {
     position: { lat: point(30, 90).lat, lon: 4.9 },
     position_age_seconds: 0,
     on_trail: false,
+    trail_gap: false,
     paused: false,
     elapsed_seconds: 754,
     distance_meters: expect.any(Number),
