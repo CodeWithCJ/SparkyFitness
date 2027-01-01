@@ -7546,6 +7546,34 @@ CREATE TABLE public.training_blocks (
 
 
 --
+-- Name: training_breaks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.training_breaks (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    reason text NOT NULL,
+    start_date date NOT NULL,
+    end_date date,
+    activity text DEFAULT 'none'::text NOT NULL,
+    checked_on date,
+    cleared_on date,
+    return_choice text,
+    resolved_on date,
+    return_program_id text,
+    return_run_target integer,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_training_breaks_dates CHECK (((end_date IS NULL) OR (end_date >= start_date))),
+    CONSTRAINT chk_training_breaks_sick_rests CHECK (((reason <> 'sick'::text) OR (activity = 'none'::text))),
+    CONSTRAINT training_breaks_activity_check CHECK ((activity = ANY (ARRAY['none'::text, 'easy'::text]))),
+    CONSTRAINT training_breaks_reason_check CHECK ((reason = ANY (ARRAY['sick'::text, 'away'::text, 'break'::text]))),
+    CONSTRAINT training_breaks_return_choice_check CHECK ((return_choice = ANY (ARRAY['ease'::text, 'skip'::text]))),
+    CONSTRAINT training_breaks_return_run_target_check CHECK (((return_run_target IS NULL) OR (return_run_target >= 0)))
+);
+
+
+--
 -- Name: two_factor; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -11338,6 +11366,14 @@ ALTER TABLE ONLY public.training_blocks
 
 
 --
+-- Name: training_breaks training_breaks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.training_breaks
+    ADD CONSTRAINT training_breaks_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: two_factor two_factor_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13762,6 +13798,13 @@ CREATE INDEX idx_symptom_entry_treatments_medication_entry ON public.symptom_ent
 --
 
 CREATE INDEX idx_symptom_entry_treatments_user ON public.symptom_entry_treatments USING btree (user_id);
+
+
+--
+-- Name: idx_training_breaks_user_start; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_training_breaks_user_start ON public.training_breaks USING btree (user_id, start_date);
 
 
 --
@@ -17893,6 +17936,14 @@ ALTER TABLE ONLY public.training_blocks
 
 
 --
+-- Name: training_breaks training_breaks_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.training_breaks
+    ADD CONSTRAINT training_breaks_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: two_factor two_factor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -20588,6 +20639,13 @@ CREATE POLICY owner_policy ON public.training_blocks USING ((user_id = public.au
 
 
 --
+-- Name: training_breaks owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.training_breaks USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
 -- Name: user_coaches owner_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -21778,6 +21836,12 @@ ALTER TABLE public.symptom_free_days ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.training_blocks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: training_breaks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.training_breaks ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: external_data_providers update_policy; Type: POLICY; Schema: public; Owner: -
@@ -24069,6 +24133,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.symptom_free_days TO sparky_ap
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.training_blocks TO sparky_app;
+
+
+--
+-- Name: TABLE training_breaks; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.training_breaks TO sparky_app;
 
 
 --
