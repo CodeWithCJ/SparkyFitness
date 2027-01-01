@@ -562,6 +562,8 @@ Actions:
             }
 
             case 'get_diet_phases': {
+              // The same grants as the HTTP route: diary or reports access.
+              if (!(await canReadGoals(userId))) return ERRORS.NOT_ALLOWED();
               return formatDietPhases(await getDietPhaseOverview(userId));
             }
 
