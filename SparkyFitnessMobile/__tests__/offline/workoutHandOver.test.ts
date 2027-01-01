@@ -133,6 +133,29 @@ describe('handing the live workout to the upload queue', () => {
     expect(await isSessionAwaitingServer(SESSION_ID)).toBe(true);
   });
 
+  it('sends the planned set count of a shortened exercise, not of its replacement', async () => {
+    const [exercise] = session().exercises;
+    const queued = async (exerciseId: string) => {
+      __resetActiveWorkoutStoreForTests();
+      useActiveWorkoutStore.getState().startWorkout(session(), {
+        pendingCreate: {
+          entryDate: '2026-11-16',
+          workoutPresetId: 7,
+          workoutPlanAssignmentId: null,
+          plannedSetCounts: { [exercise!.id]: { exerciseId, count: 4 } },
+        },
+      });
+      const rowId = await queueActiveWorkoutForUpload({ finishedAt: null });
+      return (await getOutboxRow(db, rowId!))?.payload;
+    };
+    expect(await queued(exercise!.exercise_id!)).toMatchObject({
+      exercises: [{ planned_set_count: 4 }],
+    });
+    expect(await queued('replaced-since')).not.toHaveProperty(
+      'exercises.0.planned_set_count'
+    );
+  });
+
   it('queues a workout the server had as an update guarded by the revision last seen', async () => {
     useActiveWorkoutStore.getState().startWorkout(session());
 

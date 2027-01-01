@@ -2,13 +2,20 @@ import React, { useRef, useState } from 'react';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { todayInZone } from '@workspace/shared';
+import {
+  areSessionAdjustmentsOn,
+  todayInZone,
+  type SessionAdjustmentChange,
+} from '@workspace/shared';
+import { useWorkoutCoachingSettings } from '@/hooks/Exercises/useWorkoutCoaching';
 import { formatDateToYYYYMMDD } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -26,6 +33,7 @@ import {
   CopyPlus,
   Watch,
   Share2,
+  SlidersHorizontal,
   Upload,
   Timer,
 } from 'lucide-react';
@@ -57,7 +65,11 @@ import {
   usePushStrengthWorkoutToGarminMutation,
 } from '@/hooks/Integrations/useGarminWorkoutPush';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { createWorkoutPlaybackRouteState } from '@/utils/workoutPlayback';
+import {
+  adjustPreset,
+  createWorkoutPlaybackRouteState,
+} from '@/utils/workoutPlayback';
+import SessionAdjustmentCard from '@/components/SessionAdjustmentCard';
 import { formatWeight } from '@/utils/numberFormatting';
 import WorkoutPresetSelector from './WorkoutPresetSelector';
 
@@ -95,6 +107,13 @@ const WorkoutPresetsManager = () => {
   const [isAddPresetDialogOpen, setIsAddPresetDialogOpen] = useState(false);
   const [isStartWorkoutDialogOpen, setIsStartWorkoutDialogOpen] =
     useState(false);
+  const { data: coachingSettings } = useWorkoutCoachingSettings();
+  const adjustmentsOn = areSessionAdjustmentsOn(coachingSettings);
+  // The workout being adjusted for today, and what was accepted for it.
+  const [adjusting, setAdjusting] = useState<{
+    preset: WorkoutPreset;
+    accepted: SessionAdjustmentChange[];
+  } | null>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<WorkoutPreset | null>(
     null
@@ -422,6 +441,20 @@ const WorkoutPresetsManager = () => {
                   <Play className="mr-2 h-4 w-4" />
                   {t('workoutPresetsManager.startWorkout', 'Start Workout')}
                 </DropdownMenuItem>
+                {adjustmentsOn &&
+                  coachingSettings?.session_adjustments !== undefined &&
+                  (preset.workout_format ?? 'standard') === 'standard' &&
+                  preset.exercises.length > 0 && (
+                    <DropdownMenuItem
+                      onClick={() => setAdjusting({ preset, accepted: [] })}
+                    >
+                      <SlidersHorizontal className="mr-2 h-4 w-4" />
+                      {t(
+                        'workoutPresetsManager.adjustForToday',
+                        'Adjust for today'
+                      )}
+                    </DropdownMenuItem>
+                  )}
                 <DropdownMenuItem
                   onClick={() => handleLogPresetToDiary(preset)}
                 >
@@ -487,6 +520,8 @@ const WorkoutPresetsManager = () => {
       },
     ],
     [
+      adjustmentsOn,
+      coachingSettings?.session_adjustments,
       t,
       exportProgram,
       isExporting,
@@ -672,6 +707,46 @@ const WorkoutPresetsManager = () => {
             onPresetSelected={handleStartWorkoutPlayback}
           />
         </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={adjusting !== null}
+        onOpenChange={(open) => {
+          if (!open) setAdjusting(null);
+        }}
+      >
+        {adjusting && (
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>{adjusting.preset.name}</DialogTitle>
+              <DialogDescription>
+                {t(
+                  'workoutPresetsManager.adjustForTodayHint',
+                  'Suggestions for tired muscles or a shorter workout show here. Changes apply to this workout only.'
+                )}
+              </DialogDescription>
+            </DialogHeader>
+            <SessionAdjustmentCard
+              target={{ workout_preset_id: Number(adjusting.preset.id) }}
+              accepted={adjusting.accepted}
+              onAcceptedChange={(accepted) =>
+                setAdjusting({ preset: adjusting.preset, accepted })
+              }
+            />
+            <DialogFooter>
+              <Button
+                onClick={() =>
+                  handleStartWorkoutPlayback(
+                    adjustPreset(adjusting.preset, adjusting.accepted)
+                  )
+                }
+              >
+                <Play className="mr-2 h-4 w-4" />
+                {t('workoutPresetsManager.startWorkout', 'Start Workout')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
       </Dialog>
 
       <BulkActionToolbar

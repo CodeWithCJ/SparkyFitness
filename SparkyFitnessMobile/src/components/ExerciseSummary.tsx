@@ -6,10 +6,13 @@ import {
   mergeLinkedSessions,
   type ExerciseSessionResponse,
   type LinkedWorkout,
+  type SessionAdjustmentChange,
 } from '@workspace/shared';
 import Icon from './Icon';
 import SwipeableExerciseRow from './SwipeableExerciseRow';
 import LinkedWorkoutBar from './LinkedWorkoutBar';
+import SessionAdjustmentCard from './SessionAdjustmentCard';
+import { getTodayDate } from '../utils/dateUtils';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
 import { useActiveWorkoutPlans } from '../hooks/useActiveWorkoutPlan';
 import type {
@@ -37,7 +40,9 @@ interface ExerciseSummaryProps {
   dayOff?: boolean;
   onPressPlanAssignment?: (
     plan: WorkoutPlanTemplate,
-    assignment: WorkoutPlanAssignment
+    assignment: WorkoutPlanAssignment,
+    /** Suggested changes the person accepted for this workout. */
+    changes: SessionAdjustmentChange[]
   ) => void;
   getImageSource?: GetImageSource;
   weightUnit?: 'kg' | 'lbs';
@@ -70,6 +75,16 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
   const [selectedSessionMap, setSelectedSessionMap] = useState<
     Record<string, string>
   >({});
+
+  // Accepted suggestions by day and assignment, so switching session drops
+  // nothing, and a day's changes are never started on another day.
+  const [acceptedChanges, setAcceptedChanges] = useState<
+    Record<string, SessionAdjustmentChange[]>
+  >({});
+  const changeKey = (id: unknown) => `${entryDate}:${String(id)}`;
+  const acceptedFor = (id: unknown): SessionAdjustmentChange[] =>
+    acceptedChanges[changeKey(id)] ?? [];
+  const isToday = entryDate === getTodayDate();
 
   const uncompletedActivePlans = useMemo(
     () =>
@@ -248,7 +263,11 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
                 {onPressPlanAssignment && (
                   <Pressable
                     onPress={() =>
-                      onPressPlanAssignment(plan, currentAssignment)
+                      onPressPlanAssignment(
+                        plan,
+                        currentAssignment,
+                        acceptedFor(currentAssignment.id)
+                      )
                     }
                     accessibilityRole="button"
                     className="px-3.5 py-1.5 rounded-lg flex-row items-center gap-1.5 active:opacity-80 shadow-sm"
@@ -263,6 +282,25 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
                   </Pressable>
                 )}
               </View>
+
+              {/* The labels are about right now, so only for today. */}
+              {onPressPlanAssignment &&
+              isToday &&
+              currentAssignment.workout_preset_id ? (
+                <SessionAdjustmentCard
+                  key={String(currentAssignment.id)}
+                  target={{
+                    workout_plan_assignment_id: Number(currentAssignment.id),
+                  }}
+                  accepted={acceptedFor(currentAssignment.id)}
+                  onAcceptedChange={(changes) =>
+                    setAcceptedChanges((prev) => ({
+                      ...prev,
+                      [changeKey(currentAssignment.id)]: changes,
+                    }))
+                  }
+                />
+              ) : null}
             </View>
           );
         })}

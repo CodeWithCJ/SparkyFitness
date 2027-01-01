@@ -63,6 +63,16 @@ jest.mock('../../src/hooks/useStrengthVolume', () => ({
   }),
 }));
 
+const mockRecovery = jest.fn();
+const mockSetCorrection = jest.fn();
+jest.mock('../../src/hooks/useMuscleRecovery', () => ({
+  useMuscleRecovery: () => ({
+    data: mockRecovery(),
+    corrections: { chest: 'fresh' },
+    setCorrection: mockSetCorrection,
+  }),
+}));
+
 const mockTrainingLoad = jest.fn();
 jest.mock('../../src/hooks/useTrainingLoad', () => ({
   useTrainingLoad: () => mockTrainingLoad(),
@@ -165,6 +175,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 jest.mock('uniwind', () => ({
+  useUniwind: () => ({ theme: 'light' }),
   useCSSVariable: (keys: string | string[]) =>
     Array.isArray(keys) ? keys.map(() => '#111827') : '#111827',
 }));
@@ -310,6 +321,7 @@ describe('ExerciseStatisticsScreen', () => {
     mockVo2Max.mockReturnValue([]);
     mockPowerCurve.mockReturnValue(undefined);
     mockWatchSummary.mockReturnValue(null);
+    mockRecovery.mockReturnValue(undefined);
     mockGender = null;
     mockUseCardioSessions.mockReturnValue(cardioResult());
     mockUseMobilitySessions.mockReturnValue(mobilityResult());
@@ -412,13 +424,50 @@ describe('ExerciseStatisticsScreen', () => {
     const screen = render(<ExerciseStatisticsScreen {...props} />);
     expect(screen.queryByText('Yesterday')).toBeNull();
 
-    fireEvent.press(screen.getByText('Last Trained'));
+    fireEvent.press(screen.getByText('Muscle Recovery'));
     expect(screen.getByText('Yesterday')).toBeTruthy();
     expect(screen.getByText('7 days ago')).toBeTruthy();
 
     fireEvent.press(screen.getByText('Exercise Variety'));
     expect(screen.queryByText('Yesterday')).toBeNull();
     expect(screen.getByText('3 exercises')).toBeTruthy();
+  });
+
+  it('shows recovery labels in words, with the cause and what was not counted', () => {
+    mockRecovery.mockReturnValue({
+      muscles: [
+        {
+          muscle: 'quadriceps',
+          label: 'tired',
+          last_trained_date: '2026-09-27',
+          cause: 'running',
+        },
+        {
+          muscle: 'chest',
+          label: 'fresh',
+          last_trained_date: null,
+          cause: null,
+        },
+      ],
+      unknown_exercises: ['Sled thing'],
+    });
+    const screen = render(<ExerciseStatisticsScreen {...props} />);
+    fireEvent.press(screen.getByText('Muscle Recovery'));
+
+    const quads = within(screen.getByTestId('recovery-row-quadriceps'));
+    // The label itself, then the open picker's options.
+    expect(quads.getAllByText('Tired').length).toBeGreaterThan(0);
+    expect(quads.getByText('Today')).toBeTruthy();
+    expect(quads.getByText(/From running/)).toBeTruthy();
+    const chest = within(screen.getByTestId('recovery-row-chest'));
+    expect(chest.getAllByText('Fresh').length).toBeGreaterThan(0);
+    expect(chest.getByText('Yesterday')).toBeTruthy();
+    expect(chest.getByText(/Set by you for today/)).toBeTruthy();
+    expect(quads.queryByText(/Set by you/)).toBeNull();
+    fireEvent.press(quads.getByText('Recovering'));
+    expect(mockSetCorrection).toHaveBeenCalledWith('quadriceps', 'recovering');
+    expect(screen.getByText('Sled thing')).toBeTruthy();
+    expect(screen.getByText('Unknown')).toBeTruthy();
   });
 
   it('converts volume to the preferred weight unit', () => {

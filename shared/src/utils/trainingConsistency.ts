@@ -21,6 +21,46 @@ export type TrainingConsistencyEntry = MuscleEntry & {
 };
 
 /**
+ * Whether a logged entry is lifting: it has sets and is not cardio, stretching
+ * or flexibility work, or a timed-only set outside a strength or isometric
+ * category. The one rule the consistency view and muscle recovery share.
+ */
+export function isLiftingEntry(entry: TrainingConsistencyEntry): boolean {
+  const modalityOfEntry = resolveExerciseModality(
+    entry.exercise_modality,
+    entry.exercise_category,
+    entry.exercise_equipment
+  );
+  const category = String(entry.exercise_category ?? '')
+    .trim()
+    .toLowerCase();
+  const sets = (entry.sets ?? []) as readonly {
+    reps?: number | string | null;
+    weight?: number | string | null;
+    duration?: number | string | null;
+    distance?: number | string | null;
+  }[];
+  // Sets with only a time or a distance: what a synced run, walk or timed
+  // workout looks like, whatever category the sync gave it.
+  const timedOnly =
+    sets.length > 0 &&
+    sets.every((s) => !Number(s.reps) && !Number(s.weight)) &&
+    sets.some((s) => Number(s.duration) > 0 || Number(s.distance) > 0);
+  const loadedEffort =
+    modalityOfEntry === 'weight_duration' ||
+    modalityOfEntry === 'weight_distance';
+  // Cardio and flexibility work never marks a lifting day. A timed set is a
+  // strength hold (a plank) only in a strength or isometric category.
+  const notLifting =
+    isCardioModality(modalityOfEntry) ||
+    ['cardio', 'stretching', 'flexibility'].includes(category) ||
+    ((modalityOfEntry === 'duration' || timedOnly) &&
+      !loadedEffort &&
+      !['strength', 'isometric', 'isometrics'].includes(category));
+  return sets.length > 0 && !notLifting;
+}
+
+/**
  * Keeps the entries a view counts (#3516). Strength is a workout with sets that
  * is not cardio, so a synced walk or a stretching session does not mark a
  * lifting day. Cardio is a cardio-style exercise, or an activity with no sets.
@@ -32,39 +72,7 @@ export function filterEntriesByModality<T extends TrainingConsistencyEntry>(
 ): T[] {
   if (modality === 'all') return [...entries];
   return entries.filter((entry) => {
-    const modalityOfEntry = resolveExerciseModality(
-      entry.exercise_modality,
-      entry.exercise_category,
-      entry.exercise_equipment
-    );
-    const category = String(entry.exercise_category ?? '')
-      .trim()
-      .toLowerCase();
-    const sets = (entry.sets ?? []) as readonly {
-      reps?: number | string | null;
-      weight?: number | string | null;
-      duration?: number | string | null;
-      distance?: number | string | null;
-    }[];
-    // Sets with only a time or a distance: what a synced run, walk or timed
-    // workout looks like, whatever category the sync gave it.
-    const timedOnly =
-      sets.length > 0 &&
-      sets.every((s) => !Number(s.reps) && !Number(s.weight)) &&
-      sets.some((s) => Number(s.duration) > 0 || Number(s.distance) > 0);
-    const loadedEffort =
-      modalityOfEntry === 'weight_duration' ||
-      modalityOfEntry === 'weight_distance';
-    // Cardio and flexibility work never marks a lifting day. A timed set is a
-    // strength hold (a plank) only in a strength or isometric category.
-    const notLifting =
-      isCardioModality(modalityOfEntry) ||
-      ['cardio', 'stretching', 'flexibility'].includes(category) ||
-      ((modalityOfEntry === 'duration' || timedOnly) &&
-        !loadedEffort &&
-        !['strength', 'isometric', 'isometrics'].includes(category));
-    const hasSets = (entry.sets?.length ?? 0) > 0;
-    const strength = hasSets && !notLifting;
+    const strength = isLiftingEntry(entry);
     return modality === 'strength' ? strength : !strength;
   });
 }

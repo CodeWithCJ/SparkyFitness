@@ -7,7 +7,10 @@ import { useTranslation } from 'react-i18next';
 import { Alert, AppState } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { useIsFocused } from '@react-navigation/native';
-import type { PresetSessionResponse } from '@workspace/shared';
+import type {
+  AppliedSessionChange,
+  PresetSessionResponse,
+} from '@workspace/shared';
 import { useProfile } from './useProfile';
 import { useUpdateWorkoutPreset } from './useWorkoutPresetMutations';
 import { getWorkoutPresetById } from '../services/api/workoutPresetsApi';
@@ -44,6 +47,8 @@ interface UseWorkoutCompletePresetSyncArgs {
   session: PresetSessionResponse;
   sourcePresetId?: number | null;
   sourceServerConfigId?: string | null;
+  /** Suggested changes the workout was started with: never offered. */
+  sessionChanges?: AppliedSessionChange[];
   completedSetIds: CompletedSetMap;
   plannedSetValues: Record<string, AssumedSetValues>;
   /** Live placeholder inputs; see buildPresetUpdateExercises. */
@@ -71,6 +76,7 @@ export function useWorkoutCompletePresetSync({
   session,
   sourcePresetId,
   sourceServerConfigId,
+  sessionChanges,
   completedSetIds,
   plannedSetValues,
   assumeSources,
@@ -145,10 +151,18 @@ export function useWorkoutCompletePresetSync({
             completedSetIds,
             plannedSetValues,
             assumeSources,
+            sessionChanges,
             // Heavier or lighter than the preset is not worth a prompt.
             structureOnly: true,
           }),
-    [sourcePreset, session, completedSetIds, plannedSetValues, assumeSources]
+    [
+      sourcePreset,
+      session,
+      completedSetIds,
+      plannedSetValues,
+      assumeSources,
+      sessionChanges,
+    ]
   );
 
   const applyUpdate = useCallback(async (): Promise<boolean> => {
@@ -205,7 +219,8 @@ export function useWorkoutCompletePresetSync({
           session,
           sourcePreset,
           translate,
-          completedSetIds
+          completedSetIds,
+          sessionChanges
         ),
       update: applyUpdate,
     });
@@ -216,6 +231,7 @@ export function useWorkoutCompletePresetSync({
     applyUpdate,
     session,
     completedSetIds,
+    sessionChanges,
   ]);
 
   useEffect(() => {

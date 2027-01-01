@@ -1,6 +1,9 @@
 import express, { RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import {
+  muscleRecoveryResponseSchema,
+  sessionAdjustmentRequestSchema,
+  sessionAdjustmentResponseSchema,
   updateWorkoutSessionFeedbackRequestSchema,
   workoutCoachingSettingsUpdateSchema,
   workoutCoachingSignalsQuerySchema,
@@ -19,6 +22,11 @@ import {
   updateWorkoutSessionFeedback,
 } from '../../services/workoutCoachingService.js';
 import { getWorkoutCoachingSignals } from '../../services/adaptiveWorkoutService.js';
+import { getMuscleRecovery } from '../../services/muscleRecoveryService.js';
+import {
+  PlannedWorkoutNotFoundError,
+  getSessionAdjustment,
+} from '../../services/sessionAdjustmentService.js';
 
 const router = express.Router();
 
@@ -49,13 +57,13 @@ function sendKnownError(res: Response, error: unknown): boolean {
  *       - cookieAuth: []
  *     responses:
  *       200:
- *         description: '{ adaptive_suggestions: boolean, variation_suggestions: boolean }'
+ *         description: '{ adaptive_suggestions: boolean, variation_suggestions: boolean, session_adjustments: boolean }'
  *       401:
  *         description: Unauthenticated.
  *   put:
- *     summary: Turn adaptive or variation workout suggestions on or off
+ *     summary: Turn workout suggestions on or off
  *     tags: [Exercise & Workouts]
- *     description: Owner only; a delegate acting for someone else gets 403. Only the switches sent change; the other keeps its stored value.
+ *     description: Owner only; a delegate acting for someone else gets 403. Only the switches sent change; the others keep their stored value.
  *     security:
  *       - cookieAuth: []
  *     requestBody:
@@ -69,9 +77,12 @@ function sendKnownError(res: Response, error: unknown): boolean {
  *                 type: boolean
  *               variation_suggestions:
  *                 type: boolean
+ *               session_adjustments:
+ *                 type: boolean
+ *                 description: Suggest changes to a planned workout before it starts; no effect while adaptive_suggestions is off.
  *     responses:
  *       200:
- *         description: The saved settings, { adaptive_suggestions, variation_suggestions }.
+ *         description: The saved settings, { adaptive_suggestions, variation_suggestions, session_adjustments }.
  *       400:
  *         description: Invalid body.
  *       403:
@@ -315,5 +326,117 @@ const getSignalsHandler: RequestHandler = async (req, res, next) => {
 };
 
 router.get('/signals', checkPermissionMiddleware('diary'), getSignalsHandler);
+
+/**
+ * @swagger
+ * /v2/workout-coaching/recovery:
+ *   get:
+ *     summary: How recovered each muscle is
+ *     tags: [Exercise & Workouts]
+ *     description: |
+ *       An estimate from the last 7 days of lifting and running. Every known muscle is `fresh`, `recovering` or
+ *       `tired`, with the last day it was worked and what most of the tiredness comes from (`lifting` or
+ *       `running`, null when fresh). `unknown_exercises` names exercises done in that time whose muscles are not
+ *       recognised, so they are not counted. Workouts a plan only prefilled are ignored.
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: '{ muscles: [{ muscle, label, last_trained_date, cause }], unknown_exercises: [string] }'
+ *       401:
+ *         description: Unauthenticated.
+ *       403:
+ *         description: No diary permission for this user.
+ */
+const getRecoveryHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const recovery = await getMuscleRecovery(
+      req.userId,
+      req.authenticatedUserId
+    );
+    res.status(200).json(muscleRecoveryResponseSchema.parse(recovery));
+  } catch (error) {
+    next(error);
+  }
+};
+
+router.get('/recovery', checkPermissionMiddleware('diary'), getRecoveryHandler);
+
+/**
+ * @swagger
+ * /v2/workout-coaching/session-adjustment:
+ *   post:
+ *     summary: Suggested changes to a planned workout
+ *     tags: [Exercise & Workouts]
+ *     description: |
+ *       Suggests replacing, shortening or skipping exercises whose main muscle is still tired and, when `minutes`
+ *       is sent, shortening or skipping accessories until the workout fits. When the owner's own Recovery score is
+ *       low today, they are also offered fewer sets of the rest; someone acting for them never sees that. Nothing is saved and the saved workout never changes.
+ *       `available` is false when the person turned adaptive suggestions or `session_adjustments` off, for timed formats (EMOM, Tabata,
+ *       AMRAP, intervals) and for a planned session made of several plan assignments.
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             description: Send exactly one of workout_preset_id and workout_plan_assignment_id.
+ *             properties:
+ *               workout_preset_id:
+ *                 type: integer
+ *               workout_plan_assignment_id:
+ *                 type: integer
+ *               minutes:
+ *                 type: integer
+ *                 minimum: 10
+ *                 maximum: 300
+ *               corrections:
+ *                 type: object
+ *                 description: Recovery labels the person corrected for today, by muscle.
+ *                 additionalProperties:
+ *                   type: string
+ *                   enum: [fresh, recovering, tired]
+ *     responses:
+ *       200:
+ *         description: The suggested changes, { available, changes, fits_time, estimated_minutes }.
+ *       400:
+ *         description: Invalid body.
+ *       403:
+ *         description: No diary permission for this user.
+ *       404:
+ *         description: No such workout or plan assignment.
+ */
+const postSessionAdjustmentHandler: RequestHandler = async (req, res, next) => {
+  const body = sessionAdjustmentRequestSchema.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({
+      error: 'Invalid request body',
+      details: body.error.flatten().fieldErrors,
+    });
+    return;
+  }
+  try {
+    const adjustment = await getSessionAdjustment(
+      req.userId,
+      req.authenticatedUserId,
+      body.data
+    );
+    res.status(200).json(sessionAdjustmentResponseSchema.parse(adjustment));
+  } catch (error) {
+    if (error instanceof PlannedWorkoutNotFoundError) {
+      res.status(404).json({ error: error.message });
+      return;
+    }
+    next(error);
+  }
+};
+
+router.post(
+  '/session-adjustment',
+  checkPermissionMiddleware('diary'),
+  postSessionAdjustmentHandler
+);
 
 export default router;

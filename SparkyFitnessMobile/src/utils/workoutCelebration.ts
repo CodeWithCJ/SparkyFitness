@@ -29,6 +29,7 @@ export function buildWorkoutCelebration(
     finishedAt,
     sourcePresetId: state.sourcePresetId,
     sourceServerConfigId: state.sourceServerConfigId,
+    sessionChanges: state.sessionChanges,
     plannedSetValues: state.plannedSetValues,
     previousSessionSets: state.previousSessionSets,
     earlierSessionSets: state.earlierSessionSets,

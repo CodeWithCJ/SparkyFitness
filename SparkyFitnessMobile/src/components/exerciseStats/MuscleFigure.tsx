@@ -43,11 +43,15 @@ export function muscleKeysForSide(figure: BodyFigure, side: FigureSide) {
   );
 }
 
+const NO_SETS: Record<string, number> = {};
+
 interface MuscleFigureProps {
   figure: BodyFigure;
   side?: FigureSide;
   height?: number;
-  setsByMuscle: Record<string, number>;
+  /** Region colours that replace the heat levels, e.g. recovery labels. */
+  colorByMuscle?: Record<string, string>;
+  setsByMuscle?: Record<string, number>;
   selectedKey: string | null;
   onSelect?: (key: string) => void;
   accessibilityLabel: string;
@@ -62,7 +66,8 @@ const MuscleFigure: React.FC<MuscleFigureProps> = ({
   figure,
   side = 'both',
   height,
-  setsByMuscle,
+  colorByMuscle,
+  setsByMuscle = NO_SETS,
   selectedKey,
   onSelect,
   accessibilityLabel,
@@ -150,9 +155,11 @@ const MuscleFigure: React.FC<MuscleFigureProps> = ({
                 key={index}
                 d={path.d}
                 fill={
-                  path.level > 0
-                    ? MUSCLE_HEAT_COLORS[path.level - 1]
-                    : emptyFill
+                  colorByMuscle
+                    ? ((muscle && colorByMuscle[muscle]) ?? emptyFill)
+                    : path.level > 0
+                      ? MUSCLE_HEAT_COLORS[path.level - 1]
+                      : emptyFill
                 }
                 stroke={selected ? selectedStroke : regionStroke}
                 strokeWidth={selected ? 1.75 : 0.5}

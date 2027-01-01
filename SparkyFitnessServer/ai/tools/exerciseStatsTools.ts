@@ -2,6 +2,7 @@ import { tool } from 'ai';
 import {
   kgInUnit,
   type RunReview,
+  type SessionAdjustmentResponse,
   type StrengthVolume,
   type TrainingLoad,
   type TrainingReview,
@@ -16,6 +17,11 @@ import { log } from '../../config/logging.js';
 import exerciseStatsService from '../../services/exerciseStatsService.js';
 import preferenceService from '../../services/preferenceService.js';
 import reportService from '../../services/reportService.js';
+import {
+  PlannedWorkoutNotFoundError,
+  getSessionAdjustment,
+  getTodaysSessionAdjustment,
+} from '../../services/sessionAdjustmentService.js';
 import runReviewService from '../../services/runReviewService.js';
 import trainingReviewService from '../../services/trainingReviewService.js';
 import vo2MaxReviewService, {
@@ -43,6 +49,8 @@ import { actorUserIdFor } from '../../db/poolManager.js';
 const VALID_ACTIONS = [...EXERCISE_STATS_ACTIONS];
 
 function inferAction(args: Record<string, unknown>): string {
+  if (args.workout_preset_id !== undefined || args.minutes !== undefined)
+    return 'session_adjustment';
   if (args.search_keyword !== undefined || args.distance_standard !== undefined)
     return 'query_activities';
   return 'stats_summary';
@@ -349,11 +357,44 @@ function formatStrengthVolume(volume: StrengthVolume): string {
   return lines.join('\n');
 }
 
+function formatSessionAdjustment(
+  adjustment: SessionAdjustmentResponse | null
+): string {
+  if (!adjustment) return 'No planned workout for today.';
+  if (!adjustment.available) {
+    return 'This workout is not adjusted: these suggestions are turned off in the workout settings, it is a timed format, or the session is made of several plan entries.';
+  }
+  const lines = adjustment.changes.map((change) => {
+    const reason =
+      change.reason === 'short_on_time'
+        ? 'short on time'
+        : change.run
+          ? `fresh legs for the ${change.run.kind} run ${['today', 'tomorrow', 'in two days'][change.run.days_ahead]}`
+          : change.reason === 'low_readiness'
+            ? 'Seven-night recovery trend is low'
+            : `${change.muscle} still tired${change.cause ? ` from ${change.cause}` : ''}`;
+    if (change.kind === 'fewer_sets') {
+      return `- **${change.exercise_name}**: ${change.sets} working sets instead of ${change.planned_sets} (${reason})`;
+    }
+    return change.replacement
+      ? `- Replace **${change.exercise_name}** with **${change.replacement.exercise_name}** (${reason})`
+      : `- Skip **${change.exercise_name}** (${reason})`;
+  });
+  return [
+    '# Suggested changes to the workout',
+    '',
+    ...(lines.length > 0 ? lines : ['None. Do the workout as planned.']),
+    '',
+    `About ${adjustment.estimated_minutes} minutes.${adjustment.fits_time === false ? ' It still does not fit the time given.' : ''}`,
+    'Suggestions only: nothing was saved. The user accepts them in the app before starting.',
+  ].join('\n');
+}
+
 export function buildExerciseStatsTools(userId: string, tz: string) {
   return {
     sparky_get_exercise_stats: tool({
       description:
-        'Read exercise analytics. Use category "mobility" or "cardio" in stats_summary or query_activities to match the corresponding report view, including synced workouts. Read aggregated stats over an interval (stats_summary), advanced activity search (query_activities), personal records / best efforts (personal_records), and matched course groupings (matched_courses), and a training review of recent strength work (training_review: sessions per week, stalled lifts, effort, muscle coverage; optional window_days 7-90, default 28), and a run review (run_review: runs per week, weekly distance and jumps, pace against the period before, training load and recovery; optional window_days 7-90, default 28), and a VO2 max review (vo2_max_review: the latest device reading, its change over the window, a rating for the user age and sex, a fitness age estimate, and the run-based estimate kept apart; optional window_days 14-365, default 90), and weekly hard sets per muscle for this and last week against a 10-20 range plus a deload suggestion (strength_volume). Read-only: a deload suggestion never changes a plan.',
+        'Read exercise analytics. Use category "mobility" or "cardio" in stats_summary or query_activities to match the corresponding report view, including synced workouts. Read aggregated stats over an interval (stats_summary), advanced activity search (query_activities), personal records / best efforts (personal_records), and matched course groupings (matched_courses), and a training review of recent strength work (training_review: sessions per week, stalled lifts, effort, muscle coverage; optional window_days 7-90, default 28), and a run review (run_review: runs per week, weekly distance and jumps, pace against the period before, training load and recovery; optional window_days 7-90, default 28), and a VO2 max review (vo2_max_review: the latest device reading, its change over the window, a rating for the user age and sex, a fitness age estimate, and the run-based estimate kept apart; optional window_days 14-365, default 90), and weekly hard sets per muscle for this and last week against a 10-20 range plus a deload suggestion (strength_volume), and suggested changes to a planned workout (session_adjustment: replacements or skips for tired muscles, and skips to fit optional minutes; uses the planned workout for today unless workout_preset_id is given). Read-only: a deload suggestion never changes a plan.',
       inputSchema: exerciseStatsInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -490,6 +531,21 @@ export function buildExerciseStatsTools(userId: string, tz: string) {
               );
               return formatStrengthVolume(volume);
             }
+            case 'session_adjustment': {
+              const { workout_preset_id: presetId, minutes } = args;
+              return formatSessionAdjustment(
+                presetId === undefined
+                  ? await getTodaysSessionAdjustment(
+                      userId,
+                      actorUserIdFor(userId),
+                      minutes
+                    )
+                  : await getSessionAdjustment(userId, actorUserIdFor(userId), {
+                      workout_preset_id: presetId,
+                      minutes,
+                    })
+              );
+            }
             case 'matched_courses': {
               const result: MatchedCoursesResponse =
                 await exerciseStatsService.getMatchedCourses(
@@ -510,6 +566,9 @@ export function buildExerciseStatsTools(userId: string, tz: string) {
               );
           }
         } catch (error) {
+          if (error instanceof PlannedWorkoutNotFoundError) {
+            return error.message;
+          }
           log('error', '[Exercise Stats Tool] Error:', error);
           return ERRORS.DB_ERROR(error);
         }

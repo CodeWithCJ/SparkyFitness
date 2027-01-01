@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import { exerciseWeightUnit } from './exerciseUnits';
 import type {
+  AppliedSessionChange,
   ExerciseEntrySetRequest,
   ExerciseEntrySetResponse,
   ExerciseModality,
@@ -47,6 +48,7 @@ import {
   resolveAssumedSetValues,
   resolveLiveAssumedSetValues,
   buildPresetStartExercises,
+  undoSessionAdjustment,
   makeDefaultStartSet as makeSharedDefaultStartSet,
   exerciseDistanceDecimals,
   exerciseDistanceFromKm,
@@ -2809,6 +2811,8 @@ export function buildPresetUpdateExercises(
      * so a lifter who just loaded more weight is not asked about it.
      */
     structureOnly?: boolean;
+    /** Suggested changes the workout was started with; put back first. */
+    sessionChanges?: readonly AppliedSessionChange[];
   }
 ): WorkoutPresetExercisePayload[] | null {
   // An exercise whose library row has been deleted cannot go into a preset at
@@ -2997,14 +3001,40 @@ export function buildPresetUpdateExercises(
     }
   );
 
+  // A change is recorded by position. When the saved workout was reordered
+  // since (or a change has no exercise recorded), what it replaced cannot be
+  // told from the person's own edit, so nothing is offered.
+  const changes = opts.sessionChanges ?? [];
+  const repeats = (id: string) =>
+    fromPreset.filter((exercise) => exercise.exercise_id === id).length > 1;
+  const replacedTwice = (id: string | null) =>
+    id !== null &&
+    fromSession.filter((exercise) => exercise.exercise_id === id).length > 1;
+  if (
+    changes.some(
+      (change) =>
+        change.exerciseId === undefined ||
+        fromPreset[change.position]?.exercise_id !== change.exerciseId ||
+        // Two rows of one exercise cannot be told apart once one is removed.
+        repeats(change.exerciseId) ||
+        // Nor which of two rows of the suggested exercise was the suggestion.
+        replacedTwice(change.replacementExerciseId)
+    )
+  ) {
+    return null;
+  }
+  const performed = undoSessionAdjustment(fromSession, fromPreset, changes).map(
+    (exercise, index) => ({ ...exercise, sort_order: index })
+  );
+
   const equivalent =
-    fromSession.length === fromPreset.length &&
-    fromSession.every((exercise, i) =>
+    performed.length === fromPreset.length &&
+    performed.every((exercise, i) =>
       opts.structureOnly
         ? canonicalExerciseStructureEqual(exercise, fromPreset[i])
         : canonicalExercisesEqual(exercise, fromPreset[i])
     );
-  return equivalent ? null : fromSession;
+  return equivalent ? null : performed;
 }
 
 /** The heart-rate figures a workout can show, or null when it carries none. */

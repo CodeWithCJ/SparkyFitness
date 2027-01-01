@@ -5,6 +5,7 @@ import {
   exerciseHistoryQueryKey,
   exerciseStatsQueryKeyRoot,
   mobilitySessionsRootQueryKey,
+  muscleRecoveryQueryKey,
   suggestedExercisesQueryKey,
   workoutSessionQueryKeyRoot,
 } from '../../src/hooks/queryKeys';
@@ -44,6 +45,9 @@ describe('invalidateExerciseCache', () => {
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: mobilitySessionsRootQueryKey,
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: muscleRecoveryQueryKey,
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: ['activeWorkoutPlan'],

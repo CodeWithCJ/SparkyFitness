@@ -30,6 +30,12 @@ jest.mock('@/hooks/Reports/useReports', () => ({
   useFitnessFatigue: () => mockNoData(),
   useRunEstimates: () => mockNoData(),
   useWorkoutDays: () => mockNoData(),
+  useMuscleRecovery: () => ({
+    data: undefined,
+    isLoading: false,
+    corrections: {},
+    setCorrection: jest.fn(),
+  }),
 }));
 jest.mock('@/hooks/Reports/useExerciseStats', () => ({
   useExerciseStatsSummary: () => mockNoData(),

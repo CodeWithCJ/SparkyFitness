@@ -16,6 +16,7 @@ import { useToday } from '../hooks/useDeviceClock';
 import { useExerciseDashboard } from '../hooks/useExerciseDashboard';
 import { useTrainingConsistency } from '../hooks/useTrainingConsistency';
 import { useStrengthVolume } from '../hooks/useStrengthVolume';
+import { useMuscleRecovery } from '../hooks/useMuscleRecovery';
 import { useCardioSessions } from '../hooks/useCardioSessions';
 import { useMobilitySessions } from '../hooks/useMobilitySessions';
 import { useRunningTrends } from '../hooks/useRunningTrends';
@@ -61,6 +62,7 @@ import { useFitnessFatigue } from '../hooks/useFitnessFatigue';
 import MuscleFigure, {
   MUSCLE_HEAT_COLORS,
 } from '../components/exerciseStats/MuscleFigure';
+import MuscleRecoveryPanel from '../components/exerciseStats/MuscleRecoveryPanel';
 import type { CustomRange, ReportRange } from '../utils/trendRange';
 import { getTodayDate } from '../utils/dateUtils';
 import { runFormTrend } from '../utils/runningForm';
@@ -79,24 +81,6 @@ type StatisticsView = 'strength' | 'cardio' | 'mobility';
 
 const muscleLabel = (t: TFunction, name: string) =>
   localizeExerciseTaxonomyValue(t, 'muscle', name);
-
-const recoveryLabel = (t: TFunction, daysAgo: number | null, date: string) => {
-  if (daysAgo === null) return date;
-  if (daysAgo <= 0) {
-    return t('exerciseStatistics.recovery.today', { defaultValue: 'Today' });
-  }
-  if (daysAgo === 1) {
-    return t('exerciseStatistics.recovery.yesterday', {
-      defaultValue: 'Yesterday',
-    });
-  }
-  return t('exerciseStatistics.recovery.daysAgo', {
-    count: daysAgo,
-    defaultValue: '{{count}} days ago',
-    defaultValue_one: '{{count}} day ago',
-    defaultValue_other: '{{count}} days ago',
-  });
-};
 
 const StatTile: React.FC<{ label: string; value: string; unit?: string }> = ({
   label,
@@ -164,6 +148,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   // Under Strength only lifting days count; a walk or stretching does not (#3516).
   const consistency = useTrainingConsistency('strength');
   const strengthVolume = useStrengthVolume();
+  const recovery = useMuscleRecovery();
   const trainingLoad = useTrainingLoad();
   const runEstimates = useRunEstimates();
   const fitnessFatigue = useFitnessFatigue();
@@ -214,8 +199,13 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
     [setsByMuscle]
   );
   const recoveryRows = useMemo(
-    () => muscleRecoveryRows(data?.recoveryData ?? {}, getTodayDate()),
-    [data]
+    () =>
+      muscleRecoveryRows(
+        data?.recoveryData ?? {},
+        recovery.data,
+        getTodayDate()
+      ),
+    [data, recovery.data]
   );
   const varietyRows = useMemo(
     () => rankedMuscleValues(data?.exerciseVarietyData ?? {}),
@@ -724,21 +714,20 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
               })}
             </Text>
             <CollapsibleSection
-              title={t('exerciseStatistics.analysis.recovery', {
-                defaultValue: 'Last Trained',
+              title={t('exerciseStatistics.analysis.muscleRecovery', {
+                defaultValue: 'Muscle Recovery',
               })}
               expanded={openSection === 'recovery'}
               onToggle={() => toggleSection('recovery')}
               itemCount={recoveryRows.length}
             >
-              {recoveryRows.map((row, index) => (
-                <ValueRow
-                  key={row.name}
-                  label={muscleLabel(t, row.name)}
-                  value={recoveryLabel(t, row.daysAgo, row.lastDate)}
-                  last={index === recoveryRows.length - 1}
-                />
-              ))}
+              <MuscleRecoveryPanel
+                rows={recoveryRows}
+                recovery={recovery.data}
+                corrections={recovery.corrections}
+                onCorrect={recovery.setCorrection}
+                figure={figure}
+              />
             </CollapsibleSection>
             <CollapsibleSection
               title={t('exerciseStatistics.analysis.variety', {

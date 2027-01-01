@@ -37,6 +37,8 @@ export const exerciseEntriesSchema = z.object({
   exercise_preset_entry_id: z.string().nullable(),
   sort_order: z.number().nullable(),
   superset_group: z.number().nullable(),
+  // Optional: entry payloads built by clients and imports omit it.
+  planned_set_count: z.number().nullable().optional(),
   modality: z.string().nullable(),
   health_activity_type: z.string().nullable(),
   // Optional: entry payloads built by clients and imports omit it, and the
@@ -136,6 +138,7 @@ export const exerciseEntriesInitializerSchema = z.object({
   exercise_preset_entry_id: z.string().optional().nullable(),
   sort_order: z.number().optional().nullable(),
   superset_group: z.number().optional().nullable(),
+  planned_set_count: z.number().optional().nullable(),
   modality: z.string().optional().nullable(),
   health_activity_type: z.string().optional().nullable(),
   load_convention: z.string().optional(),

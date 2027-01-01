@@ -15,7 +15,10 @@ import {
   saveWorkoutCoachingSettings,
   saveWorkoutSessionFeedback,
 } from '@/api/Exercises/workoutCoaching';
-import { workoutCoachingKeys } from '@/api/keys/exercises';
+import {
+  sessionAdjustmentKeys,
+  workoutCoachingKeys,
+} from '@/api/keys/exercises';
 
 // Typing a note should not send a request per keystroke.
 const SAVE_DEBOUNCE_MS = 600;
@@ -146,6 +149,7 @@ export const useUpdateWorkoutCoachingSettings = () => {
       queryClient.invalidateQueries({
         queryKey: workoutCoachingKeys.suggestions(),
       });
+      queryClient.invalidateQueries({ queryKey: sessionAdjustmentKeys.all });
     },
     meta: {
       successMessage: t('workoutCoaching.settingsSaved', 'Settings saved'),

@@ -3,9 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { Alert, View, Text, ScrollView } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import Toast from 'react-native-toast-message';
+import { adjustSession, type SessionAdjustmentChange } from '@workspace/shared';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Button from '../components/ui/Button';
 import ActiveWorkoutExerciseCard from '../components/ActiveWorkoutExerciseCard';
+import SessionAdjustmentCard from '../components/SessionAdjustmentCard';
 import { MetricColumnMenu } from '../components/WorkoutMenus';
 import { type AnchorRect } from '../components/AnchoredMenu';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
@@ -201,17 +203,27 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
 
   const { startLiveWorkout, isStarting } = useStartLiveWorkout(navigation);
 
+  const [acceptedChanges, setAcceptedChanges] = useState<
+    SessionAdjustmentChange[]
+  >([]);
+
   const handleStartWorkout = useCallback(() => {
+    const { exercises, applied } = adjustSession(
+      preset.exercises ?? [],
+      acceptedChanges
+    );
+    const adjusted = { ...preset, exercises };
     void startLiveWorkout({
       name: preset.name,
-      exercises: buildPresetStartExercisesPayload(preset),
-      exerciseConfigs: buildPresetLiveExerciseConfigs(preset),
+      exercises: buildPresetStartExercisesPayload(adjusted),
+      exerciseConfigs: buildPresetLiveExerciseConfigs(adjusted),
       sourcePresetId: preset.id,
       presetDescription: preset.description ?? null,
+      sessionChanges: applied,
       workoutFormat: preset.workout_format ?? 'standard',
       timeCapSeconds: preset.time_cap_seconds ?? null,
     });
-  }, [startLiveWorkout, preset]);
+  }, [startLiveWorkout, preset, acceptedChanges]);
 
   const navigateToPresetWorkout = useCallback(() => {
     navigation.navigate('WorkoutAdd', {
@@ -490,6 +502,14 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
             );
           })}
         </View>
+
+        {exerciseCount > 0 && (
+          <SessionAdjustmentCard
+            target={{ workout_preset_id: preset.id }}
+            accepted={acceptedChanges}
+            onAcceptedChange={setAcceptedChanges}
+          />
+        )}
 
         <Button
           variant="primary"

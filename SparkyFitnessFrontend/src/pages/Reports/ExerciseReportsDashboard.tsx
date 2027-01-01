@@ -13,6 +13,7 @@ import { workoutHeatmapWindow } from '@/utils/workoutHeatmap';
 import {
   useTrainingConsistency,
   useStrengthVolume,
+  useMuscleRecovery,
   useFitnessFatigue,
   useRunEstimates,
   useWorkoutDays,
@@ -203,6 +204,11 @@ const ExerciseReportsDashboard = ({
     viewMode === 'strength' ? 'strength' : 'all'
   );
   const { data: strengthVolume } = useStrengthVolume(activeUserId);
+  const {
+    data: muscleRecovery,
+    corrections: recoveryCorrections,
+    setCorrection: setRecoveryCorrection,
+  } = useMuscleRecovery(activeUserId);
   const { data: fitnessFatigue } = useFitnessFatigue(activeUserId);
   const { data: runEstimates } = useRunEstimates(activeUserId);
   const { data: profile } = useProfileQuery(activeUserId ?? undefined);
@@ -423,11 +429,16 @@ const ExerciseReportsDashboard = ({
         ) : null;
       }
       case 'muscleGroupRecovery': {
-        const recoveryData = exerciseDashboardData?.recoveryData;
-        return recoveryData && Object.keys(recoveryData).length > 0 ? (
+        const recoveryData = exerciseDashboardData?.recoveryData ?? {};
+        // Labels are about now, so recent work shows whatever the dates.
+        return Object.keys(recoveryData).length > 0 ||
+          muscleRecovery?.muscles.some((row) => row.last_trained_date) ? (
           <MuscleGroupRecoveryTracker
             key="muscleGroupRecovery"
             recoveryData={recoveryData}
+            recovery={muscleRecovery}
+            corrections={recoveryCorrections}
+            onCorrect={setRecoveryCorrection}
           />
         ) : null;
       }

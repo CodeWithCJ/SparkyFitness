@@ -4,9 +4,11 @@ import {
   getSessionFeedbackRows,
   getAdaptiveSuggestionsSetting,
   getSessionOwnership,
+  getSessionAdjustmentsSetting,
   getVariationSuggestionsSetting,
   replaceSessionFeedback,
   setAdaptiveSuggestionsSetting,
+  setSessionAdjustmentsSetting,
   setVariationSuggestionsSetting,
 } from '../models/workoutFeedbackRepository.js';
 import {
@@ -27,7 +29,9 @@ vi.mock('../models/workoutFeedbackRepository.js', () => ({
   getExerciseEntrySessionId: vi.fn(),
   getAdaptiveSuggestionsSetting: vi.fn(),
   setAdaptiveSuggestionsSetting: vi.fn(),
+  getSessionAdjustmentsSetting: vi.fn(),
   getVariationSuggestionsSetting: vi.fn(),
+  setSessionAdjustmentsSetting: vi.fn(),
   setVariationSuggestionsSetting: vi.fn(),
 }));
 
@@ -264,13 +268,19 @@ describe('setWorkoutFeedbackForEntry', () => {
 });
 
 describe('workout coaching settings (#3167)', () => {
-  it('answers both switches', async () => {
+  beforeEach(() => {
+    vi.mocked(getSessionAdjustmentsSetting).mockResolvedValue(true);
+    vi.mocked(setSessionAdjustmentsSetting).mockClear();
+  });
+
+  it('answers every switch', async () => {
     vi.mocked(getAdaptiveSuggestionsSetting).mockResolvedValue(true);
     vi.mocked(getVariationSuggestionsSetting).mockResolvedValue(false);
 
     await expect(getWorkoutCoachingSettings('u1', 'u1')).resolves.toEqual({
       adaptive_suggestions: true,
       variation_suggestions: false,
+      session_adjustments: true,
     });
   });
 
@@ -286,6 +296,7 @@ describe('workout coaching settings (#3167)', () => {
     ).resolves.toEqual({
       adaptive_suggestions: true,
       variation_suggestions: false,
+      session_adjustments: true,
     });
     expect(setVariationSuggestionsSetting).toHaveBeenCalledWith('u1', false);
   });
@@ -299,6 +310,7 @@ describe('workout coaching settings (#3167)', () => {
     ).resolves.toEqual({
       adaptive_suggestions: false,
       variation_suggestions: false,
+      session_adjustments: true,
     });
     expect(setVariationSuggestionsSetting).not.toHaveBeenCalled();
   });
@@ -313,7 +325,27 @@ describe('workout coaching settings (#3167)', () => {
     ).resolves.toEqual({
       adaptive_suggestions: false,
       variation_suggestions: true,
+      session_adjustments: true,
     });
     expect(setAdaptiveSuggestionsSetting).not.toHaveBeenCalled();
+  });
+
+  it('turns only the suggested changes off when only that is sent', async () => {
+    vi.mocked(setAdaptiveSuggestionsSetting).mockClear();
+    vi.mocked(setVariationSuggestionsSetting).mockClear();
+    vi.mocked(getAdaptiveSuggestionsSetting).mockResolvedValue(true);
+    vi.mocked(getVariationSuggestionsSetting).mockResolvedValue(true);
+    vi.mocked(setSessionAdjustmentsSetting).mockResolvedValue(false);
+
+    await expect(
+      updateWorkoutCoachingSettings('u1', { session_adjustments: false })
+    ).resolves.toEqual({
+      adaptive_suggestions: true,
+      variation_suggestions: true,
+      session_adjustments: false,
+    });
+    expect(setSessionAdjustmentsSetting).toHaveBeenCalledWith('u1', false);
+    expect(setAdaptiveSuggestionsSetting).not.toHaveBeenCalled();
+    expect(setVariationSuggestionsSetting).not.toHaveBeenCalled();
   });
 });

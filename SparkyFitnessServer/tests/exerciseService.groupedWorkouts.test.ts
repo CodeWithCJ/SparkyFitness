@@ -2885,12 +2885,12 @@ describe('_createExerciseEntryWithClient id threading', () => {
       /INSERT INTO exercise_entries/.test(sql)
     );
     expect(insert).toBeDefined();
-    expect(insert!.sql).toContain('$80');
+    expect(insert!.sql).toContain('$81');
     expect(insert!.sql).toContain('modality');
     expect(insert!.sql).toContain(', id)');
-    // $80 is the last param — the client uuid (after shoe_id, bike_id, bodyweight_percentage).
-    expect(insert!.params).toHaveLength(80);
-    expect(insert!.params[79]).toBe('client-uuid-1');
+    // $81 is the last param — the client uuid (after shoe_id, bike_id, bodyweight_percentage, planned_set_count).
+    expect(insert!.params).toHaveLength(81);
+    expect(insert!.params[80]).toBe('client-uuid-1');
   });
 
   it('omits the id column when no id is provided (defaults to gen_random_uuid)', async () => {
@@ -2907,9 +2907,9 @@ describe('_createExerciseEntryWithClient id threading', () => {
       /INSERT INTO exercise_entries/.test(sql)
     );
     expect(insert).toBeDefined();
-    expect(insert!.sql).not.toContain('$80');
-    expect(insert!.sql).not.toMatch(/bodyweight_percentage, id\)/);
-    expect(insert!.params).toHaveLength(79);
+    expect(insert!.sql).not.toContain('$81');
+    expect(insert!.sql).not.toMatch(/planned_set_count, id\)/);
+    expect(insert!.params).toHaveLength(80);
   });
 });
 
@@ -2976,7 +2976,7 @@ describe('_createExerciseEntryWithClient default shoe', () => {
     );
 
     expect(insertOf(client).sql).toContain(
-      'health_activity_type, shoe_id, bike_id, bodyweight_percentage)'
+      'health_activity_type, shoe_id, bike_id, bodyweight_percentage, planned_set_count)'
     );
     expect(insertOf(client).params[76]).toBe('shoe-1');
     const shoeQuery = shoeQueryOf(client)!;
