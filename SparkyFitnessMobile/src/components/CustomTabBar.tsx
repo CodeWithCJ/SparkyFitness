@@ -18,7 +18,7 @@ import Icon, { type IconName } from './Icon';
 
 export const TAB_BAR_HEIGHT = 56;
 const ADD_WIDTH = 64;
-const TAB_PEEK = 32;
+const SINGLE_TAB_PEEK = 32;
 
 const TAB_ICONS: Record<string, IconName> = {
   Dashboard: 'tab-dashboard',
@@ -63,13 +63,20 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
   const preferredWidth = 62 * fontScale + 8;
   // Let neighboring labels share space without shifting the Add button.
   const shareSpace = !scrollable && addIndex >= 0 && perTab < preferredWidth;
-  // Show the next tab's leading icon as a scroll cue when there is room.
   const viewport = available - (addIndex < 0 ? 0 : ADD_WIDTH);
+  // A stacked tab needs half a slot to reach its centered icon.
+  const peekFraction = 0.5;
   const visible = Math.max(
     1,
-    Math.floor((viewport - TAB_PEEK) / preferredWidth)
+    Math.floor(viewport / preferredWidth - peekFraction)
   );
-  const labelWidth = Math.max(1, (viewport - TAB_PEEK) / visible);
+  const labelWidth = Math.max(
+    1,
+    visible > 1
+      ? viewport / (visible + peekFraction)
+      : viewport - SINGLE_TAB_PEEK
+  );
+  const tabPeek = visible > 1 ? labelWidth * peekFraction : SINGLE_TAB_PEEK;
 
   // Reveal the selected tab when another screen changes the active route.
   const selectedIndex =
@@ -242,7 +249,7 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
             }}
             testID="scrollable-tabs"
             className="flex-1"
-            contentContainerStyle={{ paddingEnd: TAB_PEEK }}
+            contentContainerStyle={{ paddingEnd: tabPeek }}
           >
             {buttons.filter((_, index) => index !== addIndex)}
           </ScrollView>

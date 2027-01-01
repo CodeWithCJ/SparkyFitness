@@ -224,10 +224,41 @@ describe('CustomTabBar', () => {
   );
 
   it.each([
-    ['android', false, 0, 264],
-    ['android', true, 264, 0],
-    ['ios', false, 0, 264],
-    ['ios', true, 264, 0],
+    [360, 1.75],
+    [390, 1.9],
+    [768, 3.571],
+  ])(
+    'shows part of the next centered icon with two full tabs at %i / %f',
+    (width, fontScale) => {
+      jest
+        .spyOn(Dimensions, 'get')
+        .mockReturnValue({ ...frame, width, scale: 3, fontScale });
+      const screen = render(
+        <SafeAreaProvider
+          initialMetrics={{ insets, frame: { ...frame, width } }}
+        >
+          <CustomTabBar {...createProps()} />
+        </SafeAreaProvider>
+      );
+      const tabs = screen.getByTestId('scrollable-tabs');
+      const slotWidth = tabs.props.snapToInterval;
+      const peek = width - 64 - 2 * slotWidth;
+      expect(slotWidth).toBeGreaterThanOrEqual(62 * fontScale + 8);
+      expect(peek).toBeCloseTo(slotWidth / 2);
+      expect(tabs.props.contentContainerStyle.paddingEnd).toBeCloseTo(peek);
+      for (const name of ['Dashboard', 'Diary', 'Library', 'Settings']) {
+        expect(screen.getByRole('button', { name })).toHaveStyle({
+          width: slotWidth,
+        });
+      }
+    }
+  );
+
+  it.each([
+    ['android', false, 0, 236.8],
+    ['android', true, 236.8, 0],
+    ['ios', false, 0, 236.8],
+    ['ios', true, 236.8, 0],
   ] as const)(
     'reveals the selected tab on %s (RTL: %s), even on the same page',
     (os, rtl, first, last) => {
@@ -237,7 +268,7 @@ describe('CustomTabBar', () => {
         width: 360,
         height: 844,
         scale: 3,
-        fontScale: 1.9,
+        fontScale: 1.75,
       });
       const scrollTo = jest
         .spyOn(ScrollView.prototype, 'scrollTo')
@@ -259,7 +290,7 @@ describe('CustomTabBar', () => {
       screen.rerender(bar(1));
       expect(scrollTo).toHaveBeenLastCalledWith({ x: first, animated: false });
       screen.rerender(bar(3));
-      expect(scrollTo).toHaveBeenLastCalledWith({ x: 132, animated: false });
+      expect(scrollTo).toHaveBeenLastCalledWith({ x: 118.4, animated: false });
       screen.rerender(bar(4));
       expect(scrollTo).toHaveBeenLastCalledWith({ x: last, animated: false });
       // Choosing a visible neighbor after a swipe should not shift the strip.
@@ -280,8 +311,8 @@ describe('CustomTabBar', () => {
   );
 
   it.each([
-    [false, 304, 672],
-    [true, 368, 0],
+    [false, 276.8, 672],
+    [true, 395.2, 0],
   ] as const)(
     'keeps Settings visible after Android lays out a wider strip (RTL: %s)',
     (rtl, staleOffset, expectedOffset) => {
@@ -303,7 +334,7 @@ describe('CustomTabBar', () => {
         </SafeAreaProvider>
       );
       const tabs = screen.getByTestId('scrollable-tabs');
-      fireEvent(tabs, 'contentSizeChange', 560, 64);
+      fireEvent(tabs, 'contentSizeChange', 532.8, 64);
       fireEvent(screen.getByTestId('custom-tab-bar'), 'layout', {
         nativeEvent: { layout: { width: 320 } },
       });
