@@ -364,6 +364,8 @@ export function labImportEditFromForm(
     unit?: string;
     /** The current scan or marker unit when the user has not set one. */
     implicitUnit?: string;
+    /** The inferred scale of printed bounds before a unit or marker change. */
+    inferredUnit?: string;
     range?: { low: string; high: string };
   },
   resolvedMarkerKey?: string | null
@@ -376,7 +378,7 @@ export function labImportEditFromForm(
     : resolvedMarkerKey;
   const unit = form.unit ?? current.unit;
   const effectiveUnit = unit ?? form.implicitUnit;
-  const originalUnit = current.unit ?? current.rangeUnit;
+  const originalUnit = current.unit ?? current.rangeUnit ?? form.inferredUnit;
   let range = current.range;
   if (
     effectiveUnit !== undefined &&
@@ -428,11 +430,18 @@ export function labImportRowDraft(
   aliases: LabImportAliases
 ) {
   const { marker, unit, range: draft } = form;
-  const { key: markerKey, implicitUnit } = importTarget(
-    row.result,
-    marker ?? edit.marker,
-    aliases
-  );
+  const original = importTarget(row.result, edit.marker, aliases);
+  const { key: markerKey, implicitUnit } =
+    marker && marker !== edit.marker
+      ? importTarget(row.result, marker, aliases)
+      : original;
+  // The scan can omit the unit even when the resolved marker supplies a
+  // scale (BUN/Creatinine Ratio). Preserve it before applying corrections.
+  // With no known scale, printed bounds can still adopt the first typed unit.
+  const inferredUnit =
+    row.reportRange && !row.result.unit?.trim()
+      ? row.unit || original.implicitUnit || implicitUnit
+      : undefined;
   // Reopening a row must not turn an untouched blank into an explicit clear.
   const effectiveUnit = unit ?? edit.unit ?? implicitUnit;
   const range =
@@ -440,7 +449,7 @@ export function labImportRowDraft(
     (!draft.unit.trim() || sameLabUnit(draft.unit, effectiveUnit, markerKey))
       ? draft
       : undefined;
-  const fields = { marker, unit, implicitUnit };
+  const fields = { marker, unit, implicitUnit, inferredUnit };
   const next = labImportEditFromForm(edit, { ...fields, range }, markerKey);
   // An invalid range blocks Apply, but the rest of the preview still updates.
   const previewEdit =

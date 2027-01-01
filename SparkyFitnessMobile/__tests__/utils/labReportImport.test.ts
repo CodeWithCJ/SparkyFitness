@@ -185,6 +185,101 @@ describe('planLabImport', () => {
     }
   );
 
+  it.each(['mg/L', ''])(
+    'keeps untouched printed bounds on the inferred scale when the first unit edit is "%s"',
+    (unit) => {
+      const scan = { ...bun, ref_low: 9, ref_high: 25 };
+      const row = planLabImport([scan], [], {}, null)[0]!;
+      expect(row).toMatchObject({ unit: 'ratio', range: { low: 9, high: 25 } });
+      const { next, previewEdit } = labImportRowDraft(row, {}, { unit }, []);
+      const preview = previewLabImportRow(row, [], {}, null, previewEdit);
+      expect(preview.range).toEqual({ low: null, high: null });
+      const rows = planLabImport([scan], [], {}, null, { 0: next! });
+      expect(
+        labImportBody(rows, { labName: null, date: '2026-03-01', values: {} })
+          .results[0]
+      ).toMatchObject({
+        unit,
+        ref_range_low: null,
+        ref_range_high: null,
+      });
+      const restored = labImportRowDraft(
+        rows[0]!,
+        next!,
+        { unit: 'ratio' },
+        []
+      ).next!;
+      expect(
+        planLabImport([scan], [], {}, null, { 0: restored })[0]?.range
+      ).toEqual({ low: 9, high: 25 });
+    }
+  );
+
+  it('keeps the inferred scale through remapping and accepts replacement bounds on a new scale', () => {
+    const scan = { ...bun, ref_low: 9, ref_high: 25 };
+    const row = planLabImport([scan], [], {}, null)[0]!;
+    const marker = { kind: 'custom' as const, name: 'Other' };
+    const moved = labImportRowDraft(row, {}, { marker }, []).next!;
+    const reopened = planLabImport([scan], [], {}, null, { 0: moved })[0]!;
+    const unit = 'mg/L';
+    for (const edit of [
+      labImportRowDraft(row, {}, { marker, unit }, []).next!,
+      labImportRowDraft(reopened, moved, { unit }, []).next!,
+    ]) {
+      expect(
+        planLabImport([scan], [], {}, null, { 0: edit })[0]?.range
+      ).toEqual({ low: null, high: null });
+    }
+    const replacement = labImportRowDraft(
+      row,
+      {},
+      { unit, range: { unit, low: '', high: '7' } },
+      []
+    ).next!;
+    expect(
+      planLabImport([scan], [], {}, null, { 0: replacement })[0]?.range
+    ).toEqual({ low: null, high: 7 });
+  });
+
+  it('adopts the first unit only when the scan has no resolved scale, even if aliases load during editing', () => {
+    const scan = { ...bun, marker_key: null, ref_low: 9, ref_high: 25 };
+    const row = planLabImport([scan], [], {}, null)[0]!;
+    const aliases = labImportAliases(
+      [],
+      [{ marker_key: 'bun_creatinine_ratio', display_name: scan.name }],
+      true
+    );
+    for (const [lookups, known] of [
+      [[], false],
+      [aliases, true],
+    ] as const) {
+      const edit = labImportRowDraft(row, {}, { unit: 'mg/L' }, lookups).next!;
+      const planned = planLabImport([scan], [], {}, null, { 0: edit }, lookups);
+      expect(
+        labImportBody(planned, {
+          labName: null,
+          date: '2026-03-01',
+          values: {},
+        }).results[0]
+      ).toMatchObject({
+        unit: 'mg/L',
+        ref_range_low: known ? null : 9,
+        ref_range_high: known ? null : 25,
+      });
+    }
+  });
+
+  it('remembers the scale shown on opening even if alias resolution fails and recovers', () => {
+    const scan = { ...bun, ref_low: 9, ref_high: 25 };
+    const row = planLabImport([scan], [], {}, null)[0]!;
+    const pending = labImportAliases([], [], false);
+    const edit = labImportRowDraft(row, {}, { unit: 'mg/L' }, pending).next!;
+    for (const aliases of [pending, []]) {
+      const rows = planLabImport([scan], [], {}, null, { 0: edit }, aliases);
+      expect(rows[0]?.range).toEqual({ low: null, high: null });
+    }
+  });
+
   it('does not restore printed bounds when leaving an accepted ratio scale', () => {
     const scan = { ...bun, ref_low: 9, ref_high: 25 };
     const [row] = planLabImport([scan], [], {}, null);

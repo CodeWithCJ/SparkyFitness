@@ -14012,7 +14012,7 @@
       "chooseFile": "Choose a PDF or photo",
       "introWeb": "Choose a lab report PDF, or a photo or screenshot of one. Your AI provider reads it and you review the results before anything is saved. The report itself is not stored.",
       "dateNotRead": "The test date could not be read, so this is today. Check it against your report.",
-      "editHintWeb": "Check each value, unit and reference range against your report. Select a measurement to correct it. Results without a unit stay in history and are left off the chart.",
+      "editHintWeb": "Check each value, unit and reference range against your report. Select a measurement to correct it. Results without a unit stay in history. They appear on the chart only when a custom marker and all its results have no unit.",
       "tooLarge": "That file is too large to read (limit 14 MB).",
       "nothingFound": "No results were found in that report.",
       "readFailed": "Could not open that file.",
