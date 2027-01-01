@@ -485,6 +485,20 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
           />
         </SettingsTarget>
 
+        <SettingsTarget id="runWindow" spaced>
+          <SettingsRow
+            title={t('workoutSettings.runWindow', {
+              defaultValue: 'Best time to run',
+            })}
+            subtitle={t('workoutSettings.runWindowSubtitle', {
+              defaultValue:
+                'When you can run, the dark, and your area. Needs a weather provider.',
+            })}
+            subtitleNumberOfLines={0}
+            onPress={() => navigation.navigate('RunWindowSettings')}
+          />
+        </SettingsTarget>
+
         <SettingsTarget id="adaptiveCoaching" spaced>
           <SettingsRow
             title={t('workoutSettings.adaptiveCoaching', {

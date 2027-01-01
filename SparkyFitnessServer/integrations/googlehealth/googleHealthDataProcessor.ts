@@ -90,7 +90,7 @@ async function upsertCustomMeasurementLogic(
   } else {
     categoryId = category.id;
   }
-  await measurementRepository.upsertCustomMeasurement(
+  const written = await measurementRepository.upsertCustomMeasurement(
     userId,
     createdByUserId,
     categoryId,
@@ -100,8 +100,16 @@ async function upsertCustomMeasurementLogic(
     entryTimestamp,
     `Synced from Google Health. Unit: ${unit}`,
     frequency,
-    'Google Health'
+    'Google Health',
+    undefined,
+    unit || undefined
   );
+  if (written === null) {
+    log(
+      'warn',
+      `Skipped Google Health measurement for '${categoryName}' (user ${userId}): incompatible unit '${unit}'.`
+    );
+  }
 }
 
 // Extracts YYYY-MM-DD from the Google Health startTime field of a data point.

@@ -16,6 +16,7 @@ This is the package guide for `SparkyFitnessMobile/`. Work from this directory f
 - When asked to plan work, confirm scope with clarifying questions before exploring code or drafting the plan.
 - Run scripts from `SparkyFitnessMobile/`, except root package operations such as `pnpm install` for patched dependencies.
 - Treat `android/` and `ios/` as generated output when possible. Edit `app.config.ts`, `plugins/`, `targets/`, JS/TS sources, or patch files first, then regenerate with prebuild when needed.
+- Best time to run: `hooks/useRunWindow.ts` (program run days only), `services/runWindowForecast.ts` (last known place else typed area; kept an hour), `components/recording/RunWindowCard.tsx` (Diary and Record) and `screens/RunWindowSettingsScreen.tsx`; the choosing is shared `utils/runWindow.ts`. It never asks for location access, and shows nothing when the server sends no `weatherCode` (too old to rule out a storm).
 
 ## Stack And Imports
 

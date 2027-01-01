@@ -410,13 +410,17 @@ describe('measurementRepository.upsertCustomMeasurement category lock', () => {
     );
 
     const sqls = query.mock.calls.map((c) => String(c[0]));
+    const unitLockIdx = sqls.findIndex((s) =>
+      s.includes('pg_advisory_xact_lock_shared(')
+    );
     const dayLockIdx = sqls.findIndex((s) =>
-      s.includes('pg_advisory_xact_lock')
+      s.includes('pg_advisory_xact_lock(')
     );
     const catLockIdx = sqls.findIndex(
       (s) => s.includes('FROM custom_categories') && s.includes('FOR SHARE')
     );
-    expect(dayLockIdx).toBeGreaterThan(0);
+    expect(unitLockIdx).toBeGreaterThan(0);
+    expect(dayLockIdx).toBeGreaterThan(unitLockIdx);
     expect(catLockIdx).toBeGreaterThan(dayLockIdx);
   });
 
