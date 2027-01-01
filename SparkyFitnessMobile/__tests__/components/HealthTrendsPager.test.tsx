@@ -14,7 +14,8 @@ jest.mock('../../src/components/StepsBarChart', () => {
   const { View } = require('react-native');
   return {
     __esModule: true,
-    default: () => ReactModule.createElement(View, { testID: 'steps-chart' }),
+    default: (props: Record<string, unknown>) =>
+      ReactModule.createElement(View, { testID: 'steps-chart', ...props }),
   };
 });
 
@@ -63,7 +64,8 @@ jest.mock('../../src/components/Vo2MaxLineChart', () => {
   const { View } = require('react-native');
   return {
     __esModule: true,
-    default: () => ReactModule.createElement(View, { testID: 'vo2max-chart' }),
+    default: (props: Record<string, unknown>) =>
+      ReactModule.createElement(View, { testID: 'vo2max-chart', ...props }),
   };
 });
 
@@ -72,8 +74,11 @@ jest.mock('../../src/components/BloodPressureLineChart', () => {
   const { View } = require('react-native');
   return {
     __esModule: true,
-    default: () =>
-      ReactModule.createElement(View, { testID: 'blood-pressure-chart' }),
+    default: (props: Record<string, unknown>) =>
+      ReactModule.createElement(View, {
+        testID: 'blood-pressure-chart',
+        ...props,
+      }),
   };
 });
 
@@ -826,6 +831,72 @@ describe('Expenditure page', () => {
     test('is unchanged with nothing pinned', () => {
       renderPager({ visibleTrends: ['steps'] });
       expect(chartOrder()).toEqual(['steps-chart']);
+    });
+  });
+
+  describe('See More', () => {
+    beforeEach(() => {
+      (stubNavigation.navigate as jest.Mock).mockClear();
+    });
+
+    test('opens the Measurements report, with the current range, from Steps', () => {
+      renderPager({ range: '30d' });
+
+      const onSeeMore = screen.getByTestId('steps-chart').props.onSeeMore as
+        (() => void) | undefined;
+      onSeeMore?.();
+
+      expect(stubNavigation.navigate).toHaveBeenCalledWith(
+        'MeasurementsReport',
+        { range: '30d' }
+      );
+    });
+
+    test('opens Sleep Analytics, with the current range, from Sleep', () => {
+      renderPager({ sleep: sleepSeries, range: '90d' });
+
+      const onSeeMore = screen.getByTestId('sleep-chart').props.onSeeMore as
+        (() => void) | undefined;
+      onSeeMore?.();
+
+      expect(stubNavigation.navigate).toHaveBeenCalledWith('SleepAnalytics', {
+        range: '90d',
+      });
+    });
+
+    test('opens Blood Pressure with the current range as a day count', () => {
+      renderPager({
+        visibleTrends: ['steps', 'bloodPressure'],
+        bloodPressure: {
+          data: [{ day: '2026-06-03', systolic: 120, diastolic: 80 }],
+          isLoading: false,
+          isError: false,
+        },
+        range: '30d',
+      });
+
+      const onSeeMore = screen.getByTestId('blood-pressure-chart').props
+        .onSeeMore as (() => void) | undefined;
+      onSeeMore?.();
+
+      expect(stubNavigation.navigate).toHaveBeenCalledWith('BloodPressure', {
+        initialDays: 30,
+      });
+    });
+
+    test('offers no See More for a graph with no dedicated report', () => {
+      renderPager({
+        visibleTrends: ['steps', 'vo2max'],
+        vo2max: {
+          data: [{ day: '2026-06-03', vo2max: 45 }],
+          isLoading: false,
+          isError: false,
+        },
+      });
+
+      expect(
+        screen.getByTestId('vo2max-chart').props.onSeeMore
+      ).toBeUndefined();
     });
   });
 });

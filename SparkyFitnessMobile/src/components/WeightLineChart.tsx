@@ -15,6 +15,7 @@ import {
 import { formatDateWithYear } from '../utils/dayLabel';
 import LineSeriesMark from './charts/LineSeriesMark';
 import TrendGoalLine from './charts/TrendGoalLine';
+import ChartTitleRow from './charts/ChartTitleRow';
 import type { WeightDataPoint } from '../hooks/useMeasurementsRange';
 import {
   assessGoalForecast,
@@ -48,6 +49,8 @@ type WeightLineChartProps = {
   testIDPrefix?: string;
   /** How the trend is smoothed (the account's choice); the 7-day average when absent. */
   trendOptions?: WeightTrendOptions;
+  /** Opens this chart's own detailed report. Omitted hides the link. */
+  onSeeMore?: () => void;
 };
 
 const X_TICK_COUNT: Record<HealthTrendDateRange, number> = {
@@ -110,6 +113,7 @@ const WeightLineChart: React.FC<WeightLineChartProps> = ({
   emptyText,
   testIDPrefix = 'weight',
   trendOptions,
+  onSeeMore,
 }) => {
   const { t } = useTranslation();
   const font = useChartFont(CHART_LABEL_FONT_SIZE);
@@ -232,9 +236,10 @@ const WeightLineChart: React.FC<WeightLineChartProps> = ({
 
   return (
     <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">
-      <Text className="text-text-primary text-lg font-semibold mb-2">
-        {title ?? t('charts.weight.title', { defaultValue: 'Weight' })}
-      </Text>
+      <ChartTitleRow
+        title={title ?? t('charts.weight.title', { defaultValue: 'Weight' })}
+        onSeeMore={onSeeMore}
+      />
 
       <WeightTooltip text={tooltipText} />
 

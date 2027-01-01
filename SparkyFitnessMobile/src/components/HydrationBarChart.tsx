@@ -21,6 +21,8 @@ type HydrationBarChartProps = {
   unit: string;
   /** The resolved daily water goal for each day in `data`, in millilitres, same order. */
   goals?: (number | null)[];
+  /** Opens this chart's own detailed report. Omitted hides the link. */
+  onSeeMore?: () => void;
 };
 
 /** A point already converted out of millilitres, so the plot and its labels agree. */
@@ -67,6 +69,7 @@ const HydrationBarChart: React.FC<HydrationBarChartProps> = ({
   range,
   unit,
   goals,
+  onSeeMore,
 }) => {
   const { t } = useTranslation();
 
@@ -108,6 +111,7 @@ const HydrationBarChart: React.FC<HydrationBarChartProps> = ({
         defaultValue: 'No hydration data for this period',
       })}
       testIDPrefix="hydration-touch-overlay"
+      onSeeMore={onSeeMore}
     />
   );
 };
