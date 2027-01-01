@@ -279,6 +279,23 @@ It is off until a weather provider is available to you. In **Settings → Develo
 
 Once you have a provider, the server looks the weather up after the route is saved. It sends the time the activity started and its start place, rounded to two decimals (about 1 km), to that server. Nothing is sent from your phone, and the server needs outbound internet access. Activities from the last 7 days are looked up on the forecast service, older ones on the archive. Saving the activity never waits on the lookup, and if there is no provider, the address is not allowed, or the lookup fails, the activity has no weather. As for other providers, a non-admin cannot point it at a private or internal address unless the operator allows it. Indoor sessions have no route, so they get none.
 
+### Best time to run
+
+On a day your [training program](#training-programs) has a run, the app says when the weather is best: for example **Best at 6:00 PM to 7:00 PM: 61°F, dry**. It shows in the Diary under the program card and on the Record screen before an outdoor run. Tap it for the hours. After 6 PM, the Diary shows tomorrow morning when tomorrow has a run. It needs a weather provider (above); without one, or without a place, nothing shows.
+
+Heat counts most (temperature and dew point, the same chart that eases pace targets), then rain, wind and cold. Hours with thunderstorms, freezing rain, heavy snow or gales are never offered. It is a convenience, not a safety forecast: check official warnings.
+
+Set it up in **Settings → Workout Settings → Best time to run**:
+
+| Control            | What it does                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Earliest I can run | No hour before this is offered (default 5 AM).                                                                      |
+| Done running by    | A run is over by this time (default 9 PM).                                                                          |
+| Avoid the dark     | Offers daylight hours when there are any. Off by default.                                                           |
+| My area, Save area | A town, postcode or "latitude, longitude", used when the phone has no last known place. Save it empty to remove it. |
+
+The phone uses its last known place only if you already gave the app location access; it never asks for background location. The place is rounded to about 1 km and sent through your server to your weather provider. A town or postcode you type is looked up by your phone's own geocoder (Apple or Google). The answer is kept for an hour. The times are per phone. The web app has no run screen, so it does not show this.
+
 ## VO2 max trend
 
 If your Apple Watch or Health Connect source records **VO2 max**, turn on VO2 max sync and a **VO2 max** graph joins the Dashboard's Health Trends (7, 30 or 90 days, one reading per day). Garmin and other providers that store VO2 max with your daily metrics show up too. It is a good way to see whether your training is working. If you have no readings, the graph can show a run-based estimate. See [VO2 max](/features/vo2-max#where-to-see-it) for how to find or hide the graph.

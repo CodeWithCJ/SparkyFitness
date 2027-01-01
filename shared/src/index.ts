@@ -485,6 +485,8 @@ export * from './utils/adaptiveCoaching.ts';
 export * from './utils/runIntervals.ts';
 export * from './utils/paceTargets.ts';
 export * from './utils/heatPace.ts';
+export * from './utils/sunTimes.ts';
+export * from './utils/runWindow.ts';
 export * from './utils/paceZones.ts';
 export * from './utils/racePaceZones.ts';
 export * from './utils/heartRateTargets.ts';
@@ -598,6 +600,7 @@ export * from './schemas/database/RecipeFoodMappings.zod.ts';
 
 export * from './utils/recipeImport.ts';
 export * from './utils/temperatureUnit.ts';
+export * from './utils/customMeasurementUnits.ts';
 
 export {
   BLOOD_GLUCOSE_MG_DL_PER_MMOL_L,

@@ -64,6 +64,7 @@ import { usePreferences } from '../hooks/usePreferences';
 import { useSuggestedRanges } from '../hooks/useSuggestedRanges';
 import { useHeatConditions } from '../hooks/useHeatConditions';
 import HeatPaceCard from '../components/recording/HeatPaceCard';
+import RunWindowCard from '../components/recording/RunWindowCard';
 import { useWatchConnectivity } from '../hooks/useWatchConnectivity';
 import { startRunOnWatch } from '../services/watchRunControl';
 import {
@@ -1750,6 +1751,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
               unit={distanceUnit}
             />
           ) : null}
+          {heatEligible ? <RunWindowCard todayOnly className="mt-4" /> : null}
           {heatEligible && heat ? (
             <HeatPaceCard
               heat={heat}

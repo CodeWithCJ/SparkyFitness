@@ -47,6 +47,14 @@ router.use(
  *         name: lon
  *         required: true
  *         schema: {type: number, minimum: -180, maximum: 180}
+ *       - in: query
+ *         name: hours
+ *         required: false
+ *         schema: {type: integer, minimum: 1, maximum: 36}
+ *         description: >
+ *           Hours to return after the current one (12 when left out). Asking
+ *           also adds `windSpeedMps`, `precipitationProbability` and
+ *           `weatherCode` to each hour.
  *     responses:
  *       200:
  *         description: >
@@ -67,7 +75,7 @@ router.get('/conditions', async (req, res, next) => {
       res.status(400).json({ error: 'lat and lon must be a real place.' });
       return;
     }
-    const { lat, lon } = parsed.data;
+    const { lat, lon, hours: hoursAhead } = parsed.data;
     // No provider means no request: the place is only ever sent to a server
     // the person (or their admin or family) added on purpose.
     const provider = await resolveWeatherProvider(req.userId);
@@ -76,7 +84,13 @@ router.get('/conditions', async (req, res, next) => {
       res.json(body);
       return;
     }
-    const hours = await fetchWeatherConditions(provider, lat, lon, new Date());
+    const hours = await fetchWeatherConditions(
+      provider,
+      lat,
+      lon,
+      new Date(),
+      hoursAhead
+    );
     const body: WeatherConditionsResponse = {
       configured: true,
       hours: hours ?? [],
