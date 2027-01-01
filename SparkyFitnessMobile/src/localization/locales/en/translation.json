@@ -396,6 +396,11 @@
         "bedtimeReminder": "sleep, wind down, bedtime",
         "dashboardNutrients": "nutrients card, macros, salt, sodium, sugar, saturated fat, custom nutrients",
         "featureAchievements": "xp points levels badges quests streak leaderboard awards",
+        "runWindow": "weather forecast running hour",
+        "runWindowEarliest": "morning start hour",
+        "runWindowLatest": "evening end hour",
+        "runWindowAvoidDark": "daylight night sunrise sunset",
+        "runWindowArea": "home town place weather",
         "bowelReminder": "bowel toilet constipation stool"
       }
     },
@@ -2298,7 +2303,9 @@
     "focusMediaSmall": "Small",
     "exerciseSearchLanguage": "Exercise search language",
     "exerciseSearchLanguageSubtitle": "Search online exercise databases that support languages, and name the exercises you add from them, in this language. Free Exercise DB keeps its catalog names.",
-    "exerciseSearchLanguageApp": "Same as app"
+    "exerciseSearchLanguageApp": "Same as app",
+    "runWindow": "Best time to run",
+    "runWindowSubtitle": "When you can run, the dark, and your area. Needs a weather provider."
   },
   "restPeriod": {
     "title": "Rest period",
@@ -17271,6 +17278,49 @@
     "loadError": "Could not load tests.",
     "logNotSaved": "Could not save your log",
     "logNotSavedHint": "Save it, then start pregnancy tracking."
+  },
+  "runWindow": {
+    "rain": {
+      "dry": "dry",
+      "possible": "chance of rain",
+      "likely": "rain likely",
+      "possibleCold": "chance of rain or snow",
+      "likelyCold": "rain or snow likely"
+    },
+    "trouble": {
+      "hotAllDay": "Hot all day.",
+      "hot": "Hot.",
+      "wetAllDay": "Rain likely all day.",
+      "wet": "Rain likely.",
+      "wetColdAllDay": "Rain or snow likely all day.",
+      "wetCold": "Rain or snow likely.",
+      "windyAllDay": "Windy all day.",
+      "windy": "Windy.",
+      "coldAllDay": "Cold all day.",
+      "cold": "Cold."
+    },
+    "anyTimeTomorrow": "Any time tomorrow morning is fine.",
+    "anyTimeToday": "Any time today is fine.",
+    "best": "Best at {{start}} to {{end}}: {{details}}.",
+    "leastBad": "{{trouble}} {{start}} is the least bad.",
+    "treadmill": "Too hot for pace targets: a treadmill is an option.",
+    "paceEases": "Pace targets will ease.",
+    "tomorrow": "Tomorrow: {{line}}",
+    "dark": "dark",
+    "notSafety": "A convenience, not a safety forecast. Check official warnings."
+  },
+  "runWindowSettings": {
+    "title": "Best time to run",
+    "earliest": "Earliest I can run",
+    "latest": "Done running by",
+    "description": "On a run day, the Diary and the Record screen say when the weather is best. It needs a weather provider, added on the web under Settings.",
+    "avoidDark": "Avoid the dark",
+    "avoidDarkSubtitle": "Offers daylight hours when there are any.",
+    "area": "My area",
+    "areaSubtitle": "Used when the phone has no last known place. A town, postcode or \"latitude, longitude\". Coordinates stay on this phone; a town or postcode is looked up by the map service on the phone. Only the rounded place goes to your weather provider.",
+    "areaNotFound": "That place was not found. Try a town or coordinates.",
+    "areaNeedsPermission": "Looking up a town needs location access. Allow location for this app, or type coordinates.",
+    "saveArea": "Save area"
   },
   "bowel": {
     "title": "Bowel movements",

@@ -202,6 +202,7 @@ import {
   SafeWorkoutSettings,
   SafeWarmupSettings,
   SafeTreadmillSettings,
+  SafeRunWindowSettings,
   SafeHeartRateZonesSettings,
   SafeServerSettings,
   SafePasskeySettings,
@@ -1822,6 +1823,11 @@ function AppContent() {
             name="TreadmillSettings"
             component={SafeTreadmillSettings}
             options={createStackScreenOptions(t('treadmillSettings.title', { defaultValue: 'Treadmill & Stride' }), { headerBackTitle: t('screens.workoutSettings', { defaultValue: 'Workout Settings' }) })}
+          />
+          <Stack.Screen
+            name="RunWindowSettings"
+            component={SafeRunWindowSettings}
+            options={createStackScreenOptions(t('runWindowSettings.title', { defaultValue: 'Best time to run' }), { headerBackTitle: t('screens.workoutSettings', { defaultValue: 'Workout Settings' }) })}
           />
           <Stack.Screen
             name="HeartRateZonesSettings"
