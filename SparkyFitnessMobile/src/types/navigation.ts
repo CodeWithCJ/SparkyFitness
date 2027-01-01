@@ -721,6 +721,7 @@ export type RootStackParamList = {
   WorkoutSettings: SettingsTargetParams;
   WarmupSettings: SettingsTargetParams;
   TreadmillSettings: { settingId?: string } | undefined;
+  RunWindowSettings: { settingId?: string } | undefined;
   HeartRateZonesSettings: SettingsTargetParams;
   ServerSettings: SettingsTargetParams;
   PasskeySettings: undefined;

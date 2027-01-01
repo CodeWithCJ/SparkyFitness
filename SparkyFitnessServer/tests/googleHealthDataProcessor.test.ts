@@ -183,7 +183,9 @@ describe('processGoogleSpO2', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      '%'
     );
   });
 
@@ -243,7 +245,9 @@ describe('processGoogleSpO2', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      '%'
     );
     expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledWith(
       UID,
@@ -255,7 +259,9 @@ describe('processGoogleSpO2', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      '%'
     );
   });
 
@@ -296,7 +302,9 @@ describe('processGoogleSpO2', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      '%'
     );
   });
 
@@ -352,7 +360,9 @@ describe('processGoogleSpO2', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      '%'
     );
 
     // Unmapped UTC 2026-11-24 summary must not overwrite mapped UTC 2026-11-23 -> local 2026-11-24
@@ -380,7 +390,9 @@ describe('processGoogleSpO2', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      '%'
     );
   });
 });
@@ -408,7 +420,9 @@ describe('processGoogleTemperature', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      'C'
     );
     expect(upsertSamplesByDay).toHaveBeenCalledWith(
       UID,
@@ -486,7 +500,9 @@ describe('processGoogleHeartRate', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      'bpm'
     );
   });
 });
@@ -515,7 +531,9 @@ describe('processGoogleActiveZoneMinutes', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      'min'
     );
   });
 
@@ -973,7 +991,9 @@ describe('processGoogleCoreTemperature', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      'C'
     );
   });
 
@@ -1210,7 +1230,9 @@ describe('daily biometric date maps', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      'brpm'
     );
   });
 
@@ -1257,7 +1279,9 @@ describe('daily biometric date maps', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      'ms'
     );
   });
 
@@ -1281,7 +1305,9 @@ describe('daily biometric date maps', () => {
       expect.any(String),
       expect.any(String),
       'Daily',
-      'Google Health'
+      'Google Health',
+      undefined,
+      'bpm'
     );
   });
 

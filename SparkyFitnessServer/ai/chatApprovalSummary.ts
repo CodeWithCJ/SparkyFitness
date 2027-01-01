@@ -1,5 +1,5 @@
 import { findFoodByExactName } from './tools/foodNameResolution.js';
-import { splitIdList } from './tools/schemas/common.js';
+import { asksToClear, splitIdList } from './tools/schemas/common.js';
 import fastingRepository from '../models/fastingRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import { getExerciseEntryById } from '../models/exerciseEntry.js';
@@ -12,7 +12,10 @@ import { getEntryById } from '../models/medicationEntryRepository.js';
 import { getWaterContainerById } from '../models/waterContainerRepository.js';
 import { getCustomSymptomById } from '../models/symptomRepository.js';
 import { listPreferences } from '../models/foodAssistantRepository.js';
-import { getRunProgram } from '../models/runProgramRepository.js';
+import {
+  getRunProgram,
+  listCustomRunPrograms,
+} from '../models/runProgramRepository.js';
 import customNutrientService from '../services/customNutrientService.js';
 import allergenPreferenceService from '../services/allergenPreferenceService.js';
 import favoritesService from '../services/favoritesService.js';
@@ -40,6 +43,7 @@ import {
   type FamilyMember,
 } from './tools/familyMembers.js';
 import {
+  clearsRunningGoals,
   DESTRUCTIVE_ACTIONS,
   isDestructiveToolCall,
   isEntryRewrite,
@@ -142,6 +146,42 @@ async function mergePhrase(
     80 - 'Delete , merged into '.length - kept.length
   );
   return `Delete ${removed}, merged into ${kept}`;
+}
+
+const isGoalValue = (value: unknown): boolean =>
+  (typeof value === 'number' || typeof value === 'string') &&
+  !asksToClear(value) &&
+  value !== '';
+
+/** Whether a running goals change sets a value as well as clearing one. */
+const setsRunningGoals = (args: Record<string, unknown>): boolean =>
+  [
+    args.weekly_distance_km,
+    args.race_date,
+    args.race_name,
+    args.race_distance_km,
+  ].some(isGoalValue);
+
+/** What a running goals change clears and sets, for its approval card. */
+function runningGoalsChange(args: Record<string, unknown>): string {
+  const fields: [string, unknown, string][] = [
+    ['weekly distance', args.weekly_distance_km, ' km'],
+    ['race day', args.race_date, ''],
+    ['race name', args.race_name, ''],
+    ['race distance', args.race_distance_km, ' km'],
+  ];
+  // Without its day a race has no name or distance either.
+  const clearsRace = asksToClear(args.race_date);
+  const parts = fields.flatMap(([label, value, unit]) => {
+    if (asksToClear(value)) {
+      if (clearsRace && label !== 'race day') return [];
+      return [label === 'race day' ? 'clear the race' : `clear the ${label}`];
+    }
+    return isGoalValue(value) ? [`${label} ${String(value)}${unit}`] : [];
+  });
+  return parts.length > 0
+    ? `Change your running goals: ${parts.join(', ')}`
+    : 'Change your running goals';
 }
 
 // Only database-owned names become an approval summary. A failed read must never
@@ -297,6 +337,7 @@ async function summarize(
     'update_entry',
     'update_medication',
     'set_run_program_schedule',
+    'set_running_goals',
     // Same order as the executor's VALID_ACTIONS: the later one wins.
     'update_food',
     'update_food_variant',
@@ -326,6 +367,7 @@ async function summarize(
       action === 'set_run_program_schedule' &&
       args.end_date === null
     ) &&
+    !clearsRunningGoals(name, args) &&
     !isEntryRewrite(name, args)
   )
     return undefined;
@@ -521,7 +563,7 @@ async function summarize(
         if (!moves.success || !plan) break;
         kind = 'change';
         // Moves first: a long plan name is what gets cut off.
-        phrase = `Lifting days: ${describeTrainingWeekMoves(moves.data)} in ${describe(plan) || 'your plan'}`;
+        phrase = `${action === 'undo_training_week' ? 'Undo lifting days' : 'Lifting days'}: ${describeTrainingWeekMoves(moves.data)} in ${describe(plan) || 'your plan'}`;
         break;
       }
       case 'sparky_plan_season': {
@@ -542,6 +584,31 @@ async function summarize(
         break;
       }
       case 'sparky_manage_run_program': {
+        if (action === 'set_running_goals') {
+          kind = 'change';
+          // A clear on its own keeps its short text; with a value set too, one
+          // line names both.
+          phrase = setsRunningGoals(args)
+            ? runningGoalsChange(args)
+            : asksToClear(args.race_date)
+              ? 'Clear the race in your running goals'
+              : clearsRunningGoals(name, args)
+                ? 'Clear part of your running goals'
+                : runningGoalsChange(args);
+          break;
+        }
+        if (
+          action === 'update_own_run_program' ||
+          action === 'delete_own_run_program'
+        ) {
+          const own = (await listCustomRunPrograms(userId)).find(
+            (item) => item.id === id('program_id').replace(/^custom:/, '')
+          );
+          if (!own) break;
+          if (action === 'update_own_run_program') kind = 'change';
+          phrase = `Run program: ${own.name}`;
+          break;
+        }
         if (
           ![
             'start_run_program',

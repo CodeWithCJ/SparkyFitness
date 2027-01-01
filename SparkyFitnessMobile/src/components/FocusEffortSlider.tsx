@@ -4,15 +4,16 @@ import { Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 
 import EffortFace from './EffortFace';
-import { RPE_TONE_VARS } from './ActiveWorkoutSetRow';
+import { formatRpe, RPE_TONE_VARS } from './ActiveWorkoutSetRow';
+import { RPE_STEPS } from '../utils/workoutSession';
 
 export type EffortBand = 'easy' | 'moderate' | 'hard' | 'max';
 
-/** Apple Health's workout effort bands, as the watch shows them: 1-3, 4-6, 7-8, 9-10. */
+/** Apple Health's workout effort bands, as the watch shows them: 1-3, 4-6, 7-8, 9-10; 6.5 and 8.5 stay in the lower band. */
 export function effortBand(rating: number): EffortBand {
-  if (rating <= 3) return 'easy';
-  if (rating <= 6) return 'moderate';
-  if (rating <= 8) return 'hard';
+  if (rating < 3.5) return 'easy';
+  if (rating < 6.75) return 'moderate';
+  if (rating < 8.75) return 'hard';
   return 'max';
 }
 
@@ -30,6 +31,8 @@ interface Props {
   metric: EffortMetric;
   /** The current value, or null when nothing is rated yet (no face, empty track). */
   value: number | null;
+  /** RPE in half points from 6 up, as a set stores it; a whole workout's effort has none. */
+  halfPoints?: boolean;
   /** Every change while the person taps or drags. */
   onChange: (value: number) => void;
   /** The value when the finger lifts, or after a screen reader step. */
@@ -50,6 +53,7 @@ interface Props {
 function FocusEffortSlider({
   metric,
   value,
+  halfPoints = false,
   onChange,
   onCommit,
   caption = null,
@@ -72,13 +76,18 @@ function FocusEffortSlider({
     max: maxTone,
   };
   const { min, max } = EFFORT_SCALE[metric];
-  const clamp = (v: number) => Math.max(min, Math.min(max, v));
-  const segments = max - min + 1;
-  const indexOf = (v: number) => (metric === 'rpe' ? v - min : max - v);
-  const valueAt = (i: number) => (metric === 'rpe' ? min + i : max - i);
+  // One value per segment, from the least effort to the most.
+  const steps =
+    metric === 'rpe' && halfPoints
+      ? RPE_STEPS
+      : Array.from({ length: max - min + 1 }, (_, i) =>
+          metric === 'rpe' ? min + i : max - i
+        );
+  const segments = steps.length;
+  const clampIndex = (i: number) => Math.max(0, Math.min(segments - 1, i));
   // The 1 to 10 effort a value stands for, so both scales share bands and tones.
   const rpeEquivalent = (v: number) => (metric === 'rpe' ? v : 10 - v);
-  const selected = value == null ? -1 : indexOf(value);
+  const selected = value == null ? -1 : steps.indexOf(value);
   const band = value == null ? null : effortBand(rpeEquivalent(value));
   const bandLabel: Record<EffortBand, string> = {
     easy: t('workoutComplete.effort.easy', { defaultValue: 'Easy' }),
@@ -102,8 +111,8 @@ function FocusEffortSlider({
   const lastRef = useRef<number | null>(null);
   const setFromX = (x: number) => {
     if (trackWidthRef.current <= 0) return;
-    const index = Math.floor((x / trackWidthRef.current) * segments);
-    const next = clamp(valueAt(Math.max(0, Math.min(segments - 1, index))));
+    const next =
+      steps[clampIndex(Math.floor((x / trackWidthRef.current) * segments))];
     lastRef.current = next;
     onChange(next);
   };
@@ -111,9 +120,9 @@ function FocusEffortSlider({
     if (lastRef.current != null) onCommit?.(lastRef.current);
   };
   const stepBy = (up: boolean) => {
-    // Higher effort is more reps left for RIR only when it falls.
-    const delta = (up ? 1 : -1) * (metric === 'rpe' ? 1 : -1);
-    const next = clamp((value ?? EFFORT_SCALE[metric].start) + delta);
+    const from =
+      value == null ? steps.indexOf(EFFORT_SCALE[metric].start) : selected;
+    const next = steps[clampIndex(from + (up ? 1 : -1))];
     onChange(next);
     onCommit?.(next);
   };
@@ -129,12 +138,14 @@ function FocusEffortSlider({
                 <Text
                   testID={valueTestID}
                   accessibilityLabel={
-                    caption != null ? `${value}. ${caption}` : String(value)
+                    caption != null
+                      ? `${formatRpe(value)}. ${caption}`
+                      : formatRpe(value)
                   }
                   className="text-[52px] font-extrabold leading-[58px]"
                   style={{ color: tones[band], fontVariant: ['tabular-nums'] }}
                 >
-                  {value}
+                  {formatRpe(value)}
                 </Text>
                 <Text
                   className="text-[22px] font-bold"
@@ -183,14 +194,14 @@ function FocusEffortSlider({
         className="h-11 justify-center"
       >
         <View pointerEvents="none" className="flex-row items-center gap-1.5">
-          {Array.from({ length: segments }, (_, i) => (
+          {steps.map((step, i) => (
             <View
-              key={i}
+              key={step}
               className="h-4 flex-1 rounded-full"
               style={{
                 backgroundColor:
                   i <= selected
-                    ? tones[effortBand(rpeEquivalent(valueAt(i)))]
+                    ? tones[effortBand(rpeEquivalent(step))]
                     : track,
               }}
             />

@@ -38,6 +38,14 @@ Two fields are fixed once the category exists: **Name** is greyed out in the edi
 
 The category then appears in **Check-In → Measurements** with its own input, and a numeric one gets a chart in [Reports](/features/reports). Values you already logged stay when you edit the name that is shown.
 
+## Changing a category's unit
+
+When you edit **Measurement Type** on a numeric category that already has logged readings:
+
+- **Compatible units** (mass: `kg`/`g`/`lb`/`oz`, length/distance: `mm`/`cm`/`m`/`km`/`in`/`ft`/`yd`/`mi`/`miles`, volume: `ml`/`L`, temperature: `°C`/`°F`) automatically convert past readings and future synced imports to the new unit.
+- **Custom or unknown labels** (such as `rep` → `reps`) and case-only fixes (such as `mmhg` → `mmHg`) relabel the category without changing stored numbers. Legacy web labels (`lbs`/`st_lbs` → `kg`, `inches`/`ft_in` → `cm`) also relabel without converting because their stored values are already metric.
+- **Refused changes:** unit edits are refused while readings exist when switching between incompatible unit families (such as `kg` → `cm`), converting directly from a legacy imperial alias (`lbs` → `lb`, `inches` → `in`), or switching from an unknown label to `lbs`/`st_lbs`/`inches`/`ft_in` (which store canonical metric values). Built-in health calculation categories (`basal_body_temperature` and `Skin Temperature Variation`) require Celsius (`°C`); if one was previously changed to another unit such as `°F`, you can switch it back to `°C` to relabel it without converting stored readings.
+
 ## Hide, show again, or delete
 
 Pressing the bin on a category opens a dialog with **Hide (keep history)** by default so you do not lose past data by mistake:

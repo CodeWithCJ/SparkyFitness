@@ -26,7 +26,9 @@ Some programs come in two versions. Use **3 runs a week** or **4 runs a week** o
 
 If you already have a program, choosing a different one asks first. Switching starts the new program at week 1 and switches it on; your place in the old one is not kept, but your run days, first day and goal date stay.
 
-The programs you made in the mobile app appear under **Your plans** and start the same way. Creating and editing your own plans, and the race plan builder, are in the mobile app only for now.
+The programs you made in the mobile app appear under **Your plans** and start the same way. Create and edit your own plans in the mobile app, or ask Sparky in the chat to write one, such as "Write me a 6-week hill plan". Sparky shows the workouts first and saves only after you agree. The race plan builder is in the mobile app only for now.
+
+You can also ask Sparky to change your running goals: your race day, its distance and your weekly distance.
 
 Training for a race further away? A [season plan](/features/exercises/season-plan) lines up several programs that lead to it.
 

@@ -472,6 +472,8 @@ const MAX_CUSTOM_PROGRAMS = 30;
 
 /** Thrown when a person already has the most programs of their own. */
 export class CustomRunProgramLimitError extends Error {}
+/** The program was saved by someone else after the caller read it. */
+export class CustomRunProgramStaleError extends Error {}
 
 function mapCustomRow(row: Record<string, unknown>): CustomRunProgramResponse {
   const workouts = workoutsSchema.safeParse(row.workouts);
@@ -562,7 +564,9 @@ export async function updateCustomRunProgram(
   userId: string,
   id: string,
   input: CustomRunProgramInput,
-  authenticatedUserId?: string
+  authenticatedUserId?: string,
+  /** updated_at as it was read; a program saved since is not overwritten. */
+  expectedVersion?: string
 ): Promise<CustomRunProgramResponse | null> {
   const { client, done } = await checkoutForTraining(
     userId,
@@ -575,10 +579,27 @@ export async function updateCustomRunProgram(
     const result = await client.query(
       `UPDATE custom_run_programs
          SET name = $3, activity = $4, workouts = $5::jsonb, updated_at = NOW()
-       WHERE id = $1 AND user_id = $2 RETURNING *`,
-      [id, userId, input.name, input.activity, workouts]
+       WHERE id = $1 AND user_id = $2
+         AND ($6::timestamptz IS NULL
+           OR date_trunc('milliseconds', updated_at) = $6::timestamptz)
+       RETURNING *`,
+      [
+        id,
+        userId,
+        input.name,
+        input.activity,
+        workouts,
+        expectedVersion ?? null,
+      ]
     );
     if (!result.rows[0]) {
+      const exists = expectedVersion
+        ? await client.query(
+            'SELECT 1 FROM custom_run_programs WHERE id = $1 AND user_id = $2',
+            [id, userId]
+          )
+        : null;
+      if (exists?.rows[0]) throw new CustomRunProgramStaleError();
       await client.query('ROLLBACK');
       return null;
     }

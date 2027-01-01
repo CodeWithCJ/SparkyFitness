@@ -106,7 +106,9 @@ jest.mock('../../src/components/ActiveWorkoutHeader', () => {
   return {
     __esModule: true,
     buildExerciseProgress: actual.buildExerciseProgress,
-    default: () => <View testID="header" />,
+    default: ({ onEndWorkout }: { onEndWorkout: () => void }) => (
+      <View testID="header" onTouchEnd={onEndWorkout} />
+    ),
   };
 });
 
@@ -328,8 +330,11 @@ describe('ActiveWorkoutScreen workout-plan end-to-end save', () => {
     jest.useRealTimers();
   });
 
-  async function pressEndWorkout(getByText: (text: string) => unknown) {
-    fireEvent.press(getByText('End Workout') as any);
+  async function pressEndWorkout(
+    getByTestId: ReturnType<typeof render>['getByTestId']
+  ) {
+    // Sets are left, so ending is in the header menu.
+    fireEvent(getByTestId('header'), 'touchEnd');
     expect(lastAlertTitle()).toBe('End workout?');
     await act(async () => {
       lastAlertButton('End Workout').onPress?.();
@@ -385,8 +390,8 @@ describe('ActiveWorkoutScreen workout-plan end-to-end save', () => {
         return serverSession;
       });
 
-      const { getByText } = renderScreen();
-      await pressEndWorkout(getByText);
+      const { getByTestId } = renderScreen();
+      await pressEndWorkout(getByTestId);
 
       // The final flush hit the PUT with the completed set.
       expect(mockUpdateWorkout).toHaveBeenCalledWith(
@@ -477,8 +482,8 @@ describe('ActiveWorkoutScreen workout-plan end-to-end save', () => {
       )
     );
 
-    const { getByText } = renderScreen();
-    await pressEndWorkout(getByText);
+    const { getByTestId } = renderScreen();
+    await pressEndWorkout(getByTestId);
 
     // The conflict alert is shown, not the celebration.
     expect(lastAlertTitle()).toBe('Workout changed elsewhere');
