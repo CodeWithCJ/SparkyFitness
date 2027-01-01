@@ -84,7 +84,7 @@ const GymForm: React.FC<{ gym: GymResponse | null; onDone: () => void }> = ({
   // Null until typed, so an unchanged limit is saved exactly as it was.
   const [typedLimit, setTypedLimit] = useState<string | null>(null);
   // The unit the limit was typed in: preferences can load after the typing.
-  const [typedUnit, setTypedUnit] = useState(unit);
+  const [typedUnit, setTypedUnit] = useState<'kg' | 'lbs'>(unit);
   const savedLimit =
     gym?.max_dumbbell_kg == null
       ? ''
