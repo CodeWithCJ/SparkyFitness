@@ -6,8 +6,19 @@ import {
 import Toast from 'react-native-toast-message';
 import { loadHealthPreference as readIOS } from '../../src/services/healthkit/preferences';
 import { loadHealthPreference as readAndroid } from '../../src/services/healthconnect/preferences';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { DeviceEventEmitter, Platform } from 'react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react-native';
+import {
+  DeviceEventEmitter,
+  Platform,
+  Pressable,
+  ScrollView,
+} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import HealthImportConsent from '../../src/components/HealthImportConsent';
 import { initializeI18n } from '../../src/localization/i18n';
@@ -97,6 +108,24 @@ it('waits for connectivity and live verification, then defers dismissal to the n
   view.unmount();
   render(<HealthImportConsent />);
   expect(await screen.findByText(title)).toBeTruthy();
+});
+
+it('keeps both answers outside the scrolling list', async () => {
+  await AsyncStorage.setItem(weight, 'true');
+  render(<HealthImportConsent />);
+  await screen.findByText(title);
+  const list = within(screen.UNSAFE_getByType(ScrollView));
+  expect(list.getByText('Weight')).toBeTruthy();
+  // A tappable ancestor stops the list scrolling on iOS.
+  let ancestor = screen.UNSAFE_getByType(ScrollView).parent;
+  while (ancestor) {
+    expect(ancestor.type).not.toBe(Pressable);
+    ancestor = ancestor.parent;
+  }
+  for (const answer of ['Allow imports', 'Turn off imports']) {
+    expect(screen.getByText(answer)).toBeTruthy();
+    expect(list.queryByText(answer)).toBeNull();
+  }
 });
 
 it('keeps selections on decline, notifies once and lets Sync settings reopen the decision', async () => {
