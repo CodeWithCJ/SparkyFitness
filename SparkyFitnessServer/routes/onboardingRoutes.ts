@@ -1,5 +1,7 @@
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
+import { getClientIp } from '../utils/clientIp.js';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { createRequireSelfActor } from '../middleware/requireSelfMiddleware.js';
 import {
@@ -15,6 +17,14 @@ import goalWeightPlanService from '../services/goalWeightPlanService.js';
 import maintenanceRangeService from '../services/maintenanceRangeService.js';
 const router = express.Router();
 router.use(express.json());
+// The maintenance range answers read the weight history, so they are limited.
+const maintenanceRangeLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 // Only the account owner can answer, skip or reset their onboarding, or set
 // their goal weight or body fat goal: RLS lets only the owner write onboarding_status and
 // onboarding_data, so for someone acting for them a skip or reset would match
@@ -294,6 +304,7 @@ router.get(
  */
 router.get(
   '/maintenance-range',
+  maintenanceRangeLimit,
   authenticate,
   selfOnly,
   async (req, res, next) => {
@@ -308,6 +319,7 @@ router.get(
 );
 router.put(
   '/maintenance-range',
+  maintenanceRangeLimit,
   authenticate,
   selfOnly,
   async (req, res, next) => {
@@ -334,6 +346,7 @@ router.put(
 );
 router.post(
   '/maintenance-range/dismiss',
+  maintenanceRangeLimit,
   authenticate,
   selfOnly,
   async (req, res, next) => {
@@ -348,6 +361,7 @@ router.post(
 );
 router.get(
   '/maintenance-range/review',
+  maintenanceRangeLimit,
   authenticate,
   selfOnly,
   async (req, res, next) => {
