@@ -318,8 +318,10 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
           key={key}
           testID={`measurement-tile-${key}`}
           accessibilityRole="button"
-          accessibilityLabel={t('measurements.edit', {
-            defaultValue: 'Edit measurements',
+          accessibilityLabel={t('measurements.editReading', {
+            defaultValue: 'Edit measurements, {{label}}, {{value}}',
+            label: row.label,
+            value: row.value,
           })}
           onPress={onPress}
           className={tileClassName}

@@ -73,18 +73,20 @@ describe('MeasurementsSummary', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
-  test('every "Edit measurements" region is its own element, header included', () => {
+  test('the header and each tile are separately focusable, and the tile names its reading', () => {
     const onPress = jest.fn();
-    const { getAllByRole } = render(
+    const { getByRole } = render(
       <MeasurementsSummary
         measurements={{ entry_date: '2024-06-15', weight: 75 }}
         onPress={onPress}
       />
     );
-    // One for the header, one for the weight tile: neither nests the other,
-    // which is what lets each be reached independently by a screen reader.
-    const regions = getAllByRole('button', { name: 'Edit measurements' });
-    expect(regions).toHaveLength(2);
+    // Neither nests the other, which is what lets each be reached
+    // independently by a screen reader.
+    expect(getByRole('button', { name: 'Edit measurements' })).toBeTruthy();
+    expect(
+      getByRole('button', { name: 'Edit measurements, Weight, 75 kg' })
+    ).toBeTruthy();
   });
 
   test('renders null when no measurements or custom measurements', () => {

@@ -4045,6 +4045,7 @@
     },
     "title": "Measurements",
     "edit": "Edit measurements",
+    "editReading": "Edit measurements, {{label}}, {{value}}",
     "openBloodPressureReading": "Open blood pressure, {{value}}",
     "bodyScan": {
       "dayFailed": "Could not check what that day already has.",
