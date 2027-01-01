@@ -224,6 +224,7 @@ def _flatten_daily_summary(day: dict[str, Any]) -> dict[str, Any]:
         steps = movement.get("steps")
         if isinstance(steps, dict):
             put("totalSteps", steps.get("value"))
+            put("dailyStepGoal", steps.get("goal"))
             put("totalDistanceMeters", steps.get("distanceInMeters"))
         floors_up = movement.get("floorsAscended")
         if isinstance(floors_up, dict):

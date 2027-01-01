@@ -209,6 +209,7 @@ class FacadeTests(unittest.TestCase):
         )
         summary = garmin.get_user_summary("2026-12-28")
         self.assertEqual(summary["totalSteps"], 17797)
+        self.assertEqual(summary["dailyStepGoal"], 6980)
         self.assertEqual(summary["totalDistanceMeters"], 13882)
         self.assertEqual(summary["floorsAscended"], 6)
         self.assertEqual(summary["floorsDescended"], 9)
