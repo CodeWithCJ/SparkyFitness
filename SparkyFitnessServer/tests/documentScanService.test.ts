@@ -13,8 +13,16 @@ vi.mock('../utils/outboundUrlPolicy.js', () => ({
   resolveAiNetworkPolicy: vi.fn(async () => ({})),
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../services/pdfPageImages.js', () => ({
+  MAX_IMAGE_DATA_MB: 10,
+  MAX_SCANNED_PAGES: 8,
+  renderScannedPages: vi.fn(),
+}));
 
 import { extractDocumentJson } from '../services/documentScanService.js';
+import chatRepository from '../models/chatRepository.js';
+import { dispatchAiRequest } from '../ai/providerDispatch.js';
+import { renderScannedPages } from '../services/pdfPageImages.js';
 
 const options = (base64Document: string, mimeType: string) => ({
   base64Document,
@@ -92,5 +100,69 @@ describe('extractDocumentJson minimum PDF text', () => {
       success: false,
       category: 'no_ai_configured',
     });
+  });
+});
+
+describe('extractDocumentJson scannedPagesNeedImages', () => {
+  const pdf = buildPdf('garbled recognised text of a scanned sheet');
+  const scan = () =>
+    extractDocumentJson({
+      ...options(pdf, 'application/pdf'),
+      minPdfTextChars: 10,
+      sendScannedPages: true,
+      scannedPagesNeedImages: true,
+    });
+
+  it('sends the page without its text, with no text-only retry', async () => {
+    vi.mocked(renderScannedPages).mockResolvedValue({
+      kind: 'images',
+      images: [{ pageNumber: 1, base64: 'img', mimeType: 'image/jpeg' }],
+      totalPages: 1,
+    });
+    vi.mocked(chatRepository.getActiveVisionAiServiceSetting).mockResolvedValue(
+      { id: 's' } as never
+    );
+    vi.mocked(chatRepository.getAiServiceSettingForBackend).mockResolvedValue({
+      service_type: 'openai',
+    } as never);
+    vi.mocked(dispatchAiRequest).mockResolvedValue({
+      ok: false,
+      category: 'unsupported_media',
+      detail: 'no images',
+    } as never);
+
+    expect(await scan()).toMatchObject({
+      success: false,
+      category: 'unsupported_media',
+    });
+    expect(dispatchAiRequest).toHaveBeenCalledOnce();
+    expect(
+      vi.mocked(dispatchAiRequest).mock.calls[0]?.[0].prompt
+    ).not.toContain('garbled');
+  });
+
+  it('still sends the text when only some pages are scanned', async () => {
+    vi.mocked(renderScannedPages).mockResolvedValue({
+      kind: 'images',
+      images: [{ pageNumber: 2, base64: 'img', mimeType: 'image/jpeg' }],
+      totalPages: 2,
+    });
+    vi.mocked(chatRepository.getActiveVisionAiServiceSetting).mockResolvedValue(
+      { id: 's' } as never
+    );
+    vi.mocked(chatRepository.getAiServiceSettingForBackend).mockResolvedValue({
+      service_type: 'openai',
+    } as never);
+    vi.mocked(dispatchAiRequest).mockClear();
+    vi.mocked(dispatchAiRequest).mockResolvedValue({
+      ok: false,
+      category: 'unsupported_media',
+      detail: 'no images',
+    } as never);
+
+    await scan();
+    expect(vi.mocked(dispatchAiRequest).mock.calls[0]?.[0].prompt).toContain(
+      'garbled'
+    );
   });
 });

@@ -24,6 +24,11 @@ import {
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
 const mockGetQueryData = jest.fn();
+// Has its own query; these tests are about the screen around it.
+jest.mock('../../src/components/TrimActivityRow', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ getQueryData: mockGetQueryData }),
 }));
@@ -64,6 +69,15 @@ jest.mock('../../src/components/exerciseStats/RunningPowerCard', () => {
     __esModule: true,
     default: ({ points }: { points: unknown[] }) => (
       <Text>{`power card: ${points.length} points`}</Text>
+    ),
+  };
+});
+jest.mock('../../src/components/exerciseStats/CyclingPowerCard', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ points }: { points: unknown[] }) => (
+      <Text>{`ride power card: ${points.length} points`}</Text>
     ),
   };
 });
@@ -157,6 +171,24 @@ jest.mock('../../src/components/WorkoutNotesCard', () => {
     }: {
       exerciseEntryId: string;
     }) => <Text testID="workout-notes-for-entry">{exerciseEntryId}</Text>,
+  };
+});
+// The link row reads the entry and opens its own sheet; it has its own tests.
+let mockLinkSavingChange: ((saving: boolean) => void) | undefined;
+jest.mock('../../src/components/LinkSyncedWorkoutCard', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    LinkSyncedWorkoutForEntry: ({
+      exerciseEntryId,
+      onSavingChange,
+    }: {
+      exerciseEntryId: string;
+      onSavingChange?: (saving: boolean) => void;
+    }) => {
+      mockLinkSavingChange = onSavingChange;
+      return <Text testID="link-workout-for-entry">{exerciseEntryId}</Text>;
+    },
   };
 });
 // The chart draws with Skia; its data handling is covered by the hook tests.
@@ -477,6 +509,14 @@ describe('CardioSessionScreen', () => {
     mockDetail.mockReturnValue(detail());
     const screen = render(<CardioSessionScreen {...props(SESSION)} />);
     expect(screen.getByTestId('workout-notes-for-entry').props.children).toBe(
+      SESSION.id
+    );
+  });
+
+  it('offers the workout link without an Edit button, as for a synced workout', () => {
+    mockDetail.mockReturnValue(detail());
+    const screen = render(<CardioSessionScreen {...props(SESSION)} />);
+    expect(screen.getByTestId('link-workout-for-entry').props.children).toBe(
       SESSION.id
     );
   });
@@ -995,6 +1035,104 @@ describe('CardioSessionScreen', () => {
         expect(bandsOf().some((band) => band.selected)).toBe(false);
       });
 
+      it('gives the running pace without the warm-up and cool-down laps', () => {
+        const typed = (
+          index: number,
+          from: number,
+          to: number,
+          type: string
+        ) => ({
+          ...lap(index, from, to),
+          lap_type: type,
+        });
+        mockDetail.mockReturnValue(
+          detail({
+            route: telemetryRoute,
+            laps: [
+              typed(0, 0, 60, 'warmup'),
+              // 120 m in 36 s is 5:00 /km.
+              typed(1, 60, 96, 'active'),
+              typed(2, 96, 156, 'cooldown'),
+            ] as unknown as Detail['laps'],
+          })
+        );
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.getByTestId('running-pace')).toHaveTextContent(
+          /Running pace 5:00 \/km/
+        );
+      });
+
+      it('names the kind of each lap in the laps table', () => {
+        const typed = (
+          index: number,
+          from: number,
+          to: number,
+          type: string
+        ) => ({
+          ...lap(index, from, to),
+          lap_type: type,
+        });
+        mockDetail.mockReturnValue(
+          detail({
+            route: telemetryRoute,
+            laps: [
+              typed(0, 0, 60, 'warmup'),
+              typed(1, 60, 96, 'active'),
+              typed(2, 96, 156, 'cooldown'),
+            ] as unknown as Detail['laps'],
+          })
+        );
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.getByTestId('lap-type-1')).toHaveTextContent('Warm-up');
+        expect(screen.getByTestId('lap-type-2')).toHaveTextContent('Active');
+        expect(screen.getByTestId('lap-type-3')).toHaveTextContent('Cool-down');
+      });
+
+      it('names no lap kind when the laps have none', () => {
+        mockDetail.mockReturnValue(detail({ route: telemetryRoute, laps }));
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.queryByTestId('lap-type-1')).toBeNull();
+      });
+
+      it('says how much of the running was in Zone 2, without the walking', () => {
+        const typed = (
+          index: number,
+          from: number,
+          to: number,
+          type: string
+        ) => ({
+          ...lap(index, from, to),
+          lap_type: type,
+        });
+        // The stored zones give Zone 2 as 120 to 140 bpm, Zone 3 being unstored.
+        // Walking in it does not count.
+        const bpms = [120, 120, 120, 125, 125, 125, 150, 120];
+        mockDetail.mockReturnValue(
+          detail({
+            route: telemetryRoute,
+            heartRate: bpms.map((bpm, i) => ({
+              timestamp: Date.UTC(2026, 8, 26, 7, 0, i * 10),
+              bpm,
+              elapsedMinutes: i / 6,
+            })),
+            laps: [
+              typed(0, 0, 30, 'warmup'),
+              typed(1, 30, 70, 'active'),
+            ] as unknown as Detail['laps'],
+          })
+        );
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.getByTestId('zone2-share')).toHaveTextContent(
+          'While running: 75% in Zone 2 (120 to 140 bpm), 25% above it and 0% below it.'
+        );
+      });
+
+      it('gives no running pace when the laps have no kind', () => {
+        mockDetail.mockReturnValue(detail({ route: telemetryRoute, laps }));
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.queryByTestId('running-pace')).toBeNull();
+      });
+
       it('shows no laps card for a single lap', () => {
         mockDetail.mockReturnValue(
           detail({
@@ -1090,6 +1228,37 @@ describe('CardioSessionScreen', () => {
     expect(replace).toHaveBeenCalledWith('ActivityDetail', {
       session: diaryEntry,
     });
+  });
+
+  it('holds Edit back while a link is being saved or removed', () => {
+    mockDetail.mockReturnValue(detail());
+    const base = props();
+    render(
+      <CardioSessionScreen
+        {...({
+          ...base,
+          route: {
+            ...base.route,
+            params: {
+              ...base.route.params,
+              diaryEntry: { id: 'run-1', source: 'sparky' },
+            },
+          },
+        } as unknown as RootStackScreenProps<'CardioSession'>)}
+      />
+    );
+
+    act(() => mockLinkSavingChange?.(true));
+    expect(mockUseScreenHeader).toHaveBeenLastCalledWith(
+      expect.objectContaining({ right: null })
+    );
+
+    act(() => mockLinkSavingChange?.(false));
+    expect(mockUseScreenHeader).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        right: expect.objectContaining({ label: 'Edit' }),
+      })
+    );
   });
 
   it('shows a brief zone as under a minute, not zero', () => {
@@ -1310,7 +1479,9 @@ describe('CardioSessionScreen', () => {
       }));
       mockDetail.mockReturnValue(detail({ route: [], track }));
       const screen = render(<CardioSessionScreen {...props(indoorRide)} />);
-      expect(screen.getByText('Speed')).toBeTruthy();
+      // The stat tile and the chart are both headed Speed.
+      expect(screen.getAllByText('Speed')).toHaveLength(2);
+      expect(screen.queryByText('Pace')).toBeNull();
       expect(screen.getByText('7.2 km/h')).toBeTruthy();
     });
 
@@ -1335,7 +1506,9 @@ describe('CardioSessionScreen', () => {
       ];
       mockDetail.mockReturnValue(detail({ route: [], track }));
       const screen = render(<CardioSessionScreen {...props(ride)} />);
-      expect(screen.getByText('Speed')).toBeTruthy();
+      // The stat tile and the chart are both headed Speed.
+      expect(screen.getAllByText('Speed')).toHaveLength(2);
+      expect(screen.queryByText('Pace')).toBeNull();
       // 3960 m / 780 s = 5.077 m/s = 18.3 km/h (not 16.6 km/h from bucket 0's end distance).
       expect(screen.getByText('18.3 km/h')).toBeTruthy();
       expect(screen.queryByText('16.6 km/h')).toBeNull();
@@ -1490,11 +1663,14 @@ describe('CardioSessionScreen', () => {
     expect(screen.queryByTestId('export-gpx')).toBeNull();
   });
 
-  it('passes the latest cached note when Edit is pressed', () => {
+  it('passes the latest cached note and link when Edit is pressed', () => {
     mockDetail.mockReturnValue(detail());
     mockGetQueryData.mockReturnValue({
       id: 'run-1',
       notes: 'Updated after saving',
+      calorie_link_resolution: 'synced',
+      calorie_link_role: null,
+      calories_applied: 0,
     });
     const replace = jest.fn();
     const diaryEntry = {
@@ -1523,7 +1699,67 @@ describe('CardioSessionScreen', () => {
     };
     headerConfig.right?.onPress();
     expect(replace).toHaveBeenCalledWith('ActivityDetail', {
-      session: { id: 'run-1', notes: 'Updated after saving' },
+      session: {
+        id: 'run-1',
+        notes: 'Updated after saving',
+        calorie_link_resolution: 'synced',
+        calorie_link_role: null,
+        calories_applied: 0,
+      },
+    });
+  });
+
+  it('links and edits the diary copy when another copy is shown', () => {
+    mockDetail.mockReturnValue(detail());
+    mockGetQueryData.mockImplementation((key: string[]) =>
+      key[2] === 'logged-1'
+        ? {
+            id: 'logged-1',
+            notes: 'Cached note',
+            calorie_link_resolution: null,
+            calorie_link_role: null,
+            calories_applied: null,
+          }
+        : undefined
+    );
+    const replace = jest.fn();
+    const base = props();
+    const screen = render(
+      <CardioSessionScreen
+        {...({
+          ...base,
+          navigation: { replace },
+          route: {
+            ...base.route,
+            params: {
+              ...base.route.params,
+              diaryEntry: {
+                id: 'logged-1',
+                notes: 'Own note',
+                calorie_link_resolution: 'synced',
+                calorie_link_role: null,
+                calories_applied: 0,
+              },
+            },
+          },
+        } as unknown as RootStackScreenProps<'CardioSession'>)}
+      />
+    );
+    expect(screen.getByTestId('link-workout-for-entry')).toHaveTextContent(
+      'logged-1'
+    );
+    const headerConfig = mockUseScreenHeader.mock.calls.at(-1)?.[0] as {
+      right?: { onPress: () => void };
+    };
+    headerConfig.right?.onPress();
+    expect(replace).toHaveBeenCalledWith('ActivityDetail', {
+      session: {
+        id: 'logged-1',
+        notes: 'Own note',
+        calorie_link_resolution: null,
+        calorie_link_role: null,
+        calories_applied: null,
+      },
     });
   });
 });

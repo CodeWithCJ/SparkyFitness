@@ -57,16 +57,23 @@ export interface PushStrengthWorkoutResult {
   unmatched: string[];
 }
 
+const fetchGarminStatus = (): Promise<GarminStatusResponse> =>
+  apiFetch<GarminStatusResponse>({
+    endpoint: '/api/integrations/garmin/status',
+    serviceName: SERVICE,
+    operation: 'fetch Garmin status',
+  });
+
+/** Whether Garmin data syncs in, by sign-in or by Personal API key. */
+export const fetchGarminConnected = async (): Promise<boolean> =>
+  Boolean((await fetchGarminStatus()).isLinked);
+
 /**
  * Whether workouts can be sent to Garmin Connect: an account linked by
  * sign-in. A Personal API key connection is read-only, so it cannot.
  */
 export const fetchGarminLinked = async (): Promise<boolean> => {
-  const status = await apiFetch<GarminStatusResponse>({
-    endpoint: '/api/integrations/garmin/status',
-    serviceName: SERVICE,
-    operation: 'fetch Garmin status',
-  });
+  const status = await fetchGarminStatus();
   return (
     Boolean(status.isLinked) &&
     status.providerType !== GARMIN_PERSONAL_PROVIDER_TYPE

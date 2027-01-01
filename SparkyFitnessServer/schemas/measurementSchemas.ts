@@ -171,45 +171,74 @@ export type LogWaterIntakeAmountBody = z.infer<
   typeof LogWaterIntakeAmountBodySchema
 >;
 
-export const UpsertCheckInBodySchema = z
-  .object({
-    entry_date: requiredLegacyString('entry_date'),
-    weight: nullableOptionalLegacyNumber,
-    neck: nullableOptionalLegacyNumber,
-    waist: nullableOptionalLegacyNumber,
-    hips: nullableOptionalLegacyNumber,
-    steps: nullableOptionalLegacyNumber,
-    height: nullableOptionalLegacyNumber,
-    body_fat_percentage: nullableOptionalLegacyNumber,
-    // Smart-scale composition. These must be declared even though the schema is
-    // .loose(): without them the values still reach the repository but skip
-    // coercion entirely, so a non-numeric or oversized value surfaced as a 500
-    // from the numeric(5,2) column instead of a 400.
-    muscle_mass_kg: smartScaleMassKg,
-    bone_mass_kg: smartScaleMassKg,
-    body_water_percentage: percentage,
-    bmr: smartScaleBmrKcal,
-  })
-  .loose();
+// Direct edits, synced records and the biometrics tool accept the same
+// whole numeric input. parseFloat alone accepts a prefix such as "70kg".
+export const checkInWeight = z.preprocess(
+  coerceLegacyNumber,
+  z.number().positive()
+);
+export const checkInBodyFat = z.preprocess(
+  coerceLegacyNumber,
+  z.number().positive().max(100)
+);
+
+const checkInFields = {
+  weight: checkInWeight.nullish(),
+  neck: nullableOptionalLegacyNumber,
+  waist: nullableOptionalLegacyNumber,
+  hips: nullableOptionalLegacyNumber,
+  steps: nullableOptionalLegacyNumber,
+  height: nullableOptionalLegacyNumber,
+  body_fat_percentage: checkInBodyFat.nullish(),
+  muscle_mass_kg: smartScaleMassKg,
+  bone_mass_kg: smartScaleMassKg,
+  body_water_percentage: percentage,
+  bmr: smartScaleBmrKcal,
+  resting_heart_rate: z
+    .preprocess(coerceLegacyNumber, z.number().int().min(25).max(250))
+    .nullish(),
+};
+
+// Only explicit null clears a value. Remove blank fields before pg can bind undefined as NULL.
+function omitBlankCheckInFields(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+  // Older mobile forms (including queued edits) can resend placeholder
+  // zeros alongside a real change. Never clear or replace an existing reading
+  // with those placeholders. A request containing only placeholders is invalid.
+  return Object.fromEntries(
+    Object.entries(input).filter(([key, value]) => {
+      if (!Object.hasOwn(checkInFields, key)) return true;
+      if (value === undefined || (typeof value === 'string' && !value.trim()))
+        return false;
+      return !(
+        (key === 'weight' || key === 'body_fat_percentage') &&
+        coerceLegacyNumber(value) === 0
+      );
+    })
+  );
+}
+
+const hasMeasurement = (body: Record<string, unknown>) =>
+  Object.keys(body).some((key) => Object.hasOwn(checkInFields, key));
+
+export const UpsertCheckInBodySchema = z.preprocess(
+  omitBlankCheckInFields,
+  z
+    .looseObject({
+      entry_date: requiredLegacyString('entry_date'),
+      ...checkInFields,
+    })
+    .refine(hasMeasurement, 'At least one measurement is required.')
+);
 
 export type UpsertCheckInBody = z.infer<typeof UpsertCheckInBodySchema>;
 
-export const UpdateCheckInBodySchema = z
-  .object({
-    entry_date: optionalLegacyString,
-    weight: nullableOptionalLegacyNumber,
-    neck: nullableOptionalLegacyNumber,
-    waist: nullableOptionalLegacyNumber,
-    hips: nullableOptionalLegacyNumber,
-    steps: nullableOptionalLegacyNumber,
-    height: nullableOptionalLegacyNumber,
-    body_fat_percentage: nullableOptionalLegacyNumber,
-    muscle_mass_kg: smartScaleMassKg,
-    bone_mass_kg: smartScaleMassKg,
-    body_water_percentage: percentage,
-    bmr: smartScaleBmrKcal,
-  })
-  .loose();
+export const UpdateCheckInBodySchema = z.preprocess(
+  omitBlankCheckInFields,
+  z
+    .looseObject({ entry_date: optionalLegacyString, ...checkInFields })
+    .refine(hasMeasurement, 'At least one measurement is required.')
+);
 
 export type UpdateCheckInBody = z.infer<typeof UpdateCheckInBodySchema>;
 
@@ -288,6 +317,7 @@ export const UpdateCustomCategoryBodySchema = z
       customCategoryFrequency.optional()
     ),
     measurement_type: optionalLegacyString,
+    is_archived: z.boolean().optional(),
     data_type: nullableOptionalLegacyString,
     ...routineFieldsShape,
   })
@@ -326,6 +356,7 @@ export const UpsertCustomEntryBodySchema = z
     entry_timestamp: optionalLegacyString,
     notes: optionalLegacyString,
     source: optionalLegacyString,
+    expected_unit: optionalLegacyString,
   })
   .loose();
 

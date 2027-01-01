@@ -1,4 +1,5 @@
 import React from 'react';
+import { mockWindowSize } from '../helpers/mockWindowSize';
 import { Alert } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import DiaryCalorieMacroSummary from '../../src/components/DiaryCalorieMacroSummary';
@@ -50,6 +51,7 @@ function buildSummary(overrides: Partial<DailySummary> = {}): DailySummary {
     },
     customNutrientTotals: {},
     customNutrientGoals: {},
+    goals: {} as DailySummary['goals'],
     ...overrides,
   };
 }
@@ -72,6 +74,42 @@ describe('DiaryCalorieMacroSummary', () => {
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
   });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    [320, 288, 1, '23%'],
+    [320, 288, 1.15, '23%'],
+    [360, 328, 1.12, '23%'],
+    [360, 328, 1.15, '23%'],
+    [360, 328, 1.35, '48%'],
+    [360, 328, 3.2, '100%'],
+    [402, 370, 3.571, '100%'],
+    [1024, 688, 1.3, '23%'],
+    [1024, 288, 3.571, '100%'],
+  ])(
+    'sizes nutrient pills at window %i, grid %i and scale %f',
+    (width, gridWidth, fontScale, expected) => {
+      mockWindowSize(width, fontScale);
+      useAppPreferencesStore.setState({
+        diarySummaryVisible: true,
+        diarySummaryExpanded: true,
+      });
+      const { getByTestId, getByText, getAllByTestId } = renderWidget({
+        customNutrientKeys: ['Magnesium'],
+        customNutrients: [{ id: '1', name: 'Magnesium', unit: 'mg' }],
+      });
+      fireEvent(getByTestId('diary-nutrient-grid'), 'layout', {
+        nativeEvent: { layout: { width: gridWidth } },
+      });
+      fireEvent.press(getByText('Show full nutrient breakdown'));
+      const pills = getAllByTestId('diary-nutrient-pill');
+      expect(pills).toHaveLength(19);
+      for (const pill of pills) expect(pill).toHaveStyle({ width: expected });
+    }
+  );
 
   it('shows the food budget including credited activity beside eaten calories', () => {
     useAppPreferencesStore.setState({ diarySummaryVisible: true });
@@ -458,5 +496,50 @@ describe('DiaryCalorieMacroSummary', () => {
       customNutrients: [],
     });
     expect(queryByText('Omega-3')).toBeNull();
+  });
+
+  it('shows the day amount and goal of a pinned built-in nutrient (#4581)', () => {
+    useAppPreferencesStore.setState({
+      diarySummaryVisible: true,
+      diarySummaryExpanded: true,
+    });
+    const { getByText, queryByText } = renderWidget({
+      customNutrientKeys: ['caffeine_mg', 'alcohol_g', 'Creatine'],
+      customNutrients: [
+        { id: '1', name: 'Creatine', unit: 'g' },
+      ] as UserCustomNutrient[],
+      summary: buildSummary({
+        foodEntries: [
+          { quantity: 2, serving_size: 1, caffeine_mg: 75 },
+          { quantity: 500, serving_size: 250, alcohol_g: 16 },
+        ] as DailySummary['foodEntries'],
+        goals: { caffeine_mg: 400 } as DailySummary['goals'],
+        customNutrientTotals: { Creatine: 5 },
+      }),
+    });
+    expect(getByText('150mg / 400mg')).toBeTruthy();
+    expect(getByText('32g')).toBeTruthy();
+    expect(getByText('5g')).toBeTruthy();
+    expect(queryByText('0mg')).toBeNull();
+  });
+
+  it('counts supplement doses in pinned nutrients and the full breakdown alike', () => {
+    useAppPreferencesStore.setState({
+      diarySummaryVisible: true,
+      diarySummaryExpanded: true,
+    });
+    const { getAllByText, getByText } = renderWidget({
+      customNutrientKeys: ['caffeine_mg'],
+      summary: buildSummary({
+        foodEntries: [
+          { quantity: 1, serving_size: 1, caffeine_mg: 80 },
+        ] as DailySummary['foodEntries'],
+        supplementTotals: {
+          caffeine_mg: 100,
+        } as DailySummary['supplementTotals'],
+      }),
+    });
+    fireEvent.press(getByText('Show full nutrient breakdown'));
+    expect(getAllByText('180mg')).toHaveLength(2);
   });
 });

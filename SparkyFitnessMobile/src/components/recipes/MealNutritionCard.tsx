@@ -82,7 +82,10 @@ export default function MealNutritionCard({
           </Text>
           <Text className="text-3xl font-bold text-accent-primary">
             {formatCaloriesDisplay(energyFromKcal(shown.calories, energyUnit))}
-            <Text className="text-lg font-semibold"> {unit}</Text>
+            <Text className="font-semibold" style={{ fontSize: 18 }}>
+              {' '}
+              {unit}
+            </Text>
           </Text>
         </View>
         {perServing ? (

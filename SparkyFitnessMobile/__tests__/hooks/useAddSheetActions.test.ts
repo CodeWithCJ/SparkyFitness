@@ -1,3 +1,11 @@
+import { writebackAccount } from '../../src/services/shared/writebackAccount';
+import {
+  initHealthConnect,
+  loadHealthPreference,
+} from '../../src/services/healthConnectService';
+jest.mock('../../src/services/shared/writebackAccount', () => ({
+  writebackAccount: jest.fn(),
+}));
 import { Alert } from 'react-native';
 import { renderHook } from '@testing-library/react-native';
 import { CommonActions } from '@react-navigation/native';
@@ -42,7 +50,12 @@ jest.mock('../../src/services/workoutDraftService', () => ({
 jest.mock('../../src/services/storage', () => ({
   loadTimeRange: jest.fn(),
 }));
-jest.mock('../../src/HealthMetrics', () => ({ HEALTH_METRICS: [] }));
+jest.mock('../../src/HealthMetrics', () => ({
+  HEALTH_METRICS: [
+    { preferenceKey: 'syncStepsEnabled', stateKey: 'steps' },
+    { preferenceKey: 'syncWeightEnabled', stateKey: 'weight' },
+  ],
+}));
 
 type SyncMutation = Parameters<typeof useAddSheetActions>[0]['syncMutation'];
 
@@ -220,6 +233,51 @@ describe('useAddSheetActions handleAddJournal', () => {
   });
 });
 
+describe('useAddSheetActions handleAddBloodPressure', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isReady.mockReturnValue(true);
+  });
+
+  it('opens a blank Blood Pressure reading', () => {
+    renderActions().handleAddBloodPressure();
+
+    expect(dispatch).toHaveBeenCalledWith(
+      CommonActions.navigate({ name: 'BloodPressureAdd', params: {} })
+    );
+  });
+});
+
+describe('useAddSheetActions handleAddLabResult', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isReady.mockReturnValue(true);
+  });
+
+  it('opens a blank Lab Result entry with no marker chosen', () => {
+    renderActions().handleAddLabResult();
+
+    expect(dispatch).toHaveBeenCalledWith(
+      CommonActions.navigate({ name: 'LabResultAdd', params: {} })
+    );
+  });
+});
+
+describe('useAddSheetActions handleImportLabResult', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isReady.mockReturnValue(true);
+  });
+
+  it('opens the lab report import flow', () => {
+    renderActions().handleImportLabResult();
+
+    expect(dispatch).toHaveBeenCalledWith(
+      CommonActions.navigate({ name: 'LabReportImport', params: undefined })
+    );
+  });
+});
+
 describe('useAddSheetActions handleOpenCycle', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -319,5 +377,118 @@ describe('useAddSheetActions handleCopyFromYesterday', () => {
       expect.any(Array)
     );
     alertSpy.mockRestore();
+  });
+});
+
+it('stops Quick Add sync after one failed profile lookup', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    jest.mocked(initHealthConnect).mockResolvedValueOnce(true);
+    jest.mocked(writebackAccount).mockResolvedValueOnce(null);
+    await renderActions().handleSyncHealthData();
+    expect(writebackAccount).toHaveBeenCalledTimes(1);
+    expect(loadHealthPreference).not.toHaveBeenCalled();
+    expect(syncMutationStub.mutate).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalled();
+  } finally {
+    alert.mockRestore();
+  }
+});
+
+it.each([false, true])(
+  'Quick Add with paused imports and exports enabled = %s',
+  async (enabled) => {
+    jest.clearAllMocks();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      jest.mocked(initHealthConnect).mockResolvedValueOnce(true);
+      jest.mocked(writebackAccount).mockResolvedValueOnce({
+        key: (k) => 'export:' + k,
+        importKey: (k) => 'wb:profile:' + k,
+        current: () => true,
+        check: () => {},
+      });
+      jest
+        .mocked(loadHealthPreference)
+        .mockImplementation(
+          async (key) => enabled && key === 'export:writebackNutritionEnabled'
+        );
+      await renderActions().handleSyncHealthData();
+      expect(syncMutationStub.mutate).toHaveBeenCalledTimes(enabled ? 1 : 0);
+      if (!enabled)
+        expect(alert).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.stringContaining('Sync settings')
+        );
+    } finally {
+      alert.mockRestore();
+    }
+  }
+);
+
+it.each(['read failure', 'account change'])(
+  'stops Quick Add on %s and explains why',
+  async (reason) => {
+    jest.clearAllMocks();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      jest.mocked(initHealthConnect).mockResolvedValueOnce(true);
+      let current = true;
+      jest.mocked(writebackAccount).mockResolvedValueOnce({
+        key: (k) => k,
+        importKey: (k) => 'wb:profile:' + k,
+        current: () => current,
+        check: () => {},
+      });
+      jest
+        .mocked(loadHealthPreference)
+        .mockResolvedValueOnce(true)
+        .mockImplementationOnce(async () => {
+          if (reason === 'read failure') throw new Error('storage unavailable');
+          current = false;
+          return false;
+        });
+      await renderActions().handleSyncHealthData();
+      expect(loadHealthPreference).toHaveBeenCalledWith(
+        expect.stringMatching(/^wb:profile:/),
+        'permission'
+      );
+      expect(syncMutationStub.mutate).not.toHaveBeenCalled();
+      expect(alert).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.stringContaining(
+          reason === 'read failure'
+            ? 'load your sync settings'
+            : 'sync settings changed'
+        )
+      );
+    } finally {
+      alert.mockRestore();
+    }
+  }
+);
+
+describe('useAddSheetActions handleAddBowel', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isReady.mockReturnValue(true);
+    useDiaryDateStore.setState({ selectedDate: '2026-10-22' });
+  });
+
+  it('logs on the Dashboard day when the Diary tab has no date yet', () => {
+    getRootState.mockReturnValue(
+      rootStateWithDiaryParams() as ReturnType<
+        typeof navigationRef.getRootState
+      >
+    );
+
+    renderActions().handleAddBowel();
+
+    expect(dispatch).toHaveBeenCalledWith(
+      CommonActions.navigate({
+        name: 'BowelLog',
+        params: { date: '2026-10-22' },
+      })
+    );
   });
 });

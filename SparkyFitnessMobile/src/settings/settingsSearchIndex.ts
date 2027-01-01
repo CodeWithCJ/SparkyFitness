@@ -38,10 +38,12 @@ export type SettingsSearchRoute =
   | 'DiarySettings'
   | 'ReportsSettings'
   | 'AddMenuSettings'
+  | 'AppIconShortcutsSettings'
   | 'WarmupSettings'
   | 'HeartRateZonesSettings'
   | 'HealthTrendsSettings'
-  | 'TreadmillSettings';
+  | 'TreadmillSettings'
+  | 'RunWindowSettings';
 
 export interface SettingsSearchEntry extends SettingsSearchable {
   id: string;
@@ -101,6 +103,9 @@ export function buildSettingsSearchIndex(
     oralCare: t('featureSettings.oralCare.title', {
       defaultValue: 'Oral care',
     }),
+    bowelTracking: t('featureSettings.bowelTracking.title', {
+      defaultValue: 'Bowel movements',
+    }),
     routines: t('featureSettings.routines.title', { defaultValue: 'Routines' }),
     fasting: t('featureSettings.fasting.title', { defaultValue: 'Fasting' }),
     mindfulness: t('featureSettings.mindfulness.title', {
@@ -122,9 +127,11 @@ export function buildSettingsSearchIndex(
       defaultValue: 'Blood pressure',
     }),
     social: t('featureSettings.social.title', { defaultValue: 'Social' }),
+    achievements: t('achievements.title', { defaultValue: 'Achievements' }),
     immunizations: t('featureSettings.immunizations.title', {
       defaultValue: 'Immunizations',
     }),
+    injuries: t('injuries.title', { defaultValue: 'Injuries' }),
     symptoms: t('featureSettings.symptoms.title', { defaultValue: 'Symptoms' }),
     seasonal: t('featureSettings.seasonal.title', {
       defaultValue: 'Seasonal effects',
@@ -326,7 +333,7 @@ export function buildSettingsSearchIndex(
       }),
       route: 'WatchSettings',
     },
-    a.connected && {
+    {
       id: 'dashboard',
       title: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
       path: t('settings.rows.app', { defaultValue: 'App Settings' }),
@@ -358,6 +365,17 @@ export function buildSettingsSearchIndex(
         defaultValue: 'plus button add menu',
       }),
       route: 'AddMenuSettings',
+    },
+    {
+      id: 'appIconShortcuts',
+      title: t('settings.rows.appIconShortcuts', {
+        defaultValue: 'App Icon Shortcuts',
+      }),
+      path: t('settings.rows.app', { defaultValue: 'App Settings' }),
+      keywords: t('settings.search.keywords.appIconShortcuts', {
+        defaultValue: 'launcher long press home screen pin quick actions',
+      }),
+      route: 'AppIconShortcutsSettings',
     },
     a.connected &&
       a.sessionAuth && {
@@ -684,6 +702,34 @@ export function buildSettingsSearchIndex(
       route: 'NotificationSettings',
       settingId: a.alerts ? 'moodReminders' : 'allowNotifications',
     },
+    {
+      id: 'bedtimeReminder',
+      title: t('notificationSettings.bedtimeReminder', {
+        defaultValue: 'Bedtime reminder',
+      }),
+      path: t('settings.notifications.title', {
+        defaultValue: 'Notifications',
+      }),
+      keywords: t('settings.search.keywords.bedtimeReminder', {
+        defaultValue: 'sleep, wind down, bedtime',
+      }),
+      route: 'NotificationSettings',
+      settingId: a.alerts ? 'bedtimeReminder' : 'allowNotifications',
+    },
+    a.isOn('bowelTracking') && {
+      id: 'bowelReminder',
+      title: t('notificationSettings.bowelReminder', {
+        defaultValue: 'Check-in reminder',
+      }),
+      path: t('settings.notifications.title', {
+        defaultValue: 'Notifications',
+      }),
+      keywords: t('settings.search.keywords.bowelReminder', {
+        defaultValue: 'bowel toilet constipation stool',
+      }),
+      route: 'NotificationSettings',
+      settingId: a.alerts ? 'bowelReminder' : 'allowNotifications',
+    },
     a.isOn('oralCare') && {
       id: 'brushingReminders',
       title: t('notificationSettings.oralCareReminders', {
@@ -761,6 +807,18 @@ export function buildSettingsSearchIndex(
       }),
       route: 'CalorieSettings',
       settingId: 'calorieMode',
+    },
+    {
+      id: 'workoutRefuel',
+      title: t('calorieSettings.workoutRefuel.title', {
+        defaultValue: 'Workout refuel',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      keywords: t('settings.search.keywords.workoutRefuel', {
+        defaultValue: 'exercise eat back run carbs adaptive',
+      }),
+      route: 'CalorieSettings',
+      settingId: 'workoutRefuel',
     },
     {
       id: 'exerciseMacros',
@@ -1392,6 +1450,76 @@ export function buildSettingsSearchIndex(
       settingId: a.alerts ? 'waterReminderEnd' : 'allowNotifications',
     },
     {
+      id: 'runWindow',
+      title: t('workoutSettings.runWindow', {
+        defaultValue: 'Best time to run',
+      }),
+      path: t('screens.workoutSettings', {
+        defaultValue: 'Workout Settings',
+      }),
+      keywords: t('settings.search.keywords.runWindow', {
+        defaultValue: 'weather forecast running hour',
+      }),
+      route: 'WorkoutSettings',
+      settingId: 'runWindow',
+    },
+    {
+      id: 'runWindowEarliest',
+      title: t('runWindowSettings.earliest', {
+        defaultValue: 'Earliest I can run',
+      }),
+      path: t('workoutSettings.runWindow', {
+        defaultValue: 'Best time to run',
+      }),
+      keywords: t('settings.search.keywords.runWindowEarliest', {
+        defaultValue: 'morning start hour',
+      }),
+      route: 'RunWindowSettings',
+      settingId: 'runWindowEarliest',
+    },
+    {
+      id: 'runWindowLatest',
+      title: t('runWindowSettings.latest', {
+        defaultValue: 'Done running by',
+      }),
+      path: t('workoutSettings.runWindow', {
+        defaultValue: 'Best time to run',
+      }),
+      keywords: t('settings.search.keywords.runWindowLatest', {
+        defaultValue: 'evening end hour',
+      }),
+      route: 'RunWindowSettings',
+      settingId: 'runWindowLatest',
+    },
+    {
+      id: 'runWindowAvoidDark',
+      title: t('runWindowSettings.avoidDark', {
+        defaultValue: 'Avoid the dark',
+      }),
+      path: t('workoutSettings.runWindow', {
+        defaultValue: 'Best time to run',
+      }),
+      keywords: t('settings.search.keywords.runWindowAvoidDark', {
+        defaultValue: 'daylight night sunrise sunset',
+      }),
+      route: 'RunWindowSettings',
+      settingId: 'runWindowAvoidDark',
+    },
+    {
+      id: 'runWindowArea',
+      title: t('runWindowSettings.area', {
+        defaultValue: 'My area',
+      }),
+      path: t('workoutSettings.runWindow', {
+        defaultValue: 'Best time to run',
+      }),
+      keywords: t('settings.search.keywords.runWindowArea', {
+        defaultValue: 'home town place weather',
+      }),
+      route: 'RunWindowSettings',
+      settingId: 'runWindowArea',
+    },
+    {
       id: 'treadmillStride',
       title: t('treadmillSettings.strideSection', {
         defaultValue: 'Your stride',
@@ -1841,6 +1969,18 @@ export function buildSettingsSearchIndex(
         route: 'CycleSettings',
         settingId: 'discreetMode',
       },
+    a.connected && {
+      id: 'chatTimestamps',
+      title: t('aiSettings.chatTimestamps.title', {
+        defaultValue: 'Show message timestamps',
+      }),
+      path: t('settings.rows.ai', { defaultValue: 'AI' }),
+      keywords: t('settings.search.keywords.chatTimestamps', {
+        defaultValue: 'date time clock history sparky coach',
+      }),
+      route: 'AiSettings',
+      settingId: 'chatTimestamps',
+    },
     a.connected &&
       a.onDeviceScan && {
         id: 'onDeviceScan',
@@ -1996,7 +2136,7 @@ export function buildSettingsSearchIndex(
       route: 'DiarySettings',
       settingId: 'diaryNutrients',
     },
-    a.connected && {
+    {
       id: 'dashboardCards',
       title: t('dashboardSettings.title', {
         defaultValue: 'Dashboard Settings',
@@ -2007,12 +2147,68 @@ export function buildSettingsSearchIndex(
       }),
       route: 'DashboardSettings',
     },
-    a.connected && {
-      id: 'dashboardNutrients',
-      title: t('dashboardSettings.customNutrientDisplay', {
-        defaultValue: 'Custom Nutrient Display',
+    {
+      id: 'dashboardPages',
+      title: t('dashboardPages.title', { defaultValue: 'Dashboard pages' }),
+      path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardPages', {
+        defaultValue: 'pages tabs layout add edit rename reorder icons cards',
+      }),
+      route: 'DashboardSettings',
+      settingId: 'dashboardPages',
+    },
+    {
+      id: 'dashboardOpeningMode',
+      title: t('dashboardPages.opening', { defaultValue: 'Starting page' }),
+      path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardOpeningMode', {
+        defaultValue: 'first last used launch',
+      }),
+      route: 'DashboardSettings',
+      settingId: 'dashboardOpeningMode',
+    },
+    {
+      id: 'dashboardExport',
+      title: t('dashboardPages.export', { defaultValue: 'Export layout' }),
+      path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardExport', {
+        defaultValue: 'backup share file json',
+      }),
+      route: 'DashboardSettings',
+      settingId: 'dashboardExport',
+    },
+    {
+      id: 'dashboardImport',
+      title: t('dashboardPages.import', { defaultValue: 'Import layout' }),
+      path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardImport', {
+        defaultValue: 'restore append replace backup file',
+      }),
+      route: 'DashboardSettings',
+      settingId: 'dashboardImport',
+    },
+    {
+      id: 'dashboardReset',
+      title: t('dashboardPages.reset', {
+        defaultValue: 'Reset Dashboard layout',
       }),
       path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardReset', {
+        defaultValue: 'default restore clear pages',
+      }),
+      route: 'DashboardSettings',
+      settingId: 'dashboardReset',
+    },
+    a.connected && {
+      id: 'dashboardNutrients',
+      title: t('dashboardSettings.nutrientsHeading', {
+        defaultValue: 'Dashboard Nutrients',
+      }),
+      path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardNutrients', {
+        defaultValue:
+          'nutrients card, macros, salt, sodium, sugar, saturated fat, custom nutrients',
+      }),
       route: 'DashboardSettings',
       settingId: 'dashboardNutrients',
     },
@@ -2066,12 +2262,53 @@ export function buildSettingsSearchIndex(
       route: 'AddMenuSettings',
       settingId: 'quickActionTiles',
     },
+    a.connected && {
+      id: 'weeklyBudget',
+      title: t('calorieSettings.weeklyBudget.title', {
+        defaultValue: 'Weekly calorie budget',
+      }),
+      keywords: t('settings.search.keywords.weeklyBudget', {
+        defaultValue: 'carry over carryover largest daily change cap percent',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      route: 'CalorieSettings',
+      settingId: 'weeklyBudget',
+    },
+    {
+      id: 'appIconShortcutsMenu',
+      title: t('appIconShortcuts.searchMenuTitle', {
+        defaultValue: 'Menu shortcuts',
+      }),
+      path: t('settings.rows.appIconShortcuts', {
+        defaultValue: 'App Icon Shortcuts',
+      }),
+      keywords: t('settings.search.keywords.appIconShortcutsMenu', {
+        defaultValue: 'launcher long press home screen pin reorder',
+      }),
+      route: 'AppIconShortcutsSettings',
+      settingId: 'appIconShortcutsMenu',
+    },
     ...FEATURE_KEYS.filter(
       (key) => a.connected && isFeatureOffered(key, 'mobile')
     ).map((key) => ({
       id: `feature.${key}`,
       title: featureTitles[key],
+      ...(key === 'injuries'
+        ? {
+            keywords: t('settings.search.keywords.injuries', {
+              defaultValue: 'pain recovery hurt strain',
+            }),
+          }
+        : {}),
       path: featuresName,
+      ...(key === 'achievements'
+        ? {
+            keywords: t('settings.search.keywords.featureAchievements', {
+              defaultValue:
+                'xp points levels badges quests streak leaderboard awards',
+            }),
+          }
+        : {}),
       route: 'FeatureSettings' as const,
       settingId: `feature.${key}`,
     })),

@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check the latest-release answer
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const LABEL = 'outdated-version';
@@ -94,6 +94,71 @@ jobs:
               }
             }
 
+      - name: Ask App Store users to check their version
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const LABEL = 'app-store-build';
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            const { data: issue } = await github.rest.issues.get({
+              owner, repo, issue_number: context.payload.issue.number,
+            });
+            if (issue.pull_request) return;
+
+            const readField = (body, heading) => {
+              const re = new RegExp('###\\s+' + heading + '[^\\n]*\\n([\\s\\S]*?)(?=\\n###|$)', 'i');
+              const m = (body || '').match(re);
+              return m ? m[1].trim() : null;
+            };
+            const SOURCE = 'Where did you install the mobile app from\\?';
+
+            const source = readField(issue.body, SOURCE);
+            if (source !== 'App Store') return;
+
+            // Comment once per report: only when it opens with App Store, or the
+            // answer changes to it. Any other edit must not repeat the notice.
+            const previous = context.payload.action === 'edited' && context.payload.changes && context.payload.changes.body
+              ? readField(context.payload.changes.body.from, SOURCE)
+              : null;
+            const justChosen = context.payload.action === 'opened'
+              || (context.payload.action === 'edited'
+                && context.payload.changes && context.payload.changes.body
+                && previous !== 'App Store');
+            const hasLabel = (issue.labels || []).some(l => l.name === LABEL);
+            // Later edits stop here, so a label a maintainer removed stays removed.
+            // A rerun of the same event still passes and finishes what failed.
+            if (!justChosen) return;
+
+            // The notice carries a hidden marker, so a rerun after a failed step
+            // neither posts it twice nor skips it because the label already exists.
+            const MARKER = '<!-- app-store-build-notice -->';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: issue.number, per_page: 100,
+            });
+            // Only the workflow's own comment counts: anyone can paste the marker.
+            const noticed = comments.some(c => c.user
+              && c.user.login === 'github-actions[bot]'
+              && (c.body || '').includes(MARKER));
+            if (!noticed) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: [
+                  MARKER,
+                  'Thanks for the report! You installed the mobile app from the App Store. That build is often a few releases behind the latest one, so it may not be the version you think it is.',
+                  '',
+                  'Please check Settings → About in the app against the latest release, and say here which version you have. If the App Store build is older, the bug may already be fixed. The newest build is on TestFlight first.',
+                ].join('\n'),
+              });
+            }
+
+            if (!hasLabel) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: [LABEL] });
+            }
+
   close:
     name: Close outdated reports after the grace period
     permissions:
@@ -102,7 +167,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Close reports still on an older version
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const LABEL = 'outdated-version';

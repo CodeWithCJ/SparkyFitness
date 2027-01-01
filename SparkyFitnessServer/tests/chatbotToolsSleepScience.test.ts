@@ -99,7 +99,7 @@ describe('sparky_get_sleep_science', () => {
       opts
     )) as string;
     expect(result).toContain('# Daily Scores (2026-11-02)');
-    expect(result).toContain('- Recovery: 64/100');
+    expect(result).toContain('- 7-night Recovery: 64/100');
     expect(result).toContain(
       'Strain: 58/100 (still learning your usual range)'
     );
@@ -144,7 +144,7 @@ describe('sparky_get_sleep_science', () => {
       { action: 'daily_scores', date: '2026-11-02' },
       opts
     )) as string;
-    expect(result).toContain('- Recovery: no data');
+    expect(result).toContain('- 7-night Recovery: no data');
     expect(result).toContain('- Strain: no data');
     expect(result).toContain('- Sleep: no data');
   });

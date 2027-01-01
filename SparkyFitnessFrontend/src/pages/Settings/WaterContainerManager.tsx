@@ -1,9 +1,10 @@
 import type React from 'react';
 import { formatQuantityUnit } from '@/utils/formatQuantityUnit';
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import {
   describeContainerPress,
   describeLinkedMeal,
@@ -90,6 +91,8 @@ const WaterContainerManager: React.FC = () => {
   const [linkedMealTypeId, setLinkedMealTypeId] = useState<string | null>(null);
   const [linkedQuantity, setLinkedQuantity] = useState<number | ''>(1);
   const [linkedMeal, setLinkedMeal] = useState<LinkedMeal | null>(null);
+  const [isQuickAdd, setIsQuickAdd] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   // Edit container dialog state
   const [editingContainer, setEditingContainer] =
@@ -99,6 +102,7 @@ const WaterContainerManager: React.FC = () => {
   const [editUnit, setEditUnit] = useState<'ml' | 'oz' | 'liter'>('ml');
   const [editServings, setEditServings] = useState<number | ''>('');
   const [editHydrationFactor, setEditHydrationFactor] = useState<number>(1.0);
+  const [editIsQuickAdd, setEditIsQuickAdd] = useState(false);
   const [editLinkedFood, setEditLinkedFood] = useState<Food | null>(null);
   const [editFoodVariants, setEditFoodVariants] = useState<FoodVariant[]>([]);
   const [editLinkedVariantId, setEditLinkedVariantId] = useState<string | null>(
@@ -178,6 +182,7 @@ const WaterContainerManager: React.FC = () => {
       serving_unit: meal.serving_unit,
     };
     if (searchTarget === 'add') {
+      setName((current) => (current.trim() ? current : meal.name));
       setLinkedMeal(link);
       setLinkedQuantity(quantity);
       setLinkedFood(null);
@@ -292,6 +297,7 @@ const WaterContainerManager: React.FC = () => {
       ? known
       : [...known, variant];
     if (searchTarget === 'add') {
+      setName((current) => (current.trim() ? current : food.name));
       setLinkedMeal(null);
       setLinkedFood(food);
       setFoodVariants(variants);
@@ -340,6 +346,8 @@ const WaterContainerManager: React.FC = () => {
     if (!linkedFood && volume === '') return;
     if (!linkedFood && !linkedMeal && servingsPerContainer === '') return;
     if ((linkedFood || linkedMeal) && linkedQuantity === '') return;
+    const nextSortOrder =
+      containers.reduce((max, c) => Math.max(max, c.sort_order ?? 0), 0) + 1;
     await createWaterContainer({
       name,
       // 0 on a linked container means "no override": take the volume from the
@@ -355,7 +363,8 @@ const WaterContainerManager: React.FC = () => {
       linked_variant_id: linkedVariantId,
       linked_meal_id: linkedMeal?.id ?? null,
       linked_meal_type_id: linkedMealTypeId,
-      is_quick_add: false,
+      is_quick_add: isQuickAdd,
+      sort_order: nextSortOrder,
     });
     setName('');
     setVolume('');
@@ -367,6 +376,19 @@ const WaterContainerManager: React.FC = () => {
     setLinkedMealTypeId(null);
     setLinkedQuantity(1);
     setLinkedMeal(null);
+    setIsQuickAdd(false);
+  };
+
+  const handleStartCustomPreset = () => {
+    handleAddModeChange('food');
+    setIsQuickAdd(true);
+    if (typeof nameInputRef.current?.scrollIntoView === 'function') {
+      nameInputRef.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }
+    nameInputRef.current?.focus();
   };
 
   const handleAddModeChange = (value: string) => {
@@ -406,6 +428,7 @@ const WaterContainerManager: React.FC = () => {
     setEditUnit(container.unit);
     setEditServings(container.servings_per_container);
     setEditHydrationFactor(container.hydration_factor ?? 1.0);
+    setEditIsQuickAdd(Boolean(container.is_quick_add));
     setEditLinkedMealTypeId(container.linked_meal_type_id || null);
     setEditLinkedQuantity(container.linked_quantity ?? 1);
     setEditLinkedMeal(
@@ -479,6 +502,8 @@ const WaterContainerManager: React.FC = () => {
         linked_variant_id: editLinkedVariantId ?? null,
         linked_meal_id: editLinkedMeal?.id ?? null,
         linked_meal_type_id: editLinkedMealTypeId ?? null,
+        is_quick_add: editIsQuickAdd,
+        ...(editIsQuickAdd ? { is_primary: false } : {}),
       },
     });
     toast({
@@ -540,7 +565,7 @@ const WaterContainerManager: React.FC = () => {
     <div className="space-y-6">
       {/* Quick-Add Drink Presets Card */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <CardTitle id="drink-presets">
               {t('drink_presets.title', 'Quick-Add Drink Presets')}
@@ -552,14 +577,25 @@ const WaterContainerManager: React.FC = () => {
               )}
             </p>
           </div>
-          <Button
-            onClick={() => setCatalogDialogOpen(true)}
-            className="flex items-center gap-1.5"
-            size="sm"
-          >
-            <Plus className="w-4 h-4" />
-            {t('drink_presets.addFromCatalog', 'Add from Catalog')}
-          </Button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+            <Button
+              onClick={() => setCatalogDialogOpen(true)}
+              className="flex items-center justify-center gap-1.5"
+              size="sm"
+            >
+              <Plus className="w-4 h-4" />
+              {t('drink_presets.addFromCatalog', 'Add from Catalog')}
+            </Button>
+            <Button
+              type="button"
+              onClick={handleStartCustomPreset}
+              className="flex items-center justify-center gap-1.5"
+              size="sm"
+            >
+              <Plus className="w-4 h-4" />
+              {t('drink_presets.addCustom', 'Add Custom Preset')}
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {quickAddPresets.length === 0 ? (
@@ -570,14 +606,23 @@ const WaterContainerManager: React.FC = () => {
                   'No quick-add drink presets yet. Add espresso, coffee, tea, or beer from the catalog.'
                 )}
               </p>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCatalogDialogOpen(true)}
-                className="mt-3"
-              >
-                {t('drink_presets.addFromCatalog', 'Add from Catalog')}
-              </Button>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 mt-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCatalogDialogOpen(true)}
+                >
+                  {t('drink_presets.addFromCatalog', 'Add from Catalog')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleStartCustomPreset}
+                >
+                  {t('drink_presets.addCustom', 'Add Custom Preset')}
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="space-y-2">
@@ -587,16 +632,16 @@ const WaterContainerManager: React.FC = () => {
                   className="flex flex-col sm:flex-row sm:items-center justify-between p-3 border rounded-md gap-3 bg-card"
                 >
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold">
                         {c.name}
-                        {describeContainerPress(c)
-                          ? ` - ${describeContainerPress(c)}`
+                        {describeContainerPress(c, { perServing: true })
+                          ? ` - ${describeContainerPress(c, { perServing: true })}`
                           : ''}
                       </p>
                       <Badge
                         variant="secondary"
-                        className="text-xs text-amber-700 bg-amber-50 dark:bg-amber-950/60 dark:text-amber-300"
+                        className="text-xs whitespace-nowrap shrink-0 text-amber-700 bg-amber-50 dark:bg-amber-950/60 dark:text-amber-300"
                       >
                         {t('drink_presets.quickAdd', 'Quick-Add')}
                       </Badge>
@@ -684,11 +729,17 @@ const WaterContainerManager: React.FC = () => {
             className="space-y-4 border p-4 rounded-lg bg-gray-50/50 dark:bg-slate-900/40"
           >
             <Tabs value={addMode} onValueChange={handleAddModeChange}>
-              <TabsList className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto">
-                <TabsTrigger value="water">
+              <TabsList className="grid w-full grid-cols-2 h-auto sm:inline-flex sm:w-auto">
+                <TabsTrigger
+                  value="water"
+                  className="whitespace-normal sm:whitespace-nowrap text-center leading-tight py-1.5"
+                >
                   {t('waterContainerManager.tabWater', 'Water')}
                 </TabsTrigger>
-                <TabsTrigger value="food">
+                <TabsTrigger
+                  value="food"
+                  className="whitespace-normal sm:whitespace-nowrap text-center leading-tight py-1.5"
+                >
                   {t(
                     'waterContainerManager.tabDrink',
                     'Drink (linked food or meal)'
@@ -719,6 +770,7 @@ const WaterContainerManager: React.FC = () => {
                   {t('waterContainerManager.name', 'Container Name')}
                 </Label>
                 <Input
+                  ref={nameInputRef}
                   id="name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -954,6 +1006,29 @@ const WaterContainerManager: React.FC = () => {
                   )}
                 </div>
               )}
+            </div>
+
+            <div className="flex items-start justify-between gap-4 pt-2 border-t border-gray-200 dark:border-slate-800">
+              <div className="space-y-0.5">
+                <Label htmlFor="isQuickAdd">
+                  {t(
+                    'waterContainerManager.quickAddToggle',
+                    'Show in Quick-Add Drinks'
+                  )}
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  {t(
+                    'waterContainerManager.quickAddHint',
+                    'Shows as a one-tap drink button on the Dashboard and Diary. Quick-add presets cannot be the primary water container.'
+                  )}
+                </p>
+              </div>
+              <Switch
+                id="isQuickAdd"
+                className="shrink-0"
+                checked={isQuickAdd}
+                onCheckedChange={setIsQuickAdd}
+              />
             </div>
 
             <Button type="submit">
@@ -1228,7 +1303,7 @@ const WaterContainerManager: React.FC = () => {
         open={!!editingContainer}
         onOpenChange={(open) => !open && setEditingContainer(null)}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {t('waterContainerManager.editContainer', 'Edit Container')}
@@ -1449,6 +1524,28 @@ const WaterContainerManager: React.FC = () => {
                   )}
                 </Button>
               )}
+            </div>
+            <div className="flex items-start justify-between gap-4 pt-2 border-t border-gray-200 dark:border-slate-800">
+              <div className="space-y-0.5">
+                <Label htmlFor="edit-isQuickAdd">
+                  {t(
+                    'waterContainerManager.quickAddToggle',
+                    'Show in Quick-Add Drinks'
+                  )}
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  {t(
+                    'waterContainerManager.quickAddHint',
+                    'Shows as a one-tap drink button on the Dashboard and Diary. Quick-add presets cannot be the primary water container.'
+                  )}
+                </p>
+              </div>
+              <Switch
+                id="edit-isQuickAdd"
+                className="shrink-0"
+                checked={editIsQuickAdd}
+                onCheckedChange={setEditIsQuickAdd}
+              />
             </div>
           </div>
 

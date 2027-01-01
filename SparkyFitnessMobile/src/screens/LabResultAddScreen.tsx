@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ScrollView,
   Text,
@@ -18,8 +18,11 @@ import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
 import { FooterSaveBar } from '../components/FormScreenChrome';
+import LabMarkerSearch from '../components/labs/LabMarkerSearch';
+import LabFastingPicker from '../components/labs/LabFastingPicker';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { useLabMarkers, useSaveLabResult } from '../hooks/useLabResults';
 import { useProfile } from '../hooks/useProfile';
 import {
@@ -29,7 +32,6 @@ import {
 } from '../utils/dateUtils';
 import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
-  buildLabPickerOptions,
   dropStalePrefilledRange,
   effectiveLabRange,
   type LabFormPrefill,
@@ -45,7 +47,6 @@ import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'LabResultAdd'>;
 
-const PICKER_LIMIT = 40;
 const INPUT_CLASS =
   'bg-surface border border-border rounded-xl px-3.5 py-2.5 text-sm text-text-primary';
 
@@ -68,14 +69,23 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const calendarRef = useRef<CalendarSheetRef>(null);
+  const { isEnabled } = useMobileFeatures();
+  const featureOn = isEnabled('labResults');
+  // A screen reached after the feature was turned off (an old navigation
+  // state or link) closes instead of letting results be added.
+  useEffect(() => {
+    if (!featureOn) navigation.goBack();
+  }, [featureOn, navigation]);
 
   const {
     markers,
     isLoading: markersLoading,
     isError: markersError,
     refetch: refetchMarkers,
+    labels: namedLabels,
   } = useLabMarkers();
-  const labels = useLabMarkerLabels();
+  const catalogLabels = useLabMarkerLabels();
+  const labels = namedLabels ?? catalogLabels;
   const save = useSaveLabResult();
   const { profile, isLoading: profileLoading } = useProfile();
   const sex = labSexFromGender(profile?.gender);
@@ -91,13 +101,13 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
         : { kind: 'custom', id: presetQuery.markerId }
       : null
   );
-  const [search, setSearch] = useState('');
   const [unit, setUnit] = useState('');
   const [lowText, setLowText] = useState('');
   const [highText, setHighText] = useState('');
   const [valueText, setValueText] = useState('');
   const [date, setDate] = useState(getTodayDate());
   const [notes, setNotes] = useState('');
+  const [fasting, setFasting] = useState<boolean | null>(null);
 
   const preset: LabMarkerPreset | undefined =
     selection?.kind === 'builtin'
@@ -250,21 +260,6 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markers, sex, dataLoading]);
 
-  const options = useMemo(
-    () => buildLabPickerOptions(markers, search, labels),
-    [markers, search, labels]
-  );
-
-  const customName = search.trim();
-  const canCreateCustom =
-    customName !== '' &&
-    !markers.some(
-      (m) =>
-        m.markerId !== null && m.name.toLowerCase() === customName.toLowerCase()
-    ) &&
-    !LAB_MARKER_PRESETS.some(
-      (p) => labPresetName(p, labels).toLowerCase() === customName.toLowerCase()
-    );
   const isNew = selection?.kind === 'new';
   const sexSpecificHint = preset !== undefined && hasSexSpecificRange(preset);
 
@@ -329,8 +324,9 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
         ref_range_high: high.ok ? high.value : null,
         date,
         notes,
+        fasting,
       });
-      navigation.goBack();
+      if (navigation.isFocused()) navigation.goBack();
     } catch {
       Toast.show({
         type: 'error',
@@ -370,81 +366,20 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
         keyboardShouldPersistTaps="handled"
       >
         {selection === null ? (
-          <View className="gap-3">
-            <TextInput
-              value={search}
-              onChangeText={setSearch}
-              placeholder={t('labs.searchPlaceholder', {
-                defaultValue: 'Search markers (HbA1c, LDL, ...)',
-              })}
-              placeholderTextColor={textMuted}
-              autoCorrect={false}
-              className={INPUT_CLASS}
-              accessibilityLabel={t('labs.searchPlaceholder', {
-                defaultValue: 'Search markers (HbA1c, LDL, ...)',
-              })}
-            />
-            <View className="bg-surface rounded-xl overflow-hidden">
-              {canCreateCustom && (
-                <TouchableOpacity
-                  onPress={() => {
-                    pendingFill.current = null;
-                    setSelection({ kind: 'new', name: customName });
-                    applyDefaults({ unit: '', low: null, high: null });
-                  }}
-                  className="px-4 py-3.5 border-b border-border-subtle"
-                  accessibilityRole="button"
-                >
-                  <Text className="text-base font-semibold text-accent-primary">
-                    {t('labs.createCustom', {
-                      defaultValue: 'Add "{{name}}" as a new marker',
-                      name: customName,
-                    })}
-                  </Text>
-                </TouchableOpacity>
-              )}
-              {options.slice(0, PICKER_LIMIT).map((option, index) => {
-                const key =
-                  option.kind === 'custom'
-                    ? option.marker.id
-                    : `preset-${option.preset.key}`;
-                const title =
-                  option.kind === 'custom'
-                    ? option.marker.name
-                    : labPresetName(option.preset, labels);
-                const unitLabel =
-                  option.kind === 'custom'
-                    ? option.marker.unit
-                    : option.preset.unit;
-                return (
-                  <TouchableOpacity
-                    key={key}
-                    onPress={() =>
-                      option.kind === 'custom'
-                        ? chooseCustom(option.marker)
-                        : chooseBuiltin(option.preset)
-                    }
-                    className={`px-4 py-3 flex-row items-center justify-between ${
-                      index > 0 || canCreateCustom
-                        ? 'border-t border-border-subtle'
-                        : ''
-                    }`}
-                    accessibilityRole="button"
-                  >
-                    <Text className="text-base text-text-primary flex-1 mr-3">
-                      {title}
-                    </Text>
-                    <Text className="text-xs text-text-muted">{unitLabel}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-              {options.length === 0 && !canCreateCustom && (
-                <Text className="px-4 py-3.5 text-sm text-text-muted">
-                  {t('labs.noMatches', { defaultValue: 'No matching markers' })}
-                </Text>
-              )}
-            </View>
-          </View>
+          <LabMarkerSearch
+            markers={markers}
+            labels={labels}
+            inputClassName={INPUT_CLASS}
+            onChoose={(choice) => {
+              if (choice.kind === 'builtin') chooseBuiltin(choice.preset);
+              else if (choice.kind === 'custom') chooseCustom(choice.marker);
+              else {
+                pendingFill.current = null;
+                setSelection({ kind: 'new', name: choice.name });
+                applyDefaults({ unit: '', low: null, high: null });
+              }
+            }}
+          />
         ) : (
           <>
             <View className="flex-row items-center justify-between">
@@ -605,6 +540,8 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 </Text>
               )}
             </View>
+
+            <LabFastingPicker value={fasting} onChange={setFasting} />
 
             <TextInput
               value={notes}

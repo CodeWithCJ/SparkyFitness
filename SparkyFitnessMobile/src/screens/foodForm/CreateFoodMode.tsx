@@ -16,6 +16,7 @@ import {
   userHourMinute,
 } from '@workspace/shared';
 import Icon from '../../components/Icon';
+import { useQuantityKeypad } from '../../components/QuantityKeypad';
 import StepperInput from '../../components/StepperInput';
 import FoodForm, { type FoodFormData } from '../../components/FoodForm';
 import FoodImagePicker from '../../components/FoodImagePicker';
@@ -75,6 +76,7 @@ import type {
 } from '../../types/foodUnitVariants';
 import {
   formatServingSizeDisplay,
+  nextQuantity,
   formatServingUnit,
   buildCreateFoodVariantPayload,
   servingVariantKey,
@@ -142,6 +144,11 @@ export function CreateFoodMode({
   const isSelectionMode = isFoodSelectionMode(pickerMode);
   const isLibraryMode = pickerMode === 'library';
   const isLogEntryMode = !isSelectionMode && !isLibraryMode;
+  const {
+    field: quantityField,
+    pad: quantityPad,
+    scrollRef: quantityScrollRef,
+  } = useQuantityKeypad();
   const showBarcodeField = !isMealBuilderMode;
   const initialFood = params.initialFood;
   const hasImportedInitialFood = !!initialFood;
@@ -373,25 +380,14 @@ export function CreateFoodMode({
     }
   };
 
-  const adjustQuantity = (delta: number) => {
-    const step = formServingSize > 0 ? formServingSize : 1;
-    const increment = step * 0.5;
-    const minQuantity = increment;
-    if (quantity < minQuantity) {
-      if (delta > 0) {
-        setQuantityText(String(minQuantity));
-        setQuantityTouched(true);
-      }
-      return;
-    }
-    const boundary =
-      delta > 0
-        ? Math.ceil(quantity / increment) * increment
-        : Math.floor(quantity / increment) * increment;
-    const next =
-      boundary !== quantity ? boundary : quantity + delta * increment;
-    setQuantityText(String(Math.max(minQuantity, next)));
+  const adjustQuantity = (delta: number, text: string) => {
+    const serving = formServingSize > 0 ? formServingSize : 1;
+    const current = parseDecimalInput(text) || 0;
+    if (current < serving * 0.5 && delta < 0) return text;
+    const result = String(nextQuantity(current, delta, serving));
+    setQuantityText(result);
     setQuantityTouched(true);
+    return result;
   };
 
   const mealPickerOptions = mealTypes.map((mt) => ({
@@ -1177,6 +1173,7 @@ export function CreateFoodMode({
       {header}
 
       <FoodForm
+        scrollRef={quantityScrollRef}
         onSubmit={(data) => {
           void handleSubmit(data);
         }}
@@ -1325,11 +1322,12 @@ export function CreateFoodMode({
             <View>
               <View className="flex-row items-center">
                 <StepperInput
+                  keypad={quantityField}
                   value={quantityText}
                   onChangeText={updateQuantityText}
                   onBlur={clampQuantity}
-                  onDecrement={() => adjustQuantity(-1)}
-                  onIncrement={() => adjustQuantity(1)}
+                  onDecrement={(text) => adjustQuantity(-1, text)}
+                  onIncrement={(text) => adjustQuantity(1, text)}
                 />
                 <Text className="text-text-primary text-base font-medium ml-2">
                   {formServingUnit}
@@ -1389,6 +1387,7 @@ export function CreateFoodMode({
           />
         ) : null}
       </FoodForm>
+      {quantityPad}
 
       {isLogEntryMode ? (
         <>

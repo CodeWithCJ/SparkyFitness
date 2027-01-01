@@ -63,7 +63,9 @@ const RUN = await dbReachable();
 const OWNER = '00000000-0000-4000-b100-0000000000ff';
 const DIARY = '00000000-0000-4000-b100-000000000001';
 const REPORTS = '00000000-0000-4000-b100-000000000002';
-const ALL_IDS = [OWNER, DIARY, REPORTS];
+const CHECKIN = '00000000-0000-4000-b100-000000000003';
+const CALORIE = '00000000-0000-4000-b100-000000000004';
+const ALL_IDS = [OWNER, DIARY, REPORTS, CHECKIN, CALORIE];
 
 let foodId: string;
 let diaryServiceId: string;
@@ -76,7 +78,7 @@ function chatIn(accountUserId: string, actorUserId: string) {
     'UTC',
     'full',
     true,
-    ['food', 'exercise'],
+    ['food', 'exercise', 'goals', 'coaching'],
     false,
     { actorUserId }
   );
@@ -159,6 +161,8 @@ describe.runIf(RUN)("chat in a family member's account", () => {
       for (const [id, permissions] of [
         [DIARY, { can_manage_diary: true }],
         [REPORTS, { can_view_reports: true }],
+        [CHECKIN, { can_manage_checkin: true }],
+        [CALORIE, { can_manage_checkin: true, calorie: true }],
       ] as const) {
         await sys.query(
           `INSERT INTO public.family_access
@@ -221,6 +225,61 @@ describe.runIf(RUN)("chat in a family member's account", () => {
 
     expect(String(result)).toMatch(/^Error \[FORBIDDEN\]/);
     expect(await ownerEntries('2026-01-02')).toEqual([]);
+  });
+
+  it('shows goals and the day only with diary or reports access', async () => {
+    const date = '2026-01-05';
+    const sys = await getSystemClient();
+    try {
+      await sys.query(
+        `INSERT INTO public.user_goals (user_id, goal_date, calories, caffeine_mg)
+         VALUES ($1, $2, 2345, 123)`,
+        [OWNER, date]
+      );
+    } finally {
+      sys.release();
+    }
+    await chatIn(OWNER, OWNER)('sparky_manage_food', logFood(date));
+
+    for (const id of [OWNER, DIARY, REPORTS]) {
+      const chat = chatIn(OWNER, id);
+      expect(
+        JSON.parse(String(await chat('sparky_get_goal_snapshot', { date })))
+      ).toMatchObject({ calories: 2345 });
+      expect(
+        JSON.parse(String(await chat('sparky_get_day_status', { date })))
+      ).toMatchObject({
+        nutrition: { calories: { consumed: 380, goal: 2345 } },
+      });
+      expect(
+        JSON.parse(String(await chat('sparky_get_caffeine_kinetics', { date })))
+      ).toMatchObject({ daily_goal_mg: 123 });
+      expect(await chat('sparky_review_calorie_target', {})).toContain(
+        'Saved calorie target: 2345 kcal/day'
+      );
+      expect(
+        await chat('sparky_get_30_day_trends', { end_date: date })
+      ).toMatch(/"adherence": \{\s*"calories": \{\s*"goal": 2345/);
+    }
+    // The hidden rows would otherwise come back as the default goals and an
+    // empty day. The old calorie grant doesn't open them either.
+    for (const id of [CHECKIN, CALORIE]) {
+      const chat = chatIn(OWNER, id);
+      for (const [tool, args] of [
+        ['sparky_get_goal_snapshot', { date }],
+        ['sparky_get_day_status', { date }],
+        ['sparky_get_caffeine_kinetics', { date }],
+        ['sparky_review_calorie_target', {}],
+      ] as const) {
+        expect
+          .soft(await chat(tool, args), tool)
+          .toMatch(/^Error \[FORBIDDEN\]/);
+      }
+      // The trends also cover check-in data, so only the goals are left out.
+      expect
+        .soft(await chat('sparky_get_30_day_trends', { end_date: date }))
+        .toContain('"adherence": null');
+    }
   });
 
   it("logs into the owner's diary as a delegate with a diary grant", async () => {
@@ -712,6 +771,12 @@ describe.runIf(RUN)("chat in a family member's account", () => {
       const parts = [
         { state: 'output-available', output: { diaryEntry: 'saved' } },
       ];
+      const allParts = [...parts, { type: 'text', text: ', and more' }];
+      // Only Stop keeps the unfinished words.
+      const saved =
+        terminal === 'cancelled'
+          ? { content: 'Original reply, and more', parts: allParts }
+          : { content: 'Original reply', parts };
       const failure = 'The provider failed after the diary write.';
       await signedInAs(DIARY, async () => {
         await chatRepository.saveChatHistory({
@@ -773,6 +838,7 @@ describe.runIf(RUN)("chat in a family member's account", () => {
           await settleFailedApprovalTurn(id, DIARY, failure, {
             id: assistant,
             parts,
+            stopped: { content: 'Original reply, and more', parts: allParts },
           })
         ).toEqual(expected);
         expect(
@@ -785,8 +851,7 @@ describe.runIf(RUN)("chat in a family member's account", () => {
         expect(
           await chatRepository.getChatHistoryEntryById(assistant, DIARY)
         ).toMatchObject({
-          content: 'Original reply',
-          parts,
+          ...saved,
           metadata,
         });
         const history = await chatRepository.getChatHistoryByUserId(
@@ -796,8 +861,7 @@ describe.runIf(RUN)("chat in a family member's account", () => {
         expect(history).toContainEqual(
           expect.objectContaining({
             id: assistant,
-            content: 'Original reply',
-            parts,
+            ...saved,
             metadata:
               terminal === 'cancelled'
                 ? metadata

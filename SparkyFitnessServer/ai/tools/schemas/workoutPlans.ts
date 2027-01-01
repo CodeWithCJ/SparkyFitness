@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   EXERCISE_ENTRY_MAX_SETS,
   MAX_PLAN_ASSIGNMENTS,
+  trainingDaysSchema,
 } from '@workspace/shared';
 import {
   dateSchema,
@@ -10,6 +11,7 @@ import {
   uuidSchema,
   withDayNote,
 } from './common.js';
+import { cardioTargetFields } from './exercise.js';
 
 // workout_plan_templates.id is a SERIAL PRIMARY KEY (integer), so plan_id must be
 // a positive integer, not a UUID. z.coerce accepts the numeric string the model
@@ -63,6 +65,7 @@ export const workoutPlanSetSchema = z
       .min(0)
       .optional()
       .describe('Distance in km — cardio sets'),
+    ...cardioTargetFields,
     rest_time: z.coerce
       .number()
       .int()
@@ -173,6 +176,12 @@ const getActiveWorkoutPlanSchema = z
   })
   .strict();
 
+const planTrainingDaysSchema = trainingDaysSchema
+  .optional()
+  .describe(
+    'Weekdays a sequential plan is trained on (0=Sunday ... 6=Saturday), so its coming sessions show on the training calendar. An empty list clears them. Not used by weekly plans.'
+  );
+
 const createWorkoutPlanSchema = z
   .object({
     action: z.literal('create_workout_plan'),
@@ -198,6 +207,7 @@ const createWorkoutPlanSchema = z
       .describe(
         'Diary behavior: "prompt" (shows banner to start session; forced for sequential) or "prefill" (pre-generates entries on calendar; weekly only)'
       ),
+    training_days: planTrainingDaysSchema,
     is_active: z
       .boolean()
       .optional()
@@ -224,6 +234,7 @@ const updateWorkoutPlanSchema = z
     description: z.string().max(1000).optional(),
     schedule_type: z.enum(['sequential', 'weekly']).optional(),
     entry_mode: z.enum(['prompt', 'prefill']).optional(),
+    training_days: planTrainingDaysSchema,
     is_active: z.boolean().optional(),
     start_date: dateSchema.optional(),
     end_date: dateSchema.optional(),
@@ -287,6 +298,7 @@ export const manageWorkoutPlansInput = z.object({
   description: z.string().max(1000).optional(),
   schedule_type: z.enum(['sequential', 'weekly']).optional(),
   entry_mode: z.enum(['prompt', 'prefill']).optional(),
+  training_days: planTrainingDaysSchema,
   is_active: z.boolean().optional(),
   start_date: dateSchema.optional(),
   end_date: dateSchema.optional(),

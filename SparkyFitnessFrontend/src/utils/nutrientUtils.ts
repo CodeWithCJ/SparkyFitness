@@ -1,5 +1,7 @@
+import { SALT_NUTRIENT_KEY, sodiumMgToSaltGrams } from '@workspace/shared';
 import {
   CENTRAL_NUTRIENT_CONFIG,
+  SALT_METADATA,
   NutrientMetadata,
   NutrientGoalType,
 } from '@/constants/nutrients';
@@ -49,6 +51,21 @@ export const getNutrientMetadata = (
   if (CENTRAL_NUTRIENT_CONFIG[key]) {
     const base = CENTRAL_NUTRIENT_CONFIG[key];
     return { ...base, ...resolveGoalType(key, base, goalOverrides) };
+  }
+
+  // Salt follows the direction set for sodium, its range turned into grams.
+  if (key === SALT_NUTRIENT_KEY) {
+    const { goalType, targetMin, targetMax } = resolveGoalType(
+      'sodium',
+      SALT_METADATA,
+      goalOverrides
+    );
+    return {
+      ...SALT_METADATA,
+      goalType,
+      targetMin: sodiumMgToSaltGrams(targetMin),
+      targetMax: sodiumMgToSaltGrams(targetMax),
+    };
   }
 
   // Check custom nutrients

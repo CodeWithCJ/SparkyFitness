@@ -5,6 +5,8 @@ import {
   todayInZone,
   type CalorieCyclingDay,
   type LactationEnergy,
+  type WeeklyCalorieBudgetDay,
+  type WorkoutRefuelDay,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import goalService from '../../services/goalService.js';
@@ -23,6 +25,7 @@ import {
   formatZodError,
   isPermissionDenied,
 } from './errors.js';
+import { canReadGoals } from './goalAccess.js';
 import {
   dayString,
   formatConfirmation,
@@ -121,7 +124,7 @@ export function buildGoalTools(userId: string, tz: string) {
 This tool takes a FLAT object with an "action" field. Do NOT nest fields under the action name.
 
 Actions:
-- action: 'set_goals' (fields: start_date, calories?, protein?, carbs?, fat?, water_goal_ml?, weight?, weight_unit?, caffeine_mg?, alcohol_g?, added_sugars?, goal_directions?, ...) — sets new goals from a start date. goal_directions sets the direction of a nutrient's goal, e.g. {"calories":"maximum","protein":"minimum"}; "default" drops the user's choice, so the built-in default applies again (maximum for ${BUILTIN_MAXIMUM_GOAL_NUTRIENTS.join(', ')}; minimum for the rest), {"direction":"target","min":1800,"max":2000} sets a range. Directions have no start date: they apply to every day, and nutrients left out keep theirs. A call with only goal_directions (and weight) adds no goal entry and ignores start_date. For a start_date of today or later, it replaces goals already scheduled in the six months from start_date. For a start_date before today (in the user's timezone), only that date is written. Fields left out take the values active on start_date. If protein/carbs/fat are stored as percentages and none of them is given, their grams follow the new calories; giving any of them clears the stored percentages. weight is the target body weight. It has no start date and replaces the current one. A call with only weight (and weight_unit) saves just the target weight, adds no goal entry and ignores start_date. weight_unit is kg or lbs; pass it unless the user has a weight unit set in their preferences. Only the account owner can set the target weight: on another account, a call with weight is refused entirely
+- action: 'set_goals' (fields: start_date, calories?, protein?, carbs?, fat?, water_goal_ml?, weight?, weight_unit?, caffeine_mg?, alcohol_g?, added_sugars?, goal_directions?, ...) — sets new goals from a start date. goal_directions sets the direction of a nutrient's goal, e.g. {"calories":"maximum","protein":"minimum"}; "default" drops the user's choice, so the built-in default applies again (maximum for ${BUILTIN_MAXIMUM_GOAL_NUTRIENTS.join(', ')}; minimum for the rest), {"direction":"target","min":1800,"max":2000} sets a range. Directions have no start date: they apply to every day, and nutrients left out keep theirs. A call with only goal_directions (and weight) adds no goal entry and ignores start_date. For a start_date of today or later, it replaces goals already scheduled in the six months from start_date. For a start_date before today (in the user's timezone), only that date is written. Fields left out take the values active on start_date. If protein/carbs/fat are stored as percentages and none of them is given, their grams follow the new calories; giving any of them clears the stored percentages. weight is the target body weight. It has no start date and replaces the current one. A call with only weight (and weight_unit) saves just the target weight, adds no goal entry and ignores start_date. weight_unit is kg or lbs; pass it unless the user has a weight unit set in their preferences. No tool can change the step goal: tell the user to set it on the app's Goals page. Only the account owner can set the target weight: on another account, a call with weight is refused entirely
 - action: 'list_goal_timeline' — lists the dated goal changes (calories, macros, water), newest first, then the default goals used when no dated goal applies`,
       inputSchema: manageGoalsInput,
       execute: async (rawArgs, options): Promise<string> => {
@@ -521,7 +524,7 @@ Actions:
 
     sparky_get_goal_snapshot: tool({
       description:
-        "Returns the nutrition, water and step goals active on a date (default today), as the app shows it: calories (kcal), macros (carbs are total carbs; sparky_get_day_status has net carbs for a user who counts those), fiber, sugars, added_sugars, alcohol_g and fats (g), water_goal_ml, minerals, vitamin_c, cholesterol and caffeine_mg (mg), vitamin_a (µg), target_steps and custom_nutrients. null means not set; so does 0 for protein, carbs, fat, steps, vitamins, minerals, cholesterol, fiber, sugars and the single fats. goal_directions says whether each goal is a minimum, a maximum or a target range; isDefault means the user never chose that direction; directions have no date, so these are the current ones for any date. calorie_cycling and breastfeeding say how they changed that day's calories. The target weight is not in it.",
+        "Returns the nutrition, water and step goals active on a date (default today), as the app shows it: calories (kcal), macros (carbs are total carbs; sparky_get_day_status has net carbs for a user who counts those), fiber, sugars, added_sugars, alcohol_g and fats (g), water_goal_ml, minerals, vitamin_c, cholesterol and caffeine_mg (mg), vitamin_a (µg), target_steps and custom_nutrients. null means not set; so does 0 for protein, carbs, fat, steps, vitamins, minerals, cholesterol, fiber, sugars and the single fats. goal_directions says whether each goal is a minimum, a maximum or a target range; isDefault means the user never chose that direction; directions have no date, so these are the current ones for any date. calorie_cycling, weekly_calorie_budget (the week's earlier over- or under-eating shared over the days left), breastfeeding and workout_refuel (part of the day's workouts, already in calories) say how they changed that day's calories. The target weight is not in it.",
       inputSchema: goalSnapshotSchema,
       execute: async (rawArgs) => {
         const parsed = goalSnapshotSchema.safeParse(
@@ -531,6 +534,7 @@ Actions:
           return formatZodError(parsed.error);
         }
         try {
+          if (!(await canReadGoals(userId))) return ERRORS.NOT_ALLOWED();
           // adjust=true so the snapshot matches the goal-mode-calculated goal
           // shown on the Diary tab. set_goals works on the raw goals, since it
           // saves them.
@@ -577,12 +581,32 @@ Actions:
               held_at_safety_floor: cycling.clampedToFloor,
             };
           }
+          const budget = goals.weekly_calorie_budget as
+            WeeklyCalorieBudgetDay | undefined;
+          if (budget) {
+            data['weekly_calorie_budget'] = {
+              change_kcal: budget.shift,
+              limited_by: budget.limitedBy,
+              week_start: budget.weekStart,
+              week_end: budget.weekEnd,
+              under_so_far_kcal: budget.carryover,
+              days_left: budget.daysLeft,
+            };
+          }
           const breastfeeding = goals.breastfeeding as
             LactationEnergy | undefined;
           if (breastfeeding) {
             data['breastfeeding'] = {
               status: breastfeeding.status,
               added_kcal: breastfeeding.addedKcal,
+            };
+          }
+          const refuel = goals.workout_refuel as WorkoutRefuelDay | undefined;
+          if (refuel) {
+            data['workout_refuel'] = {
+              percentage: refuel.percentage,
+              workout_kcal: refuel.workoutKcal,
+              added_kcal: refuel.addedKcal,
             };
           }
           if (effectiveGoalTypes) {

@@ -43,6 +43,7 @@ const mockState = {
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({
     cancelQueries: jest.fn(),
+    invalidateQueries: jest.fn(),
     setQueriesData: jest.fn(),
   }),
 }));
@@ -52,6 +53,9 @@ jest.mock('@assistant-ui/react-native', () => ({
   }),
   useAuiState: (selector: (s: typeof mockState) => unknown) =>
     selector(mockState),
+}));
+jest.mock('../../../src/services/runProgramService', () => ({
+  syncAfterAssistantChange: jest.fn(),
 }));
 jest.mock('../../../src/services/api/chatApi', () => ({
   deleteChatMessage: jest.fn(),
@@ -112,6 +116,12 @@ it.each([
     expect(mockRespond).toHaveBeenCalledTimes(1);
   }
 );
+it('sends no answer from a read-only thread', () => {
+  render(<ApprovalCard part={props} readOnly />);
+  fireEvent.press(screen.getByTestId('approval-allow'));
+  fireEvent.press(screen.getByTestId('approval-deny'));
+  expect(mockRespond).not.toHaveBeenCalled();
+});
 it('shows the target row name for an outside call and no action suffix', () => {
   render(<ApprovalCard part={{ ...props, toolName: 'mcp_mail' }} />);
   expect(
@@ -134,7 +144,9 @@ it('renders a persisted answer', () => {
 it('deletes the saved row then removes it from the runtime, and uses the clear flow', async () => {
   const clear = jest.fn();
   render(<OutsideSourceLine onClearChat={clear} />);
-  fireEvent.press(screen.getByRole('button', { name: 'Clear chat' }));
+  fireEvent.press(
+    screen.getByRole('button', { name: 'Delete this conversation' })
+  );
   expect(clear).toHaveBeenCalledTimes(1);
   fireEvent.press(screen.getByTestId('outside-delete-message'));
   expect(deleteChatMessage).not.toHaveBeenCalled();
@@ -292,7 +304,7 @@ it('places separately accessible cleanup buttons below the attribution', () => {
   const line = screen.getByText(/Used .*Something look wrong\?/);
   for (const [id, name] of [
     ['outside-delete-message', 'Delete this message'],
-    ['outside-clear-chat', 'Clear chat'],
+    ['outside-clear-chat', 'Delete this conversation'],
   ]) {
     const button = screen.getByRole('button', { name });
     expect(button).toBe(screen.getByTestId(id));
@@ -311,13 +323,17 @@ it('disables both cleanup actions while a reply is running', () => {
   expect(
     screen.getByRole('button', { name: 'Delete this message' })
   ).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Clear chat' })).toBeDisabled();
+  expect(
+    screen.getByRole('button', { name: 'Delete this conversation' })
+  ).toBeDisabled();
 });
 it('shows only clear chat before the reply is saved', () => {
   mockState.message.metadata.custom.savedMessageId = undefined;
   render(<OutsideSourceLine onClearChat={jest.fn()} />);
   expect(screen.getAllByRole('button')).toHaveLength(1);
-  expect(screen.getByRole('button', { name: 'Clear chat' })).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: 'Delete this conversation' })
+  ).toBeTruthy();
 });
 it('shows units after argument values', () => {
   render(<ApprovalCard part={{ ...props, args: { amount_ml: 250 } }} />);

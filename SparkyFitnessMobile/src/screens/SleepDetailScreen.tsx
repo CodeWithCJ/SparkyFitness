@@ -75,15 +75,15 @@ const SleepDetailHeader: React.FC<SleepDetailHeaderProps> = ({
       <Text className="text-base font-semibold text-text-primary mb-2">
         {t('sleep.quality', { defaultValue: 'Sleep Quality' })}
       </Text>
-      <View className="flex-row items-end justify-between">
-        <View>
+      <View className="flex-row flex-wrap items-end justify-between gap-x-2 gap-y-2">
+        <View className="max-w-full">
           <Text className="text-sm text-text-muted">{durationLabel}</Text>
           <Text className="text-3xl font-bold text-text-primary">
             {formatSleepDuration(durationSeconds, t)}
           </Text>
         </View>
         {sleepScoreOf(entry) != null ? (
-          <View testID="sleep-score" className="items-end">
+          <View testID="sleep-score" className="items-end max-w-full">
             <Text className="text-sm text-text-muted">
               {sleepScoreCaption(entry, t)}
             </Text>

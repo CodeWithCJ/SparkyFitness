@@ -429,6 +429,12 @@ export function draftExercisesReducer(
           // would fabricate data on the new set.
           distance: '',
           duration: lastSet?.duration ?? null,
+          ...(lastSet?.targetPace != null
+            ? { targetPace: lastSet.targetPace }
+            : {}),
+          ...(lastSet?.targetRpe != null
+            ? { targetRpe: lastSet.targetRpe }
+            : {}),
           restTime: firstSet?.restTime ?? getDefaultRestSec(),
         };
         return { ...exercise, sets: [...exercise.sets, newSet] };

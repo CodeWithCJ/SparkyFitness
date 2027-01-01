@@ -59,6 +59,9 @@ import { useSideInsets } from '../hooks/useVerticalBar';
 import { useActiveAiServiceSetting } from '../hooks/useActiveAiServiceSetting';
 import { isFoodPhotoAvailable } from '../services/api/aiSettingsApi';
 
+/** A chooser shown in place of the main menu. */
+type AddSheetSubMenu = 'exercise' | 'labResults';
+
 export interface AddSheetRef {
   present: (options?: { initialMenu?: 'exercise' }) => void;
   dismiss: () => void;
@@ -84,6 +87,10 @@ interface AddSheetProps {
   onAddMood?: () => void;
   onAddMindfulness?: () => void;
   onAddOralCare?: () => void;
+  onAddBowel?: () => void;
+  onAddBloodPressure?: () => void;
+  onAddLabResult?: () => void;
+  onImportLabResult?: () => void;
   onCopyFromYesterday?: () => void;
   onDescribeMeal?: () => void;
   onRecordActivity?: () => void;
@@ -99,8 +106,10 @@ interface MenuItemDef {
   /** A word at the right of a list row, or under the label of a compact one. */
   hint?: string;
   icon: IconName;
-  /** Missing for Exercise, which opens the sub-menu instead. */
+  /** Missing when `subMenu` opens a chooser instead. */
   onPress?: () => void;
+  /** Opens that chooser in place of the main menu instead of navigating. */
+  subMenu?: AddSheetSubMenu;
   /** A sync item: its spinner or badge, and it leaves the sheet open. */
   status?: AddMenuTileStatus;
   keepOpen?: boolean;
@@ -125,6 +134,10 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       onAddMood,
       onAddMindfulness,
       onAddOralCare,
+      onAddBowel,
+      onAddBloodPressure,
+      onAddLabResult,
+      onImportLabResult,
       onCopyFromYesterday,
       onDescribeMeal,
       onRecordActivity,
@@ -161,9 +174,11 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     const isPresentingRef = useRef(false);
     const selectedActionRef = useRef(false);
     const pendingPresentRef = useRef(false);
-    const pendingInitialMenuRef = useRef<'exercise' | null>(null);
+    const pendingInitialMenuRef = useRef<AddSheetSubMenu | null>(null);
     const presentFrameRef = useRef<number | null>(null);
-    const [showExerciseMenu, setShowExerciseMenu] = useState(false);
+    const [activeSubMenu, setActiveSubMenu] = useState<AddSheetSubMenu | null>(
+      null
+    );
     // The close that a rotation starts is not the person's: while it runs, a
     // tap on the backdrop is theirs and must cancel the reopen.
     const [isRotationReopening, setIsRotationReopening] = useState(false);
@@ -179,11 +194,11 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       wasLandscapeRef.current = isLandscape;
       if (!isOpenRef.current || isDismissingRef.current) return;
       pendingPresentRef.current = true;
-      pendingInitialMenuRef.current = showExerciseMenu ? 'exercise' : null;
+      pendingInitialMenuRef.current = activeSubMenu;
       isDismissingRef.current = true;
       setIsRotationReopening(true);
       bottomSheetRef.current?.dismiss();
-    }, [isLandscape, showExerciseMenu]);
+    }, [isLandscape, activeSubMenu]);
     const addMenuCards = useAppPreferencesStore((st) => st.addMenuCards);
     const addMenuOrder = useAppPreferencesStore((st) => st.addMenuOrder);
     const addMenuRowStyles = useAppPreferencesStore(
@@ -268,7 +283,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
           if (isDismissingRef.current) {
             pendingPresentRef.current = true;
             pendingInitialMenuRef.current = initialMenu;
-            setShowExerciseMenu(initialMenu === 'exercise');
+            setActiveSubMenu(initialMenu);
             return;
           }
 
@@ -279,7 +294,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
           pendingPresentRef.current = false;
           pendingInitialMenuRef.current = null;
           selectedActionRef.current = false;
-          setShowExerciseMenu(initialMenu === 'exercise');
+          setActiveSubMenu(initialMenu);
           schedulePresent();
         },
         dismiss: dismissSheet,
@@ -337,7 +352,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         pendingPresentRef.current = false;
         pendingInitialMenuRef.current = null;
         selectedActionRef.current = false;
-        setShowExerciseMenu(initialMenu === 'exercise');
+        setActiveSubMenu(initialMenu);
         schedulePresent();
       } else {
         if (!selectedActionRef.current) {
@@ -379,7 +394,8 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       [markOpen]
     );
 
-    // Exercise has no action of its own: it opens the sub-menu, wherever it sits.
+    // Exercise and Lab Results have no action of their own: they open their
+    // chooser, wherever they sit.
     const press = (def: MenuItemDef) => {
       // A sync item stays in the sheet, so its spinner and result are seen.
       if (def.keepOpen) {
@@ -390,8 +406,9 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         handleAction(def.onPress);
         return;
       }
+      if (!def.subMenu) return;
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      setShowExerciseMenu(true);
+      setActiveSubMenu(def.subMenu);
     };
 
     const handleChange = useCallback(
@@ -405,21 +422,22 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
 
     const showMainMenu = useCallback(() => {
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      setShowExerciseMenu(false);
+      setActiveSubMenu(null);
     }, []);
 
-    // Back does what the sheet's own Back link does: from the Exercise menu it
+    // Android's hardware Back is the only way out of a chooser without
+    // closing the whole sheet (there is no on-screen Back): from a chooser it
     // returns to the main menu, and from the main menu it closes the sheet.
     const handleHardwareBack = useCallback(() => {
       // Already closing (an option was picked, or Back was pressed twice):
       // only swallow the press, so the menu does not change as the sheet goes.
       if (isDismissingRef.current) return;
-      if (showExerciseMenu) {
+      if (activeSubMenu) {
         showMainMenu();
       } else {
         dismissSheet();
       }
-    }, [dismissSheet, showExerciseMenu, showMainMenu]);
+    }, [dismissSheet, activeSubMenu, showMainMenu]);
 
     useSheetHardwareBack(isOpen, handleHardwareBack);
 
@@ -609,11 +627,11 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     const itemA11yLabel = (def: MenuItemDef) =>
       def.hint && def.keepOpen ? `${def.label}, ${def.hint}` : def.label;
 
-    // A row of the Exercise sub-menu: a tinted tile, the name, what it does
-    // underneath, and a chevron, like the rows of the main menu.
-    const renderExerciseOption = (
+    // A row of a chooser (Exercise, Lab Results): a tinted tile, the name,
+    // what it does underneath, and a chevron, like the rows of the main menu.
+    const renderSubMenuOption = (
       label: string,
-      subtitle: string,
+      subtitle: string | undefined,
       icon: IconName,
       tint: keyof typeof tintColors,
       onPress: () => void
@@ -634,16 +652,66 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
           >
             {label}
           </Text>
-          <Text
-            className="text-xs mt-0.5"
-            numberOfLines={1}
-            style={{ color: textSecondary }}
-          >
-            {subtitle}
-          </Text>
+          {subtitle ? (
+            <Text
+              className="text-xs mt-0.5"
+              numberOfLines={1}
+              style={{ color: textSecondary }}
+            >
+              {subtitle}
+            </Text>
+          ) : null}
         </View>
         <Icon name="chevron-forward" size={14} color={textMuted} />
       </Pressable>
+    );
+
+    // The sheet's title on the left and Done on the right, the same on the
+    // main menu and every chooser, so Done always closes the whole sheet and
+    // the title never shifts side depending on what is showing.
+    const renderSheetHeader = (title: string) => (
+      <View className="flex-row items-center justify-between px-3 pt-1 pb-3">
+        <Text className="text-text-primary text-2xl font-bold">{title}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('common.done', { defaultValue: 'Done' })}
+          hitSlop={10}
+          onPress={dismissSheet}
+        >
+          <Text
+            className="text-base font-semibold"
+            style={{ color: accentPrimary }}
+          >
+            {t('common.done', { defaultValue: 'Done' })}
+          </Text>
+        </Pressable>
+      </View>
+    );
+
+    // A chooser's own panel: the same header as the main menu naming it
+    // instead, then its rows in a rounded, hairline-divided panel.
+    const renderSubMenuPanel = (title: string, rows: React.ReactNode[]) => (
+      <>
+        {renderSheetHeader(title)}
+        <View
+          className="rounded-2xl mx-1.5 overflow-hidden"
+          style={{ backgroundColor: raisedBg }}
+        >
+          {rows.map((row, index) => (
+            <View key={index}>
+              {index > 0 ? (
+                <View
+                  style={{
+                    height: StyleSheet.hairlineWidth,
+                    backgroundColor: borderSubtle,
+                  }}
+                />
+              ) : null}
+              {row}
+            </View>
+          ))}
+        </View>
+      </>
     );
 
     // Everything the app can offer right now, keyed so the saved arrangement
@@ -663,6 +731,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       exercise: {
         label: labelOf('exercise'),
         icon: ADD_MENU_ITEM_ICONS.exercise,
+        subMenu: 'exercise',
       },
       measurements: {
         label: labelOf('measurements'),
@@ -742,6 +811,25 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         }),
         icon: ADD_MENU_ITEM_ICONS.oralCare,
         onPress: onAddOralCare,
+      },
+      bowel: onAddBowel && {
+        label: labelOf('bowel'),
+        hint: t('addSheet.bowelHint', {
+          defaultValue: 'Type and details',
+        }),
+        icon: ADD_MENU_ITEM_ICONS.bowel,
+        onPress: onAddBowel,
+      },
+      bloodPressure: onAddBloodPressure && {
+        label: labelOf('bloodPressure'),
+        hint: t('addSheet.bloodPressureHint', { defaultValue: 'Reading' }),
+        icon: ADD_MENU_ITEM_ICONS.bloodPressure,
+        onPress: onAddBloodPressure,
+      },
+      labResults: (onAddLabResult || onImportLabResult) && {
+        label: labelOf('labResults'),
+        icon: ADD_MENU_ITEM_ICONS.labResults,
+        subMenu: 'labResults',
       },
       copyFromYesterday: onCopyFromYesterday && {
         label: labelOf('copyFromYesterday'),
@@ -878,6 +966,68 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     // Hairlines between the panel's lines, in place of a border on each row.
     const panelLines = [...listRows, ...compactLines];
 
+    const exerciseRows = [
+      renderSubMenuOption(
+        t('addSheet.workout', { defaultValue: 'Workout' }),
+        t('addSheet.liveSets', { defaultValue: 'Live sets & reps' }),
+        'exercise-weights',
+        'accent',
+        onStartWorkout
+      ),
+      renderSubMenuOption(
+        t('addSheet.activity', { defaultValue: 'Activity' }),
+        t('addSheet.durationDistance', { defaultValue: 'Duration & distance' }),
+        'exercise-running-filled',
+        'green',
+        onAddActivity
+      ),
+      renderSubMenuOption(
+        t('addSheet.logWorkout', { defaultValue: 'Log Workout' }),
+        t('addSheet.pastSets', { defaultValue: 'Past sets & reps' }),
+        'pencil',
+        'violet',
+        onLogWorkout
+      ),
+      ...(onRecordActivity
+        ? [
+            renderSubMenuOption(
+              t('addSheet.recordActivity', { defaultValue: 'Record Activity' }),
+              t('addSheet.recordActivityHint', {
+                defaultValue: 'Track a walk, run or ride with GPS',
+              }),
+              'location',
+              'amber',
+              onRecordActivity
+            ),
+          ]
+        : []),
+    ];
+
+    const labResultsRows = [
+      ...(onAddLabResult
+        ? [
+            renderSubMenuOption(
+              t('addSheet.addManually', { defaultValue: 'Add manually' }),
+              undefined,
+              'pencil',
+              'violet',
+              onAddLabResult
+            ),
+          ]
+        : []),
+      ...(onImportLabResult
+        ? [
+            renderSubMenuOption(
+              t('labs.import.cta', { defaultValue: 'Import from a report' }),
+              undefined,
+              'scan',
+              'sky',
+              onImportLabResult
+            ),
+          ]
+        : []),
+    ];
+
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
@@ -896,114 +1046,21 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         onDismiss={handleDismiss}
       >
         <SheetScrollBody className="pb-safe-or-5 px-2.5" style={notchPadding}>
-          {showExerciseMenu ? (
-            <>
-              <View className="flex-row items-center justify-between px-3 pt-1 pb-3">
-                <Pressable
-                  className="flex-row items-center"
-                  accessibilityRole="button"
-                  accessibilityLabel={t('common.back', {
-                    defaultValue: 'Back',
-                  })}
-                  hitSlop={10}
-                  onPress={showMainMenu}
-                >
-                  <Icon name="chevron-back" size={20} color={accentPrimary} />
-                  <Text
-                    className="text-base font-semibold ml-1"
-                    style={{ color: accentPrimary }}
-                  >
-                    {t('common.back', { defaultValue: 'Back' })}
-                  </Text>
-                </Pressable>
-                <Text className="text-text-primary text-2xl font-bold">
-                  {t('addSheet.exercise', { defaultValue: 'Exercise' })}
-                </Text>
-              </View>
-              <View
-                className="rounded-2xl mx-1.5 overflow-hidden"
-                style={{ backgroundColor: raisedBg }}
-              >
-                {[
-                  renderExerciseOption(
-                    t('addSheet.workout', { defaultValue: 'Workout' }),
-                    t('addSheet.liveSets', {
-                      defaultValue: 'Live sets & reps',
-                    }),
-                    'exercise-weights',
-                    'accent',
-                    onStartWorkout
-                  ),
-                  renderExerciseOption(
-                    t('addSheet.activity', { defaultValue: 'Activity' }),
-                    t('addSheet.durationDistance', {
-                      defaultValue: 'Duration & distance',
-                    }),
-                    'exercise-running-filled',
-                    'green',
-                    onAddActivity
-                  ),
-                  renderExerciseOption(
-                    t('addSheet.logWorkout', { defaultValue: 'Log Workout' }),
-                    t('addSheet.pastSets', {
-                      defaultValue: 'Past sets & reps',
-                    }),
-                    'pencil',
-                    'violet',
-                    onLogWorkout
-                  ),
-                  ...(onRecordActivity
-                    ? [
-                        renderExerciseOption(
-                          t('addSheet.recordActivity', {
-                            defaultValue: 'Record Activity',
-                          }),
-                          t('addSheet.recordActivityHint', {
-                            defaultValue: 'Track a walk, run or ride with GPS',
-                          }),
-                          'location',
-                          'amber',
-                          onRecordActivity
-                        ),
-                      ]
-                    : []),
-                ].map((row, index) => (
-                  <View key={index}>
-                    {index > 0 ? (
-                      <View
-                        style={{
-                          height: StyleSheet.hairlineWidth,
-                          backgroundColor: borderSubtle,
-                        }}
-                      />
-                    ) : null}
-                    {row}
-                  </View>
-                ))}
-              </View>
-            </>
+          {activeSubMenu === 'exercise' ? (
+            renderSubMenuPanel(
+              t('addSheet.exercise', { defaultValue: 'Exercise' }),
+              exerciseRows
+            )
+          ) : activeSubMenu === 'labResults' ? (
+            renderSubMenuPanel(
+              t('addSheet.labResults', { defaultValue: 'Lab Results' }),
+              labResultsRows
+            )
           ) : (
             <>
-              <View className="flex-row items-center justify-between px-3 pt-1 pb-3">
-                <Text className="text-text-primary text-2xl font-bold">
-                  {t('addSheet.title', { defaultValue: 'Quick Actions' })}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('common.done', {
-                    defaultValue: 'Done',
-                  })}
-                  hitSlop={10}
-                  onPress={dismissSheet}
-                >
-                  <Text
-                    className="text-base font-semibold"
-                    style={{ color: accentPrimary }}
-                  >
-                    {t('common.done', { defaultValue: 'Done' })}
-                  </Text>
-                </Pressable>
-              </View>
+              {renderSheetHeader(
+                t('addSheet.title', { defaultValue: 'Quick Actions' })
+              )}
               <View
                 className="flex-row rounded-2xl mx-1.5 px-2 py-4"
                 style={{ backgroundColor: raisedBg }}

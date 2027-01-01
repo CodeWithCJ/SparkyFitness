@@ -111,40 +111,6 @@ describe('coachRepository', () => {
     expect(params).toEqual(['user-1', 14, '2026-06-11']);
   });
 
-  it("getDailyCorrelationRows joins food, sleep and mood by day, all anchored on the caller's today", async () => {
-    await coachRepository.getDailyCorrelationRows('user-1', 30, '2026-06-11');
-    const [sql, params] = mockClient.query.mock.calls[0];
-    expect(sql).toContain('daily_food');
-    expect(sql).toContain('daily_sleep');
-    expect(sql).toContain('daily_mood');
-    // All three CTEs must carry the anchor — a single toContain would pass
-    // with a half-fixed query.
-    expect(sql.match(/entry_date > \$3::date - \$2::int/g)).toHaveLength(3);
-    // ...and end on it, so planned days do not count as logged ones.
-    expect(sql.match(/entry_date <= \$3::date/g)).toHaveLength(3);
-    // daily_mood is one row per day, so the LEFT JOIN cannot multiply food rows.
-    const start = sql.indexOf('daily_mood AS (');
-    const cte = sql.slice(
-      start,
-      sql.indexOf('SELECT', start + 40 + DAILY_MOOD_VALUE_SQL.length)
-    );
-    expect(cte).toContain('GROUP BY entry_date');
-    expect(cte).toMatch(/HAVING [\s\S]*IS NOT NULL/);
-    expect(cte).toContain(DAILY_MOOD_VALUE_SQL);
-    expect(DAILY_MOOD_VALUE_SQL).toContain('::int');
-    expect(sql).not.toContain('CURRENT_DATE');
-    expect(params).toEqual(['user-1', 30, '2026-06-11']);
-  });
-
-  it('getDailyCorrelationRows takes one sleep per day, so a night two sources recorded cannot multiply food rows', async () => {
-    await coachRepository.getDailyCorrelationRows('user-1', 30, '2026-06-11');
-    const [sql] = mockClient.query.mock.calls[0];
-    const start = sql.indexOf('daily_sleep AS (');
-    const cte = sql.slice(start, sql.indexOf('daily_mood AS (', start));
-    expect(cte).toContain('DISTINCT ON (entry_date)');
-    expect(cte).toContain(MAIN_SLEEP_ORDER_SQL);
-  });
-
   it('get30DaySleepAggregates counts and averages one main sleep per day', async () => {
     await coachRepository.get30DaySleepAggregates('user-1', '2026-06-11');
     const [sql] = mockClient.query.mock.calls[0];

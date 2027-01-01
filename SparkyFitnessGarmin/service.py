@@ -105,6 +105,18 @@ def project_daily_calorie_metrics(summary_data, current_date, requested_metrics)
     }
 
 
+def extract_step_goal(summary_data):
+    """The day's step goal, or None. Garmin's auto goal changes it every day."""
+    for key in ("dailyStepGoal", "stepGoal"):
+        try:
+            goal = int(summary_data.get(key))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if goal > 0:
+            return goal
+    return None
+
+
 def _garmin_time(summary_data, key):
     """A Garmin summary timestamp ("2026-12-01T09:46:00.0") as a naive datetime."""
     raw = summary_data.get(key)
@@ -643,6 +655,24 @@ def _finite_number(value):
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value
+
+
+def project_workout_effort(activity_summary):
+    """How hard the person rated an activity on the watch, 1 to 10, or None.
+
+    Only the activity's own summary carries it, not the activity list. Garmin
+    stores the rating times ten; 0 or a missing value means it was not rated.
+    """
+    if not isinstance(activity_summary, dict):
+        return None
+    summary = activity_summary.get("summaryDTO")
+    if not isinstance(summary, dict):
+        return None
+    stored = _finite_number(summary.get("directWorkoutRpe"))
+    if stored is None:
+        return None
+    effort = round(stored / 10)
+    return effort if 1 <= effort <= 10 else None
 
 
 def _short_text(value, limit=80):

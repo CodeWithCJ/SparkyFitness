@@ -229,6 +229,28 @@ describe('processHealthData default units (#567)', () => {
     ).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['weight', '70kg'],
+    ['weight', 'Infinity'],
+    ['weight', 0],
+    ['body_fat', '21%'],
+    ['body_fat_percentage', 101],
+  ] as const)(
+    'rejects invalid %s input %s without storing a partial number',
+    async (type, value) => {
+      measurementRepository.bulkUpsertCheckInMeasurements = vi.fn();
+      const result = await measurementService.processHealthData(
+        [{ type, value, date: '2025-02-01', source: 'HealthConnect' }],
+        userId,
+        actingUserId
+      );
+      expect(result.errors).toHaveLength(1);
+      expect(
+        measurementRepository.bulkUpsertCheckInMeasurements
+      ).not.toHaveBeenCalled();
+    }
+  );
+
   it('stores Health Connect body_fat in check-in measurements as body_fat_percentage', async () => {
     measurementRepository.bulkUpsertCheckInMeasurements = vi
       .fn()

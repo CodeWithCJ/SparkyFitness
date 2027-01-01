@@ -248,6 +248,33 @@ describe('WaterIntake Component', () => {
     });
   });
 
+  it('shows per-serving volume on unlinked multi-serving quick-add tiles', () => {
+    (useWaterContainer as jest.Mock).mockReturnValue({
+      activeContainer: mockStandardContainers[0],
+      containers: allMockContainers,
+      standardContainers: mockStandardContainers,
+      quickAddPresets: [
+        {
+          id: 12,
+          name: 'Pitcher Cup',
+          volume: 1000,
+          unit: 'ml' as const,
+          servings_per_container: 4,
+          is_primary: false,
+          is_quick_add: true,
+          hydration_factor: 1,
+          sort_order: 2,
+        },
+      ],
+    });
+
+    renderWithClient(<WaterIntake selectedDate="2023-10-27" />);
+
+    expect(screen.getByText('Pitcher Cup')).toBeInTheDocument();
+    expect(screen.getByText('250 ml')).toBeInTheDocument();
+    expect(screen.queryByText('1000 ml')).not.toBeInTheDocument();
+  });
+
   it('disables the minus button when intake is 0', () => {
     (useWaterIntakeQuery as jest.Mock).mockReturnValue({ data: 0 });
     (useManualWaterIntakeQuery as jest.Mock).mockReturnValue({ data: 0 });

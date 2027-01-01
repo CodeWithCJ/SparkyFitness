@@ -51,6 +51,7 @@ const defaultProps = {
   boneMassKg: '',
   bodyWaterPercentage: '',
   bmr: '',
+  selectedDate: '2026-01-02',
   customCategories: [],
   customNotes: {},
   customPlaceholders: {},
@@ -84,6 +85,36 @@ const defaultProps = {
 };
 
 describe('CheckInForm', () => {
+  it.each([
+    { bmr: '1601.4' },
+    { bodyWaterPercentage: '52.34' },
+    { bodyFatPercentage: '19.125' },
+  ])(
+    'allows saving an unrelated edit alongside a synced decimal %j',
+    (reading) => {
+      const handleSubmit = jest.fn(async (event: React.SubmitEvent) => {
+        event.preventDefault();
+      });
+      render(
+        <CheckInForm
+          {...defaultProps}
+          {...reading}
+          waist="82"
+          handleSubmit={handleSubmit}
+        />
+      );
+
+      // Click the button so native input constraints run before React's handler.
+      fireEvent.click(screen.getByRole('button', { name: 'Save Check-In' }));
+      expect(handleSubmit).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each(['599.9', '6000.1'])('still rejects out-of-range BMR %s', (bmr) => {
+    render(<CheckInForm {...defaultProps} bmr={bmr} />);
+    expect(screen.getByLabelText('BMR (kcal)')).toBeInvalid();
+  });
+
   it('renders the height input with the current height value', () => {
     render(<CheckInForm {...defaultProps} />);
 
@@ -564,6 +595,43 @@ describe('CheckInForm', () => {
         screen.queryByRole('button', { name: 'Use last' })
       ).not.toBeInTheDocument();
     });
+  });
+
+  it('asks a yes/no category with two buttons instead of a text box', () => {
+    const setCustomValues = jest.fn();
+    render(
+      <CheckInForm
+        {...defaultProps}
+        customCategories={[
+          {
+            id: 'routine',
+            name: 'Brush teeth',
+            display_name: null,
+            measurement_type: 'yes/no',
+            frequency: 'Daily',
+            data_type: 'boolean',
+          },
+        ]}
+        customValues={{ routine: 'true' }}
+        setCustomValues={setCustomValues}
+      />
+    );
+
+    const group = screen.getByRole('group', { name: 'Brush teeth' });
+    expect(within(group).getByRole('button', { name: 'Yes' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    fireEvent.click(within(group).getByRole('button', { name: 'No' }));
+    const update = setCustomValues.mock.calls[0]![0];
+    expect(update({})).toEqual({ routine: 'false' });
+    fireEvent.click(within(group).getByRole('button', { name: 'Clear' }));
+    const clear = setCustomValues.mock.calls[1]![0];
+    expect(clear({ routine: 'true' })).toEqual({ routine: '' });
+    // A second click on the selected answer unselects it.
+    fireEvent.click(within(group).getByRole('button', { name: 'Yes' }));
+    const unselect = setCustomValues.mock.calls[2]![0];
+    expect(unselect({ routine: 'true' })).toEqual({ routine: '' });
   });
 
   describe('custom category previous values', () => {

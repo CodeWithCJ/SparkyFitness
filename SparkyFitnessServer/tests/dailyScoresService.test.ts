@@ -2,13 +2,15 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { addDays, percentMaxFloors } from '@workspace/shared';
 
 const m = vi.hoisted(() => ({
-  buildFitnessFatigue: vi.fn(),
+  buildReadiness: vi.fn(),
+  getReadinessHeadline: vi.fn(),
   getTrainingLoadSessions: vi.fn(),
   getWorkoutClocks: vi.fn(),
   resolveZonesForUser: vi.fn(),
   getSleepEntries: vi.fn(),
   explainSleepScore: vi.fn(),
   getHealthMetricSamples: vi.fn(),
+  saveWalkingLoads: vi.fn(),
 }));
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
@@ -16,7 +18,10 @@ vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
 vi.mock('../services/reportService.js', () => ({
-  default: { buildFitnessFatigue: m.buildFitnessFatigue },
+  default: {
+    buildReadiness: m.buildReadiness,
+    getReadinessHeadline: m.getReadinessHeadline,
+  },
 }));
 vi.mock('../models/reportRepository.js', () => ({
   default: {
@@ -36,7 +41,19 @@ vi.mock('../models/sleepScoreRepository.js', () => ({
 vi.mock('../models/genericHealthRepository.js', () => ({
   getHealthMetricSamples: m.getHealthMetricSamples,
 }));
+vi.mock('../models/dailyWalkingLoadRepository.js', async () => {
+  const { daysInRange } = await import('@workspace/shared');
+  return {
+    // Every day has steps to look at and none is saved.
+    getStepRowVersions: async (_user: string, start: string, end: string) =>
+      new Map(daysInRange(start, end).map((day) => [day, ['garmin@1']])),
+    getStoredWalkingLoads: async () => [],
+    saveWalkingLoads: m.saveWalkingLoads,
+    deleteWalkingLoads: async () => {},
+  };
+});
 
+import { clearWalkingLoadMemory } from '../services/walkingLoadCache.js';
 import {
   getDailyScores,
   getDailyScoresRange,
@@ -45,18 +62,17 @@ import {
 const DAY = '2026-11-02';
 
 const readiness = (score: number | null) => ({
-  fitnessFatigue: {},
-  readiness: {
-    score,
-    level: score === null ? 'noData' : 'high',
-    factors: {},
-    weakest: null,
-  },
+  score,
+  level: score === null ? 'noData' : 'high',
+  factors: {},
+  weakest: null,
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  m.buildFitnessFatigue.mockResolvedValue(readiness(72));
+  clearWalkingLoadMemory();
+  m.buildReadiness.mockResolvedValue(readiness(72));
+  m.getReadinessHeadline.mockResolvedValue({ score: 72 });
   m.getTrainingLoadSessions.mockResolvedValue([]);
   m.getWorkoutClocks.mockResolvedValue([]);
   m.resolveZonesForUser.mockResolvedValue({ floors: percentMaxFloors(190) });
@@ -258,8 +274,68 @@ describe('getDailyScores', () => {
     expect(sleep.parts).toHaveLength(1);
   });
 
+  it('shares a walk that crosses midnight, less the workout after it', async () => {
+    const before = addDays(DAY, -1);
+    // 23:30 to 00:30 brisk, with a workout from 00:15 on.
+    m.getHealthMetricSamples.mockImplementation(
+      async (_u: string, _a: string, metric: string) =>
+        metric === 'steps'
+          ? [
+              {
+                metric: 'steps',
+                entry_date: before,
+                source_provider: 'garmin',
+                samples: [
+                  { t: `${before}T23:30:00.000Z`, steps: 7200, seconds: 3600 },
+                ],
+              },
+            ]
+          : []
+    );
+    m.getWorkoutClocks.mockResolvedValue([
+      {
+        entry_date: DAY,
+        entry_time: '00:15:00',
+        record_timezone: 'UTC',
+        duration_minutes: 30,
+      },
+    ]);
+    const first = await getDailyScores('u1', before);
+    const second = await getDailyScores('u1', DAY);
+    expect(first.strain.briskWalkingMinutes).toBe(30);
+    expect(second.strain.briskWalkingMinutes).toBe(15);
+  });
+
+  it('reads past steps once, then only the day itself', async () => {
+    await getDailyScores('u1', DAY);
+    const stepReads = () =>
+      m.getHealthMetricSamples.mock.calls.filter((c) => c[2] === 'steps');
+    expect(stepReads()).toHaveLength(2);
+    m.getHealthMetricSamples.mockClear();
+    await getDailyScores('u1', DAY);
+    expect(stepReads()).toEqual([
+      ['u1', 'u1', 'steps', addDays(DAY, -1), addDays(DAY, 1)],
+    ]);
+  });
+
+  it('still scores when the walking history cannot be saved', async () => {
+    m.saveWalkingLoads.mockRejectedValueOnce(new Error('db down'));
+    m.getTrainingLoadSessions.mockResolvedValue([
+      {
+        day: DAY,
+        durationMinutes: 60,
+        avgHeartRate: null,
+        zoneSeconds: null,
+        muscularLoad: 240,
+        effortAssumed: false,
+      },
+    ]);
+    const { strain } = await getDailyScores('u1', DAY);
+    expect(strain.score).toBeGreaterThan(0);
+  });
+
   it('a failing recovery read leaves the other scores', async () => {
-    m.buildFitnessFatigue.mockRejectedValue(new Error('boom'));
+    m.buildReadiness.mockRejectedValue(new Error('boom'));
     const result = await getDailyScores('u1', DAY);
     expect(result.recovery.score).toBeNull();
     expect(result.recovery.status).toBe('noData');
@@ -267,15 +343,9 @@ describe('getDailyScores', () => {
   });
 
   it('reports a recovery still learning the usual range', async () => {
-    m.buildFitnessFatigue.mockResolvedValue({
-      fitnessFatigue: {},
-      readiness: {
-        score: null,
-        level: 'noData',
-        factors: {},
-        learning: ['hrv'],
-        weakest: null,
-      },
+    m.buildReadiness.mockResolvedValue({
+      ...readiness(null),
+      learning: ['hrv'],
     });
     const { recovery } = await getDailyScores('u1', DAY);
     expect(recovery.status).toBe('learning');
@@ -328,13 +398,26 @@ describe('getDailyScores', () => {
       expect(result.days[0].sleep).toEqual({ score: null, scoreSource: null });
       expect(result.days[2].recovery).toEqual({ score: 72, status: 'ok' });
       // Recovery is worked out once per day; Strain and Sleep read the range once.
-      expect(m.buildFitnessFatigue).toHaveBeenCalledTimes(3);
+      expect(m.getReadinessHeadline).toHaveBeenCalledTimes(3);
+      expect(m.buildReadiness).not.toHaveBeenCalled();
       expect(m.getTrainingLoadSessions).toHaveBeenCalledTimes(1);
       expect(m.getSleepEntries).toHaveBeenCalledTimes(1);
     });
 
+    it('says when a day of the range is still learning', async () => {
+      m.getReadinessHeadline.mockResolvedValue({
+        score: null,
+        learning: ['hrv'],
+      });
+      const result = await getDailyScoresRange('u1', DAY, DAY);
+      expect(result.days[0].recovery).toEqual({
+        score: null,
+        status: 'learning',
+      });
+    });
+
     it('leaves a failed part empty instead of failing the range', async () => {
-      m.buildFitnessFatigue.mockRejectedValue(new Error('boom'));
+      m.getReadinessHeadline.mockRejectedValue(new Error('boom'));
       const result = await getDailyScoresRange('u1', DAY, DAY);
       expect(result.days[0].recovery).toEqual({
         score: null,

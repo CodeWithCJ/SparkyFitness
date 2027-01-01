@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   exerciseEntriesSchema,
   checkInMeasurementsSchema,
+  updateCheckInMeasurementsRequestSchema,
   exerciseEntryLapsSchema,
   exerciseEntryGpsPointsSchema,
   healthMetricSamplesSchema,
@@ -120,6 +121,7 @@ describe('Generic Health & Workout Zod Schemas', () => {
       muscle_mass_kg: 34.2,
       bone_mass_kg: 3.1,
       body_water_percentage: 61.4,
+      body_water_mass_kg: 46.357,
       bmr: 1750.0,
     };
 
@@ -128,7 +130,18 @@ describe('Generic Health & Workout Zod Schemas', () => {
     expect(parsed.muscle_mass_kg).toBe(34.2);
     expect(parsed.bone_mass_kg).toBe(3.1);
     expect(parsed.body_water_percentage).toBe(61.4);
+    expect(parsed.body_water_mass_kg).toBe(46.357);
     expect(parsed.bmr).toBe(1750.0);
+  });
+
+  it('strips the server-managed water mass from a check-in request', () => {
+    const input = { entry_date: '2026-08-03', weight: 82 };
+    expect(
+      updateCheckInMeasurementsRequestSchema.parse({
+        ...input,
+        body_water_mass_kg: 41,
+      })
+    ).toEqual(input);
   });
 
   it('should validate exerciseEntryLapsSchema', () => {
@@ -155,6 +168,7 @@ describe('Generic Health & Workout Zod Schemas', () => {
       elevation_loss_meters: 5.0,
       moving_time_seconds: 280,
       avg_moving_speed_mps: 3.57,
+      lap_type: null,
       created_at: new Date(),
       updated_at: new Date(),
     };

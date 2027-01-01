@@ -34,6 +34,7 @@ import CheckInCard from '../components/recording/CheckInCard';
 import SegmentedControl from '../components/SegmentedControl';
 import { SplitRow, Stat } from '../components/recording/SplitRow';
 import SplitsTable from '../components/recording/SplitsTable';
+import { rateDisplay } from '../utils/rideSpeed';
 import RunProgramSelect from '../components/recording/RunProgramSelect';
 import FitnessTestCard, {
   FitnessTestFinishedCard,
@@ -63,6 +64,7 @@ import { usePreferences } from '../hooks/usePreferences';
 import { useSuggestedRanges } from '../hooks/useSuggestedRanges';
 import { useHeatConditions } from '../hooks/useHeatConditions';
 import HeatPaceCard from '../components/recording/HeatPaceCard';
+import RunWindowCard from '../components/recording/RunWindowCard';
 import { useWatchConnectivity } from '../hooks/useWatchConnectivity';
 import { startRunOnWatch } from '../services/watchRunControl';
 import {
@@ -172,7 +174,6 @@ import {
   computeSplits,
   currentPaceSecondsPerUnit,
   formatClock,
-  formatPace,
   METERS_PER_KM,
   METERS_PER_MILE,
   paceSecondsPerUnit,
@@ -1750,6 +1751,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
               unit={distanceUnit}
             />
           ) : null}
+          {heatEligible ? <RunWindowCard todayOnly className="mt-4" /> : null}
           {heatEligible && heat ? (
             <HeatPaceCard
               heat={heat}
@@ -2054,10 +2056,8 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       distanceUnit === 'miles'
         ? t('recordActivity.unitFt', { defaultValue: 'ft' })
         : t('recordActivity.unitM', { defaultValue: 'm' });
-    const paceUnit = t('recordActivity.perUnit', {
-      defaultValue: '/{{unit}}',
-      unit: unitLabel,
-    });
+    const isRide = session.activity === 'ride';
+    const rate = rateDisplay(t, isRide, distanceUnit);
     const finished = session.status === 'finished';
     const intervalPos = session.intervals
       ? intervalPosition(session.intervals.plan, active, {
@@ -2190,7 +2190,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
         ) : null}
         {indoorSession ? null : (
           <>
-            <View className="flex-row mb-3">
+            <View className="flex-row flex-wrap gap-y-2 mb-3">
               <Stat
                 label={t('recordActivity.distance', {
                   defaultValue: 'Distance',
@@ -2199,14 +2199,18 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 unit={unitLabel}
               />
               <Stat
-                label={t('recordActivity.avgPace', {
-                  defaultValue: 'Avg pace',
-                })}
-                value={formatPace(avgPace)}
-                unit={paceUnit}
+                label={
+                  isRide
+                    ? t('recordActivity.avgSpeed', {
+                        defaultValue: 'Avg speed',
+                      })
+                    : t('recordActivity.avgPace', { defaultValue: 'Avg pace' })
+                }
+                value={rate.format(avgPace)}
+                unit={rate.unit}
               />
             </View>
-            <View className="flex-row mb-4">
+            <View className="flex-row flex-wrap gap-y-2 mb-4">
               {finished ? (
                 <Stat
                   label={t('recordActivity.elevationLoss', {
@@ -2222,11 +2226,15 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 />
               ) : (
                 <Stat
-                  label={t('recordActivity.currentPace', {
-                    defaultValue: 'Pace',
-                  })}
-                  value={formatPace(currentPace)}
-                  unit={paceUnit}
+                  label={
+                    isRide
+                      ? t('recordActivity.speed', { defaultValue: 'Speed' })
+                      : t('recordActivity.currentPace', {
+                          defaultValue: 'Pace',
+                        })
+                  }
+                  value={rate.format(currentPace)}
+                  unit={rate.unit}
                 />
               )}
               <Stat
@@ -2240,7 +2248,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           </>
         )}
         {kcal != null || (heartRate != null && !finished) ? (
-          <View className="flex-row mb-4">
+          <View className="flex-row flex-wrap gap-y-2 mb-4">
             {kcal != null ? (
               <Stat
                 label={t('recordActivity.calories', {
@@ -2274,13 +2282,13 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                   number: lap.index,
                 })}
                 detail={`${number(lap.distanceMeters / unitMeters, 2)} ${unitLabel} · ${formatClock(lap.durationSeconds)}`}
-                pace={`${formatPace(
+                pace={rate.text(
                   paceSecondsPerUnit(
                     lap.distanceMeters,
                     lap.durationSeconds,
                     unitMeters
                   )
-                )} ${paceUnit}`}
+                )}
                 fraction={lapBarsFor[i].fraction}
                 fastest={lapBarsFor[i].fastest}
                 fastestLabel={t('recordActivity.fastest', {
@@ -2299,6 +2307,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
               splits={splits}
               unitMeters={unitMeters}
               unit={distanceUnit}
+              asSpeed={isRide}
             />
           </View>
         ) : null}

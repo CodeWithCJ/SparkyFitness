@@ -1,5 +1,6 @@
 import {
   initialize,
+  getGrantedPermissions,
   insertRecords,
   requestPermission,
 } from 'react-native-health-connect';
@@ -11,8 +12,15 @@ interface SeedResult {
   error?: string;
 }
 
+jest.mock('../../src/services/healthConnectService', () => ({
+  initHealthConnect: jest.fn().mockResolvedValue(true),
+  requestHealthPermissions: jest.fn().mockResolvedValue(true),
+  loadAllEnabledPermissions: jest.fn().mockResolvedValue([]),
+}));
+
 jest.mock('react-native-health-connect', () => ({
   initialize: jest.fn(),
+  getGrantedPermissions: jest.fn().mockResolvedValue([]),
   insertRecords: jest.fn(),
   requestPermission: jest.fn(),
 }));
@@ -66,6 +74,16 @@ describe('seedHealthData.ts (Android)', () => {
   });
 
   describe('permission handling', () => {
+    test('does not request partial permissions or seed when native inventory fails', async () => {
+      jest
+        .mocked(getGrantedPermissions)
+        .mockRejectedValueOnce(new Error('unavailable'));
+      const result = await seedService.seedHealthData(1);
+      expect(result.success).toBe(false);
+      expect(mockRequestPermission).not.toHaveBeenCalled();
+      expect(mockInsertRecords).not.toHaveBeenCalled();
+    });
+
     test('returns error when permissions not granted', async () => {
       mockRequestPermission.mockResolvedValue([]);
 

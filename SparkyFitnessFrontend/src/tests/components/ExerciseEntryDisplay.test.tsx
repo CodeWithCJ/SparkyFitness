@@ -84,6 +84,28 @@ describe('ExerciseEntryDisplay cardio distance', () => {
     expect(screen.getByText('1: 1800s · 4.99 km')).toBeInTheDocument();
   });
 
+  it('compares a set with what its template planned (#4344)', () => {
+    renderCard(
+      makeEntry({
+        sets: [
+          {
+            id: 7,
+            set_number: 1,
+            duration: 1500,
+            distance: 5,
+            rpe: null,
+            planned: { duration: 1530, distance: 5, pace: 306, rpe: 8 },
+          },
+        ],
+      } as unknown as Partial<ExerciseEntry>)
+    );
+
+    expect(
+      screen.getByText('Pace 5:06 /km → 5:00 /km (-0:06)')
+    ).toBeInTheDocument();
+    expect(screen.getByText('RPE 8 → not logged')).toBeInTheDocument();
+  });
+
   it('renders no distance segment when the entry has none', () => {
     renderCard(makeEntry());
 

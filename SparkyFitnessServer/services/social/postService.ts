@@ -54,6 +54,7 @@ function hideNumbers(
     const { calories: _calories, ...rest } = snapshot;
     return rest;
   }
+  if (snapshot.kind === 'award') return snapshot;
   const { nutrition: _nutrition, ...rest } = snapshot;
   return rest;
 }

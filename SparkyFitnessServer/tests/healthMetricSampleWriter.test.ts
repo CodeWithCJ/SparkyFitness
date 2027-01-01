@@ -20,7 +20,9 @@ interface StoredSample {
   ex?: string;
   sl?: string;
   site?: string;
+  source_id?: string;
   celsius?: number;
+  checkin_only?: true;
 }
 
 const incoming = (time: string, bpm: number): FlatHealthSample => ({
@@ -121,6 +123,39 @@ describe('upsertSamplesByDay', () => {
       { t: at('09:00:00'), bpm: 105 },
       { t: at('09:01:00'), bpm: 130 },
       { t: at('12:00:00'), bpm: 70 },
+    ]);
+  });
+
+  it("keeps check-in-only readings when a workout's series is stored over them", async () => {
+    stored = [
+      { t: at('09:00:00'), bpm: 100 },
+      { t: at('09:00:30'), bpm: 180, checkin_only: true },
+      { t: at('09:01:00'), bpm: 180, checkin_only: true },
+    ];
+
+    await upsertSamplesByDay(
+      'user-1',
+      'user-1',
+      'heart_rate',
+      'xiaomi',
+      [
+        { ...incoming('09:00:00', 105), ex: 'workout-1' },
+        { ...incoming('09:01:00', 130), ex: 'workout-1' },
+      ],
+      {
+        mode: 'merge',
+        window: {
+          startMs: Date.parse(at('09:00:00')),
+          endMs: Date.parse(at('09:01:00')),
+        },
+        ex: 'workout-1',
+      }
+    );
+
+    expect(writtenSamples()).toEqual([
+      { t: at('09:00:00'), bpm: 105, ex: 'workout-1' },
+      { t: at('09:00:30'), bpm: 180, checkin_only: true },
+      { t: at('09:01:00'), bpm: 130, ex: 'workout-1' },
     ]);
   });
 
@@ -385,6 +420,41 @@ describe('upsertSamplesByDay', () => {
 
     expect(wasReadForUpdate()).toBe(false);
     expect(writtenSamples()).toEqual([{ t: at('09:00:00'), bpm: 105 }]);
+  });
+
+  it("keeps an imported workout's samples when a replace refreshes the day", async () => {
+    const imported = '6f1c2b3a-0000-4000-8000-00000000000a';
+    const other = '6f1c2b3a-0000-4000-8000-00000000000b';
+    liveEntries = [imported];
+    stored = [
+      { t: at('08:00:00'), bpm: 60 },
+      { t: at('09:00:00'), bpm: 120, ex: imported.toUpperCase() },
+      { t: at('10:00:00'), bpm: 90, ex: other },
+    ];
+
+    await upsertSamplesByDay(
+      'user-1',
+      'user-1',
+      'heart_rate',
+      'garmin',
+      [
+        incoming('08:00:00', 61),
+        { ...incoming('09:00:00', 120), ex: other },
+        incoming('10:00:00', 91),
+      ],
+      { keepTagsOfSources: ['Strava'] }
+    );
+
+    expect(entryLookups()[0]![1]).toEqual([
+      'user-1',
+      [imported, other],
+      ['Strava'],
+    ]);
+    expect(writtenSamples()).toEqual([
+      { t: at('08:00:00'), bpm: 61 },
+      { t: at('09:00:00'), bpm: 120, ex: imported.toUpperCase() },
+      { t: at('10:00:00'), bpm: 91 },
+    ]);
   });
 
   describe('keepLinked', () => {
@@ -717,6 +787,297 @@ describe('upsertSamplesByDay', () => {
       );
 
       expect(Object.keys(writtenByDay())).toEqual([day1]);
+    });
+
+    it('reconciles replaceByDay timestamps for the matching site on same and adjacent days without applying window to untouched readings', async () => {
+      const replaceDay1 = '2026-12-29';
+      const replaceDay2 = '2026-12-30';
+      storedByDay[replaceDay1] = [
+        // Independent valid reading on day1 — must survive even if window spans it
+        { t: `${replaceDay1}T06:00:00.000Z`, celsius: 34.1, site: 'wrist' },
+        // Stale unclipped reading on day1 — must be removed
+        { t: `${replaceDay1}T23:00:00.000Z`, celsius: 35.0, site: 'wrist' },
+        // Different site at the exact same timestamp — must survive
+        { t: `${replaceDay1}T23:00:00.000Z`, celsius: 32.8, site: 'finger' },
+      ];
+      storedByDay[replaceDay2] = [
+        // Stale unclipped reading on day2 outside incoming window — must be removed
+        { t: `${replaceDay2}T07:30:00.000Z`, celsius: 35.2, site: 'wrist' },
+        // Independent reading on day2 — must survive
+        { t: `${replaceDay2}T07:00:00.000Z`, celsius: 34.4, site: 'wrist' },
+      ];
+
+      const written = await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'skin_temperature',
+        'health_connect',
+        [
+          {
+            entry_date: replaceDay2,
+            timestamp: new Date(`${replaceDay2}T06:00:00.000Z`),
+            celsius: 34.0,
+            site: 'wrist',
+          },
+        ],
+        {
+          mode: 'merge',
+          window: {
+            startMs: Date.parse('2026-12-28T06:00:00.000Z'),
+            endMs: Date.parse(`${replaceDay2}T06:00:00.000Z`),
+          },
+          site: 'wrist',
+          replaceByDay: new Map([
+            [
+              replaceDay1,
+              new Set([Date.parse(`${replaceDay1}T23:00:00.000Z`)]),
+            ],
+            [
+              replaceDay2,
+              new Set([Date.parse(`${replaceDay2}T07:30:00.000Z`)]),
+            ],
+            ['2026-12-27', new Set([Date.parse('2026-12-27T23:00:00.000Z')])],
+          ]),
+        }
+      );
+
+      // 2026-12-27 had no existing row, so only day1 and day2 are written
+      expect(written).toBe(2);
+      expect(writtenByDay()).toEqual({
+        [replaceDay1]: [
+          { t: `${replaceDay1}T06:00:00.000Z`, celsius: 34.1, site: 'wrist' },
+          { t: `${replaceDay1}T23:00:00.000Z`, celsius: 32.8, site: 'finger' },
+        ],
+        [replaceDay2]: [
+          { t: `${replaceDay2}T06:00:00.000Z`, celsius: 34.0, site: 'wrist' },
+          { t: `${replaceDay2}T07:00:00.000Z`, celsius: 34.4, site: 'wrist' },
+        ],
+      });
+    });
+
+    it('reconciles previous clipped samples by source_id when a sleep cluster expands and supports deletion-only cleanup', async () => {
+      const expandDay = '2026-12-29';
+      storedByDay[expandDay] = [
+        // Earlier clipped sample from block 1 (00:00-04:00) for hc-temp-1
+        {
+          t: `${expandDay}T04:00:00.000Z`,
+          celsius: 34.1,
+          site: 'wrist',
+          source_id: 'hc-temp-1',
+        },
+        // Different site carrying the same source_id — merge must preserve it
+        {
+          t: `${expandDay}T04:00:00.000Z`,
+          celsius: 32.7,
+          site: 'finger',
+          source_id: 'hc-temp-1',
+        },
+        // Independent record that must stay untouched
+        {
+          t: `${expandDay}T03:00:00.000Z`,
+          celsius: 33.9,
+          site: 'wrist',
+          source_id: 'hc-other',
+        },
+      ];
+
+      // Sleep block 2 arrives (05:00-07:00), shifting hc-temp-1 to 07:00 while
+      // raw replaced_timestamp still points to 18:00.
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'skin_temperature',
+        'health_connect',
+        [
+          {
+            entry_date: expandDay,
+            timestamp: new Date(`${expandDay}T07:00:00.000Z`),
+            celsius: 34.3,
+            site: 'wrist',
+            source_id: 'hc-temp-1',
+          },
+        ],
+        {
+          mode: 'merge',
+          window: {
+            startMs: Date.parse(`${expandDay}T07:00:00.000Z`),
+            endMs: Date.parse(`${expandDay}T07:00:00.000Z`),
+          },
+          site: 'wrist',
+          replaceByDay: new Map([
+            [expandDay, new Set([Date.parse(`${expandDay}T18:00:00.000Z`)])],
+          ]),
+          replaceSourceIdsByDay: new Map([[expandDay, new Set(['hc-temp-1'])]]),
+        }
+      );
+
+      expect(writtenByDay()[expandDay]).toEqual([
+        {
+          t: `${expandDay}T03:00:00.000Z`,
+          celsius: 33.9,
+          site: 'wrist',
+          source_id: 'hc-other',
+        },
+        {
+          t: `${expandDay}T04:00:00.000Z`,
+          celsius: 32.7,
+          site: 'finger',
+          source_id: 'hc-temp-1',
+        },
+        {
+          t: `${expandDay}T07:00:00.000Z`,
+          celsius: 34.3,
+          site: 'wrist',
+          source_id: 'hc-temp-1',
+        },
+      ]);
+
+      // Deletion-only reconciliation (flatSamples = []) removes only wrist hc-temp-1
+      storedByDay[expandDay] = writtenByDay()[expandDay];
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'skin_temperature',
+        'health_connect',
+        [],
+        {
+          mode: 'merge',
+          site: 'wrist',
+          replaceByDay: new Map([
+            [expandDay, new Set([Date.parse(`${expandDay}T18:00:00.000Z`)])],
+          ]),
+          replaceSourceIdsByDay: new Map([[expandDay, new Set(['hc-temp-1'])]]),
+        }
+      );
+
+      expect(writtenByDay()[expandDay]).toEqual([
+        {
+          t: `${expandDay}T03:00:00.000Z`,
+          celsius: 33.9,
+          site: 'wrist',
+          source_id: 'hc-other',
+        },
+        {
+          t: `${expandDay}T04:00:00.000Z`,
+          celsius: 32.7,
+          site: 'finger',
+          source_id: 'hc-temp-1',
+        },
+      ]);
+    });
+
+    it('preserves unrelated keyed samples sharing a timestamp during timestamp cleanup while removing unkeyed legacy samples', async () => {
+      const cleanupDay = '2026-12-29';
+      storedByDay[cleanupDay] = [
+        // Keyed sample B at 08:00 — must NOT be removed when cleaning up ID A at 08:00
+        {
+          t: `${cleanupDay}T08:00:00.000Z`,
+          celsius: 34.5,
+          site: 'wrist',
+          source_id: 'hc-temp-B',
+        },
+        // Unkeyed legacy sample at 08:00 — removed by timestamp fallback
+        {
+          t: `${cleanupDay}T08:00:00.000Z`,
+          celsius: 35.1,
+          site: 'wrist',
+        },
+      ];
+
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'skin_temperature',
+        'health_connect',
+        [],
+        {
+          mode: 'merge',
+          site: 'wrist',
+          replaceByDay: new Map([
+            [cleanupDay, new Set([Date.parse(`${cleanupDay}T08:00:00.000Z`)])],
+          ]),
+          replaceSourceIdsByDay: new Map([
+            [cleanupDay, new Set(['hc-temp-A'])],
+          ]),
+        }
+      );
+
+      expect(writtenByDay()[cleanupDay]).toEqual([
+        {
+          t: `${cleanupDay}T08:00:00.000Z`,
+          celsius: 34.5,
+          site: 'wrist',
+          source_id: 'hc-temp-B',
+        },
+      ]);
+    });
+
+    it('preserves unrelated keyed samples at the same timestamp across sequential upload chunks', async () => {
+      const chunkDay = '2026-12-29';
+      const wakeIso = `${chunkDay}T08:00:00.000Z`;
+      const wakeMs = Date.parse(wakeIso);
+
+      // Chunk 1 writes keyed sample B at 08:00
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'skin_temperature',
+        'health_connect',
+        [
+          {
+            entry_date: chunkDay,
+            timestamp: new Date(wakeIso),
+            celsius: 34.2,
+            site: 'wrist',
+            source_id: 'hc-temp-B',
+          },
+        ],
+        {
+          mode: 'merge',
+          window: { startMs: wakeMs, endMs: wakeMs },
+          site: 'wrist',
+          replaceSourceIdsByDay: new Map([[chunkDay, new Set(['hc-temp-B'])]]),
+        }
+      );
+
+      // Chunk 2 writes distinct keyed sample A at the exact same 08:00 timestamp
+      storedByDay[chunkDay] = writtenByDay()[chunkDay];
+      await upsertSamplesByDay(
+        'user-1',
+        'user-1',
+        'skin_temperature',
+        'health_connect',
+        [
+          {
+            entry_date: chunkDay,
+            timestamp: new Date(wakeIso),
+            celsius: 34.6,
+            site: 'wrist',
+            source_id: 'hc-temp-A',
+          },
+        ],
+        {
+          mode: 'merge',
+          window: { startMs: wakeMs, endMs: wakeMs },
+          site: 'wrist',
+          replaceSourceIdsByDay: new Map([[chunkDay, new Set(['hc-temp-A'])]]),
+        }
+      );
+
+      expect(writtenByDay()[chunkDay]).toEqual([
+        {
+          t: wakeIso,
+          celsius: 34.2,
+          site: 'wrist',
+          source_id: 'hc-temp-B',
+        },
+        {
+          t: wakeIso,
+          celsius: 34.6,
+          site: 'wrist',
+          source_id: 'hc-temp-A',
+        },
+      ]);
     });
   });
 });

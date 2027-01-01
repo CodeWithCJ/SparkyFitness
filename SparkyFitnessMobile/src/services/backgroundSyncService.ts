@@ -1,3 +1,6 @@
+import { importDecision } from './shared/importDestination';
+import { hasEnabledExports } from './shared/importMetricStates';
+import { healthImportAccount } from './shared/writebackAccount';
 import * as TaskManager from 'expo-task-manager';
 import {
   cancelCoachNotifications,
@@ -58,6 +61,7 @@ import {
 } from './medicationReminderService';
 import { retryPendingMedicationActions } from './medicationNotificationHandler';
 import { reconcileOralCareReminders } from './oralCareReminderService';
+import { syncBedtimeReminders } from './bedtimeReminderService';
 import {
   hasScheduledSymptomNudges,
   stopSymptomNudges,
@@ -78,7 +82,6 @@ import {
 import {
   BACKGROUND_TELEMETRY_BUDGET,
   createTelemetryRunContext,
-  type TelemetryRunContext,
 } from './shared/telemetryBudget';
 import { refreshAndroidWidgetsFromServer } from './androidWidgetSyncService';
 import { refreshTrackerWidgetsFromServer } from './trackerWidgetRefresh';
@@ -158,22 +161,11 @@ const performBackgroundSyncInternal = async (taskId: string): Promise<void> => {
 
   addLog(`[Background Sync] Starting background sync task: ${taskId}`, 'INFO');
 
-  // Limits are carried per run rather than via module state so a capped
-  // headless run overlapping a foreground sync cannot strip the foreground
-  // run's budget or its route-consent UI; see telemetryBudget.ts. Foreground
-  // triggers get no cap and may show UI (the user is present to answer a route
-  // consent prompt); everything else is capped and headless.
-  const telemetry = isForegroundTriggeredSync(taskId)
-    ? createTelemetryRunContext()
-    : createTelemetryRunContext({
-        budget: BACKGROUND_TELEMETRY_BUDGET,
-        interactive: false,
-      });
   // A health sync that fails (an upload that throws) is rethrown once the
   // reminders below are done, as before.
   let healthSyncFailure: { error: unknown } | null = null;
   try {
-    await runBackgroundSync(taskId, telemetry);
+    await runBackgroundSync(taskId);
   } catch (error) {
     healthSyncFailure = { error };
   }
@@ -183,6 +175,17 @@ const performBackgroundSyncInternal = async (taskId: string): Promise<void> => {
   // switches all the same.
   try {
     await reconcileRemindersInBackground();
+    // Tonight's suggestion follows new sleep and workouts; it logs its own
+    // failures, and cancels the reminders when they are off.
+    // Its own i18n setup: the reminders above return early with nothing on.
+    await whenPreferencesHydrated();
+    const bedtimePrefs = useAppPreferencesStore.getState();
+    if (bedtimePrefs.bedtimeReminderEnabled) {
+      // Not before an identity change has cleared the previous session.
+      await waitForCoachIdentityReady();
+      await ensureI18nInitialized(bedtimePrefs.languagePreference);
+    }
+    await syncBedtimeReminders();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await addLog(
@@ -218,12 +221,87 @@ const performBackgroundSyncInternal = async (taskId: string): Promise<void> => {
   }
 };
 
-const runBackgroundSync = async (
-  taskId: string,
-  telemetry: TelemetryRunContext
-): Promise<void> => {
+const runBackgroundSync = async (taskId: string): Promise<void> => {
+  const owner = await healthImportAccount();
+  if (!owner) {
+    addLog(
+      '[Background Sync] Skipping sync because the account could not be verified.',
+      'WARNING'
+    );
+    return;
+  }
+  const importScope = owner.importKey('');
+  // Limits are carried per run rather than via module state so a capped
+  // headless run overlapping a foreground sync cannot strip the foreground
+  // run's budget or its route-consent UI; see telemetryBudget.ts. Foreground
+  // triggers get no cap and may show UI (the user is present to answer a route
+  // consent prompt); everything else is capped and headless.
+  const telemetry = isForegroundTriggeredSync(taskId)
+    ? createTelemetryRunContext({ importScope })
+    : createTelemetryRunContext({
+        importScope,
+        budget: BACKGROUND_TELEMETRY_BUDGET,
+        interactive: false,
+      });
   return runSerializedSync(async () => {
-    const lastSyncedTimeStr = await loadLastSyncedTime();
+    if (!owner.current()) return;
+    resetDatabaseInaccessibleCount();
+
+    // Approval can arrive between individual switch reads. A paused run must
+    // leave the whole selection (and its shared cursor) for the next sync.
+    const decision = await importDecision(owner.importKey(''));
+    const enabledMetrics: (typeof HEALTH_METRICS)[number][] = [];
+    for (const metric of decision === 'allowed' ? HEALTH_METRICS : []) {
+      const isEnabled = await loadHealthPreference<boolean>(
+        owner.importKey(metric.preferenceKey),
+        'permission'
+      );
+      if (isEnabled === true) {
+        enabledMetrics.push(metric);
+      }
+    }
+    const enabledMetricCount = enabledMetrics.length;
+    addLog(
+      `[Background Sync] Found ${enabledMetricCount} enabled metrics`,
+      'INFO'
+    );
+
+    const exportEnabledMetrics = async () => {
+      if (!owner.current()) return;
+      try {
+        await runWriteback();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await addLog(
+          `[Background Sync] Writeback phase failed: ${message}`,
+          'ERROR'
+        );
+      }
+    };
+
+    // Upload consent is destination-specific. An address change resets it
+    // without revoking this profile's independent native export choices.
+    if (enabledMetricCount === 0) {
+      if (
+        (await hasEnabledExports(owner)) &&
+        owner.current() &&
+        (await initHealthConnect())
+      )
+        await exportEnabledMetrics();
+      return;
+    }
+
+    // The import cursor is irrelevant to export-only profiles.
+    if (!owner.current()) return;
+    const lastSyncedTimeStr = await loadLastSyncedTime(owner.importKey(''));
+    // Only a confirmed first sync may fall back to the 24-hour window.
+    if (lastSyncedTimeStr === undefined) {
+      addLog(
+        '[Background Sync] Could not read the sync timestamp. Will retry next cycle.',
+        'WARNING'
+      );
+      return;
+    }
     addLog(
       `[Background Sync] Last synced: ${lastSyncedTimeStr ?? 'never (defaulting to 24h ago)'}`,
       'INFO'
@@ -260,32 +338,7 @@ const runBackgroundSync = async (
     const collectedCounts: string[] = [];
     let syncErrors = 0;
 
-    resetDatabaseInaccessibleCount();
-
-    // Filter to enabled metrics first (preferences are fast AsyncStorage reads)
-    const enabledMetrics: (typeof HEALTH_METRICS)[number][] = [];
-    for (const metric of HEALTH_METRICS) {
-      const isEnabled = await loadHealthPreference<boolean>(
-        metric.preferenceKey
-      );
-      if (isEnabled) {
-        enabledMetrics.push(metric);
-      }
-    }
-    const enabledMetricCount = enabledMetrics.length;
-    addLog(
-      `[Background Sync] Found ${enabledMetricCount} enabled metrics`,
-      'INFO'
-    );
-
-    if (enabledMetricCount === 0) {
-      await addLog(
-        '[Background Sync] No metrics enabled — nothing to sync',
-        'INFO'
-      );
-      return;
-    }
-
+    if (!owner.current()) return;
     const healthConnectInitialized = await initHealthConnect();
     if (!healthConnectInitialized) {
       await addLog(
@@ -299,9 +352,10 @@ const runBackgroundSync = async (
       typeof getActiveServerConfigId === 'function'
         ? await getActiveServerConfigId()
         : null;
+    if (!owner.current()) return;
     const runId =
       typeof healthReadProvider.beginRun === 'function'
-        ? (healthReadProvider.beginRun(configId) ?? undefined)
+        ? (healthReadProvider.beginRun(owner.importKey('')) ?? undefined)
         : undefined;
 
     try {
@@ -312,7 +366,8 @@ const runBackgroundSync = async (
         {
           timeoutLabelPrefix: 'Background query',
           telemetry,
-          configId,
+          current: owner.current,
+          configId: owner.importKey(''),
           runId,
         }
       );
@@ -392,7 +447,7 @@ const runBackgroundSync = async (
         typeof getActiveServerConfigId === 'function'
           ? await getActiveServerConfigId()
           : null;
-      if (currentConfigId !== configId) {
+      if (!owner.current() || currentConfigId !== configId) {
         healthReadProvider.cancelWaterDeletionRun?.(runId);
         await addLog(
           '[Background Sync] Active account changed during sync; aborted.',
@@ -410,12 +465,15 @@ const runBackgroundSync = async (
           `[Background Sync] Sending ${allData.length} records to server`,
           'INFO'
         );
-        const uploadSummary = await syncHealthData(allData);
+        const uploadSummary = await syncHealthData(allData, owner);
         // Only a fully accepted upload commits the telemetry reuse cache; see the
         // invariant on markEnrichedSessions.
         if ((uploadSummary?.recordErrors?.length ?? 0) === 0) {
           if (telemetryUsable) {
-            await markEnrichedSessions(telemetry.drainCollected());
+            await markEnrichedSessions(
+              telemetry.importScope,
+              telemetry.drainCollected()
+            );
           }
           await healthReadProvider.commitRun?.(runId);
         }
@@ -427,7 +485,7 @@ const runBackgroundSync = async (
             'WARNING'
           );
         } else {
-          await saveLastSyncedTime();
+          await saveLastSyncedTime(owner.importKey(''));
         }
 
         await addLog(
@@ -446,15 +504,7 @@ const runBackgroundSync = async (
       // Android, HealthKit on iOS; resolved via ./writeback). Runs regardless of
       // inbound results and in its own try/catch so a writeback failure never affects
       // the inbound sync or its cursor above.
-      try {
-        await runWriteback();
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        await addLog(
-          `[Background Sync] Writeback phase failed: ${message}`,
-          'ERROR'
-        );
-      }
+      await exportEnabledMetrics();
     } finally {
       if (runId != null) {
         healthReadProvider.cancelWaterDeletionRun?.(runId);

@@ -14,6 +14,9 @@ vi.mock('../models/runGoalRepository.js', () => {
 vi.mock('../services/runGoalService.js', () => ({
   getRunGoalsWithProgress: vi.fn(),
 }));
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
+}));
 
 let actingAs = 'test-user-id';
 const app = express();
@@ -79,6 +82,7 @@ describe('run goal routes', () => {
     expect(upsertRunGoals).toHaveBeenCalledWith(
       'test-user-id',
       { weekly_distance_km: 30, race_date: '2026-11-15' },
+      expect.any(String),
       'test-user-id'
     );
   });
@@ -92,6 +96,7 @@ describe('run goal routes', () => {
     expect(upsertRunGoals).toHaveBeenCalledWith(
       'test-user-id',
       { weekly_distance_km: null },
+      expect.any(String),
       'test-user-id'
     );
   });

@@ -1,3 +1,4 @@
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Canvas, Rect } from '@shopify/react-native-skia';
 import type { TFunction } from 'i18next';
 import React, { useCallback, useMemo, useState } from 'react';
@@ -10,6 +11,7 @@ import type {
   HealthTrendDateRange,
   HealthTrendSeries,
 } from '../types/healthTrends';
+import type { RootStackParamList } from '../types/navigation';
 import {
   SLEEP_STAGE_LANES,
   type SleepStageLane,
@@ -40,12 +42,22 @@ import {
   MINUTES_PER_DAY,
 } from './charts/sleepTimelineLayout';
 import { StatTile, type StatLabel } from './charts/StatTile';
+import ChartTitleRow from './charts/ChartTitleRow';
 
 type SleepTimelineAggregates = Omit<SleepTimelineSummary, 'days'>;
+
+/** Only `navigate` is needed, matching the dashboard card system's own `DashboardNavigation`. */
+export type SleepTimelineChartNavigation = Pick<
+  NativeStackNavigationProp<RootStackParamList>,
+  'navigate'
+>;
 
 type SleepTimelineChartProps = SleepTimelineAggregates &
   HealthTrendSeries<SleepTimelineDay> & {
     range: HealthTrendDateRange;
+    navigation: SleepTimelineChartNavigation;
+    /** Opens this chart's own detailed report. Omitted hides the link. */
+    onSeeMore?: () => void;
   };
 
 const PLOT_HEIGHT = 150;
@@ -210,6 +222,8 @@ const SleepTimelineChart: React.FC<SleepTimelineChartProps> = ({
   isLoading,
   isError,
   range,
+  navigation,
+  onSeeMore,
 }) => {
   const { t } = useTranslation();
   const axisFont = useChartFont(CHART_LABEL_FONT_SIZE);
@@ -288,6 +302,20 @@ const SleepTimelineChart: React.FC<SleepTimelineChartProps> = ({
     setSelectedIndex(null);
   }, []);
 
+  const handleTapColumn = useCallback(
+    (index: number) => {
+      const day = data[index];
+      // No main sleep that day (an empty column) -- nothing to open.
+      if (!day?.entryId) return;
+
+      navigation.navigate('SleepDetail', {
+        entryId: day.entryId,
+        day: day.day,
+      });
+    },
+    [data, navigation]
+  );
+
   const selectedDay = selectedIndex !== null ? data[selectedIndex] : undefined;
   const statLabels = buildSleepAverageLabels(
     { averageTimeInBedSeconds, averageTimeAsleepSeconds, nightsWithData },
@@ -327,9 +355,10 @@ const SleepTimelineChart: React.FC<SleepTimelineChartProps> = ({
 
   return (
     <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">
-      <Text className="text-text-primary text-lg font-semibold mb-2">
-        {t('charts.sleep.title', { defaultValue: 'Sleep' })}
-      </Text>
+      <ChartTitleRow
+        title={t('charts.sleep.title', { defaultValue: 'Sleep' })}
+        onSeeMore={onSeeMore}
+      />
 
       <View className="flex-row mb-1">
         <StatTile label={statLabels[0]} testID="sleep-stat-time-in-bed" />
@@ -382,6 +411,7 @@ const SleepTimelineChart: React.FC<SleepTimelineChartProps> = ({
             </View>
 
             <View
+              testID="sleep-timeline-plot"
               className="flex-1"
               style={{ height: PLOT_HEIGHT }}
               onLayout={(event) => setPlotWidth(event.nativeEvent.layout.width)}
@@ -414,6 +444,7 @@ const SleepTimelineChart: React.FC<SleepTimelineChartProps> = ({
                 layout={touchLayout}
                 onSelect={handleSelectColumn}
                 onClear={handleClearSelection}
+                onTap={handleTapColumn}
                 testIDPrefix="sleep-timeline-touch-overlay"
               />
             </View>

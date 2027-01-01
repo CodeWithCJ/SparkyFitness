@@ -27,6 +27,7 @@ import {
   useChartFont,
 } from './charts/chartFormatting';
 import LineSeriesMark from './charts/LineSeriesMark';
+import ChartTitleRow from './charts/ChartTitleRow';
 import ChartTouchOverlay, {
   ChartLayoutReporter,
   EMPTY_CHART_TOUCH_LAYOUT,
@@ -53,6 +54,8 @@ type ExpenditureLineChartProps = {
   /** `weekly` when the server answered a point a week for a long range. */
   granularity?: 'daily' | 'weekly';
   testIDPrefix?: string;
+  /** Opens this chart's own detailed report. Omitted hides the link. */
+  onSeeMore?: () => void;
 };
 
 const X_LABEL: Record<ExpenditureXLabels, (day: string) => string> = {
@@ -110,6 +113,7 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
   compact = false,
   granularity = 'daily',
   testIDPrefix = 'expenditure',
+  onSeeMore,
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
@@ -274,9 +278,10 @@ const ExpenditureLineChart: React.FC<ExpenditureLineChartProps> = ({
       className="bg-surface rounded-xl p-4 my-2 shadow-sm"
       testID={`${testIDPrefix}-chart`}
     >
-      <Text className="text-text-primary text-lg font-semibold">
-        {t('charts.expenditure.title', { defaultValue: 'Expenditure' })}
-      </Text>
+      <ChartTitleRow
+        title={t('charts.expenditure.title', { defaultValue: 'Expenditure' })}
+        onSeeMore={onSeeMore}
+      />
       {!compact && (
         <Text className="text-text-muted text-xs mt-0.5">
           {t('charts.expenditure.subtitle', {

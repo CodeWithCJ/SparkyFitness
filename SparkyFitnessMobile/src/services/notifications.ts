@@ -13,6 +13,7 @@ import {
 } from '../utils/checkinReminderTimes';
 import { CHALLENGE_WEEK_LEADER_KIND } from '../utils/challenges';
 import { IMMUNIZATION_REMINDER_KIND } from '../utils/immunizationReminders';
+import { BEDTIME_REMINDER_KIND } from '../utils/bedtimeReminder';
 import { ROUTINE_REMINDER_KIND } from '../utils/routineReminders';
 import { REFILL_REMINDER_KIND } from '../utils/refillReminders';
 import i18n from '../localization/i18n';
@@ -45,6 +46,7 @@ export const MOOD_CHECKIN_CHANNEL_ID = 'mood-checkin';
 export const ORAL_CARE_CHANNEL_ID = 'oral-care';
 export const IMMUNIZATION_CHANNEL_ID = 'immunizations';
 export const ROUTINE_CHANNEL_ID = 'routines';
+export const BOWEL_CHANNEL_ID = 'bowel';
 const MINDFULNESS_CHANNEL_ID = 'mindfulness';
 const COOKING_CHANNEL_ID = 'cooking';
 export const MEDICATION_REMINDER_CHANNEL_ID = 'medication-reminders';
@@ -326,6 +328,14 @@ export async function ensureOralCareChannel(): Promise<void> {
   });
 }
 
+export async function ensureBowelChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(BOWEL_CHANNEL_ID, {
+    name: notificationCopy('notifications.channels.bowel', 'Check-in'),
+    importance: AndroidImportance.DEFAULT,
+  });
+}
+
 export async function ensureRoutineChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(ROUTINE_CHANNEL_ID, {
@@ -475,6 +485,7 @@ export async function initNotifications(): Promise<void> {
           kind === MOOD_CHECKIN_KIND ||
           kind === ORAL_CARE_REMINDER_KIND ||
           kind === IMMUNIZATION_REMINDER_KIND ||
+          kind === BEDTIME_REMINDER_KIND ||
           kind === ROUTINE_REMINDER_KIND ||
           kind === REFILL_REMINDER_KIND ||
           kind === CHALLENGE_WEEK_LEADER_KIND ||

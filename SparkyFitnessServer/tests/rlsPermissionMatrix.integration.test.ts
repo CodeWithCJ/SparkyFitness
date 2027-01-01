@@ -17,19 +17,19 @@
  *
  * HOW TO RUN
  * ----------
- * It runs automatically whenever a database is actually reachable — locally as
- * part of `pnpm test` (creds from ../.env) and in the CI migration-check job —
- * so RLS regressions are caught before a PR. It uses the same DB env the server
+ * `pnpm run test:db` runs it locally (creds from ../.env), and so does the CI
+ * migration-check job. It uses the same DB env the server
  * uses (SPARKY_FITNESS_DB_* and SPARKY_FITNESS_APP_DB_*), pointed at a database
  * with the schema + `db/rls_policies.sql` applied (the server applies these on
  * boot). It seeds and deletes only its own synthetic `@example.test` users, but
  * still — do NOT point it at production data.
  *
  * The gate below does a real, short-timeout connection probe (not just an env
- * check), so it SKIPS cleanly when the database is missing OR not running — the
- * mocked unit suite, a contributor without a DB, or a stopped local Postgres —
- * instead of failing to connect. Set SKIP_RLS_MATRIX=1 to force-skip even when
- * a database is up.
+ * check), so it SKIPS cleanly when the database is missing OR not running — a
+ * contributor without a DB, or a stopped local Postgres —
+ * instead of failing to connect. With REQUIRE_TEST_DB=1 (CI) a failed
+ * connection fails the run instead. Set SKIP_RLS_MATRIX=1 to force-skip even
+ * when a database is up.
  */
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -75,7 +75,7 @@ import {
 
 // Probe the app role RLS actually needs, with a short timeout, using a
 // standalone client. Returns false on any failure so the suite skips rather
-// than erroring when no DB is reachable.
+// than erroring when no DB is reachable, unless REQUIRE_TEST_DB=1 (CI).
 async function rlsTestDbReachable(): Promise<boolean> {
   if (process.env.SKIP_RLS_MATRIX === '1') return false;
   if (
@@ -96,7 +96,8 @@ async function rlsTestDbReachable(): Promise<boolean> {
     await probe.connect();
     await probe.query('SELECT 1');
     return true;
-  } catch {
+  } catch (error) {
+    if (process.env.REQUIRE_TEST_DB === '1') throw error;
     return false;
   } finally {
     await probe.end().catch(() => {});
@@ -204,7 +205,9 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     // owner-only (no delegation)
     api_key: 'owner',
     sparky_chat_history: 'owner',
+    sparky_chats: 'owner',
     user_ignored_updates: 'owner',
+    recovery_v4_morning_snapshots: 'owner',
     user_oidc_links: 'owner',
     cycle_daily_entries: 'owner',
     cycle_settings: 'owner',
@@ -216,6 +219,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     recipe_food_mappings: 'owner',
     garmin_weight_pushes: 'owner',
     garmin_water_pushes: 'owner',
+    garmin_exercise_links: 'owner',
     intervals_nutrition_pushes: 'owner',
     health_appointments: 'owner',
     openfoodfacts_sync_queue: 'owner',
@@ -226,6 +230,9 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     pregnancy_photos: 'owner',
     run_programs: 'owner',
     run_goals: 'owner',
+    races: 'owner',
+    training_blocks: 'owner',
+    training_breaks: 'owner',
     routes: 'owner',
     user_cycle_display_preferences: 'owner',
     user_fasting_preferences: 'owner',
@@ -237,6 +244,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     user_coaches: 'owner',
     coach_nudges: 'owner',
     plate_inventories: 'owner',
+    plate_bars: 'owner',
+    exercise_equipment_links: 'owner',
     exercise_movement_guides: 'owner',
     custom_reports: 'owner',
     user_webhooks: 'owner',
@@ -244,10 +253,16 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     food_source_sync_jobs: 'owner',
     food_source_sync_job_items: 'owner',
     action_tags: 'owner',
+    meal_share_links: 'owner',
+    meal_share_redemptions: 'owner',
     journal_entries: 'owner',
     journal_entry_photos: 'owner',
     journal_user_settings: 'owner',
     shopping_list_items: 'owner',
+    daily_walking_loads: 'owner',
+    injuries: 'owner',
+    exercise_entry_map_lines: 'owner',
+    injury_checkins: 'owner',
     // diary
     exercise_entries: 'diary',
     exercise_preset_entries: 'diary',
@@ -286,9 +301,12 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     health_metric_samples: 'checkin',
     immunizations: 'checkin',
     lab_markers: 'checkin',
+    lab_marker_aliases: 'checkin',
+    lab_marker_names: 'checkin',
     lab_reports: 'checkin',
     lab_results: 'checkin',
     mindfulness_sessions: 'checkin',
+    breathing_patterns: 'checkin',
     mood_entries: 'checkin',
     oral_care_sessions: 'checkin',
     user_custom_moods: 'checkin',
@@ -308,6 +326,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     symptom_entry_photos: 'symptom',
     symptom_entry_treatments: 'symptom',
     symptom_free_days: 'symptom',
+    bowel_movements: 'symptom',
+    bowel_no_movement_days: 'symptom',
     user_custom_symptoms: 'symptom',
     user_symptom_options: 'symptom',
     // library (read shared, write owner-only)
@@ -332,6 +352,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     exercise_entry_gps_points: 'custom',
     exercise_entry_hr_zones: 'custom',
     exercise_entry_distance_series: 'custom',
+    exercise_entry_edits: 'diary',
     exercise_entry_laps: 'custom',
     exercise_entry_sets: 'custom',
     external_data_providers: 'custom',
@@ -382,6 +403,16 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     challenge_results: 'custom',
     challenge_rule_changes: 'custom',
     challenge_score_queue: 'custom',
+    // Achievements: own rows only (the signed-in person, never a delegate);
+    // only the server's owner pool writes (achievements.integration.test.ts).
+    xp_profile: 'custom',
+    xp_daily: 'custom',
+    xp_weekly: 'custom',
+    xp_bests: 'custom',
+    user_badges: 'custom',
+    award_events: 'custom',
+    xp_leaderboard_members: 'custom',
+    xp_score_queue: 'custom',
     // Social: per-person audience rules (social.integration.test.ts).
     social_profiles: 'custom',
     social_follows: 'custom',
@@ -847,8 +878,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       }
     );
 
-    // Owner-only tables: the single ALL policy keys off the authenticated user
-    // and must NOT delegate (no family_access / has_* helper).
+    // Owner-only policies key off the authenticated user and must NOT delegate
+    // (no family_access / has_* helper). Some tables only permit read and insert.
     it.each(tablesIn('owner'))(
       'owner-only table "%s" has no delegation',
       async (table) => {
@@ -863,6 +894,83 @@ describe.runIf(RUN)('RLS permission matrix', () => {
         );
       }
     );
+
+    it('keeps a finalized Recovery V4 morning private and immutable', async () => {
+      const wakeDate = '2026-10-12';
+      const snapshot = JSON.stringify({
+        date: wakeDate,
+        score: 0,
+        status: 'ok',
+        core: 5,
+        sleepLoss: 5,
+        vitalLoss: 0,
+        feelingDelta: 0,
+        referenceNights: 38,
+        source: 'Test',
+        missing: [],
+        nightInputs: {
+          wakeAt: '2026-10-12T06:00:00Z',
+          hrv: 48,
+          rhr: 49,
+          sleepMinutes: 375,
+          wrist: null,
+          resp: null,
+          spo2: null,
+        },
+      });
+      const insert = `
+        INSERT INTO public.recovery_v4_morning_snapshots (user_id, wake_date, snapshot)
+        VALUES ($1, $2, $3::jsonb)
+        ON CONFLICT (user_id, wake_date) DO NOTHING`;
+      const read = `
+        SELECT snapshot FROM public.recovery_v4_morning_snapshots
+        WHERE user_id = $1 AND wake_date = $2`;
+      const own = await getClient(OWNER, OWNER);
+      try {
+        expect(
+          (await own.query(insert, [OWNER, wakeDate, snapshot])).rowCount
+        ).toBe(1);
+        expect(
+          (
+            await own.query(insert, [
+              OWNER,
+              wakeDate,
+              JSON.stringify({ ...JSON.parse(snapshot), score: 42 }),
+            ])
+          ).rowCount
+        ).toBe(0);
+        const updated = await own.query(
+          'UPDATE public.recovery_v4_morning_snapshots SET snapshot = $3::jsonb WHERE user_id = $1 AND wake_date = $2',
+          [OWNER, wakeDate, snapshot]
+        );
+        expect(updated.rowCount).toBe(0);
+        expect((await own.query(read, [OWNER, wakeDate])).rows).toEqual([
+          { snapshot: JSON.parse(snapshot) },
+        ]);
+      } finally {
+        own.release();
+      }
+
+      const delegated = await getClient(OWNER, D.reports);
+      try {
+        expect((await delegated.query(read, [OWNER, wakeDate])).rows).toEqual(
+          []
+        );
+        expect(
+          (
+            await delegated.query(
+              'DELETE FROM public.recovery_v4_morning_snapshots WHERE user_id = $1 AND wake_date = $2',
+              [OWNER, wakeDate]
+            )
+          ).rowCount
+        ).toBe(0);
+        await expect(
+          delegated.query(insert, [OWNER, wakeDate, snapshot])
+        ).rejects.toMatchObject({ code: '42501' });
+      } finally {
+        delegated.release();
+      }
+    });
 
     // Custom tables: at minimum, every one must actually have a policy (no
     // RLS-enabled-but-unprotected table).
@@ -1040,6 +1148,55 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       },
       {
         table: 'challenge_score_queue',
+        policy: 'deny_all_policy',
+        col: 'qual',
+        mustContain: 'false',
+      },
+      // Achievements: own rows only, server write.
+      {
+        table: 'xp_profile',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'xp_daily',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'xp_weekly',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'xp_bests',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'user_badges',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'award_events',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'authenticated_user_id() IS NOT NULL',
+      },
+      {
+        table: 'xp_leaderboard_members',
+        policy: 'select_policy',
+        col: 'qual',
+        mustContain: 'user_id = authenticated_user_id()',
+      },
+      {
+        table: 'xp_score_queue',
         policy: 'deny_all_policy',
         col: 'qual',
         mustContain: 'false',

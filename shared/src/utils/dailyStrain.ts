@@ -382,6 +382,9 @@ export function allDayActivityLoad(
  * and the training load and the fitness / fatigue curve count it per day, so
  * all three see the same walking. `workoutWindows` are left out, so a walk
  * logged as a workout is counted once, by the workout.
+ *
+ * The server saves these per day: a change that gives different loads must raise
+ * `WALKING_LOAD_VERSION` in its `walkingLoadCache.ts`.
  */
 export function dayWalkingLoad(
   steps: readonly StepsIntervalSample[],
@@ -428,6 +431,25 @@ export function strainLevel(score: number): StrainLevel {
   if (score < 70) return 'moderate';
   if (score < 90) return 'hard';
   return 'veryHard';
+}
+
+const strainStages = {
+  rest: 1,
+  light: 2,
+  moderate: 3,
+  hard: 4,
+  veryHard: 5,
+} as const satisfies Record<StrainLevel, number>;
+
+/** Ordinal stages for the daily-score overview, based on the displayed integer. */
+export function dailyScoreStage(
+  score: number | null,
+  tone: 'recovery' | 'strain' | 'sleep'
+): number | null {
+  if (score === null) return null;
+  const displayedScore = Math.round(score);
+  if (tone === 'strain') return strainStages[strainLevel(displayedScore)];
+  return Math.min(5, Math.floor(Math.max(0, displayedScore) / 20) + 1);
 }
 
 export interface DayStrainInput {

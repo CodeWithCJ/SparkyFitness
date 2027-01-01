@@ -7,6 +7,7 @@ import { initializeI18n } from '../../src/localization/i18n';
 
 // Stands in for a locale with its own digits: every number the screen shows
 // must go through the app's number formatter.
+jest.mock('../../src/components/timeOff/TimeOffCard', () => () => null);
 jest.mock('../../src/localization', () => ({
   ...jest.requireActual('../../src/localization'),
   formatLocalizedNumber: (value: number) => `‹${value}›`,
@@ -16,6 +17,10 @@ jest.mock('../../src/hooks/useScreenHeader', () => ({
 }));
 jest.mock('../../src/hooks/useTrainingCalendar', () => ({
   useTrainingCalendar: jest.fn(),
+}));
+jest.mock('../../src/components/trainingCalendar/BetterWeek', () => ({
+  __esModule: true,
+  default: () => null,
 }));
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { first_day_of_week: 1 } }),

@@ -47,7 +47,7 @@ from personal_api import (
     PersonalApiRateLimitError,
     exchange_api_key,
 )
-from strength import build_strength_workout
+from strength import build_strength_workout, garmin_matches
 from workout_publish import (
     publish_workout,
     publish_workout_on_days,
@@ -65,6 +65,7 @@ from service import (
     clean_garmin_data,
     convert_activities_units,
     extract_sleep_details,
+    extract_step_goal,
     get_dates_in_range,
     validate_date_range,
     grams_to_kg,
@@ -75,6 +76,7 @@ from service import (
     project_body_battery_fallback,
     project_intraday_steps,
     project_naps,
+    project_workout_effort,
     project_daily_calorie_metrics,
     safe_convert,
     seconds_to_minutes,
@@ -910,6 +912,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         resting_hr = summary_data.get("restingHeartRate")
                         avg_stress = summary_data.get("averageStressLevel")
                         max_stress = summary_data.get("maxStressLevel")
+                        step_goal = extract_step_goal(summary_data)
                         if any(
                             v is not None
                             for v in [
@@ -919,6 +922,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 resting_hr,
                                 avg_stress,
                                 max_stress,
+                                step_goal,
                             ]
                         ):
                             health_data["daily_summary"].append(
@@ -933,6 +937,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                     "resting_heart_rate": resting_hr,
                                     "avg_stress_level": avg_stress,
                                     "max_stress_level": max_stress,
+                                    "step_goal": step_goal,
                                 }
                             )
 
@@ -1382,11 +1387,16 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                     # day's Garmin sleep before storing it: a nap alone must
                     # not stand for a day whose night failed to load. A
                     # summary that says there was no nap saves the call.
+                    # The Personal API has no naps endpoint.
                     nap_seconds = (
                         (sleep_data_raw or {}).get("dailySleepDTO") or {}
                     ).get("napTimeSeconds")
                     night_loaded = len(health_data["sleep"]) > sleep_rows_before
-                    if night_loaded and (nap_seconds is None or nap_seconds > 0):
+                    if (
+                        night_loaded
+                        and not _is_personal_api(garmin)
+                        and (nap_seconds is None or nap_seconds > 0)
+                    ):
                         try:
                             health_data["sleep"].extend(
                                 project_naps(
@@ -2293,6 +2303,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                     _safe_sub_call(garmin.get_activity_hr_in_timezones, act_id),
                     _safe_sub_call(garmin.get_activity_exercise_sets, act_id),
                     _safe_sub_call(garmin.get_activity_gear, act_id),
+                    _safe_sub_call(garmin.get_activity, act_id),
                     return_exceptions=True,
                 )
 
@@ -2306,6 +2317,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                 activity_hr_in_timezones = sub_results[3] if not isinstance(sub_results[3], Exception) else None
                 activity_exercise_sets = sub_results[4] if not isinstance(sub_results[4], Exception) else None
                 activity_gear = sub_results[5] if not isinstance(sub_results[5], Exception) else None
+                activity_summary = sub_results[6] if not isinstance(sub_results[6], Exception) else None
 
                 extracted_cadence = None
                 extracted_power = None
@@ -2333,6 +2345,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                         "cadence": extracted_cadence,
                         "power": extracted_power,
                         "active_calories": active_calories,
+                        "workout_effort": project_workout_effort(activity_summary),
                     },
                     "details": json.dumps(clean_garmin_data(activity_details))
                     if activity_details
@@ -2675,6 +2688,7 @@ async def push_strength_workout(request_data: PushStrengthWorkoutRequest):
             "status": "success",
             **published,
             "unmatched": unmatched,
+            "matches": garmin_matches([e.name for e in request_data.exercises]),
             "new_tokens": json.loads(garmin.client.dumps()),
         }
     except GarminConnectAuthenticationError as error:
@@ -2746,7 +2760,14 @@ async def push_strength_plan(request_data: PushStrengthPlanRequest):
                 safe_garmin_workout_call,
                 lock_key=f"{request_data.user_id}:{workout['workoutName']}",
             )
-            results.append({"name": item.name, **published, "unmatched": unmatched})
+            results.append(
+                {
+                    "name": item.name,
+                    **published,
+                    "unmatched": unmatched,
+                    "matches": garmin_matches([e.name for e in item.exercises]),
+                }
+            )
         return {
             "status": "success",
             "results": results,

@@ -1,5 +1,9 @@
 import { getClient } from '../db/poolManager.js';
 import {
+  checkoutForTraining,
+  lockTrainingInTransaction,
+} from '../utils/trainingLocks.js';
+import {
   CUSTOM_PROGRAM_PREFIX,
   customProgramId,
   findProgram,
@@ -128,15 +132,25 @@ async function saveRunProgram(
   body: UpsertRunProgramBody,
   authenticatedUserId?: string
 ): Promise<RunProgramResponse> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
-    return await upsertRunProgramWith(client, userId, body);
+    await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
+    const saved = await upsertRunProgramWith(client, userId, body);
+    await client.query('COMMIT');
+    return saved;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 
-type Client = Awaited<ReturnType<typeof getClient>>;
+export type Client = Awaited<ReturnType<typeof getClient>>;
 
 /** What a program is seeded from: a built-in definition or one of the person's own. */
 interface ProgramTemplate {
@@ -177,7 +191,8 @@ async function loadTemplate(
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function upsertRunProgramWith(
+/** The same on a client the caller holds, inside its transaction. */
+export async function upsertRunProgramWith(
   client: Client,
   userId: string,
   body: UpsertRunProgramBody
@@ -272,17 +287,32 @@ async function upsertRunProgramWith(
 /**
  * Moves on from workout `index`, but only if it is the one due, in one
  * statement so a repeated request cannot skip a workout. With `entryId`, also
- * records which diary entry the workout was done as. Returns null when there
- * is no program or the index was not the due one.
+ * records which diary entry the workout was done as. With `revision` (the
+ * program's `updated_at` as it was read), it also fails when the program was
+ * edited, switched or disabled since. Returns null when there is no program or
+ * the index was not the due one. With `requireEntry`, it also fails when the
+ * `entryId` diary entry was removed meanwhile.
  */
 export async function completeRunProgramWorkout(
   userId: string,
   index: number,
   authenticatedUserId?: string,
-  options: { programId?: string; day?: string; entryId?: string } = {}
+  options: {
+    programId?: string;
+    day?: string;
+    entryId?: string;
+    revision?: string;
+    requireEntry?: boolean;
+  } = {}
 ): Promise<RunProgramResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
+    // Under the training lock, so a better week sees this change or waits.
+    await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
     // A workout finished under one program must not tick off another's. The
     // link list keeps its newest entries: the subquery drops the oldest ones
     // past the cap.
@@ -301,6 +331,11 @@ export async function completeRunProgramWorkout(
        WHERE user_id = $1 AND next_index = $2
          AND next_index < jsonb_array_length(workouts)
          AND ($3::text IS NULL OR program_id = $3)
+         AND (NOT $9::boolean OR EXISTS (
+           SELECT 1 FROM exercise_entries
+           WHERE id::text = $5::text AND user_id = $1))
+         AND ($8::timestamptz IS NULL
+           OR (enabled AND date_trunc('milliseconds', updated_at) = $8::timestamptz))
        RETURNING ${COLUMNS}`,
       [
         userId,
@@ -310,11 +345,17 @@ export async function completeRunProgramWorkout(
         options.entryId ?? null,
         new Date().toISOString(),
         MAX_COMPLETION_ENTRIES,
+        options.revision ?? null,
+        options.requireEntry ?? false,
       ]
     );
+    await client.query('COMMIT');
     return result.rows[0] ? mapRow(result.rows[0]) : null;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 
@@ -329,7 +370,9 @@ export async function rateRunProgramWorkout(
   index: number,
   rating: number,
   authenticatedUserId?: string,
-  programId?: string
+  programId?: string,
+  /** A rating from a device: refused when an answer is saved at or after this. */
+  notBefore?: string
 ): Promise<RunProgramResponse | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
@@ -342,7 +385,15 @@ export async function rateRunProgramWorkout(
     if (
       !program ||
       index >= program.next_index ||
-      (programId !== undefined && programId !== program.program_id)
+      (programId !== undefined && programId !== program.program_id) ||
+      // The check is made under the lock, so a rating saved while a sync was
+      // running is not replaced by the device's.
+      (notBefore !== undefined &&
+        program.effort_log.some(
+          (entry) =>
+            entry.index === index &&
+            Date.parse(entry.at) >= Date.parse(notBefore)
+        ))
     ) {
       await client.query('ROLLBACK');
       return null;
@@ -376,12 +427,16 @@ export async function adjustRunProgram(
   source: RunProgramAdjustment['source'],
   change: (
     state: ProgramState & { programId: string; program: RunProgramResponse }
-  ) => AdjustResult,
+  ) => AdjustResult | Promise<AdjustResult>,
   authenticatedUserId?: string
 ): Promise<RunProgramResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
     await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
     const current = await client.query(
       `SELECT ${COLUMNS} FROM run_programs WHERE user_id = $1 FOR UPDATE`,
       [userId]
@@ -391,7 +446,7 @@ export async function adjustRunProgram(
       return null;
     }
     const program = mapRow(current.rows[0]);
-    const result = change({
+    const result = await change({
       workouts: program.workouts,
       next: program.next_index,
       programId: program.program_id,
@@ -418,7 +473,7 @@ export async function adjustRunProgram(
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 
@@ -427,6 +482,8 @@ const MAX_CUSTOM_PROGRAMS = 30;
 
 /** Thrown when a person already has the most programs of their own. */
 export class CustomRunProgramLimitError extends Error {}
+/** The program was saved by someone else after the caller read it. */
+export class CustomRunProgramStaleError extends Error {}
 
 function mapCustomRow(row: Record<string, unknown>): CustomRunProgramResponse {
   const workouts = workoutsSchema.safeParse(row.workouts);
@@ -457,6 +514,37 @@ export async function listCustomRunPrograms(
   }
 }
 
+/** Saves one inside the caller's transaction. */
+export async function createCustomRunProgramWith(
+  client: Client,
+  userId: string,
+  input: CustomRunProgramInput
+): Promise<CustomRunProgramResponse> {
+  // Serialize one person's creates so two at once cannot both pass the
+  // limit check.
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+    `custom_run_programs:${userId}`,
+  ]);
+  const count = await client.query(
+    'SELECT COUNT(*)::int AS n FROM custom_run_programs WHERE user_id = $1',
+    [userId]
+  );
+  if (count.rows[0].n >= MAX_CUSTOM_PROGRAMS) {
+    throw new CustomRunProgramLimitError();
+  }
+  const result = await client.query(
+    `INSERT INTO custom_run_programs (user_id, name, activity, workouts)
+     VALUES ($1, $2, $3, $4::jsonb) RETURNING *`,
+    [
+      userId,
+      input.name,
+      input.activity,
+      JSON.stringify(numberCustomWorkouts(input.workouts)),
+    ]
+  );
+  return mapCustomRow(result.rows[0]);
+}
+
 export async function createCustomRunProgram(
   userId: string,
   input: CustomRunProgramInput,
@@ -465,31 +553,9 @@ export async function createCustomRunProgram(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
-    // Serialize one person's creates so two at once cannot both pass the
-    // limit check.
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-      `custom_run_programs:${userId}`,
-    ]);
-    const count = await client.query(
-      'SELECT COUNT(*)::int AS n FROM custom_run_programs WHERE user_id = $1',
-      [userId]
-    );
-    if (count.rows[0].n >= MAX_CUSTOM_PROGRAMS) {
-      await client.query('ROLLBACK');
-      throw new CustomRunProgramLimitError();
-    }
-    const result = await client.query(
-      `INSERT INTO custom_run_programs (user_id, name, activity, workouts)
-       VALUES ($1, $2, $3, $4::jsonb) RETURNING *`,
-      [
-        userId,
-        input.name,
-        input.activity,
-        JSON.stringify(numberCustomWorkouts(input.workouts)),
-      ]
-    );
+    const created = await createCustomRunProgramWith(client, userId, input);
     await client.query('COMMIT');
-    return mapCustomRow(result.rows[0]);
+    return created;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
@@ -508,19 +574,42 @@ export async function updateCustomRunProgram(
   userId: string,
   id: string,
   input: CustomRunProgramInput,
-  authenticatedUserId?: string
+  authenticatedUserId?: string,
+  /** updated_at as it was read; a program saved since is not overwritten. */
+  expectedVersion?: string
 ): Promise<CustomRunProgramResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
     await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
     const workouts = JSON.stringify(numberCustomWorkouts(input.workouts));
     const result = await client.query(
       `UPDATE custom_run_programs
          SET name = $3, activity = $4, workouts = $5::jsonb, updated_at = NOW()
-       WHERE id = $1 AND user_id = $2 RETURNING *`,
-      [id, userId, input.name, input.activity, workouts]
+       WHERE id = $1 AND user_id = $2
+         AND ($6::timestamptz IS NULL
+           OR date_trunc('milliseconds', updated_at) = $6::timestamptz)
+       RETURNING *`,
+      [
+        id,
+        userId,
+        input.name,
+        input.activity,
+        workouts,
+        expectedVersion ?? null,
+      ]
     );
     if (!result.rows[0]) {
+      const exists = expectedVersion
+        ? await client.query(
+            'SELECT 1 FROM custom_run_programs WHERE id = $1 AND user_id = $2',
+            [id, userId]
+          )
+        : null;
+      if (exists?.rows[0]) throw new CustomRunProgramStaleError();
       await client.query('ROLLBACK');
       return null;
     }
@@ -555,7 +644,7 @@ export async function updateCustomRunProgram(
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 

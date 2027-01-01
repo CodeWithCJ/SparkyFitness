@@ -51,6 +51,8 @@ export type CustomOp =
       categoryId: string;
       value: string | number | boolean;
       source: string;
+      /** Category unit observed when the value was entered. */
+      expectedUnit?: string;
       /** Local row key; lets a partial save drop exactly the rows that succeeded. */
       rowKey: string;
     }
@@ -62,7 +64,9 @@ export type BuildCustomOpsResult =
 export type CustomCategoryMeta = Pick<
   CustomCategory,
   'id' | 'name' | 'display_name' | 'data_type'
->;
+> & {
+  measurement_type?: string | null;
+};
 
 /** Manual entries only. Strict contract matching the DB column
  * (`source VARCHAR(50) NOT NULL DEFAULT 'manual'`): null/undefined/missing
@@ -186,9 +190,10 @@ export function buildCustomOps(params: {
   categories: CustomCategoryMeta[];
   form: CustomFormState;
   dirtyKeys: ReadonlySet<string>;
+  draftUnits?: ReadonlyMap<string, string>;
   onInvalid?: (label: string) => void;
 }): BuildCustomOpsResult {
-  const { categories, form, dirtyKeys, onInvalid } = params;
+  const { categories, form, dirtyKeys, draftUnits, onInvalid } = params;
   const operations: CustomOp[] = [];
 
   for (const cat of categories) {
@@ -229,11 +234,17 @@ export function buildCustomOps(params: {
         return { ok: false };
       }
 
+      const rawExpectedUnit = draftUnits?.get(row.key) ?? cat.measurement_type;
+      const expectedUnit =
+        typeof rawExpectedUnit === 'string' && rawExpectedUnit.trim() !== ''
+          ? rawExpectedUnit
+          : undefined;
       operations.push({
         kind: 'save',
         categoryId: cat.id,
         value: parsed,
         source: 'manual',
+        ...(expectedUnit !== undefined && { expectedUnit }),
         rowKey: row.key,
       });
     }

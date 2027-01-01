@@ -3,6 +3,14 @@ import { healthReadProvider } from '../../../src/services/healthconnect/provider
 import { runForegroundSync } from '../../../src/services/shared/healthSyncEngine';
 import { syncHealthData } from '../../../src/services/api/healthDataApi';
 
+jest.mock('../../../src/services/shared/writebackAccount', () =>
+  require('../../helpers/healthImportAccount')
+);
+jest.mock('../../../src/services/shared/importConsent', () => ({
+  filterConsentedMetrics: async (_owner: unknown, metrics: unknown[]) =>
+    metrics,
+}));
+
 jest.mock('../../../src/services/LogService', () => ({ addLog: jest.fn() }));
 jest.mock('../../../src/services/writeback', () => ({
   runWriteback: jest.fn().mockResolvedValue(undefined),
@@ -86,12 +94,15 @@ test('does not upload a zero-energy workout after a calorie read fails and recov
     );
 
     expect(retried.syncErrors).toEqual([]);
-    expect(syncHealthData).toHaveBeenCalledWith([
-      expect.objectContaining({
-        source_id: 'synthetic-strength-session',
-        caloriesBurned: 225,
-      }),
-    ]);
+    expect(syncHealthData).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          source_id: 'synthetic-strength-session',
+          caloriesBurned: 225,
+        }),
+      ],
+      expect.objectContaining({ current: expect.any(Function) })
+    );
   } finally {
     jest.useRealTimers();
   }

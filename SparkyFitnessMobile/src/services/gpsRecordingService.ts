@@ -931,6 +931,7 @@ function cueSplit(): string | null {
     splitSeconds: latest.durationSeconds,
     previousSplitSeconds: previous?.durationSeconds,
     unit,
+    isRide: session.activity === 'ride',
   });
 }
 
@@ -1254,6 +1255,7 @@ function advanceCoaching(
           ? null
           : paceSecondsPerUnit(checkInDistance, elapsed, cueUnitMeters(unit)),
       unit,
+      isRide: session.activity === 'ride',
     });
   }
   // A countdown is for this second only: it must not wait behind a split.

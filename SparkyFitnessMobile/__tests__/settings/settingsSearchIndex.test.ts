@@ -32,7 +32,9 @@ const screensDir = path.join(__dirname, '../../src/screens');
 /** Sections a screen draws from `components/`, which hold targets too. */
 const SECTIONS: Record<string, string[]> = {
   AiSettings: ['AiServicesSection'],
+  CalorieSettings: ['WorkoutRefuelFields'],
   WorkoutSettings: ['GuidedWorkoutSettingsSection'],
+  NotificationSettings: ['BedtimeReminderSettings'],
 };
 const screenSource = (route: string) =>
   [

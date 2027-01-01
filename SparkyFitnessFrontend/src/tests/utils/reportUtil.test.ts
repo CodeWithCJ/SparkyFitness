@@ -5,6 +5,7 @@ import {
   exportExerciseEntries,
   exportFoodDiary,
   formatCustomChartData,
+  resolveCustomCategoryDisplayUnit,
 } from '@/utils/reportUtil';
 import { toCsvLine } from '@/utils/csvLine';
 import { DailyExerciseEntry, DailyFoodEntry } from '@/types/reports';
@@ -534,5 +535,154 @@ describe('formatCustomChartData', () => {
       { date: '2026-03-01', value: 12, notes: null, source: 'withings' },
       { date: '2026-03-02', value: 13, notes: null, source: 'manual' },
     ]);
+  });
+
+  it('converts kg categories using weight conversion instead of length conversion', () => {
+    const convertMeasurement = jest.fn((v: number) => v / 2.54);
+    const convertWeight = jest.fn((v: number) => v * 2.20462);
+    const points = formatCustomChartData(
+      {
+        id: 'cat-mass',
+        name: 'Fat Free Mass',
+        measurement_type: 'kg',
+        frequency: 'Daily',
+      } as unknown as CustomCategoriesResponse,
+      [reading('2026-03-01', '2026-03-01T08:00:00Z', 60, 'Withings')],
+      'ERROR',
+      convertMeasurement,
+      'inches',
+      convertWeight,
+      'lbs'
+    );
+    expect(convertMeasurement).not.toHaveBeenCalled();
+    expect(convertWeight).toHaveBeenCalledWith(60, 'kg', 'lbs');
+    expect(points[0]?.value).toBeCloseTo(132.277, 2);
+  });
+
+  it('converts cm categories to inches when preference is ft_in', () => {
+    const convertMeasurement = jest.fn((v: number) => v / 2.54);
+    const points = formatCustomChartData(
+      {
+        id: 'cat-len',
+        name: 'Stride',
+        measurement_type: 'cm',
+        frequency: 'Daily',
+      } as unknown as CustomCategoriesResponse,
+      [reading('2026-03-01', '2026-03-01T08:00:00Z', 100, 'manual')],
+      'ERROR',
+      convertMeasurement,
+      'ft_in'
+    );
+    expect(convertMeasurement).toHaveBeenCalledWith(100, 'cm', 'inches');
+    expect(points[0]?.value).toBeCloseTo(39.37, 2);
+  });
+
+  it('converts metric-stored legacy web aliases (lbs, st_lbs, inches, ft_in) consistently with Check-In', () => {
+    const convertMeasurement = jest.fn(
+      (v: number, _from: string, to: string) => (to === 'inches' ? v / 2.54 : v)
+    );
+    const convertWeight = jest.fn((v: number, _from: string, to: string) =>
+      to === 'lbs' ? v * 2.20462 : v
+    );
+
+    // Bicep category labeled `inches`: Check-In stores 15 in as 38.1 cm.
+    const bicepIn = formatCustomChartData(
+      {
+        id: 'cat-bicep',
+        name: 'Bicep',
+        measurement_type: 'inches',
+        frequency: 'Daily',
+      } as unknown as CustomCategoriesResponse,
+      [reading('2026-03-01', '2026-03-01T08:00:00Z', 38.1, 'manual')],
+      'ERROR',
+      convertMeasurement,
+      'inches',
+      convertWeight,
+      'lbs'
+    );
+    expect(convertMeasurement).toHaveBeenCalledWith(38.1, 'cm', 'inches');
+    expect(bicepIn[0]?.value).toBeCloseTo(15, 2);
+
+    const ftInPoints = formatCustomChartData(
+      {
+        id: 'cat-ft',
+        name: 'Reach',
+        measurement_type: 'ft_in',
+        frequency: 'Daily',
+      } as unknown as CustomCategoriesResponse,
+      [reading('2026-03-01', '2026-03-01T08:00:00Z', 100, 'manual')],
+      'ERROR',
+      convertMeasurement,
+      'cm',
+      convertWeight,
+      'kg'
+    );
+    expect(convertMeasurement).toHaveBeenCalledWith(100, 'cm', 'cm');
+    expect(ftInPoints[0]?.value).toBe(100);
+
+    for (const weightAlias of ['lbs', 'st_lbs']) {
+      const points = formatCustomChartData(
+        {
+          id: `cat-${weightAlias}`,
+          name: `Mass ${weightAlias}`,
+          measurement_type: weightAlias,
+          frequency: 'Daily',
+        } as unknown as CustomCategoriesResponse,
+        [reading('2026-03-01', '2026-03-01T08:00:00Z', 60, 'Withings')],
+        'ERROR',
+        convertMeasurement,
+        'inches',
+        convertWeight,
+        'lbs'
+      );
+      expect(convertWeight).toHaveBeenCalledWith(60, 'kg', 'lbs');
+      expect(points[0]?.value).toBeCloseTo(132.277, 2);
+    }
+  });
+
+  it('does not assume length, distance, or literal lb/in categories are stored in metric', () => {
+    const convertMeasurement = jest.fn((v: number) => v / 2.54);
+    const convertWeight = jest.fn((v: number) => v * 2.20462);
+    for (const measurementType of ['length', 'distance', 'lb', 'in']) {
+      const points = formatCustomChartData(
+        {
+          id: `cat-${measurementType}`,
+          name: `Test ${measurementType}`,
+          measurement_type: measurementType,
+          frequency: 'Daily',
+        } as unknown as CustomCategoriesResponse,
+        [reading('2026-03-01', '2026-03-01T08:00:00Z', 132.28, 'manual')],
+        'ERROR',
+        convertMeasurement,
+        'inches',
+        convertWeight,
+        'lbs'
+      );
+      expect(points[0]?.value).toBeCloseTo(132.28, 2);
+    }
+    expect(convertMeasurement).not.toHaveBeenCalled();
+    expect(convertWeight).not.toHaveBeenCalled();
+  });
+
+  it('resolves display units consistently for charts and parent widget titles', () => {
+    expect(resolveCustomCategoryDisplayUnit('kg', 'cm', 'lbs')).toBe('lbs');
+    expect(resolveCustomCategoryDisplayUnit('kg', 'cm', 'st_lbs')).toBe('lbs');
+    expect(resolveCustomCategoryDisplayUnit('lbs', 'cm', 'kg')).toBe('kg');
+    expect(resolveCustomCategoryDisplayUnit('lbs', 'cm')).toBe('kg');
+    expect(resolveCustomCategoryDisplayUnit(' LBS ', 'cm', 'kg')).toBe('kg');
+    expect(resolveCustomCategoryDisplayUnit('st_lbs', 'cm', 'lbs')).toBe('lbs');
+    expect(resolveCustomCategoryDisplayUnit('cm', 'ft_in', 'kg')).toBe(
+      'inches'
+    );
+    expect(resolveCustomCategoryDisplayUnit('inches', 'cm', 'kg')).toBe('cm');
+    expect(resolveCustomCategoryDisplayUnit(' Inches ', 'cm', 'kg')).toBe('cm');
+    expect(resolveCustomCategoryDisplayUnit('ft_in', 'inches', 'kg')).toBe(
+      'inches'
+    );
+    expect(resolveCustomCategoryDisplayUnit('length', 'inches', 'lbs')).toBe(
+      'length'
+    );
+    expect(resolveCustomCategoryDisplayUnit('lb', 'cm', 'kg')).toBe('lb');
+    expect(resolveCustomCategoryDisplayUnit('in', 'cm', 'kg')).toBe('in');
   });
 });

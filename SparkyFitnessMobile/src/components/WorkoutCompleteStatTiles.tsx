@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -53,12 +53,16 @@ function StatTile({
   children: ReactNode;
 }) {
   const textMuted = String(useCSSVariable('--color-text-muted'));
+  const { fontScale } = useWindowDimensions();
   return (
-    <View className="flex-1 bg-surface rounded-xl shadow-sm px-3.5 py-3">
+    <View
+      className="grow shrink bg-surface rounded-xl shadow-sm px-3.5 py-3"
+      style={{ flexBasis: 120 * fontScale }}
+    >
       <View className="flex-row items-center gap-1">
         <Icon name={icon} size={12} color={iconColor ?? textMuted} />
         <Text
-          className="text-xs font-semibold uppercase text-text-muted"
+          className="shrink text-xs font-semibold uppercase text-text-muted"
           style={{ letterSpacing: 0.6 }}
         >
           {label}
@@ -143,7 +147,7 @@ export default function WorkoutCompleteStatTiles({
 
   return (
     <>
-      <View className="flex-row gap-2">
+      <View className="flex-row flex-wrap gap-2">
         <StatTile
           icon="timer"
           label={t('workoutComplete.stats.duration', {
@@ -172,7 +176,7 @@ export default function WorkoutCompleteStatTiles({
           )}
         </StatTile>
       </View>
-      <View className="flex-row gap-2 mt-2">
+      <View className="flex-row flex-wrap gap-2 mt-2">
         <StatTile
           icon="checkmark-circle"
           label={t('workoutComplete.stats.sets', { defaultValue: 'Sets' })}
@@ -218,7 +222,7 @@ export default function WorkoutCompleteStatTiles({
       </View>
 
       {heartRate && (
-        <View className="flex-row gap-2 mt-2">
+        <View className="flex-row flex-wrap gap-2 mt-2">
           <StatTile
             icon="heart-rate"
             iconColor={heartRateColor}
@@ -258,7 +262,7 @@ export default function WorkoutCompleteStatTiles({
       )}
 
       {totalDistanceKm > 0 && (
-        <View className="flex-row gap-2 mt-2">
+        <View className="flex-row flex-wrap gap-2 mt-2">
           <StatTile
             icon="exercise-running"
             label={t('workoutComplete.stats.distance', {
@@ -277,7 +281,7 @@ export default function WorkoutCompleteStatTiles({
       )}
 
       {averageRpe != null && rpeTone != null && (
-        <View className="flex-row items-center bg-surface rounded-xl shadow-sm px-3.5 py-3 mt-2">
+        <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1 bg-surface rounded-xl shadow-sm px-3.5 py-3 mt-2">
           <Text
             className="text-xs font-semibold uppercase text-text-muted"
             style={{ letterSpacing: 0.6 }}
@@ -286,35 +290,40 @@ export default function WorkoutCompleteStatTiles({
               defaultValue: 'Average RPE',
             })}
           </Text>
-          <Text
-            className="text-xs font-semibold ml-auto"
-            style={{ color: rpeToneColor }}
+          <View
+            testID="workout-rpe-score"
+            className="ml-auto max-w-full flex-row items-baseline gap-2"
           >
-            {
+            <Text
+              className="shrink text-xs font-semibold"
+              style={{ color: rpeToneColor }}
+            >
               {
-                easy: t('workoutComplete.rpe.easy', {
-                  defaultValue: 'Easy',
-                }),
-                moderate: t('workoutComplete.rpe.moderate', {
-                  defaultValue: 'Moderate',
-                }),
-                hard: t('workoutComplete.rpe.hard', {
-                  defaultValue: 'Hard',
-                }),
-                max: t('workoutComplete.rpe.max', {
-                  defaultValue: 'Max effort',
-                }),
-              }[rpeTone]
-            }
-          </Text>
-          <Text
-            className="text-base font-bold ml-2"
-            style={{ color: rpeToneColor, fontVariant: ['tabular-nums'] }}
-          >
-            {formatLocalizedNumber(averageRpe, {
-              maximumFractionDigits: 1,
-            })}
-          </Text>
+                {
+                  easy: t('workoutComplete.rpe.easy', {
+                    defaultValue: 'Easy',
+                  }),
+                  moderate: t('workoutComplete.rpe.moderate', {
+                    defaultValue: 'Moderate',
+                  }),
+                  hard: t('workoutComplete.rpe.hard', {
+                    defaultValue: 'Hard',
+                  }),
+                  max: t('workoutComplete.rpe.max', {
+                    defaultValue: 'Max effort',
+                  }),
+                }[rpeTone]
+              }
+            </Text>
+            <Text
+              className="text-base font-bold"
+              style={{ color: rpeToneColor, fontVariant: ['tabular-nums'] }}
+            >
+              {formatLocalizedNumber(averageRpe, {
+                maximumFractionDigits: 1,
+              })}
+            </Text>
+          </View>
         </View>
       )}
     </>

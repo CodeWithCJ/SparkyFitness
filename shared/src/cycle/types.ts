@@ -56,7 +56,9 @@ export interface SharedCycleTestEntry {
   entry_date: string; // YYYY-MM-DD
   tested_at: string; // ISO timestamp
   test_type: 'opk' | 'hpt';
-  result: string; // opk: negative|low|high|peak, hpt: negative|faint|positive
+  result: string; // opk: negative|low|high|peak|invalid, hpt: negative|faint|positive
+  /** Test line ÷ control line, as read by the person. Record only; ovulation tests. */
+  tc_ratio?: number | null;
   notes?: string | null;
   created_at?: string;
   updated_at?: string;
@@ -110,4 +112,36 @@ export interface DayEvidence {
   date: string; // YYYY-MM-DD
   flow_level?: FlowLevel | null;
   product_usage?: Record<string, number> | null;
+}
+
+/** Reply of GET /api/v2/cycle/fertility. */
+export interface FertilityDetails {
+  ovulationEstimate: {
+    date: string;
+    basis: 'bbt' | 'opk' | 'calendar';
+    confidence: 'high' | 'medium' | 'low';
+  } | null;
+  conceptionProbability: {
+    probability: number;
+    band: 'low' | 'medium' | 'high' | 'peak';
+  };
+  fertileWindowSeries: Array<{
+    date: string;
+    offset: number;
+    probability: number;
+    band: 'low' | 'medium' | 'high' | 'peak';
+    isToday: boolean;
+  }>;
+  dpo: number | null;
+  bbtShiftStatus: {
+    coverline: number | null;
+    confirmedOvulationDate: string | null;
+    isConfirmed: boolean;
+  };
+  bbtStatus: {
+    categoryExists: boolean;
+    latestDate: string | null;
+    staleDays: number | null;
+    isStale: boolean;
+  };
 }

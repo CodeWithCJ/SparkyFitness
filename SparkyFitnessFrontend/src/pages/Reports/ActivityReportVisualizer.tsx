@@ -4,6 +4,7 @@ import {
   ActivityDynamicsCard,
   ActivityPowerCard,
 } from '@/components/ExerciseCharts/ActivityPowerDynamicsCards';
+import { ActivityCyclingPowerCard } from '@/components/ExerciseCharts/ActivityCyclingPowerCard';
 import { ActivityElevationChart } from '@/components/ExerciseCharts/ActivityElevationChart';
 import { ActivityHeartRateChart } from '@/components/ExerciseCharts/ActivityHeartRateChart';
 import { ActivityHeartRateZonesChart } from '@/components/ExerciseCharts/ActivityHeartRateZoneChart';
@@ -37,6 +38,7 @@ import {
   formatPace,
   formatSpeed,
   computeElapsedAverageSpeedMps,
+  paceMinPerUnit,
 } from '@/utils/activityReportUtil';
 import {
   convertMlToSelectedUnit,
@@ -48,6 +50,7 @@ import ActivityReportLapTable from './ActivityReportLapTable';
 import WorkoutSessionBreakdown from '@/components/ExerciseCharts/WorkoutSessionBreakdown';
 import { useLinkedExercisesEntry } from '@/hooks/Exercises/useLinkedExercisesEntry';
 import ActivityReportMap from './ActivityReportMap';
+import TrimActivityControls from './TrimActivityControls';
 import WorkoutReportVisualizer from './WorkoutReportVisualizer';
 import { ChartDataPoint } from '@/types/reports';
 import {
@@ -58,7 +61,10 @@ import {
   exerciseEntrySport,
   filterGpsTrackOutliers,
   pointsWithCoordinates,
+  runningPartOfLaps,
   withHeartRateSamples,
+  storedZone2Bounds,
+  zone2ShareOfRun,
 } from '@workspace/shared';
 
 interface ActivityReportVisualizerProps {
@@ -69,6 +75,11 @@ interface ActivityReportVisualizerProps {
 }
 
 type XAxisMode = 'timeOfDay' | 'activityDuration' | 'distance';
+
+interface RawHrZone {
+  zoneNumber: number;
+  zoneLowBoundary: number;
+}
 
 const ActivityReportVisualizer = ({
   exerciseEntryId,
@@ -150,6 +161,9 @@ const ActivityReportVisualizer = ({
   const isRun = exerciseEntry
     ? exerciseEntrySport(exerciseEntry) === 'running'
     : false;
+  const isRide = exerciseEntry
+    ? exerciseEntrySport(exerciseEntry) === 'cycling'
+    : false;
   const powerTrack = useMemo(
     () =>
       gpsPoints
@@ -168,6 +182,62 @@ const ActivityReportVisualizer = ({
   const { data: dbHrZones, isLoading: hrZonesLoading } =
     useWorkoutHrZones(exerciseEntryId);
   const resolvedZones = useResolvedHeartRateZones(timezone);
+  const zone2Share = useMemo(() => {
+    if (!isRun || !dbLaps?.length) return null;
+    // The run's own stored zones, as the chart above draws them, come first.
+    const raw: unknown = activityData?.activity?.hr_in_timezones;
+    let storedRows: Parameters<typeof storedZone2Bounds>[0] = [];
+    if (dbHrZones?.length) {
+      storedRows = dbHrZones.map((zone) => ({
+        zone: zone.zone_index,
+        lowerBpm: zone.zone_lower_bpm,
+        upperBpm: zone.zone_upper_bpm,
+      }));
+    } else if (Array.isArray(raw)) {
+      storedRows = raw.map((zone: RawHrZone) => ({
+        zone: zone.zoneNumber,
+        lowerBpm: zone.zoneLowBoundary,
+        upperBpm: null,
+      }));
+    }
+    const stored = storedZone2Bounds(storedRows);
+    if (!stored && resolvedZones.isDefault) return null;
+    const trackHr = (gpsPoints ?? []).flatMap((point) =>
+      point.hr ? [{ timestamp: Date.parse(point.t), bpm: point.hr }] : []
+    );
+    const workoutHr = workoutHrSeries.flatMap((point) =>
+      point.heartRate
+        ? [{ timestamp: point.timestamp, bpm: point.heartRate }]
+        : []
+    );
+    // The track's readings first; the workout series when they are too few.
+    return (
+      zone2ShareOfRun(dbLaps, trackHr, resolvedZones.resolved, stored) ??
+      zone2ShareOfRun(dbLaps, workoutHr, resolvedZones.resolved, stored)
+    );
+  }, [
+    isRun,
+    dbLaps,
+    dbHrZones,
+    activityData,
+    gpsPoints,
+    workoutHrSeries,
+    resolvedZones.isDefault,
+    resolvedZones.resolved,
+  ]);
+  const zone2ShareLine = zone2Share ? (
+    <p data-testid="zone2-share" className="text-sm text-muted-foreground">
+      {t('reports.activityReport.zone2Share', {
+        defaultValue:
+          'While running: {{inZone}}% in Zone 2 ({{lower}} to {{upper}} bpm), {{above}}% above it and {{below}}% below it.',
+        inZone: zone2Share.inZonePercent,
+        above: zone2Share.abovePercent,
+        below: zone2Share.belowPercent,
+        lower: zone2Share.lowerBpm,
+        upper: zone2Share.upperBpm,
+      })}
+    </p>
+  ) : null;
 
   // `||` (not `&&`): render the loading state until every source has settled, so we
   // never flash a chart built from partial data while a slower query is still in flight.
@@ -195,6 +265,7 @@ const ActivityReportVisualizer = ({
         // null until a re-sync or the Garmin backfill repopulates them.
         averageMovingSpeed: l.avg_moving_speed_mps ?? 0,
         movingDuration: l.moving_time_seconds ?? 0,
+        lapType: l.lap_type ?? null,
       }));
     }
     return activityData?.activity?.splits?.lapDTOs || [];
@@ -577,7 +648,7 @@ const ActivityReportVisualizer = ({
 
   const cadenceFormatted =
     stats.cadence != null && stats.cadence > 0
-      ? `${stats.cadence.toFixed(0)} spm`
+      ? `${stats.cadence.toFixed(0)} ${isCycling ? 'rpm' : 'spm'}`
       : null;
 
   const waterLossFormatted =
@@ -629,6 +700,24 @@ const ActivityReportVisualizer = ({
       distanceUnit === 'miles' ? minPerKm * 1.60934 : minPerKm;
     return formatPace(paceForUnit, distanceUnit);
   })();
+
+  // The active laps only, so a structured run's warm-up and cool-down walk do
+  // not slow it. Shown when it differs from Avg Pace: some lap was left out.
+  const runningPart =
+    resolvedSport === 'running' ? runningPartOfLaps(dbLaps ?? []) : null;
+  const runningPaceFormatted = runningPart?.leavesOutLaps
+    ? formatPace(
+        paceMinPerUnit(
+          convertDistance(
+            runningPart.distanceMeters / 1000,
+            'km',
+            distanceUnit
+          ),
+          runningPart.seconds
+        ),
+        distanceUnit
+      )
+    : null;
 
   const elevationRangeFormatted =
     stats.minElevation != null && stats.maxElevation != null
@@ -716,6 +805,7 @@ const ActivityReportVisualizer = ({
     const mapPolyline = filterGpsTrackOutliers(rawPolyline);
     return (
       <div className="space-y-4">
+        <TrimActivityControls entryId={exerciseEntryId} />
         {mapPolyline.length > 0 ? (
           <ActivityReportMap polylineData={mapPolyline} height={260} />
         ) : (
@@ -773,6 +863,7 @@ const ActivityReportVisualizer = ({
             zoneMethod={hrZoneMethod}
           />
         )}
+        {zone2ShareLine}
       </div>
     );
   }
@@ -794,6 +885,9 @@ const ActivityReportVisualizer = ({
             {exerciseCount} {exerciseCount === 1 ? 'exercise' : 'exercises'}
           </span>
         )}
+        <div className="ml-auto">
+          <TrimActivityControls entryId={exerciseEntryId} />
+        </div>
       </div>
 
       {activityData?.activity?.activity && (
@@ -865,6 +959,7 @@ const ActivityReportVisualizer = ({
           distance={distanceFormatted}
           duration={durationFormatted}
           pace={paceFormatted}
+          runningPace={runningPaceFormatted}
           avgSpeed={avgSpeedFormatted}
           ascent={ascentFormatted}
           calories={caloriesFormatted}
@@ -929,6 +1024,7 @@ const ActivityReportVisualizer = ({
         )}
         {runCadenceData && runCadenceData.length > 0 && (
           <ActivityCadenceChart
+            isCycling={isCycling}
             data={runCadenceData}
             xAxisMode={effectiveXAxisMode}
             getXAxisDataKey={getXAxisDataKey}
@@ -938,6 +1034,9 @@ const ActivityReportVisualizer = ({
         )}
 
         {isRun && powerTrack && <ActivityPowerCard points={powerTrack} />}
+        {isRide && powerTrack && (
+          <ActivityCyclingPowerCard points={powerTrack} entryDate={entryDate} />
+        )}
         {powerData && powerData.length > 0 && (
           <ActivitySensorChart
             data={powerData}
@@ -1002,12 +1101,17 @@ const ActivityReportVisualizer = ({
           />
         )}
 
-        {hrInTimezonesData && hrInTimezonesData.length > 0 && (
-          <ActivityHeartRateZonesChart
-            data={hrInTimezonesData}
-            providerName={providerName}
-            zoneMethod={hrZoneMethod}
-          />
+        {hrInTimezonesData && hrInTimezonesData.length > 0 ? (
+          <div className="space-y-2">
+            <ActivityHeartRateZonesChart
+              data={hrInTimezonesData}
+              providerName={providerName}
+              zoneMethod={hrZoneMethod}
+            />
+            {zone2ShareLine}
+          </div>
+        ) : (
+          zone2ShareLine
         )}
       </div>
 
@@ -1040,6 +1144,7 @@ const ActivityReportVisualizer = ({
           <ZoomableChart title={t('reports.activityReport.lapsTable')}>
             {(isMaximized, zoomLevel) => (
               <ActivityReportLapTable
+                isCycling={isCycling}
                 lapDTOs={effectiveLaps}
                 isMaximized={isMaximized}
                 zoomLevel={zoomLevel}

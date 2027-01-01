@@ -1,3 +1,4 @@
+import type { WritebackAccount } from './shared/writebackAccount';
 import * as HealthConnect from './healthconnect/index';
 import * as HealthConnectAggregation from './healthconnect/dataAggregation';
 import * as HealthConnectTransformation from './healthconnect/dataTransformation';
@@ -14,7 +15,6 @@ import {
   HealthMetricStates,
   type MetricConfig,
   type TransformedRecord,
-  type PermissionRequest,
 } from '../types/healthRecords';
 import { SyncDuration } from './healthconnect/preferences';
 import { migrateEnabledMetricPermissionsIfNeeded } from './shared/healthPermissionMigration';
@@ -36,6 +36,17 @@ export const requestGrantedHealthPermissions =
   HealthConnect.requestGrantedHealthPermissions;
 export const ensureHistoryReadPermission =
   HealthConnect.ensureHistoryReadPermission;
+// Preview reads each record type directly. A workout's extra sync permissions
+// (e.g. cadence) are not needed to display the number of sessions.
+export const getReadableRecordTypes = async (): Promise<Set<string> | null> => {
+  const grants = await HealthConnect.getGrantedHealthPermissions();
+  return new Set(
+    grants
+      .filter((grant) => grant.accessType === 'read')
+      .map((grant) => grant.recordType)
+  );
+};
+
 export const readHealthRecords = HealthConnect.readHealthRecords;
 export const readHealthRecordsDetailed =
   HealthConnect.readHealthRecordsDetailed;
@@ -98,6 +109,7 @@ export const enrichExerciseSessions = HealthConnect.enrichExerciseSessions;
 export const transformHealthRecords =
   HealthConnectTransformation.transformHealthRecords;
 
+export { HEALTH_PREFERENCE_PREFIX } from './healthconnect/preferences';
 export const saveHealthPreference =
   HealthConnectPreferences.saveHealthPreference;
 export const loadHealthPreference =
@@ -109,14 +121,16 @@ export const loadStringPreference =
 export const saveSyncDuration = HealthConnectPreferences.saveSyncDuration;
 export const loadSyncDuration = HealthConnectPreferences.loadSyncDuration;
 export const refreshEnabledMetricPermissions = async (
-  healthMetricStates: HealthMetricStates,
-  writebackStates: Record<string, boolean> = {}
+  healthMetricStates: HealthMetricStates | null,
+  writebackStates: Record<string, boolean> | null = {}
 ): Promise<boolean> =>
   migrateEnabledMetricPermissionsIfNeeded({
     healthMetricStates,
-    extraPermissions: enabledWritebackPermissions(writebackStates),
-    requiredExtraPermissions:
-      enabledRequiredWritebackPermissions(writebackStates),
+    extraPermissions: enabledWritebackPermissions(writebackStates ?? {}),
+    requiredExtraPermissions: enabledRequiredWritebackPermissions(
+      writebackStates ?? {}
+    ),
+    readOnly: writebackStates === null,
     metrics: HEALTH_METRICS,
     loadHealthPreference,
     saveHealthPreference,
@@ -126,9 +140,9 @@ export const refreshEnabledMetricPermissions = async (
     logTag: '[HealthConnectService]',
   });
 
-/** Every permission currently enabled (read metrics + writeback), read from storage. */
-export const loadAllEnabledPermissions = (): Promise<PermissionRequest[]> =>
-  loadAllEnabledPermissionsShared(loadHealthPreference);
+export const loadAllEnabledPermissions = (
+  owner: WritebackAccount | null = null
+) => loadAllEnabledPermissionsShared(loadHealthPreference, owner);
 
 // Locked-device detection stubs for Android (iOS-only feature)
 export const resetDatabaseInaccessibleCount = (): void => {};
@@ -148,11 +162,17 @@ export const setupBackgroundDeliveryForEnabledMetrics =
 export const subscribeToEnabledMetricChanges =
   (_onDataAvailable: () => void): (() => void) =>
   () => {};
-export const refreshSubscriptions = (): void => {};
+export const refreshSubscriptions = (
+  _owner: WritebackAccount | null,
+  _change?: { recordType: string; enabled: boolean }
+): void => {};
 export const cleanupAllSubscriptions = (): void => {};
 export const disableAllBackgroundDelivery = async (): Promise<boolean> => true;
-export const startObservers = (_onDataAvailable: () => void): void => {};
-export const stopObservers = (): void => {};
+export const startObservers = (
+  _onDataAvailable: () => void,
+  _owner?: WritebackAccount
+): void => {};
+export const stopObservers = (_reason?: 'disabled' | 'unmount'): void => {};
 
 export const syncHealthData = (
   syncDuration: SyncDuration,

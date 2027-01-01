@@ -16,6 +16,7 @@ import {
   dismissSuggestion,
 } from '../services/coachSuggestionService.js';
 import aiCoachRepository from '../models/aiCoachRepository.js';
+import { clearCoachThread } from '../models/chatRepository.js';
 import { runCheckinNow } from '../services/coachCheckinService.js';
 
 vi.mock('../services/coachService.js', () => {
@@ -66,6 +67,11 @@ vi.mock('../services/coachSuggestionService.js', () => {
 vi.mock('../models/aiCoachRepository.js', () => ({
   default: { listNudgeStates: vi.fn(), listUnreadMessages: vi.fn() },
 }));
+vi.mock('../models/chatRepository.js', () => ({ clearCoachThread: vi.fn() }));
+vi.mock('../utils/actForUser.js', () => ({ canActForUser: async () => true }));
+vi.mock('../services/accountEventService.js', () => ({
+  noteAccountAccess: vi.fn(),
+}));
 
 let actingAs = 'test-user-id';
 const app = express();
@@ -101,6 +107,43 @@ describe('coach routes', () => {
     expect(coachService.getCoachSettings).toHaveBeenCalledWith('test-user-id');
   });
 
+  it("clears one coach's thread", async () => {
+    const coach = 'abcdefab-1111-4111-8111-111111111111';
+    const cleared = await request(app).delete(
+      `/api/v2/coaches/${coach.toUpperCase()}/messages`
+    );
+    expect(cleared.status).toBe(204);
+    expect(clearCoachThread).toHaveBeenCalledWith('test-user-id', coach);
+
+    const invalid = await request(app).delete('/api/v2/coaches/all/messages');
+    expect(invalid.status).toBe(400);
+    expect(clearCoachThread).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the thread of the profile the app names, if it is their own', async () => {
+    // Another tab switched the session to a family member.
+    actingAs = 'signed-in';
+    const clear = (profile: string) =>
+      request(app)
+        .delete('/api/v2/coaches/abcdefab-1111-4111-8111-111111111111/messages')
+        .set('x-on-behalf-of-user-id', profile);
+    expect((await clear('test-user-id')).status).toBe(403);
+    expect(clearCoachThread).not.toHaveBeenCalled();
+    expect((await clear('signed-in')).status).toBe(204);
+    expect(clearCoachThread).toHaveBeenCalledWith(
+      'signed-in',
+      expect.anything()
+    );
+  });
+
+  it('refuses another profile the app names, also one they may open', async () => {
+    const res = await request(app)
+      .get('/api/v2/coaches')
+      .set('x-on-behalf-of-user-id', 'family-member');
+    expect(res.status).toBe(403);
+    expect(coachService.getCoachSettings).not.toHaveBeenCalled();
+  });
+
   it('refuses someone acting for the owner on every route', async () => {
     actingAs = 'delegate-id';
     for (const [method, path] of [
@@ -108,10 +151,12 @@ describe('coach routes', () => {
       ['put', '/api/v2/coaches/profile'],
       ['put', '/api/v2/coaches/builtin/recovery'],
       ['post', '/api/v2/coaches/builtin/recovery/preview'],
+      ['delete', '/api/v2/coaches/any/messages'],
       ['get', '/api/v2/coaches/unread'],
       ['post', '/api/v2/coaches/read'],
       ['post', '/api/v2/coaches/custom'],
       ['post', '/api/v2/coaches/check-in-now'],
+      ['post', '/api/v2/coaches/reset-today'],
       ['patch', '/api/v2/coaches/custom/x'],
       ['delete', '/api/v2/coaches/custom/x'],
       ['post', '/api/v2/coaches/preview'],
@@ -124,8 +169,13 @@ describe('coach routes', () => {
       ['post', '/api/v2/coaches/nudges/n1/apply'],
       ['post', '/api/v2/coaches/nudges/n1/dismiss'],
     ] as const) {
-      const res = await request(app)[method](path).send({});
+      const ask = () => request(app)[method](path);
+      const res = await ask().send({});
       expect(res.status, `${method} ${path}`).toBe(403);
+      const named = await ask()
+        .set('x-on-behalf-of-user-id', 'test-user-id')
+        .send({});
+      expect(named.status, `${method} ${path} by name`).toBe(403);
     }
     expect(coachService.getCoachSettings).not.toHaveBeenCalled();
   });
@@ -194,6 +244,29 @@ describe('coach routes', () => {
       .post('/api/v2/coaches/read')
       .send({ coach_id: 'not-a-uuid' });
     expect(bad.status).toBe(400);
+  });
+
+  it('marks a thread read up to a message, and refuses a bad message id', async () => {
+    const coachId = '6f1f3b0e-1c5a-4a64-8f2e-2a8b9d1c0e11';
+    const messageId = '0b8c5d0a-52f4-4f0e-9d0e-6a4f1f1f2c22';
+    vi.mocked(coachService.markThreadRead).mockClear();
+    vi.mocked(coachService.markThreadRead).mockResolvedValue({
+      total: 1,
+      by_coach: [],
+    });
+    const ok = await request(app).post('/api/v2/coaches/read').send({
+      coach_id: coachId.toUpperCase(),
+      up_to_message_id: messageId,
+    });
+    expect(ok.status).toBe(200);
+    expect(
+      vi.mocked(coachService.markThreadRead).mock.calls[0]?.slice(1)
+    ).toEqual([coachId, messageId]);
+    const bad = await request(app)
+      .post('/api/v2/coaches/read')
+      .send({ coach_id: coachId, up_to_message_id: 'history-0' });
+    expect(bad.status).toBe(400);
+    expect(coachService.markThreadRead).toHaveBeenCalledTimes(1);
   });
 
   const customBody = {

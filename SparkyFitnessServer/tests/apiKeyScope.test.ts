@@ -69,6 +69,18 @@ describe('isRequestAllowedForReadOnlyKey (#2678)', () => {
     expect(
       isRequestAllowedForReadOnlyKey('POST', '/api/foods/scan-label')
     ).toBe(true);
+    expect(
+      isRequestAllowedForReadOnlyKey('POST', '/api/v2/training-planner/suggest')
+    ).toBe(true);
+    expect(
+      isRequestAllowedForReadOnlyKey('POST', '/api/v2/hybrid-race/last-attempt')
+    ).toBe(true);
+    expect(
+      isRequestAllowedForReadOnlyKey('POST', '/api/v2/training-planner/apply')
+    ).toBe(false);
+    expect(
+      isRequestAllowedForReadOnlyKey('POST', '/api/v2/training-planner/undo')
+    ).toBe(false);
     expect(isRequestAllowedForReadOnlyKey('POST', '/api/chat')).toBe(false);
     expect(isRequestAllowedForReadOnlyKey('POST', '/api/mcp')).toBe(false);
   });

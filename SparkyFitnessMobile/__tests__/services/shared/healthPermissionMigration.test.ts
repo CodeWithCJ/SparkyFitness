@@ -31,6 +31,70 @@ describe('migrateEnabledMetricPermissionsIfNeeded', () => {
     jest.clearAllMocks();
   });
 
+  test('read-only repair cannot mark the full Android permission migration complete', async () => {
+    loadHealthPreference.mockResolvedValue(5);
+    requestHealthPermissions.mockResolvedValue(true);
+    const params = {
+      healthMetricStates: { isStepsSyncEnabled: true },
+      metrics,
+      loadHealthPreference,
+      saveHealthPreference,
+      requestHealthPermissions,
+      logTag: '[test]',
+    };
+    const steps = { accessType: 'read', recordType: 'Steps' };
+    await expect(
+      migrateEnabledMetricPermissionsIfNeeded({ ...params, readOnly: true })
+    ).resolves.toBe(true);
+    expect(requestHealthPermissions).toHaveBeenCalledWith([steps]);
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+    const weight = { accessType: 'write' as const, recordType: 'Weight' };
+    await migrateEnabledMetricPermissionsIfNeeded({
+      ...params,
+      extraPermissions: [weight],
+    });
+    expect(requestHealthPermissions).toHaveBeenLastCalledWith([steps, weight]);
+    expect(saveHealthPreference).toHaveBeenCalledWith(
+      'healthPermissionsVersion',
+      6
+    );
+  });
+
+  test('a paused upgrade still requests missing workout permissions on approval', async () => {
+    let version = 5;
+    loadHealthPreference.mockImplementation(async () => version);
+    saveHealthPreference.mockImplementation(async (_, next) => {
+      version = next;
+    });
+    requestHealthPermissions.mockResolvedValue(true);
+    const optional = {
+      accessType: 'read' as const,
+      recordType: 'ElevationGained',
+    };
+    const params = {
+      metrics: [{ ...metrics[0]!, optionalPermissions: [optional] }],
+      loadHealthPreference,
+      saveHealthPreference,
+      requestHealthPermissions,
+      getGrantedHealthPermissions: async () => metrics[0]!.permissions,
+      logTag: '[test]',
+    };
+    await migrateEnabledMetricPermissionsIfNeeded({
+      ...params,
+      healthMetricStates: null,
+    });
+    expect(version).toBe(5);
+    expect(requestHealthPermissions).not.toHaveBeenCalled();
+    await migrateEnabledMetricPermissionsIfNeeded({
+      ...params,
+      healthMetricStates: { isExerciseSessionSyncEnabled: true },
+    });
+    expect(requestHealthPermissions).toHaveBeenCalledWith(
+      expect.arrayContaining([optional])
+    );
+    expect(version).toBe(6);
+  });
+
   test('skips migration when the stored version is current', async () => {
     loadHealthPreference.mockResolvedValue(6);
 

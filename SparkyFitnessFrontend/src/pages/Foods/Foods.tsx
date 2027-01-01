@@ -43,8 +43,9 @@ import {
   DropdownMenuLabel,
 } from '@/components/ui/dropdown-menu';
 import FoodUnitSelector from '@/components/FoodUnitSelector';
+import FoodSourceCredit from '@/components/FoodSourceCredit';
 import MealManagement from './MealManagement';
-import MealPlanCalendar from './MealPlanCalendar';
+import { MealPlanSection } from '@/components/mealPlanner/MealPlanSection';
 import CustomFoodForm from '@/components/FoodSearch/CustomFoodForm';
 import { Meal, MealFilter } from '@/types/meal';
 import { useFoodDatabaseManager } from '@/hooks/Foods/useFoodDatabaseManager';
@@ -426,6 +427,7 @@ const FoodDatabaseManager = () => {
                   traces={food.default_variant?.traces}
                 />
                 <FoodHealthBadges healthScore={food.health_score} />
+                <FoodSourceCredit providerType={food.provider_type} />
               </div>
             </div>
           );
@@ -905,7 +907,7 @@ const FoodDatabaseManager = () => {
       <MealManagement />
 
       {/* Meal Plan Calendar Section */}
-      <MealPlanCalendar />
+      <MealPlanSection />
 
       <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
         <DialogContent
@@ -1037,6 +1039,7 @@ const FoodDatabaseManager = () => {
               </div>
             </DialogDescription>
             <FoodHealthBadges healthScore={viewingFood?.health_score} />
+            <FoodSourceCredit providerType={viewingFood?.provider_type} />
           </DialogHeader>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6">

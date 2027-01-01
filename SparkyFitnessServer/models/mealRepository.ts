@@ -1,4 +1,4 @@
-import { getClient } from '../db/poolManager.js';
+import { getClient, getSystemClient } from '../db/poolManager.js';
 import { lockImageSnapshotSource } from './diaryImageSnapshotLock.js';
 import { sanitizeNotes } from '@workspace/shared';
 import type { PoolClient } from 'pg';
@@ -609,6 +609,8 @@ async function getMealPlanEntries(
         mp.variant_id, 
         mp.quantity, 
         mp.unit,
+        mp.logged_food_entry_id,
+        mp.logged_food_entry_meal_id,
         mp.plan_date,  
         mt.name AS meal_type, 
         mp.meal_type_id,
@@ -721,6 +723,7 @@ async function getMealPlanEntryById(planId: string, userId: string) {
         mp.quantity, 
         mp.unit,
         mp.plan_date, 
+        mp.is_template,
         mt.name AS meal_type, 
         mp.meal_type_id,
         m.name AS meal_name,
@@ -1107,6 +1110,23 @@ async function getMealDeletionImpact(mealId: string, userId: string) {
         usage.usedByOtherUsers = true;
       } else {
         usage.usedByCurrentUser = true;
+      }
+    }
+    if (!usage.usedByOtherUsers) {
+      // Other accounts' planner lines are hidden from this client by RLS and
+      // cascade away with the meal, so only a count crosses the boundary.
+      const system = await getSystemClient();
+      try {
+        const {
+          rows: [planned],
+        } = await system.query(
+          `SELECT count(*) AS lines FROM meal_plans
+            WHERE meal_id = $1 AND user_id != $2`,
+          [mealId, userId]
+        );
+        if (Number(planned?.lines) > 0) usage.usedByOtherUsers = true;
+      } finally {
+        system.release();
       }
     }
     return usage;

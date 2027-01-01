@@ -261,9 +261,9 @@ export async function upsertHealthMetricSamplesWithClient(
 // 2. Vitals Entries
 
 /**
- * A device glitch (systolic 310, diastolic 4) would hit the table's range
- * check and abort the rest of a provider's batch, so the impossible value is
- * dropped with a warning and the rest of the row is kept.
+ * A device glitch (systolic 310, diastolic 4, pulse 0) would hit the table's
+ * range checks and abort the rest of a provider's batch, so the impossible
+ * value is dropped with a warning and the rest of the row is kept.
  */
 function withoutImpossibleBloodPressure(
   entry: VitalsEntriesInitializer
@@ -274,15 +274,28 @@ function withoutImpossibleBloodPressure(
     typeof systolic === 'number' && (systolic < 30 || systolic > 300);
   const diastolicBad =
     typeof diastolic === 'number' && (diastolic < 10 || diastolic > 200);
-  if (!systolicBad && !diastolicBad) return entry;
-  log(
-    'warn',
-    `vitals: dropped an impossible blood pressure value (${systolic}/${diastolic}) from ${entry.source_provider}.`
-  );
+  const pulse = entry.pulse_bpm;
+  const pulseBad =
+    typeof pulse === 'number' &&
+    !(Math.round(pulse) >= 25 && Math.round(pulse) <= 250);
+  if (!systolicBad && !diastolicBad && !pulseBad) return entry;
+  if (systolicBad || diastolicBad) {
+    log(
+      'warn',
+      `vitals: dropped an impossible blood pressure value (${systolic}/${diastolic}) from ${entry.source_provider}.`
+    );
+  }
+  if (pulseBad) {
+    log(
+      'warn',
+      `vitals: dropped an impossible pulse (${pulse}) from ${entry.source_provider}.`
+    );
+  }
   return {
     ...entry,
     systolic_mmhg: systolicBad ? null : systolic,
     diastolic_mmhg: diastolicBad ? null : diastolic,
+    pulse_bpm: pulseBad ? null : pulse,
   };
 }
 
@@ -1053,6 +1066,31 @@ export async function getDailyHealthMetrics(
  * Each value is already that source's own full total, so sources are never
  * combined.
  */
+export async function getGarminStepGoalsByDateRange(
+  userId: string,
+  actingUserId: string,
+  startDate: string,
+  endDate: string
+): Promise<Record<string, number>> {
+  const client = await getClient(actingUserId);
+  try {
+    const { rows } = (await client.query(
+      `SELECT entry_date::text, step_goal
+       FROM daily_health_metrics
+       WHERE user_id = $1
+         AND source_provider = 'garmin'
+         AND step_goal > 0
+         AND entry_date BETWEEN $2 AND $3`,
+      [userId, startDate, endDate]
+    )) as { rows: { entry_date: string; step_goal: number }[] };
+    return Object.fromEntries(
+      rows.map((row) => [row.entry_date, row.step_goal])
+    );
+  } finally {
+    client.release();
+  }
+}
+
 export async function getDeviceTotalCaloriesByDateRange(
   userId: string,
   actingUserId: string,

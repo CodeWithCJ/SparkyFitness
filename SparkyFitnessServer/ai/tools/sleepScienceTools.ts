@@ -139,7 +139,7 @@ export function buildSleepScienceTools(userId: string, tz: string) {
   return {
     sparky_get_sleep_science: tool({
       description:
-        'Read sleep-science analytics: sleep debt (sleep_debt), MCTQ chronotype stats (mctq_stats), daily sleep need for a date (daily_need), circadian energy curve (energy_curve), chronotype summary (chronotype), data sufficiency check (data_sufficiency), Recovery, Strain and Sleep scores for a date with what moved them (daily_scores), and recalculate the baseline sleep need (recalculate_baseline). Mostly read-only; recalculate_baseline persists an updated baseline.',
+        'Read sleep-science analytics: sleep debt (sleep_debt), MCTQ chronotype stats (mctq_stats), daily sleep need for a date (daily_need), circadian energy curve (energy_curve), chronotype summary (chronotype), data sufficiency check (data_sufficiency), 7-night Recovery, Strain and Sleep scores for a date with what moved them (daily_scores), and recalculate the baseline sleep need (recalculate_baseline). Mostly read-only; recalculate_baseline persists an updated baseline.',
       inputSchema: sleepScienceInput,
       execute: async (rawArgs) => {
         const normalized = normalizeActionArgs(
@@ -289,7 +289,7 @@ export function buildSleepScienceTools(userId: string, tz: string) {
               const lines = [
                 `# Daily Scores (${scores.date})`,
                 '',
-                `- Recovery: ${show(scores.recovery.score, scores.recovery.status)}`,
+                `- 7-night Recovery: ${show(scores.recovery.score, scores.recovery.status)}`,
                 `- Strain: ${show(scores.strain.score, scores.strain.status)}${
                   scores.strain.score === null
                     ? ''
@@ -311,12 +311,12 @@ export function buildSleepScienceTools(userId: string, tz: string) {
               if (factors.length > 0) {
                 lines.push(
                   '',
-                  `Recovery factors (0-100): ${factors.map(([k, v]) => `${k} ${v}`).join(', ')}`
+                  `7-night Recovery factors (0-100): ${factors.map(([k, v]) => `${k} ${v}`).join(', ')}`
                 );
               }
               if (scores.recovery.readiness.warnings?.length) {
                 lines.push(
-                  `Recovery is capped by: ${scores.recovery.readiness.warnings.join(', ')} well above the usual.`
+                  `7-night Recovery is capped by: ${scores.recovery.readiness.warnings.join(', ')} well above the usual.`
                 );
               }
               if (scores.recovery.readiness.overreachingPattern) {

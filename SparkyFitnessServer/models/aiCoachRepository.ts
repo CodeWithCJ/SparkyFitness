@@ -315,6 +315,24 @@ async function getLastDayWithSignal(
   }
 }
 
+/** The "What affects me" findings a coach has already mentioned, by insight id. */
+async function listMentionedInsights(userId: string): Promise<Set<string>> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT DISTINCT template_params->>'insight' AS insight
+       FROM coach_nudges
+       WHERE user_id = $1 AND template_params->>'insight' IS NOT NULL`,
+      [userId]
+    );
+    return new Set(
+      (result.rows as { insight: string }[]).map((row) => row.insight)
+    );
+  } finally {
+    client.release();
+  }
+}
+
 /** The direction each of a coach's rules last reported after `afterDay`, for
  * messages about a link between two things (`template_params.sign`). */
 async function getLastSignsByRule(
@@ -532,13 +550,22 @@ async function listOpenQuestions(userId: string, localDay: string) {
   }
 }
 
-async function markRead(userId: string, coachId: string): Promise<void> {
+/** Marks a coach's messages read, up to and including one chat message when it
+ * is given. A nudge and its chat row are saved with the same time. */
+async function markRead(
+  userId: string,
+  coachId: string,
+  upToMessageId: string | null = null
+): Promise<void> {
   const client = await getClient(userId);
   try {
     await client.query(
       `UPDATE coach_nudges SET read_at = now()
-       WHERE user_id = $1 AND coach_id = $2 AND read_at IS NULL`,
-      [userId, coachId]
+       WHERE user_id = $1 AND coach_id = $2 AND read_at IS NULL
+         AND ($3::uuid IS NULL
+              OR created_at <= (SELECT max(h.created_at) FROM sparky_chat_history h
+                                WHERE h.id = $3::uuid AND h.user_id = $1))`,
+      [userId, coachId, upToMessageId]
     );
   } finally {
     client.release();
@@ -1031,6 +1058,7 @@ export default {
   getNudgeKeysForDay,
   getLastSignsByRule,
   getLastDayWithSignal,
+  listMentionedInsights,
   findNudgedExerciseEntryIds,
   getNudge,
   listNudgeStates,

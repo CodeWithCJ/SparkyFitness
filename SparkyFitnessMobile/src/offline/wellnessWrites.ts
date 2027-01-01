@@ -101,6 +101,9 @@ export async function saveDailyCustomMeasurement(
       categoryId: payload.category_id,
       value: payload.value,
       source: payload.source,
+      ...(payload.expected_unit !== undefined && {
+        expectedUnit: payload.expected_unit,
+      }),
       ...(category && { category }),
     },
     send,

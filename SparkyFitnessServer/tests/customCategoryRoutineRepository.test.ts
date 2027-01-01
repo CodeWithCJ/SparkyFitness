@@ -37,6 +37,8 @@ describe('custom category routine columns in the repository', () => {
 
   it('selects the routine columns in getCustomCategories', async () => {
     await measurementRepository.getCustomCategories('user-1');
+    expect(calls[0].sql).toContain('is_archived');
+    expect(calls[0].sql.split('WHERE')[1]).not.toContain('is_archived');
     expect(calls[0].sql).toContain('is_routine');
     expect(calls[0].sql).toContain('routine_group');
     expect(calls[0].sql).toContain('notes');
@@ -90,6 +92,7 @@ describe('custom category routine columns in the repository', () => {
     expect(sql).not.toContain('notes =');
     expect(sql).not.toContain('reminder_times =');
     expect(sql).not.toContain('is_routine =');
+    expect(sql).not.toContain('is_archived =');
     expect(params?.[8]).toBeNull();
     expect(params?.[9]).toBeNull();
     // Legacy fields keep their fixed positions.
@@ -98,6 +101,51 @@ describe('custom category routine columns in the repository', () => {
     expect(params?.[5]).toBe('user-1');
     expect(params?.[6]).toBe('cat-1');
     expect(params?.[7]).toBe('user-1');
+  });
+
+  it('archives with the acting user and restores without rewriting routine fields', async () => {
+    expect(
+      await measurementRepository.archiveCustomCategory(
+        'cat-1',
+        'owner',
+        'actor'
+      )
+    ).toBe(true);
+    expect(calls[0].sql).toContain('is_archived = true');
+    expect(calls[0].sql).toContain('updated_by_user_id = $3');
+    expect(calls[0].sql).toContain('WHERE id = $1 AND user_id = $2');
+    expect(calls[0].params).toEqual(['cat-1', 'owner', 'actor']);
+    await measurementRepository.updateCustomCategory(
+      'cat-1',
+      'owner',
+      'actor',
+      { is_archived: false }
+    );
+    expect(calls[1].sql).toContain('is_archived = $9');
+    expect(calls[1].params?.[8]).toBe(false);
+    expect(calls[1].sql).not.toContain('is_routine =');
+    expect(calls[1].sql).toContain('display_name = COALESCE($2, display_name)');
+    await measurementRepository.updateCustomCategory(
+      'cat-1',
+      'owner',
+      'actor',
+      { display_name: null, is_archived: false }
+    );
+    expect(calls[2].sql).toContain('display_name = $2::text');
+    expect(calls[2].params?.[1]).toBeNull();
+    expect(calls[2].params?.[8]).toBe(false);
+    expect(calls[2].sql).not.toContain('AND is_archived = true');
+
+    await measurementRepository.updateCustomCategory(
+      'cat-1',
+      'owner',
+      'actor',
+      { display_name: null, is_archived: false },
+      { requireArchived: true }
+    );
+    expect(calls[3].sql).toContain('display_name = $2::text');
+    expect(calls[3].params?.[1]).toBeNull();
+    expect(calls[3].sql).toContain('AND is_archived = true');
   });
 
   it('sets is_routine when the update carries it', async () => {
@@ -179,8 +227,9 @@ describe('habitRepository.getRoutinesForDay', () => {
         { category_id: 'r-brush', entry_date: '2026-06-24', value: 'true' },
         { category_id: 'r-brush', entry_date: '2026-06-25', value: 'true' },
         { category_id: 'r-brush', entry_date: '2026-06-26', value: 'true' },
-        // A false row on the target day is not a tick.
+        // A false row is not a tick; on the target day it is a No.
         { category_id: 'r-shave', entry_date: '2026-06-22', value: 'false' },
+        { category_id: 'r-shave', entry_date: '2026-06-26', value: 'false' },
       ],
     });
 
@@ -201,10 +250,10 @@ describe('habitRepository.getRoutinesForDay', () => {
     expect(routines[1]).toMatchObject({
       id: 'r-shave',
       due: true, // 2026-06-26 is a Friday
-      done: null,
+      done: false,
       streak: 0,
     });
-    // The measurement query has no lower bound: only true rows up to the day.
+    // No lower bound: true rows up to the day, and the day's own rows.
     const measurementCall = mockClient.query.mock.calls[1];
     const measurementParams = measurementCall[1] as unknown[];
     expect(measurementParams).toHaveLength(3);
@@ -304,7 +353,10 @@ describe('habitRepository.getRoutineForDay', () => {
         ],
       })
       .mockResolvedValueOnce({
-        rows: [{ entry_date: '2026-06-25' }, { entry_date: '2026-06-26' }],
+        rows: [
+          { entry_date: '2026-06-25', value: 'true' },
+          { entry_date: '2026-06-26', value: 'true' },
+        ],
       });
 
     const routine = await habitRepository.getRoutineForDay(
@@ -323,6 +375,7 @@ describe('habitRepository.getRoutineForDay', () => {
     });
     const [categorySql, categoryParams] = mockClient.query.mock.calls[0];
     expect(categorySql).toContain('is_routine = true');
+    expect(categorySql).toContain('NOT is_archived');
     expect(categorySql).toContain("data_type = 'boolean'");
     expect(categorySql).toContain('user_id = $2');
     expect(categorySql).toContain('name <> ALL($3::text[])');
@@ -345,6 +398,74 @@ describe('habitRepository.getRoutineForDay', () => {
       habitRepository.getRoutineForDay('user-1', 'r-1', '2026-06-26')
     ).resolves.toBeNull();
     expect(mockClient.query).toHaveBeenCalledTimes(1);
+    expect(mockClient.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('habitRepository.getRoutineAnswers', () => {
+  let mockClient: {
+    query: ReturnType<typeof vi.fn>;
+    release: ReturnType<typeof vi.fn>;
+  };
+
+  beforeEach(() => {
+    mockClient = {
+      query: vi.fn(),
+      release: vi.fn(),
+    };
+    vi.mocked(getClient).mockResolvedValue(mockClient as never);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('excludes archived routines when loading routine answers for insights', async () => {
+    mockClient.query
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'r-brush',
+            name: 'brush_teeth',
+            display_name: 'Brush teeth',
+            is_routine: true,
+            routine_group: 'Care',
+            notes: null,
+            schedule_type: 'daily',
+            schedule_days_of_week: null,
+            schedule_interval_days: null,
+            schedule_start_date: null,
+            reminder_times: null,
+            first_answer_date: '2026-06-01',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            category_id: 'r-brush',
+            entry_date: '2026-06-26',
+            value: 'true',
+          },
+        ],
+      });
+
+    const result = await habitRepository.getRoutineAnswers(
+      'user-1',
+      '2026-06-01',
+      '2026-06-26'
+    );
+
+    expect(result.routines).toHaveLength(1);
+    expect(result.answers).toHaveLength(1);
+    const [categorySql, categoryParams] = mockClient.query.mock.calls[0];
+    expect(categorySql).toContain('c.is_routine = true');
+    expect(categorySql).toContain('NOT c.is_archived');
+    expect(categorySql).toContain("c.data_type = 'boolean'");
+    expect(categoryParams).toEqual([
+      'user-1',
+      expect.arrayContaining(['menstruation_flow']),
+    ]);
     expect(mockClient.release).toHaveBeenCalledTimes(1);
   });
 });

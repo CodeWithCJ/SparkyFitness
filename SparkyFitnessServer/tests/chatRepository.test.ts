@@ -196,7 +196,7 @@ describe('chatRepository.getChatHistoryByUserId', () => {
       expect.stringContaining(
         "COALESCE(metadata->>'account_user_id', user_id::text) = $2"
       ),
-      ['user-1', 'user-1', '']
+      ['user-1', 'user-1', null, '']
     );
     expect(result).toEqual(mockRows);
   });
@@ -294,6 +294,34 @@ describe('chatRepository.getActiveVisionAiServiceSetting', () => {
     mockClient.query.mock.calls.some(([sql]: [string]) =>
       sql.includes('default_vision_ai_service_id FROM global_settings')
     );
+
+  it('never holds one pooled client while it takes another', async () => {
+    let held = 0;
+    let mostHeld = 0;
+    vi.mocked(getClient).mockImplementation(async () => {
+      held += 1;
+      mostHeld = Math.max(mostHeld, held);
+      return mockClient;
+    });
+    mockClient.release.mockImplementation(() => {
+      held -= 1;
+    });
+    // No pointers set, and every service lookup finds the global service.
+    mockClient.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM user_preferences')) {
+        return { rows: [{ active_ai_service_id: null }] };
+      }
+      if (sql.includes('FROM global_settings')) {
+        return { rows: [{ default_vision_ai_service_id: null }] };
+      }
+      return { rows: [globalTextRow()] };
+    });
+
+    await chatRepository.getActiveVisionAiServiceSetting('user-1');
+
+    expect(mostHeld).toBe(1);
+    expect(held).toBe(0);
+  });
 
   it('returns the per-user vision override when its service is active', async () => {
     mockClient.query

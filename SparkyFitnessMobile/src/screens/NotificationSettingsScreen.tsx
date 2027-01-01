@@ -1,4 +1,5 @@
 import {
+  NotSearchable,
   SettingsTarget,
   SettingsTargetScrollView,
 } from '../components/SettingsTarget';
@@ -8,6 +9,7 @@ import { View, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
+import BottomSheetPicker from '../components/BottomSheetPicker';
 import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
 import FeaturesOffNotice from '../components/FeaturesOffNotice';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
@@ -16,6 +18,7 @@ import NotificationPermissionBanner, {
 } from '../components/NotificationPermissionBanner';
 import SegmentedControl from '../components/SegmentedControl';
 import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
+import BedtimeReminderSettings from '../components/BedtimeReminderSettings';
 import Switch from '../components/ui/Switch';
 import {
   maybePromptForExactAlarmPermission,
@@ -255,6 +258,29 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
     [setOralCareRemindersEnabled]
   );
 
+  const bowelReminderEnabled = useAppPreferencesStore(
+    (s) => s.bowelReminderEnabled
+  );
+  const setBowelReminderEnabled = useAppPreferencesStore(
+    (s) => s.setBowelReminderEnabled
+  );
+  const bowelReminderDays = useAppPreferencesStore((s) => s.bowelReminderDays);
+  const setBowelReminderDays = useAppPreferencesStore(
+    (s) => s.setBowelReminderDays
+  );
+  const handleBowelReminderToggle = useCallback(
+    async (value: boolean) => {
+      if (!value) {
+        setBowelReminderEnabled(false);
+        return;
+      }
+      const status = await requestNotificationPermission();
+      bannerRef.current?.refresh();
+      if (status === 'granted') setBowelReminderEnabled(true);
+    },
+    [setBowelReminderEnabled]
+  );
+
   const routineRemindersEnabled = useAppPreferencesStore(
     (s) => s.routineRemindersEnabled
   );
@@ -434,6 +460,7 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
   const medicationsOn = isFeatureOn('medications');
   const oralCareOn = isFeatureOn('oralCare');
   const routinesOn = isFeatureOn('routines');
+  const bowelOn = isFeatureOn('bowelTracking');
   const { isConnected } = useServerConnection();
   const featuresOffNoticeAt = !fastingOn
     ? 'fasting'
@@ -441,9 +468,11 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
       ? 'medications'
       : !oralCareOn
         ? 'oralCare'
-        : !routinesOn
-          ? 'routines'
-          : null;
+        : !bowelOn
+          ? 'bowel'
+          : !routinesOn
+            ? 'routines'
+            : null;
   const featuresOffNotice = (
     <FeaturesOffNotice
       className="mb-4"
@@ -886,6 +915,59 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
         )}
 
         {notificationsEnabled &&
+          featuresOffNoticeAt === 'bowel' &&
+          featuresOffNotice}
+
+        {notificationsEnabled && bowelOn && (
+          <SettingsRowGroup
+            title={t('notificationSettings.bowel', {
+              defaultValue: 'Bowel movements',
+            })}
+          >
+            <SettingsTarget id="bowelReminder">
+              <SettingsRow
+                title={t('notificationSettings.bowelReminder', {
+                  defaultValue: 'Check-in reminder',
+                })}
+                subtitle={t('notificationSettings.bowelReminderSubtitle', {
+                  defaultValue:
+                    'A discreet nudge after days with nothing logged',
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    accessibilityLabel={t(
+                      'notificationSettings.bowelReminder',
+                      { defaultValue: 'Check-in reminder' }
+                    )}
+                    value={bowelReminderEnabled}
+                    onValueChange={handleBowelReminderToggle}
+                  />
+                }
+              />
+            </SettingsTarget>
+            {bowelReminderEnabled && (
+              <NotSearchable reason="Part of the check-in reminder setting">
+                <BottomSheetPicker
+                  value={bowelReminderDays}
+                  title={t('notificationSettings.bowelReminderDays', {
+                    defaultValue: 'Remind after',
+                  })}
+                  options={[1, 2, 3, 4, 5].map((days) => ({
+                    value: days,
+                    label: t('notificationSettings.bowelReminderDaysValue', {
+                      defaultValue: '{{count}} days',
+                      count: days,
+                    }),
+                  }))}
+                  onSelect={setBowelReminderDays}
+                />
+              </NotSearchable>
+            )}
+          </SettingsRowGroup>
+        )}
+
+        {notificationsEnabled &&
           featuresOffNoticeAt === 'routines' &&
           featuresOffNotice}
 
@@ -985,6 +1067,8 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
             </SettingsTarget>
           </SettingsRowGroup>
         )}
+
+        {notificationsEnabled && <BedtimeReminderSettings />}
       </SettingsTargetScrollView>
 
       {checkinReminderRows.sheet}

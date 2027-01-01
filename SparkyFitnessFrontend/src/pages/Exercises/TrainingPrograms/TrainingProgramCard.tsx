@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  isPausedDay,
   planMinutes,
   type ProgramStatus,
   type RunProgramResponse,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
+import WeekdayPicker from '@/components/WeekdayPicker';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -26,8 +28,8 @@ import {
   programDescription,
   programTitle,
   programWorkoutLabel,
-  weekdayLabel,
 } from '@/utils/runPrograms';
+import RideStepList from './RideStepList';
 
 /** A change older than this is history, not news. */
 const RECENT_CHANGE_MS = 14 * 24 * 3600 * 1000;
@@ -75,6 +77,7 @@ const TrainingProgramCard = ({
   const startDay = program.start_date;
   const endDay = program.end_date;
   const futureStart = startDay !== null && startDay > today;
+  const dayOff = isPausedDay(today, program.pauses);
   const fraction = status.total > 0 ? status.done / status.total : 0;
   const lastChange = program.adjustment_log.at(-1) ?? null;
   const recentChange =
@@ -96,13 +99,17 @@ const TrainingProgramCard = ({
       )}`;
     }
     return `${mark}${
-      status.program.activity === 'walk'
-        ? t('trainingPrograms.card.pickWalk', 'Walk {{number}}', {
+      status.program.activity === 'ride'
+        ? t('trainingPrograms.card.pickRide', 'Ride {{number}}', {
             number: workout.day + 1,
           })
-        : t('trainingPrograms.card.pickRun', 'Run {{number}}', {
-            number: workout.day + 1,
-          })
+        : status.program.activity === 'walk'
+          ? t('trainingPrograms.card.pickWalk', 'Walk {{number}}', {
+              number: workout.day + 1,
+            })
+          : t('trainingPrograms.card.pickRun', 'Run {{number}}', {
+              number: workout.day + 1,
+            })
     } · ${t('trainingPrograms.card.minutes', '{{minutes}} min', { minutes })}`;
   };
 
@@ -206,6 +213,12 @@ const TrainingProgramCard = ({
               />
             </div>
 
+            {status.program.activity === 'ride' &&
+            status.workout &&
+            !status.finished ? (
+              <RideStepList steps={status.workout.plan.steps} />
+            ) : null}
+
             <div className="flex flex-wrap gap-2">
               {status.finished ? (
                 <Button onClick={onRestart} disabled={busy}>
@@ -294,26 +307,16 @@ const TrainingProgramCard = ({
                 </h4>
                 <div className="space-y-2">
                   <Label>
-                    {t('trainingPrograms.card.runDays', 'Run days')}
+                    {status.program.activity === 'ride'
+                      ? t('trainingPrograms.card.rideDays', 'Ride days')
+                      : t('trainingPrograms.card.runDays', 'Run days')}
                   </Label>
-                  <div className="flex flex-wrap gap-2">
-                    {Array.from({ length: 7 }, (_, day) => {
-                      const on = program.run_days.includes(day);
-                      return (
-                        <Button
-                          key={day}
-                          type="button"
-                          size="sm"
-                          variant={on ? 'default' : 'outline'}
-                          aria-pressed={on}
-                          disabled={busy}
-                          onClick={() => onToggleDay(day)}
-                        >
-                          {weekdayLabel(day, locale)}
-                        </Button>
-                      );
-                    })}
-                  </div>
+                  <WeekdayPicker
+                    label={t('trainingPrograms.card.runDays', 'Run days')}
+                    days={program.run_days}
+                    disabled={busy}
+                    onToggle={onToggleDay}
+                  />
                   <p className="text-xs text-muted-foreground">
                     {program.run_days.length > 0
                       ? t(
@@ -359,17 +362,22 @@ const TrainingProgramCard = ({
                           'Starts {{date}}. Nothing shows in the Diary before then.',
                           { date: dayText(startDay) }
                         )
-                      : startDay
+                      : dayOff
                         ? t(
-                            'trainingPrograms.card.startDayPast',
-                            'Started {{date}}. Your next workout is scheduled from today.',
-                            { date: dayText(startDay) }
+                            'trainingPrograms.card.startDayOff',
+                            'Your next workout waits until your time off ends.'
                           )
-                        : t(
-                            'trainingPrograms.card.startDayToday',
-                            'Starts today, {{date}}. Pick a later date if you want to begin then.',
-                            { date: dayText(today) }
-                          )}
+                        : startDay
+                          ? t(
+                              'trainingPrograms.card.startDayPast',
+                              'Started {{date}}. Your next workout is scheduled from today.',
+                              { date: dayText(startDay) }
+                            )
+                          : t(
+                              'trainingPrograms.card.startDayToday',
+                              'Starts today, {{date}}. Pick a later date if you want to begin then.',
+                              { date: dayText(today) }
+                            )}
                   </p>
                 </div>
 

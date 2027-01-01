@@ -1,5 +1,7 @@
 import type { TFunction } from 'i18next';
 import type {
+  RunnerDaysNote,
+  RunnerPhaseKind,
   TrainerFocus,
   WorkoutSplitExercise,
   WorkoutSplitGoal,
@@ -57,6 +59,18 @@ export function splitName(t: TFunction, id: string): string {
     case 'push_pull_legs_3_home':
       return t('workoutSplits.splits.push_pull_legs_3_home.name', {
         defaultValue: 'Push / pull / legs, 3 days',
+      });
+    case 'runner_strength_2':
+      return t('workoutSplits.splits.runner_strength_2.name', {
+        defaultValue: 'Strength for runners, 2 days',
+      });
+    case 'runner_strength_2_garage':
+      return t('workoutSplits.splits.runner_strength_2_garage.name', {
+        defaultValue: 'Strength for runners, 2 days',
+      });
+    case 'runner_strength_2_home':
+      return t('workoutSplits.splits.runner_strength_2_home.name', {
+        defaultValue: 'Strength for runners, 2 days',
       });
     default:
       return id;
@@ -126,6 +140,21 @@ export function splitDescription(t: TFunction, id: string): string {
         defaultValue:
           'Push, pull and legs once each, three days a week. Needs dumbbells, a bench and a pull-up bar.',
       });
+    case 'runner_strength_2':
+      return t('workoutSplits.splits.runner_strength_2.description', {
+        defaultValue:
+          'Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Uses a barbell, dumbbells, machines and cables.',
+      });
+    case 'runner_strength_2_garage':
+      return t('workoutSplits.splits.runner_strength_2_garage.description', {
+        defaultValue:
+          'Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Needs a barbell, squat rack, dumbbells and a step.',
+      });
+    case 'runner_strength_2_home':
+      return t('workoutSplits.splits.runner_strength_2_home.description', {
+        defaultValue:
+          'Two short sessions a week beside your running, mostly one leg at a time so dumbbells are enough. Take three seconds to lower each lift to keep it hard. Starts with three easy weeks and eases off before a race. Needs dumbbells and a bench or step.',
+      });
     default:
       return '';
   }
@@ -182,6 +211,14 @@ export function sessionName(t: TFunction, id: string): string {
       return t('workoutSplits.sessions.arms', { defaultValue: 'Arms' });
     case 'legs':
       return t('workoutSplits.sessions.legs', { defaultValue: 'Legs' });
+    case 'runner_a':
+      return t('workoutSplits.sessions.runner_a', {
+        defaultValue: 'Strength A',
+      });
+    case 'runner_b':
+      return t('workoutSplits.sessions.runner_b', {
+        defaultValue: 'Strength B',
+      });
     default:
       return id;
   }
@@ -192,10 +229,20 @@ export const levelLabel = (t: TFunction, level: WorkoutSplitLevel): string =>
     ? t('workoutSplits.level.beginner', { defaultValue: 'Beginner' })
     : t('workoutSplits.level.intermediate', { defaultValue: 'Intermediate' });
 
-export const goalLabel = (t: TFunction, goal: WorkoutSplitGoal): string =>
-  goal === 'muscle'
-    ? t('workoutSplits.goal.muscle', { defaultValue: 'Build muscle' })
-    : t('workoutSplits.goal.strength', { defaultValue: 'Gain strength' });
+export const goalLabel = (t: TFunction, goal: WorkoutSplitGoal): string => {
+  switch (goal) {
+    case 'muscle':
+      return t('workoutSplits.goal.muscle', { defaultValue: 'Build muscle' });
+    case 'strength':
+      return t('workoutSplits.goal.strength', {
+        defaultValue: 'Gain strength',
+      });
+    case 'running':
+      return t('workoutSplits.goal.running', {
+        defaultValue: 'Strength for running',
+      });
+  }
+};
 
 export const venueLabel = (t: TFunction, venue: WorkoutSplitVenue): string => {
   switch (venue) {
@@ -218,21 +265,33 @@ export const exerciseTarget = (
   exercise: WorkoutSplitExercise
 ): string => {
   if (exercise.durationSeconds !== undefined) {
-    return t('workoutSplits.target.hold', {
-      sets: exercise.sets,
-      seconds: exercise.durationSeconds,
-      defaultValue: '{{sets}} x {{seconds}} s',
-    });
+    return exercise.eachSide
+      ? t('workoutSplits.target.holdEachSide', {
+          sets: exercise.sets,
+          seconds: exercise.durationSeconds,
+          defaultValue: '{{sets}} x {{seconds}} s each side',
+        })
+      : t('workoutSplits.target.hold', {
+          sets: exercise.sets,
+          seconds: exercise.durationSeconds,
+          defaultValue: '{{sets}} x {{seconds}} s',
+        });
   }
   const reps =
     exercise.repGoal !== undefined
       ? `${exercise.reps}-${exercise.repGoal}`
       : String(exercise.reps);
-  return t('workoutSplits.target.reps', {
-    sets: exercise.sets,
-    reps,
-    defaultValue: '{{sets}} x {{reps}}',
-  });
+  return exercise.eachSide
+    ? t('workoutSplits.target.repsEachSide', {
+        sets: exercise.sets,
+        reps,
+        defaultValue: '{{sets}} x {{reps}} each side',
+      })
+    : t('workoutSplits.target.reps', {
+        sets: exercise.sets,
+        reps,
+        defaultValue: '{{sets}} x {{reps}}',
+      });
 };
 
 export const focusLabel = (t: TFunction, focus: TrainerFocus): string => {
@@ -249,3 +308,60 @@ export const focusLabel = (t: TFunction, focus: TrainerFocus): string => {
       return t('workoutSplits.focus.legs', { defaultValue: 'Legs' });
   }
 };
+
+/** The days suggested beside someone's runs, in words. */
+export const runnerDaysText = (t: TFunction, note: RunnerDaysNote): string => {
+  switch (note) {
+    case 'fit':
+      return t('workoutSplits.runner.daysFit', {
+        defaultValue:
+          'Picked to suit your runs: never on your long run or the day before it.',
+      });
+    case 'one':
+      return t('workoutSplits.runner.daysOne', {
+        defaultValue:
+          'Only one session fits beside your runs, so one is suggested.',
+      });
+    case 'none':
+      return t('workoutSplits.runner.daysNone', {
+        defaultValue:
+          'No session fits beside your runs. Pick the days that suit you best.',
+      });
+    case 'noRuns':
+      return t('workoutSplits.runner.daysNoRuns', {
+        defaultValue:
+          'You have no run days set, so these are just well apart. Pick days that are not before a hard or long run.',
+      });
+  }
+};
+
+/** The parts of a runner's program; saved with the plans it makes. */
+export const runnerPhaseTexts = (
+  t: TFunction
+): Record<RunnerPhaseKind, { name: string; note: string }> => ({
+  learn: {
+    name: t('workoutSplits.runner.phase.learn.name', {
+      defaultValue: 'First weeks',
+    }),
+    note: t('workoutSplits.runner.phase.learn.note', {
+      defaultValue:
+        'Light sets of 8 to learn the lifts. Every set should feel easy.',
+    }),
+  },
+  build: {
+    name: t('workoutSplits.runner.phase.build.name', {
+      defaultValue: 'Full program',
+    }),
+    note: t('workoutSplits.runner.phase.build.note', {
+      defaultValue: 'Heavy for few reps. Stop each set with about 2 reps left.',
+    }),
+  },
+  taper: {
+    name: t('workoutSplits.runner.phase.taper.name', {
+      defaultValue: 'Before the race',
+    }),
+    note: t('workoutSplits.runner.phase.taper.note', {
+      defaultValue: 'One session a week with half the sets.',
+    }),
+  },
+});

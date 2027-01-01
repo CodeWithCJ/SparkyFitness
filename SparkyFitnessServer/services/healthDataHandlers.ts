@@ -1,4 +1,10 @@
+import { assertSleepStageCount } from '../utils/sleepStageLimits.js';
+import {
+  checkInWeight,
+  checkInBodyFat,
+} from '../schemas/measurementSchemas.js';
 import { log } from '../config/logging.js';
+import { isConvertibleCustomUnit } from '@workspace/shared';
 import { dbContextStorage } from '../db/poolManager.js';
 import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
 import measurementRepository, {
@@ -29,6 +35,7 @@ import {
   type SyncedBloodPressureReading,
 } from './bloodPressureSyncService.js';
 import {
+  addDays,
   computeTimeInZones,
   bucketsFromAppleWorkoutZones,
   appleWorkoutZonesFromWire,
@@ -80,6 +87,7 @@ import {
   resolveRecordZone,
   todayInZone,
   SYNCED_MEDICATION_SOURCE,
+  unreadablePackedField,
 } from '@workspace/shared';
 
 /**
@@ -290,6 +298,7 @@ function sanitizeHealthConnectSleepStageEvents(stageEvents: any) {
   if (!Array.isArray(stageEvents)) {
     return [];
   }
+  assertSleepStageCount(stageEvents.length);
   return stageEvents.reduce((sanitized, stageEvent) => {
     if (!stageEvent || typeof stageEvent !== 'object') {
       return sanitized;
@@ -650,29 +659,38 @@ function prepareCheckInMeasurement(
   const canonical = TYPE_ALIASES[entry.type] ?? entry.type;
   switch (canonical) {
     case 'steps': {
-      const stepValue = parseInt(entry.value, 10);
-      if (isNaN(stepValue) || !Number.isInteger(stepValue)) {
+      const raw: unknown = entry.value;
+      const parsed = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+      if (typeof parsed !== 'number' || !Number.isFinite(parsed)) {
         return { error: 'Invalid value for step. Must be an integer.' };
+      }
+      // Keep truncating fractional totals from imports, but require the whole
+      // value to be numeric so a string like "12abc" cannot become 12 steps.
+      const stepValue = Math.trunc(parsed);
+      // Reject overflow before taking the daily maximum. Otherwise one bad
+      // count can abort the entire check-in batch at the PostgreSQL integer cast.
+      if (stepValue < -2_147_483_648 || stepValue > 2_147_483_647) {
+        return { error: 'Step count is outside the supported integer range.' };
       }
       return { measurements: { steps: stepValue } };
     }
     case 'weight': {
-      const numericValue = parseFloat(entry.value);
-      if (isNaN(numericValue) || numericValue <= 0) {
+      const weight = checkInWeight.safeParse(entry.value);
+      if (!weight.success) {
         return {
           error: `Invalid value for ${entry.type}. Must be a positive number.`,
         };
       }
-      return { measurements: { weight: numericValue } };
+      return { measurements: { weight: weight.data } };
     }
     case 'body_fat': {
-      const numericValue = parseFloat(entry.value);
-      if (isNaN(numericValue) || numericValue <= 0 || numericValue > 100) {
+      const fat = checkInBodyFat.safeParse(entry.value);
+      if (!fat.success) {
         return {
           error: `Invalid value for ${entry.type}. Must be greater than 0 and at most 100.`,
         };
       }
-      return { measurements: { body_fat_percentage: numericValue } };
+      return { measurements: { body_fat_percentage: fat.data } };
     }
     case 'height': {
       const heightCm = normalizeHeightForCheckIn(
@@ -750,11 +768,37 @@ function checkInEntrySource(entry: {
   return { source: source.trim() === '' ? 'manual' : source };
 }
 
-// Health Connect only exposes body water as a mass (BodyWaterMassRecord, kg),
-// while check_in_measurements stores it as body_water_percentage. The bulk
-// write calls this under its lock with the weight the day will keep. Without a
-// weight for that day the record is skipped rather than estimated from another
-// day.
+// Both kilograms and percentages can use a paired weight. Match only a real
+// instant in this upload, never the synthetic midnight of a date-only entry.
+function explicitEntryInstant(entry: {
+  timestamp?: unknown;
+  date?: unknown;
+  entry_date?: unknown;
+}): string | null {
+  const raw = entry?.timestamp ?? entry?.date ?? entry?.entry_date;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return null;
+    const date = new Date(raw);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  }
+  if (raw instanceof Date) {
+    return Number.isFinite(raw.getTime()) ? raw.toISOString() : null;
+  }
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (
+    trimmed === '' ||
+    isDayString(trimmed) ||
+    !/[T\s]\d{1,2}:\d{2}/.test(trimmed)
+  ) {
+    return null;
+  }
+  const parsed = new Date(trimmed);
+  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
+}
+
 function bodyWaterFromWeight(
   type: string,
   massKg: number,
@@ -771,8 +815,8 @@ function bodyWaterFromWeight(
       },
     };
   }
-  const percentage = Math.round((massKg / weight) * 10000) / 100;
-  if (percentage > 100) {
+  // Rounding can hide a mass just above the matched weight.
+  if (massKg > weight) {
     return {
       outcome: {
         status: 'error',
@@ -780,13 +824,14 @@ function bodyWaterFromWeight(
       },
     };
   }
+  const percentage = Math.round((massKg / weight) * 10000) / 100;
   return { measurements: { body_water_percentage: percentage } };
 }
 
 // Shared batched write for the check-in family (steps/weight/body_fat/height):
 // all valid records go through one bulkUpsertCheckInMeasurements call (one
 // client + one transaction), with same-date records merged server-side
-// (later record wins per column, matching the old sequential upserts).
+// (highest steps, last eligible value for each other column).
 /**
  * Sources whose BMR is a running daily total rather than a rate, so a value read
  * before the day ends is only part of it.
@@ -795,14 +840,7 @@ const ACCUMULATING_BMR_SOURCES = new Set(['garmin']);
 
 const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const outcomes: HandlerOutcome[] = new Array(entries.length);
-  const writes: Array<{
-    index: number;
-    entryDate: string;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    measurements: Record<string, any>;
-    source: string;
-    fromWeight?: CheckInWrite['fromWeight'];
-  }> = [];
+  const writes: Array<CheckInWrite & { index: number }> = [];
   // Garmin reports BMR as a daily *accumulation*, not a rate: `bmrKilocalories`
   // sits in the daily summary beside `totalKilocalories`, so a sync while the day
   // is still running hands back part of it. A 4am sync reported 716 kcal against a
@@ -819,7 +857,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     ACCUMULATING_BMR_SOURCES.has(entry.source.toLowerCase());
   const hasGuardedBmrWrite = entries.some(
     (e) =>
-      (e.entry?.type === 'bmr' || e.entry?.type === 'basal_metabolic_rate') &&
+      (TYPE_ALIASES[e.entry?.type] ?? e.entry?.type) === 'bmr' &&
       isAccumulatingBmrSource(e.entry)
   );
   const todayForUser = hasGuardedBmrWrite
@@ -880,6 +918,37 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     }
   }
 
+  const hasBodyWater = entries.some(({ entry }) => {
+    const type = TYPE_ALIASES[entry?.type] ?? entry?.type;
+    return type === 'body_water_mass' || type === 'body_water_percentage';
+  });
+  const uniqueWeightBySourceAndInstant = new Map<string, number | null>();
+  if (hasBodyWater) {
+    for (const { entry, parsedDate } of entries) {
+      if ((TYPE_ALIASES[entry?.type] ?? entry?.type) !== 'weight') continue;
+      const instant = explicitEntryInstant(entry);
+      if (!instant) continue;
+      const entrySource = checkInEntrySource(entry);
+      if ('error' in entrySource) continue;
+      const preparedWeight = prepareCheckInMeasurement(entry);
+      if (
+        'error' in preparedWeight ||
+        preparedWeight.measurements.weight === undefined
+      ) {
+        continue;
+      }
+      const key = `${parsedDate}\0${entrySource.source}\0${instant}`;
+      if (uniqueWeightBySourceAndInstant.has(key)) {
+        uniqueWeightBySourceAndInstant.set(key, null);
+      } else {
+        uniqueWeightBySourceAndInstant.set(
+          key,
+          preparedWeight.measurements.weight
+        );
+      }
+    }
+  }
+
   for (let i = 0; i < entries.length; i++) {
     const entrySource = checkInEntrySource(entries[i].entry);
     if ('error' in entrySource) {
@@ -887,13 +956,42 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       continue;
     }
     const { entry, parsedDate } = entries[i];
-    if ((TYPE_ALIASES[entry?.type] ?? entry?.type) === 'body_water_mass') {
+    const type = TYPE_ALIASES[entry?.type] ?? entry?.type;
+    const instant =
+      type === 'body_water_mass' || type === 'body_water_percentage'
+        ? explicitEntryInstant(entry)
+        : null;
+    const matchedWeight = instant
+      ? uniqueWeightBySourceAndInstant.get(
+          `${parsedDate}\0${entrySource.source}\0${instant}`
+        )
+      : undefined;
+    if (type === 'body_water_mass') {
       const massKg = parseFloat(entry.value);
-      if (isNaN(massKg) || massKg <= 0) {
+      if (!Number.isFinite(massKg) || massKg <= 0) {
         outcomes[i] = {
           status: 'error',
           error: `Invalid value for ${entry.type}. Must be a positive number.`,
         };
+        continue;
+      }
+      if (typeof matchedWeight === 'number') {
+        const converted = bodyWaterFromWeight(
+          entry.type,
+          massKg,
+          matchedWeight
+        );
+        if (!('measurements' in converted)) {
+          outcomes[i] = converted.outcome;
+          continue;
+        }
+        writes.push({
+          index: i,
+          entryDate: parsedDate,
+          measurements: converted.measurements,
+          bodyWaterMassKg: massKg,
+          source: entrySource.source,
+        });
         continue;
       }
       writes.push({
@@ -901,6 +999,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
         entryDate: parsedDate,
         measurements: {},
         source: entrySource.source,
+        bodyWaterMassKg: massKg,
         fromWeight: (weight) => {
           const converted = bodyWaterFromWeight(entry.type, massKg, weight);
           if ('measurements' in converted) return converted.measurements;
@@ -969,6 +1068,11 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       entryDate: entries[i].parsedDate,
       measurements: prepared.measurements,
       source: entrySource.source,
+      ...(typeof matchedWeight === 'number' &&
+        prepared.measurements.body_water_percentage !== undefined && {
+          bodyWaterMassKg:
+            (prepared.measurements.body_water_percentage * matchedWeight) / 100,
+        }),
     });
   }
   if (writes.length > 0) {
@@ -976,12 +1080,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       const written = await measurementRepository.bulkUpsertCheckInMeasurements(
         ctx.userId,
         ctx.actingUserId,
-        writes.map(({ entryDate, measurements, source, fromWeight }) => ({
-          entryDate,
-          measurements,
-          source,
-          ...(fromWeight && { fromWeight }),
-        }))
+        writes.map(({ index: _index, ...write }) => write)
       );
       writes.forEach((write, position) => {
         // Already answered while converting: nothing was written for it.
@@ -1458,15 +1557,39 @@ const bmrHandler: HealthTypeHandler = {
   handleBatch: checkInHandleBatch,
 };
 
-// Overnight HRV / resting heart rate ride along on Health Connect sleep
-// sessions. Only finite, positive numbers are kept; anything else is dropped so
-// the stored value is left alone rather than overwritten with junk.
+// Overnight HRV, resting heart rate, SpO2, and respiratory rate ride along on
+// Health Connect sleep sessions. Only finite, plausible numbers are kept;
+// anything else is dropped so stored values are left alone rather than
+// overwritten with junk.
 function positiveBiometrics(entry: {
   avg_overnight_hrv?: unknown;
   resting_heart_rate?: unknown;
-}): { avg_overnight_hrv?: number; resting_heart_rate?: number } {
-  const result: { avg_overnight_hrv?: number; resting_heart_rate?: number } =
-    {};
+  average_spo2_value?: unknown;
+  lowest_spo2_value?: unknown;
+  highest_spo2_value?: unknown;
+  average_respiration_value?: unknown;
+  lowest_respiration_value?: unknown;
+  highest_respiration_value?: unknown;
+}): {
+  avg_overnight_hrv?: number;
+  resting_heart_rate?: number;
+  average_spo2_value?: number;
+  lowest_spo2_value?: number;
+  highest_spo2_value?: number;
+  average_respiration_value?: number;
+  lowest_respiration_value?: number;
+  highest_respiration_value?: number;
+} {
+  const result: {
+    avg_overnight_hrv?: number;
+    resting_heart_rate?: number;
+    average_spo2_value?: number;
+    lowest_spo2_value?: number;
+    highest_spo2_value?: number;
+    average_respiration_value?: number;
+    lowest_respiration_value?: number;
+    highest_respiration_value?: number;
+  } = {};
   const hrv = entry.avg_overnight_hrv;
   if (typeof hrv === 'number' && Number.isFinite(hrv) && hrv > 0) {
     result.avg_overnight_hrv = hrv;
@@ -1475,6 +1598,34 @@ function positiveBiometrics(entry: {
   if (typeof rhr === 'number' && Number.isFinite(rhr) && rhr > 0) {
     result.resting_heart_rate = rhr;
   }
+  const normalizeSpo2 = (raw: unknown): number | undefined => {
+    if (
+      typeof raw !== 'number' ||
+      !Number.isFinite(raw) ||
+      raw <= 0 ||
+      raw > 100
+    ) {
+      return undefined;
+    }
+    return raw <= 1 ? Math.round(raw * 1000) / 10 : raw;
+  };
+  const avgSpo2 = normalizeSpo2(entry.average_spo2_value);
+  if (avgSpo2 !== undefined) result.average_spo2_value = avgSpo2;
+  const lowSpo2 = normalizeSpo2(entry.lowest_spo2_value);
+  if (lowSpo2 !== undefined) result.lowest_spo2_value = lowSpo2;
+  const highSpo2 = normalizeSpo2(entry.highest_spo2_value);
+  if (highSpo2 !== undefined) result.highest_spo2_value = highSpo2;
+
+  const validRespiration = (raw: unknown): number | undefined =>
+    typeof raw === 'number' && Number.isFinite(raw) && raw >= 1 && raw <= 120
+      ? raw
+      : undefined;
+  const avgResp = validRespiration(entry.average_respiration_value);
+  if (avgResp !== undefined) result.average_respiration_value = avgResp;
+  const lowResp = validRespiration(entry.lowest_respiration_value);
+  if (lowResp !== undefined) result.lowest_respiration_value = lowResp;
+  const highResp = validRespiration(entry.highest_respiration_value);
+  if (highResp !== undefined) result.highest_respiration_value = highResp;
   return result;
 }
 
@@ -1521,8 +1672,7 @@ const sleepSessionHandler: HealthTypeHandler = {
       log(
         'error',
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        `Error processing sleep entry: ${sleepError.message}`,
-        entry
+        `Error processing sleep entry: ${sleepError.message}`
       );
       return {
         status: 'error',
@@ -1551,6 +1701,7 @@ interface CustomMeasurementWrite {
     frequency: any;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     source: any;
+    incomingUnit?: string;
   };
 }
 
@@ -1573,7 +1724,15 @@ async function flushCustomMeasurementWrites(
       writes.map((write) => write.row)
     );
     writes.forEach((write, position) => {
-      outcomes[write.index] = { status: 'success', data: written?.[position] };
+      const savedRow = written?.[position];
+      if (savedRow === null && write.row.incomingUnit !== undefined) {
+        outcomes[write.index] = {
+          status: 'error',
+          error: `${errorPrefix}Could not convert value from "${write.row.incomingUnit}" to the category's stored unit.`,
+        };
+        return;
+      }
+      outcomes[write.index] = { status: 'success', data: savedRow };
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -2681,6 +2840,8 @@ function localEntryTime(iso: string, tz: string): string | null {
 export function invalidWorkoutReason(
   entry: Record<string, unknown>
 ): string | null {
+  const unreadable = unreadablePackedField(entry);
+  if (unreadable) return `Invalid workout: ${unreadable} could not be read.`;
   if (
     Array.isArray(entry.gps_points) &&
     entry.gps_points.length > MAX_WORKOUT_TRACK_POINTS
@@ -3088,8 +3249,7 @@ const sleepEntryHandler: HealthTypeHandler = {
       log(
         'error',
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        `Error processing sleep entry: ${sleepError.message}`,
-        entry
+        `Error processing sleep entry: ${sleepError.message}`
       );
       return {
         status: 'error',
@@ -3116,7 +3276,7 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         .map((e) => e.parsedDate)
     ),
   ].sort();
-  const seenClinicalKeys = new Set<string>();
+  const existingClinicalKeys = new Set<string>();
   if (clinicalDates.length > 0) {
     const existingRows =
       (await measurementRepository.getCustomMeasurementEntriesByDateRange(
@@ -3130,10 +3290,12 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       if (row.source !== 'clinical_import' || !row.entry_timestamp) continue;
       const tsMs = new Date(row.entry_timestamp).getTime();
       if (Number.isFinite(tsMs)) {
-        seenClinicalKeys.add(`${row.category_id}|${tsMs}|${row.source}`);
+        existingClinicalKeys.add(`${row.category_id}|${tsMs}|${row.source}`);
       }
     }
   }
+  const activeClinicalAttemptIndex = new Map<string, number>();
+  const clinicalCandidatesByKey = new Map<string, CustomMeasurementWrite[]>();
 
   for (let i = 0; i < entries.length; i++) {
     const { entry, parsedDate, entryTimestamp, entryHour } = entries[i];
@@ -3141,6 +3303,7 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
     // Use unit from payload (e.g. HealthConnect sends "unit") or default so UI does not show "N/A"
     const unitFromPayload = entry.unit ?? entry.measurementType;
     let resolvedMeasurementType;
+    let suppliedIncomingUnit: string | undefined;
     if (
       unitFromPayload &&
       typeof unitFromPayload === 'string' &&
@@ -3155,10 +3318,16 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       ) {
         resolvedMeasurementType = 'ml/kg/min';
       }
+      if (resolvedMeasurementType.toLowerCase() !== 'n/a') {
+        suppliedIncomingUnit = resolvedMeasurementType;
+      }
     } else {
       resolvedMeasurementType =
         // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
         DEFAULT_UNITS_BY_HEALTH_TYPE[type] || 'N/A';
+      if (isConvertibleCustomUnit(resolvedMeasurementType)) {
+        suppliedIncomingUnit = resolvedMeasurementType;
+      }
     }
     let category;
     try {
@@ -3196,11 +3365,12 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       processedValue = numericValue;
     }
     const isClinicalImport = source === 'clinical_import';
+    let clinicalKey: string | null = null;
     if (isClinicalImport) {
       const tsMs = Date.parse(entryTimestamp);
       if (Number.isFinite(tsMs)) {
-        const clinicalKey = `${category.id}|${tsMs}|${source}`;
-        if (seenClinicalKeys.has(clinicalKey)) {
+        clinicalKey = `${category.id}|${tsMs}|${source}`;
+        if (existingClinicalKeys.has(clinicalKey)) {
           outcomes[i] = {
             status: 'skipped',
             reason:
@@ -3208,11 +3378,10 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
           };
           continue;
         }
-        seenClinicalKeys.add(clinicalKey);
       }
     }
     // If data_type is 'text', we use the value as is.
-    writes.push({
+    const write: CustomMeasurementWrite = {
       index: i,
       row: {
         categoryId: category.id,
@@ -3223,8 +3392,21 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         notes: entry.notes, // Pass notes if available
         frequency: isClinicalImport ? 'All' : category.frequency, // Pass the frequency from the category
         source, // Pass the source
+        ...(category.data_type === 'numeric' && suppliedIncomingUnit
+          ? { incomingUnit: suppliedIncomingUnit }
+          : {}),
       },
-    });
+    };
+    if (clinicalKey !== null) {
+      if (activeClinicalAttemptIndex.has(clinicalKey)) {
+        const queued = clinicalCandidatesByKey.get(clinicalKey) ?? [];
+        queued.push(write);
+        clinicalCandidatesByKey.set(clinicalKey, queued);
+        continue;
+      }
+      activeClinicalAttemptIndex.set(clinicalKey, i);
+    }
+    writes.push(write);
   }
   await flushCustomMeasurementWrites(
     writes,
@@ -3232,6 +3414,48 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
     ctx,
     'Failed to process entry: '
   );
+  // If a clinical_import candidate failed conversion, let a subsequent
+  // same-key candidate from the same batch attempt the write instead of
+  // falsely skipping it as a duplicate.
+  while (clinicalCandidatesByKey.size > 0) {
+    const retryWrites: CustomMeasurementWrite[] = [];
+    for (const [key, queue] of [...clinicalCandidatesByKey.entries()]) {
+      const attemptIdx = activeClinicalAttemptIndex.get(key);
+      if (
+        attemptIdx !== undefined &&
+        outcomes[attemptIdx]?.status === 'success'
+      ) {
+        for (const candidate of queue) {
+          outcomes[candidate.index] = {
+            status: 'skipped',
+            reason:
+              'Reading already exists for the same category, time, and source.',
+          };
+        }
+        clinicalCandidatesByKey.delete(key);
+        continue;
+      }
+      const nextCandidate = queue.shift();
+      if (!nextCandidate) {
+        clinicalCandidatesByKey.delete(key);
+        continue;
+      }
+      if (queue.length === 0) {
+        clinicalCandidatesByKey.delete(key);
+      }
+      activeClinicalAttemptIndex.set(key, nextCandidate.index);
+      retryWrites.push(nextCandidate);
+    }
+    if (retryWrites.length === 0) {
+      break;
+    }
+    await flushCustomMeasurementWrites(
+      retryWrites,
+      outcomes,
+      ctx,
+      'Failed to process entry: '
+    );
+  }
   return outcomes;
 };
 
@@ -3383,10 +3607,13 @@ const vo2MaxHandler = createDailySummaryReadingHandler(
   VO2_MAX_BOUNDS
 );
 
-// Apple's sleeping wrist temperature arrives as a plain record, one per night.
-// It is kept as a `skin_temperature` sample, not a custom measurement, so the
-// Sleep screen reads it from the same place as Polar's skin temperature.
+// Apple's sleeping wrist temperature and Android Health Connect's
+// SkinTemperature arrive as plain records, one per night. They are kept as
+// `skin_temperature` samples (carrying absolute °C and/or deviation from
+// baseline °C), not custom measurements, so Sleep and Recovery read them from
+// the same place as Polar and Google Health.
 const SKIN_TEMPERATURE_BOUNDS = { min: 20, max: 45 };
+const SKIN_TEMPERATURE_DEVIATION_BOUNDS = { min: -10, max: 10 };
 
 const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const outcomes: HandlerOutcome[] = new Array(entries.length);
@@ -3397,18 +3624,30 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
     site: SkinTemperatureSite | undefined;
     indexes: number[];
     samples: FlatHealthSample[];
+    replaceByDay: Map<string, Set<number>>;
+    replaceSourceIdsByDay: Map<string, Set<string>>;
   }
   const byProvider = new Map<string, SiteGroup>();
 
+  const registerSourceIdCleanup = (
+    group: SiteGroup,
+    sourceId: string,
+    anchorDay: string
+  ) => {
+    for (const day of [
+      addDays(anchorDay, -1),
+      anchorDay,
+      addDays(anchorDay, 1),
+    ]) {
+      const set = group.replaceSourceIdsByDay.get(day) ?? new Set<string>();
+      set.add(sourceId);
+      group.replaceSourceIdsByDay.set(day, set);
+    }
+  };
+
   entries.forEach(({ entry, parsedDate, entryTimestamp }, i) => {
-    const celsius = parseDailySummaryReading(entry.value);
     const timestamp = new Date(entryTimestamp);
-    if (
-      celsius === null ||
-      celsius < SKIN_TEMPERATURE_BOUNDS.min ||
-      celsius > SKIN_TEMPERATURE_BOUNDS.max ||
-      !Number.isFinite(timestamp.getTime())
-    ) {
+    if (!Number.isFinite(timestamp.getTime())) {
       outcomes[i] = {
         status: 'error',
         error: `Invalid skin temperature value: ${String(entry.value)}`,
@@ -3428,29 +3667,131 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
       };
       return;
     }
+
+    const sourceId =
+      typeof entry.source_id === 'string' && entry.source_id.trim().length > 0
+        ? entry.source_id.trim().slice(0, 256)
+        : undefined;
     const provider = normalizeHealthSourceProvider(entry.source);
     const site = isSkinTemperatureSite(entry.site) ? entry.site : undefined;
     const key = `${provider}|${site ?? ''}`;
-    const group: SiteGroup = byProvider.get(key) ?? {
-      provider,
-      site,
-      indexes: [],
-      samples: [],
+    const getGroup = (): SiteGroup => {
+      const existing = byProvider.get(key);
+      if (existing) return existing;
+      const created: SiteGroup = {
+        provider,
+        site,
+        indexes: [],
+        samples: [],
+        replaceByDay: new Map(),
+        replaceSourceIdsByDay: new Map(),
+      };
+      byProvider.set(key, created);
+      return created;
     };
+
+    if (entry.remove === true) {
+      const group = getGroup();
+      group.indexes.push(i);
+      const set = group.replaceByDay.get(parsedDate) ?? new Set<number>();
+      set.add(timestamp.getTime());
+      group.replaceByDay.set(parsedDate, set);
+      if (sourceId) {
+        registerSourceIdCleanup(group, sourceId, parsedDate);
+      }
+      return;
+    }
+
+    const hasValue = entry.value !== undefined && entry.value !== null;
+    const celsius = hasValue ? parseDailySummaryReading(entry.value) : null;
+    if (
+      hasValue &&
+      (celsius === null ||
+        celsius < SKIN_TEMPERATURE_BOUNDS.min ||
+        celsius > SKIN_TEMPERATURE_BOUNDS.max)
+    ) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature value: ${String(entry.value)}`,
+      };
+      return;
+    }
+
+    const rawDeviation = entry.deviation_celsius ?? entry.deviation;
+    const hasDeviation = rawDeviation !== undefined && rawDeviation !== null;
+    const deviation = hasDeviation
+      ? parseDailySummaryReading(rawDeviation)
+      : null;
+    if (
+      hasDeviation &&
+      (deviation === null ||
+        deviation < SKIN_TEMPERATURE_DEVIATION_BOUNDS.min ||
+        deviation > SKIN_TEMPERATURE_DEVIATION_BOUNDS.max)
+    ) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature deviation: ${String(rawDeviation)}`,
+      };
+      return;
+    }
+
+    if (celsius === null && deviation === null) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature value: ${String(entry.value)}`,
+      };
+      return;
+    }
+
+    const group = getGroup();
     group.indexes.push(i);
     group.samples.push({
       entry_date: parsedDate,
       timestamp,
-      celsius: Math.round(celsius * 100) / 100,
+      ...(celsius !== null ? { celsius: Math.round(celsius * 100) / 100 } : {}),
+      ...(deviation !== null
+        ? { deviation_celsius: Math.round(deviation * 100) / 100 }
+        : {}),
       // Wrist and overnight body temperature both come from one source, so the
       // site keeps their baselines apart.
       ...(site ? { site } : {}),
+      ...(sourceId ? { source_id: sourceId } : {}),
       device_name: typeof entry.source === 'string' ? entry.source : null,
     });
-    byProvider.set(key, group);
+    if (sourceId) {
+      registerSourceIdCleanup(group, sourceId, parsedDate);
+    }
+    if (typeof entry.replaced_timestamp === 'string') {
+      const replacedMs = Date.parse(entry.replaced_timestamp);
+      if (Number.isFinite(replacedMs)) {
+        const replacedDate =
+          typeof entry.replaced_date === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(entry.replaced_date) &&
+          Number.isFinite(Date.parse(`${entry.replaced_date}T00:00:00Z`)) &&
+          new Date(`${entry.replaced_date}T00:00:00Z`)
+            .toISOString()
+            .slice(0, 10) === entry.replaced_date
+            ? entry.replaced_date
+            : parsedDate;
+        if (replacedMs !== timestamp.getTime() || replacedDate !== parsedDate) {
+          const set = group.replaceByDay.get(replacedDate) ?? new Set<number>();
+          set.add(replacedMs);
+          group.replaceByDay.set(replacedDate, set);
+        }
+        if (sourceId && replacedDate !== parsedDate) {
+          registerSourceIdCleanup(group, sourceId, replacedDate);
+        }
+      }
+    }
   });
 
-  for (const { provider, site, ...group } of byProvider.values()) {
+  for (const {
+    provider,
+    site,
+    replaceByDay,
+    replaceSourceIdsByDay,
+    ...group
+  } of byProvider.values()) {
     try {
       await upsertSamplesByDay(
         ctx.userId,
@@ -3462,8 +3803,14 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
           // One row per (user, metric, day, provider): replace only the span
           // these readings cover, so a re-sync does not duplicate a night.
           mode: 'merge',
-          window: minMax(group.samples.map((s) => s.timestamp.getTime())),
+          ...(group.samples.length > 0
+            ? {
+                window: minMax(group.samples.map((s) => s.timestamp.getTime())),
+              }
+            : {}),
           ...(site ? { site } : {}),
+          ...(replaceByDay.size > 0 ? { replaceByDay } : {}),
+          ...(replaceSourceIdsByDay.size > 0 ? { replaceSourceIdsByDay } : {}),
         }
       );
       for (const i of group.indexes) {
@@ -4014,6 +4361,7 @@ export const TYPE_ALIASES: Record<string, string> = {
   toothbrushing: 'Toothbrushing',
   RestingHeartRate: 'resting_heart_rate',
   Vo2Max: 'vo2_max',
+  SkinTemperature: 'skin_temperature',
 };
 
 /**

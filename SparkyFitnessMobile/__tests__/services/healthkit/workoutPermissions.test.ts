@@ -1,4 +1,8 @@
+jest.mock('../../../src/services/shared/writebackAccount', () =>
+  jest.requireActual('../../helpers/healthImportAccount')
+);
 jest.mock('@kingstinct/react-native-healthkit', () => ({
+  authorizationStatusFor: jest.fn(() => 0),
   requestAuthorization: jest.fn().mockResolvedValue(true),
   isHealthDataAvailable: jest.fn().mockResolvedValue(true),
   queryQuantitySamples: jest.fn(),
@@ -18,9 +22,13 @@ jest.mock('react-native', () => ({
 
 import {
   initHealthConnect,
+  hasWriteGrant,
   requestHealthPermissions,
 } from '../../../src/services/healthkit/index';
-import { requestAuthorization } from '@kingstinct/react-native-healthkit';
+import {
+  requestAuthorization,
+  authorizationStatusFor,
+} from '@kingstinct/react-native-healthkit';
 import { HEALTH_METRICS } from '../../../src/HealthMetrics';
 import { healthMetricPermissions } from '../../../src/utils/healthPermissionGrants';
 
@@ -88,6 +96,24 @@ describe('workout read authorization', () => {
 
     expect(toShare).toContain('HKWorkoutTypeIdentifier');
     expect(toShare).not.toContain('HKWorkoutRouteTypeIdentifier');
+  });
+
+  it('keeps the overlap read with a previously granted workout write without requesting telemetry', async () => {
+    const workout = 'HKWorkoutTypeIdentifier';
+    const status = authorizationStatusFor as jest.Mock;
+    status.mockImplementation((type: string) => (type === workout ? 2 : 1));
+    try {
+      const { toRead, toShare } = await authorizeWith([
+        { accessType: 'read', recordType: 'Weight' },
+      ]);
+      expect(toShare).toEqual([workout]);
+      expect(toRead.sort()).toEqual([
+        'HKQuantityTypeIdentifierBodyMass',
+        workout,
+      ]);
+    } finally {
+      status.mockReturnValue(0);
+    }
   });
 
   it('leaves unrelated metrics unchanged', async () => {
@@ -205,4 +231,24 @@ describe('authorization request logging', () => {
       ['unmapped: write NotARealRecordType']
     );
   });
+});
+
+test('keeps only previously granted types from other profiles without expanding to denied nutrients', async () => {
+  const energy = 'HKQuantityTypeIdentifierDietaryEnergyConsumed';
+  const status = authorizationStatusFor as jest.Mock;
+  status.mockImplementation((type: string) => (type === energy ? 2 : 1));
+  try {
+    const { toShare } = await authorizeWith([
+      { recordType: 'Weight', accessType: 'read' },
+    ]);
+    expect(toShare).toEqual([energy]);
+    expect(
+      hasWriteGrant({ recordType: 'Nutrition', accessType: 'write' })
+    ).toBe(true);
+    expect(hasWriteGrant({ recordType: 'Weight', accessType: 'write' })).toBe(
+      false
+    );
+  } finally {
+    status.mockReturnValue(0);
+  }
 });

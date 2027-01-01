@@ -676,3 +676,48 @@ describe('a score in a category only the phone has', () => {
     expect(await rows()).toHaveLength(0);
   });
 });
+
+describe('custom measurement expected_unit across offline queue', () => {
+  it('preserves expected_unit in the outbox and sends it on replay, parking on 400 unit mismatch', async () => {
+    mock(saveCustomMeasurement).mockRejectedValueOnce(offline());
+    await saveDailyCustomMeasurement({
+      category_id: 'cat-mass',
+      value: 60,
+      entry_date: DAY,
+      source: 'manual',
+      expected_unit: 'kg',
+    });
+
+    const [queued] = await rows();
+    expect(queued.payload).toMatchObject({
+      categoryId: 'cat-mass',
+      value: 60,
+      expectedUnit: 'kg',
+    });
+
+    mock(saveCustomMeasurement).mockResolvedValueOnce({ id: 'e1' });
+    expect(await send(queued)).toEqual({ outcome: 'synced' });
+    expect(saveCustomMeasurement).toHaveBeenLastCalledWith(
+      {
+        category_id: 'cat-mass',
+        value: 60,
+        entry_date: DAY,
+        source: 'manual',
+        expected_unit: 'kg',
+      },
+      undefined
+    );
+
+    mock(saveCustomMeasurement).mockRejectedValueOnce(
+      new ApiError(
+        'HTTP 400',
+        400,
+        JSON.stringify({
+          error:
+            'Category measurement unit changed; please refresh and save again.',
+        })
+      )
+    );
+    expect(await send(queued)).toMatchObject({ outcome: 'failed' });
+  });
+});

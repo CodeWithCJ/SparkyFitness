@@ -33,12 +33,13 @@ const DAYS_OPTIONS = [
  * goal and days a week, look at the sessions, and add one to their own presets
  * and plans.
  */
-const WorkoutSplitsScreen: React.FC<Props> = ({ navigation }) => {
+const WorkoutSplitsScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [venue, setVenue] = useState<string>(ANY);
   const [level, setLevel] = useState<string>(ANY);
-  const [goal, setGoal] = useState<string>(ANY);
+  // The run programs screen opens this for one goal.
+  const [goal, setGoal] = useState<string>(route.params?.goal ?? ANY);
   const [days, setDays] = useState<string>(ANY);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -164,6 +165,22 @@ const WorkoutSplitsScreen: React.FC<Props> = ({ navigation }) => {
             {t('workoutSplits.page.finder', {
               defaultValue: 'Find my program',
             })}
+          </Button>
+        </View>
+        <View className="mt-2">
+          <Button
+            variant="outline"
+            onPress={() => navigation.navigate('RunnerRoutines')}
+          >
+            {t('runnerRoutines.open', { defaultValue: 'For runners' })}
+          </Button>
+        </View>
+        <View className="mt-2">
+          <Button
+            variant="outline"
+            onPress={() => navigation.navigate('HybridRace')}
+          >
+            {t('splitClock.hybridRace', { defaultValue: 'Hybrid race' })}
           </Button>
         </View>
 

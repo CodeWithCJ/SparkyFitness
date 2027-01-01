@@ -29,6 +29,7 @@ export async function buildOfflineStartSession(input: {
   entryDate: string;
   workoutPresetId: number | null;
   workoutPlanAssignmentId: number | null;
+  description?: string | null;
   exercises: readonly PresetSessionExerciseRequest[];
 }): Promise<OfflineStartResult> {
   const serverConfigId = await getActiveServerConfigId();

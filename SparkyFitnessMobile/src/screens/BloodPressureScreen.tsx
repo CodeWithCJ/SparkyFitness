@@ -41,14 +41,16 @@ type Props = RootStackScreenProps<'BloodPressure'>;
 
 const RANGE_DAYS = [7, 30, 90] as const;
 
-const BloodPressureScreen: React.FC<Props> = ({ navigation }) => {
+const BloodPressureScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const dateLocale = useAppLocale();
   const num = (value: number) => formatLocalizedNumber(value);
   const pair = (systolic: number, diastolic: number) =>
     `${num(systolic)}/${num(diastolic)}`;
-  const [days, setDays] = useState<(typeof RANGE_DAYS)[number]>(30);
+  const [days, setDays] = useState<(typeof RANGE_DAYS)[number]>(
+    route?.params?.initialDays ?? 30
+  );
   const today = useToday();
   const { readings, isLoading, isError, refetch } = useBloodPressureRange(
     addDays(today, -(days - 1)),

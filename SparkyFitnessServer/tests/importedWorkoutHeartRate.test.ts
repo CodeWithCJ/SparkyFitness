@@ -3,11 +3,15 @@ import type { HealthMetricSamples } from '@workspace/shared';
 import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExistingExerciseEntryIds,
+  getImportedEntriesWithoutHeartRate,
+  getImportedEntriesWithoutHeartRateWithClient,
   getImportedSessionsWithoutHeartRate,
+  getImportedSessionsWithoutHeartRateWithClient,
   type ImportedSessionWithoutHeartRate,
 } from '../models/workoutTelemetryRepository.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import { log } from '../config/logging.js';
+import { SOURCES_WITHOUT_HEART_RATE } from '../constants/heartRateFillSources.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
 import { getSystemClient } from '../db/poolManager.js';
@@ -17,12 +21,15 @@ import {
   rawWorkoutWindow,
   readingsBySource,
   sessionWindow,
-  SOURCES_WITHOUT_HEART_RATE,
+  windowStillStands,
 } from '../services/importedWorkoutHeartRate.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   getImportedSessionsWithoutHeartRate: vi.fn(),
+  getImportedSessionsWithoutHeartRateWithClient: vi.fn(),
+  getImportedEntriesWithoutHeartRate: vi.fn(async () => []),
+  getImportedEntriesWithoutHeartRateWithClient: vi.fn(),
   getExistingExerciseEntryIds: vi.fn(async () => new Set<string>()),
 }));
 vi.mock('../models/genericHealthRepository.js', () => ({
@@ -94,6 +101,7 @@ function session(
 ): ImportedSessionWithoutHeartRate {
   return {
     id,
+    workout_id: 'session-1',
     entry_date: '2026-11-25',
     entry_time: '13:16:00',
     record_timezone: null,
@@ -120,7 +128,7 @@ function perMinute(fromIso: string, toIso: string, bpm = 115, ex?: string) {
 
 function bucket(
   source_provider: string,
-  samples: { t: string; bpm: number; ex?: string }[]
+  samples: { t: string; bpm: number; ex?: string; checkin_only?: true }[]
 ): HealthMetricSamples {
   return {
     id: `${source_provider}-2026-11-25`,
@@ -219,6 +227,157 @@ describe('readingsBySource', () => {
     );
 
     expect(source!.during).toHaveLength(14);
+  });
+
+  it.each([
+    ['before', '2026-11-24'],
+    ['after', '2026-11-26'],
+  ])(
+    "leaves out the untagged copy of a live entry's readings stored the day %s",
+    (_name, day) => {
+      const tagged = bucket(
+        'SparkyFitness Mobile',
+        perMinute('2026-11-25T12:16:00Z', '2026-11-25T12:20:00Z', 115, 'other')
+      );
+      // Stored before a timezone change, so under another day than the tags.
+      const original = {
+        ...bucket(
+          'SparkyFitness Mobile',
+          perMinute('2026-11-25T12:16:00Z', '2026-11-25T12:40:00Z')
+        ),
+        entry_date: day,
+      } as typeof tagged;
+      const during = (live: string[], own?: string) =>
+        readingsBySource(
+          [original, tagged].sort((a, b) =>
+            String(a.entry_date).localeCompare(String(b.entry_date))
+          ),
+          WINDOW,
+          new Set(live),
+          new Set(),
+          own
+        )[0]!.during;
+
+      const left = during(['other']);
+      expect(left).toHaveLength(9);
+      expect(left[0]!.t).toBe('2026-11-25T12:21:00.000Z');
+      // Its own readings, or those of a deleted entry, are still free.
+      expect(during(['other'], 'other')).toHaveLength(14);
+      expect(during([])).toHaveLength(14);
+    }
+  );
+
+  it("keeps another source's readings at the same instants", () => {
+    const sources = readingsBySource(
+      [
+        bucket(
+          'Health Connect',
+          perMinute(
+            '2026-11-25T12:16:00Z',
+            '2026-11-25T12:29:00Z',
+            130,
+            'other'
+          )
+        ),
+        bucket(
+          'SparkyFitness Mobile',
+          perMinute('2026-11-25T12:16:00Z', '2026-11-25T12:29:00Z')
+        ),
+      ],
+      WINDOW,
+      new Set(['other'])
+    );
+
+    expect(sources.map(({ during }) => during.length)).toEqual([0, 14]);
+  });
+});
+
+describe('windowStillStands', () => {
+  const client = { query: vi.fn() };
+  const check = (now: ImportedSessionWithoutHeartRate[]) =>
+    windowStillStands(
+      client,
+      'entry-owner',
+      WINDOW,
+      'Europe/Berlin',
+      (...on) => {
+        expect(on).toEqual([client, 'entry-owner']);
+        return Promise.resolve(now);
+      }
+    );
+  const strava = (elapsed: string) => ({
+    ...session(),
+    workout_date: '2026-11-25T12:16:00Z',
+    workout_duration_seconds: elapsed,
+  });
+
+  it('holds while the workout reads the same', async () => {
+    expect(await check([session()])).toBe(true);
+    expect(await check([strava('780')])).toBe(true);
+  });
+
+  it('fails when the raw record has another length', async () => {
+    expect(await check([strava('1500')])).toBe(false);
+  });
+
+  it("fails when the session's start or longest duration moved", async () => {
+    expect(await check([{ ...session(), entry_time: '13:06:00' }])).toBe(false);
+    expect(await check([session('entry-owner', 40)])).toBe(false);
+  });
+
+  it('fails when the workout is no longer a candidate', async () => {
+    expect(await check([])).toBe(false);
+  });
+});
+
+describe('readings of a delegate without diary access', () => {
+  const checkinOnly = (fromIso: string, toIso: string) =>
+    perMinute(fromIso, toIso, 180).map((sample) => ({
+      ...sample,
+      checkin_only: true as const,
+    }));
+
+  it('ignores them for both the readings and the coverage', () => {
+    const [source] = readingsBySource(
+      [
+        bucket('xiaomi', [
+          ...perMinute('2026-11-25T12:16:00Z', '2026-11-25T12:20:00Z'),
+          ...checkinOnly('2026-11-25T12:21:00Z', '2026-11-25T12:40:00Z'),
+        ]),
+      ],
+      WINDOW
+    );
+
+    expect(source!.during).toHaveLength(5);
+    expect(source!.during.every(({ bpm }) => bpm === 115)).toBe(true);
+    expect(source!.lastMs).toBe(Date.parse('2026-11-25T12:20:00Z'));
+    expect(chooseSource([source!], WINDOW)).toBeNull();
+  });
+
+  it('never writes them to a Strava activity when a sync runs as the owner', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([]);
+    vi.mocked(getImportedEntriesWithoutHeartRate).mockResolvedValueOnce([
+      session('strava-entry'),
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket(
+        'xiaomi',
+        checkinOnly('2026-11-25T12:00:00Z', '2026-11-25T12:40:00Z')
+      ),
+    ]);
+
+    expect(
+      await attachHeartRateToImportedWorkouts(
+        userId,
+        '2026-11-25',
+        '2026-11-25',
+        { nowMs: NOW }
+      )
+    ).toBe(0);
+    expect(getHealthMetricSamples).toHaveBeenCalled();
+    expect(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).not.toHaveBeenCalled();
   });
 });
 
@@ -354,6 +513,45 @@ describe('sessionWindow', () => {
 });
 
 describe('attachHeartRateToImportedWorkouts', () => {
+  it('fills a Strava activity timed only by its raw record', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([]);
+    vi.mocked(getImportedEntriesWithoutHeartRate).mockResolvedValueOnce([
+      {
+        ...session('strava-entry', 28),
+        entry_time: null,
+        workout_date: '2026-11-25T12:16:00Z',
+        workout_duration_seconds: '780',
+      },
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket(
+        'Google Health',
+        perMinute('2026-11-25T12:00:00Z', '2026-11-25T12:40:00Z')
+      ),
+    ]);
+
+    expect(
+      await attachHeartRateToImportedWorkouts(
+        userId,
+        '2026-11-25',
+        '2026-11-25',
+        { nowMs: NOW }
+      )
+    ).toBe(1);
+    expect(getImportedEntriesWithoutHeartRate).toHaveBeenCalledWith(
+      userId,
+      '2026-11-22',
+      '2026-11-27',
+      ['Strava']
+    );
+    const call = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.lastCall!;
+    expect(call[2]).toBe('strava-entry');
+    expect(call[3]).toHaveLength(14);
+    expect(call[9]).toBe('Google Health');
+  });
+
   it('attaches the readings to the session entry under their own source', async () => {
     vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
       session(),
@@ -428,6 +626,8 @@ describe('attachHeartRateToImportedWorkouts', () => {
     ).mock.calls[0]!;
     expect(write[0]).toBe(userId);
     expect(write[1]).toBe('delegate-1');
+    // Its readings must be stored as taken too, as in the owner's own pass.
+    expect(write[11]).toMatchObject({ requireHeartRateSeries: true });
     const read = vi.mocked(getHealthMetricSamples).mock.calls[0]!;
     expect(read[0]).toBe(userId);
     expect(read[1]).toBe(userId);
@@ -465,6 +665,42 @@ describe('attachHeartRateToImportedWorkouts', () => {
     expect(readings.some((r) => r.t === '2026-11-25T12:20:30.000Z')).toBe(
       false
     );
+  });
+
+  it('fills a workout whose own readings are already tagged with it', async () => {
+    // An earlier write stored the readings but not the average.
+    const own = '6f1c2b3a-0000-4000-8000-000000000002';
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      session(own),
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket('garmin', [
+        ...perMinute(
+          '2026-11-25T12:16:00Z',
+          '2026-11-25T12:29:00Z',
+          115,
+          own.toUpperCase()
+        ),
+        // The same instant stored untagged too: counted once.
+        { t: '2026-11-25T12:20:00.000Z', bpm: 115 },
+      ]),
+    ]);
+    vi.mocked(getExistingExerciseEntryIds).mockResolvedValueOnce(
+      new Set([own])
+    );
+
+    expect(
+      await attachHeartRateToImportedWorkouts(
+        userId,
+        '2026-11-25',
+        '2026-11-25',
+        { nowMs: NOW }
+      )
+    ).toBe(1);
+    expect(
+      vi.mocked(exerciseEntryService.attachWatchTelemetryToExerciseEntry).mock
+        .calls[0]![3]
+    ).toHaveLength(14);
   });
 
   it('reads the storage days from the workout instants, not the logged day', async () => {
@@ -543,6 +779,54 @@ describe('attachHeartRateToImportedWorkouts', () => {
     expect(second.some((t) => first.has(t))).toBe(false);
   });
 
+  it.each([
+    [
+      'session',
+      getImportedSessionsWithoutHeartRate,
+      getImportedSessionsWithoutHeartRateWithClient,
+    ],
+    [
+      'single entry',
+      getImportedEntriesWithoutHeartRate,
+      getImportedEntriesWithoutHeartRateWithClient,
+    ],
+  ])('rechecks a %s over the same days it was read', async (_, read, again) => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([]);
+    vi.mocked(read).mockResolvedValueOnce([session('entry-a')]);
+    vi.mocked(again).mockResolvedValue([session('entry-a')]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket(
+        'SparkyFitness Mobile',
+        perMinute('2026-11-25T12:00:00Z', '2026-11-25T12:50:00Z')
+      ),
+    ]);
+
+    await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      { nowMs: NOW }
+    );
+
+    const options = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.calls[0]![11]!;
+    const client = {} as Parameters<
+      NonNullable<typeof options.onlyIfConfirmed>
+    >[0];
+    expect(await options.onlyIfConfirmed!(client)).toBe(true);
+    const [, , from, to, sources] = vi.mocked(again).mock.calls[0]!;
+    expect(vi.mocked(read).mock.calls[0]).toEqual([userId, from, to, sources]);
+    expect(again).toHaveBeenCalledWith(
+      client,
+      userId,
+      from,
+      to,
+      sources,
+      'entry-a'
+    );
+  });
+
   it('neither counts nor claims a workout that got heart rate meanwhile', async () => {
     vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
       session('entry-a'),
@@ -571,7 +855,11 @@ describe('attachHeartRateToImportedWorkouts', () => {
     const calls = vi.mocked(
       exerciseEntryService.attachWatchTelemetryToExerciseEntry
     ).mock.calls;
-    expect(calls[0]![11]).toEqual({ onlyIfSessionHasNoHeartRate: true });
+    expect(calls[0]![11]).toEqual({
+      onlyIfSessionHasNoHeartRate: true,
+      onlyIfConfirmed: expect.any(Function),
+      requireHeartRateSeries: true,
+    });
     // The overlap the first one would have taken stays with the second.
     expect(calls[1]![3]).toHaveLength(14);
   });

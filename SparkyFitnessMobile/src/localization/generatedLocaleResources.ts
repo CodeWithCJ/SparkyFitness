@@ -3,43 +3,87 @@
  * Do not edit by hand; run pnpm run i18n:generate.
  */
 import type { SupportedLanguage } from './localeRegistry';
+import locale_arTranslation from './locales/ar/translation.json';
 import locale_bgTranslation from './locales/bg/translation.json';
+import locale_caTranslation from './locales/ca/translation.json';
 import locale_csTranslation from './locales/cs/translation.json';
+import locale_daTranslation from './locales/da/translation.json';
 import locale_deTranslation from './locales/de/translation.json';
+import locale_elTranslation from './locales/el/translation.json';
 import locale_enTranslation from './locales/en/translation.json';
 import locale_esTranslation from './locales/es/translation.json';
+import locale_faTranslation from './locales/fa/translation.json';
+import locale_fiTranslation from './locales/fi/translation.json';
 import locale_frTranslation from './locales/fr/translation.json';
+import locale_guzTranslation from './locales/guz/translation.json';
+import locale_heTranslation from './locales/he/translation.json';
+import locale_hrTranslation from './locales/hr/translation.json';
 import locale_huTranslation from './locales/hu/translation.json';
+import locale_idTranslation from './locales/id/translation.json';
 import locale_itTranslation from './locales/it/translation.json';
+import locale_jaTranslation from './locales/ja/translation.json';
+import locale_kkTranslation from './locales/kk/translation.json';
 import locale_koTranslation from './locales/ko/translation.json';
 import locale_lvTranslation from './locales/lv/translation.json';
 import locale_nb_NOTranslation from './locales/nb-NO/translation.json';
 import locale_nlTranslation from './locales/nl/translation.json';
 import locale_plTranslation from './locales/pl/translation.json';
+import locale_ptTranslation from './locales/pt/translation.json';
 import locale_pt_BRTranslation from './locales/pt-BR/translation.json';
+import locale_roTranslation from './locales/ro/translation.json';
 import locale_ruTranslation from './locales/ru/translation.json';
+import locale_skTranslation from './locales/sk/translation.json';
+import locale_slTranslation from './locales/sl/translation.json';
+import locale_srTranslation from './locales/sr/translation.json';
+import locale_svTranslation from './locales/sv/translation.json';
+import locale_taTranslation from './locales/ta/translation.json';
+import locale_teTranslation from './locales/te/translation.json';
 import locale_trTranslation from './locales/tr/translation.json';
+import locale_ukTranslation from './locales/uk/translation.json';
+import locale_viTranslation from './locales/vi/translation.json';
 import locale_yue_HantTranslation from './locales/yue-Hant/translation.json';
 import locale_zh_HansTranslation from './locales/zh-Hans/translation.json';
 import locale_zh_HantTranslation from './locales/zh-Hant/translation.json';
 
 export const RESOURCE_MAP = {
+  "ar": { translation: locale_arTranslation },
   "bg": { translation: locale_bgTranslation },
+  "ca": { translation: locale_caTranslation },
   "cs": { translation: locale_csTranslation },
+  "da": { translation: locale_daTranslation },
   "de": { translation: locale_deTranslation },
+  "el": { translation: locale_elTranslation },
   "en": { translation: locale_enTranslation },
   "es": { translation: locale_esTranslation },
+  "fa": { translation: locale_faTranslation },
+  "fi": { translation: locale_fiTranslation },
   "fr": { translation: locale_frTranslation },
+  "guz": { translation: locale_guzTranslation },
+  "he": { translation: locale_heTranslation },
+  "hr": { translation: locale_hrTranslation },
   "hu": { translation: locale_huTranslation },
+  "id": { translation: locale_idTranslation },
   "it": { translation: locale_itTranslation },
+  "ja": { translation: locale_jaTranslation },
+  "kk": { translation: locale_kkTranslation },
   "ko": { translation: locale_koTranslation },
   "lv": { translation: locale_lvTranslation },
   "nb-NO": { translation: locale_nb_NOTranslation },
   "nl": { translation: locale_nlTranslation },
   "pl": { translation: locale_plTranslation },
+  "pt": { translation: locale_ptTranslation },
   "pt-BR": { translation: locale_pt_BRTranslation },
+  "ro": { translation: locale_roTranslation },
   "ru": { translation: locale_ruTranslation },
+  "sk": { translation: locale_skTranslation },
+  "sl": { translation: locale_slTranslation },
+  "sr": { translation: locale_srTranslation },
+  "sv": { translation: locale_svTranslation },
+  "ta": { translation: locale_taTranslation },
+  "te": { translation: locale_teTranslation },
   "tr": { translation: locale_trTranslation },
+  "uk": { translation: locale_ukTranslation },
+  "vi": { translation: locale_viTranslation },
   "yue-Hant": { translation: locale_yue_HantTranslation },
   "zh-Hans": { translation: locale_zh_HansTranslation },
   "zh-Hant": { translation: locale_zh_HantTranslation },

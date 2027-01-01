@@ -5,6 +5,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { invalidateMedicationEntryCaches } from '../hooks/invalidateMedicationEntryCaches';
 import {
+  bowelTrackingQueryKeyRoot,
   customMeasurementsRootQueryKey,
   journalRootQueryKey,
   moodEntriesRootQueryKey,
@@ -27,6 +28,7 @@ function refresh(queryClient: QueryClient): void {
     customMeasurementsRootQueryKey,
     moodEntriesRootQueryKey,
     journalRootQueryKey,
+    bowelTrackingQueryKeyRoot,
     symptomEntriesRootQueryKey,
     symptomOngoingQueryKey,
     symptomFreeDaysRootQueryKey,

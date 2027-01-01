@@ -12,6 +12,12 @@ vi.mock('../models/exercise.js', () => ({
     createExercise: vi.fn(),
   },
 }));
+vi.mock('../models/garminExerciseLinkRepository.js', () => ({
+  default: {
+    findLinkedExerciseId: vi.fn().mockResolvedValue(null),
+    findExerciseIdByCompactName: vi.fn().mockResolvedValue(null),
+  },
+}));
 vi.mock('../models/exerciseEntry.js', () => ({
   default: { createExerciseEntry: vi.fn() },
 }));

@@ -2,6 +2,7 @@ import { setMockDataContext } from '../utils/mockDataContext.js';
 import { log } from '../config/logging.js';
 import googleHealthIntegrationService from '../integrations/googlehealth/googleHealthService.js';
 import googleHealthDataProcessor from '../integrations/googlehealth/googleHealthDataProcessor.js';
+import { attachHeartRateToImportedWorkouts } from './importedWorkoutHeartRate.js';
 import { isPermissionRejection } from './providerFetchResult.js';
 import { attachHeartRateToLoggedWorkouts } from '../integrations/googlehealth/googleHealthWorkoutHeartRate.js';
 import { syncAllDayHeartRate } from '../integrations/googlehealth/googleHealthAllDayHeartRate.js';
@@ -89,14 +90,17 @@ async function syncGoogleHealthData(
           r['raw_weight'].data as { dataPoints: Record<string, unknown>[] },
           tz
         );
-      if (r['raw_oxygen_saturation'])
+      if (r['raw_oxygen_saturation'] || r['raw_daily_oxygen_saturation'])
         await googleHealthDataProcessor.processGoogleSpO2(
           userId,
           userId,
-          r['raw_oxygen_saturation'].data as {
-            dataPoints: Record<string, unknown>[];
-          },
-          tz
+          (r['raw_oxygen_saturation']?.data as
+            { dataPoints: Record<string, unknown>[] } | undefined) ?? null,
+          tz,
+          (r['raw_daily_oxygen_saturation']?.data as
+            { dataPoints: Record<string, unknown>[] } | undefined) ?? null,
+          (r['raw_sleep']?.data as
+            { dataPoints: Record<string, unknown>[] } | undefined) ?? null
         );
       if (r['raw_daily_sleep_temperature_derivations'])
         await googleHealthDataProcessor.processGoogleTemperature(
@@ -159,6 +163,27 @@ async function syncGoogleHealthData(
             restingHrByDate:
               googleHealthDataProcessor.dailyRestingHeartRateByDate(
                 r['raw_daily_resting_heart_rate']?.data as
+                  { dataPoints: Record<string, unknown>[] } | undefined,
+                tz
+              ),
+            respiratoryRateByDate:
+              googleHealthDataProcessor.dailyRespiratoryRateByDate(
+                r['raw_daily_respiratory_rate']?.data as
+                  { dataPoints: Record<string, unknown>[] } | undefined,
+                tz
+              ),
+            spo2ByDate: googleHealthDataProcessor.dailySpO2SummariesByDate(
+              r['raw_daily_oxygen_saturation']?.data as
+                { dataPoints: Record<string, unknown>[] } | undefined,
+              tz
+            ),
+            spo2Samples: googleHealthDataProcessor.extractSpO2Samples(
+              r['raw_oxygen_saturation']?.data as
+                { dataPoints: Record<string, unknown>[] } | undefined
+            ),
+            skinTempByDate:
+              googleHealthDataProcessor.dailySkinTemperatureByDate(
+                r['raw_daily_sleep_temperature_derivations']?.data as
                   { dataPoints: Record<string, unknown>[] } | undefined,
                 tz
               ),
@@ -353,6 +378,20 @@ async function syncGoogleHealthData(
           accessToken
         ),
       'SpO2'
+    );
+
+    log('debug', `[googleHealthService] Fetching daily SpO2 for ${userId}...`);
+    // Google keys daily-oxygen-saturation by the UTC date of sleep endTime,
+    // which can sit one day off from the local sync window in non-UTC zones.
+    const dailySpO2Data = await safeFetch(
+      () =>
+        googleHealthIntegrationService.fetchDailySpO2(
+          userId,
+          addDays(startDate, -1),
+          addDays(endDate, 1),
+          accessToken
+        ),
+      'daily SpO2'
     );
 
     log(
@@ -573,12 +612,14 @@ async function syncGoogleHealthData(
         weightData,
         tz
       );
-    if (spo2Data)
+    if (spo2Data || dailySpO2Data)
       await googleHealthDataProcessor.processGoogleSpO2(
         userId,
         userId,
         spo2Data,
-        tz
+        tz,
+        dailySpO2Data,
+        sleepData
       );
     if (tempData)
       await googleHealthDataProcessor.processGoogleTemperature(
@@ -629,6 +670,20 @@ async function syncGoogleHealthData(
               heartRateData,
               tz
             ),
+          respiratoryRateByDate:
+            googleHealthDataProcessor.dailyRespiratoryRateByDate(
+              respiratoryRateData,
+              tz
+            ),
+          spo2ByDate: googleHealthDataProcessor.dailySpO2SummariesByDate(
+            dailySpO2Data,
+            tz
+          ),
+          spo2Samples: googleHealthDataProcessor.extractSpO2Samples(spo2Data),
+          skinTempByDate: googleHealthDataProcessor.dailySkinTemperatureByDate(
+            tempData,
+            tz
+          ),
         }
       );
     if (activitiesData)
@@ -723,6 +778,10 @@ async function syncGoogleHealthData(
         `[googleHealthService] Failed to attach heart rate to logged workouts for user ${userId}: ${(error as Error).message}`
       );
     }
+
+    // The readings stored above can also belong to workouts another service
+    // (Strava, Hevy, Liftosaur) synced before them. Never throws.
+    await attachHeartRateToImportedWorkouts(userId, startDate, endDate);
 
     if (failedRequiredFetches.length === 0) {
       const client = await getSystemClient();

@@ -20,6 +20,7 @@ import {
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
+  easeExercisesForReturn,
   earlierSessionSetsOf,
   inventoryConfigFrom,
   workoutWeightUnit,
@@ -59,6 +60,7 @@ import {
 } from '@/utils/workoutPlayback';
 import { formatSecondsClock } from '@/utils/timeFormatters';
 import { useLoadPlateInventory } from '@/hooks/PlateInventory/usePlateInventory';
+import { useLoadExerciseEquipmentLinks } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 import {
   localDateTimeToUtc,
   shouldSuggestVariation,
@@ -75,6 +77,14 @@ import { useGyms } from '@/hooks/Gyms/useGyms';
 import { useOnChange } from '@/hooks/useOnChange';
 import { rememberGymChoice, startingGymId } from '@/utils/gyms';
 import WorkoutPlaybackExercisesList from './WorkoutPlaybackExercisesList';
+import WorkoutPlaybackSplitClock from './WorkoutPlaybackSplitClock';
+import {
+  draftSplitSummary,
+  isSplitClockOn,
+  isWaitingForStart,
+  splitOriginMs,
+  tapSplit,
+} from '@/utils/workoutSplitClock';
 import WorkoutPlaybackIntervalHud from './WorkoutPlaybackIntervalHud';
 import WorkoutPlaybackGuidedCard from './WorkoutPlaybackGuidedCard';
 import WorkoutPlaybackFinishDialog, {
@@ -224,6 +234,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const { data: gyms } = useGyms();
 
   const loadPlateInventory = useLoadPlateInventory();
+  const loadEquipmentLinks = useLoadExerciseEquipmentLinks();
   const { mutateAsync: createPresetSession, isPending: isSaving } =
     useCreatePresetSessionMutation();
   const { mutateAsync: updatePresetSession } = useUpdatePresetSessionMutation();
@@ -300,15 +311,29 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
 
       // Saved warm-ups follow the first working set (#3835); a barbell's
       // empty bar comes from the plate inventory (the standard set when none
-      // is saved or it cannot be read).
+      // is saved or it cannot be read), or is the bar remembered for the
+      // exercise. Both are read together, each fresh when marked stale.
+      const [savedInventory, links] = await Promise.all([
+        resumed ? null : loadPlateInventory(),
+        resumed ? [] : loadEquipmentLinks(),
+      ]);
       const plateInventory = resumed
         ? null
-        : inventoryConfigFrom(
-            await loadPlateInventory(),
-            workoutWeightUnit(weightUnit)
-          );
+        : inventoryConfigFrom(savedInventory, workoutWeightUnit(weightUnit));
+      const linkByExercise = new Map(
+        links.map((link) => [link.exercise_id, link])
+      );
 
-      const adjustedExercises = draft.exercises.map((exercise) => {
+      // Fewer sets on the way back from time off (none once a set is done).
+      const returnEase = signalsResponse?.return_ease ?? null;
+      const startExercises = resumed
+        ? draft.exercises
+        : easeExercisesForReturn(
+            draft.exercises,
+            workoutFormat,
+            draft.exercises.every(notStarted) ? returnEase : null
+          );
+      const adjustedExercises = startExercises.map((exercise) => {
         if (!notStarted(exercise)) return exercise;
         const signal =
           exercise.exercise_id != null
@@ -329,7 +354,16 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
               : undefined),
             signal: signal ?? null,
           },
-          { weightUnit, workoutFormat, inventory: plateInventory }
+          {
+            weightUnit,
+            workoutFormat,
+            inventory: plateInventory,
+            returnEase,
+            link:
+              exercise.exercise_id != null
+                ? linkByExercise.get(exercise.exercise_id)
+                : null,
+          }
         );
         const adaptive = targets.adaptive;
         // Nothing to show when the engine is already stepping up.
@@ -384,7 +418,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
     };
 
     void evaluateDraftTargets();
-  }, [draft, weightUnit, loadPlateInventory]);
+  }, [draft, weightUnit, loadPlateInventory, loadEquipmentLinks]);
 
   useEffect(() => {
     if (scrubbedRouteStateRef.current || !routeState?.draft) {
@@ -627,10 +661,32 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           return currentDraft;
         }
 
+        // With the split clock on, only the part under way can end, and it ends
+        // the way the large button ends it, so its start is stamped too.
+        if (isSplitClockOn(currentDraft)) {
+          // The part under way is the next one the clock has not ended, which
+          // is not always the set that happens to be selected.
+          const done = draftSplitSummary(currentDraft)?.splits.length ?? 0;
+          const current = listWorkoutSetPointers(currentDraft)[done];
+          if (
+            splitOriginMs(currentDraft) == null ||
+            isWaitingForStart(currentDraft) ||
+            current?.exerciseIndex !== pointer.exerciseIndex ||
+            current.setIndex !== pointer.setIndex
+          ) {
+            return currentDraft;
+          }
+          return tapSplit(currentDraft, Date.now());
+        }
+
         let nextDraft = setWorkoutPlaybackPointer(currentDraft, pointer);
         nextDraft = completeCurrentWorkoutSet(nextDraft);
 
-        if (!isWorkoutPlaybackComplete(nextDraft)) {
+        // A race clock keeps running; rest timers would only get in the way.
+        if (
+          !isWorkoutPlaybackComplete(nextDraft) &&
+          !isSplitClockOn(currentDraft)
+        ) {
           const restSeconds = set.rest_time ?? DEFAULT_REST_SECONDS;
           const targetPointer = getCurrentWorkoutSetPointer(nextDraft);
           nextDraft = startRestTimer(nextDraft, restSeconds, targetPointer);
@@ -645,6 +701,18 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const handleUncompleteSet = useCallback(
     (pointer: WorkoutSetPointer) => {
       updateDraft((currentDraft) => {
+        // On the split clock only the latest finished part can be reopened: a
+        // middle one would leave the parts after it starting from a gone time.
+        if (isSplitClockOn(currentDraft)) {
+          const done = draftSplitSummary(currentDraft)?.splits.length ?? 0;
+          const latest = listWorkoutSetPointers(currentDraft)[done - 1];
+          if (
+            latest?.exerciseIndex !== pointer.exerciseIndex ||
+            latest.setIndex !== pointer.setIndex
+          ) {
+            return currentDraft;
+          }
+        }
         const updated = toggleWorkoutSetCompletion(
           setWorkoutPlaybackPointer(currentDraft, pointer),
           pointer
@@ -1006,7 +1074,10 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
       // the diary the way finishing always has.
       setFinishSummary({
         name: draft.name,
-        durationSeconds: elapsedSeconds,
+        durationSeconds:
+          draftSplitSummary(draft)?.finished === true
+            ? draftSplitSummary(draft)!.totalSeconds
+            : elapsedSeconds,
         caloriesKcal: (saved?.exercises ?? []).reduce(
           (sum, exercise) => sum + (Number(exercise.calories_burned) || 0),
           0
@@ -1014,6 +1085,8 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         completedSets: finalStats.completedSets,
         totalSets: finalStats.totalSets,
         volume: totalVolume,
+        splitSummary: draftSplitSummary(draft),
+        splitTargetSeconds: draft.split_target_seconds,
         sessionId: saved?.id,
         exercises: (saved?.exercises ?? []).map((exercise) => ({
           id: exercise.id,
@@ -1126,6 +1199,10 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         onStartTimeChange={handleStartTimeChange}
       />
 
+      {draft.workout_format === 'for_time' && (
+        <WorkoutPlaybackSplitClock draft={draft} updateDraft={updateDraft} />
+      )}
+
       {draft.workout_format && draft.workout_format !== 'standard' && (
         <WorkoutPlaybackIntervalHud
           workoutFormat={draft.workout_format}
@@ -1140,6 +1217,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           onSetReps={handleSetIntervalReps}
           onSetStatus={handleSetIntervalStatus}
           onCompletePhaseWork={handleCompleteIntervalPhase}
+          hideClock={isSplitClockOn(draft)}
         />
       )}
 

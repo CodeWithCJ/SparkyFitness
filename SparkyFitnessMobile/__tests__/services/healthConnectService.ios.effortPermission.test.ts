@@ -1,4 +1,5 @@
 jest.mock('@kingstinct/react-native-healthkit', () => ({
+  authorizationStatusFor: jest.fn(() => 0),
   requestAuthorization: jest.fn().mockResolvedValue(true),
   getRequestStatusForAuthorization: jest.fn(),
   AuthorizationRequestStatus: { unknown: 0, shouldRequest: 1, unnecessary: 2 },

@@ -2,7 +2,10 @@ import compareRepository from '../models/compareRepository.js';
 import reportRepository, {
   NUTRITION_RANGE_COL_ALIASES,
 } from '../models/reportRepository.js';
-import { getBloodPressureDays } from '../models/customReportMetricsRepository.js';
+import {
+  getBloodPressureDays,
+  getBowelDays,
+} from '../models/customReportMetricsRepository.js';
 import medicationEntryRepository from '../models/medicationEntryRepository.js';
 import medicationRepository from '../models/medicationRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -445,6 +448,9 @@ async function loadSeries(
     case 'diastolic':
     case 'cuffPulse':
       return getBloodPressureDays(userId, key, from, to);
+    case 'bowelMovements':
+    case 'bristolAverage':
+      return getBowelDays(userId, key, from, to);
     case 'weightTrend':
       return loadWeightTrend(userId, from, to);
     case 'steps': {
@@ -576,7 +582,8 @@ async function loadFood(
 
 /**
  * One nutrient's total per day, on days with food logged (a day with only a supplement
- * is not a food day, so it reads as missing, not as a near-zero intake).
+ * is not a food day, so it reads as missing, not as a near-zero intake). Caffeine synced on
+ * its own is a real caffeine reading, so its day counts for caffeine only.
  */
 export async function loadFoodNutrientDays(
   userId: string,
@@ -586,7 +593,12 @@ export async function loadFoodNutrientDays(
 ): Promise<DaySeries> {
   const [rows, foodDays]: [NutritionTotalsRow[], string[]] = await Promise.all([
     reportRepository.getDailyNutritionTotalsRange(userId, from, to),
-    compareRepository.getFoodLoggedDays(userId, from, to),
+    compareRepository.getFoodLoggedDays(
+      userId,
+      from,
+      to,
+      column === 'caffeine_mg'
+    ),
   ]);
   const logged = new Set(foodDays);
   const out: DaySeries = {};

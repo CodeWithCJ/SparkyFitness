@@ -2,7 +2,7 @@ import React, { forwardRef, useMemo } from 'react';
 import { Text, View, type ViewInstance } from 'react-native';
 import { Image } from 'expo-image';
 import Svg, { Circle, Path } from 'react-native-svg';
-import type { GpsTrackPoint } from '@workspace/shared';
+import { SHARE_BRAND_NAME, type GpsTrackPoint } from '@workspace/shared';
 import { projectRoute } from '../../utils/cardioSession';
 import type { Stat } from '../../utils/cardioSessionStats';
 import { isLightColor } from '../../utils/shareColor';
@@ -184,16 +184,16 @@ const ActivityShareCard = forwardRef<ViewInstance, ActivityShareCardProps>(
           <View
             style={{
               position: 'absolute',
-              top: padding,
+              top: padding + 28 * scale,
               left: padding,
               right: padding,
-              height: height * 0.62,
+              height: height * 0.56,
             }}
           >
             <RouteDrawing
               route={route}
               width={width - padding * 2}
-              height={height * 0.62}
+              height={height * 0.56}
               ink={ink}
               inkIsLight={inkIsLight}
               scale={scale}
@@ -213,6 +213,39 @@ const ActivityShareCard = forwardRef<ViewInstance, ActivityShareCardProps>(
             />
           </View>
         ) : null}
+
+        {/* Every shared picture carries the logo and name. */}
+        <View
+          style={{
+            position: 'absolute',
+            top: padding,
+            left: padding,
+            flexDirection: 'row',
+            alignItems: 'center',
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: 6 * scale,
+              padding: scale,
+              marginRight: 8 * scale,
+            }}
+          >
+            <Image
+              source={require('../../../assets/images/logo.png')}
+              style={{ width: 20 * scale, height: 20 * scale }}
+            />
+          </View>
+          <Text
+            style={[
+              shadow,
+              { color: ink, fontSize: 14 * scale, fontWeight: '700' },
+            ]}
+          >
+            {SHARE_BRAND_NAME}
+          </Text>
+        </View>
 
         <View
           style={{

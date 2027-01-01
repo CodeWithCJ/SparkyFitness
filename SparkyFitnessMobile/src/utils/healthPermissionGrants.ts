@@ -1,6 +1,12 @@
 import type { HealthMetric, HealthMetricPermission } from '../HealthMetrics';
 import type { PermissionRequest } from '../types/healthRecords';
 
+/** A preview can use total minus basal energy without a direct active-energy grant. */
+export const canDeriveActiveCalories = (
+  readable: ReadonlySet<string>
+): boolean =>
+  readable.has('TotalCaloriesBurned') && readable.has('BasalMetabolicRate');
+
 /**
  * Every permission a read metric asks for when prompted: its required
  * `permissions` followed by any `optionalPermissions`.

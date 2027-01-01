@@ -5,12 +5,15 @@ import {
   classifyActivitySport,
   calorieLinkSideOf,
   muscularLoad,
+  runningPartOfLaps,
   skinTemperatureReadings,
 } from '@workspace/shared';
 import type {
+  RunningPart,
   SkinTemperatureReading,
   SkinTemperatureSample,
   StrengthSetInput,
+  TypedLap,
 } from '@workspace/shared';
 import { CalendarEntryLimitError } from '../utils/errors.js';
 import type { FoodVariantNutrientField } from '@workspace/shared';
@@ -21,6 +24,7 @@ import {
 } from '../utils/plannedEntrySql.js';
 import { CHECK_IN_SOURCES_SQL } from './measurementSourceRepository.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
+import { splitClockLegPredicateSql } from '../utils/splitClockLegs.js';
 import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
   effectiveLinkSql,
@@ -32,6 +36,7 @@ import {
   supplementCountable,
   supplementFixedSubquery,
 } from './supplementSql.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 async function getNutritionData(
   userId: string,
   startDate: string,
@@ -227,7 +232,8 @@ async function getTabularFoodData(
           (fe.added_sugars * fe.quantity / fe.serving_size) AS added_sugars,
           fe.serving_size,
           fe.serving_unit,
-          fe.food_entry_meal_id${
+          fe.food_entry_meal_id,
+          ${standaloneCaffeineSql('fe')} AS is_standalone_caffeine${
             customNutrientsSelectCTE
               ? ',\n          ' + customNutrientsSelectCTE
               : ''
@@ -272,7 +278,8 @@ async function getTabularFoodData(
         cfe.added_sugars AS known_added_sugars,
         cfe.serving_size,
         cfe.serving_unit,
-        cfe.food_entry_meal_id${
+        cfe.food_entry_meal_id,
+        cfe.is_standalone_caffeine${
           customNutrientsSelectOuter
             ? ',\n        ' + customNutrientsSelectOuter
             : ''
@@ -365,7 +372,8 @@ async function getTabularFoodData(
         SUM(cfe_meal.added_sugars) AS known_added_sugars,
         1 AS serving_size, -- Treat meal as single serving unit for calculations
         'serving' AS serving_unit,
-        fem.id AS food_entry_meal_id${
+        fem.id AS food_entry_meal_id,
+        FALSE AS is_standalone_caffeine${
           customNutrientsSelectMealAgg
             ? ',\n        ' + customNutrientsSelectMealAgg
             : ''
@@ -429,6 +437,7 @@ async function getCustomMeasurementsData(
                   count(*) OVER () AS total
            FROM custom_measurements
            WHERE user_id = $1 AND category_id = $2 AND entry_date BETWEEN $3 AND $4
+             AND EXISTS (SELECT 1 FROM custom_categories cc WHERE cc.id = custom_measurements.category_id AND cc.user_id = $1)
          )
          SELECT category_id, entry_date, entry_hour, value, notes, entry_timestamp,
                 source
@@ -634,6 +643,8 @@ async function getExerciseEntries(
          ee.notes,
          ee.exercise_id,
          ee.exercise_name,
+         ee.exercise_preset_entry_id,
+         epe.name AS exercise_preset_entry_name,
          ee.category AS exercise_category,
          ee.calories_per_hour AS exercise_calories_per_hour,
          ee.equipment AS exercise_equipment,
@@ -866,7 +877,15 @@ async function getDailyNutritionTotalsRange(
     rangeSelects += `,\n              ${legacyAmbiguousEntryCount}`;
     // Days with only supplements come back too (see the UNION below); this
     // lets a caller tell them from days with food logged.
-    rangeSelects += ',\n              COUNT(fe.id)::int AS food_entry_count';
+    // Standalone synced caffeine is in the sums above but is not food logged.
+    rangeSelects += `,\n              COUNT(fe.id) FILTER (WHERE NOT ${standaloneCaffeineSql('fe')})::int AS food_entry_count`;
+    // A day here only for that caffeine: neither food nor a supplement logged.
+    rangeSelects += `,\n              (COUNT(fe.id) FILTER (WHERE NOT ${standaloneCaffeineSql('fe')}) = 0
+                AND NOT EXISTS (
+                  SELECT 1 FROM medication_entries me
+                   WHERE me.user_id = $1 AND me.entry_date = d.entry_date
+                     AND ${supplementCountable('me')}
+                )) AS is_standalone_caffeine_only`;
     const result = await client.query(
       `SELECT d.entry_date,
               ${rangeSelects}
@@ -918,6 +937,7 @@ async function getMealNutritionTotals(userId: string, date: string) {
        FROM food_entries fe
        LEFT JOIN meal_types mt ON mt.id = fe.meal_type_id
        WHERE fe.user_id = $1 AND fe.entry_date = $2
+         AND NOT ${standaloneCaffeineSql('fe')}
        GROUP BY mt.id, mt.name, mt.sort_order
        ORDER BY mt.sort_order NULLS LAST, mt.name NULLS LAST, mt.id`,
       [userId, date]
@@ -1396,10 +1416,38 @@ interface CalendarEntryRow {
   /** The logged workout preset the exercise belongs to, when it does. */
   presetEntryId: string | null;
   presetName: string | null;
+  /** Written from a plan, never edited, with no set started or checked off. */
+  untouched: boolean;
 }
 
 /** Most diary rows one calendar request reads; the diary is user-controlled. */
 const MAX_CALENDAR_ENTRIES = 5000;
+
+/**
+ * The plan assignments a workout was logged from on one local day, whatever
+ * its length: a session written from a plan before it is timed counts as
+ * started for a rotation, though the calendar leaves it out until it has a
+ * length.
+ */
+async function getPlanAssignmentsLoggedOn(
+  userId: string,
+  day: string
+): Promise<number[]> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT DISTINCT workout_plan_assignment_id AS id
+       FROM exercise_entries
+       WHERE user_id = $1 AND entry_date = $2
+         AND workout_plan_assignment_id IS NOT NULL
+         AND exercise_name != 'Active Calories'`,
+      [userId, day]
+    );
+    return result.rows.map((row: { id: string | number }) => Number(row.id));
+  } finally {
+    client.release();
+  }
+}
 
 /**
  * Every workout with a length logged between two local days (the same entries
@@ -1423,7 +1471,20 @@ async function getCalendarEntries(
                 ee.exercise_preset_entry_id AS preset_entry_id,
                 epe.name AS preset_name,
                 d.provider_name, d.detail_data,
-                x.source_id AS exercise_source_id
+                x.source_id AS exercise_source_id,
+                (ee.workout_plan_assignment_id IS NOT NULL
+                  AND ee.updated_at <= ee.created_at
+                  AND (epe.id IS NULL OR epe.updated_at <= epe.created_at)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM exercise_entries edited
+                    WHERE edited.exercise_preset_entry_id = ee.exercise_preset_entry_id
+                      AND edited.updated_at > edited.created_at
+                  )
+                  AND NOT EXISTS (
+                    SELECT 1 FROM exercise_entry_sets ts
+                    WHERE ts.exercise_entry_id = ee.id
+                      AND (ts.started_at IS NOT NULL OR ts.completed_at IS NOT NULL)
+                  )) AS untouched
          FROM exercise_entries ee
          LEFT JOIN exercises x ON x.id = ee.exercise_id
          LEFT JOIN exercise_preset_entries epe
@@ -1463,6 +1524,7 @@ async function getCalendarEntries(
         workout_plan_assignment_id: number | null;
         preset_entry_id: string | null;
         preset_name: string | null;
+        untouched: boolean;
       }) => ({
         id: row.id,
         day: row.day,
@@ -1478,6 +1540,7 @@ async function getCalendarEntries(
         workoutPlanAssignmentId: row.workout_plan_assignment_id,
         presetEntryId: row.preset_entry_id,
         presetName: row.preset_name,
+        untouched: row.untouched === true,
       })
     );
   } finally {
@@ -1813,6 +1876,8 @@ interface RunCandidateRow {
   detailData: unknown;
   exerciseSourceId: string | null;
   excludeFromVo2: boolean;
+  /** The run without its warm-up, recovery and cool-down laps; null when its laps have no kind. */
+  runningPart: RunningPart | null;
 }
 
 /** A run candidate with the calorie link it belongs to, before de-duplication. */
@@ -1851,7 +1916,9 @@ function dropLinkedLoggedRuns(
   // Sport does not split a link between two synced workouts: both rows are
   // one workout, so one candidate stays, preferring the one read as running
   // (the consumers keep only runs), then the synced side. It takes the other
-  // row's VO2 exclusion and, when it has none, its heart rate.
+  // row's VO2 exclusion and, when it has none, its heart rate and running
+  // part.
+  const isRun = (c: LinkedRunCandidate) => sportOf(c) === 'running';
   const roleGroups = new Map<string, LinkedRunCandidate[]>();
   for (const c of candidates) {
     if (c.roleBased && c.linkKey !== null) {
@@ -1862,7 +1929,6 @@ function dropLinkedLoggedRuns(
   const roleKeeper = new Map<LinkedRunCandidate, LinkedRunCandidate[]>();
   for (const rows of roleGroups.values()) {
     if (rows.length < 2) continue;
-    const isRun = (c: LinkedRunCandidate) => sportOf(c) === 'running';
     const keeper = [...rows].sort(
       (a, b) =>
         Number(isRun(b)) - Number(isRun(a)) ||
@@ -1903,6 +1969,10 @@ function dropLinkedLoggedRuns(
     if (roleDropped.has(candidate)) continue;
     const roleOthers = roleKeeper.get(candidate);
     if (roleOthers !== undefined) {
+      // Only a run lends its running part: a linked walk's laps are not it.
+      const partnerRun = roleOthers.find(
+        (p) => p.runningPart !== null && isRun(p)
+      );
       out.push({
         ...row,
         excludeFromVo2:
@@ -1910,6 +1980,7 @@ function dropLinkedLoggedRuns(
         avgHeartRate: hasHeartRate(row)
           ? row.avgHeartRate
           : (roleOthers.find(hasHeartRate)?.avgHeartRate ?? row.avgHeartRate),
+        runningPart: row.runningPart ?? partnerRun?.runningPart ?? null,
       });
       continue;
     }
@@ -1928,6 +1999,10 @@ function dropLinkedLoggedRuns(
       avgHeartRate: hasHeartRate(row)
         ? row.avgHeartRate
         : (partners.find(hasHeartRate)?.avgHeartRate ?? row.avgHeartRate),
+      runningPart:
+        row.runningPart ??
+        partners.find((p) => p.runningPart !== null)?.runningPart ??
+        null,
     });
   }
   return out;
@@ -1954,7 +2029,13 @@ async function getRunCandidates(
               x.source_id AS exercise_source_id,
               ${effectiveLinkSql('ee')} AS calorie_link_id, ee.source,
               ee.calorie_link_id IS NOT NULL AS has_own_link,
-              ee.calorie_link_role
+              ee.calorie_link_role,
+              (SELECT jsonb_agg(jsonb_build_object(
+                        'lap_type', l.lap_type,
+                        'distance_meters', l.distance_meters,
+                        'duration_seconds', l.duration_seconds))
+                 FROM exercise_entry_laps l
+                WHERE l.exercise_entry_id = ee.id) AS laps
        FROM exercise_entries ee
        LEFT JOIN exercises x ON x.id = ee.exercise_id
        LEFT JOIN LATERAL (${SPORT_DETAIL_LATERAL_SQL}) d ON TRUE
@@ -1963,6 +2044,7 @@ async function getRunCandidates(
          AND ee.distance > 0
          AND ee.duration_minutes > 0
          AND ee.exercise_name != 'Active Calories'
+         AND NOT ${splitClockLegPredicateSql('ee')}
        ORDER BY ee.entry_date ASC`,
       [userId, startDate, endDate]
     );
@@ -1984,6 +2066,7 @@ async function getRunCandidates(
         detail_data: unknown;
         exercise_source_id: string | null;
         exclude_from_vo2_estimate: boolean | null;
+        laps?: TypedLap[] | null;
       }) => ({
         day: row.day,
         distanceKm: Number(row.distance),
@@ -1997,6 +2080,7 @@ async function getRunCandidates(
         detailData: row.detail_data,
         exerciseSourceId: row.exercise_source_id,
         excludeFromVo2: row.exclude_from_vo2_estimate === true,
+        runningPart: runningPartOfLaps(row.laps ?? []),
         linkKey: row.calorie_link_id
           ? `${row.calorie_link_id}|${row.day}`
           : null,
@@ -2023,6 +2107,7 @@ export {
 export { getDayWorkoutClocks, getWorkoutClocks };
 export type { WorkoutClockRow };
 export { getCalendarEntries };
+export { getPlanAssignmentsLoggedOn };
 export { getEntryDays };
 export type { CalendarEntryRow };
 export { getReadinessVitals };
@@ -2051,6 +2136,7 @@ export default {
   getDayWorkoutClocks,
   getWorkoutClocks,
   getCalendarEntries,
+  getPlanAssignmentsLoggedOn,
   getEntryDays,
   getReadinessVitals,
   getRunCandidates,

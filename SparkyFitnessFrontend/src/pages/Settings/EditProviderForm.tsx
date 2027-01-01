@@ -31,6 +31,13 @@ import { Trans, useTranslation } from 'react-i18next';
 import type { ExternalDataProvider } from './ExternalProviderSettings';
 import { toast } from '@/hooks/use-toast';
 import { useExternalProviderTypesQuery } from '@/hooks/Settings/useExternalProviderSettings';
+import { FineliCredit } from './FineliCredit';
+import { MatvaretabellenCredit } from './MatvaretabellenCredit';
+import { CofidCredit } from './CofidCredit';
+import { FridaCredit } from './FridaCredit';
+import { AusnutCredit } from './AusnutCredit';
+import { CiqualCredit } from './CiqualCredit';
+import { OpenNutritionCredit } from './OpenNutritionCredit';
 
 interface EditProviderFormProps {
   provider: ExternalDataProvider;
@@ -1677,6 +1684,62 @@ export const EditProviderForm = ({
                 ),
               }}
             />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'fineli' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <FineliCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'matvaretabellen' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <MatvaretabellenCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'cofid' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <CofidCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'frida' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <FridaCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'ausnut' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <AusnutCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'ciqual' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <CiqualCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'opennutrition' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <OpenNutritionCredit />
           </p>
         </div>
       )}

@@ -39,12 +39,12 @@ On the website, **Clear today's messages** removes today's coach messages from t
 | **Nutrition** | Today's protein, fibre, calories and water against your goals | Fibre is at 40% of your goal. |
 | **Sleep & recovery** | Last night's sleep against your usual and your recent training | You slept much less than usual and your training load is high. |
 | **Daily outlook** | Sleep and training load, first thing in the morning | Take it easy today: short sleep and a heavy week. |
-| **Weekly review** | The week's weight trend and how closely you followed your target | A new calorie target to apply, if your trend says so. |
+| **Weekly review** | The week's weight trend and how closely you followed your target. With an AI service, it can also mention one new [What affects me](/features/reports) finding | A new calorie target to apply, if your trend says so. |
 | **Training** | Your lifts and your workout plan | Two lifts have stopped progressing; plan changes you can apply. |
 | **Habits** | One habit you pick | A gentle evening "did you do it?", and your streaks. |
 | **Patterns** | Two things in your own data that tend to go together | On days with more steps than usual, you tended to sleep longer that night. |
 
-Open a coach's **When it speaks up** section to switch single rules off or change their numbers. **Would it speak right now?** checks today's data against the rules. It uses no AI and sends nothing. The weekly review, the training coach and the patterns coach run on the weekday you choose, at the first check-in that runs that day; if the server missed your first check-in time, the next one takes its place.
+Open a coach's **When it speaks up** section to switch single rules off or change their numbers. **Would it speak right now?** checks today's data against the rules. It uses no AI and sends nothing. The weekly review, the training coach and the patterns coach run on the weekday you choose, at the first check-in that runs that day; if the server missed your first check-in time, the next one takes its place. While you have [time off from training](/features/exercises/time-off), the training coach's scheduled check-ins stay quiet, but a message after a workout of at least 20 minutes can still arrive.
 
 ### Patterns
 

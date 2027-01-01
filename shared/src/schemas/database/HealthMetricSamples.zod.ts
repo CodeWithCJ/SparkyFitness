@@ -45,6 +45,10 @@ export const bloodGlucoseSampleSchema = baseSampleSchema.extend({
 export const heartRateSampleSchema = baseSampleSchema.extend({
   bpm: z.number(),
   context: z.string().optional(),
+  // Set by the server on readings uploaded by someone acting for the owner
+  // with check-in but no diary access. They are check-in data only: nothing
+  // may copy them into the diary, whoever runs the sync that would.
+  checkin_only: z.literal(true).optional(),
 });
 export const hrvSampleSchema = baseSampleSchema.extend({
   rmssd_ms: z.number().optional(),
@@ -69,7 +73,12 @@ export const bodyBatterySampleSchema = baseSampleSchema.extend({
  * overnight Body Temperature mean both arrive from `healthkit`, so a baseline
  * built per source has to keep them apart. Older samples have none.
  */
-export const SKIN_TEMPERATURE_SITES = ['wrist', 'body'] as const;
+export const SKIN_TEMPERATURE_SITES = [
+  'wrist',
+  'body',
+  'finger',
+  'toe',
+] as const;
 export type SkinTemperatureSite = (typeof SKIN_TEMPERATURE_SITES)[number];
 export const isSkinTemperatureSite = (
   value: unknown
@@ -82,6 +91,7 @@ export const skinTemperatureSampleSchema = baseSampleSchema.extend({
   celsius: z.number().optional(),
   temperature_celsius: z.number().optional(),
   deviation_celsius: z.number().optional(),
+  source_id: z.string().max(256).optional(),
 });
 
 /**

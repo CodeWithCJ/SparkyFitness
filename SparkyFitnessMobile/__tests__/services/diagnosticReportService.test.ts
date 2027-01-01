@@ -1,3 +1,4 @@
+import { writebackAccount } from '../../src/services/shared/writebackAccount';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { serverVersionQueryKey } from '../../src/hooks/queryKeys';
 import { File } from 'expo-file-system';
@@ -22,6 +23,12 @@ import type { LogEntry } from '../../src/services/LogService';
 import type { UserPreferences } from '../../src/types/preferences';
 
 // Mock the service dependencies
+jest.mock('../../src/services/shared/writebackAccount', () => ({
+  writebackAccount: jest.fn(
+    require('../helpers/healthImportAccount').writebackAccount
+  ),
+}));
+
 jest.mock('../../src/services/LogService', () => ({
   getLogs: jest.fn().mockResolvedValue([]),
   getLogSummary: jest.fn().mockResolvedValue({
@@ -167,9 +174,18 @@ describe('diagnosticReportService', () => {
 
   // ---- collectEnabledHealthMetrics ----
   describe('collectEnabledHealthMetrics', () => {
+    it('stops without loading any metrics when identity verification fails', async () => {
+      expect(await collectEnabledHealthMetrics(Promise.resolve(null))).toBe(
+        'unavailable'
+      );
+      expect(mockLoadHealthPreference).not.toHaveBeenCalled();
+    });
     it('returns only enabled metric IDs', async () => {
       mockLoadHealthPreference.mockImplementation(async (key: string) => {
-        return key === 'syncStepsEnabled' || key === 'syncHeartRateEnabled';
+        return (
+          key === 'wb:test:syncStepsEnabled' ||
+          key === 'wb:test:syncHeartRateEnabled'
+        );
       });
 
       const metrics = await collectEnabledHealthMetrics();
@@ -394,6 +410,58 @@ describe('diagnosticReportService', () => {
 
   // ---- buildDiagnosticReport ----
   describe('buildDiagnosticReport', () => {
+    it('shows unverified settings as unavailable and keeps device-wide settings', async () => {
+      jest.mocked(writebackAccount).mockResolvedValueOnce(null);
+      const report = await buildDiagnosticReport(makeHookData());
+      expect(report.enabledHealthMetrics).toBe('unavailable');
+      expect(report.syncStatus).toMatchObject({
+        lastSyncedTime: 'unavailable',
+        backgroundSyncEnabled: true,
+        configuredTimeRange: '7d',
+      });
+      expect(loadLastSyncedTime).not.toHaveBeenCalled();
+      expect(mockLoadHealthPreference).not.toHaveBeenCalled();
+    });
+
+    it('distinguishes failed reads from an empty setup', async () => {
+      loadLastSyncedTime.mockResolvedValueOnce(undefined);
+      mockLoadHealthPreference.mockRejectedValueOnce(
+        new Error('storage unavailable')
+      );
+      const report = await buildDiagnosticReport(makeHookData());
+      expect(report.enabledHealthMetrics).toBe('unavailable');
+      expect(report.syncStatus.lastSyncedTime).toBe('unavailable');
+      expect(mockLoadHealthPreference).toHaveBeenCalledWith(
+        expect.any(String),
+        'permission'
+      );
+    });
+
+    it('discards both scoped fields when the account changes while gathering logs', async () => {
+      let current = true;
+      jest.mocked(writebackAccount).mockResolvedValueOnce({
+        key: (name) => name,
+        importKey: (name) => 'wb:test:' + name,
+        current: () => current,
+        check: jest.fn(),
+      });
+      let finish!: () => void;
+      getLogs.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = () => resolve([]);
+        })
+      );
+      const pending = buildDiagnosticReport(makeHookData());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(loadLastSyncedTime).toHaveBeenCalled();
+      expect(mockLoadHealthPreference).toHaveBeenCalled();
+      current = false;
+      finish();
+      const report = await pending;
+      expect(report.enabledHealthMetrics).toBe('unavailable');
+      expect(report.syncStatus.lastSyncedTime).toBe('unavailable');
+    });
+
     it('builds a complete report', async () => {
       getLogs.mockResolvedValueOnce([]);
       const report = await buildDiagnosticReport(makeHookData());

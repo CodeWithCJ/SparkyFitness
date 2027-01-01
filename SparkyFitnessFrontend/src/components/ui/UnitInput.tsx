@@ -122,6 +122,12 @@ export const UnitInput: React.FC<UnitInputProps> = ({
       }
       return;
     }
+    // Blurring a rounded display must not turn it into a lower-precision edit.
+    if (
+      metricValue !== null &&
+      num === Number(toSingleDisplayString(metricValue, unit, type))
+    )
+      return;
     let converted = num;
     if (unit === 'lbs') converted = lbsToKg(num);
     if (unit === 'inches') converted = inchesToCm(num);
@@ -144,6 +150,10 @@ export const UnitInput: React.FC<UnitInputProps> = ({
     }
     const n1 = parseFloat(val1) || 0;
     const n2 = parseFloat(val2) || 0;
+    if (metricValue !== null && (unit === 'st_lbs' || unit === 'ft_in')) {
+      const [first, second] = toSplitDisplayStrings(metricValue, unit, type);
+      if (n1 === Number(first) && n2 === Number(second)) return;
+    }
     let converted = 0;
     if (unit === 'st_lbs') converted = stonesLbsToKg(n1, n2);
     else if (unit === 'ft_in') converted = feetInchesToCm(n1, n2);

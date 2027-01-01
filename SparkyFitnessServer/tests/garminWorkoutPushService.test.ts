@@ -4,13 +4,13 @@ import {
   resolveHeartRateZones,
 } from '@workspace/shared';
 import {
-  garminWorkoutName,
   pushNextRunWorkoutToGarmin,
   pushPresetToGarmin,
   pushRunProgramWeekToGarmin,
   pushWorkoutPlanToGarmin,
   toGarminRunSteps,
 } from '../services/garminWorkoutPushService.js';
+import { garminWorkoutName } from '../services/garmin/garminWorkoutName.js';
 import heartRateZoneService from '../services/heartRateZoneService.js';
 import { getRunProgram } from '../models/runProgramRepository.js';
 import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';
@@ -18,6 +18,7 @@ import {
   getActiveWorkoutPlanForDate,
   getWorkoutPlanTemplateById,
 } from '../models/workoutPlanTemplateRepository.js';
+import garminExerciseLinkRepository from '../models/garminExerciseLinkRepository.js';
 import garminConnectService, {
   GarminLinkChangedError,
 } from '../integrations/garminconnect/garminConnectService.js';
@@ -27,6 +28,9 @@ vi.mock('../utils/timezoneLoader.js', () => ({
 }));
 vi.mock('../services/heartRateZoneService.js', () => ({
   default: { resolveZonesForUser: vi.fn() },
+}));
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
 }));
 vi.mock('../models/runProgramRepository.js', () => ({
   getRunProgram: vi.fn(),
@@ -48,6 +52,9 @@ vi.mock('../integrations/garminconnect/garminConnectService.js', async () => {
 vi.mock('../models/workoutPlanTemplateRepository.js', () => ({
   getActiveWorkoutPlanForDate: vi.fn(),
   getWorkoutPlanTemplateById: vi.fn(),
+}));
+vi.mock('../models/garminExerciseLinkRepository.js', () => ({
+  default: { saveLinks: vi.fn().mockResolvedValue(undefined) },
 }));
 vi.mock('../models/workoutPresetRepository.js', () => ({
   getWorkoutPresetById: vi.fn(),
@@ -119,6 +126,17 @@ describe('garmin workout push', () => {
       '10K build W1D4: Tempo'
     );
     expect(garminWorkoutName(null, 2, 0, null)).toBe('Sparky run W3D1');
+  });
+
+  it('never sends a ride program, as a run or otherwise', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue({
+      ...program,
+      program_id: 'startRiding',
+      activity: null as unknown as 'run',
+    });
+    const result = await pushNextRunWorkoutToGarmin('u', 'u', '2026-12-05');
+    expect(result).toEqual({ status: 'no_workout' });
+    expect(garminConnectService.pushRunWorkout).not.toHaveBeenCalled();
   });
 
   it('uploads the due workout on the given day', async () => {
@@ -443,6 +461,7 @@ describe('garmin strength push', () => {
     vi.mocked(garminConnectService.pushStrengthWorkout).mockResolvedValue({
       workoutId: 9,
       unmatched: ['Mystery lift'],
+      matches: [],
     });
     const result = await pushPresetToGarmin('u', 12, '2026-12-05');
     expect(result).toEqual({
@@ -529,6 +548,7 @@ describe('garmin strength plan push', () => {
           replaced: false,
           scheduled: w.dates,
           unmatched: [],
+          matches: [],
         }))
     );
   });
@@ -641,6 +661,7 @@ describe('garmin strength plan push', () => {
           replaced: false,
           scheduled: w.dates,
           unmatched: [],
+          matches: [],
         }));
       }
     );
@@ -679,6 +700,112 @@ describe('garmin strength plan push', () => {
       'u',
       expect.any(Array),
       routeSession
+    );
+  });
+});
+
+describe('remembering what was sent to Garmin', () => {
+  const sets = [{ reps: 8, weight: null, duration: null, rest_time: 60 }];
+  const exercise = (exercise_id: string, exercise_name: string) => ({
+    exercise_id,
+    exercise_name,
+    sets,
+  });
+  const push = async (
+    exercises: unknown[],
+    matches: ({ category: string; exercise: string } | null)[]
+  ) => {
+    vi.mocked(getWorkoutPresetById).mockResolvedValue({
+      name: 'Arms',
+      exercises,
+    });
+    vi.mocked(garminConnectService.pushStrengthWorkout).mockResolvedValue({
+      workoutId: 9,
+      unmatched: [],
+      matches,
+    });
+    return pushPresetToGarmin('u', 12, '2026-12-05');
+  };
+  const rope = { category: 'TRICEPS_EXTENSION', exercise: 'ROPE_PRESSDOWN' };
+  const fly = { category: 'FLYE', exercise: '' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('saves each matched exercise under its Garmin code', async () => {
+    await push(
+      [exercise('a', 'Rope Press-down'), exercise('b', 'Zzz Madeup')],
+      [rope, null]
+    );
+    expect(garminExerciseLinkRepository.saveLinks).toHaveBeenCalledWith(
+      'u',
+      [{ ...rope, exerciseId: 'a' }],
+      []
+    );
+  });
+
+  it('remembers neither of two exercises that share a code', async () => {
+    await push(
+      [
+        exercise('a', 'Pec Deck'),
+        exercise('b', 'Rear Delt Fly'),
+        exercise('c', 'Rope Press-down'),
+        exercise('a', 'Pec Deck'),
+      ],
+      [fly, fly, rope, fly]
+    );
+    expect(garminExerciseLinkRepository.saveLinks).toHaveBeenCalledWith(
+      'u',
+      [{ ...rope, exerciseId: 'c' }],
+      [{ ...fly, exerciseId: 'a' }]
+    );
+  });
+
+  it('still reports the workout as sent when saving fails', async () => {
+    vi.mocked(garminExerciseLinkRepository.saveLinks).mockRejectedValueOnce(
+      new Error('db down')
+    );
+    const result = await push([exercise('a', 'Rope Press-down')], [rope]);
+    expect(result.status).toBe('pushed');
+  });
+
+  it('saves nothing when an older Garmin service sends no matches', async () => {
+    await push([exercise('a', 'Rope Press-down')], []);
+    expect(garminExerciseLinkRepository.saveLinks).toHaveBeenCalledWith(
+      'u',
+      [],
+      []
+    );
+  });
+
+  it('saves the exercises of a sent plan', async () => {
+    vi.mocked(getWorkoutPlanTemplateById).mockResolvedValue({
+      id: 3,
+      schedule_type: 'weekly',
+      start_date: null,
+      end_date: null,
+      assignments: [{ day_of_week: 1, workout_preset_id: 10 }],
+    } as unknown as Awaited<ReturnType<typeof getWorkoutPlanTemplateById>>);
+    vi.mocked(getWorkoutPresetById).mockResolvedValue({
+      name: 'Arms',
+      exercises: [exercise('a', 'Rope Press-down')],
+    });
+    vi.mocked(garminConnectService.pushStrengthPlan).mockResolvedValue([
+      {
+        name: 'Arms',
+        workoutId: 1,
+        replaced: false,
+        scheduled: [],
+        unmatched: [],
+        matches: [rope],
+      },
+    ]);
+    await pushWorkoutPlanToGarmin('u', 3, 1);
+    expect(garminExerciseLinkRepository.saveLinks).toHaveBeenCalledWith(
+      'u',
+      [{ ...rope, exerciseId: 'a' }],
+      []
     );
   });
 });

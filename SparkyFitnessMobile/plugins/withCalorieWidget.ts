@@ -47,6 +47,11 @@ const WIDGET_RECEIVERS = [
     provider: '@xml/sparky_fasting_widget_info',
   },
   {
+    name: `${WIDGET_PACKAGE}.BowelWidgetReceiver`,
+    label: '@string/sparky_bowel_widget_name',
+    provider: '@xml/sparky_bowel_widget_info',
+  },
+  {
     name: `${WIDGET_PACKAGE}.MedicationWidgetReceiver`,
     label: '@string/sparky_medication_widget_name',
     provider: '@xml/sparky_medication_widget_info',

@@ -1,4 +1,12 @@
-import { dayToUtcRange, todayInZone } from '@workspace/shared';
+import {
+  dayToUtcRange,
+  instantHourMinuteInZone,
+  instantToDay,
+  instantToDayWithOffset,
+  localDateTimeToUtc,
+  todayInZone,
+  type RecordZone,
+} from '@workspace/shared';
 import { normalizeActionArgs } from './dates.js';
 import { settleDate } from './crossActionKeys.js';
 import { convertMeasurement, convertWeight } from './unitConversion.js';
@@ -18,6 +26,9 @@ export const VALID_ACTIONS = [
   'create_category',
   'log_mood',
   'log_fasting',
+  'list_fasting',
+  'update_fasting',
+  'delete_fasting',
   'log_sleep',
   'list_checkin_diary',
   'get_fasting_status',
@@ -34,7 +45,7 @@ export function normalizeCheckinArgs(
   rawArgs: unknown,
   tz: string
 ): Record<string, unknown> {
-  // Empty placeholders (metrics [], "[]" or null; limit/offset null or
+  // Empty placeholders (metrics [], "[]" or null; limit/offset/fast_id null or
   // "") must not pick the action or reach a strict schema without them.
   const input: Record<string, unknown> = {
     ...(rawArgs as Record<string, unknown>),
@@ -42,7 +53,7 @@ export function normalizeCheckinArgs(
   if ('metrics' in input && metricsUnset(input.metrics)) {
     delete input.metrics;
   }
-  for (const key of ['limit', 'offset']) {
+  for (const key of ['limit', 'offset', 'fast_id']) {
     const value = input[key];
     if (
       key in input &&
@@ -219,4 +230,127 @@ export function resolveSleepTimes(
   bedtime ??= shift(wakeTime as string, -duration);
   wakeTime ??= shift(bedtime, duration);
   return { bedtime, wakeTime, duration };
+}
+
+// `YYYY-MM-DD HH:MM` in `zone`. Models read a bare UTC instant as local time,
+// so times handed to them are converted first; the day is kept because a
+// bedtime or a fast often starts the day before.
+export function formatLocalDateTime(
+  ts: Date | string,
+  zone: RecordZone
+): string {
+  const day =
+    zone.kind === 'tz'
+      ? instantToDay(ts, zone.tz)
+      : instantToDayWithOffset(ts, zone.minutes);
+  const { hour, minute } = instantHourMinuteInZone(ts, zone);
+  return `${day} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+// A few minutes of slack covers a client clock that runs ahead of the server.
+export const FUTURE_SLACK_MS = 5 * 60 * 1000;
+
+// Date and time required; T or space separator; optional seconds and fraction;
+// optional Z, +hh:mm or +hhmm offset.
+const FASTING_ISO_RE =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i;
+
+function isValidCalendarDateTime(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number
+): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  const check = new Date(0);
+  check.setUTCFullYear(year, month - 1, day);
+  return (
+    check.getUTCFullYear() === year &&
+    check.getUTCMonth() === month - 1 &&
+    check.getUTCDate() === day
+  );
+}
+
+function fastingInstant(value: string, tz: string): Date {
+  const text = value.trim();
+  const match = FASTING_ISO_RE.exec(text);
+  if (!match) return new Date(NaN);
+  const [, y, mo, d, h, mi, s, frac, offset] = match;
+  const year = Number(y);
+  const month = Number(mo);
+  const day = Number(d);
+  const hour = Number(h);
+  const minute = Number(mi);
+  const second = s ? Number(s) : 0;
+  if (!isValidCalendarDateTime(year, month, day, hour, minute, second)) {
+    return new Date(NaN);
+  }
+  if (offset) {
+    if (offset.toUpperCase() !== 'Z') {
+      const digits = offset.slice(1).replace(':', '');
+      if (Number(digits.slice(0, 2)) > 23 || Number(digits.slice(2)) > 59) {
+        return new Date(NaN);
+      }
+    }
+    const normalizedOffset =
+      offset.length === 5 ? `${offset.slice(0, 3)}:${offset.slice(3)}` : offset;
+    return new Date(
+      `${y}-${mo}-${d}T${h}:${mi}${s ? `:${s}${frac ?? ''}` : ''}${normalizedOffset.toUpperCase()}`
+    );
+  }
+  // Without an offset PostgreSQL would read the time in its own zone.
+  const base = localDateTimeToUtc(`${y}-${mo}-${d}T${h}:${mi}`, tz);
+  if (Number.isNaN(base.getTime())) return new Date(NaN);
+  // localDateTimeToUtc drops seconds and milliseconds, so add them back here.
+  const fracMs = frac ? Number(frac.slice(1).padEnd(3, '0').slice(0, 3)) : 0;
+  return new Date(base.getTime() + second * 1000 + fracMs);
+}
+
+/**
+ * The instants and length of a fast, read the way the fasting routes read them,
+ * or why it cannot be saved. A time without an offset is in the user's zone.
+ */
+export function resolveFastingWindow(
+  startTime: string | Date,
+  endTime: string | Date | null | undefined,
+  tz: string
+):
+  | { start: string; end: string | null; durationMinutes: number | null }
+  | { error: string } {
+  const read = (value: string | Date) =>
+    value instanceof Date ? value : fastingInstant(value, tz);
+  const start = read(startTime);
+  if (Number.isNaN(start.getTime())) {
+    return { error: 'start_time must be an ISO 8601 date and time.' };
+  }
+  if (!endTime) {
+    return { start: start.toISOString(), end: null, durationMinutes: null };
+  }
+  const end = read(endTime);
+  if (Number.isNaN(end.getTime())) {
+    return { error: 'end_time must be an ISO 8601 date and time.' };
+  }
+  if (end <= start) return { error: 'end_time must be after start_time.' };
+  if (end.getTime() > Date.now() + FUTURE_SLACK_MS) {
+    return { error: 'end_time cannot be in the future.' };
+  }
+  return {
+    start: start.toISOString(),
+    end: end.toISOString(),
+    durationMinutes: Math.round((end.getTime() - start.getTime()) / 60000),
+  };
+}
+
+/** The status update_fasting saves: an end time ends a fast still running. */
+export function resolveFastStatus(
+  args: { end_time?: string; fasting_status?: 'COMPLETED' | 'CANCELLED' },
+  savedStatus: string | null | undefined
+): 'COMPLETED' | 'CANCELLED' | undefined {
+  return (
+    args.fasting_status ??
+    (args.end_time && savedStatus === 'ACTIVE' ? 'COMPLETED' : undefined)
+  );
 }

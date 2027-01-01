@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { trainingDaysSchema } from '../../utils/trainingDays.ts';
 import { WORKOUT_SPLIT_VENUES } from '../../utils/workoutSplits.ts';
 import {
   TRAINER_FOCUSES,
@@ -25,6 +26,60 @@ export const trainerOptionsSchema = z.object({
 });
 
 /**
+ * What a runner's program (`goal: 'running'`) needs besides its days. The
+ * server works out the phases and their dates from the person's own runs and
+ * race day; the client only names them, as it does the sessions.
+ */
+const runnerPhaseTextSchema = z.object({
+  /** Added to the plan's name, such as "weeks 1 to 3". */
+  name: z.string().trim().min(1).max(60),
+  /** Saved as the plan's description. */
+  note: z.string().trim().max(500).optional(),
+});
+
+export const runnerImportOptionsSchema = z.object({
+  /** New to lifting: no jumps in the first three weeks. */
+  newToLifting: z.boolean().default(true),
+  /** How the phases are named; English when left out. */
+  phases: z
+    .object({
+      learn: runnerPhaseTextSchema,
+      build: runnerPhaseTextSchema,
+      taper: runnerPhaseTextSchema,
+    })
+    .optional(),
+});
+
+export type RunnerImportOptions = z.infer<typeof runnerImportOptionsSchema>;
+
+/**
+ * GET /api/v2/workout-splits/runner-schedule: where a runner's program added
+ * today would go, beside the person's own run program and race.
+ */
+export const runnerScheduleResponseSchema = z.object({
+  /** There is a run program with run days to work around. */
+  hasRunDays: z.boolean(),
+  /** Suggested weekdays, 0 = Sunday; one when two do not fit. */
+  trainingDays: z.array(z.number().int().min(0).max(6)).max(2),
+  raceDay: z.string().nullable(),
+  /** First day of the program. */
+  start: z.string(),
+  /** The race is within three weeks, so the program starts after it. */
+  afterRace: z.boolean(),
+  phases: z.array(
+    z.object({
+      kind: z.enum(['learn', 'build', 'taper']),
+      start: z.string(),
+      end: z.string().nullable(),
+    })
+  ),
+});
+
+export type RunnerScheduleResponse = z.infer<
+  typeof runnerScheduleResponseSchema
+>;
+
+/**
  * Importing a built-in workout split (`WORKOUT_SPLITS`) makes the person's own
  * copy: one preset per session and a sequential plan that runs them in order.
  * The catalog holds ids only, so the client sends the names it shows (its
@@ -37,8 +92,12 @@ export const importWorkoutSplitRequestSchema = z.object({
   sessionNames: z.record(z.string(), z.string().trim().min(1).max(100)),
   /** Make the plan the active one. Off keeps the person's current plan. */
   activate: z.boolean().default(false),
+  /** Weekdays to train on, 0 = Sunday. Empty or missing sets none. */
+  trainingDays: trainingDaysSchema.optional(),
   /** Fit the program to the person, as the program finder shows it. */
   trainer: trainerOptionsSchema.optional(),
+  /** Only for a runner's program; its days default to the suggested ones. */
+  runner: runnerImportOptionsSchema.optional(),
 });
 
 export type ImportWorkoutSplitRequest = z.infer<
@@ -46,11 +105,18 @@ export type ImportWorkoutSplitRequest = z.infer<
 >;
 
 export const importWorkoutSplitResponseSchema = z.object({
+  /** For a runner's program, the plan of its first phase. */
   planId: z.number().int(),
-  /** The preset made for each session, by session id. */
+  /**
+   * The preset made for each session, by session id; a runner's program has a
+   * set per phase, by "<phase>:<session id>".
+   */
   presetIds: z.record(z.string(), z.number().int()),
   /** How many of the split's exercises were added to the library. */
   addedExerciseCount: z.number().int().min(0),
+  /** Plans and presets made in all; a runner's phases can span several. */
+  createdPlanCount: z.number().int().min(1).optional(),
+  createdPresetCount: z.number().int().min(1).optional(),
 });
 
 export type ImportWorkoutSplitResponse = z.infer<

@@ -21,6 +21,7 @@ import {
 } from '../schemas/measurementSchemas.js';
 import {
   isDayString,
+  customCategoryDeleteModeSchema,
   customMeasurementDayQuerySchema,
   routineLogRequestSchema,
 } from '@workspace/shared';
@@ -893,25 +894,13 @@ router.put(
       return res.status(400).json({ error: 'Entry date is required.' });
     }
     try {
-      const existingMeasurement =
-        await measurementService.getCheckInMeasurements(
-          req.userId,
-
-          req.userId,
-          entry_date
-        );
-      if (!existingMeasurement || existingMeasurement.id !== id) {
-        return res.status(404).json({
-          error: 'Check-in measurement not found or not authorized to update.',
-        });
-      }
       const updatedMeasurement =
         await measurementService.updateCheckInMeasurements(
           req.userId,
-
           req.originalUserId || req.userId,
           entry_date,
-          updateData
+          updateData,
+          id
         );
       clearUserTdeeCache(req.userId);
       res.status(200).json(updatedMeasurement);
@@ -967,7 +956,8 @@ router.delete(
     try {
       const result = await measurementService.deleteCheckInMeasurements(
         req.userId,
-        id
+        id,
+        req.originalUserId || req.userId
       );
       clearUserTdeeCache(req.userId);
       res.status(200).json(result);
@@ -1397,6 +1387,9 @@ router.delete(
  *               data_type:
  *                 type: string
  *                 nullable: true
+ *               is_archived:
+ *                 type: boolean
+ *                 description: Set to false to show a hidden category again.
  *     responses:
  *       200:
  *         description: Category updated successfully.
@@ -1454,7 +1447,7 @@ router.put(
  * @swagger
  * /measurements/custom-categories/{id}:
  *   delete:
- *     summary: Delete a custom measurement category
+ *     summary: Hide a custom measurement category or permanently delete it and its readings
  *     tags: [Wellness & Metrics]
  *     security:
  *       - cookieAuth: []
@@ -1465,9 +1458,17 @@ router.put(
  *         schema:
  *           type: string
  *           format: uuid
+ *       - in: query
+ *         name: mode
+ *         schema:
+ *           type: string
+ *           enum: [hide, delete_with_history]
+ *           default: hide
  *     responses:
  *       200:
- *         description: Category deleted successfully.
+ *         description: Category hidden or permanently deleted.
+ *       400:
+ *         description: Invalid mode or category ID.
  */
 router.delete(
   '/custom-categories/:id',
@@ -1481,11 +1482,20 @@ router.delete(
       });
     }
     const { id } = paramResult.data;
+    const mode = customCategoryDeleteModeSchema
+      .default('hide')
+      .safeParse(req.query.mode);
+    if (!mode.success) {
+      return res
+        .status(400)
+        .json({ error: 'mode must be one of: hide, delete_with_history.' });
+    }
     try {
       const result = await measurementService.deleteCustomCategory(
         req.userId,
         id,
-        req.authenticatedUserId || req.originalUserId || req.userId
+        req.authenticatedUserId || req.originalUserId || req.userId,
+        mode.data
       );
       res.status(200).json(result);
     } catch (error) {

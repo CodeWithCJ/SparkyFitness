@@ -18,6 +18,13 @@ describe('measurementRepository custom metric entry_timestamp defaulting', () =>
 
   beforeEach(() => {
     mockClient = createMockDbClient([]);
+    mockClient.query.mockImplementation(async (text: string) => {
+      if (text.includes('FROM custom_categories'))
+        return { rows: [{ id: 'cat' }], rowCount: 1 };
+      if (text.includes('INSERT INTO custom_measurements'))
+        return { rows: [{ id: 'cm-1' }] };
+      return { rows: [] };
+    });
     vi.mocked(getClient).mockResolvedValue(
       mockClient as unknown as Awaited<ReturnType<typeof getClient>>
     );
@@ -29,20 +36,6 @@ describe('measurementRepository custom metric entry_timestamp defaulting', () =>
   });
 
   it('defaults entry_timestamp for Unlimited frequency when omitted (logging for today in UTC)', async () => {
-    mockClient.query.mockResolvedValue({
-      rows: [
-        {
-          id: 'cm-1',
-          user_id: 'user-1',
-          category_id: 'cat-unlimited',
-          value: '120',
-          entry_date: '2026-08-10',
-          entry_hour: null,
-          entry_timestamp: '2026-08-10T18:00:00.000Z',
-        },
-      ],
-    });
-
     const todayStr = todayInZone('UTC');
 
     await measurementRepository.upsertCustomMeasurement(
@@ -59,9 +52,12 @@ describe('measurementRepository custom metric entry_timestamp defaulting', () =>
       'UTC'
     );
 
-    expect(mockClient.query).toHaveBeenCalledTimes(1);
     const calls = mockClient.query.mock.calls as unknown as QueryTuple[];
-    const [query, values] = calls[0]!;
+    const insertCall = calls.find((c) =>
+      c[0].includes('INSERT INTO custom_measurements')
+    );
+    expect(insertCall).toBeDefined();
+    const [query, values] = insertCall!;
     expect(query).toContain('INSERT INTO custom_measurements');
     expect(values).toBeDefined();
 
@@ -77,7 +73,6 @@ describe('measurementRepository custom metric entry_timestamp defaulting', () =>
     const frozenUtc = new Date('2026-08-08T23:30:00.000Z');
     vi.setSystemTime(frozenUtc);
 
-    mockClient.query.mockResolvedValue({ rows: [{ id: 'cm-tokyo' }] });
     const tokyoToday = '2026-08-09'; // Matches todayInZone('Asia/Tokyo') at 23:30 UTC
 
     await measurementRepository.upsertCustomMeasurement(
@@ -109,7 +104,6 @@ describe('measurementRepository custom metric entry_timestamp defaulting', () =>
     const frozenUtc = new Date('2026-08-08T00:30:00.000Z');
     vi.setSystemTime(frozenUtc);
 
-    mockClient.query.mockResolvedValue({ rows: [{ id: 'cm-la' }] });
     const laToday = '2026-08-07'; // Matches todayInZone('America/Los_Angeles') at 00:30 UTC
 
     await measurementRepository.upsertCustomMeasurement(
@@ -136,9 +130,6 @@ describe('measurementRepository custom metric entry_timestamp defaulting', () =>
   });
 
   it('defaults entry_timestamp for Hourly frequency when entry_hour is provided', async () => {
-    mockClient.query.mockResolvedValueOnce({ rows: [] });
-    mockClient.query.mockResolvedValueOnce({ rows: [{ id: 'cm-2' }] });
-
     await measurementRepository.upsertCustomMeasurement(
       'user-1',
       'user-1',
@@ -164,6 +155,8 @@ describe('measurementRepository custom metric entry_timestamp defaulting', () =>
 
   it('defaults entry_timestamp in bulkUpsertCustomMeasurements for non-Daily entries with userTimezone', async () => {
     mockClient.query.mockImplementation(async (text: string) => {
+      if (text.includes('FROM custom_categories'))
+        return { rows: [{ id: 'cat-all' }] };
       if (text === 'BEGIN' || text === 'COMMIT') return { rows: [] };
       if (text.includes('SELECT id, category_id')) return { rows: [] };
       if (text.includes('INSERT INTO custom_measurements')) {

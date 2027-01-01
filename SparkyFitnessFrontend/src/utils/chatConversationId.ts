@@ -38,6 +38,12 @@ const memoryId = (userId: string, reason: string, cause: unknown) => {
   return id;
 };
 
+/** What a thread's conversation ID is stored under. null is the original chat. */
+export const chatConversationKey = (
+  userId: string,
+  threadId: string | null
+): string => (threadId ? `${userId}:${threadId}` : userId);
+
 // One ID per browser conversation for each acting user, so family-access views
 // never share a session with the owner's chat. The server scopes the session to
 // the signed-in user too. The ID stays the same across reopening the chat.

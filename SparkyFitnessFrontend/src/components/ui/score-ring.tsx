@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 interface ScoreRingProps {
@@ -6,6 +6,7 @@ interface ScoreRingProps {
   value: number | null;
   /** Stroke colour of the filled part; the track is the same colour, faded. */
   color: string;
+  highlight?: string;
   size?: number;
   strokeWidth?: number;
   /** Small tick marks around the outside, as on a dial. */
@@ -28,6 +29,7 @@ const TICK_COUNT = 60;
 export const ScoreRing = ({
   value,
   color,
+  highlight,
   size = 96,
   strokeWidth = 9,
   ticks = false,
@@ -36,6 +38,7 @@ export const ScoreRing = ({
   className,
   ariaLabel,
 }: ScoreRingProps) => {
+  const gradientId = useId();
   const tickSpace = ticks ? Math.round(size * 0.07) : 0;
   const radius = (size - strokeWidth) / 2 - tickSpace;
   const circumference = 2 * Math.PI * radius;
@@ -47,10 +50,19 @@ export const ScoreRing = ({
       width={size}
       height={size}
       viewBox={`0 0 ${size} ${size}`}
-      role="img"
+      role={ariaLabel ? 'img' : undefined}
       aria-label={ariaLabel}
+      aria-hidden={ariaLabel ? undefined : true}
       className={cn('shrink-0', className)}
     >
+      {highlight && (
+        <defs>
+          <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={color} />
+            <stop offset="100%" stopColor={highlight} />
+          </linearGradient>
+        </defs>
+      )}
       {ticks &&
         Array.from({ length: TICK_COUNT }, (_, i) => {
           const angle = (i / TICK_COUNT) * 2 * Math.PI;
@@ -85,12 +97,12 @@ export const ScoreRing = ({
           cy={middle}
           r={radius}
           fill="none"
-          stroke={color}
+          stroke={highlight ? `url(#${gradientId})` : color}
           strokeWidth={strokeWidth}
           strokeLinecap="round"
           strokeDasharray={`${ratio * circumference} ${circumference}`}
           transform={`rotate(-90 ${middle} ${middle})`}
-          className="transition-all duration-700 ease-out"
+          className="transition-all duration-700 ease-out motion-reduce:transition-none"
         />
       )}
       <text
@@ -99,7 +111,7 @@ export const ScoreRing = ({
         textAnchor="middle"
         dominantBaseline="central"
         className="fill-foreground font-bold"
-        style={{ fontSize: size * (caption ? 0.3 : 0.3) }}
+        style={{ fontSize: size * 0.3 }}
       >
         {center ?? (value === null ? '–' : Math.round(value))}
       </text>

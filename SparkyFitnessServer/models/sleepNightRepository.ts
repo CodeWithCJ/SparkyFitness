@@ -54,6 +54,28 @@ export async function saveSleepDeviceDetails(
 }
 
 /**
+ * Merges a subset of device-reported sleep details into `device_details`
+ * without discarding unrelated fields stored for the same night.
+ */
+export async function mergeSleepDeviceDetails(
+  userId: string,
+  actingUserId: string,
+  entryId: string,
+  partialDetails: Record<string, unknown>
+): Promise<void> {
+  await withClient(
+    { targetUserId: userId, actorUserId: actingUserId },
+    (client) =>
+      client.query(
+        `UPDATE sleep_entries
+            SET device_details = COALESCE(device_details, '{}'::jsonb) || $3::jsonb
+          WHERE id = $1 AND user_id = $2`,
+        [entryId, userId, JSON.stringify(partialDetails)]
+      )
+  );
+}
+
+/**
  * Stores a night's restless spans and their count in one statement, so the two
  * never disagree. No spans clears both.
  */

@@ -17,10 +17,12 @@ import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
 import NutritionMacroCard from '../components/NutritionMacroCard';
 import StatusView from '../components/StatusView';
 import Icon from '../components/Icon';
-import { formatNutrientGoalProgress } from '../utils/nutrientLocalization';
+import {
+  formatNutrientAmount,
+  formatNutrientGoalProgress,
+} from '../utils/nutrientLocalization';
 import { dayCustomNutrient, dayStandardNutrient } from '../utils/nutrientUtils';
 import type { RootStackScreenProps } from '../types/navigation';
-import { formatLocalizedNumber } from '../localization';
 
 type DailyNutritionDetailsScreenProps =
   RootStackScreenProps<'DailyNutritionDetails'>;
@@ -301,6 +303,7 @@ const DailyNutritionDetailsScreen: React.FC<
             nutrientLabel: item.label,
             unit: item.unit,
             goal: item.goal,
+            initialDay: date,
           })
         }
         className="py-3 border-b border-border-subtle"
@@ -311,10 +314,9 @@ const DailyNutritionDetailsScreen: React.FC<
           </Text>
           <View className="flex-row items-center gap-1">
             <Text className="text-text-primary text-sm font-semibold">
-              {formatLocalizedNumber(Math.round(item.consumed))}
+              {formatNutrientAmount(item.consumed)}
               {item.unit}
-              {hasGoal &&
-                ` / ${formatLocalizedNumber(Math.round(goal))}${item.unit}`}
+              {hasGoal && ` / ${formatNutrientAmount(goal)}${item.unit}`}
             </Text>
             <Icon name="chevron-forward" size={14} color={progressTrackColor} />
           </View>
@@ -372,6 +374,7 @@ const DailyNutritionDetailsScreen: React.FC<
               nutrientLabel: macro.label,
               unit: 'g',
               goal: macro.goal,
+              initialDay: date,
             })
           }
         />

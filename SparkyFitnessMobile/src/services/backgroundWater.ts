@@ -156,11 +156,17 @@ export function syncMedicationActiveUser(userId: string): Promise<void> {
   });
 }
 
+export interface AndroidLauncherShortcutPayload {
+  id: string;
+  title: string;
+  longLabel?: string;
+  icon: string;
+  nativeBackgroundWater?: boolean;
+}
+
 /**
  * Android: puts the "Log water" launcher shortcut back, labelled in the app
- * language. Registering the quick actions replaces every dynamic shortcut,
- * this one included, so it runs after them. Queued with the syncs and clears
- * so it never brings the shortcut back after a sign-out.
+ * language. Kept as a fallback for builds without `setLauncherShortcuts`.
  */
 export function refreshBackgroundWaterShortcut(
   shortLabel: string,
@@ -177,6 +183,138 @@ export function refreshBackgroundWaterShortcut(
       );
     }
   });
+}
+
+export type AndroidLauncherShortcutsResult =
+  'published' | 'failed' | 'unsupported';
+
+/**
+ * Android: replaces the dynamic launcher shortcut list atomically in slot
+ * order (handling the native background Log water shortcut alongside
+ * screen-opening shortcuts). Returns `'unsupported'` on a build that predates
+ * this native method so callers can fall back to `expo-quick-actions`,
+ * `'published'` on success, and `'failed'` when Android refuses or throws.
+ */
+export function setAndroidLauncherShortcuts(
+  items: readonly AndroidLauncherShortcutPayload[]
+): Promise<AndroidLauncherShortcutsResult> {
+  return new Promise<AndroidLauncherShortcutsResult>((resolve) => {
+    void enqueue(async () => {
+      if (!BackgroundWaterModule?.setLauncherShortcuts) {
+        resolve('unsupported');
+        return;
+      }
+      try {
+        const ok = BackgroundWaterModule.setLauncherShortcuts(
+          JSON.stringify(items)
+        );
+        if (!ok) {
+          addLog(
+            '[Background water] Android refused to update launcher shortcuts',
+            'WARNING'
+          );
+          resolve('failed');
+          return;
+        }
+        resolve('published');
+      } catch (error) {
+        addLog(
+          `[Background water] Could not update launcher shortcuts: ${String(error)}`,
+          'WARNING'
+        );
+        resolve('failed');
+      }
+    });
+  });
+}
+
+/**
+ * Android: returns the shortcut IDs currently pinned on the user's home
+ * screen, or an empty array when unsupported or unreadable.
+ */
+export function getAndroidPinnedShortcutIds(): string[] {
+  if (!BackgroundWaterModule?.getPinnedShortcutIds) return [];
+  try {
+    const raw = BackgroundWaterModule.getPinnedShortcutIds();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (id): id is string => typeof id === 'string' && id.length > 0
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Android: refreshes labels and icons for existing pinned home-screen
+ * shortcuts across the full shortcut catalog without altering dynamic launcher
+ * menu slots.
+ */
+export function updateAndroidPinnedShortcuts(
+  items: readonly AndroidLauncherShortcutPayload[]
+): Promise<AndroidLauncherShortcutsResult> {
+  return new Promise<AndroidLauncherShortcutsResult>((resolve) => {
+    void enqueue(async () => {
+      if (!BackgroundWaterModule?.updatePinnedShortcuts) {
+        resolve('unsupported');
+        return;
+      }
+      try {
+        const ok = BackgroundWaterModule.updatePinnedShortcuts(
+          JSON.stringify(items)
+        );
+        if (!ok) {
+          addLog(
+            '[Background water] Android refused to update pinned shortcuts',
+            'WARNING'
+          );
+          resolve('failed');
+          return;
+        }
+        resolve('published');
+      } catch (error) {
+        addLog(
+          `[Background water] Could not update pinned shortcuts: ${String(error)}`,
+          'WARNING'
+        );
+        resolve('failed');
+      }
+    });
+  });
+}
+
+/**
+ * Android: true when the active launcher supports pinning shortcuts directly
+ * to the home screen.
+ */
+export function isAndroidPinShortcutSupported(): boolean {
+  if (!BackgroundWaterModule?.isPinShortcutSupported) return false;
+  try {
+    return BackgroundWaterModule.isPinShortcutSupported();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Android: asks the launcher to pin a single shortcut directly to the home
+ * screen. Returns false if unsupported or refused (for example when pinning
+ * background Log water while not signed in).
+ */
+export function pinAndroidLauncherShortcut(
+  item: AndroidLauncherShortcutPayload
+): boolean {
+  if (!BackgroundWaterModule?.pinLauncherShortcut) return false;
+  try {
+    return BackgroundWaterModule.pinLauncherShortcut(JSON.stringify(item));
+  } catch (error) {
+    addLog(
+      `[Background water] Could not pin shortcut: ${String(error)}`,
+      'WARNING'
+    );
+    return false;
+  }
 }
 
 export function onAppBecameActive(run: () => void): () => void {

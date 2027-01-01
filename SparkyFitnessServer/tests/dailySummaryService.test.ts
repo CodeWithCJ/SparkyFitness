@@ -217,12 +217,16 @@ describe('dailySummaryService', () => {
       auto_update_macros_with_weigh_in: false,
       calorie_cycling_mode: 'off',
       calorie_cycling_offsets: [0, 0, 0, 0, 0, 0, 0],
+      weekly_calorie_budget_enabled: false,
+      weekly_calorie_budget_max_shift_percent: 20,
+      first_day_of_week: 0,
       exercise_macro_split_mode: 'goal',
       exercise_macro_split: [0, 100, 0],
       breastfeeding_mode: 'off',
       breastfeeding_baby_birth_date: null,
       breastfeeding_kcal_override: null,
       calorie_burn_dedup_mode: 'off',
+      workout_refuel_percentage: 0,
     };
     vi.mocked(
       calorieRuleHistoryRepository.getCalorieRuleHistory
@@ -1041,5 +1045,81 @@ describe('dailySummaryService supplement calories', () => {
     expect(second.supplementTotals.custom_nutrients).toEqual({});
     expect(EMPTY_SUPPLEMENT_TOTALS.calories).toBe(0);
     expect(EMPTY_SUPPLEMENT_TOTALS.custom_nutrients).toEqual({});
+  });
+});
+
+describe('dailySummaryService standalone synced caffeine', () => {
+  const supplements = { ...EMPTY_SUPPLEMENT_TOTALS, caffeine_mg: 50 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(goalService.getUserGoals).mockResolvedValue({ calories: 2000 });
+    vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([
+      {
+        calories: 500,
+        quantity: 100,
+        serving_size: 100,
+        is_standalone_caffeine: false,
+      },
+      {
+        calories: null,
+        caffeine_mg: '166',
+        quantity: '2',
+        serving_size: '1',
+        is_standalone_caffeine: true,
+      },
+      {
+        calories: null,
+        caffeine_mg: '80',
+        quantity: '1',
+        serving_size: null,
+        is_standalone_caffeine: true,
+      },
+    ]);
+    vi.mocked(getExerciseEntriesByDateV2).mockResolvedValue([]);
+    vi.mocked(measurementRepository.getStepCaloriesForDate).mockResolvedValue(
+      0
+    );
+    vi.mocked(bmrService.calculateBmr).mockReturnValue(0);
+    vi.mocked(foodRepository.getDailySupplementTotals).mockResolvedValue(
+      supplements
+    );
+  });
+
+  const run = () =>
+    getDailySummary({
+      actorUserId,
+      targetUserId,
+      date,
+      includeCheckin: true,
+    });
+
+  test('adds it to the supplement caffeine only, once', async () => {
+    const summary = await run();
+
+    expect(summary.supplementTotals).toEqual({
+      ...supplements,
+      caffeine_mg: 382,
+    });
+    expect(summary.calorieBalance.eaten).toBe(500);
+    expect(supplements.caffeine_mg).toBe(50);
+    expect(summary.foodEntries).toEqual([
+      { calories: 500, quantity: 100, serving_size: 100 },
+    ]);
+    expect(foodEntryService.getFoodEntriesByDate).toHaveBeenCalledTimes(1);
+    expect(foodEntryService.getFoodEntriesByDate).toHaveBeenCalledWith(
+      actorUserId,
+      targetUserId,
+      date,
+      { includeStandaloneCaffeine: true }
+    );
+  });
+
+  test('fails with the diary read instead of reporting no caffeine', async () => {
+    vi.mocked(foodEntryService.getFoodEntriesByDate).mockRejectedValue(
+      new Error('unavailable')
+    );
+
+    await expect(run()).rejects.toThrow('unavailable');
   });
 });

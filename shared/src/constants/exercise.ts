@@ -176,7 +176,7 @@ export function isBodyweightModality(modality: ExerciseModality): boolean {
  * ordinary weight. A bench is an ignored accessory and does not.
  */
 const DURATION_HOLD_NAME_RE =
-  /\b(planks?|wall sit|hollow(?:\s+body)?\s+hold|superman\s+hold|dead\s+hang|l-sit|bridge\s+hold|isometric)\b/i;
+  /\b(planks?|wall sit|hollow(?:\s+body)?\s+hold|superman\s+hold|dead\s+hang|l-sit|bridge\s+hold|side\s+bridge|isometric)\b/i;
 const DYNAMIC_PLANK_RE =
   /\b(plank\s+(?:jack|jacks|row|rows|tap|taps|shoulder|push|to|walk|hop|hops|twist|up|ups|reach))\b/i;
 
@@ -404,6 +404,12 @@ export const USER_ORIGINATED_SOURCES = [
   'workout plan',
 ] as const;
 
+/**
+ * Source tag of a workout imported from a GPX or TCX file. FIT files keep their
+ * own `garmin_fit` tag.
+ */
+export const WORKOUT_FILE_SOURCE = 'workout_file';
+
 /** True when a source string represents user-created data, regardless of casing. */
 export function isUserOriginatedSource(
   source: string | null | undefined
@@ -475,3 +481,17 @@ export function isPlannedEntryRow(row: PlannedEntryRowInput): boolean {
     )
   );
 }
+
+/**
+ * `kind` on a For Time workout's `wod_score` detail when it was timed part by
+ * part. Its runs count toward distance, but not toward records, race
+ * predictions or fitness estimates: they are run tired, between stations.
+ */
+export const SPLIT_CLOCK_KINDS = ['split_clock', 'hybrid_race'] as const;
+export type SplitClockKind = (typeof SPLIT_CLOCK_KINDS)[number];
+
+/**
+ * The name of a synced daily active-calorie total. Such a row holds the day's
+ * calories, not a workout.
+ */
+export const DAILY_SUMMARY_EXERCISE_NAME = 'Active Calories';

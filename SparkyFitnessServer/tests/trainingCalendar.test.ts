@@ -5,6 +5,9 @@ import {
   isPassiveEntry,
   classifyActivitySport,
   programSlots,
+  sequentialPlanSlots,
+  toggleTrainingDay,
+  trainingDaysSchema,
   sportLoadOf,
   weeklyPlanSlots,
   MAX_PLAN_ASSIGNMENTS,
@@ -15,6 +18,7 @@ import {
   dayOfWeek,
   type CalendarEntry,
   type PlanSlot,
+  type PlanTemplateInput,
   type ProgramPlanInput,
 } from '@workspace/shared';
 
@@ -134,6 +138,19 @@ describe('matchPlan links', () => {
     );
     expect(result.planned[0]?.status).toBe('done');
     expect(result.completed[0]?.plannedItemId).toBe('a');
+  });
+
+  it('keeps a session written ahead and not started as still to come', () => {
+    const planned = slot('a', 2, { linkKeys: ['plan:1'] });
+    const ahead = entry('x', 2, { linkKey: 'plan:1', untouched: true });
+    expect(statusOf([planned], [ahead])).toBe('upcoming');
+    expect(matchPlan([planned], [ahead], TODAY).completed).toEqual([]);
+    // Once a set has been started it is logged work like any other.
+    expect(statusOf([planned], [{ ...ahead, untouched: false }])).toBe('done');
+    // And a past day, which can no longer be to come, still counts.
+    const past = slot('b', -2, { linkKeys: ['plan:2'] });
+    const earlier = entry('y', -2, { linkKey: 'plan:2', untouched: true });
+    expect(statusOf([past], [earlier])).toBe('done');
   });
 
   it('ignores a link more than three days away', () => {
@@ -389,6 +406,26 @@ describe('programSlots', () => {
       ['2026-10-21', 7],
       ['2026-10-23', 8],
     ]);
+  });
+
+  it('does not let a run just after time off claim the day off', () => {
+    const afterBreak = {
+      ...base,
+      doneDay: '2026-10-13',
+      schedule: {
+        ...base.schedule,
+        pauses: [{ start: '2026-10-08', end: '2026-10-12' }],
+      },
+      completions: [
+        { index: 0, entryId: 'a', day: '2026-10-05' },
+        { index: 1, entryId: 'b', day: '2026-10-07' },
+        // Tuesday, the day after the break.
+        { index: 2, entryId: 'c', day: '2026-10-13' },
+      ],
+    };
+    const slots = programSlots(afterBreak, TODAY, '2026-10-05', '2026-10-23');
+    expect(slots.find((s) => s.workoutNumber === 3)?.day).toBe('2026-10-13');
+    expect(slots.some((s) => s.day === '2026-10-12')).toBe(false);
   });
 
   it('lets a workout done a day late fill the run day it was due', () => {
@@ -781,5 +818,138 @@ describe('groupPresetEntries at scale', () => {
     expect(Date.now() - t0).toBeLessThan(500);
     expect(grouped).toHaveLength(3000);
     expect(grouped[0]!.durationMinutes).toBe(60);
+  });
+});
+
+describe('sequentialPlanSlots', () => {
+  const assignment = (id: number, sessionIndex: number) => ({
+    id,
+    dayOfWeek: null,
+    sessionIndex,
+    sessionName: `Session ${sessionIndex}`,
+    name: 'Squat',
+    sport: 'strength' as const,
+    minutes: null,
+  });
+  const plan: PlanTemplateInput = {
+    id: 7,
+    name: 'Full body',
+    scheduleType: 'sequential',
+    // Monday, Wednesday and Friday.
+    trainingDays: [1, 3, 5],
+    start: '2026-10-01',
+    end: null,
+    assignments: [assignment(1, 1), assignment(2, 1), assignment(3, 2)],
+  };
+  const laid = (
+    template: PlanTemplateInput,
+    nextIds: number[],
+    start: string,
+    end: string,
+    from = TODAY
+  ) =>
+    sequentialPlanSlots(
+      template,
+      template.assignments.filter((a) => nextIds.includes(Number(a.id))),
+      from,
+      start,
+      end
+    ).map((s) => [s.day, s.linkKeys]);
+
+  it('puts the due session on the first training day and starts over after the last', () => {
+    expect(laid(plan, [3], '2026-10-12', '2026-10-21')).toEqual([
+      ['2026-10-14', ['plan:3']],
+      ['2026-10-16', ['plan:1', 'plan:2']],
+      ['2026-10-19', ['plan:3']],
+      ['2026-10-21', ['plan:1', 'plan:2']],
+    ]);
+  });
+
+  it('keeps only what is left of a half-done session, once', () => {
+    expect(laid(plan, [2], '2026-10-14', '2026-10-19')).toEqual([
+      ['2026-10-14', ['plan:2']],
+      ['2026-10-16', ['plan:3']],
+      ['2026-10-19', ['plan:1', 'plan:2']],
+    ]);
+  });
+
+  it('gives a day the same session whatever range is asked for', () => {
+    const wide = laid(plan, [3], '2026-10-14', '2027-03-31');
+    const narrow = laid(plan, [3], '2027-03-08', '2027-03-31');
+    expect(narrow.length).toBeGreaterThan(5);
+    expect(narrow).toEqual(wide.slice(-narrow.length));
+  });
+
+  it('stays inside the plan, and starts a coming one at its first session', () => {
+    expect(
+      laid(
+        { ...plan, start: '2026-10-20', end: '2026-10-23' },
+        [],
+        '2026-10-14',
+        '2026-10-31'
+      )
+    ).toEqual([
+      ['2026-10-21', ['plan:1', 'plan:2']],
+      ['2026-10-23', ['plan:3']],
+    ]);
+  });
+
+  it('skips days off without using up a session of a rotation', () => {
+    const rotation: PlanTemplateInput = {
+      ...plan,
+      assignments: [assignment(1, 1), assignment(2, 2), assignment(3, 3)],
+    };
+    const off = [{ start: '2026-10-14', end: '2026-10-16' }];
+    const slots = sequentialPlanSlots(
+      rotation,
+      rotation.assignments.filter((a) => a.id === 1),
+      TODAY,
+      '2026-10-14',
+      '2026-10-23',
+      off
+    ).map((s) => [s.day, s.linkKeys]);
+    // Wednesday and Friday are off, so the first session waits until Monday.
+    expect(slots).toEqual([
+      ['2026-10-19', ['plan:1']],
+      ['2026-10-21', ['plan:2']],
+      ['2026-10-23', ['plan:3']],
+    ]);
+  });
+
+  it('gives a day the same session across a break whatever range is asked for', () => {
+    const off = [{ start: '2026-10-14', end: '2026-10-21' }];
+    const laidOff = (start: string) =>
+      sequentialPlanSlots(
+        plan,
+        plan.assignments.filter((a) => a.id === 3),
+        TODAY,
+        start,
+        '2027-03-31',
+        off
+      ).map((s) => [s.day, s.linkKeys]);
+    const wide = laidOff('2026-10-14');
+    const narrow = laidOff('2027-03-08');
+    expect(narrow.length).toBeGreaterThan(5);
+    expect(narrow).toEqual(wide.slice(-narrow.length));
+  });
+
+  it('lays nothing out for a plan without training days, or before today', () => {
+    expect(
+      laid({ ...plan, trainingDays: [] }, [3], '2026-10-14', '2026-10-31')
+    ).toEqual([]);
+    expect(laid(plan, [3], '2026-10-01', '2026-10-13')).toEqual([]);
+  });
+});
+
+describe('training days', () => {
+  it('sorts them, drops repeats and refuses anything that is not a weekday', () => {
+    expect(trainingDaysSchema.parse([5, 1, 5])).toEqual([1, 5]);
+    expect(trainingDaysSchema.safeParse([7]).success).toBe(false);
+    expect(trainingDaysSchema.safeParse([1.5]).success).toBe(false);
+  });
+
+  it('switches one day on and off', () => {
+    expect(toggleTrainingDay([1, 5], 3)).toEqual([1, 3, 5]);
+    expect(toggleTrainingDay([1, 3, 5], 3)).toEqual([1, 5]);
   });
 });

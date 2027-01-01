@@ -142,12 +142,12 @@ const report = buildMeasurementsReport(
   5
 );
 
-const renderScreen = () =>
+const renderScreen = (params: Record<string, unknown> = {}) =>
   render(
     <MeasurementsReportScreen
       {...({
         navigation: { navigate: jest.fn(), goBack: jest.fn() },
-        route: { params: {} },
+        route: { params },
       } as never)}
     />
   );
@@ -206,6 +206,17 @@ describe('MeasurementsReportScreen', () => {
     expect(getByTestId('measurements-weight-to-goal')).toBeTruthy();
     expect(getByTestId('measurements-body_fat_percentage')).toBeTruthy();
     expect(getByTestId('measurements-waist')).toBeTruthy();
+  });
+
+  it('opens on the range it was sent, not the saved default', () => {
+    const { getByRole } = renderScreen({ range: '7d' });
+
+    expect(
+      getByRole('tab', { name: '7d' }).props.accessibilityState.selected
+    ).toBe(true);
+    expect(
+      getByRole('tab', { name: '30d' }).props.accessibilityState.selected
+    ).toBe(false);
   });
 
   it('draws the body fat chart with no goal line when no goal is set', () => {

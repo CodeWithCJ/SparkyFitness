@@ -3,6 +3,7 @@ import {
   DEFAULT_WARMUP_PLATE_ROUNDING,
   EXERCISE_STATS_BATCH_MAX_ITEMS,
   buildPresetStartExercises,
+  easeExercisesForReturn,
   earlierSessionSetsOf,
   expandTimedFormatSets,
   exerciseStatsResponseSchema,
@@ -26,8 +27,13 @@ import {
 import { getWorkoutPresetById } from './workoutPresetService.js';
 import { getUserPreferences } from './preferenceService.js';
 import { getExerciseStats } from './exerciseService.js';
+import {
+  getLightDaysOrNone,
+  getTimeOffStateOrNone,
+} from './trainingBreakService.js';
 import { getWorkoutCoachingSignals } from './adaptiveWorkoutService.js';
 import { getPlateInventory } from '../models/plateInventoryRepository.js';
+import { getExerciseEquipmentLinks } from '../models/exerciseEquipmentLinkRepository.js';
 
 /**
  * How many exercises' history is read at a time: each read takes three
@@ -44,6 +50,7 @@ async function statsForExercises(
   presetId: number
 ): Promise<{ exerciseId: string; stats: ExerciseStatsResponse }[]> {
   const results: { exerciseId: string; stats: ExerciseStatsResponse }[] = [];
+  const lightDays = await getLightDaysOrNone(userId);
   for (let start = 0; start < exerciseIds.length; start += STATS_CONCURRENCY) {
     const chunk = exerciseIds.slice(start, start + STATS_CONCURRENCY);
     results.push(
@@ -55,7 +62,8 @@ async function statsForExercises(
               userId,
               exerciseId,
               excludePresetEntryId,
-              presetId
+              presetId,
+              lightDays
             )
           ),
         }))
@@ -156,17 +164,32 @@ export async function getSuggestedSetTargets(
   }
   assertPresetSize(preset);
 
-  const [preferences, storedPlates] = await Promise.all([
+  // The bar or machine remembered for each exercise, as the mobile live
+  // start reads them, so a planned warm-up keeps above the person's own bar.
+  // Owner-only under RLS, like the plates: someone acting for the person
+  // reads none and gets the bar the equipment suggests.
+  const [preferences, storedPlates, links] = await Promise.all([
     getUserPreferences(authenticatedUserId, userId),
     getPlateInventory(userId, authenticatedUserId),
+    getExerciseEquipmentLinks(userId, authenticatedUserId),
   ]);
+  const linkByExercise = new Map(links.map((link) => [link.exercise_id, link]));
   const weightUnit = workoutWeightUnit(preferences?.default_weight_unit);
   const workoutFormat = preset.workout_format ?? 'standard';
 
   // Rest is not part of a target, so the default rest of an exercise without
   // sets doesn't matter here.
+  // Fewer sets on the way back from time off, as the apps start it.
+  const { liftEase } =
+    userId === authenticatedUserId
+      ? await getTimeOffStateOrNone(userId)
+      : { liftEase: null };
   const startExercises = expandTimedFormatSets(
-    buildPresetStartExercises(preset, 0),
+    easeExercisesForReturn(
+      buildPresetStartExercises(preset, 0),
+      workoutFormat,
+      liftEase
+    ),
     workoutFormat,
     preset.time_cap_seconds ?? null
   );
@@ -194,7 +217,10 @@ export async function getSuggestedSetTargets(
       preset.exercises.map((exercise) => exercise.equipment),
       {},
       inventoryConfigFrom(storedPlates, weightUnit),
-      weightUnit
+      weightUnit,
+      preset.exercises.map((exercise) =>
+        linkByExercise.get(exercise.exercise_id)
+      )
     )
   );
 
@@ -238,6 +264,7 @@ export async function getSuggestedSetTargets(
     workoutFormat,
     coachingSignals,
     earlierSessionSets,
+    returnEase: coaching?.return_ease ?? null,
   };
 
   return {

@@ -19,6 +19,7 @@ import ChartTouchOverlay, {
   type ChartTouchLayout,
 } from './ChartTouchOverlay';
 import TrendGoalLine from './charts/TrendGoalLine';
+import ChartTitleRow from './charts/ChartTitleRow';
 
 /** Every point a bar trend plots, once its own shape has been projected onto a value. */
 type TrendBarPoint = {
@@ -50,6 +51,8 @@ type TrendBarChartProps<TPoint extends { day: string }> = {
   /** The resolved goal for each day in `data`, same order, already projected onto the
    * same value `getValue` plots. */
   goalValues?: (number | null)[];
+  /** Opens this chart's own detailed report. Omitted hides the link. */
+  onSeeMore?: () => void;
 };
 
 const INNER_PADDING: Record<HealthTrendDateRange, number> = {
@@ -89,6 +92,7 @@ function TrendBarChart<TPoint extends { day: string }>({
   emptyText,
   testIDPrefix,
   goalValues,
+  onSeeMore,
 }: TrendBarChartProps<TPoint>) {
   const { t } = useTranslation();
   const font = useChartFont(CHART_LABEL_FONT_SIZE);
@@ -179,9 +183,7 @@ function TrendBarChart<TPoint extends { day: string }>({
 
   return (
     <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">
-      <Text className="text-text-primary text-lg font-semibold mb-2">
-        {title}
-      </Text>
+      <ChartTitleRow title={title} onSeeMore={onSeeMore} />
 
       <TrendTooltip text={tooltipText} />
 

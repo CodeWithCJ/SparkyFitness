@@ -21,6 +21,7 @@ import {
   addDays,
   compareDays,
   instantToDay,
+  unpackHealthMetricSamplesBody,
 } from '@workspace/shared';
 
 const router = express.Router();
@@ -159,6 +160,8 @@ const getHealthMetricSamplesHandler: RequestHandler = async (
  *       greater than zero and at most 100); source_bundle_id is optional.
  *       For metric steps, every sample requires t (interval start), steps
  *       (whole number) and seconds (interval length).
+ *       heart_rate, steps and blood_glucose also accept `samples_packed`, the
+ *       samples as one text value, in place of `samples`.
  *       See docs/src/developer/api-reference.md for the field of each metric.
  *     security:
  *       - cookieAuth: []
@@ -241,8 +244,9 @@ const UPLOAD_FILL_DAYS = 31;
  * Fills in heart rate for imported strength workouts (Liftosaur, Hevy) on
  * these days that may have been waiting for these readings. That writes the
  * owner's diary, which this route's check-in permission does not cover, so a
- * delegate also needs diary access; without it the readings are stored and
- * the workouts are left alone. Best effort: it never fails the upload.
+ * delegate also needs diary access; without it the readings are stored as
+ * `checkin_only`, which no later fill uses, and the workouts are left alone.
+ * Best effort: it never fails the upload.
  */
 async function fillImportedWorkoutHeartRate(
   userId: string,
@@ -290,7 +294,9 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
   next
 ) => {
   try {
-    const parsed = healthMetricSamplesWriteBodySchema.safeParse(req.body);
+    const parsed = healthMetricSamplesWriteBodySchema.safeParse(
+      unpackHealthMetricSamplesBody(req.body)
+    );
     if (!parsed.success) {
       res.status(400).json({
         error: 'Request body failed schema validation.',
@@ -302,6 +308,13 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
     const userId = req.userId;
     const actorUserId = req.originalUserId || req.userId;
 
+    // A later sync fills workouts as the owner, from whatever is stored, so
+    // readings from someone without diary access are marked to keep them out.
+    const checkinOnly =
+      body.metric === 'heart_rate' &&
+      actorUserId !== userId &&
+      !(await canAccessUserData(userId, 'diary', actorUserId));
+
     const tz = await loadUserTimezone(userId);
     const flatSamples: FlatHealthSample[] = body.samples.map(
       ({ t, ...fields }) => ({
@@ -309,6 +322,7 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
         timestamp: new Date(t),
         device_name: body.device_name ?? null,
         ...fields,
+        ...(checkinOnly ? { checkin_only: true } : {}),
       })
     );
     let options: SampleWriteOptions = { mode: 'replace', keepLinked: true };

@@ -5,9 +5,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type {
   CalendarWeekTotals,
   CompletedItem,
+  DayItems,
   PlannedItem,
 } from '@workspace/shared';
-import { LOAD_SPORT_GROUPS, addDays, weekStartOf } from '@workspace/shared';
+import {
+  LOAD_SPORT_GROUPS,
+  addDays,
+  calendarItemsByDay,
+  dayMarks,
+  isPausedDay,
+  weekStartOf,
+} from '@workspace/shared';
+import BetterWeek from '../components/trainingCalendar/BetterWeek';
+import TrainingTip from '../components/trainingCalendar/TrainingTip';
 import DayMarks from '../components/trainingCalendar/DayMarks';
 import WeekProgressBar from '../components/trainingCalendar/WeekProgressBar';
 import SegmentedControl from '../components/SegmentedControl';
@@ -16,6 +26,7 @@ import Icon from '../components/Icon';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { usePreferences } from '../hooks/usePreferences';
 import { useTrainingCalendar } from '../hooks/useTrainingCalendar';
+import { useTrainingTips } from '../hooks/useTrainingTips';
 import { useTrainingCalendarColors } from '../hooks/useTrainingCalendarColors';
 import { formatLocalizedNumber, useAppLocale } from '../localization';
 import { getCalendarWeekdayShortNames } from '../utils/calendarLocalization';
@@ -24,25 +35,25 @@ import { formatDate, formatShortDate, getTodayDate } from '../utils/dateUtils';
 import {
   REST_DAY_AHEAD_DAYS,
   SPORT_ICONS,
-  dayMarks,
-  itemsByDay,
   monthRange,
   orderWeeks,
   weekDays,
   weekSummary,
-  type DayItems,
 } from '../utils/trainingCalendar';
 import {
+  conflictText,
   markA11yLabel,
   plannedItemLabel,
   plannedStatusLabel,
   sportLoadLabel,
 } from '../utils/trainingCalendarLabels';
+import TimeOffCard from '../components/timeOff/TimeOffCard';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'TrainingCalendar'>;
 type ViewMode = 'month' | 'week';
 
+const TIME_OFF_COLOR = '#a855f740';
 const EMPTY_DAY: DayItems = { planned: [], completed: [] };
 const SPORTS = LOAD_SPORT_GROUPS;
 /** Width of the week total at the end of each row of the grid. */
@@ -53,7 +64,7 @@ const WEEK_TOTAL_WIDTH = 44;
  * scheduled workout plans) against what was done (the diary's workouts), with
  * a status on every planned item, weekly totals and a day's detail.
  */
-const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
+const TrainingCalendarScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const appLocale = useAppLocale();
@@ -71,7 +82,7 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
   // cached months that disagree on today cannot keep rewriting it.
   const deviceToday = getTodayDate();
   const [openingDay, setOpeningDay] = useState<string | null>(null);
-  const opening = openingDay ?? deviceToday;
+  const opening = route?.params?.date ?? openingDay ?? deviceToday;
   const [mode, setMode] = useState<ViewMode>('month');
   // What the person picked; until they pick, the view sits on today.
   const [anchorPick, setAnchorPick] = useState<string | null>(null);
@@ -90,13 +101,16 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
   if (data?.today && openingDay === null) setOpeningDay(data.today);
   // Everything that depends on today follows the response on screen, which a
   // focus refetch keeps current after midnight.
-  const today = data?.today ?? opening;
+  const today = data?.today ?? deviceToday;
   const header = useScreenHeader({
     title: t('screens.trainingCalendar', { defaultValue: 'Training calendar' }),
     left: { kind: 'back' },
   });
 
-  const days = useMemo(() => itemsByDay(data), [data]);
+  const days = useMemo(() => calendarItemsByDay(data), [data]);
+  const { tips, dismissTip, hasHidden, restoreTips } = useTrainingTips(
+    data?.conflicts
+  );
   const weekdayNames = useMemo(() => {
     const names = getCalendarWeekdayShortNames(appLocale);
     return Array.from(
@@ -166,7 +180,12 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
   const selectedWeek = data?.weeks.find((w) => w.start === weekStart);
   const detail = days.get(selected) ?? EMPTY_DAY;
 
-  const dayA11yLabel = (day: string) => {
+  const timeOffLabel = t('timeOff.day', { defaultValue: 'Time off' });
+  const dayA11yLabel = (day: string) =>
+    isPausedDay(day, data?.timeOff)
+      ? `${dayItemsA11yLabel(day)}, ${timeOffLabel}`
+      : dayItemsA11yLabel(day);
+  const dayItemsA11yLabel = (day: string) => {
     const items = days.get(day) ?? EMPTY_DAY;
     const marks = dayMarks(items);
     const date =
@@ -181,7 +200,12 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
     }
     return t('trainingCalendar.dayA11y', {
       date,
-      marks: marks.map((m) => markA11yLabel(t, m.sport, m.status)).join('; '),
+      marks: [
+        ...marks.map((m) => markA11yLabel(t, m.sport, m.status)),
+        ...tips
+          .filter((tip) => tip.day === day)
+          .map((tip) => conflictText(t, tip, appLocale).title),
+      ].join('; '),
       defaultValue: '{{date}}: {{marks}}',
     });
   };
@@ -190,6 +214,7 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
     const items = days.get(day) ?? EMPTY_DAY;
     const marks = dayMarks(items);
     const isToday = day === today;
+    const dayTips = tips.filter((tip) => tip.day === day);
     const inMonth = mode === 'week' || day.slice(0, 7) === month;
     return (
       <Pressable
@@ -202,7 +227,13 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
         className={`flex-1 items-center py-1.5 rounded-lg ${
           day === selected ? 'bg-accent-primary/20' : ''
         }`}
-        style={{ minHeight: 52 }}
+        style={{
+          minHeight: 52,
+          // Days off wear their own colour, whatever was done on them.
+          ...(isPausedDay(day, data?.timeOff) && day !== selected
+            ? { backgroundColor: TIME_OFF_COLOR }
+            : null),
+        }}
       >
         <View
           testID={isToday ? 'calendar-today-ring' : undefined}
@@ -224,6 +255,22 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
           </Text>
         </View>
         <DayMarks marks={marks} />
+        {dayTips.length > 0 ? (
+          <View
+            testID={`calendar-tip-${day}`}
+            className="absolute top-0 right-0"
+          >
+            <Icon
+              name="warning"
+              size={12}
+              color={
+                dayTips.some((tip) => tip.level === 'warning')
+                  ? colors.status.partial
+                  : colors.mutedIcon
+              }
+            />
+          </View>
+        ) : null}
       </Pressable>
     );
   };
@@ -586,6 +633,7 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
     const visibleSports = SPORTS.filter((sport) => sportsOnGrid.has(sport));
     return (
       <>
+        <TimeOffCard variant="page" />
         <View className="bg-surface rounded-xl p-3 mb-4 shadow-sm">
           <View className="flex-row mb-1">
             {weekdayNames.map((name, i) => (
@@ -627,6 +675,15 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
                 </View>
               )
             )}
+            {gridDays.some((day) => isPausedDay(day, data.timeOff)) ? (
+              <View className="flex-row items-center">
+                <View
+                  className="w-2 h-2 rounded-full mr-1"
+                  style={{ backgroundColor: TIME_OFF_COLOR }}
+                />
+                <Text className="text-text-muted text-xs">{timeOffLabel}</Text>
+              </View>
+            ) : null}
             <View className="flex-row items-center">
               <View
                 className="w-2 h-2 rounded-full mr-1"
@@ -700,6 +757,15 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
                 </Text>
               ) : null}
               {detail.planned.map(renderPlanned)}
+              {tips
+                .filter((tip) => tip.days.includes(selected))
+                .map((tip) => (
+                  <TrainingTip
+                    key={`${tip.kind}-${tip.day}`}
+                    tip={tip}
+                    onDismiss={() => dismissTip(tip.kind)}
+                  />
+                ))}
               {detail.completed.length > 0 ? (
                 <Text className="text-text-muted text-xs font-semibold uppercase mt-3">
                   {t('trainingCalendar.completed', {
@@ -711,6 +777,23 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
             </>
           )}
         </View>
+
+        <BetterWeek hasTips={tips.length > 0} />
+
+        {hasHidden ? (
+          <Pressable
+            testID="restore-tips"
+            accessibilityRole="button"
+            onPress={restoreTips}
+            className="items-center py-1 mb-4"
+          >
+            <Text className="text-accent-primary text-sm font-semibold">
+              {t('trainingCalendar.tips.restore', {
+                defaultValue: 'Show hidden tips',
+              })}
+            </Text>
+          </Pressable>
+        ) : null}
 
         {totalsWeeks.length > 0 ? (
           <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">

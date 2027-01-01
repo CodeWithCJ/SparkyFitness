@@ -5,6 +5,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { PlannedVersusActual } from '@/components/CardioTargets';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -63,7 +64,8 @@ import { exerciseDisplayLabel } from '@/utils/exerciseDisplayLabels';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
 import i18n from 'i18next';
-import { ShareToSocialButton } from '@/pages/Social/ShareToSocialButton';
+import { ShareButton } from '@/components/share/ShareButton';
+import { ExerciseShare } from '@/components/share/DiaryShares';
 interface ExerciseEntryDisplayProps {
   /** Set on a row listed inside a workout card, which has its own strip. */
   inWorkout?: boolean;
@@ -479,6 +481,14 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
             </div>
           )}
 
+          {hasSets && entryModality === 'duration_distance' && (
+            <PlannedVersusActual
+              sets={exerciseEntry.sets!}
+              exerciseUnit={entryDistanceUnit}
+              accountUnit={distanceUnit}
+            />
+          )}
+
           {/* Meta pills: level / force / mechanic */}
           {metaPills.length > 0 && (
             <div className="flex items-center gap-1 flex-wrap mb-1">
@@ -611,13 +621,9 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
                 colorClass="hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700"
               />
             )}
-          <ShareToSocialButton
-            kind="workout"
-            id={exerciseEntry.id}
-            label={snapshot?.name ?? ''}
-            className="h-7 w-7"
-            iconClassName="w-3.5 h-3.5"
-          />
+          <ShareButton className="h-7 w-7" iconClassName="w-3.5 h-3.5">
+            {(close) => <ExerciseShare entry={exerciseEntry} onClose={close} />}
+          </ShareButton>
           <ActionButton
             icon={<Trash2 className="w-3.5 h-3.5" />}
             label={t('exerciseCard.deleteEntry', 'Delete Entry')}

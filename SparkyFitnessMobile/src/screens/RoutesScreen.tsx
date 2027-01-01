@@ -10,6 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import { useCSSVariable } from 'uniwind';
 import Button from '../components/ui/Button';
 import Icon from '../components/Icon';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
@@ -28,10 +29,14 @@ import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'Routes'>;
 
-/** The person's saved routes: draw one, import a GPX file, or open one. */
+/**
+ * The person's saved routes: draw one, import a GPX file, or open one. My map,
+ * everywhere they have been, sits above them.
+ */
 const RoutesScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const [chevronColor] = useCSSVariable(['--color-text-muted']) as [string];
   const { routes, isLoading, isError, refetch } = useRoutes();
   const { preferences } = usePreferences();
   const unit = preferences?.default_distance_unit ?? 'km';
@@ -124,6 +129,26 @@ const RoutesScreen: React.FC<Props> = ({ navigation }) => {
           paddingBottom: insets.bottom + 24,
         }}
       >
+        {canShowRouteMap() ? (
+          <Pressable
+            className="bg-surface rounded-xl px-4 py-4 mb-4 flex-row items-center"
+            onPress={() => navigation.navigate('ActivityMap')}
+            style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
+            accessibilityRole="button"
+          >
+            <View className="flex-1 mr-3">
+              <Text className="text-base font-semibold text-text-primary">
+                {t('screens.activityMap', { defaultValue: 'My map' })}
+              </Text>
+              <Text className="text-sm text-text-secondary mt-0.5">
+                {t('activityMap.entryHint', {
+                  defaultValue: 'Everywhere you have been, on one private map',
+                })}
+              </Text>
+            </View>
+            <Icon name="chevron-forward" size={20} color={chevronColor} />
+          </Pressable>
+        ) : null}
         {isLoading || importing ? (
           <ActivityIndicator />
         ) : isError && routes.length === 0 ? (
@@ -164,7 +189,7 @@ const RoutesScreen: React.FC<Props> = ({ navigation }) => {
                     {formatRouteDistance(route.distanceM, unit)}
                   </Text>
                 </View>
-                <Icon name="chevron-forward" size={20} color="#999" />
+                <Icon name="chevron-forward" size={20} color={chevronColor} />
               </Pressable>
             ))}
           </View>

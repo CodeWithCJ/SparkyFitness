@@ -14,11 +14,14 @@ const SERVICE = 'Weather API';
  */
 export const fetchWeatherConditions = async (
   lat: number,
-  lon: number
+  lon: number,
+  /** Hours ahead; also asks for wind and rain. Older servers ignore it. */
+  hours?: number
 ): Promise<WeatherConditionsResponse> => {
   const search = new URLSearchParams({
     lat: lat.toFixed(2),
     lon: lon.toFixed(2),
+    ...(hours === undefined ? {} : { hours: String(hours) }),
   }).toString();
   try {
     const body = await apiFetch<unknown>({

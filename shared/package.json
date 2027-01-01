@@ -17,7 +17,9 @@
   "scripts": {
     "format": "prettier . --write --log-level warn",
     "format:check": "prettier . --check",
-    "validate": "pnpm run typecheck && pnpm run i18n:audit && pnpm run format:check",
+    "awards:build": "node scripts/build-awards.ts",
+    "awards:check": "node scripts/build-awards.ts --check",
+    "validate": "pnpm run typecheck && pnpm run awards:check && pnpm run i18n:audit && pnpm run format:check",
     "typecheck": "tsc --noEmit",
     "i18n:audit": "node scripts/audit-user-facing-strings.mjs"
   }

@@ -583,7 +583,7 @@ async function upsertCustomMeasurementLogic(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   customMeasurement: any
 ) {
-  const { categoryName, value, entryDate, entryTimestamp, frequency } =
+  const { categoryName, value, unit, entryDate, entryTimestamp, frequency } =
     customMeasurement;
   const categories = await measurementRepository.getCustomCategories(userId);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -604,7 +604,7 @@ async function upsertCustomMeasurementLogic(
   } else {
     categoryId = category.id;
   }
-  await measurementRepository.upsertCustomMeasurement(
+  const written = await measurementRepository.upsertCustomMeasurement(
     userId,
     createdByUserId,
     categoryId,
@@ -614,8 +614,16 @@ async function upsertCustomMeasurementLogic(
     entryTimestamp,
     null, // notes
     frequency || 'Daily',
-    'Polar' // source
+    'Polar', // source
+    undefined,
+    unit || undefined
   );
+  if (written === null) {
+    log(
+      'warn',
+      `Skipped Polar measurement for '${categoryName}' (user ${userId}): incompatible unit '${unit}'.`
+    );
+  }
 }
 /**
  * Processes Polar sleep data.
@@ -1085,27 +1093,18 @@ async function processPolarContinuousHeartRate(
   continuousHrData: unknown,
   userTz?: string
 ) {
-  const hrList = Array.isArray(continuousHrData)
+  // A date range answers { heart_rates: [day, ...] }; a single date answers the
+  // day object itself.
+  const hrList: unknown = Array.isArray(continuousHrData)
     ? continuousHrData
-    : (
-        continuousHrData as {
-          continuous_heart_rates?: unknown[];
-          'continuous-heart-rates'?: unknown[];
-        }
-      )?.['continuous-heart-rates'] ||
-      (
-        continuousHrData as {
-          continuous_heart_rates?: unknown[];
-          'continuous-heart-rates'?: unknown[];
-        }
-      )?.continuous_heart_rates ||
+    : (getVal(continuousHrData, 'heart_rates') ??
+      getVal(continuousHrData, 'continuous_heart_rates') ??
       (continuousHrData && typeof continuousHrData === 'object'
         ? [continuousHrData]
-        : []);
+        : []));
   if (!Array.isArray(hrList) || hrList.length === 0) return;
 
   const tz = userTz || (await loadUserTimezone(userId));
-  const hrSamples: FlatHealthSample[] = [];
 
   for (const dayItem of hrList) {
     if (!dayItem || typeof dayItem !== 'object') continue;
@@ -1116,6 +1115,10 @@ async function processPolarContinuousHeartRate(
       getVal(dayItem, 'samples');
 
     if (!entryDate || !Array.isArray(samples)) continue;
+
+    const hrSamples: FlatHealthSample[] = [];
+    // Finding the zone's offset is slow, so it is done once per minute.
+    const minuteStarts = new Map<string, number>();
 
     for (const sample of samples) {
       if (!sample || typeof sample !== 'object') continue;
@@ -1140,10 +1143,19 @@ async function processPolarContinuousHeartRate(
           String(sampleTime).length === 5
             ? `${sampleTime}:00`
             : String(sampleTime);
-        timestamp = localDateTimeToUtc(
-          `${entryDate}T${timePart.substring(0, 5)}`,
-          tz
-        );
+        // localDateTimeToUtc works in whole minutes, and Polar can send several
+        // samples a minute, so the seconds are added back.
+        const seconds = Number(/^\d{2}:\d{2}:(\d{2})/.exec(timePart)?.[1] ?? 0);
+        const minute = timePart.substring(0, 5);
+        let minuteStart = minuteStarts.get(minute);
+        if (minuteStart === undefined) {
+          minuteStart = localDateTimeToUtc(
+            `${entryDate}T${minute}`,
+            tz
+          ).getTime();
+          minuteStarts.set(minute, minuteStart);
+        }
+        timestamp = new Date(minuteStart + seconds * 1000);
       }
 
       if (Number.isFinite(timestamp.getTime())) {
@@ -1155,16 +1167,18 @@ async function processPolarContinuousHeartRate(
         });
       }
     }
-  }
 
-  if (hrSamples.length > 0) {
-    await upsertSamplesByDay(
-      userId,
-      createdByUserId,
-      'heart_rate',
-      POLAR_HEALTH_PROVIDER,
-      hrSamples
-    );
+    // Saved day by day: a range can hold a million samples, and one write for
+    // all of them would keep the server from answering other requests.
+    if (hrSamples.length > 0) {
+      await upsertSamplesByDay(
+        userId,
+        createdByUserId,
+        'heart_rate',
+        POLAR_HEALTH_PROVIDER,
+        hrSamples
+      );
+    }
   }
 }
 

@@ -1,0 +1,74 @@
+name: Publish Nix Binary Cache
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Optional tag or branch to build (e.g. v1.14.1)"
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: nix-cache-${{ inputs.ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build_and_push:
+    name: Build & Push (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
+    environment: release
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-latest
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Build packages
+        id: build
+        shell: bash
+        run: |
+          paths=$(nix build \
+            --accept-flake-config \
+            .#sparkyfitness-server \
+            .#sparkyfitness-frontend \
+            .#sparkyfitness-garmin \
+            --no-link \
+            --print-out-paths)
+          {
+            echo "paths<<EOF"
+            echo "$paths"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Setup Cachix
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: sparkyfitness
+          authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
+          skipPush: true
+
+      - name: Push to Cachix
+        shell: bash
+        env:
+          OUT_PATHS: ${{ steps.build.outputs.paths }}
+        run: |
+          printf '%s\n' "$OUT_PATHS" | cachix push sparkyfitness

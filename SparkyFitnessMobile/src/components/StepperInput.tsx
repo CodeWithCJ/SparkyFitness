@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
+  Keyboard,
   TextInput,
   TouchableOpacity,
   type FocusEvent,
@@ -8,6 +9,11 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { useCSSVariable } from 'uniwind';
+import {
+  useKeypadDecimal,
+  useNumericKeypadField,
+  type BindKeypad,
+} from '../hooks/useNumericKeypadField';
 import Icon from './Icon';
 
 interface StepperDraftOptions {
@@ -90,12 +96,16 @@ export function useStepperDraft({
   };
 }
 
+export const STEPPER_BUTTON_ROW_HEIGHT = 44;
+
 interface StepperInputProps {
   value: string;
   onChangeText: (text: string) => void;
   onBlur?: () => void;
-  onIncrement: () => void;
-  onDecrement: () => void;
+  /** Return the stepped text for consecutive keypad taps in the same frame. */
+  onIncrement: (text: string) => string | void;
+  onDecrement: (text: string) => string | void;
+  keypad?: { mode: 'decimal' | 'expression'; bind: BindKeypad };
   keyboardType?:
     'decimal-pad' | 'number-pad' | 'numbers-and-punctuation' | 'numeric';
   placeholder?: string;
@@ -114,6 +124,8 @@ interface StepperInputProps {
   };
   /** Compact size for inline use in set rows */
   compact?: boolean;
+  inputWidth?: number;
+  controlHeight?: number;
   /**
    * Stretch to the parent's width with a flexible input, keeping the compact
    * buttons but padding their hit area to 44pt tall. For dense set rows.
@@ -124,14 +136,17 @@ interface StepperInputProps {
    * value is an arithmetic expression, where stepping is meaningless.
    */
   hideSteppers?: boolean;
+  /** Move the two buttons below the input if the row is too narrow. */
+  stacked?: boolean;
 }
 
 function StepperInput({
-  value,
+  value: rawValue,
   onChangeText,
   onBlur,
   onIncrement,
   onDecrement,
+  keypad,
   keyboardType = 'decimal-pad',
   placeholder = '0',
   selectTextOnFocus = true,
@@ -140,17 +155,44 @@ function StepperInput({
   inputRef,
   accessibilityLabels,
   compact = false,
+  inputWidth = compact ? 48 : 56,
+  controlHeight,
   fill = false,
   hideSteppers = false,
+  stacked = false,
 }: StepperInputProps) {
   const [accentColor, borderSubtle] = useCSSVariable([
     '--color-accent-primary',
     '--color-border-subtle',
   ]) as [string, string];
-  const [isFocused, setIsFocused] = useState(false);
+  const decimal = useKeypadDecimal();
+  const mode = keypad ? 'pad' : 'native';
+  const [focusMode, setFocusMode] = useState<typeof mode | null>(null);
+  // Rotation or text scaling can change the keyboard while this field is active.
+  useEffect(() => {
+    if (focusMode && focusMode !== mode) Keyboard.dismiss();
+  }, [focusMode, mode]);
+  // Localize a saved decimal without rounding it or touching grouped values.
+  const value =
+    keypad && /^\d+\.\d+$/.test(rawValue)
+      ? rawValue.replace('.', decimal)
+      : rawValue;
+  const keys = useNumericKeypadField(
+    keypad?.bind,
+    keypad && inputProps?.editable !== false
+      ? {
+          mode: keypad.mode,
+          adjust: (direction, text) =>
+            direction === 1 ? onIncrement(text) : onDecrement(text),
+        }
+      : undefined,
+    focusMode === 'pad',
+    value,
+    onChangeText
+  );
 
   const size = compact || fill ? 32 : 40;
-  const inputWidth = compact ? 48 : 56;
+  const height = controlHeight ?? size;
   const iconSize = compact || fill ? 18 : 20;
   const fontSize = compact || fill ? 16 : 20;
   const buttonHitSlop = fill ? { top: 6, bottom: 6 } : undefined;
@@ -158,8 +200,17 @@ function StepperInput({
   // (two stepper slots + the input) and let the input fill the freed space.
   const reserveStepperSpace = hideSteppers && !fill;
   const inputFlex = fill || reserveStepperSpace;
+  const stackButtons = stacked && !hideSteppers;
 
-  const borderColor = isFocused ? accentColor : borderSubtle;
+  const borderColor = focusMode ? accentColor : borderSubtle;
+  const lowerButton = stackButtons
+    ? {
+        flex: 1,
+        height: STEPPER_BUTTON_ROW_HEIGHT,
+        borderTopColor: borderColor,
+        borderTopWidth: 1,
+      }
+    : null;
   const {
     onFocus: externalOnFocus,
     onBlur: externalOnBlur,
@@ -172,17 +223,23 @@ function StepperInput({
       style={{
         borderWidth: 1,
         borderColor,
-        ...(reserveStepperSpace ? { width: size + inputWidth + size } : null),
+        width: stacked
+          ? '100%'
+          : reserveStepperSpace
+            ? size * 2 + inputWidth
+            : undefined,
+        paddingTop: stackButtons ? height : undefined,
       }}
     >
       {!hideSteppers && (
         <TouchableOpacity
-          onPress={onDecrement}
+          onPress={() => onDecrement(value)}
           style={{
             width: size,
-            height: size,
+            height,
             borderRightWidth: 1,
             borderRightColor: borderColor,
+            ...lowerButton,
           }}
           className="items-center justify-center"
           activeOpacity={0.7}
@@ -198,11 +255,12 @@ function StepperInput({
         value={value}
         onChangeText={onChangeText}
         onFocus={(e: FocusEvent) => {
-          setIsFocused(true);
+          keys.selectAll();
+          setFocusMode(mode);
           externalOnFocus?.(e);
         }}
         onBlur={(e: FocusEvent) => {
-          setIsFocused(false);
+          setFocusMode(null);
           onBlur?.();
           externalOnBlur?.(e);
         }}
@@ -212,23 +270,29 @@ function StepperInput({
         className="text-text-primary text-base text-center"
         style={{
           ...(inputFlex ? { flex: 1, minWidth: 0 } : { width: inputWidth }),
-          height: size,
+          height,
           fontSize,
           lineHeight: fontSize + 2,
           padding: 0,
           fontVariant: ['tabular-nums'],
+          // Keep the input mounted while expressions hide the buttons.
+          ...(stackButtons
+            ? { position: 'absolute', top: 0, width: '100%' }
+            : null),
         }}
         accessibilityLabel={accessibilityLabels?.input}
+        {...keys.inputProps}
         {...restInputProps}
       />
       {!hideSteppers && (
         <TouchableOpacity
-          onPress={onIncrement}
+          onPress={() => onIncrement(value)}
           style={{
             width: size,
-            height: size,
+            height,
             borderLeftWidth: 1,
             borderLeftColor: borderColor,
+            ...lowerButton,
           }}
           className="items-center justify-center"
           activeOpacity={0.7}

@@ -79,6 +79,11 @@ interface SettingsRowProps {
   accessibilityActions?: AccessibilityActionInfo[];
   onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
   disabled?: boolean;
+  /**
+   * An action that belongs to the icon row right above it: its text lines up
+   * with that row's text. Leave out the divider between the two.
+   */
+  nested?: boolean;
   testID?: string;
 }
 
@@ -96,6 +101,7 @@ const SettingsRow: React.FC<SettingsRowProps> = ({
   accessibilityActions,
   onAccessibilityAction,
   disabled,
+  nested,
   testID,
 }) => {
   const { grouped } = useContext(SettingsRowGroupContext);
@@ -104,7 +110,7 @@ const SettingsRow: React.FC<SettingsRowProps> = ({
   ];
 
   const wrapperClass = grouped
-    ? 'p-4 flex-row items-center'
+    ? `${nested ? 'px-4 pb-4' : 'p-4'} flex-row items-center`
     : 'bg-surface rounded-xl p-4 mb-4 shadow-sm flex-row items-center';
 
   const tintColor = iconColor ?? textSecondary;
@@ -119,10 +125,12 @@ const SettingsRow: React.FC<SettingsRowProps> = ({
         >
           <Icon name={icon} size={22} color={tintColor} weight="semibold" />
         </View>
+      ) : nested ? (
+        <View className="w-10 mr-3" />
       ) : null}
       <View className="flex-1 mr-2">
         <Text
-          className="text-base font-semibold text-text-primary"
+          className={`${nested ? 'text-sm' : 'text-base'} font-semibold text-text-primary`}
           numberOfLines={1}
           ellipsizeMode="tail"
         >

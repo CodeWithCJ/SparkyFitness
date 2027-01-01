@@ -27,6 +27,7 @@ export interface CheckInMeasurementRange {
   muscle_mass_kg?: number | null;
   bone_mass_kg?: number | null;
   body_water_percentage?: number | null;
+  body_water_mass_kg?: number | null;
   bmr?: number | null;
   updated_at: string;
 }

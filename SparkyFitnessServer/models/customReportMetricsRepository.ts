@@ -151,6 +151,46 @@ export async function getBloodPressureDays(
 }
 
 /**
+ * Bowel movements a day, or the day's mean Bristol type. A day with nothing
+ * logged is missing; a day marked "no movement" counts 0 movements.
+ */
+export async function getBowelDays(
+  userId: string,
+  key: 'bowelMovements' | 'bristolAverage',
+  from: string,
+  to: string
+): Promise<DaySeries> {
+  const rows = await query<{ day: string; value: Numeric | null }>(
+    userId,
+    key === 'bristolAverage'
+      ? `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, AVG(bristol_type) AS value
+           FROM bowel_movements
+          WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+            AND bristol_type IS NOT NULL
+          GROUP BY entry_date`
+      : `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, COUNT(*) AS value
+           FROM bowel_movements
+          WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+          GROUP BY entry_date
+         UNION ALL
+         SELECT TO_CHAR(n.entry_date, 'YYYY-MM-DD') AS day, 0 AS value
+           FROM bowel_no_movement_days n
+          WHERE n.user_id = $1 AND n.entry_date BETWEEN $2 AND $3
+            AND NOT EXISTS (
+              SELECT 1 FROM bowel_movements b
+               WHERE b.user_id = n.user_id AND b.entry_date = n.entry_date
+            )`,
+    [userId, from, to]
+  );
+  const out: DaySeries = {};
+  for (const row of rows) {
+    const value = finite(row.value);
+    if (value !== null) out[row.day] = value;
+  }
+  return out;
+}
+
+/**
  * The person's own numeric categories by day: the mean of the day's entries, in the unit
  * the category records. A category that is not theirs, is not a number, or whose stored
  * unit is uncertain (`isCustomReportCategory`) is left out, as is text that is no number.

@@ -2,7 +2,11 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { eddFromLmp, eddFromConception, compareDays } from '@workspace/shared';
-import type { PregnancyDueDateBasis, SharedPregnancy } from '@workspace/shared';
+import type {
+  PregnancyDueDateBasis,
+  PregnancyPrefill,
+  SharedPregnancy,
+} from '@workspace/shared';
 import { getTodayDate, formatDate, addDays } from '../../../utils/dateUtils';
 import BottomSheetPicker from '../../BottomSheetPicker';
 import CalendarSheet, { type CalendarSheetRef } from '../../CalendarSheet';
@@ -47,14 +51,15 @@ export interface PregnancyDueDateFormState {
 }
 
 export function usePregnancyDueDateForm(
-  existing?: SharedPregnancy | null
+  existing?: SharedPregnancy | null,
+  prefill?: PregnancyPrefill
 ): PregnancyDueDateFormState {
   const { t } = useTranslation();
   // Prefill from the existing record when editing. For lmp/conception the date
   // field holds that basis date; for manual/scan it holds the due date itself.
   // New pregnancies default to a plain due date, the value most people know —
   // seeded a full term out so an untouched form doesn't save a due date of today.
-  const initialBasis = existing?.due_date_basis ?? 'manual';
+  const initialBasis = existing?.due_date_basis ?? prefill?.basis ?? 'manual';
   const initialDate =
     initialBasis === 'lmp'
       ? (existing?.lmp_date ?? getTodayDate())
@@ -63,7 +68,9 @@ export function usePregnancyDueDateForm(
         : (existing?.due_date ?? addDays(getTodayDate(), 280));
 
   const [basis, setBasis] = useState<PregnancyDueDateBasis>(initialBasis);
-  const [date, setDate] = useState<string>(initialDate);
+  const [date, setDate] = useState<string>(
+    existing ? initialDate : (prefill?.date ?? initialDate)
+  );
 
   const computedDueDate = useMemo(() => {
     if (basis === 'lmp') return eddFromLmp(date);

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { MemoryRouter } from 'react-router-dom';
 import type { CustomCategoriesResponse } from '@workspace/shared';
 import CustomCategoryManager from '@/pages/Settings/CustomCategoryManager';
 
@@ -67,13 +68,32 @@ beforeEach(() => {
   mockDeleteCategory.mockReset().mockResolvedValue(undefined);
 });
 
+const renderManager = (url = '/settings') =>
+  render(
+    <MemoryRouter initialEntries={[url]}>
+      <CustomCategoryManager />
+    </MemoryRouter>
+  );
+
 describe('CustomCategoryManager routine section', () => {
+  it('opens the add dialog as a routine from a setup link', () => {
+    renderManager('/settings?section=custom-categories&add=routine');
+
+    const dialog = screen.getByRole('dialog', { name: 'Add Custom Category' });
+    expect(dialog).toBeInTheDocument();
+    expect(document.querySelector('[id="new-is-routine"]')).toBeChecked();
+    // The usual form, preset, so people learn where routines live.
+    expect(document.querySelector('[id="measurement_type"]')).toHaveValue(
+      'yes/no'
+    );
+  });
+
   it('shows the routine section only for a yes/no category', () => {
     mockCategories.push(
       category({ id: 'n1', display_name: 'Weight', data_type: 'numeric' }),
       category({ id: 'b1', display_name: 'Brush teeth', data_type: 'boolean' })
     );
-    render(<CustomCategoryManager />);
+    renderManager();
     const editButtons = screen.getAllByRole('button', { name: 'Edit' });
 
     fireEvent.click(editButtons[0]!);
@@ -93,7 +113,7 @@ describe('CustomCategoryManager routine section', () => {
     mockCategories.push(
       category({ id: 'b1', display_name: 'Brush teeth', data_type: 'boolean' })
     );
-    render(<CustomCategoryManager />);
+    renderManager();
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByText('Show as a routine')).toBeInTheDocument();
     const toggle = document.getElementById('edit-is-routine');
@@ -130,7 +150,7 @@ describe('CustomCategoryManager routine section', () => {
         data_type: 'numeric',
       })
     );
-    render(<CustomCategoryManager />);
+    renderManager();
 
     expect(
       screen.getByText(
@@ -153,7 +173,7 @@ describe('CustomCategoryManager routine section', () => {
         reminder_times: ['08:00'],
       })
     );
-    render(<CustomCategoryManager />);
+    renderManager();
     expect(screen.queryByText(/Routine •/)).not.toBeInTheDocument();
   });
 
@@ -169,7 +189,7 @@ describe('CustomCategoryManager routine section', () => {
         reminder_times: ['08:00'],
       })
     );
-    render(<CustomCategoryManager />);
+    renderManager();
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByDisplayValue('Brush teeth')).toBeInTheDocument();
     expect(screen.queryByText('Show as a routine')).not.toBeInTheDocument();
@@ -194,7 +214,7 @@ describe('CustomCategoryManager routine section', () => {
         reminder_times: ['08:00', '21:00'],
       })
     );
-    render(<CustomCategoryManager />);
+    renderManager();
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.queryByText('Show as a routine')).not.toBeInTheDocument();
 
@@ -209,5 +229,66 @@ describe('CustomCategoryManager routine section', () => {
     expect(payload).not.toHaveProperty('schedule_interval_days');
     expect(payload).not.toHaveProperty('schedule_start_date');
     expect(payload).not.toHaveProperty('reminder_times');
+  });
+});
+
+describe('CustomCategoryManager history choices', () => {
+  it('waits for a choice and hides with history by default', async () => {
+    mockCategories.push(category({}));
+    renderManager();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(mockDeleteCategory).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Hide (keep history)'));
+    expect(mockDeleteCategory).toHaveBeenCalledWith({
+      categoryId: 'c1',
+      mode: 'hide',
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  it('can cancel the second step and only permanently deletes after confirmation', async () => {
+    mockCategories.push(category({}));
+    renderManager();
+    const chooseDelete = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      fireEvent.click(screen.getByText('Delete including history'));
+      expect(
+        screen.getByText(
+          'This permanently deletes Brush teeth and all measurements logged under it. This cannot be undone.'
+        )
+      ).toBeInTheDocument();
+    };
+    chooseDelete();
+    fireEvent.click(screen.getByText('Cancel'));
+    chooseDelete();
+    expect(mockDeleteCategory).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Delete permanently'));
+    expect(mockDeleteCategory).toHaveBeenCalledWith({
+      categoryId: 'c1',
+      mode: 'delete_with_history',
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  it('shows hidden rows separately with restore and confirmed deletion', () => {
+    mockCategories.push(category({ is_archived: true }));
+    renderManager();
+    expect(screen.getByText('Hidden')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Edit' })
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Delete'));
+    expect(screen.getByText('Delete permanently')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(mockDeleteCategory).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Show again'));
+    expect(mockUpdateCategory).toHaveBeenCalledWith({
+      categoryId: 'c1',
+      categoryData: { is_archived: false },
+    });
   });
 });

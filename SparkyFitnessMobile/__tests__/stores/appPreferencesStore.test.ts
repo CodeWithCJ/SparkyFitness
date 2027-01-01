@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as dashboardImages from '../../src/services/dashboardImages';
 import { HEALTH_TREND_KEYS } from '../../src/constants/healthTrends';
 import { REPORT_KEYS } from '../../src/constants/reports';
 import { WATCH_PAGE_KEYS } from '../../src/constants/watchPages';
@@ -8,10 +9,16 @@ import {
   __resetAppPreferencesStoreForTests,
 } from '../../src/stores/appPreferencesStore';
 
+import {
+  defaultDashboardLayout,
+  newDashboardCard,
+  openingDashboardPage,
+} from '../../src/utils/dashboardLayout';
+
 describe('appPreferencesStore', () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
-    __resetAppPreferencesStoreForTests();
+    await __resetAppPreferencesStoreForTests();
   });
 
   describe('defaults', () => {
@@ -20,9 +27,9 @@ describe('appPreferencesStore', () => {
       expect(state.hapticsEnabled).toBe(true);
       expect(state.soundsEnabled).toBe(true);
       expect(state.notificationsEnabled).toBe(true);
-      expect(state.hydrationCardVisible).toBe(true);
-      expect(state.fastingCardVisible).toBe(true);
-      expect(state.askSparkyVisible).toBe(true);
+      expect(
+        state.dashboardLayout.pages[0].cards.map((card) => card.cardKey)
+      ).toEqual(expect.arrayContaining(['hydration', 'fasting', 'askSparky']));
       expect(state.liquidGlassTabBarEnabled).toBe(false);
       expect(state.activeWorkoutMetricColumn).toBe('rpe');
       expect(state.diarySummaryVisible).toBe(false);
@@ -341,12 +348,12 @@ describe('appPreferencesStore', () => {
     });
   });
 
-  describe('dashboard card preferences', () => {
-    it('defaults to the full registry order', () => {
-      const state = useAppPreferencesStore.getState();
-      expect(state.dashboardCardOrder).toEqual([
+  describe('Dashboard layout migration', () => {
+    it('upgrades the default v2 order to the default v3 page with Body Battery & Stress', async () => {
+      const dashboardCardOrder = [
         'calorieRing',
         'dailyScores',
+        'bodyBatteryStress',
         'askSparky',
         'macros',
         'exercise',
@@ -363,37 +370,204 @@ describe('appPreferencesStore', () => {
         'healthTrends',
         'mindfulness',
         'oralCare',
+        'bowel',
         'routines',
         'labResults',
         'challenges',
-      ]);
-    });
-
-    it('shows the blood alcohol estimate card by default and can hide it', () => {
-      expect(useAppPreferencesStore.getState().bloodAlcoholCardVisible).toBe(
-        true
+        'achievements',
+      ];
+      await AsyncStorage.setItem(
+        '@SparkyFitness/app-preferences',
+        JSON.stringify({ version: 2, state: { dashboardCardOrder } })
       );
-      useAppPreferencesStore.getState().setBloodAlcoholCardVisible(false);
-      expect(useAppPreferencesStore.getState().bloodAlcoholCardVisible).toBe(
-        false
-      );
-    });
-
-    it('updates dashboard card order', () => {
-      const newOrder = ['fasting', 'hydration', 'caffeine'] as never[];
-      useAppPreferencesStore.getState().setDashboardCardOrder(newOrder);
-      expect(useAppPreferencesStore.getState().dashboardCardOrder).toEqual(
-        newOrder
+      await useAppPreferencesStore.persist.rehydrate();
+      const { dashboardLayout } = useAppPreferencesStore.getState();
+      expect(dashboardLayout).toEqual(defaultDashboardLayout());
+      expect(dashboardLayout.pages[0].cards[2].cardKey).toBe(
+        'bodyBatteryStress'
       );
     });
 
-    it('persists symptomsCardVisible across storage write', async () => {
-      useAppPreferencesStore.getState().setSymptomsCardVisible(false);
-      expect(useAppPreferencesStore.getState().symptomsCardVisible).toBe(false);
+    it.each([true, false])(
+      'keeps the v2 Body Battery & Stress visibility (%s) and order',
+      async (visible) => {
+        await AsyncStorage.setItem(
+          '@SparkyFitness/app-preferences',
+          JSON.stringify({
+            version: 2,
+            state: {
+              dashboardCardOrder: [
+                'hydration',
+                'bodyBatteryStress',
+                'calorieRing',
+              ],
+              bodyBatteryStressCardVisible: visible,
+              chatTimestampsVisible: false,
+            },
+          })
+        );
+        await useAppPreferencesStore.persist.rehydrate();
+        const state = useAppPreferencesStore.getState();
+        expect(state.dashboardLayout.isCustomized).toBe(true);
+        const keys = state.dashboardLayout.pages[0].cards.map(
+          (card) => card.cardKey
+        );
+        expect(keys.slice(0, visible ? 3 : 2)).toEqual(
+          visible
+            ? ['hydration', 'bodyBatteryStress', 'calorieRing']
+            : ['hydration', 'calorieRing']
+        );
+        expect(keys.includes('bodyBatteryStress')).toBe(visible);
+        expect(state.chatTimestampsVisible).toBe(false);
+        state.setChatTimestampsVisible(true);
+        await useAppPreferencesStore.persist.rehydrate();
+        expect(useAppPreferencesStore.getState().chatTimestampsVisible).toBe(
+          true
+        );
+      }
+    );
+
+    it('reopens an existing v3 layout on the last used page with its IDs and settings intact', async () => {
+      const layout = defaultDashboardLayout();
+      layout.isCustomized = true;
+      layout.openingMode = 'lastUsed';
+      layout.lastUsedPageId = 'training';
+      layout.pages[0].cards = [newDashboardCard('hydration')];
+      layout.pages.push({
+        id: 'training',
+        name: 'Training',
+        icon: { type: 'symbol', name: 'fitness' },
+        cards: [
+          {
+            ...newDashboardCard('dailyScores', 2, {
+              columnSpan: 2,
+              rowSpan: 2,
+            }),
+            settings: { showTitle: false, primary: 'sleep', days: '30' },
+          },
+        ],
+      });
+      await AsyncStorage.setItem(
+        '@SparkyFitness/app-preferences',
+        JSON.stringify({
+          version: 3,
+          state: {
+            dashboardLayout: {
+              ...layout,
+              pages: [
+                layout.pages[0],
+                {
+                  ...layout.pages[1],
+                  cards: [
+                    newDashboardCard('dailyScores'),
+                    { ...layout.pages[1].cards[0], cardKey: 'dailyScoresV2' },
+                  ],
+                },
+              ],
+            },
+          },
+        })
+      );
+      await useAppPreferencesStore.persist.rehydrate();
+      const { dashboardLayout } = useAppPreferencesStore.getState();
+      expect(dashboardLayout).toEqual(layout);
+      expect(openingDashboardPage(dashboardLayout)).toBe('training');
+    });
+
+    it('persists page assignments and leaves unrelated preferences intact', async () => {
+      const store = useAppPreferencesStore.getState();
+      store.setSoundsEnabled(false);
+      await store.updateDashboardLayout((layout) => ({
+        ...layout,
+        isCustomized: true,
+        pages: layout.pages.map((page) => ({
+          ...page,
+          cards: page.cards.filter(({ cardKey }) => cardKey !== 'symptoms'),
+        })),
+      }));
       const raw = await AsyncStorage.getItem('@SparkyFitness/app-preferences');
-      expect(raw).toBeTruthy();
       const parsed = JSON.parse(raw!);
-      expect(parsed.state.symptomsCardVisible).toBe(false);
+      expect(parsed.state.soundsEnabled).toBe(false);
+      expect(
+        parsed.state.dashboardLayout.pages[0].cards.map(
+          ({ cardKey }: { cardKey: string }) => cardKey
+        )
+      ).not.toContain('symptoms');
+    });
+
+    it('restores the original layout when its storage write fails', async () => {
+      const store = useAppPreferencesStore.getState();
+      const before = store.dashboardLayout;
+      const write = jest.mocked(AsyncStorage.setItem);
+      write.mockRejectedValueOnce(new Error('cannot write'));
+      await expect(
+        store.updateDashboardLayout((layout) => ({
+          ...layout,
+          isCustomized: true,
+          pages: [{ ...layout.pages[0], name: 'Updated' }],
+        }))
+      ).rejects.toThrow('cannot write');
+      expect(useAppPreferencesStore.getState().dashboardLayout).toBe(before);
+    });
+
+    it('keeps an icon through a failed write and cleans it after a successful retry', async () => {
+      const store = useAppPreferencesStore.getState();
+      await store.updateDashboardLayout((layout) => ({
+        ...layout,
+        pages: [
+          {
+            ...layout.pages[0],
+            icon: { type: 'image', id: 'existing-icon' },
+          },
+        ],
+      }));
+      await store.updateDashboardLayout((layout) => layout);
+      const removeImage = jest.spyOn(dashboardImages, 'deleteDashboardImage');
+      let rejectWrite!: (error: Error) => void;
+      const stalled = new Promise<void>((_resolve, reject) => {
+        rejectWrite = reject;
+      });
+      const write = jest.mocked(AsyncStorage.setItem);
+      write.mockImplementationOnce(() => stalled);
+      const reset = store.updateDashboardLayout(defaultDashboardLayout);
+      const retry = store.updateDashboardLayout(defaultDashboardLayout);
+      const failed = expect(reset).rejects.toThrow('cannot write');
+
+      expect(
+        useAppPreferencesStore.getState().dashboardLayout.pages[0].icon
+      ).toEqual({ type: 'image', id: 'existing-icon' });
+      expect(removeImage).not.toHaveBeenCalled();
+      rejectWrite(new Error('cannot write'));
+      await failed;
+      await retry;
+      expect(removeImage).toHaveBeenCalledTimes(1);
+      expect(removeImage).toHaveBeenCalledWith('existing-icon');
+      removeImage.mockRestore();
+    });
+
+    it('upgrades the legacy order and switches without applying the watch migration again', async () => {
+      await AsyncStorage.setItem(
+        '@SparkyFitness/app-preferences',
+        JSON.stringify({
+          version: 2,
+          state: {
+            dashboardCardOrder: ['hydration', 'macros'],
+            macrosCardVisible: false,
+            watchLargerText: true,
+            watchNewWorkout: false,
+          },
+        })
+      );
+      await useAppPreferencesStore.persist.rehydrate();
+      const state = useAppPreferencesStore.getState();
+      expect(state.dashboardLayout.isCustomized).toBe(true);
+      expect(state.dashboardLayout.pages[0].cards[0].cardKey).toBe('hydration');
+      expect(
+        state.dashboardLayout.pages[0].cards.map((card) => card.cardKey)
+      ).not.toContain('macros');
+      expect(state.watchNewWorkout).toBe(false);
+      const raw = await AsyncStorage.getItem('@SparkyFitness/app-preferences');
+      expect(JSON.parse(raw!).state).not.toHaveProperty('dashboardCardOrder');
     });
   });
 
@@ -457,7 +631,7 @@ describe('appPreferencesStore', () => {
       expect(parsed.state.watchLargerText).toBe(true);
       expect(parsed.state.watchNewWorkout).toBe(true);
       expect(parsed.state.watchWorkoutCountdown).toBe(3);
-      expect(parsed.version).toBe(2);
+      expect(parsed.version).toBe(3);
     });
   });
 
@@ -526,9 +700,9 @@ describe('appPreferencesStore', () => {
       expect(state.liquidGlassTabBarEnabled).toBe(true);
       // Unset legacy keys fall back to store defaults.
       expect(state.notificationsEnabled).toBe(true);
-      expect(state.hydrationCardVisible).toBe(true);
-      expect(state.fastingCardVisible).toBe(true);
-      expect(state.askSparkyVisible).toBe(true);
+      expect(
+        state.dashboardLayout.pages[0].cards.map((card) => card.cardKey)
+      ).toEqual(expect.arrayContaining(['hydration', 'fasting', 'askSparky']));
     });
 
     it('uses store defaults when no legacy keys and no combined key exist', async () => {

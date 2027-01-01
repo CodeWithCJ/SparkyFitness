@@ -40,12 +40,29 @@ Two kinds of existing reports deserve special attention during review.
 **What it does**:
 
 - Detects which components changed using path filters
+- Runs Shared Validate, Frontend Tests, Mobile Tests and Server Tests whenever the root `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` changes. A single lockfile update can affect several apps. Changes to `pnpm-workspace.yaml` or `pnpm-lock.yaml` also run both migration jobs. Fresh-install Migrations checks the Better Auth schema.
 - Runs component-specific test suites:
   - **Frontend**: `pnpm run validate` + `pnpm run test:ci` (type check, lint, format, tests)
   - **Backend**: Format check, lint, tests
   - **Mobile**: Lint + `pnpm run test:ci`
   - **Garmin**: Python pytest with coverage
 - Uploads coverage reports as artifacts
+
+---
+
+#### `issue-version-check.yml`
+
+**Purpose**: Keep bug reports to the latest release, and help reporters who installed the mobile app from the App Store check which version they really have.
+
+**Triggers**: Issues (`opened`, `edited`), a daily sweep and manual runs.
+
+**What it does**:
+
+- Labels a report `outdated-version` when it answers "No, I'm on an older version" to the latest-release question, and closes it after 7 days unless the answer changes to "Yes".
+- When a report answers "App Store" to "Where did you install the mobile app from?", posts one notice and adds the `app-store-build` label. The notice asks the reporter to check Settings → About against the latest release, and says the newest build is on TestFlight first.
+- The notice runs when the report opens with that answer or the answer changes to it. Other edits do not repeat it.
+- The notice carries a hidden marker, and only a comment by `github-actions[bot]` with that marker counts as delivered. The step posts the notice first and adds the label after, so a rerun after a failed step posts it once and still adds the label.
+- The installation-source answer does not mark a report outdated or close it.
 
 ---
 
@@ -343,6 +360,14 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 **Purpose**: Regenerate a derived file on `main` and open a PR with it: the pnpm dependency hashes in `nix/backend.nix` and `nix/frontend.nix` after a lockfile change, and `db_schema_backup.sql` after a migration change. Each PR merges itself right away, because its content is computed from `main` and a review adds nothing. The job that runs the Nix installer or `pnpm install` is read-only and hands the files over as an artifact. A separate `pr` job in the `sync-app` environment opens the PR with the SparkyFitness-Sync app token and merges it with `.github/actions/merge-automation-pr`, pinned to the head commit it pushed and checked against that job's exact file set (`allowed-files`). That job runs only pinned actions. If the merge fails, the run fails and the PR stays open for a maintainer.
 
 **Triggers**: Pushes to `main` that touch `pnpm-lock.yaml` (Nix) or the migrations and schema tooling (schema backup), and manual workflow dispatch
+
+---
+
+#### `nix-cache.yml`
+
+**Purpose**: Build `.#sparkyfitness-server`, `.#sparkyfitness-frontend`, and `.#sparkyfitness-garmin` for `x86_64-linux` and `aarch64-linux` and push them to the `sparkyfitness` Cachix binary cache (`https://sparkyfitness.cachix.org`). Runs in the `release` environment using `CACHIX_AUTH_TOKEN`.
+
+**Triggers**: Release published and manual workflow dispatch
 
 ---
 

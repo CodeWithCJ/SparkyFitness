@@ -13,6 +13,7 @@ export interface RoutineFields {
 }
 
 export interface CustomCategory extends RoutineFields {
+  is_archived?: boolean;
   id: string;
   name: string;
   display_name?: string | null;
@@ -24,6 +25,9 @@ export interface CustomCategory extends RoutineFields {
 
 export type CustomCategoryFrequency = 'All' | 'Daily' | 'Hourly';
 export type CustomCategoryDataType = 'numeric' | 'text' | 'boolean';
+
+export type UpdateCustomCategoryPayload =
+  SaveCustomCategoryPayload | { is_archived: boolean };
 
 /** Body for creating or updating a category; the server owns `id` and `user_id`. */
 export interface SaveCustomCategoryPayload extends RoutineFields {
@@ -83,6 +87,7 @@ export interface SaveCustomMeasurementPayload {
   entry_timestamp?: string;
   notes?: string;
   source?: string;
+  expected_unit?: string;
 }
 
 /**

@@ -144,17 +144,36 @@ const CycleHubScreen: React.FC<CycleHubScreenProps> = ({ navigation }) => {
     nativeTitle: hubTitle,
     left: { kind: 'back' },
     right: showsHub
-      ? {
-          kind: 'icon',
-          ionicon: 'add-outline',
-          sfSymbol: 'plus',
-          role: 'primary',
-          accessibilityLabel: t('cycleHub.logEntry', {
-            defaultValue: 'Log Entry',
-          }),
-          onPress: () =>
-            navigation.navigate('CycleLogModal', { date: selectedDate }),
-        }
+      ? [
+          // Nothing of a pregnancy goes on a card.
+          ...(mode === 'pregnant'
+            ? []
+            : [
+                {
+                  kind: 'icon' as const,
+                  ionicon: 'share-outline' as const,
+                  sfSymbol: 'square.and.arrow.up' as const,
+                  accessibilityLabel: t('share.title', {
+                    defaultValue: 'Share',
+                  }),
+                  onPress: () =>
+                    navigation.navigate('ShareCard', {
+                      request: { kind: 'cycle' },
+                    }),
+                },
+              ]),
+          {
+            kind: 'icon' as const,
+            ionicon: 'add-outline',
+            sfSymbol: 'plus',
+            role: 'primary',
+            accessibilityLabel: t('cycleHub.logEntry', {
+              defaultValue: 'Log Entry',
+            }),
+            onPress: () =>
+              navigation.navigate('CycleLogModal', { date: selectedDate }),
+          },
+        ]
       : undefined,
   });
 

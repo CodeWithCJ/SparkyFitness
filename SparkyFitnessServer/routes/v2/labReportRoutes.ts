@@ -83,6 +83,7 @@ const LAB_REPORT_ERROR_HTTP_STATUS: Record<LabReportScanErrorCategory, number> =
     parse_error: 422,
     upstream_error: 502,
     timeout: 504,
+    busy: 503,
   };
 
 const scanLabReport: RequestHandler = async (req, res, next) => {
@@ -116,6 +117,7 @@ const scanLabReport: RequestHandler = async (req, res, next) => {
       report: {
         lab_name: result.report.lab_name,
         collected_on: result.report.collected_on,
+        fasting: result.report.fasting ?? null,
         results: matchLabReportResults(result.report),
       },
     });
@@ -206,6 +208,7 @@ const startScanJob: RequestHandler = async (req, res, next) => {
             report: {
               lab_name: result.report.lab_name,
               collected_on: result.report.collected_on,
+              fasting: result.report.fasting ?? null,
               results: matchLabReportResults(result.report),
             },
           });

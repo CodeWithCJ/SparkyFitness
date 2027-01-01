@@ -8,8 +8,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
 import Button from '../components/ui/Button';
 import FoodNutritionSummary from '../components/FoodNutritionSummary';
-import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
+import LiveDailyTotalsStrip, {
+  useWrapLiveDailyTotals,
+} from '../components/LiveDailyTotalsStrip';
 import Icon from '../components/Icon';
+import { useQuantityKeypad } from '../components/QuantityKeypad';
 import StepperInput from '../components/StepperInput';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import CalendarSheet, {
@@ -68,10 +71,16 @@ type Props = FoodPhotoFlowScreenProps<'LogEntry'>;
 
 const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t, i18n: translationI18n } = useTranslation();
+  const {
+    field: quantityField,
+    pad: quantityPad,
+    scrollRef: quantityScrollRef,
+  } = useQuantityKeypad();
   const dateLocale = translationI18n.language.startsWith('pl')
     ? 'pl-PL'
     : 'en-US';
   const insets = useSafeAreaInsets();
+  const scrollDailyTotals = useWrapLiveDailyTotals();
   const textPrimary = useCSSVariable('--color-text-primary') as string;
   const { backColor } = useHeaderActionColors();
 
@@ -217,11 +226,12 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
     if (text === '' || DECIMAL_INPUT_REGEX.test(text)) setQuantity(text);
   };
 
-  const adjustQuantity = (delta: number) => {
-    const current = parseDecimalInput(quantity);
+  const adjustQuantity = (delta: number, text: string) => {
+    const current = parseDecimalInput(text);
     const base = Number.isFinite(current) && current > 0 ? current : 0;
-    const next = Math.max(0, Math.round((base + delta) * 100) / 100);
-    setQuantity(String(next));
+    const next = String(Math.max(0, Math.round((base + delta) * 100) / 100));
+    setQuantity(next);
+    return next;
   };
 
   const mealPickerOptions = useMemo(
@@ -329,6 +339,21 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
+  const dailyTotals = (
+    <LiveDailyTotalsStrip
+      date={entryDate}
+      delta={{
+        calories: displayValues.calories * servingsNumber,
+        protein: displayValues.protein * servingsNumber,
+        carbs: displayValues.carbs * servingsNumber,
+        fat: displayValues.fat * servingsNumber,
+        fiber: (displayValues.fiber ?? 0) * servingsNumber,
+      }}
+      showNetCarbs={showNetCarbs}
+      className={scrollDailyTotals ? '-mx-4 -mt-4 mb-4' : undefined}
+    />
+  );
+
   return (
     <View
       className="flex-1 bg-background"
@@ -351,23 +376,15 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
         </Text>
       </View>
 
-      <LiveDailyTotalsStrip
-        date={entryDate}
-        delta={{
-          calories: displayValues.calories * servingsNumber,
-          protein: displayValues.protein * servingsNumber,
-          carbs: displayValues.carbs * servingsNumber,
-          fat: displayValues.fat * servingsNumber,
-          fiber: (displayValues.fiber ?? 0) * servingsNumber,
-        }}
-        showNetCarbs={showNetCarbs}
-      />
+      {!scrollDailyTotals && dailyTotals}
 
       <KeyboardAwareScrollView
+        ref={quantityScrollRef}
         contentContainerClassName="px-4 py-4"
         bottomOffset={80}
         keyboardShouldPersistTaps="handled"
       >
+        {scrollDailyTotals && dailyTotals}
         <View className="mb-4">
           <FoodNutritionSummary
             name={displayName}
@@ -450,23 +467,26 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
               {t('foodPhotoLogEntry.servings', { defaultValue: 'Servings' })}
             </Text>
             <StepperInput
+              keypad={quantityField}
               value={quantity}
               onChangeText={handleQuantityChange}
-              onIncrement={() => adjustQuantity(1)}
-              onDecrement={() => adjustQuantity(-1)}
+              onIncrement={(text) => adjustQuantity(1, text)}
+              onDecrement={(text) => adjustQuantity(-1, text)}
               keyboardType="decimal-pad"
             />
           </View>
         )}
       </KeyboardAwareScrollView>
 
-      <FooterSaveBar
-        onPress={() => {
-          void handleSave();
-        }}
-        disabled={isPending}
-        busy={isPending}
-      />
+      {quantityPad ?? (
+        <FooterSaveBar
+          onPress={() => {
+            void handleSave();
+          }}
+          disabled={isPending}
+          busy={isPending}
+        />
+      )}
 
       <CalendarSheet
         ref={calendarRef}

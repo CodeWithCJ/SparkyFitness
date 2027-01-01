@@ -13,6 +13,7 @@ import {
 } from '../WritebackMetrics';
 
 interface HealthDataWritebackProps {
+  disabled?: boolean;
   writebackStates: Record<string, boolean>;
   handleToggleWriteback: (metric: WritebackMetric, newValue: boolean) => void;
   /** Delete all SparkyFitness-written records (full purge — caller confirms). */
@@ -41,6 +42,7 @@ const groupByCategory = (
  * to match the read "Health Data to Sync" card. Mobile-only; renders nothing elsewhere.
  */
 const HealthDataWriteback: React.FC<HealthDataWritebackProps> = ({
+  disabled,
   writebackStates,
   handleToggleWriteback,
   onRemoveAllData,
@@ -90,6 +92,7 @@ const HealthDataWriteback: React.FC<HealthDataWritebackProps> = ({
           </Text>
         </View>
         <Switch
+          disabled={disabled}
           accessibilityLabel={t('healthSync.writeMetricLabel', {
             defaultValue: 'Write {{metric}} to {{store}}',
             metric: metricLabel,
@@ -114,11 +117,16 @@ const HealthDataWriteback: React.FC<HealthDataWritebackProps> = ({
         })}
       </Text>
       <Text className="text-sm text-text-muted mb-3">
-        {t('healthSync.writeSummary', {
-          defaultValue:
-            'Syncs the data you log in SparkyFitness out to {{store}}, keeping the two in sync.',
-          store: storeName,
-        })}
+        {Platform.OS === 'android'
+          ? t('healthSync.writeSummaryAndroid', {
+              defaultValue:
+                'Sends data you log in SparkyFitness to Health Connect. Some duplicate checks need the app to be open unless you allow background reads. To avoid duplicates, SparkyFitness skips a metric for dates already exported by an older version when the account is unknown.',
+            })
+          : t('healthSync.writeSummary', {
+              defaultValue:
+                'Syncs your entries to {{store}}. To avoid duplicates, SparkyFitness skips a metric for dates already exported by an older version when the account is unknown.',
+              store: storeName,
+            })}
       </Text>
       {WRITEBACK_CATEGORY_ORDER.map((category) => {
         const metricsInCategory = grouped[category];
@@ -160,6 +168,7 @@ const HealthDataWriteback: React.FC<HealthDataWritebackProps> = ({
         }
         renderTrigger={({ onPress }) => (
           <Button
+            disabled={disabled}
             variant="ghost"
             onPress={onPress}
             className="mt-2 py-1 px-0 self-start"

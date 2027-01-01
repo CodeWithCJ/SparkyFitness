@@ -1,4 +1,6 @@
 import { apiCall } from '@/api/api';
+import { forProfile } from '@/utils/forProfile';
+import { isTurnRunning, waitUntilTurnEnds } from '@/utils/chatTurn';
 import { error } from '@/utils/logging';
 import { Message } from '@/types/Chatbot_types';
 
@@ -25,17 +27,23 @@ export const loadUserPreferences = async (): Promise<UserPreferences> => {
 };
 
 export const loadChatHistory = async (
+  profileId: string,
   autoClearHistory: string,
-  coachId: string | null = null
+  coachId: string | null = null,
+  /** null is the original chat. */
+  chatId: string | null = null
 ): Promise<Message[]> => {
   const params = new URLSearchParams({
     autoClearHistory,
   });
+  // A coach's thread is not a chat; the server refuses both together.
   if (coachId) params.set('coachId', coachId);
+  else if (chatId) params.set('chatId', chatId);
   const data: ChatHistory[] = await apiCall(
     `/chat/sparky-chat-history?${params.toString()}`,
     {
       method: 'GET',
+      headers: forProfile(profileId),
     }
   );
 
@@ -55,19 +63,43 @@ export const loadChatHistory = async (
   });
 };
 
-export const clearChatHistory = async (
-  clearType: 'manual' | 'all'
-): Promise<void> => {
-  await apiCall(
-    `/chat/${clearType === 'all' ? 'clear-all-history' : 'clear-old-history'}`,
-    {
-      method: 'POST',
-      body: {}, // No body needed, user is identified by JWT
-    }
-  );
-};
-
 export const deleteChatMessage = (id: string): Promise<void> =>
   apiCall(`/chat/sparky-chat-history/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
+
+/** Leaving a chat does not stop its answer; this does. */
+export const stopChatTurn = (
+  profileId: string,
+  turnId: string
+): Promise<void> =>
+  apiCall(`/chat/turns/${encodeURIComponent(turnId)}/stop`, {
+    method: 'POST',
+    headers: forProfile(profileId),
+  });
+
+const waiting = new Map<string, Promise<void>>();
+
+/**
+ * Waits until nothing more is written for the turn. Leaving it again adds no
+ * second wait: the server lets only a few follow one answer.
+ */
+export const waitForChatTurn = (
+  profileId: string,
+  turnId: string
+): Promise<void> => {
+  const running = waiting.get(turnId);
+  if (running) return running;
+  const wait = waitUntilTurnEnds(turnId, {
+    headers: forProfile(profileId),
+  }).finally(() => waiting.delete(turnId));
+  waiting.set(turnId, wait);
+  return wait;
+};
+
+/** Whether the answer is still being written. */
+export const isChatTurnRunning = (
+  profileId: string,
+  turnId: string
+): Promise<boolean> =>
+  isTurnRunning(turnId, { headers: forProfile(profileId) });

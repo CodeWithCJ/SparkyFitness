@@ -1,5 +1,7 @@
 import {
   adaptiveTdeeRangeResponseSchema,
+  recoveryV4ResponseSchema,
+  type RecoveryV4Response,
   type AdaptiveTdeeRangeResponse,
   type DailyScoresRangeResponse,
   type DailyScoresResponse,
@@ -13,6 +15,7 @@ import {
   type TrainingLoad,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
+import { ApiError } from './errors';
 import { getCacheRow, putCacheRows } from '../../offline/cacheStore';
 import { CACHE_COLLECTIONS } from '../../offline/collections';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
@@ -111,6 +114,48 @@ export const fetchDailyScoresRange = (
     serviceName: 'Reports API',
     operation: 'fetch daily scores range',
   });
+
+type RecoveryRow = RecoveryV4Response['rows'][number];
+type Morning = RecoveryRow['morning'];
+
+// Dashboard and details only depend on this subset of the shared response.
+export type MorningRecoveryDay = Pick<
+  RecoveryRow,
+  'date' | 'score' | 'nightInputs'
+> &
+  Partial<
+    Pick<
+      RecoveryRow,
+      'source' | 'status' | 'missing' | 'referenceNights' | 'skinTempDeviationC'
+    >
+  > & {
+    morning: Pick<Morning, 'state' | 'score' | 'fixedAt'> & {
+      point?: Partial<
+        Pick<NonNullable<Morning['point']>, 'source' | 'nightInputs'>
+      >;
+    };
+  };
+
+export async function fetchMorningRecovery(
+  end: string,
+  days: 7 | 30,
+  signal?: AbortSignal
+): Promise<MorningRecoveryDay[] | null> {
+  const params = new URLSearchParams({ end, days: String(days) });
+  try {
+    const response = await apiFetch<unknown>({
+      endpoint: `/api/reports/recovery-v4?${params}`,
+      serviceName: 'Reports API',
+      operation: 'fetch morning recovery',
+      logResponseBody: false,
+      signal,
+    });
+    return recoveryV4ResponseSchema.parse(response).rows;
+  } catch (error) {
+    if (error instanceof ApiError && error.statusCode === 404) return null;
+    throw error;
+  }
+}
 
 export const fetchFitnessFatigue = (): Promise<FitnessFatigueResponse> =>
   apiFetch<FitnessFatigueResponse>({
