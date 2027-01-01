@@ -21,7 +21,9 @@ const ChartTitleRow: React.FC<ChartTitleRowProps> = ({ title, onSeeMore }) => {
 
   return (
     <View className="flex-row items-center justify-between mb-2">
-      <Text className="text-text-primary text-lg font-semibold">{title}</Text>
+      <Text className="text-text-primary text-lg font-semibold flex-1 mr-2">
+        {title}
+      </Text>
       {onSeeMore ? (
         <Pressable
           accessibilityRole="button"

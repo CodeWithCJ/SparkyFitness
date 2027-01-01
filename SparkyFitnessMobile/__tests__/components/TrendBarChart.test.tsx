@@ -92,11 +92,15 @@ const defaultProps = {
   testIDPrefix: 'trend-touch-overlay',
 };
 
-const renderChart = (overrides: Partial<typeof defaultProps> = {}) => {
+type TrendBarChartOverrides = Partial<typeof defaultProps> & {
+  onSeeMore?: () => void;
+};
+
+const renderChart = (overrides: TrendBarChartOverrides = {}) => {
   const view = render(<TrendBarChart {...defaultProps} {...overrides} />);
   return {
     ...view,
-    rerenderChart: (next: Partial<typeof defaultProps> = {}) =>
+    rerenderChart: (next: TrendBarChartOverrides = {}) =>
       view.rerender(<TrendBarChart {...defaultProps} {...next} />),
   };
 };
