@@ -230,6 +230,9 @@ function setTimeline(entries: JournalEntryResponse[]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // The calendar opens on the current month and the entries below are from
+  // December 2026, so the clock must not move on with the calendar.
+  jest.useFakeTimers({ now: new Date(2026, 11, 16, 12), advanceTimers: true });
   mockIsActingOnBehalf = false;
   mockTimeline = {
     data: undefined,
@@ -255,6 +258,7 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
 describe('Journal page', () => {
