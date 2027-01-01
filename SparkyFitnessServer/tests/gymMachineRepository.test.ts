@@ -140,7 +140,16 @@ describe('gymMachineRepository', () => {
     const update = query.mock.calls.find(([sql]) =>
       sql.includes('UPDATE gym_machines SET')
     )!;
-    expect(update[1]?.slice(13)).toEqual([\n      true,\n      true,\n      true,\n      68.039,\n      true,\n      1,\n      false,\n      null,\n    ]);
+    expect(update[1]?.slice(13)).toEqual([
+      true,
+      true,
+      true,
+      68.039,
+      true,
+      1,
+      false,
+      null,
+    ]);
   });
 
   it('stores a weight stack as JSON and reads it back', async () => {
