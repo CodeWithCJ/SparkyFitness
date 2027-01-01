@@ -6,6 +6,8 @@ import {
   isPassiveEntry,
   isPlannedEntryRow,
   loggingStreak,
+  loggingStreakWithTimeOff,
+  type DayPause,
   localDateTimeToUtc,
   mainSleepEntry,
   type CoachDirection,
@@ -26,6 +28,7 @@ import heartRateZoneService from './heartRateZoneService.js';
 import hydrationTotalsService from './hydrationTotalsService.js';
 import reportService from './reportService.js';
 import exerciseStatsService from './exerciseStatsService.js';
+import { getTimeOffStateOrNone } from './trainingBreakService.js';
 import { getTrainingReview } from './trainingReviewService.js';
 import cycleService from './cycleService.js';
 import habitRepository from '../models/habitRepository.js';
@@ -321,7 +324,8 @@ async function weightSignal(userId: string): Promise<CoachSignalSnapshot> {
 
 async function loggingSignals(
   userId: string,
-  today: string
+  today: string,
+  pauses: readonly DayPause[]
 ): Promise<CoachSignalSnapshot> {
   const rows = (await engagementRepository.getLoggedDates(userId)) as {
     entry_date: string | Date;
@@ -346,7 +350,7 @@ async function loggingSignals(
   }
   return {
     days_since_last_log: since,
-    logging_streak_days: loggingStreak(days, today),
+    logging_streak_days: loggingStreakWithTimeOff(days, today, pauses).days,
   };
 }
 
@@ -575,6 +579,7 @@ export async function getCoachSignals(
   options: CoachSignalOptions = {}
 ): Promise<CoachSignalSnapshot> {
   const today = instantToDay(now, tz);
+  const timeOff = await getTimeOffStateOrNone(userId);
   const optional: Promise<CoachSignalSnapshot>[] = [
     settle('mood', userId, moodSignal(userId, today)),
   ];
@@ -586,7 +591,8 @@ export async function getCoachSignals(
   if (options.includeGoalStreaks) {
     optional.push(settle('streaks', userId, goalStreakSignals(userId, today)));
   }
-  if (options.includeStalls) {
+  // No push to train harder or easier during time off and the way back.
+  if (options.includeStalls && !timeOff.quiet) {
     optional.push(settle('stalls', userId, stallSignal(userId)));
   }
   if (options.focusHabitId) {
@@ -612,9 +618,10 @@ export async function getCoachSignals(
     settle('workouts', userId, workoutSignals(userId, tz, today, now)),
     settle('sleep', userId, sleepAndLoad(userId, tz, today)),
     settle('weight', userId, weightSignal(userId)),
-    settle('logging', userId, loggingSignals(userId, today)),
+    settle('logging', userId, loggingSignals(userId, today, timeOff.pauses)),
   ]);
-  return Object.assign({}, ...parts) as CoachSignalSnapshot;
+  const signals = Object.assign({}, ...parts) as CoachSignalSnapshot;
+  return timeOff.quiet ? { ...signals, training_load_ratio: null } : signals;
 }
 
 export default { getCoachSignals };

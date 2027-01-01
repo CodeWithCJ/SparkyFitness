@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, AppState, Dimensions } from 'react-native';
+import { Alert, AppState, Dimensions, Keyboard } from 'react-native';
 import { fireEvent, render, act, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -164,6 +164,7 @@ const mockFocusScrollToEnd = jest.fn();
 const mockFocusScrollTo = jest.fn();
 jest.mock('../../src/components/ActiveWorkoutFocusView', () => {
   const React = require('react');
+  const { TableCellInput } = require('../../src/components/FocusSetCells');
   const { View, Pressable, Text } = require('react-native');
   const MockFocusView = ({
     activeExerciseId,
@@ -225,6 +226,13 @@ jest.mock('../../src/components/ActiveWorkoutFocusView', () => {
           testID="focus-weight-field"
           onPress={() => onActivateSet('102', 'weight')}
         />
+        <TableCellInput
+          accessibilityLabel="Set weight"
+          value="15"
+          keypad={{ mode: 'decimal', hasDraft: false, adjust: () => '15' }}
+          onChangeText={jest.fn()}
+          onFocus={() => onActivateSet('102', 'weight')}
+        />
         {topSlot}
         {guidedCard}
         {/* Stands in for each exercise's page: overflow button and the set cells. */}
@@ -251,7 +259,7 @@ jest.mock('../../src/components/ActiveWorkoutFocusView', () => {
               };
               return (
                 <React.Fragment key={key}>
-                  {(['weight', 'duration', 'distance'] as const).map(
+                  {(['weight', 'reps', 'duration', 'distance'] as const).map(
                     (field) => (
                       <Pressable
                         key={field}
@@ -889,6 +897,42 @@ describe('ActiveWorkoutScreen keyboard accessory bar', () => {
     expect(queryByText('Log')).toBeNull();
     fireEvent.press(getByText('Next Set'));
     expect(mockAccessoryHandles['101'].advance).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the focused field when larger text switches to the native keyboard', () => {
+    const window = Dimensions.get('window');
+    const screen = Dimensions.get('screen');
+    const size = { ...window, width: 360, height: 800, fontScale: 1 };
+    const dismiss = jest.spyOn(Keyboard, 'dismiss');
+    try {
+      act(() => Dimensions.set({ window: size, screen: size }));
+      const { getByLabelText, queryByLabelText } = renderScreen();
+      const weight = getByLabelText('Set weight');
+      fireEvent(weight, 'focus');
+      expect(getByLabelText('Backspace')).toBeTruthy();
+      dismiss.mockClear();
+      act(() =>
+        Dimensions.set({ window: { ...size, fontScale: 2 }, screen: size })
+      );
+      expect(dismiss).toHaveBeenCalled();
+      expect(weight.props.showSoftInputOnFocus).not.toBe(false);
+      expect(queryByLabelText('Backspace')).toBeNull();
+      expect(useActiveWorkoutAutosave).toHaveBeenLastCalledWith({
+        editing: false,
+      });
+    } finally {
+      dismiss.mockRestore();
+      act(() => Dimensions.set({ window, screen }));
+    }
+  });
+
+  it('advances from reps to the visible RIR field without logging', () => {
+    useAppPreferencesStore.getState().setActiveWorkoutMetricColumn('rir');
+    const { getByTestId, getByText } = renderScreen();
+    fireEvent.press(getByTestId('focus-reps-102'));
+    fireEvent.press(getByText('Next'));
+    expect(mockAccessoryHandles['102'].focusField).toHaveBeenCalledWith('rpe');
+    expect(mockAccessoryHandles['102'].log).not.toHaveBeenCalled();
   });
 
   it('skips RPE for an editor without it: Next Set on a finished superset row', () => {

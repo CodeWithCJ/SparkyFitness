@@ -32,6 +32,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../models/aiCoachRepository.js', () => ({ default: mocks.repo }));
+vi.mock('../services/trainingBreakService.js', () => ({
+  getTimeOffStateOrNone: vi.fn(async () => ({ quiet: false, pauses: [] })),
+}));
 vi.mock('../services/coachSignalService.js', () => ({
   getCoachSignals: mocks.getCoachSignals,
   describeWorkout: mocks.describeWorkout,
@@ -92,6 +95,7 @@ vi.mock('../utils/shutdownHooks.js', () => ({
   },
 }));
 
+import { getTimeOffStateOrNone } from '../services/trainingBreakService.js';
 import {
   CHECKIN_GRACE_MINUTES,
   dueCheckinSlot,
@@ -127,6 +131,10 @@ const recoveryRow = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getTimeOffStateOrNone).mockResolvedValue({
+    quiet: false,
+    pauses: [],
+  } as unknown as Awaited<ReturnType<typeof getTimeOffStateOrNone>>);
   mocks.getUserPreferences.mockResolvedValue({
     language: 'en',
     feature_choices: choicesOn,
@@ -517,6 +525,39 @@ describe('runCoachCheckins', () => {
       const morning = new Date('2026-11-25T07:05:00Z');
       await runCoachCheckins(morning);
       expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('rests the training coach, and only it, during time off', async () => {
+      mocks.repo.listCoaches.mockResolvedValue([
+        coach('training', 'c-training'),
+        recoveryRow,
+      ]);
+      mocks.getCoachSignals.mockResolvedValue({
+        stalled_lifts: 2,
+        hours_since_strength: 20,
+        protein_pct_of_goal: 61,
+      });
+      mocks.buildSuggestion.mockResolvedValue({
+        suggestion: { kind: 'plan', changes: [] },
+        facts: {},
+      });
+      const morning = new Date('2026-11-25T07:05:00Z');
+      const coachesHeard = () =>
+        mocks.repo.insertNudgeWithChatMessage.mock.calls.map(
+          ([, nudge]) => nudge.coachId
+        );
+      await runCoachCheckins(morning);
+      expect(coachesHeard()).toContain('c-training');
+
+      mocks.repo.insertNudgeWithChatMessage.mockClear();
+      vi.mocked(getTimeOffStateOrNone).mockResolvedValue({
+        quiet: true,
+        pauses: [],
+      } as unknown as Awaited<ReturnType<typeof getTimeOffStateOrNone>>);
+      await runCoachCheckins(morning);
+      expect(coachesHeard()).toEqual([]);
+      await runCoachCheckins(NOW);
+      expect(coachesHeard()).toEqual(['coach-1']);
     });
 
     it('runs the weekly review only at the first check-in of its weekday', async () => {

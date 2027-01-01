@@ -51,6 +51,8 @@ On the web, the same **Cardio & GPS** view has one map with every GPS activity y
 
 **Hide my home** is for screenshots. It leaves out 200 m around where each activity started and ended, also when the route comes back past it. An activity that started somewhere else and passes your home still shows it, so check the picture before you share it.
 
+**In the mobile app** the same map is under **Library → Routes → My map**. It draws each street once, in a stronger colour and a wider line the more often you use it. **Tap a line** to list the activities there. The background comes from the map your phone already uses for routes: Apple Maps on an iPhone, and OpenStreetMap or Google Maps on Android. The app does not keep this map for offline use.
+
 The lines are simplified, and a line stops where the GPS signal was lost instead of cutting straight across. A workout you linked from two sources is drawn once. After an update, older activities are added a few at a time, and the card says how many are left.
 
 ## If it does not work

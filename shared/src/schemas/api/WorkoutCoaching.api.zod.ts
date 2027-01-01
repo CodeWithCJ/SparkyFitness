@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CANONICAL_MUSCLES } from '../../constants/exerciseTaxonomy.ts';
 import { workoutPresetExerciseResponseSchema } from './WorkoutPresets.api.zod.ts';
+import { liftReturnEaseSchema } from './TrainingBreak.api.zod.ts';
 import {
   WORKOUT_FEEDBACK_PAIN_NOTE_MAX_LENGTH,
   workoutFeedbackDifficultySchema,
@@ -225,6 +226,8 @@ export const workoutCoachingSignalsResponseSchema = z
     /** False when the user turned adaptive suggestions off; signals is empty. */
     adaptive_suggestions: z.boolean(),
     signals: z.array(exerciseCoachingSignalSchema),
+    /** Lighter lifting on the way back from time off. Sent only while it runs. */
+    return_ease: liftReturnEaseSchema.optional(),
   })
   .strict();
 export type WorkoutCoachingSignalsResponse = z.infer<

@@ -1,3 +1,4 @@
+import { getTimeOffStateOrNone } from './trainingBreakService.js';
 import { randomUUID } from 'node:crypto';
 import {
   addDays,
@@ -512,9 +513,16 @@ async function runCheckinForUser(
   treatAsFirst = false
 ): Promise<void> {
   const userId = candidate.user_id;
-  const coaches = (await aiCoachRepository.listCoaches(userId))
+  const listed = (await aiCoachRepository.listCoaches(userId))
     .filter(isRunnable)
     .sort((a, b) => a.sort_order - b.sort_order);
+  if (listed.length === 0) return;
+  // The training coach rests while the person does. After-workout messages
+  // still come: someone who trains anyway did train.
+  const { quiet } = await getTimeOffStateOrNone(userId);
+  const coaches = quiet
+    ? listed.filter((coach) => coach.builtin_key !== 'training')
+    : listed;
   if (coaches.length === 0) return;
 
   const [sentToday, nudgeKeys, winsToday, lastPrDay] = await Promise.all([

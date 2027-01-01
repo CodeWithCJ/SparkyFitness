@@ -12,6 +12,10 @@ export function adaptiveReasonText(
   reason: AdaptiveReason
 ): string {
   switch (reason) {
+    case 'time_off':
+      return t('adaptiveCoaching.reasons.timeOff', {
+        defaultValue: 'Lighter for now: you are coming back after time off.',
+      });
     case 'pain_reported':
       return t('adaptiveCoaching.reasons.painReported', {
         defaultValue: 'Lighter today: you reported pain here last time.',

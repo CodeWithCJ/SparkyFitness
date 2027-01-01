@@ -41,6 +41,10 @@ import StepperInput, {
 } from '../components/StepperInput';
 import { READABLE_CONTENT_MAX_WIDTH } from '../components/ReadableWidthLayout';
 import MarkdownNotesField from '../components/MarkdownNotesField';
+import {
+  QuantityOperators,
+  useQuantityKeypad,
+} from '../components/QuantityKeypad';
 import { NoteMarkdown } from '../components/NoteMarkdown';
 import { externalFoodImage, usableFoodImages } from '../utils/foodImages';
 import {
@@ -308,81 +312,7 @@ const QuantityOperatorChipBar = memo(function QuantityOperatorChipBar({
             style={{ borderTopWidth: StyleSheet.hairlineWidth }}
           >
             <View className="flex-row basis-[274px] grow items-center gap-0.5">
-              <Button
-                variant="secondary"
-                onPress={() => onAppend('+')}
-                accessibilityRole="button"
-                accessibilityLabel={t('foodEntryAdd.quantity.chips.plus', {
-                  defaultValue: 'Plus',
-                })}
-                className="min-h-11 flex-1 px-0 py-1.5"
-                textClassName="text-base font-bold"
-              >
-                {'+'}
-              </Button>
-              <Button
-                variant="secondary"
-                onPress={() => onAppend('-')}
-                accessibilityRole="button"
-                accessibilityLabel={t('foodEntryAdd.quantity.chips.minus', {
-                  defaultValue: 'Minus',
-                })}
-                className="min-h-11 flex-1 px-0 py-1.5"
-                textClassName="text-base font-bold"
-              >
-                {'−'}
-              </Button>
-              <Button
-                variant="secondary"
-                onPress={() => onAppend('*')}
-                accessibilityRole="button"
-                accessibilityLabel={t('foodEntryAdd.quantity.chips.multiply', {
-                  defaultValue: 'Multiply',
-                })}
-                className="min-h-11 flex-1 px-0 py-1.5"
-                textClassName="text-base font-bold"
-              >
-                {'×'}
-              </Button>
-              <Button
-                variant="secondary"
-                onPress={() => onAppend('/')}
-                accessibilityRole="button"
-                accessibilityLabel={t('foodEntryAdd.quantity.chips.divide', {
-                  defaultValue: 'Divide',
-                })}
-                className="min-h-11 flex-1 px-0 py-1.5"
-                textClassName="text-base font-bold"
-              >
-                {'÷'}
-              </Button>
-              <Button
-                variant="secondary"
-                onPress={() => onAppend('(')}
-                accessibilityRole="button"
-                accessibilityLabel={t('foodEntryAdd.quantity.chips.parenOpen', {
-                  defaultValue: 'Open parenthesis',
-                })}
-                className="min-h-11 flex-1 px-0 py-1.5"
-                textClassName="text-base font-bold"
-              >
-                {'('}
-              </Button>
-              <Button
-                variant="secondary"
-                onPress={() => onAppend(')')}
-                accessibilityRole="button"
-                accessibilityLabel={t(
-                  'foodEntryAdd.quantity.chips.parenClose',
-                  {
-                    defaultValue: 'Close parenthesis',
-                  }
-                )}
-                className="min-h-11 flex-1 px-0 py-1.5"
-                textClassName="text-base font-bold"
-              >
-                {')'}
-              </Button>
+              <QuantityOperators onAppend={onAppend} />
             </View>
             <Button
               variant="secondary"
@@ -508,6 +438,23 @@ function parseQuantityInput(text: string): number {
   return hasOperator(text)
     ? (evaluateArithmetic(text) ?? NaN)
     : parseDecimalInput(text);
+}
+
+function confirmedQuantityText(text: string): string {
+  if (!hasOperator(text)) return text;
+  const amount = evaluateArithmetic(text);
+  // Preserve incomplete expressions and values that require scientific notation.
+  if (!amount || amount <= 0 || parseDecimalInput(String(amount)) !== amount) {
+    return text;
+  }
+  const decimal = formatConvertedQuantity(amount);
+  const rounded = parseDecimalInput(decimal);
+  if (rounded <= 0 || Math.trunc(rounded) !== Math.trunc(amount)) return text;
+  const localized = formatLocalizedNumber(rounded, {
+    useGrouping: false,
+    maximumSignificantDigits: 21,
+  });
+  return parseDecimalInput(localized) === rounded ? localized : decimal;
 }
 
 /**
@@ -2106,33 +2053,26 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
 
   const confirmQuantity = () => {
     if (quantityLocked) return;
-    if (hasOperator(quantityText) && quantity > 0) {
-      // Extreme results may stringify as scientific notation. Keep a valid
-      // expression if replacing it would change what the decimal field parses.
-      if (parseDecimalInput(String(quantity)) === quantity) {
-        const decimal = formatConvertedQuantity(quantity);
-        const rounded = parseDecimalInput(decimal);
-        // Drop fractional precision only when the whole amount stays the same.
-        if (rounded > 0 && Math.trunc(rounded) === Math.trunc(quantity)) {
-          const localized = formatLocalizedNumber(rounded, {
-            useGrouping: false,
-            maximumSignificantDigits: 21,
-          });
-          setQuantityText(
-            parseDecimalInput(localized) === rounded ? localized : decimal
-          );
-        }
-      }
-    }
+    // A final digit and Done can be batched in the same frame.
+    setQuantityText(confirmedQuantityText);
     setQuantityFieldFocused(false);
     Keyboard.dismiss();
   };
 
+  const {
+    field: quantityField,
+    pad: quantityPad,
+    scrollRef: quantityScrollRef,
+  } = useQuantityKeypad({
+    confirmExpression: confirmQuantity,
+  });
+
+  const showQuantityOperators =
+    quantityFieldFocused && !quantityLocked && !quantityField;
+
   const appendQuantityOperator = (operator: string) => {
     if (quantityLocked) return;
     setQuantityEdited(true);
-    // TextInput has no cursor-position API; the quantity field is short, so
-    // append-at-end is the insertion.
     setQuantityText((text) => text + operator);
   };
 
@@ -3280,15 +3220,14 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       {!scrollDailyTotals && dailyTotals}
 
       <KeyboardAwareScrollView
+        ref={quantityScrollRef}
         className="flex-1"
         contentContainerClassName="px-4 pt-4 pb-4 gap-4"
         keyboardShouldPersistTaps="handled"
         // The keyboard controller measures to the input's bottom edge.
         // Leave room for any buttons below it and the operator bar.
         bottomOffset={
-          quantityFieldFocused && !quantityLocked
-            ? quantityBarHeight + buttonOffset + 16
-            : 0
+          showQuantityOperators ? quantityBarHeight + buttonOffset + 16 : 0
         }
       >
         {scrollDailyTotals && dailyTotals}
@@ -3399,6 +3338,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
             }
           >
             <StepperInput
+              keypad={quantityField}
               value={quantityText}
               onChangeText={updateQuantityText}
               onBlur={clampQuantity}
@@ -3424,7 +3364,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               controlHeight={Math.max(40, Math.ceil(24 * fontScale))}
               inputProps={{
                 editable: !quantityLocked,
-                onFocus: () => setQuantityFieldFocused(true),
+                onFocus: () => setQuantityFieldFocused(!quantityField),
                 onBlur: () => setQuantityFieldFocused(false),
                 returnKeyType: Platform.OS === 'android' ? 'done' : undefined,
                 onSubmitEditing: confirmQuantity,
@@ -4005,99 +3945,100 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       </KeyboardAwareScrollView>
 
       <QuantityOperatorChipBar
-        visible={quantityFieldFocused && !quantityLocked}
+        visible={showQuantityOperators}
         onAppend={appendQuantityOperator}
         onConfirm={confirmQuantity}
         height={quantityBarHeight}
         onMeasure={setQuantityBarHeight}
       />
 
-      {/* Sticky footer */}
-      <FooterSaveBar
-        label={
-          activeItem.source === 'meal'
-            ? t('foodEntryAdd.actions.addMeal', { defaultValue: 'Add Meal' })
-            : t('foodEntryAdd.actions.addFood', { defaultValue: 'Add Food' })
-        }
-        busy={isActionPending}
-        disabled={
-          isActionPending ||
-          !recipeSelectionAvailable ||
-          (!isSelectionMode && !effectiveMealId) ||
-          quantity <= 0 ||
-          (quantityLocked && !cookedResult) ||
-          mealWeightIncomplete
-        }
-        onPress={() => {
-          if (isSelectionMode) {
-            void handleSelectionAdd();
-            return;
+      {quantityPad ?? (
+        <FooterSaveBar
+          label={
+            activeItem.source === 'meal'
+              ? t('foodEntryAdd.actions.addMeal', { defaultValue: 'Add Meal' })
+              : t('foodEntryAdd.actions.addFood', { defaultValue: 'Add Food' })
           }
+          busy={isActionPending}
+          disabled={
+            isActionPending ||
+            !recipeSelectionAvailable ||
+            (!isSelectionMode && !effectiveMealId) ||
+            quantity <= 0 ||
+            (quantityLocked && !cookedResult) ||
+            mealWeightIncomplete
+          }
+          onPress={() => {
+            if (isSelectionMode) {
+              void handleSelectionAdd();
+              return;
+            }
 
-          if (!effectiveMealId) return;
+            if (!effectiveMealId) return;
 
-          if (activeItem.source === 'meal') {
-            if (quantity <= 0 || mealWeightIncomplete) return;
-            addMeal(buildFoodEntryMealPayload());
-            return;
-          }
-          if (
-            activeItem.source === 'local' &&
-            selectedVariantOverride?.id === FORM_DRAFT_UNIT_ID &&
-            pendingVariantToPersist &&
-            !adjustedValues
-          ) {
-            void addConvertedUnitEntry(pendingVariantToPersist);
-            return;
-          }
-          // Build independent payloads at submit, not from a later render.
-          const equivalents = pendingEquivalentsRef.current;
-          const deferredEquivalents = equivalents?.length
-            ? {
-                deferredEquivalentVariants: equivalents.map((eq) =>
-                  buildCreateFoodVariantInput({
-                    ...displayVariantNutrition,
-                    serving_size: eq.serving_size,
-                    serving_unit: eq.serving_unit,
-                    custom_nutrients:
-                      selectedCustomNutrients == null
-                        ? undefined
-                        : { ...selectedCustomNutrients },
-                  })
+            if (activeItem.source === 'meal') {
+              if (quantity <= 0 || mealWeightIncomplete) return;
+              addMeal(buildFoodEntryMealPayload());
+              return;
+            }
+            if (
+              activeItem.source === 'local' &&
+              selectedVariantOverride?.id === FORM_DRAFT_UNIT_ID &&
+              pendingVariantToPersist &&
+              !adjustedValues
+            ) {
+              void addConvertedUnitEntry(pendingVariantToPersist);
+              return;
+            }
+            // Build independent payloads at submit, not from a later render.
+            const equivalents = pendingEquivalentsRef.current;
+            const deferredEquivalents = equivalents?.length
+              ? {
+                  deferredEquivalentVariants: equivalents.map((eq) =>
+                    buildCreateFoodVariantInput({
+                      ...displayVariantNutrition,
+                      serving_size: eq.serving_size,
+                      serving_unit: eq.serving_unit,
+                      custom_nutrients:
+                        selectedCustomNutrients == null
+                          ? undefined
+                          : { ...selectedCustomNutrients },
+                    })
+                  ),
+                }
+              : {};
+            if (activeItem.source === 'external' && pendingVariantToPersist) {
+              void addEntryAsync({
+                ...deferredEquivalents,
+                saveFoodPayload: buildSaveFoodPayload(),
+                saveThenCreateVariantPayload: buildCreateFoodVariantInput(
+                  pendingVariantToPersist
                 ),
-              }
-            : {};
-          if (activeItem.source === 'external' && pendingVariantToPersist) {
-            void addEntryAsync({
+                ...(activeItem.externalVariants
+                  ? { externalVariants: activeItem.externalVariants }
+                  : {}),
+                createEntryPayload: buildFoodEntryPayload(),
+                ...entryPhotoInput(),
+              }).catch(() => undefined);
+              return;
+            }
+
+            const saveFoodPayload =
+              activeItem.source === 'external'
+                ? buildSaveFoodPayload()
+                : undefined;
+            addEntry({
               ...deferredEquivalents,
-              saveFoodPayload: buildSaveFoodPayload(),
-              saveThenCreateVariantPayload: buildCreateFoodVariantInput(
-                pendingVariantToPersist
-              ),
-              ...(activeItem.externalVariants
+              saveFoodPayload,
+              ...(activeItem.source === 'external'
                 ? { externalVariants: activeItem.externalVariants }
                 : {}),
               createEntryPayload: buildFoodEntryPayload(),
               ...entryPhotoInput(),
-            }).catch(() => undefined);
-            return;
-          }
-
-          const saveFoodPayload =
-            activeItem.source === 'external'
-              ? buildSaveFoodPayload()
-              : undefined;
-          addEntry({
-            ...deferredEquivalents,
-            saveFoodPayload,
-            ...(activeItem.source === 'external'
-              ? { externalVariants: activeItem.externalVariants }
-              : {}),
-            createEntryPayload: buildFoodEntryPayload(),
-            ...entryPhotoInput(),
-          });
-        }}
-      />
+            });
+          }}
+        />
+      )}
 
       <FoodUnitAmountSheet
         name={newUnitName}

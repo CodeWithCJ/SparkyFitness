@@ -40,6 +40,21 @@ export function formatFocusWeight(value: number, unit: 'kg' | 'lbs'): string {
   });
 }
 
+export function formatWeightInput(value: number, unit: 'kg' | 'lbs'): string {
+  return formatSetInput(value, unit === 'kg' ? 2 : 1);
+}
+
+// Keep editable values round-trippable through the set parsers. Display-only
+// grouping, localised minus signs and bidi marks can change a number on blur.
+export function formatSetInput(value: number, precision = 1): string {
+  const magnitude = formatLocalizedNumber(Math.abs(value), {
+    useGrouping: false,
+    numberingSystem: 'latn',
+    maximumFractionDigits: precision,
+  });
+  return value < 0 ? '-' + magnitude : magnitude;
+}
+
 /** How long after a manual page change the focus view stops following. */
 export const FOCUS_FOLLOW_GRACE_MS = 30_000;
 

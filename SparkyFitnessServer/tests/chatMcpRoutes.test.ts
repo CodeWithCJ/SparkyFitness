@@ -257,6 +257,10 @@ describe('a request that names a chat', () => {
     expect(
       vi.mocked(chatService.processChatMessage).mock.calls[1]!.at(-1)
     ).toBe('abcdef00-0000-4000-8000-000000000003');
+    await send('/', { coachId: 'ABCDEF00-0000-4000-8000-000000000004' });
+    expect(vi.mocked(chatService.processChatMessage).mock.calls[2]).toContain(
+      'abcdef00-0000-4000-8000-000000000004'
+    );
     for (const passed of [
       chatService.getSparkyChatHistory,
       chatService.processChatMessage,
@@ -455,6 +459,7 @@ describe('resumable chat turns', () => {
     );
     expect(remote.status).toBe(503);
     expect(remote.headers['retry-after']).toBe('2');
+    expect(remote.headers['x-turn-state']).toBe('pending');
     expect(chatService.processChatMessageStream).not.toHaveBeenCalled();
   });
 });

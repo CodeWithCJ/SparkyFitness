@@ -5,6 +5,7 @@ import {
   MAX_STEP_METERS,
   MIN_STEP_METERS,
   type IntervalStep,
+  type IntervalStyle,
 } from './runIntervals.ts';
 
 /**
@@ -213,4 +214,71 @@ export function adjustRunning(
     next: state.next,
     summary: `${percent < 0 ? 'Eased' : 'Lengthened'} the running in ${changedWorkouts} of the next ${end - state.next} workout${end - state.next === 1 ? '' : 's'} by up to ${Math.abs(percent)}%.`,
   };
+}
+
+const isHardStep = (step: IntervalStep): boolean =>
+  step.kind === 'work' && step.effort !== 'easy' && step.effort !== 'zone2';
+
+/** The step without anything hard: its length stays, its targets go. */
+function easyStep(step: IntervalStep, style: IntervalStyle): IntervalStep {
+  if (!isHardStep(step)) return step;
+  const { pace: _pace, heartRate: _heartRate, effort: _effort, ...rest } = step;
+  // Only in a run/walk plan is an easy stretch still "Run"; elsewhere an easy
+  // stretch is a recovery step.
+  return style === 'runWalk'
+    ? { ...rest, effort: 'easy' }
+    : { ...rest, kind: 'recovery' };
+}
+
+/**
+ * The way back into a program after time off: the next `count` workouts get
+ * shorter running (`percent`, 0 or negative) and, with `easy_only`, no hard
+ * stretches. A race the program ends with is never changed. Null when nothing
+ * would change.
+ */
+export function easeForReturn(
+  state: ProgramState,
+  change: { count: number; percent: number; easy_only: boolean },
+  options: { baseline?: readonly ProgramWorkout[]; endsWithRace?: boolean } = {}
+): AdjustResult | null {
+  const last = state.workouts.length - (options.endsWithRace ? 1 : 0);
+  const count = Math.min(change.count, last - state.next);
+  if (count <= 0) return null;
+  let workouts = state.workouts;
+  const said: string[] = [];
+  if (change.percent < 0) {
+    try {
+      const eased = adjustRunning(
+        state,
+        change.percent,
+        count,
+        options.baseline
+      );
+      workouts = eased.workouts;
+      said.push(eased.summary);
+    } catch (error) {
+      // Only very short steps are left: there is nothing to shorten.
+      if (!(error instanceof ProgramAdjustError)) throw error;
+    }
+  }
+  if (change.easy_only) {
+    let changed = 0;
+    workouts = workouts.map((workout, index) => {
+      if (index < state.next || index >= state.next + count) return workout;
+      if (!workout.plan.steps.some(isHardStep)) return workout;
+      changed++;
+      const { style, steps } = workout.plan;
+      return {
+        ...workout,
+        plan: { ...workout.plan, steps: steps.map((s) => easyStep(s, style)) },
+      };
+    });
+    if (changed > 0) {
+      said.push(
+        `Made the hard stretches easy in ${changed} workout${changed === 1 ? '' : 's'}.`
+      );
+    }
+  }
+  if (said.length === 0) return null;
+  return { workouts, next: state.next, summary: said.join(' ') };
 }

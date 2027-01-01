@@ -46,6 +46,10 @@ const ICON_MAP = {
   settings: { sf: 'gearshape.fill', ion: 'settings' },
   add: { sf: 'plus', ion: 'add' },
   remove: { sf: 'minus', ion: 'remove' },
+  'keyboard-hide': { mci: 'keyboard-close-outline' },
+  backspace: { sf: 'delete.left', ion: 'backspace-outline' },
+  'arrow-forward': { sf: 'arrow.right', ion: 'arrow-forward' },
+  'arrow-back': { sf: 'arrow.left', ion: 'arrow-back' },
   'arrow-up': { sf: 'arrow.up', ion: 'arrow-up' },
   close: { sf: 'xmark', ion: 'close' },
   'ellipsis-horizontal': { sf: 'ellipsis', ion: 'ellipsis-horizontal' },
@@ -248,6 +252,7 @@ const ICON_MAP = {
   // Sleep
   'sleep-wake-up': { sf: 'alarm.fill', ion: 'alarm' },
   'sleep-nap': { sf: 'zzz', ion: 'moon-outline' },
+  'time-off': { sf: 'beach.umbrella', ion: 'umbrella-outline' },
   'sleep-bedtime': { sf: 'bed.double.fill', ion: 'bed' },
   'sleep-score': { sf: 'star.fill', ion: 'star' },
   spo2: { sf: 'lungs.fill', ion: 'pulse' },

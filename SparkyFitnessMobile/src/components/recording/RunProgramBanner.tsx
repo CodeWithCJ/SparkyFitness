@@ -7,6 +7,7 @@ import Toast from 'react-native-toast-message';
 import {
   planMinutes,
   programRunForDate,
+  gapSettledDay,
   suggestFromBreak,
   suggestFromLoad,
   suggestFromReadiness,
@@ -115,6 +116,7 @@ const RunProgramBanner: React.FC<{
   const [easing, setEasing] = useState(false);
   const [easeDismissed, setEaseDismissed] = useState(false);
   const {
+    program,
     status,
     enabled,
     schedule,
@@ -142,6 +144,7 @@ const RunProgramBanner: React.FC<{
             runDays: schedule.days,
             startDay: schedule.startDay,
             endDay: schedule.endDay,
+            pauses: schedule.pauses,
           },
           doneDay,
           today,
@@ -169,21 +172,28 @@ const RunProgramBanner: React.FC<{
     ? findLoggedRun(exerciseEntries, minutes, status.program.activity)
     : null;
 
+  // Time off and its way back come first: no other offer to ease shows.
+  const quiet = program?.time_off_quiet === true;
   const breakOffer =
-    isToday && status.program.activity === 'run' && !easeDismissed
+    isToday && !quiet && status.program.activity === 'run' && !easeDismissed
       ? suggestFromBreak({
           lastDoneDay: doneDay,
           today,
           next: status.done,
           total: status.total,
-          lastAdjustedDay: lastAdjustment
-            ? toLocalDateString(new Date(lastAdjustment.at))
-            : null,
+          lastAdjustedDay: gapSettledDay(
+            program ?? {},
+            lastAdjustment
+              ? toLocalDateString(new Date(lastAdjustment.at))
+              : null,
+            today
+          ),
         })
       : null;
   // Training load only speaks up when the break offer has nothing to say.
   const loadOffer =
     !breakOffer &&
+    !quiet &&
     isToday &&
     status.program.activity === 'run' &&
     !easeDismissed &&
@@ -201,6 +211,7 @@ const RunProgramBanner: React.FC<{
   const readinessOffer =
     !breakOffer &&
     !loadOffer &&
+    !quiet &&
     isToday &&
     status.program.activity === 'run' &&
     !easeDismissed &&

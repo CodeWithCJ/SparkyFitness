@@ -1387,11 +1387,16 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                     # day's Garmin sleep before storing it: a nap alone must
                     # not stand for a day whose night failed to load. A
                     # summary that says there was no nap saves the call.
+                    # The Personal API has no naps endpoint.
                     nap_seconds = (
                         (sleep_data_raw or {}).get("dailySleepDTO") or {}
                     ).get("napTimeSeconds")
                     night_loaded = len(health_data["sleep"]) > sleep_rows_before
-                    if night_loaded and (nap_seconds is None or nap_seconds > 0):
+                    if (
+                        night_loaded
+                        and not _is_personal_api(garmin)
+                        and (nap_seconds is None or nap_seconds > 0)
+                    ):
                         try:
                             health_data["sleep"].extend(
                                 project_naps(

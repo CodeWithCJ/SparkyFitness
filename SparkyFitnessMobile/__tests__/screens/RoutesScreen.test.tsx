@@ -246,3 +246,17 @@ describe('RoutesScreen import', () => {
     });
   });
 });
+
+describe('RoutesScreen My map', () => {
+  it('opens the map of everywhere the person has been', () => {
+    (canShowRouteMap as jest.Mock).mockReturnValue(true);
+    const { getByText } = renderScreen();
+    fireEvent.press(getByText('My map'));
+    expect(navigate).toHaveBeenCalledWith('ActivityMap');
+  });
+
+  it('is left out where no map can be shown', () => {
+    (canShowRouteMap as jest.Mock).mockReturnValue(false);
+    expect(renderScreen().queryByText('My map')).toBeNull();
+  });
+});

@@ -96,8 +96,10 @@ import {
   SafeRouteDetail,
   SafeRouteDraw,
   SafeRouteGenerate,
+  SafeActivityMap,
   SafeRunProgramRace,
   SafeSeasonPlan,
+  SafeTimeOff,
   SafeRunProgramBrowse,
   SafeFitnessTest,
   SafeFitnessTestResult,
@@ -651,6 +653,7 @@ function AppContent() {
         BowelLog: { path: 'bowel/log', parse: { bristolType: Number } },
         // Route generation; without a routing provider the screen explains that.
         RouteGenerate: 'routes/generate',
+        ActivityMap: 'routes/my-map',
         // Planned against completed training: sparkyfitnessmobile://training-calendar
         TrainingCalendar: 'training-calendar',
         // The hybrid race screen: sparkyfitnessmobile://hybrid-race
@@ -886,6 +889,14 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.seasonPlan', { defaultValue: 'Season plan' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
           />
           <Stack.Screen
+            name="TimeOff"
+            component={SafeTimeOff}
+            options={createStackScreenOptions(
+              t('screens.timeOff', { defaultValue: 'Time off' }),
+              { headerBackButtonDisplayMode: 'minimal' }
+            )}
+          />
+          <Stack.Screen
             name="FitnessTest"
             component={SafeFitnessTest}
             options={createStackScreenOptions(t('screens.fitnessTest', { defaultValue: 'Fitness tests' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
@@ -934,6 +945,11 @@ function AppContent() {
             name="RouteGenerate"
             component={SafeRouteGenerate}
             options={createStackScreenOptions(t('screens.routeGenerate', { defaultValue: 'Generate a route' }), { headerBackTitle: t('screens.routes', { defaultValue: 'Routes' }) })}
+          />
+          <Stack.Screen
+            name="ActivityMap"
+            component={SafeActivityMap}
+            options={createStackScreenOptions(t('screens.activityMap', { defaultValue: 'My map' }), { headerBackTitle: t('screens.routes', { defaultValue: 'Routes' }) })}
           />
           <Stack.Screen
             name="PersonalRecords"

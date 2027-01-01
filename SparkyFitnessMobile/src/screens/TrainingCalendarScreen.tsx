@@ -13,6 +13,7 @@ import {
   addDays,
   calendarItemsByDay,
   dayMarks,
+  isPausedDay,
   weekStartOf,
 } from '@workspace/shared';
 import BetterWeek from '../components/trainingCalendar/BetterWeek';
@@ -46,11 +47,13 @@ import {
   plannedStatusLabel,
   sportLoadLabel,
 } from '../utils/trainingCalendarLabels';
+import TimeOffCard from '../components/timeOff/TimeOffCard';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'TrainingCalendar'>;
 type ViewMode = 'month' | 'week';
 
+const TIME_OFF_COLOR = '#a855f740';
 const EMPTY_DAY: DayItems = { planned: [], completed: [] };
 const SPORTS = LOAD_SPORT_GROUPS;
 /** Width of the week total at the end of each row of the grid. */
@@ -177,7 +180,12 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation, route }) => {
   const selectedWeek = data?.weeks.find((w) => w.start === weekStart);
   const detail = days.get(selected) ?? EMPTY_DAY;
 
-  const dayA11yLabel = (day: string) => {
+  const timeOffLabel = t('timeOff.day', { defaultValue: 'Time off' });
+  const dayA11yLabel = (day: string) =>
+    isPausedDay(day, data?.timeOff)
+      ? `${dayItemsA11yLabel(day)}, ${timeOffLabel}`
+      : dayItemsA11yLabel(day);
+  const dayItemsA11yLabel = (day: string) => {
     const items = days.get(day) ?? EMPTY_DAY;
     const marks = dayMarks(items);
     const date =
@@ -219,7 +227,13 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation, route }) => {
         className={`flex-1 items-center py-1.5 rounded-lg ${
           day === selected ? 'bg-accent-primary/20' : ''
         }`}
-        style={{ minHeight: 52 }}
+        style={{
+          minHeight: 52,
+          // Days off wear their own colour, whatever was done on them.
+          ...(isPausedDay(day, data?.timeOff) && day !== selected
+            ? { backgroundColor: TIME_OFF_COLOR }
+            : null),
+        }}
       >
         <View
           testID={isToday ? 'calendar-today-ring' : undefined}
@@ -619,6 +633,7 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation, route }) => {
     const visibleSports = SPORTS.filter((sport) => sportsOnGrid.has(sport));
     return (
       <>
+        <TimeOffCard variant="page" />
         <View className="bg-surface rounded-xl p-3 mb-4 shadow-sm">
           <View className="flex-row mb-1">
             {weekdayNames.map((name, i) => (
@@ -660,6 +675,15 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation, route }) => {
                 </View>
               )
             )}
+            {gridDays.some((day) => isPausedDay(day, data.timeOff)) ? (
+              <View className="flex-row items-center">
+                <View
+                  className="w-2 h-2 rounded-full mr-1"
+                  style={{ backgroundColor: TIME_OFF_COLOR }}
+                />
+                <Text className="text-text-muted text-xs">{timeOffLabel}</Text>
+              </View>
+            ) : null}
             <View className="flex-row items-center">
               <View
                 className="w-2 h-2 rounded-full mr-1"

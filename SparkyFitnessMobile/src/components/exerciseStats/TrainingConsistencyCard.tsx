@@ -30,10 +30,17 @@ const MONTH_LABEL_HEIGHT = 14;
 // the weekday labels (one pitch tall each) line up with their rows.
 const CELL_GAP = 2;
 
-const Stat: React.FC<{ label: string; value: string }> = ({ label, value }) => (
+const Stat: React.FC<{ label: string; value: string; note?: string }> = ({
+  label,
+  value,
+  note,
+}) => (
   <View className="flex-1 items-center">
     <Text className="text-text-secondary text-xs mb-1">{label}</Text>
     <Text className="text-text-primary text-lg font-bold">{value}</Text>
+    {note ? (
+      <Text className="text-text-secondary text-xs text-center">{note}</Text>
+    ) : null}
   </View>
 );
 
@@ -89,6 +96,15 @@ const TrainingConsistencyCard: React.FC<TrainingConsistencyCardProps> = ({
       defaultValue_other: '{{formattedCount}} weeks',
     });
 
+  // A streak that skips weeks says so.
+  const weeksOffNote = (off: number | undefined) =>
+    off
+      ? t('exerciseStatistics.consistency.weeksOff', {
+          off: weeksLabel(off),
+          defaultValue: '{{off}} off',
+        })
+      : undefined;
+
   const renderBody = () => {
     if (isLoading) return <StatusView inline loading />;
     if (!data) {
@@ -109,12 +125,14 @@ const TrainingConsistencyCard: React.FC<TrainingConsistencyCardProps> = ({
               defaultValue: 'Week streak',
             })}
             value={weeksLabel(data.weeklyStreak.current)}
+            note={weeksOffNote(data.weeklyStreak.currentWeeksOff)}
           />
           <Stat
             label={t('exerciseStatistics.consistency.longest', {
               defaultValue: 'Longest',
             })}
             value={weeksLabel(data.weeklyStreak.longest)}
+            note={weeksOffNote(data.weeklyStreak.longestWeeksOff)}
           />
           <Stat
             label={t('exerciseStatistics.consistency.thisWeek', {

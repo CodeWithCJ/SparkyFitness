@@ -110,6 +110,7 @@ export function useLiveAdaptive(
   progression?: ProgressionEvaluationResult | null
 ) {
   const coachingSignals = useActiveWorkoutStore((s) => s.coachingSignals);
+  const returnEase = useActiveWorkoutStore((s) => s.returnEase);
   const declinedAdaptive = useActiveWorkoutStore((s) => s.declinedAdaptive);
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
   const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
@@ -120,6 +121,7 @@ export function useLiveAdaptive(
         ? adaptiveAdjustmentForProgression(
             liveAdaptiveAdjustment(exercise, {
               coachingSignals,
+              returnEase,
               workoutFormat,
               exerciseConfigs,
             }),
@@ -131,6 +133,7 @@ export function useLiveAdaptive(
       progression,
       exercise,
       coachingSignals,
+      returnEase,
       workoutFormat,
       exerciseConfigs,
     ]
@@ -173,6 +176,7 @@ export function useLiveAssumedSetValues(
   const plannedSetValues = useActiveWorkoutStore((s) => s.plannedSetValues);
   const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
   const coachingSignals = useActiveWorkoutStore((s) => s.coachingSignals);
+  const returnEase = useActiveWorkoutStore((s) => s.returnEase);
   const declinedAdaptive = useActiveWorkoutStore((s) => s.declinedAdaptive);
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
   return useMemo(
@@ -187,6 +191,7 @@ export function useLiveAssumedSetValues(
               weightUnit,
               workoutFormat,
               coachingSignals,
+              returnEase,
               declinedAdaptive,
             },
             earlierSessions ?? []
@@ -202,6 +207,7 @@ export function useLiveAssumedSetValues(
       weightUnit,
       workoutFormat,
       coachingSignals,
+      returnEase,
       declinedAdaptive,
     ]
   );

@@ -4,6 +4,7 @@ import type { RecipeImportPickerTarget } from '../services/recipeImportSelection
 import type { BarcodeLookupContext } from '../utils/barcodeFoods';
 import type { PickerImage } from '../utils/pickerImages';
 import type { RunSummaryParams } from '../utils/runSummary';
+import type { TrendRange } from '../utils/trendRange';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type {
@@ -183,6 +184,8 @@ export type RootStackParamList = {
   RunProgramBrowse: undefined;
   /** `programId` is the program the row was shown for; a different active program is "not in your program any more". */
   RunProgramWorkout: { index: number; programId: string };
+  /** Starts time off from training, or changes `breakId`. */
+  TimeOff: { breakId?: string; startDay?: string } | undefined;
   RunProgramRace: { distance?: RaceDistance; raceDay?: string } | undefined;
   /** Blocks of training that lead up to a race. */
   SeasonPlan: undefined;
@@ -229,7 +232,7 @@ export type RootStackParamList = {
   /** `marker` is a `LabMarker` id: `builtin:<key>` or `custom:<uuid>`. */
   LabResultDetail: { marker: string; name?: string };
   LabResultAdd: { marker?: string };
-  BloodPressure: undefined;
+  BloodPressure: { initialDays?: 7 | 30 | 90 } | undefined;
   BloodPressureAdd: {
     /** A reading to edit. */
     reading?: {
@@ -261,6 +264,8 @@ export type RootStackParamList = {
   /** `routeId` opens a saved route in the editor and saves over it. */
   RouteDraw: { routeId?: string } | undefined;
   RouteGenerate: undefined;
+  /** Every GPS activity of the person on one private map. */
+  ActivityMap: undefined;
   TrainingCalendar: { date?: string } | undefined;
   WatchRunLive: undefined;
   MealPlanForm: { template?: MealPlanTemplate; initialMeal?: Meal } | undefined;
@@ -424,16 +429,16 @@ export type RootStackParamList = {
     | undefined;
   RunSummary: RunSummaryParams;
   Reports: undefined;
-  HydrationReport: undefined;
+  HydrationReport: { range?: TrendRange } | undefined;
   OralCareReport: undefined;
   BowelReport: undefined;
   SubstancesReport: undefined;
-  MeasurementsReport: undefined;
+  MeasurementsReport: { range?: TrendRange } | undefined;
   ReportsSettings: SettingsTargetParams;
-  NutritionReport: undefined;
-  SleepAnalytics: undefined;
-  MoodReport: undefined;
-  HeartRateReport: undefined;
+  NutritionReport: { range?: TrendRange } | undefined;
+  SleepAnalytics: { range?: TrendRange } | undefined;
+  MoodReport: { range?: TrendRange } | undefined;
+  HeartRateReport: { range?: TrendRange } | undefined;
   CompareReport: undefined;
   CustomReports: undefined;
   YearInReview: undefined;

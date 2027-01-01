@@ -11,11 +11,17 @@ import {
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
 import { setWheelValues } from '../utils/focusView';
+import {
+  useNumericKeypadField,
+  type KeypadField,
+} from '../hooks/useNumericKeypadField';
+import { WorkoutKeypadContext } from './WorkoutKeypad';
 
 type FocusKeyboardType =
   'decimal-pad' | 'number-pad' | 'numbers-and-punctuation' | 'numeric';
 
 interface CellInputProps {
+  keypad?: KeypadField;
   value: string;
   onChangeText: (text: string) => void;
   onFocus?: () => void;
@@ -41,6 +47,7 @@ interface CellInputProps {
 export function TableCellInput({
   value,
   onChangeText,
+  keypad,
   onFocus,
   onBlur,
   keyboardType = 'decimal-pad',
@@ -53,6 +60,13 @@ export function TableCellInput({
 }: CellInputProps) {
   const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
+  const { inputProps, selectAll } = useNumericKeypadField(
+    React.useContext(WorkoutKeypadContext),
+    keypad,
+    focused,
+    value,
+    onChangeText
+  );
   const [accent, muted, primary] = useCSSVariable([
     '--color-accent-primary',
     '--color-text-secondary',
@@ -68,10 +82,13 @@ export function TableCellInput({
     >
       <TextInput
         ref={inputRef}
+        selectTextOnFocus
         value={value}
         onChangeText={onChangeText}
+        {...inputProps}
         onFocus={() => {
           setFocused(true);
+          selectAll();
           onFocus?.();
         }}
         onBlur={() => {
@@ -80,7 +97,6 @@ export function TableCellInput({
         }}
         keyboardType={keyboardType}
         editable={editable}
-        selectTextOnFocus
         placeholder={placeholder}
         placeholderTextColor={muted}
         accessibilityLabel={accessibilityLabel}
@@ -141,6 +157,7 @@ export function HeroStepper({
   onPressValue,
   value,
   onChangeText,
+  keypad,
   onFocus,
   onBlur,
   keyboardType = 'decimal-pad',
@@ -151,6 +168,13 @@ export function HeroStepper({
 }: HeroStepperProps) {
   const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
+  const { inputProps, selectAll } = useNumericKeypadField(
+    React.useContext(WorkoutKeypadContext),
+    keypad,
+    focused,
+    value,
+    onChangeText
+  );
   const [muted, primary] = useCSSVariable([
     '--color-text-secondary',
     '--color-text-primary',
@@ -164,10 +188,13 @@ export function HeroStepper({
       <View className={stacked ? 'self-stretch' : 'min-w-0 flex-1'}>
         <TextInput
           ref={inputRef}
+          selectTextOnFocus
           value={value}
           onChangeText={onChangeText}
+          {...inputProps}
           onFocus={() => {
             setFocused(true);
+            selectAll();
             onFocus?.();
           }}
           onBlur={() => {
@@ -175,7 +202,6 @@ export function HeroStepper({
             onBlur?.();
           }}
           keyboardType={keyboardType}
-          selectTextOnFocus
           placeholder={placeholder}
           placeholderTextColor={muted}
           accessibilityLabel={accessibilityLabel}
@@ -238,6 +264,7 @@ export function HeroLabel({
 }
 
 interface StepperFieldOptions {
+  keypadMode?: KeypadField['mode'];
   /** Committed value in display units; null when empty. */
   value: number | null;
   /** Assumed value in display units, shown grey and stepped from while empty. */
@@ -271,6 +298,7 @@ interface StepperFieldOptions {
  * (typed, committed, or assumed). Both clamp to `min` / `max`.
  */
 export function useStepperField({
+  keypadMode,
   value,
   assumed,
   step,
@@ -310,19 +338,25 @@ export function useStepperField({
   // typed for RPE is never routed to RIR after a metric switch.
   useEffect(() => () => latestFlushRef.current(), [commitKey]);
 
-  const typed = draft === null ? NaN : parse(draft);
-  // The value on show: typed, committed, or assumed.
-  const base = Number.isNaN(typed) ? (value ?? assumed ?? 0) : typed;
+  // A keypad press can follow a digit before React has rendered its draft.
+  const baseFrom = (text: string | null) => {
+    const typed = text === null ? NaN : parse(text);
+    return Number.isNaN(typed) ? (value ?? assumed ?? 0) : typed;
+  };
+  const base = baseFrom(draft);
   const commit = (next: number) => {
     setDraft(null);
-    onCommit(Math.min(max, Math.max(min, next)));
+    const clamped = Math.min(max, Math.max(min, next));
+    onCommit(clamped);
+    return clamped;
   };
-  const adjust = (direction: 1 | -1) => {
+  const adjust = (direction: 1 | -1, text = draft) => {
+    const current = baseFrom(text);
     // Round to cents so 0.1 + 0.2 style float residue never reaches the store.
     const next = stepFrom
-      ? (stepFrom(base, direction) ?? base)
-      : Math.round((base + direction * step) * 100) / 100;
-    commit(next);
+      ? (stepFrom(current, direction) ?? current)
+      : Math.round((current + direction * step) * 100) / 100;
+    return format(commit(next));
   };
 
   return {
@@ -344,6 +378,9 @@ export function useStepperField({
     /** Drops the typed draft, e.g. when a fill has just committed the field. */
     reset: () => setDraft(null),
     inputProps: {
+      keypad: keypadMode
+        ? { mode: keypadMode, hasDraft: draft !== null, adjust }
+        : undefined,
       value: draft ?? (value != null ? format(value) : ''),
       onChangeText: setDraft,
       onBlur: flush,

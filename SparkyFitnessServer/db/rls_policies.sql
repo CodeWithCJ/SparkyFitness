@@ -70,6 +70,7 @@ BEGIN
     'run_goals',
     'races',
     'training_blocks',
+    'training_breaks',
     'shoes',
     'bikes',
     'bike_components',
@@ -1158,6 +1159,7 @@ SELECT create_owner_policy('run_programs');
 SELECT create_owner_policy('run_goals');
 SELECT create_owner_policy('races');
 SELECT create_owner_policy('training_blocks');
+SELECT create_owner_policy('training_breaks');
 SELECT create_owner_policy('custom_run_programs');
 -- Running fitness tests (5K, 30-minute run, Cooper) and the paces they gave: personal training data, owner-only.
 SELECT create_owner_policy('fitness_tests');

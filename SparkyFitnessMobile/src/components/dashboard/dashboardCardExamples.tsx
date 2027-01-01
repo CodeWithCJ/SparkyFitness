@@ -26,6 +26,7 @@ import { useDiscreetMode } from '../../hooks/useDiscreetMode';
 import { CycleCardRingContent } from '../CycleCard';
 import { FastingIdleCardView } from '../FastingCard';
 import HealthTrendsPager from '../HealthTrendsPager';
+import type { SleepTimelineChartNavigation } from '../SleepTimelineChart';
 import Icon from '../Icon';
 import { MedicationsCardFrame } from '../MedicationsCard';
 import DoseRow from '../medications/DoseRow';
@@ -203,6 +204,12 @@ function RoutinesExample() {
 
 const EMPTY_TREND = { data: [], isLoading: false, isError: false };
 
+// `visibleTrends` below only shows Steps, so the sleep page -- the only page that would
+// call this -- never mounts; a stub is enough to satisfy the prop.
+const previewNavigation = {
+  navigate: noop,
+} as unknown as SleepTimelineChartNavigation;
+
 function HealthTrendsExample({ date }: { date: string }) {
   const { t } = useTranslation();
   return (
@@ -245,6 +252,7 @@ function HealthTrendsExample({ date }: { date: string }) {
         visibleTrends={['steps']}
         activePage={0}
         onPageSelected={noop}
+        navigation={previewNavigation}
       />
     </View>
   );

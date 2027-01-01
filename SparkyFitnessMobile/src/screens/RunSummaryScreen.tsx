@@ -217,6 +217,10 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
       setSavingDistance(false);
     }
   };
+  // Coming back from time off already decides how hard the next ones are.
+  // Advice stays hidden while the program says it is quiet, and after a failed
+  // lookup.
+  const [adviceAllowed, setAdviceAllowed] = useState(false);
   // Saves the rating, then reads what the last two say. A failure is shown,
   // but the buttons below still work off this rating alone.
   const rate = async (value: number) => {
@@ -224,15 +228,19 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
     if (!target) return;
     setRating(value);
     setSuggestion(null);
+    setAdviceAllowed(false);
     try {
       const program = await rateProgramWorkout(
         target.programId,
         target.index,
         value
       );
+      setAdviceAllowed(program?.time_off_quiet !== true);
       if (program) {
         setSuggestion(
-          suggestFromEffort(program.effort_log, program.next_index)
+          program.time_off_quiet
+            ? null
+            : suggestFromEffort(program.effort_log, program.next_index)
         );
       }
     } catch {
@@ -245,7 +253,7 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
   };
   // Hard offers a repeat; easy offers to skip the next, unless it is the last.
   const advice: 'repeat' | 'skip' | null =
-    rating === null
+    rating === null || !adviceAllowed
       ? null
       : rating >= HARD_RATING
         ? 'repeat'
