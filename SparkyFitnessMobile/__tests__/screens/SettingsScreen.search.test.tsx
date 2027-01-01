@@ -3,6 +3,7 @@ import { loadLastSyncedTime } from '../../src/services/storage';
 import { notifyAccountChanged } from '../../src/offline/events';
 import { fireEvent, render, act } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { initializeI18n } from '../../src/localization/i18n';
 import SettingsScreen from '../../src/screens/SettingsScreen';
 import {
@@ -81,17 +82,23 @@ jest.mock('../../src/services/storage', () => ({
   loadLastSyncedTime: jest.fn().mockResolvedValue(null),
 }));
 
-const renderScreen = () =>
-  render(
-    <SafeAreaProvider
-      initialMetrics={{
-        frame: { x: 0, y: 0, width: 390, height: 844 },
-        insets: { top: 0, left: 0, right: 0, bottom: 0 },
-      }}
-    >
-      <SettingsScreen navigation={navigation} route={route} />
-    </SafeAreaProvider>
+const renderScreen = () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 390, height: 844 },
+          insets: { top: 0, left: 0, right: 0, bottom: 0 },
+        }}
+      >
+        <SettingsScreen navigation={navigation} route={route} />
+      </SafeAreaProvider>
+    </QueryClientProvider>
   );
+};
 
 const search = (view: ReturnType<typeof renderScreen>, text: string) =>
   fireEvent.changeText(view.getByPlaceholderText('Search settings'), text);
