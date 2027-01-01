@@ -557,6 +557,8 @@ export const runEstimatesQueryKey = (today: string) =>
 /** Coordinates are rounded to two decimals, as the server sends them on. */
 export const weatherConditionsQueryKey = (lat: number, lon: number) =>
   ['weatherConditions', lat.toFixed(2), lon.toFixed(2)] as const;
+export const runWindowForecastQueryKey = (area: string) =>
+  ['runWindowForecast', area] as const;
 export const fitnessFatigueRootQueryKey = ['fitnessFatigue'] as const;
 export const fitnessFatigueQueryKey = (today: string) =>
   [...fitnessFatigueRootQueryKey, today] as const;

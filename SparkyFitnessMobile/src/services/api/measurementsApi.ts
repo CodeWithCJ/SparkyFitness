@@ -612,6 +612,9 @@ export const saveCustomMeasurement = async (
       entry_timestamp: payload.entry_timestamp,
       notes: payload.notes,
       source: payload.source,
+      ...(payload.expected_unit !== undefined && {
+        expected_unit: payload.expected_unit,
+      }),
     },
   });
 };

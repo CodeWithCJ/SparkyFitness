@@ -87,6 +87,7 @@ import {
   useServerConnection,
 } from '../hooks';
 import RunProgramBanner from '../components/recording/RunProgramBanner';
+import RunWindowCard from '../components/recording/RunWindowCard';
 import RunEffortPrompt from '../components/recording/RunEffortPrompt';
 import ProgramRetestPrompt from '../components/recording/ProgramRetestPrompt';
 import { useActiveWorkoutPlans } from '../hooks/useActiveWorkoutPlan';
@@ -994,6 +995,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         ) : (
           renderFoodSection(summary.foodEntries)
         )}
+        {/* A morning with nothing logged yet is when the best time to run
+            matters most, and the exercise section is left out then. */}
+        {isDayEmpty && selectedDate === toLocalDateString(new Date()) ? (
+          <RunWindowCard className="mt-2" />
+        ) : null}
         {sectionAnchor('exercise')}
         {!isDayEmpty && (
           <>
@@ -1031,6 +1037,9 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                       })
                     }
                   />
+                  {selectedDate === toLocalDateString(new Date()) ? (
+                    <RunWindowCard className="mb-2" />
+                  ) : null}
                 </>
               }
               onPressPlanAssignment={handleStartPlanAssignment}

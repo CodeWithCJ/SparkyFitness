@@ -17,6 +17,7 @@ vi.mock('../models/reportRepository.js', () => ({
     getCalendarEntries: vi.fn(async () => []),
     getEntryDays: vi.fn(async () => new Map()),
     getPlanAssignmentsLoggedOn: vi.fn(async () => []),
+    getTrainingLoadSessions: vi.fn(async () => []),
   },
 }));
 vi.mock('../models/workoutPlanTemplateRepository.js', () => ({
@@ -32,6 +33,9 @@ vi.mock('../models/preferenceRepository.js', () => ({
 }));
 vi.mock('../models/runProgramRepository.js', () => ({
   getRunProgram: mocks.getRunProgram,
+}));
+vi.mock('../services/walkingLoadService.js', () => ({
+  getDailyWalkingLoads: vi.fn(async () => []),
 }));
 vi.mock('../services/heartRateZoneService.js', () => ({
   default: {
@@ -435,6 +439,51 @@ describe('sparky_plan_training_week', () => {
         moves: [{ from: 5, to: null }],
       });
     }
+  });
+  it('undoes a change with the version it answered with', async () => {
+    expect(await call({ ...apply, confirmed: true })).toContain(
+      `plan_version ${SAVED}`
+    );
+    stored = {
+      ...storedWeekly,
+      updated_at: new Date(SAVED),
+      assignments: [
+        storedWeekly.assignments[0],
+        { ...storedWeekly.assignments[1], day_of_week: 3 },
+      ],
+    };
+    const undo = { ...apply, action: 'undo_training_week' };
+    written = undefined;
+    expect(await call({ ...undo, plan_version: SAVED })).toContain(
+      'Nothing was changed'
+    );
+    expect(written).toBeUndefined();
+    // The version from before the change is out of date by now.
+    expect(await call({ ...undo, confirmed: true })).toContain(
+      'cannot be undone'
+    );
+    expect(
+      await call({ ...undo, plan_version: SAVED, confirmed: true })
+    ).toContain('Lifting days put back (undid Fri to Wed)');
+    expect(written).toMatchObject({
+      assignments: [{ day_of_week: 1 }, { day_of_week: 5 }],
+    });
+  });
+  it('shows the week with runs, lifting and clashes', async () => {
+    const text = await call({ action: 'get_training_calendar' });
+    expect(text).toContain('Training from 2026-10-12 to 2026-10-18');
+    expect(text).toContain(
+      'Mon 2026-10-12\n- strength: Session 1 (upcoming)\nTue 2026-10-13\n- running: halfMarathon, workout 1, 30 min (upcoming)\nWed 2026-10-14: nothing'
+    );
+    expect(text).toContain(
+      '- 2026-10-16: heavy legs the day before a long run'
+    );
+    expect(await call({ start_date: '2026-10-19' })).toContain(
+      'from 2026-10-19 to 2026-10-25'
+    );
+    expect(
+      await call({ start_date: '2026-10-01', end_date: '2026-12-01' })
+    ).toContain('1 to 31 days');
   });
   it('refuses changes it did not suggest', async () => {
     expect(

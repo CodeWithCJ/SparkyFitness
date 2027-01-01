@@ -27,10 +27,13 @@ import {
   adjustRunProgram,
   getRunProgram,
   InvalidRunProgramScheduleError,
+  UnknownRunProgramError,
   upsertRunProgram,
 } from '../../models/runProgramRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
-import { formatConfirmation } from './formatting.js';
+import { confirmFirst, formatConfirmation } from './formatting.js';
+import { manageOwnRunPrograms } from './ownRunPrograms.js';
+import { manageRunningGoals } from './runningGoals.js';
 import { normalizeActionArgs } from './dates.js';
 import {
   manageRunProgramSchema,
@@ -248,9 +251,6 @@ function realignHint(program: RunProgramResponse, tz: string): string {
   return '';
 }
 
-const confirmFirst = (what: string): string =>
-  `${what} Confirm with the user first. If they agree, call this action again with the same fields and confirmed=true. Nothing was changed.`;
-
 export function buildRunProgramTools(userId: string, tz: string) {
   return {
     sparky_manage_run_program: tool({
@@ -270,6 +270,13 @@ Actions:
 - action: 'set_run_program_schedule' (fields: run_days? weekdays like ["mon","wed","sat"] (empty = every day), start_date? YYYY-MM-DD (null = from today), end_date? goal day YYYY-MM-DD such as a race (null = none), confirmed) — changes when workouts show in the user's Diary. Only the fields given change. Workouts are laid out one per chosen weekday in order, a missed run moves the rest along, and nothing is scheduled after the goal day. It does not change which workout is next.
 - action: 'realign_run_program' (fields: force?, distance?, confirmed) — rebuilds the rest of the plan to finish on the goal day (a race) after missed weeks, or uses spare time by repeating base weeks. It drops repeats and the shortest easy runs first, folds a lighter week into the next, never touches the taper or the final workout, keeps at least two runs a week for someone running three or more days, and eases the running after a long gap. Without confirmed=true it only says what it would change. If the goal day is not realistic for the plan it changes nothing and says so: offer a later goal day (set_run_program_schedule), a shorter race (the app's Plan a race), or, only if the user insists, call again with force=true
 - action: 'adjust_run_program_running' (fields: percent (-30 to +10), count? (1-9, default 1), confirmed) — makes the running in the next workouts shorter or a little longer, keeping walking, warm-up and cool-down
+- action: 'get_running_goals' — the weekly distance, how much of it is done, and the race day, name and distance
+- action: 'set_running_goals' (fields: weekly_distance_km?, race_date?, race_name?, race_distance_km?, confirmed) — changes only the fields given; "none" clears one, and race_date "none" clears the race. Kilometres: convert miles. It does not move the run program's goal day or a season plan; offer that separately
+- action: 'list_own_run_programs' — the programs the user made themselves, with the program_id to start one with start_run_program
+- action: 'get_own_run_program' (fields: program_id) — every workout, step by step
+- action: 'create_own_run_program' (fields: name, activity? run (default) or walk, workouts, confirmed) — saves a program you wrote for the user, for example six weeks of hills. Prefer a built-in program when one fits. Ask how much they run now and on how many days, build up gradually, keep most running easy, and give each workout a title such as "Week 1: hills". It is not started
+- action: 'update_own_run_program' (fields: program_id, program_version, name?, activity?, edits? or workouts?, confirmed) — changes one; call get_own_run_program first. edits for single workouts, workouts to replace them all. If the user is following it, their copy changes too
+- action: 'delete_own_run_program' (fields: program_id, confirmed) — deletes one for good; a copy being followed is kept
 
 Every change needs confirmed=true after the user has agreed.`,
       inputSchema: manageRunProgramInput,
@@ -298,6 +305,23 @@ Every change needs confirmed=true after the user has agreed.`,
               5
             );
             return summariseFitnessTests(tests, todayInZone(tz));
+          }
+
+          if (
+            args.action === 'get_running_goals' ||
+            args.action === 'set_running_goals'
+          ) {
+            return await manageRunningGoals(userId, args, tz);
+          }
+
+          if (
+            args.action === 'list_own_run_programs' ||
+            args.action === 'get_own_run_program' ||
+            args.action === 'create_own_run_program' ||
+            args.action === 'update_own_run_program' ||
+            args.action === 'delete_own_run_program'
+          ) {
+            return await manageOwnRunPrograms(userId, args);
           }
 
           if (args.action === 'start_run_program') {
@@ -488,6 +512,11 @@ Every change needs confirmed=true after the user has agreed.`,
             error instanceof InvalidRunProgramScheduleError
           ) {
             return ERRORS.VALIDATION(error.message);
+          }
+          if (error instanceof UnknownRunProgramError) {
+            return ERRORS.VALIDATION(
+              'There is no such program. Nothing was changed. Use a built-in id, or one from list_own_run_programs.'
+            );
           }
           log('error', '[Run Program Tool] Error:', error);
           return ERRORS.DB_ERROR(error);
