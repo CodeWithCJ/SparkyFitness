@@ -78,6 +78,7 @@ import {
   parseSignedDecimalInput,
 } from '../utils/numericInput';
 import { storedWeightInUnit, weightToKg } from '../utils/unitConversions';
+import { formatLocalizedNumber } from '../localization';
 import {
   alignPreviousSets,
   effectiveMetricColumn,
@@ -814,7 +815,13 @@ function StepEditor({
           unit={{ value: weightUnit, onSwitch: () => switchUnit('weight') }}
           reps={timed ? undefined : { ...reps.wheel, label: repsLabel }}
           seconds={
-            timed ? { ...seconds.wheel, label: secondsLabel } : undefined
+            timed
+              ? {
+                  ...seconds.wheel,
+                  format: formatLocalizedNumber,
+                  label: secondsLabel,
+                }
+              : undefined
           }
           effort={
             effortField != null

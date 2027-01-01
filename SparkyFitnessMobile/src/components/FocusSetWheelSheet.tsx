@@ -216,12 +216,20 @@ function FocusSetWheelSheet({
   const effortShown = useRef<number | null>(null);
   // A switch redraws the weight wheel in the other unit, so one picked while
   // that wheel still spins waits until it has reported its weight.
-  const [unitSwitchWaits, setUnitSwitchWaits] = useState(false);
+  // WheelPicker keeps the callbacks of the render that scheduled its slow-drag
+  // timer, so these read refs for the current state, never a stale closure.
+  const weightMovingRef = useRef(false);
+  const unitSwitchWaits = useRef(false);
+  const unitRef = useRef(unit);
+  useEffect(() => {
+    unitRef.current = unit;
+  });
   const handleWeightMoving = (moving: boolean) => {
+    weightMovingRef.current = moving;
     setWeightMoving(moving);
-    if (!moving && unitSwitchWaits) {
-      setUnitSwitchWaits(false);
-      unit?.onSwitch();
+    if (!moving && unitSwitchWaits.current) {
+      unitSwitchWaits.current = false;
+      unitRef.current?.onSwitch();
     }
   };
   const unitWheel: SetWheel | null =
@@ -235,9 +243,10 @@ function FocusSetWheelSheet({
               ? t('workout.kg', { defaultValue: 'kg' })
               : t('workout.lbs', { defaultValue: 'lb' }),
           onChange: (index) => {
-            const differs = UNITS[index] !== unit.value;
-            if (weightMoving) setUnitSwitchWaits(differs);
-            else if (differs) unit.onSwitch();
+            const current = unitRef.current ?? unit;
+            const differs = UNITS[index] !== current.value;
+            if (weightMovingRef.current) unitSwitchWaits.current = differs;
+            else if (differs) current.onSwitch();
           },
         }
       : null;

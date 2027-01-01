@@ -111,9 +111,9 @@ export function TableCellInput({
         placeholder={placeholder}
         placeholderTextColor={muted}
         accessibilityLabel={accessibilityLabel}
-        accessibilityElementsHidden={onPressValue != null}
+        accessibilityElementsHidden={onPressValue != null && !focused}
         importantForAccessibility={
-          onPressValue != null ? 'no-hide-descendants' : 'auto'
+          onPressValue != null && !focused ? 'no-hide-descendants' : 'auto'
         }
         style={{
           height: Math.max(30, Math.ceil(22 * fontScale)),
@@ -216,9 +216,9 @@ export function HeroStepper({
           placeholder={placeholder}
           placeholderTextColor={muted}
           accessibilityLabel={accessibilityLabel}
-          accessibilityElementsHidden={onPressValue != null}
+          accessibilityElementsHidden={onPressValue != null && !focused}
           importantForAccessibility={
-            onPressValue != null ? 'no-hide-descendants' : 'auto'
+            onPressValue != null && !focused ? 'no-hide-descendants' : 'auto'
           }
           style={{
             height: Math.max(40, Math.ceil(32 * fontScale)),
