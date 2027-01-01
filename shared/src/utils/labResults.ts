@@ -39,6 +39,16 @@ export interface LabMarker {
   latest: LabResultResponse | null;
 }
 
+/** Older servers return just the latest result, without its earlier unit. */
+export const labComparisonUnit = (
+  latest: LabResultResponse | null | undefined
+): string | null => {
+  if (!latest) return null;
+  if (latest.latest_numeric_unit !== undefined)
+    return latest.latest_numeric_unit;
+  return latest.value_numeric !== null ? latest.unit.trim() || null : null;
+};
+
 export const builtinMarkerId = (key: string) => `builtin:${key}`;
 export const customMarkerId = (id: string) => `custom:${id}`;
 
@@ -108,31 +118,60 @@ export const parseRangeBound = (
  * normalisation below. Only exact equivalences belong here: a value in one
  * spelling is numerically identical in the other, so no conversion is needed.
  */
-const UNIT_EQUIVALENTS: Readonly<Record<string, string>> = {
-  // 1 uIU/mL = 1 mIU/L
-  'uiu/ml': 'miu/l',
-  // Enzyme activity: IU/L and U/L are the same.
-  'iu/l': 'u/l',
-  // 1 ng/mL = 1 ug/L
-  'ug/l': 'ng/ml',
-  'mcg/dl': 'ug/dl',
-  // Blood counts: x10E3/uL, K/uL, thousand/uL are 10^3 per uL.
-  'x10e3/ul': '103/ul',
-  '10e3/ul': '103/ul',
-  'x10^3/ul': '103/ul',
-  '10^3/ul': '103/ul',
-  'k/ul': '103/ul',
-  'thousand/ul': '103/ul',
-  'x10e6/ul': '106/ul',
-  '10e6/ul': '106/ul',
-  'x10^6/ul': '106/ul',
-  '10^6/ul': '106/ul',
-  'm/ul': '106/ul',
-  'million/ul': '106/ul',
-  // eGFR is per 1.73 m2 of body surface whether or not the report prints it.
-  'ml/min/1.73': 'ml/min/1.73m2',
-  'ml/min/1.73m^2': 'ml/min/1.73m2',
-};
+const UNIT_EQUIVALENTS = new Map([
+  // Explicit legacy spellings. Never lowercase arbitrary prefixes (mIU vs MIU).
+  ['MG/DL', 'mg/dL'],
+  ['MG/L', 'mg/L'],
+  ['MG/G', 'mg/g'],
+  ['MM/HR', 'mm/hr'],
+  ['RATIO', 'ratio'],
+  ['MEQ/L', 'mEq/L'],
+  ['meq/L', 'mEq/L'],
+  ['MMOL/L', 'mmol/L'],
+  ['NMOL/L', 'nmol/L'],
+  ['UMOL/L', 'umol/L'],
+  ['uMOL/L', 'umol/L'],
+  ['G/DL', 'g/dL'],
+  ['NG/ML', 'ng/mL'],
+  ['NG/DL', 'ng/dL'],
+  ['PG', 'pg'],
+  ['PG/ML', 'pg/mL'],
+  ['MCG/DL', 'ug/dL'],
+  ['UG/DL', 'ug/dL'],
+  ['UG/L', 'ng/mL'],
+  ['uG/DL', 'ug/dL'],
+  ['uG/L', 'ng/mL'],
+  ['FL', 'fL'],
+  ['IU/ML', 'IU/mL'],
+  ['iu/mL', 'IU/mL'],
+  ['miu/L', 'mIU/L'],
+  ['miu/mL', 'mIU/mL'],
+  ['UIU/ML', 'mIU/L'],
+  ['uIU/ML', 'mIU/L'],
+  ['uiu/mL', 'mIU/L'],
+  ['iu/L', 'U/L'],
+  ['u/L', 'U/L'],
+  ['uIU/mL', 'mIU/L'],
+  ['IU/L', 'U/L'],
+  ['ug/L', 'ng/mL'],
+  ['mcg/dL', 'ug/dL'],
+  ['K/UL', '10^3/uL'],
+  ['K/uL', '10^3/uL'],
+  ['k/uL', '10^3/uL'],
+  ['thousand/uL', '10^3/uL'],
+  ['Thousand/uL', '10^3/uL'],
+  ['THOUSAND/UL', '10^3/uL'],
+  ['M/UL', '10^6/uL'],
+  ['M/uL', '10^6/uL'],
+  ['million/uL', '10^6/uL'],
+  ['Million/uL', '10^6/uL'],
+  ['MILLION/UL', '10^6/uL'],
+  ['ML/MIN/1.73', 'mL/min/1.73m2'],
+  ['ML/MIN/1.73M2', 'mL/min/1.73m2'],
+  ['ML/MIN/1.73M^2', 'mL/min/1.73m2'],
+  ['mL/min/1.73', 'mL/min/1.73m2'],
+  ['mL/min/1.73m^2', 'mL/min/1.73m2'],
+]);
 
 /**
  * Markers whose ions carry one charge, where 1 mEq/L is exactly 1 mmol/L. It
@@ -146,22 +185,40 @@ const MONOVALENT_MARKER_KEYS: ReadonlySet<string> = new Set([
   'bicarbonate',
 ]);
 
-/** "mg/dL" and "MG/DL " are the same unit; "µ" and "u" are interchangeable. */
+// A preset's special equivalence can only carry a range to another marker
+// when both accept it. An unknown destination allows spelling changes only.
+export function labPrefillUnitKey(
+  source: string | null,
+  destination: string | null | undefined
+) {
+  return source &&
+    destination &&
+    MONOVALENT_MARKER_KEYS.has(source) &&
+    MONOVALENT_MARKER_KEYS.has(destination)
+    ? source
+    : null;
+}
+
+// Only normalize notation. No arithmetic or changes to the stored unit.
 const normalizeUnit = (
   unit: string | null | undefined,
   markerKey: string | null | undefined
 ): string => {
-  let base = (unit ?? '')
-    .toLowerCase()
+  const spelling = (unit ?? '')
+    .trim()
     .replace(/\s+/g, '')
-    .replace(/[µμ]/g, 'u')
-    .replace(/²/g, '2')
-    .replace(/³/g, '3')
-    .replace(/⁶/g, '6');
-  if (base === 'meq/l' && markerKey && MONOVALENT_MARKER_KEYS.has(markerKey)) {
-    base = 'mmol/l';
+    // Uppercasing the micro sign produces Greek capital mu, distinct from Latin M.
+    .replace(/[µμ\u039C]/g, 'u')
+    .replace(/(^|\/)([fmunpdkM]?)l(?=$|\/)/g, '$1$2L')
+    .replace(/²/g, '^2')
+    .replace(/³/g, '^3')
+    .replace(/⁶/g, '^6')
+    .replace(/^[xX]?10[eE^]([36])\/[uU]L$/, '10^$1/uL');
+  const base = UNIT_EQUIVALENTS.get(spelling) ?? spelling;
+  if (base === 'mEq/L' && markerKey && MONOVALENT_MARKER_KEYS.has(markerKey)) {
+    return 'mmol/L';
   }
-  return UNIT_EQUIVALENTS[base] ?? base;
+  return base;
 };
 
 /**
@@ -175,33 +232,20 @@ export const sameLabUnit = (
   markerKey?: string | null
 ): boolean => normalizeUnit(a, markerKey) === normalizeUnit(b, markerKey);
 
-/** What the add form filled in for a marker: its unit and the range typed alongside. */
-export interface LabFormPrefill {
-  unit: string;
-  low: string;
-  high: string;
-}
-
-/**
- * The range texts to use once the unit may have been changed. A range the
- * form filled in belongs to the unit it was filled in for, so when that unit
- * is changed and the range was not edited, it is dropped rather than saved
- * under the new unit. A range the person typed or edited is theirs and stays.
- */
-export const dropStalePrefilledRange = (
-  current: LabFormPrefill,
-  prefill: LabFormPrefill | null,
+// Both bounds belong to the unit in which they were entered. Keep the
+// original pair while a unit is being typed, but expose only compatible bounds.
+export function labRangeForUnit(
+  bounds: { unit: string; low: string; high: string },
+  unit: string,
   markerKey?: string | null
-): { low: string; high: string } => {
-  const stale =
-    prefill !== null &&
-    !sameLabUnit(current.unit, prefill.unit, markerKey) &&
-    current.low === prefill.low &&
-    current.high === prefill.high;
-  return stale
-    ? { low: '', high: '' }
-    : { low: current.low, high: current.high };
-};
+) {
+  // Keep the source spelling while editing one bound. An alias arriving
+  // later may invalidate a marker-specific equivalence for the other one.
+  if (!bounds.unit.trim()) return { ...bounds, unit };
+  return sameLabUnit(unit, bounds.unit, markerKey)
+    ? bounds
+    : { unit, low: '', high: '' };
+}
 
 type Range = {
   ref_range_low: number | null;
@@ -211,10 +255,37 @@ type Range = {
 type LabRangeBounds = { low: number | null; high: number | null };
 
 /** A marker's fallback range, with the unit that range is in. */
-type FallbackRange = Range & {
-  ref_range_unit?: string;
-  markerKey?: string | null;
-};
+type FallbackRange = Range &
+  Partial<
+    Pick<
+      LabMarker,
+      'ref_range_unit' | 'markerKey' | 'markerId' | 'unit' | 'latest'
+    >
+  > & { hasUnitHistory?: boolean };
+
+// An empty unit is meaningful only for a custom marker with no known scale.
+// Summary views need confirmation from /latest. With an older server,
+// only a loaded, unfiltered history can establish that a unit is absent.
+function unitlessMarkerId(marker: FallbackRange) {
+  const { markerId, markerKey, latest, hasUnitHistory } = marker;
+  if (
+    !markerId ||
+    markerKey ||
+    marker.unit?.trim() ||
+    marker.ref_range_unit?.trim() !== ''
+  )
+    return null;
+  if (
+    latest?.unit.trim() ||
+    labComparisonUnit(latest) ||
+    latest?.has_unit_history ||
+    hasUnitHistory
+  )
+    return null;
+  return latest?.has_unit_history === false || hasUnitHistory === false
+    ? markerId
+    : null;
+}
 
 /**
  * The range a result is read against: the one saved with it, else the
@@ -224,7 +295,10 @@ type FallbackRange = Range & {
  * another unit has no range to judge it by, rather than a wrong one.
  */
 export const effectiveLabRange = (
-  result: (Range & { unit?: string }) | null | undefined,
+  result:
+    | (Range & { unit?: string; custom_marker_id?: string | null })
+    | null
+    | undefined,
   fallback: FallbackRange
 ): LabRangeBounds => {
   const own =
@@ -233,11 +307,15 @@ export const effectiveLabRange = (
   if (own) {
     return { low: result.ref_range_low, high: result.ref_range_high };
   }
-  const otherUnit =
-    result?.unit &&
-    fallback.ref_range_unit &&
-    !sameLabUnit(result.unit, fallback.ref_range_unit, fallback.markerKey);
-  if (otherUnit) return { low: null, high: null };
+  if (
+    result &&
+    (result.unit?.trim()
+      ? !sameLabUnit(result.unit, fallback.ref_range_unit, fallback.markerKey)
+      : !result.custom_marker_id ||
+        result.custom_marker_id !== unitlessMarkerId(fallback))
+  ) {
+    return { low: null, high: null };
+  }
   return {
     low: fallback.ref_range_low ?? null,
     high: fallback.ref_range_high ?? null,
@@ -246,7 +324,8 @@ export const effectiveLabRange = (
 
 /** A result is judged by its own range, else the marker's. */
 export const labResultStatus = (
-  result: Pick<LabResultResponse, 'value_numeric' | 'unit'> & Range,
+  result: Pick<LabResultResponse, 'value_numeric' | 'unit'> &
+    Range & { custom_marker_id?: string | null },
   fallback: FallbackRange
 ): LabRangeStatus => {
   if (result.value_numeric === null) return 'unknown';
@@ -277,45 +356,78 @@ export type LabHistoryPoint = {
  * values in different units do not share a scale. On a given day, timed results
  * follow date-only results. Break ties in reverse of the newest-first API.
  *
- * A result saved without a unit is read in the marker's unit, as its range
- * is. So with a known chart unit it is plotted only when it carries no range
- * of its own (a range would be in an unknown unit) and the marker's range is
- * in the chart unit. With a blank chart unit, blank-unit results all belong.
- * `markerRangeUnit` is that unit; leave it out while the marker is unknown.
+ * A blank can only be plotted for a confirmed unitless custom marker.
+ * A range unit alone is never evidence of a result's unit.
  */
 export const labPlottedResults = (
   results: LabResultResponse[],
-  unit?: string,
-  markerRangeUnit?: string
-): LabResultResponse[] =>
-  results
+  unit = results.find((r) => r.value_numeric !== null && r.unit.trim())?.unit,
+  marker?: FallbackRange | string
+): LabResultResponse[] => {
+  const unitlessId =
+    !unit?.trim() &&
+    marker &&
+    typeof marker !== 'string' &&
+    !results.some((r) => r.unit.trim())
+      ? unitlessMarkerId(marker)
+      : null;
+  return results
     .filter((r) => {
       if (r.value_numeric === null) return false;
-      if (unit === undefined) return true;
-      if (r.unit.trim() === '') {
-        if (unit.trim() === '') return true;
-        const hasOwnRange =
-          r.ref_range_low !== null || r.ref_range_high !== null;
-        return (
-          !hasOwnRange &&
-          (markerRangeUnit === undefined ||
-            sameLabUnit(markerRangeUnit, unit, r.marker_key))
-        );
-      }
+      if (!r.unit.trim())
+        return unitlessId !== null && r.custom_marker_id === unitlessId;
       return sameLabUnit(r.unit, unit, r.marker_key);
     })
     .sort(compareLabResults);
+};
 
-export const labHistoryPoints = (
-  results: LabResultResponse[],
-  unit?: string,
-  markerRangeUnit?: string
-): LabHistoryPoint[] =>
-  labPlottedResults(results, unit, markerRangeUnit).map((r) => ({
+const chartPoints = (plotted: LabResultResponse[]): LabHistoryPoint[] =>
+  plotted.map((r) => ({
     day: r.entry_date,
     value: r.value_numeric as number,
     fasting: r.fasting ?? null,
   }));
+
+export const labHistoryPoints = (
+  results: LabResultResponse[],
+  unit?: string,
+  marker?: FallbackRange | string
+): LabHistoryPoint[] => chartPoints(labPlottedResults(results, unit, marker));
+
+/** Check for a known unit before filtering. Choose the chart scale afterwards. */
+export function labMarkerHistory(
+  allResults: LabResultResponse[],
+  marker: LabMarker | null | undefined,
+  filter: LabFastingFilter
+) {
+  const hasFasting = allResults.some((r) => r.fasting != null);
+  const results = hasFasting
+    ? allResults.filter((r) => matchesLabFastingFilter(r, filter))
+    : allResults;
+  const fallback: FallbackRange = marker
+    ? {
+        ...marker,
+        hasUnitHistory: allResults.length
+          ? allResults.some((r) => r.unit.trim())
+          : undefined,
+      }
+    : { ref_range_low: null, ref_range_high: null };
+  const plotted = labPlottedResults(results, undefined, fallback);
+  const lastPlotted = plotted.at(-1);
+  return {
+    results,
+    hasFasting,
+    fallback,
+    lastPlotted,
+    unitless: unitlessMarkerId(fallback) !== null,
+    points: chartPoints(plotted),
+    notPlotted:
+      results.filter((r) => r.value_numeric !== null).length - plotted.length,
+    range: lastPlotted
+      ? effectiveLabRange(lastPlotted, fallback)
+      : { low: null, high: null },
+  };
+}
 
 /** Profile gender as a lab sex; anything else (unset, other) is unknown. */
 export const labSexFromGender = (

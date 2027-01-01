@@ -12,6 +12,8 @@ import Toast from 'react-native-toast-message';
 import {
   LAB_MARKER_PRESETS,
   hasSexSpecificRange,
+  labPrefillUnitKey,
+  resolveLabMarkerAlias,
   type LabMarkerPreset,
 } from '@workspace/shared';
 import CalendarSheet, {
@@ -23,7 +25,11 @@ import LabFastingPicker from '../components/labs/LabFastingPicker';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
-import { useLabMarkers, useSaveLabResult } from '../hooks/useLabResults';
+import {
+  useLabMarkers,
+  useLabMarkerAliases,
+  useSaveLabResult,
+} from '../hooks/useLabResults';
 import { useProfile } from '../hooks/useProfile';
 import {
   formatDateLabel,
@@ -32,9 +38,8 @@ import {
 } from '../utils/dateUtils';
 import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
-  dropStalePrefilledRange,
+  labRangeForUnit,
   effectiveLabRange,
-  type LabFormPrefill,
   labMarkerQueryFromId,
   labPresetDefaults,
   labPresetName,
@@ -59,9 +64,13 @@ type Selection =
 const rangeText = (bound: number | null) =>
   bound !== null ? String(bound) : '';
 
-/** The range a result for this marker starts from: its latest result's, else the marker's. */
-const startingRange = (marker: LabMarker) =>
-  effectiveLabRange(marker.latest, marker);
+/** A printed range with no unit belongs only to its original result. */
+const startingValues = (marker: LabMarker) => {
+  const unit = marker.latest?.unit ?? marker.unit;
+  return unit.trim()
+    ? { unit, ...effectiveLabRange(marker.latest, marker) }
+    : { unit: '', low: null, high: null };
+};
 
 const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t, i18n } = useTranslation();
@@ -102,8 +111,7 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
       : null
   );
   const [unit, setUnit] = useState('');
-  const [lowText, setLowText] = useState('');
-  const [highText, setHighText] = useState('');
+  const [bounds, setBounds] = useState({ unit: '', low: '', high: '' });
   const [valueText, setValueText] = useState('');
   const [date, setDate] = useState(getTodayDate());
   const [notes, setNotes] = useState('');
@@ -118,10 +126,6 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
       ? markers.find((m) => m.markerId === selection.id)
       : undefined;
 
-  // What the form filled in last, so a range left over from another unit can
-  // be told apart from one the person typed.
-  const [prefill, setPrefill] = useState<LabFormPrefill | null>(null);
-
   const applyDefaults = (next: {
     unit: string;
     low: number | null;
@@ -132,27 +136,22 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
       low: rangeText(next.low),
       high: rangeText(next.high),
     };
-    setPrefill(filled);
+    setBounds(filled);
     setUnit(filled.unit);
-    setLowText(filled.low);
-    setHighText(filled.high);
   };
 
   // Changing the unit of a range the form filled in invalidates that range.
-  const settledRange = dropStalePrefilledRange(
-    { unit, low: lowText, high: highText },
-    prefill,
-    selection?.kind === 'builtin' ? selection.key : null
+  const aliases = useLabMarkerAliases();
+  const sourceKey = selection?.kind === 'builtin' ? selection.key : null;
+  const alias = resolveLabMarkerAlias(aliases.data ?? [], null, sourceKey);
+  const destinationKey = alias ? alias.marker_key : sourceKey;
+  const rangeKey = labPrefillUnitKey(
+    sourceKey,
+    aliases.isSuccess ? destinationKey : null
   );
-  const handleUnitCommitted = () => {
-    const base = prefill;
-    const edited =
-      base !== null && (lowText !== base.low || highText !== base.high);
-    setLowText(settledRange.low);
-    setHighText(settledRange.high);
-    // A range the person edited is theirs from here on, so it must never be
-    // taken for the form's own fill-in on a later unit change.
-    setPrefill(edited ? null : { unit, ...settledRange });
+  const settledRange = labRangeForUnit(bounds, unit, rangeKey);
+  const editRange = (low: string, high: string) => {
+    setBounds({ unit: settledRange.unit, low, high });
   };
 
   // The form is filled in from the marker's latest result and the profile's
@@ -170,12 +169,7 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const fillBuiltin = (chosen: LabMarkerPreset) => {
     const earlier = markers.find((m) => m.markerKey === chosen.key);
     if (earlier?.latest) {
-      const range = startingRange(earlier);
-      applyDefaults({
-        unit: earlier.latest.unit || chosen.unit,
-        low: range.low,
-        high: range.high,
-      });
+      applyDefaults(startingValues(earlier));
       return;
     }
     const defaults = labPresetDefaults(chosen, sex);
@@ -187,8 +181,7 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const fillCustom = (chosen: LabMarker) => {
-    const range = startingRange(chosen);
-    applyDefaults({ unit: chosen.unit, low: range.low, high: range.high });
+    applyDefaults(startingValues(chosen));
   };
 
   const chooseBuiltin = (chosen: LabMarkerPreset) => {
@@ -439,7 +432,15 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 <TextInput
                   value={unit}
                   onChangeText={setUnit}
-                  onEndEditing={handleUnitCommitted}
+                  onEndEditing={() => {
+                    if (
+                      !bounds.unit.trim() &&
+                      unit.trim() &&
+                      (bounds.low || bounds.high)
+                    ) {
+                      setBounds({ ...bounds, unit: unit.trim() });
+                    }
+                  }}
                   placeholder={t('labs.unit', { defaultValue: 'Unit' })}
                   placeholderTextColor={textMuted}
                   autoCapitalize="none"
@@ -459,8 +460,8 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
               </Text>
               <View className="flex-row items-center gap-2">
                 <TextInput
-                  value={lowText}
-                  onChangeText={setLowText}
+                  value={settledRange.low}
+                  onChangeText={(low) => editRange(low, settledRange.high)}
                   keyboardType={numberKeyboard}
                   placeholder={t('labs.rangeLow', { defaultValue: 'Low' })}
                   placeholderTextColor={textMuted}
@@ -470,8 +471,8 @@ const LabResultAddScreen: React.FC<Props> = ({ navigation, route }) => {
                   })}
                 />
                 <TextInput
-                  value={highText}
-                  onChangeText={setHighText}
+                  value={settledRange.high}
+                  onChangeText={(high) => editRange(settledRange.low, high)}
                   keyboardType={numberKeyboard}
                   placeholder={t('labs.rangeHigh', { defaultValue: 'High' })}
                   placeholderTextColor={textMuted}

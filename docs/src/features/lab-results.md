@@ -18,7 +18,9 @@ If **Save** stays grey, the date or the value is empty. That is the one thing to
 
 The unit and range start from your last result for that marker, or from the built-in default. Labs differ, so use the range printed on your report: it is saved with that result.
 
-Each result keeps its own unit and range, and is judged against the range it came with. Units are never converted, so a result in another unit is listed but not drawn on the chart.
+Changing to a different unit clears both range fields, even if you edited one. Enter the bounds for the new unit before saving.
+
+**The chart** uses the unit of the newest numeric result with a recorded unit in the selected history. Results with a different or missing unit stay in the list. Sparky never converts units. If a custom marker and all its results have no unit, the chart shows those numbers together. Each result uses its own range first. If it has none, the marker's range applies when the units match, including for a unitless custom marker.
 
 ### Fasting
 
@@ -49,7 +51,7 @@ The Lab results page has two views: **By marker** (one row per marker, with its 
 - Tap a row's name to pick another marker or correct its unit and range, then press **Done**. On the web, click the name, use **Change** to pick the marker and press **Apply**, or **Cancel** to leave the row as it was. **Save** stays off while a row's form is open. A row read as "Fasting Glucose (飯前血糖)" can go to the built-in Fasting Glucose this way. The unit and range printed on the report stay; the marker's own range fills in only when the report printed none, and not once you clear the unit. A unit can be up to 40 characters.
 - Two results for the same marker in one report are blocked. Picking another marker for one of them unblocks it.
 - A name longer than 120 characters cannot become a new marker: pick a marker for it, or add it under a shorter name.
-- A unit that differs from earlier results shows a warning.
+- A unit that differs from earlier results shows a warning. If a scanned report omits the unit, it stays blank unless Sparky confirms the built-in **BUN/Creatinine Ratio** or you select it. That marker uses **ratio**. You can correct or clear the unit before saving.
 
 Nothing is saved until you confirm, and the report file itself is not kept. A report saves in one step: if it fails, none of it is stored. If the connection drops while saving, the review locks and **Save** again sends the same report, which is stored once. Opening or scanning the report again starts a new import, so check the list before you import it twice. AI import needs a provider in **Settings → AI Service**.
 

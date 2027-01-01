@@ -16,14 +16,11 @@ import {
 import {
   LAB_MARKER_PRESETS,
   buildLabMarkers,
-  effectiveLabRange,
-  labHistoryPoints,
+  labMarkerHistory,
   labMarkerQueryFromId,
   labMergeDestinations,
-  labPlottedResults,
   labResultStatus,
   labSexFromGender,
-  matchesLabFastingFilter,
   withLabMarkerNames,
   type LabFastingFilter,
   type LabMarker,
@@ -131,35 +128,23 @@ const Labs = () => {
   const deleteImportsMutation = useDeleteLabImports();
 
   const allResults = history.data ?? [];
-  // The filter shows once any result of the marker has the flag set.
-  const hasFasting = allResults.some((r) => r.fasting != null);
-  const results = hasFasting
-    ? allResults.filter((r) => matchesLabFastingFilter(r, fastingFilter))
-    : allResults;
-  const plotted = selected
-    ? labPlottedResults(results, selected.unit, selected.ref_range_unit)
-    : [];
-  const points = selected
-    ? labHistoryPoints(results, selected.unit, selected.ref_range_unit)
-    : [];
-  const notPlotted =
-    results.filter((r) => r.value_numeric !== null).length - plotted.length;
-  const range = selected
-    ? effectiveLabRange(plotted[plotted.length - 1] ?? null, {
-        ref_range_low: selected.ref_range_low,
-        ref_range_high: selected.ref_range_high,
-        ref_range_unit: selected.ref_range_unit,
-        markerKey: selected.markerKey,
-      })
-    : { low: null, high: null };
+  const {
+    results,
+    hasFasting,
+    points,
+    notPlotted,
+    lastPlotted,
+    range,
+    fallback,
+    unitless,
+  } = labMarkerHistory(allResults, selected, fastingFilter);
+  const chartUnit = lastPlotted?.unit ?? '';
 
   const statusLabel = (result: LabResultResponse, marker: LabMarker) => {
-    const status = labResultStatus(result, {
-      ref_range_low: marker.ref_range_low,
-      ref_range_high: marker.ref_range_high,
-      ref_range_unit: marker.ref_range_unit,
-      markerKey: marker.markerKey,
-    });
+    const status = labResultStatus(
+      result,
+      marker === selected ? fallback : marker
+    );
     if (status === 'unknown') return null;
     const text =
       status === 'low'
@@ -377,7 +362,7 @@ const Labs = () => {
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-4">
-                    {formatLabRange(range.low, range.high, selected.unit) && (
+                    {formatLabRange(range.low, range.high, chartUnit) && (
                       <p className="text-sm text-muted-foreground">
                         {t(
                           'labs.referenceRange',
@@ -386,7 +371,7 @@ const Labs = () => {
                             range: formatLabRange(
                               range.low,
                               range.high,
-                              selected.unit
+                              chartUnit
                             ),
                           }
                         )}
@@ -431,10 +416,10 @@ const Labs = () => {
                           'Could not load your lab results.'
                         )}
                       </p>
-                    ) : (
+                    ) : !points.length && notPlotted ? null : (
                       <LabMarkerChart
                         points={points}
-                        unit={selected.unit}
+                        unit={chartUnit}
                         low={range.low}
                         high={range.high}
                       />
@@ -446,9 +431,9 @@ const Labs = () => {
                             {t('labs.chartOtherUnits', {
                               count: notPlotted,
                               defaultValue_one:
-                                '{{count}} result in another unit is not plotted.',
+                                '{{count}} result with a missing or different unit is not plotted.',
                               defaultValue_other:
-                                '{{count}} results in other units are not plotted.',
+                                '{{count}} results with missing or different units are not plotted.',
                             })}
                           </p>
                         )}
@@ -465,6 +450,16 @@ const Labs = () => {
                                 <div>
                                   <div className="text-sm font-medium">
                                     {labResultText(result)}
+                                    {result.value_numeric !== null &&
+                                      !unitless &&
+                                      !result.unit.trim() && (
+                                        <span className="ml-2 text-xs text-muted-foreground">
+                                          {t(
+                                            'labs.unknownUnit',
+                                            'Unit missing'
+                                          )}
+                                        </span>
+                                      )}
                                   </div>
                                   <div className="text-xs text-muted-foreground">
                                     {result.entry_date}

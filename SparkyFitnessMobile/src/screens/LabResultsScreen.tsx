@@ -189,7 +189,7 @@ const LabResultsScreen: React.FC<Props> = ({ navigation }) => {
               <View className="bg-surface rounded-xl overflow-hidden">
                 {markers.map((marker, index) => {
                   const row = marker.latest;
-                  const unit = row?.unit || marker.unit;
+                  const unit = row?.unit ?? marker.unit;
                   const status = row ? labResultStatus(row, marker) : 'unknown';
                   const { low, high } = effectiveLabRange(row, marker);
                   const range = formatLabRange(low, high, unit);

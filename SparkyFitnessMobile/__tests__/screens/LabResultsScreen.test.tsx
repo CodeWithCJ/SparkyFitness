@@ -71,6 +71,29 @@ describe('LabResultsScreen', () => {
     jest.mocked(useDeleteLabImports).mockReturnValue({ mutate } as never);
   });
 
+  it('displays printed bounds without borrowing a missing unit from the marker', () => {
+    jest.mocked(useLabMarkers).mockReturnValue({
+      markers: [
+        {
+          ...marker,
+          latest: {
+            ...marker.latest,
+            unit: '',
+            ref_range_low: 3,
+            ref_range_high: 6,
+          },
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    } as never);
+    const { getByText, queryByText } = render(
+      <LabResultsScreen navigation={navigation} route={route} />
+    );
+    expect(getByText(/3 - 6$/)).toBeTruthy();
+    expect(queryByText(/3 - 6 %/)).toBeNull();
+  });
+
   it('offers to import a report when there are no results, and when there are', () => {
     const empty = render(
       <LabResultsScreen navigation={navigation} route={route} />

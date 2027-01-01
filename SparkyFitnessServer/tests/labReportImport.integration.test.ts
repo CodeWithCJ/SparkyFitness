@@ -108,6 +108,88 @@ describe.runIf(RUN)('lab report imports', () => {
       ],
     });
 
+  it('uses collection time for both the current draw and its comparison unit', async () => {
+    const user = randomUUID();
+    await db.query(
+      'INSERT INTO public."user" (id,email,email_verified) VALUES ($1,$2,true)',
+      [user, user + '@example.test']
+    );
+    try {
+      for (const [collected_time, unit] of [
+        ['12:00', ''],
+        ['10:40', 'mmol/L'],
+        ['08:02', 'mg/dL'],
+      ]) {
+        await createLabReport(user, {
+          entry_date: '2026-06-12',
+          collected_time,
+          client_request_id: randomUUID(),
+          results: [{ marker_key: 'glucose', unit, value_numeric: 1 }],
+        });
+      }
+      const latest = await listLatestLabResults(user);
+      expect(latest).toHaveLength(1);
+      expect(latest[0]).toMatchObject({
+        unit: '',
+        latest_numeric_unit: 'mmol/L',
+      });
+    } finally {
+      await db.query('DELETE FROM public."user" WHERE id=$1', [user]);
+    }
+  });
+
+  it('keeps the most recent numeric unit separate from the latest result per marker', async () => {
+    const record = (date: string, unit: string, numeric = true) =>
+      createLabResult(otherUserId, {
+        marker_key: 'glucose',
+        entry_date: date,
+        source: 'manual',
+        unit,
+        ...(numeric ? { value_numeric: 1 } : { value_text: 'Pending' }),
+      });
+    await record('2026-01-02', 'mg/dL');
+    await record('2026-01-01', 'mmol/L');
+    await record('2026-01-03', 'other', false);
+    const blank = await record('2026-01-04', '');
+    await createLabResult(otherUserId, {
+      custom_marker_name: 'Unqualified',
+      entry_date: '2026-01-05',
+      source: 'manual',
+      unit: '',
+      value_numeric: 4,
+    });
+    const latest = await listLatestLabResults(otherUserId);
+    expect(latest.find((row) => row.marker_key === 'glucose')).toMatchObject({
+      id: blank!.id,
+      unit: '',
+      latest_numeric_unit: 'mg/dL',
+      has_unit_history: true,
+    });
+    expect(latest.find((row) => row.custom_marker_id)).toMatchObject({
+      unit: '',
+      latest_numeric_unit: null,
+      has_unit_history: false,
+    });
+    // A text observation still establishes that the marker has had a unit.
+    await createLabResult(otherUserId, {
+      custom_marker_name: 'Unqualified',
+      entry_date: '2026-01-01',
+      source: 'manual',
+      unit: 'mg/dL',
+      value_text: 'trace',
+    });
+    expect(
+      (await listLatestLabResults(otherUserId)).find(
+        (row) => row.custom_marker_id
+      )
+    ).toMatchObject({
+      unit: '',
+      latest_numeric_unit: null,
+      has_unit_history: true,
+    });
+    expect(await listLatestLabResults(userId)).toEqual([]);
+  });
+
   it('saves the report and every result, tagged with the report', async () => {
     const saved = await importReport();
 

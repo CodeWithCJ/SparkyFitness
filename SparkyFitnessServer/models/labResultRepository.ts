@@ -288,14 +288,29 @@ export async function listLatestLabResults(
   const client = await getClient(userId, authenticatedUserId);
   try {
     const result = await client.query(
-      `SELECT DISTINCT ON (COALESCE(marker_key, custom_marker_id::text)) r.*, p.collected_time
-       ${resultFrom}
-       WHERE r.user_id = $1
-       ORDER BY COALESCE(marker_key, custom_marker_id::text),
-                ${resultOrder}`,
+      `WITH history AS (
+         SELECT r.*, p.collected_time,
+                COALESCE(marker_key, custom_marker_id::text) AS marker,
+                row_number() OVER (ORDER BY ${resultOrder}) AS recency,
+                CASE WHEN r.value_numeric IS NOT NULL AND r.unit ~ '[^[:space:]]'
+                     THEN btrim(r.unit) END AS numeric_unit
+         ${resultFrom}
+         WHERE r.user_id = $1
+       )
+       SELECT DISTINCT ON (marker) *,
+              bool_or(unit ~ '[^[:space:]]') OVER (PARTITION BY marker) AS has_unit_history,
+              first_value(numeric_unit) OVER (
+                PARTITION BY marker ORDER BY numeric_unit IS NULL, recency
+              ) AS latest_numeric_unit
+       FROM history
+       ORDER BY marker, recency`,
       [userId]
     );
-    return result.rows.map(mapRowToResult);
+    return result.rows.map((row: Record<string, unknown>) => ({
+      ...mapRowToResult(row),
+      latest_numeric_unit: toStringOrNull(row.latest_numeric_unit),
+      has_unit_history: row.has_unit_history === true,
+    }));
   } finally {
     client.release();
   }

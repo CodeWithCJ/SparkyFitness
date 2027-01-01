@@ -1,12 +1,15 @@
 // The import planner is shared with the web app.
 export {
+  labImportAliases,
   labImportBody,
   labImportEditFromForm,
+  labImportRowDraft,
   labImportMarkerSource,
   labImportSearchStart,
   labImportUnitTooLong,
   labMarkerAliasLookups,
   planLabImport,
+  rememberLabImportUnits,
   previewLabImportRow,
   type LabImportBlock,
   type LabImportEdit,

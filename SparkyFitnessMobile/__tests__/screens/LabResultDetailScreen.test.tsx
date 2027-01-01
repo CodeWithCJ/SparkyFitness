@@ -47,6 +47,7 @@ const marker = {
   markerId: null,
   name: 'HbA1c',
   unit: '%',
+  ref_range_unit: '%',
   ref_range_low: 4,
   ref_range_high: 5.6,
   latest: null,
@@ -130,7 +131,9 @@ describe('LabResultDetailScreen', () => {
     const { getByText } = render(
       <LabResultDetailScreen navigation={navigation} route={route} />
     );
-    expect(getByText('1 result in another unit is not plotted.')).toBeTruthy();
+    expect(
+      getByText('1 result with a missing or different unit is not plotted.')
+    ).toBeTruthy();
   });
 
   it('draws the reference band from the newest plotted result, not an excluded latest', () => {
@@ -181,7 +184,41 @@ describe('LabResultDetailScreen', () => {
     expect(chart.props.refRangeHigh).toBe(99);
   });
 
-  it('leaves the reference band off when nothing plotted has compatible bounds', () => {
+  it('does not label a blank result with the preset or use it as the chart scale', () => {
+    jest.mocked(useLabHistory).mockReturnValue({
+      data: [
+        result({
+          id: 'new',
+          entry_date: '2026-09-12',
+          value_numeric: 5,
+          unit: '',
+          ref_range_low: 3,
+          ref_range_high: 6,
+        }),
+        result({
+          id: 'old',
+          entry_date: '2026-06-01',
+          value_numeric: 38,
+          unit: 'mmol/mol',
+        }),
+      ],
+      isLoading: false,
+      isError: false,
+    } as never);
+    const { getAllByText, queryByText, UNSAFE_root } = render(
+      <LabResultDetailScreen navigation={navigation} route={route} />
+    );
+    expect(getAllByText('5')).toHaveLength(2);
+    expect(queryByText('5 %')).toBeNull();
+    expect(queryByText(/3 - 6 %/)).toBeNull();
+    const chart = UNSAFE_root.findByType('LabHistoryChart' as never);
+    expect(chart.props.points).toEqual([
+      expect.objectContaining({ value: 38 }),
+    ]);
+    expect(chart.props.refRangeLow).toBeNull();
+  });
+
+  it('shows history and the exclusion note without an empty chart when every point lacks a unit', () => {
     jest.mocked(useLabMarkers).mockReturnValue({
       markers: [{ ...marker, unit: 'mg/dL', ref_range_unit: 'mg/dL' }],
     } as never);
@@ -200,12 +237,14 @@ describe('LabResultDetailScreen', () => {
       isError: false,
       refetch: jest.fn(),
     } as never);
-    const { UNSAFE_root } = render(
+    const { UNSAFE_root, getByText, getAllByText } = render(
       <LabResultDetailScreen navigation={navigation} route={route} />
     );
-    const chart = UNSAFE_root.findByType('LabHistoryChart' as never);
-    expect(chart.props.refRangeLow).toBeNull();
-    expect(chart.props.refRangeHigh).toBeNull();
+    expect(UNSAFE_root.findAllByType('LabHistoryChart' as never)).toHaveLength(
+      0
+    );
+    expect(getAllByText('2.6')).toHaveLength(2);
+    expect(getByText(/1 result with a missing or different unit/)).toBeTruthy();
   });
 
   it('says nothing when every result shares the unit', () => {

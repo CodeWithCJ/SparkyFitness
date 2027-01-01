@@ -191,6 +191,10 @@ export const labResultResponseSchema = z.object({
   value_numeric: z.number().nullable(),
   value_text: z.string().nullable(),
   unit: z.string(),
+  /** Only on /latest. For comparisons, never a substitute for this result's unit. */
+  latest_numeric_unit: z.string().nullable().optional(),
+  /** Only on /latest. Includes text results and rows outside the history page. */
+  has_unit_history: z.boolean().optional(),
   ref_range_low: z.number().nullable(),
   ref_range_high: z.number().nullable(),
   lab_name: z.string().nullable(),

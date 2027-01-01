@@ -9,6 +9,7 @@ import {
 } from '../../src/hooks/useLabReportImport';
 import { pickLabReportPdf } from '../../src/services/labReportPicker';
 import { ApiError } from '../../src/services/api/errors';
+import { labImportRowDraft } from '../../src/utils/labReportImport';
 import { buildLabMarkers } from '../../src/utils/labResults';
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -51,10 +52,13 @@ jest.mock('../../src/components/FormScreenChrome', () => {
   };
 });
 let mockMarkers: unknown[] = [];
-let mockAliases: Partial<LabMarkerAliasResponse>[] = [];
+let mockAliases: Partial<LabMarkerAliasResponse>[] | undefined = [];
 jest.mock('../../src/hooks/useLabResults', () => ({
   useLabMarkers: () => ({ markers: mockMarkers }),
-  useLabMarkerAliases: () => ({ data: mockAliases }),
+  useLabMarkerAliases: () => ({
+    isSuccess: mockAliases !== undefined,
+    data: mockAliases,
+  }),
   useLabMarkerNames: () => ({ data: [] }),
 }));
 jest.mock('../../src/hooks/useProfile', () => ({
@@ -636,6 +640,141 @@ describe('LabReportImportScreen', () => {
       isError: false,
       reset: jest.fn(),
     } as never);
+
+  it.each(['initial', 'late', 'while editing', 'never'])(
+    'uses the first verified scale across alias failures (verified: %s)',
+    async (verified) => {
+      if (verified !== 'initial') mockAliases = undefined;
+      scanGives({
+        ...scanned.report,
+        results: [
+          {
+            name: 'BUN/Creatinine Ratio',
+            marker_key: 'bun_creatinine_ratio',
+            value: 16,
+            unit: '',
+            ref_low: 9,
+            ref_high: 25,
+          },
+        ],
+      });
+      const utils = await openReview();
+      const refresh = () =>
+        utils.rerender(
+          <LabReportImportScreen navigation={navigation} route={route} />
+        );
+      if (verified === 'late') {
+        mockAliases = [];
+        refresh();
+      }
+      if (mockAliases) expect(utils.getByText('ratio')).toBeTruthy();
+      mockAliases = undefined;
+      refresh();
+      fireEvent.press(utils.getByLabelText('Edit BUN/Creatinine Ratio'));
+      const { row, edit } = jest.mocked(navigation as { navigate: jest.Mock })
+        .navigate.mock.calls[0][1];
+      expect(row.unit).toBe('');
+      if (verified === 'while editing') {
+        // The review may learn the scale after navigation passed its snapshot.
+        mockAliases = [];
+        refresh();
+        expect(utils.getByText('ratio')).toBeTruthy();
+        mockAliases = undefined;
+        refresh();
+      }
+      const { next } = labImportRowDraft(
+        row,
+        edit,
+        { unit: 'mg/L' },
+        { unverified: [] }
+      );
+      utils.rerender(
+        <LabReportImportScreen
+          navigation={navigation}
+          route={
+            {
+              params: { rowEdit: { key: row.key, edit: next, value: '16' } },
+            } as never
+          }
+        />
+      );
+      fireEvent.press(utils.getByText('save-bar'));
+      await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
+      expect(importAsync.mock.calls[0][0].results[0]).toMatchObject({
+        unit: 'mg/L',
+        ref_range_low: verified === 'never' ? 9 : null,
+        ref_range_high: verified === 'never' ? 25 : null,
+      });
+    }
+  );
+
+  it('does not reuse an inferred scale for the same row in a different report', async () => {
+    scanGives({
+      ...scanned.report,
+      results: [
+        {
+          name: 'BUN/Creatinine Ratio',
+          marker_key: 'bun_creatinine_ratio',
+          value: 16,
+          unit: '',
+          ref_low: 9,
+          ref_high: 25,
+        },
+      ],
+    });
+    const utils = await openReview();
+    expect(utils.getByText('ratio')).toBeTruthy();
+    mockAliases = undefined;
+    fireEvent.press(utils.getByText('Choose a different report'));
+    fireEvent.press(utils.getByText('Choose a PDF'));
+    await waitFor(() => expect(utils.getByText('Date of test')).toBeTruthy());
+    fireEvent.press(utils.getByText('save-bar'));
+    await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
+    expect(importAsync.mock.calls[0][0].results[0]).toMatchObject({
+      unit: '',
+      ref_range_low: 9,
+      ref_range_high: 25,
+    });
+  });
+
+  it.each(['unavailable', 'resolved', 'merged'])(
+    'infers a blank ratio unit only for a confirmed built-in (aliases: %s)',
+    async (state) => {
+      const key = 'bun_creatinine_ratio';
+      if (state === 'unavailable') mockAliases = undefined;
+      if (state === 'merged')
+        mockAliases = [
+          {
+            alias_name: null,
+            alias_marker_key: key,
+            marker_key: null,
+            custom_marker_id: 'other',
+          },
+        ];
+      scanGives({
+        ...scanned.report,
+        results: [
+          {
+            name: 'BUN/Creatinine Ratio',
+            marker_key: key,
+            value: 16,
+            unit: '',
+            ref_low: null,
+            ref_high: null,
+          },
+        ],
+      });
+      const { getByText } = await openReview();
+      fireEvent.press(getByText('save-bar'));
+      await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
+      const ratio = state === 'resolved';
+      expect(importAsync.mock.calls[0][0].results[0]).toMatchObject({
+        unit: ratio ? 'ratio' : '',
+        ref_range_low: ratio ? 10 : null,
+        ref_range_high: ratio ? 20 : null,
+      });
+    }
+  );
 
   it('uses merged names that had not loaded when the file was picked', async () => {
     mockAliases = [

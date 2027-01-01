@@ -2,8 +2,9 @@ import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   labImportBody,
-  labMarkerAliasLookups,
+  labImportAliases,
   planLabImport,
+  rememberLabImportUnits,
   isDayString,
   todayInZone,
   type ImportLabReportBody,
@@ -78,13 +79,13 @@ const LabImportDialog = ({
   const [results, setResults] = useState<LabReportScanResult[] | null>(null);
   // Marker, unit and range corrections made in the review, by row key.
   const [edits, setEdits] = useState<Record<string, LabImportEdit>>({});
-  // The row whose form is open.
-  const [editing, setEditing] = useState<string | null>(null);
+  // Keep the opening scale even if a refetch changes the live preview.
+  const [editing, setEditing] = useState<LabImportRow | null>(null);
   const aliases = useLabMarkerAliases();
   const markerNames = useLabMarkerNames();
   const aliasLookups = useMemo(
-    () => labMarkerAliasLookups(aliases.data ?? [], markerNames.data ?? []),
-    [aliases.data, markerNames.data]
+    () => labImportAliases(aliases.data, markerNames.data, aliases.isSuccess),
+    [aliases.isSuccess, aliases.data, markerNames.data]
   );
   const plannedRows = useMemo(
     () =>
@@ -117,6 +118,10 @@ const LabImportDialog = ({
   // The rows that body was made from. A locked review shows them, so a marker
   // refetched in the meantime does not show a range the retry does not send.
   const [sentRows, setSentRows] = useState<LabImportRow[] | null>(null);
+  if (plannedRows && !locked) {
+    const remembered = rememberLabImportUnits(plannedRows, edits);
+    if (remembered !== edits) setEdits(remembered);
+  }
   const rows = (locked && sentRows) || plannedRows;
   // While a save is under way, or after one that may have been stored, the
   // rows cannot be changed: the report being saved is the one on screen.
@@ -196,10 +201,10 @@ const LabImportDialog = ({
         labels,
         sex,
         {},
-        labMarkerAliasLookups(aliasList.data ?? [], nameList.data ?? [])
+        labImportAliases(aliasList.data, nameList.data, aliasList.isSuccess)
       );
       setResults(response.report.results);
-      setEdits({});
+      setEdits(rememberLabImportUnits(planned, {}));
       setEditing(null);
       // randomUUID needs HTTPS; generateClientId falls back to
       // getRandomValues, so a plain-HTTP self-host gets a key too. Without any
@@ -290,7 +295,7 @@ const LabImportDialog = ({
             {rows
               ? t(
                   'labs.import.editHintWeb',
-                  "Check the values against your report. Click a name to change its marker, unit or range. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none."
+                  'Check each value, unit and reference range against your report. Select a measurement to correct it. Results without a unit stay in history. They appear on the chart only when a custom marker and all its results have no unit.'
                 )
               : t(
                   'labs.import.introWeb',
@@ -437,10 +442,10 @@ const LabImportDialog = ({
                       type="button"
                       className="block max-w-full truncate text-left font-medium hover:underline"
                       disabled={frozen}
-                      aria-expanded={editing === row.key}
+                      aria-expanded={editing?.key === row.key}
                       onClick={() =>
                         setEditing((open) =>
-                          open === row.key ? null : row.key
+                          open?.key === row.key ? null : row
                         )
                       }
                       aria-label={t('labs.import.editRow', 'Edit {{name}}', {
@@ -497,7 +502,7 @@ const LabImportDialog = ({
                     inputMode="decimal"
                     // While the row's form is open, its value is changed there.
                     disabled={
-                      frozen || row.blocked !== null || editing === row.key
+                      frozen || row.blocked !== null || editing?.key === row.key
                     }
                     value={values[row.key] ?? ''}
                     aria-label={t(
@@ -515,11 +520,11 @@ const LabImportDialog = ({
                     }
                   />
                   <span className="w-20 text-sm text-muted-foreground">
-                    {row.unit}
+                    {row.unit || t('labs.unknownUnit', 'Unit missing')}
                   </span>
-                  {editing === row.key && !frozen && (
+                  {editing?.key === row.key && !frozen && (
                     <LabImportRowEditor
-                      row={row}
+                      row={editing}
                       edit={edits[row.key] ?? {}}
                       value={values[row.key] ?? ''}
                       markers={markers}

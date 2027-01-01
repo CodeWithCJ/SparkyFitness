@@ -7,6 +7,7 @@ import {
 } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { buildLabMarkers, importLabReportBodySchema } from '@workspace/shared';
+import { labKeys } from '@/api/keys/labs';
 import { HttpApiError } from '@/api/api';
 import * as labApi from '@/api/Labs/labResultsApi';
 import { toast } from '@/hooks/use-toast';
@@ -68,7 +69,7 @@ const scanResponse = {
 const renderDialog = (
   latest = [result({ marker_key: 'ldl', unit: 'mg/dL', value_numeric: 120 })]
 ) => {
-  const { Wrapper } = wrapper();
+  const { Wrapper, client } = wrapper();
   const onOpenChange = jest.fn();
   const markers = buildLabMarkers([], latest, {}, null);
   render(
@@ -81,7 +82,7 @@ const renderDialog = (
     />,
     { wrapper: Wrapper }
   );
-  return { onOpenChange };
+  return { onOpenChange, client };
 };
 
 const pick = (file: File) =>
@@ -89,7 +90,11 @@ const pick = (file: File) =>
     target: { files: [file] },
   });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  api.listLabMarkerAliases.mockResolvedValue([]);
+  api.listLabMarkerNames.mockResolvedValue([]);
+});
 
 describe('LabImportDialog', () => {
   it('reads a report, blocks a duplicate marker, warns on a unit change and saves the rest', async () => {
@@ -764,6 +769,199 @@ describe('LabImportDialog', () => {
 
     expect(await screen.findAllByText('Built-in')).toHaveLength(3);
     expect(screen.getByText('New marker')).toBeInTheDocument();
+  });
+
+  it.each(['never', 'before opening', 'after opening'])(
+    'clears untouched printed bounds after correcting an inferred ratio unit (alias refresh fails %s)',
+    async (failure) => {
+      api.scanLabReport.mockResolvedValue({
+        report: {
+          ...scanResponse.report,
+          results: [
+            {
+              name: 'BUN/Creatinine Ratio',
+              marker_key: 'bun_creatinine_ratio',
+              value: 16,
+              unit: '',
+              ref_low: 9,
+              ref_high: 25,
+            },
+          ],
+        },
+      });
+      api.importLabReport.mockResolvedValue({
+        report: {} as never,
+        results: [result()],
+      });
+      const { client } = renderDialog();
+      pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+      const edit = async () =>
+        fireEvent.click(
+          await screen.findByRole('button', {
+            name: 'Edit BUN/Creatinine Ratio',
+          })
+        );
+      const failRefresh = async () => {
+        api.listLabMarkerAliases.mockRejectedValueOnce(new Error('Offline'));
+        await act(async () => {
+          await client.refetchQueries({ queryKey: labKeys.aliases() });
+        });
+      };
+      await screen.findByText('ratio');
+      if (failure === 'before opening') {
+        await failRefresh();
+        await screen.findByText('Unit missing');
+      }
+      await edit();
+      if (failure !== 'before opening') {
+        expect(screen.getByLabelText('Unit')).toHaveValue('ratio');
+        expect(screen.getByLabelText('Low')).toHaveValue('9');
+        expect(screen.getByLabelText('High')).toHaveValue('25');
+      }
+      if (failure === 'after opening') await failRefresh();
+      if (failure !== 'never') {
+        await waitFor(() =>
+          expect(screen.getByLabelText('Unit')).toHaveValue('')
+        );
+      }
+      fireEvent.change(screen.getByLabelText('Unit'), {
+        target: { value: 'mg/L' },
+      });
+      expect(screen.getByLabelText('Low')).toHaveValue('');
+      expect(screen.getByLabelText('High')).toHaveValue('');
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await edit();
+      expect(screen.getByLabelText('Unit')).toHaveValue('mg/L');
+      expect(screen.getByLabelText('Low')).toHaveValue('');
+      expect(screen.getByLabelText('High')).toHaveValue('');
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      fireEvent.click(screen.getByRole('button', { name: /Save 1 result/ }));
+      await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(1));
+      expect(first(api.importLabReport.mock.calls)[0].results[0]).toMatchObject(
+        {
+          unit: 'mg/L',
+          ref_range_low: null,
+          ref_range_high: null,
+        }
+      );
+    }
+  );
+
+  it.each([false, true])(
+    'binds a partial correction to a late ratio lookup (applied first: %s)',
+    async (applied) => {
+      api.listLabMarkerAliases.mockRejectedValue(new Error('Offline'));
+      api.scanLabReport.mockResolvedValue({
+        report: {
+          ...scanResponse.report,
+          results: [
+            {
+              name: 'BUN/Creatinine Ratio',
+              marker_key: 'bun_creatinine_ratio',
+              value: 16,
+              unit: '',
+              ref_low: 9,
+              ref_high: 25,
+            },
+          ],
+        },
+      });
+      api.importLabReport.mockResolvedValue({
+        report: {} as never,
+        results: [result()],
+      });
+      const { client } = renderDialog();
+      pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+      const edit = async () =>
+        fireEvent.click(
+          await screen.findByRole('button', {
+            name: 'Edit BUN/Creatinine Ratio',
+          })
+        );
+      const apply = () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      const refresh = async () =>
+        act(async () => {
+          await client.refetchQueries({ queryKey: labKeys.aliases() });
+        });
+      await edit();
+      expect(screen.getByLabelText('Unit')).toHaveValue('');
+      fireEvent.change(screen.getByLabelText('Low'), {
+        target: { value: '7' },
+      });
+      if (applied) apply();
+      api.listLabMarkerAliases.mockResolvedValueOnce([]);
+      await refresh();
+      await screen.findByText('ratio');
+      await refresh();
+      await screen.findByText('Unit missing');
+      if (applied) await edit();
+      fireEvent.change(screen.getByLabelText('Unit'), {
+        target: { value: 'mg/L' },
+      });
+      expect(screen.getByLabelText('Low')).toHaveValue('');
+      expect(screen.getByLabelText('High')).toHaveValue('');
+      fireEvent.change(screen.getByLabelText('Low'), {
+        target: { value: '6' },
+      });
+      apply();
+      fireEvent.click(screen.getByRole('button', { name: /Save 1 result/ }));
+      await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(1));
+      expect(first(api.importLabReport.mock.calls)[0].results[0]).toMatchObject(
+        { unit: 'mg/L', ref_range_low: 6, ref_range_high: null }
+      );
+    }
+  );
+
+  it('keeps edited sodium bounds through typing and reopening equivalent units', async () => {
+    api.scanLabReport.mockResolvedValue({
+      report: {
+        ...scanResponse.report,
+        results: [
+          {
+            name: 'Sodium',
+            marker_key: 'sodium',
+            value: 140,
+            unit: 'mEq/L',
+            ref_low: 135,
+            ref_high: 145,
+          },
+        ],
+      },
+    });
+    api.importLabReport.mockResolvedValue({
+      report: {} as never,
+      results: [result()],
+    });
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+    const edit = async () =>
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Edit Sodium' })
+      );
+    const apply = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    const type = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await edit();
+    type('Low', '136');
+    type('High', '144');
+    type('Unit', 'm');
+    expect(screen.getByLabelText('Low')).toHaveValue('');
+    type('Unit', 'mmol/L');
+    expect(screen.getByLabelText('Low')).toHaveValue('136');
+    apply();
+    await edit();
+    type('Unit', 'mEq/L');
+    expect(screen.getByLabelText('High')).toHaveValue('144');
+    apply();
+    fireEvent.click(screen.getByRole('button', { name: /Save 1 result/ }));
+    await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(1));
+    expect(first(api.importLabReport.mock.calls)[0].results[0]).toMatchObject({
+      unit: 'mEq/L',
+      ref_range_low: 136,
+      ref_range_high: 144,
+    });
   });
 
   it('moves a result to a built-in marker and saves the corrected range', async () => {

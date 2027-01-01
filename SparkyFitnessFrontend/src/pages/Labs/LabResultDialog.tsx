@@ -2,7 +2,10 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   LAB_MARKER_PRESETS,
-  dropStalePrefilledRange,
+  labRangeForUnit,
+  resolveLabMarkerAlias,
+  labMarkerAliasLookups,
+  labPrefillUnitKey,
   labPresetDefaults,
   isDayString,
   todayInZone,
@@ -24,9 +27,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { useSaveLabResult } from '@/hooks/Labs/useLabResults';
+import {
+  useLabMarkerAliases,
+  useLabMarkerNames,
+  useSaveLabResult,
+} from '@/hooks/Labs/useLabResults';
 import { exactLabValue, exactRangeBound, labNumber } from './labFormat';
 import LabMarkerSearch, { type LabMarkerSearchChoice } from './LabMarkerSearch';
+import { LabUnitNotice } from './LabUnitNotice';
 import { LabFastingControl } from './LabFastingControl';
 
 interface LabResultDialogProps {
@@ -59,6 +67,8 @@ const LabResultDialog = ({
   const { t } = useTranslation();
   const { timezone } = usePreferences();
   const saveResult = useSaveLabResult();
+  const aliases = useLabMarkerAliases();
+  const names = useLabMarkerNames();
 
   // The unit and range a new result starts from: the marker's latest result,
   // else the preset's (the profile's sex picks the range), else the marker's.
@@ -100,7 +110,7 @@ const LabResultDialog = ({
         high: existing.ref_range_high,
       };
     }
-    return source;
+    return source.unit.trim() ? source : { unit: '', low: null, high: null };
   };
 
   const initialPick = (): Picked | null => {
@@ -132,36 +142,41 @@ const LabResultDialog = ({
   const [date, setDate] = useState(result?.entry_date ?? todayInZone(timezone));
   const [value, setValue] = useState(text(result?.value_numeric));
   const [unit, setUnit] = useState(result?.unit ?? initial.seed?.unit ?? '');
-  const [low, setLow] = useState(
-    text(result ? result.ref_range_low : initial.seed?.low)
-  );
-  const [high, setHigh] = useState(
-    text(result ? result.ref_range_high : initial.seed?.high)
-  );
+  // An unknown unit can be filled in without losing the report's bounds.
+  // Changing a known unit hides incompatible bounds before submission.
+  const [bounds, setBounds] = useState(() => ({
+    unit,
+    low: text(result ? result.ref_range_low : initial.seed?.low),
+    high: text(result ? result.ref_range_high : initial.seed?.high),
+  }));
+  const markerKey = picked?.kind === 'builtin' ? picked.key : null;
+  // A new result can be redirected by a merge. A preset interval is
+  // portable only if both the source and destination accept the unit change.
+  const alias =
+    result || !picked || picked.kind === 'custom'
+      ? null
+      : resolveLabMarkerAlias(
+          labMarkerAliasLookups(aliases.data ?? [], names.data ?? []),
+          picked.kind === 'new' ? picked.name : null,
+          markerKey
+        );
+  const destinationKey = alias ? alias.marker_key : markerKey;
+  // While a merge is unresolved, still warn using the known marker history,
+  // but only carry bounds across universally equivalent spellings.
+  const rangeKey =
+    !result && picked?.kind === 'builtin' && !aliases.isSuccess
+      ? null
+      : destinationKey;
+  const {
+    low,
+    high,
+    unit: boundsUnit,
+  } = labRangeForUnit(bounds, unit, labPrefillUnitKey(markerKey, rangeKey));
   const [labName, setLabName] = useState(result?.lab_name ?? '');
   const [notes, setNotes] = useState(result?.notes ?? '');
   const [fasting, setFasting] = useState<boolean | null>(
     result?.fasting ?? null
   );
-  // What the unit and range were filled in with. Editing a saved result starts
-  // from its own values, so changing only the unit drops a range that belonged
-  // to the old one.
-  const [prefill, setPrefill] = useState<{
-    unit: string;
-    low: string;
-    high: string;
-  } | null>(() => {
-    const from = result
-      ? {
-          unit: result.unit,
-          low: result.ref_range_low,
-          high: result.ref_range_high,
-        }
-      : initial.seed;
-    return from
-      ? { unit: from.unit, low: text(from.low), high: text(from.high) }
-      : null;
-  });
   const [error, setError] = useState<string | null>(null);
   // The numbers the fields were filled in with, so a field left untouched is
   // saved as that exact number rather than re-read from its formatted text.
@@ -185,9 +200,7 @@ const LabResultDialog = ({
     };
     setOrigin((prev) => ({ ...prev, low: source.low, high: source.high }));
     setUnit(seed.unit);
-    setLow(seed.low);
-    setHigh(seed.high);
-    setPrefill(seed);
+    setBounds(seed);
   };
 
   const submit = async () => {
@@ -230,14 +243,6 @@ const LabResultDialog = ({
       return;
     }
 
-    // A range filled in for one unit is not saved under another unit.
-    const range = dropStalePrefilledRange(
-      { unit, low, high },
-      prefill,
-      picked?.kind === 'builtin' ? picked.key : null
-    );
-    const rangeLow = exactRangeBound(range.low, origin.low);
-    const rangeHigh = exactRangeBound(range.high, origin.high);
     const common = {
       entry_date: date,
       // Left out for a text-only result, so its text is kept.
@@ -245,8 +250,8 @@ const LabResultDialog = ({
       // A number typed for a result saved as text replaces that text.
       ...(!textOnly && result?.value_text != null ? { value_text: null } : {}),
       unit: unit.trim(),
-      ref_range_low: rangeLow.ok ? rangeLow.value : null,
-      ref_range_high: rangeHigh.ok ? rangeHigh.value : null,
+      ref_range_low: lowBound.value,
+      ref_range_high: highBound.value,
       lab_name: labName.trim() || null,
       notes: notes.trim() || null,
       fasting,
@@ -348,6 +353,14 @@ const LabResultDialog = ({
                     id="lab-unit"
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
+                    onBlur={() => {
+                      if (
+                        !bounds.unit.trim() &&
+                        unit.trim() &&
+                        (bounds.low || bounds.high)
+                      )
+                        setBounds({ ...bounds, unit: unit.trim() });
+                    }}
                   />
                 </div>
                 <div className="space-y-1">
@@ -359,6 +372,18 @@ const LabResultDialog = ({
                   />
                 </div>
               </div>
+              <LabUnitNotice
+                marker={picked}
+                markers={markers}
+                destinationKey={destinationKey}
+                comparisonKey={rangeKey}
+                customId={
+                  alias?.custom_marker_id ??
+                  (picked?.kind === 'custom' ? picked.id : null)
+                }
+                saved={result}
+                unit={unit}
+              />
               <div className="space-y-1">
                 <Label>
                   {t('labs.rangeOptional', 'Reference range (optional)')}
@@ -369,14 +394,18 @@ const LabResultDialog = ({
                     placeholder={t('labs.rangeLow', 'Low')}
                     inputMode="decimal"
                     value={low}
-                    onChange={(e) => setLow(e.target.value)}
+                    onChange={(e) =>
+                      setBounds({ unit: boundsUnit, low: e.target.value, high })
+                    }
                   />
                   <Input
                     aria-label={t('labs.rangeHigh', 'High')}
                     placeholder={t('labs.rangeHigh', 'High')}
                     inputMode="decimal"
                     value={high}
-                    onChange={(e) => setHigh(e.target.value)}
+                    onChange={(e) =>
+                      setBounds({ unit: boundsUnit, low, high: e.target.value })
+                    }
                   />
                 </div>
                 <p className="text-xs text-muted-foreground">

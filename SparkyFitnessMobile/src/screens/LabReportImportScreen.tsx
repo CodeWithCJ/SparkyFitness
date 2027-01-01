@@ -59,8 +59,9 @@ import {
 import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
   labImportBody,
-  labMarkerAliasLookups,
+  labImportAliases,
   planLabImport,
+  rememberLabImportUnits,
   type LabImportBlock,
   type LabImportEdit,
   type LabImportRow,
@@ -157,8 +158,8 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   useFocusEffect(closeIfFeatureOff);
 
   const aliasLookups = useMemo(
-    () => labMarkerAliasLookups(aliases.data ?? [], names.data ?? []),
-    [aliases.data, names.data]
+    () => labImportAliases(aliases.data, names.data, aliases.isSuccess),
+    [aliases.isSuccess, aliases.data, names.data]
   );
   const plannedRows = useMemo(
     () =>
@@ -174,6 +175,10 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         : [],
     [report, markers, labels, sex, edits, aliasLookups]
   );
+  if (report && !report.locked) {
+    const remembered = rememberLabImportUnits(plannedRows, edits);
+    if (remembered !== edits) setEdits(remembered);
+  }
   const rows = (report?.locked && report.sentRows) || plannedRows;
 
   // The report on screen, for a save that finishes after another was chosen.
@@ -190,7 +195,16 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
     setAppliedRowEdit(rowEdit);
     // A form still open when the review was locked brings nothing back.
     if (rowEdit && !report?.locked && !importReport.isPending) {
-      setEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.edit }));
+      // A lookup can succeed in the review while the row screen is open.
+      setEdits((prev) => {
+        const firstUnit = prev[rowEdit.key]?.firstUnit;
+        return {
+          ...prev,
+          [rowEdit.key]: firstUnit
+            ? { ...rowEdit.edit, firstUnit }
+            : rowEdit.edit,
+        };
+      });
       setValueEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.value }));
     }
   }

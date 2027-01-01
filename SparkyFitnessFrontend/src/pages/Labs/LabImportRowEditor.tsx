@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  labImportEditFromForm,
+  labImportRowDraft,
   labImportMarkerSource,
   labImportSearchStart,
   labImportUnitTooLong,
@@ -10,7 +10,7 @@ import {
   type LabImportMarkerChoice,
   type LabImportRow,
   type LabMarker,
-  type LabMarkerAliasLookup,
+  type LabImportAliases,
   type LabMarkerLabels,
   type LabSex,
 } from '@workspace/shared';
@@ -54,7 +54,7 @@ interface LabImportRowEditorProps {
   labels: LabMarkerLabels;
   sex: LabSex | null;
   /** The merged and renamed names the review itself was planned with. */
-  aliases: readonly LabMarkerAliasLookup[];
+  aliases: LabImportAliases;
   onApply: (edit: LabImportEdit, value: string) => void;
   onCancel: () => void;
 }
@@ -85,16 +85,28 @@ const LabImportRowEditor = ({
   // range follow the marker, so a range filled in for one unit is not kept
   // under another.
   const [unit, setUnit] = useState<string | undefined>();
-  const [range, setRange] = useState<{ low: string; high: string }>();
-
-  const next = labImportEditFromForm(edit, { marker, unit, range });
-  // While the typed range is not valid, the rest still shows what it brings.
+  const [draftRange, setDraftRange] = useState<{
+    unit: string;
+    low: string;
+    high: string;
+  }>();
+  const { range, next, previewEdit, boundDraft } = labImportRowDraft(
+    row,
+    edit,
+    {
+      marker,
+      unit,
+      range: draftRange,
+    },
+    aliases
+  );
+  if (boundDraft) setDraftRange(boundDraft);
   const preview = previewLabImportRow(
     row,
     markers,
     labels,
     sex,
-    next ?? labImportEditFromForm(edit, { marker, unit }) ?? edit,
+    previewEdit,
     aliases
   );
   const shownRange = range ?? {
@@ -188,7 +200,13 @@ const LabImportRowEditor = ({
             id={`${id}-low`}
             inputMode="decimal"
             value={shownRange.low}
-            onChange={(e) => setRange({ ...shownRange, low: e.target.value })}
+            onChange={(e) =>
+              setDraftRange({
+                ...shownRange,
+                unit: preview.unit,
+                low: e.target.value,
+              })
+            }
           />
         </div>
         <div className="space-y-1">
@@ -197,7 +215,13 @@ const LabImportRowEditor = ({
             id={`${id}-high`}
             inputMode="decimal"
             value={shownRange.high}
-            onChange={(e) => setRange({ ...shownRange, high: e.target.value })}
+            onChange={(e) =>
+              setDraftRange({
+                ...shownRange,
+                unit: preview.unit,
+                high: e.target.value,
+              })
+            }
           />
         </div>
       </div>
