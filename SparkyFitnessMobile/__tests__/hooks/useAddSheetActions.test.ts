@@ -233,6 +233,51 @@ describe('useAddSheetActions handleAddJournal', () => {
   });
 });
 
+describe('useAddSheetActions handleAddBloodPressure', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isReady.mockReturnValue(true);
+  });
+
+  it('opens a blank Blood Pressure reading', () => {
+    renderActions().handleAddBloodPressure();
+
+    expect(dispatch).toHaveBeenCalledWith(
+      CommonActions.navigate({ name: 'BloodPressureAdd', params: {} })
+    );
+  });
+});
+
+describe('useAddSheetActions handleAddLabResult', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isReady.mockReturnValue(true);
+  });
+
+  it('opens a blank Lab Result entry with no marker chosen', () => {
+    renderActions().handleAddLabResult();
+
+    expect(dispatch).toHaveBeenCalledWith(
+      CommonActions.navigate({ name: 'LabResultAdd', params: {} })
+    );
+  });
+});
+
+describe('useAddSheetActions handleImportLabResult', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isReady.mockReturnValue(true);
+  });
+
+  it('opens the lab report import flow', () => {
+    renderActions().handleImportLabResult();
+
+    expect(dispatch).toHaveBeenCalledWith(
+      CommonActions.navigate({ name: 'LabReportImport', params: undefined })
+    );
+  });
+});
+
 describe('useAddSheetActions handleOpenCycle', () => {
   beforeEach(() => {
     jest.clearAllMocks();

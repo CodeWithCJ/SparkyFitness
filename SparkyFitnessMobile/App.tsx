@@ -521,6 +521,9 @@ function AppContent() {
     handleAddMindfulness,
     handleAddOralCare,
     handleAddBowel,
+    handleAddBloodPressure,
+    handleAddLabResult,
+    handleImportLabResult,
     handleCopyFromYesterday,
     handleRecordActivity,
     handleAskSparky,
@@ -2061,6 +2064,9 @@ function AppContent() {
           onAddMindfulness={handleAddMindfulness}
           onAddOralCare={handleAddOralCare}
           onAddBowel={handleAddBowel}
+          onAddBloodPressure={handleAddBloodPressure}
+          onAddLabResult={handleAddLabResult}
+          onImportLabResult={handleImportLabResult}
           onCopyFromYesterday={handleCopyFromYesterday}
           onRecordActivity={handleRecordActivity}
           onAskSparky={handleAskSparky}

@@ -36,6 +36,8 @@ export const ADD_MENU_ITEM_KEYS = [
   'mindfulness',
   'oralCare',
   'bowel',
+  'bloodPressure',
+  'labResults',
   'copyFromYesterday',
   'askSparky',
   'syncHealth',
@@ -82,6 +84,8 @@ export const ADD_MENU_ITEM_FEATURES: Partial<
   oralCare: 'oralCare',
   bowel: 'bowelTracking',
   mindfulness: 'mindfulness',
+  bloodPressure: 'bloodPressure',
+  labResults: 'labResults',
 };
 
 /** How many big cards the sheet has room for: two rows of two. */
@@ -154,6 +158,9 @@ export const ADD_MENU_ITEM_LABELS: Record<
     t('addSheet.mindfulness', { defaultValue: 'Mindfulness' }),
   oralCare: (t) => t('addSheet.oralCare', { defaultValue: 'Oral care' }),
   bowel: (t) => t('addSheet.bowel', { defaultValue: 'Bowel movement' }),
+  bloodPressure: (t) =>
+    t('addSheet.bloodPressure', { defaultValue: 'Blood Pressure' }),
+  labResults: (t) => t('addSheet.labResults', { defaultValue: 'Lab Results' }),
   copyFromYesterday: (t) =>
     t('addSheet.copyFromYesterday', { defaultValue: 'Copy from yesterday' }),
   askSparky: (t) => t('addSheet.askSparky', { defaultValue: 'Ask Sparky' }),
@@ -195,6 +202,8 @@ export const ADD_MENU_ITEM_ICONS: Record<AddMenuItemKey, IconName> = {
   mindfulness: 'exercise-yoga',
   oralCare: 'oral-care',
   bowel: 'bowel',
+  bloodPressure: 'blood-pressure',
+  labResults: 'lab-results',
   copyFromYesterday: 'copy',
   askSparky: 'sparkles',
   syncHealth: 'sync',
@@ -221,6 +230,8 @@ export const ADD_MENU_ITEM_TINTS: Record<AddMenuItemKey, AddMenuItemTint> = {
   mindfulness: 'sky',
   oralCare: 'sky',
   bowel: 'amber',
+  bloodPressure: 'red',
+  labResults: 'violet',
   copyFromYesterday: 'sky',
   askSparky: 'accent',
   syncHealth: 'accent',
@@ -261,6 +272,8 @@ export const ADD_MENU_ITEM_ROW_STYLES: Record<AddMenuItemKey, AddMenuRowStyle> =
     mindfulness: 'compact',
     oralCare: 'list',
     bowel: 'list',
+    bloodPressure: 'list',
+    labResults: 'list',
     copyFromYesterday: 'list',
     askSparky: 'action',
     syncHealth: 'action',
