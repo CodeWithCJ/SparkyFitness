@@ -1,3 +1,4 @@
+import { reapplyActivityEdits } from './activityEditService.js';
 import {
   computeTimeInZones,
   instantHourMinute,
@@ -927,6 +928,8 @@ async function importFitFiles(
       )
     );
   }
+  // Importing a file again writes the whole recording back over a trim.
+  await reapplyActivityEdits(targetUserId, actingUserId);
   const created = results.filter((r) => r.status === 'created').length;
   const updated = results.filter((r) => r.status === 'updated').length;
   const skipped = results.filter((r) => r.status === 'skipped').length;

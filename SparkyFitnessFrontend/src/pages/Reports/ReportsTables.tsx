@@ -52,6 +52,8 @@ import {
   bodyWeightOnDay,
   entryCaloriesCounted,
   isBodyweightModality,
+  isMetricStoredLengthUnit,
+  isMetricStoredWeightUnit,
   isRawSeriesCategory,
   measuredRestSeconds,
   resolveExerciseModality,
@@ -1088,12 +1090,12 @@ const ReportsTables = ({
                         {holdsRawSeries
                           ? t('reportsTables.rawSeriesValue', 'Value')
                           : t('reportsTables.value', 'Value ({{value}})', {
-                              value: ['kg', 'lbs', 'st_lbs'].includes(
-                                category.measurement_type.toLowerCase()
+                              value: isMetricStoredWeightUnit(
+                                category.measurement_type
                               )
                                 ? weightUnit
-                                : ['cm', 'inches', 'ft_in'].includes(
-                                      category.measurement_type.toLowerCase()
+                                : isMetricStoredLengthUnit(
+                                      category.measurement_type
                                     )
                                   ? measurementUnit
                                   : healthMetricUnitLabel(
@@ -1119,11 +1121,11 @@ const ReportsTables = ({
                           formattedHour = `${hour.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
                         }
 
-                        const isWeight = ['kg', 'lbs', 'st_lbs'].includes(
-                          category.measurement_type.toLowerCase()
+                        const isWeight = isMetricStoredWeightUnit(
+                          category.measurement_type
                         );
-                        const isHeight = ['cm', 'inches', 'ft_in'].includes(
-                          category.measurement_type.toLowerCase()
+                        const isHeight = isMetricStoredLengthUnit(
+                          category.measurement_type
                         );
 
                         const numericValue = parseFloat(measurement.value);

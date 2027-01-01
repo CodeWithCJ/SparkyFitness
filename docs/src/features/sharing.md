@@ -12,6 +12,8 @@ Three ways to share: with people, with apps, and as a file you keep.
 
 **The Achievements leaderboard**, once you join it, shows the name you chose, your level and your XP. See [Achievements](/features/achievements).
 
+**A copy of a meal** goes to anyone you send its link: they add their own copy, foods included, and can change it without touching yours. See [Meals](/features/food/meals#share-a-copy-with-someone).
+
 **Public foods and exercises** are visible to everyone using the server.
 
 | Where | The control |

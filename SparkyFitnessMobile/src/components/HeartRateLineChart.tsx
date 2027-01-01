@@ -13,6 +13,7 @@ import {
 } from './charts/chartFormatting';
 import LineSeriesMark from './charts/LineSeriesMark';
 import { StatTile } from './charts/StatTile';
+import ChartTitleRow from './charts/ChartTitleRow';
 import type {
   HealthTrendDateRange,
   HeartRateDataPoint,
@@ -32,6 +33,8 @@ type HeartRateLineChartProps = {
   averageRestingHr?: number | null;
   minRestingHr?: number | null;
   maxRestingHr?: number | null;
+  /** Opens this chart's own detailed report. Omitted hides the link. */
+  onSeeMore?: () => void;
 };
 
 const X_TICK_COUNT: Record<HealthTrendDateRange, number> = {
@@ -64,6 +67,7 @@ const HeartRateLineChart: React.FC<HeartRateLineChartProps> = ({
   averageRestingHr,
   minRestingHr,
   maxRestingHr,
+  onSeeMore,
 }) => {
   const { t } = useTranslation();
   const font = useChartFont(CHART_LABEL_FONT_SIZE);
@@ -132,9 +136,12 @@ const HeartRateLineChart: React.FC<HeartRateLineChartProps> = ({
 
   return (
     <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">
-      <Text className="text-text-primary text-lg font-semibold mb-2">
-        {t('charts.heartRate.title', { defaultValue: 'Resting Heart Rate' })}
-      </Text>
+      <ChartTitleRow
+        title={t('charts.heartRate.title', {
+          defaultValue: 'Resting Heart Rate',
+        })}
+        onSeeMore={onSeeMore}
+      />
 
       {/* Average Stat Tile */}
       {averageRestingHr ? (

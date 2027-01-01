@@ -47,7 +47,7 @@ from personal_api import (
     PersonalApiRateLimitError,
     exchange_api_key,
 )
-from strength import build_strength_workout
+from strength import build_strength_workout, garmin_matches
 from workout_publish import (
     publish_workout,
     publish_workout_on_days,
@@ -1387,11 +1387,16 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                     # day's Garmin sleep before storing it: a nap alone must
                     # not stand for a day whose night failed to load. A
                     # summary that says there was no nap saves the call.
+                    # The Personal API has no naps endpoint.
                     nap_seconds = (
                         (sleep_data_raw or {}).get("dailySleepDTO") or {}
                     ).get("napTimeSeconds")
                     night_loaded = len(health_data["sleep"]) > sleep_rows_before
-                    if night_loaded and (nap_seconds is None or nap_seconds > 0):
+                    if (
+                        night_loaded
+                        and not _is_personal_api(garmin)
+                        and (nap_seconds is None or nap_seconds > 0)
+                    ):
                         try:
                             health_data["sleep"].extend(
                                 project_naps(
@@ -2683,6 +2688,7 @@ async def push_strength_workout(request_data: PushStrengthWorkoutRequest):
             "status": "success",
             **published,
             "unmatched": unmatched,
+            "matches": garmin_matches([e.name for e in request_data.exercises]),
             "new_tokens": json.loads(garmin.client.dumps()),
         }
     except GarminConnectAuthenticationError as error:
@@ -2754,7 +2760,14 @@ async def push_strength_plan(request_data: PushStrengthPlanRequest):
                 safe_garmin_workout_call,
                 lock_key=f"{request_data.user_id}:{workout['workoutName']}",
             )
-            results.append({"name": item.name, **published, "unmatched": unmatched})
+            results.append(
+                {
+                    "name": item.name,
+                    **published,
+                    "unmatched": unmatched,
+                    "matches": garmin_matches([e.name for e in item.exercises]),
+                }
+            )
         return {
             "status": "success",
             "results": results,

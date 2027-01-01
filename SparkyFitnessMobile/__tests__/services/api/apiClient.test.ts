@@ -730,6 +730,22 @@ describe('apiFetch error handling', () => {
       expect(logged()).not.toContain('glucose');
       expect(logged()).toContain('422');
     });
+
+    test('leaves an expected answer out of the log', async () => {
+      const get = (expectedStatus: number) =>
+        apiFetch({
+          endpoint: '/api/x',
+          serviceName: 's',
+          operation: 'get',
+          expectedStatus,
+        });
+      failWith('none');
+      await expect(get(422)).rejects.toMatchObject({ statusCode: 422 });
+      expect(addLog).not.toHaveBeenCalled();
+      failWith('none');
+      await expect(get(404)).rejects.toBeInstanceOf(ApiError);
+      expect(addLog).toHaveBeenCalled();
+    });
   });
 
   // Regression (#1353): the native HTTP cache (iOS CFNetwork / Android OkHttp)

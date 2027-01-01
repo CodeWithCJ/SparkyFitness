@@ -17,11 +17,15 @@ import { useTodayOnFocus } from './useTodayOnFocus';
  * `rangeProps` spreads straight onto `ReportScreenLayout`; `window` is what the report's
  * hook loads and what its charts and counts use. Today comes from `useTodayOnFocus`, so a
  * preset window left open past midnight does not stay on yesterday.
+ *
+ * `initialRange`, when given, opens on that range instead of the saved default -- a
+ * caller that already had its own range in view (the Health Trends pager) passing it
+ * along rather than forcing the report back to the Customize default.
  */
-export function useReportCustomization() {
+export function useReportCustomization(initialRange?: ReportRange) {
   const defaultRange = useAppPreferencesStore((s) => s.reportDefaultRange);
   const hiddenSections = useAppPreferencesStore((s) => s.hiddenReportSections);
-  const [range, setRange] = useState<ReportRange>(defaultRange);
+  const [range, setRange] = useState<ReportRange>(initialRange ?? defaultRange);
   const [customRange, setCustomRange] = useState<CustomRange | null>(null);
   const today = useTodayOnFocus();
   const window = useMemo(

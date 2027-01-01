@@ -24,6 +24,7 @@ import {
 import {
   addDays,
   findProgram,
+  isPausedDay,
   planMinutes,
   programOutline,
   RUN_PROGRAMS,
@@ -34,6 +35,7 @@ import {
   type RunProgram,
   type RunProgramAdjustment,
   programRunForDate,
+  type TimeOffDays,
 } from '@workspace/shared';
 
 /** A program's name: the person's own for a custom one, else the built-in's. */
@@ -431,6 +433,8 @@ export interface RunSchedule {
   days: number[];
   startDay: string | null;
   endDay: string | null;
+  /** Time off: nothing falls on these days. */
+  pauses?: readonly TimeOffDays[];
 }
 
 interface Props {
@@ -635,11 +639,14 @@ const RunProgramCard: React.FC<Props> = ({
         runDays: schedule.days,
         startDay: schedule.startDay,
         endDay: schedule.endDay,
+        pauses: schedule.pauses,
       },
       doneDay,
       today,
       date: today,
     }) !== null;
+  // Nothing is due on a day off, so the card does not push a workout either.
+  const dayOff = isPausedDay(today, schedule.pauses);
 
   if (status.finished) {
     return (
@@ -831,14 +838,14 @@ const RunProgramCard: React.FC<Props> = ({
       ) : null}
       <View className="mt-4">
         <Button
-          variant={selected || prominent ? 'primary' : 'outline'}
+          variant={selected || (prominent && !dayOff) ? 'primary' : 'outline'}
           onPress={onSelect}
         >
           {selected
             ? t('recordActivity.program.using', {
                 defaultValue: 'Using this workout',
               })
-            : (startLabel ??
+            : ((dayOff ? undefined : startLabel) ??
               t('recordActivity.program.doThis', {
                 defaultValue: 'Do this workout',
               }))}
@@ -900,17 +907,22 @@ const RunProgramCard: React.FC<Props> = ({
                   defaultValue:
                     'Starts {{date}}. Nothing shows in the Diary before then.',
                 })
-              : hasStart
-                ? t('recordActivity.program.startDayPast', {
-                    date: dayLabel(schedule.startDay as string),
+              : dayOff
+                ? t('recordActivity.program.startDayOff', {
                     defaultValue:
-                      'Started {{date}}. Your next workout is scheduled from today.',
+                      'Your next workout waits until your time off ends.',
                   })
-                : t('recordActivity.program.startDayToday', {
-                    date: dayLabel(today),
-                    defaultValue:
-                      'Starts today, {{date}}. Pick a later date if you want to begin then.',
-                  })}
+                : hasStart
+                  ? t('recordActivity.program.startDayPast', {
+                      date: dayLabel(schedule.startDay as string),
+                      defaultValue:
+                        'Started {{date}}. Your next workout is scheduled from today.',
+                    })
+                  : t('recordActivity.program.startDayToday', {
+                      date: dayLabel(today),
+                      defaultValue:
+                        'Starts today, {{date}}. Pick a later date if you want to begin then.',
+                    })}
           </Text>
           <View className="flex-row mt-2">
             <InlineLink onPress={() => calendarRef.current?.present()}>

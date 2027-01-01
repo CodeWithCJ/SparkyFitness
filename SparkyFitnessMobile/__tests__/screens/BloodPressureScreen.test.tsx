@@ -137,6 +137,23 @@ describe('BloodPressureScreen', () => {
     );
   });
 
+  it('opens on the day range it was sent, not the default 30', () => {
+    mockRange([]);
+    const { getByRole } = render(
+      <BloodPressureScreen
+        navigation={navigation}
+        route={{ params: { initialDays: 7 } } as never}
+      />
+    );
+
+    expect(
+      getByRole('button', { name: '7 days' }).props.accessibilityState.selected
+    ).toBe(true);
+    expect(
+      getByRole('button', { name: '30 days' }).props.accessibilityState.selected
+    ).toBe(false);
+  });
+
   it('closes itself when the feature has been turned off', () => {
     mockRange([]);
     mockFeatures.on = false;

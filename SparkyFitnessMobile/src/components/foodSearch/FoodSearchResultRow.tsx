@@ -8,6 +8,7 @@ import VerifiedBadge from '../VerifiedBadge';
 import FoodResultRow from './FoodResultRow';
 import type { FoodRowSelection } from './FoodResultRow';
 import FoodThumbnail from '../FoodThumbnail';
+import { useFoodResultLayout } from './useFoodResultLayout';
 import { useFoodImageSourceContext } from '../FoodImageSourceProvider';
 import { externalFoodImage } from '../../utils/foodImages';
 import { useOpenLightbox } from '../LightboxProvider';
@@ -54,6 +55,7 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
+  const { stacked, onLayout } = useFoodResultLayout();
   const { preferences } = usePreferences();
   const { carbDisplayBasis } = useFoodLoggingPreferences();
   const useNetCarbs =
@@ -67,7 +69,7 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
   const image = externalFoodImage(item);
   // Sibling thumbnail, not nested in the row's pressable — see FoodResultRow.
   return (
-    <View className="border-b border-border-subtle">
+    <View className="border-b border-border-subtle" onLayout={onLayout}>
       <View className="flex-row items-center">
         <View className="pl-4 py-2">
           <FoodThumbnail
@@ -80,16 +82,17 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
           />
         </View>
         <TouchableOpacity
-          className="flex-1 flex-row justify-between items-center pr-4 py-2"
+          className="flex-1 pr-4 py-2 gap-y-1"
+          style={{ flexDirection: stacked ? 'column' : 'row' }}
           activeOpacity={0.7}
           disabled={loadingFoodId !== null}
           onPress={() => {
             void onSelect(item, providerId);
           }}
         >
-          <View className="flex-1 mx-3">
-            <View className="flex-row items-start gap-1">
-              <Text className="text-text-primary text-base font-medium flex-shrink">
+          <View className={stacked ? 'ml-3' : 'flex-1 mx-3 justify-center'}>
+            <View className="flex-row flex-wrap items-start gap-1">
+              <Text className="text-text-primary text-base font-medium shrink">
                 {item.name}
               </Text>
               {item.provider_verified ? (
@@ -97,9 +100,9 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
               ) : null}
             </View>
             {badge || item.brand ? (
-              <View className="flex-row items-center gap-1.5 mt-0.5">
+              <View className="flex-row flex-wrap items-center gap-1.5 mt-0.5">
                 {badge ? (
-                  <View className="px-1.5 py-0.5 rounded overflow-hidden">
+                  <View className="max-w-full px-1.5 py-0.5 rounded overflow-hidden">
                     <View
                       style={{
                         position: 'absolute',
@@ -187,7 +190,13 @@ export const OnlineResultRow: React.FC<OnlineResultRowProps> = ({
                 </Text>
               ))}
           </View>
-          <View className="items-end">
+          <View
+            className={
+              stacked
+                ? 'ml-3 flex-row flex-wrap gap-x-3 items-baseline'
+                : 'items-end justify-center max-w-[48%]'
+            }
+          >
             {loadingFoodId === item.id ? (
               <ActivityIndicator size="small" color={accentColor} />
             ) : (

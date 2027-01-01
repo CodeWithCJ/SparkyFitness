@@ -306,12 +306,19 @@
       "sparkyAICoach": "Sparky AI Coach",
       "yourPersonalAINutritionAnd": "Your personal AI nutrition and fitness coach.",
       "selectProvider": "Select provider",
-      "clearChatHistory": "Clear chat history",
+      "deleteChat": "Delete chat",
+      "clearCoachChat": "Clear chat",
       "expandChat": "Expand chat",
       "minimizeChat": "Minimize chat",
       "closeChat": "Close chat"
     },
     "sparkyChatInterface": {
+      "checkingArrival": "Something went wrong. Checking whether Sparky got your message…",
+      "attachmentUnreadable": "Could not read an attached file. Remove it, or attach it again.",
+      "messageLost": "Sparky did not get your last message. Please send it again.",
+      "messageUnsure": "Could not check whether Sparky got your last message. Look in its chat before you send it again.",
+      "stillAnswering": "Sparky is still working on this answer…",
+      "stopAnswer": "Stop",
       "chatError": "Chat Error",
       "failedToProcessMessagePlease": "Failed to process message. Please check your AI service settings."
     },
@@ -364,7 +371,7 @@
     "outsideSource": {
       "line": "Used <bold>{{servers}}</bold>. Something look wrong?",
       "delete": "Delete this message",
-      "clear": "Clear chat",
+      "clear": "Delete this conversation",
       "failed": "Could not delete this message. Please try again.",
       "deleteTitle": "Delete this reply?",
       "deleteBody": "This removes the reply from your chat. It does not undo anything Sparky already changed.",
@@ -390,11 +397,35 @@
       "unavailable": "{{server}} did not answer. Try again later.",
       "turnedOff": "{{server}} is turned off for you in AI settings."
     },
-    "clearConfirm": {
-      "title": "Clear chat?",
-      "body": "This permanently deletes your Sparky chat history. This cannot be undone.",
+    "clearCoach": {
+      "title": "Clear this chat?",
+      "body": "This permanently deletes your messages with {{name}}. The coach and its settings stay. This cannot be undone.",
       "cancel": "Cancel",
-      "clear": "Clear"
+      "clear": "Clear",
+      "failed": "Could not clear this chat."
+    },
+    "deleteChat": {
+      "title": "Delete this chat?",
+      "body": "This permanently deletes “{{name}}” and its messages. This cannot be undone.",
+      "cancel": "Cancel",
+      "delete": "Delete"
+    },
+    "list": {
+      "label": "Your chats",
+      "new": "New",
+      "newChat": "New chat",
+      "untitled": "Untitled chat",
+      "empty": "No chats yet. Send a message to start one.",
+      "options": "Options for {{name}}",
+      "rename": "Rename",
+      "delete": "Delete",
+      "renameTitle": "Rename chat",
+      "name": "Chat name",
+      "cancel": "Cancel",
+      "save": "Save",
+      "loadFailed": "Could not load your chats.",
+      "renameFailed": "Could not rename this chat.",
+      "deleteFailed": "Could not delete this chat."
     }
   },
   "runnerRoutines": {
@@ -438,18 +469,28 @@
     "power": "Power"
   },
   "dailyHealthMetrics": {
-    "title": "Daily Wearable Health Summary",
+    "charged": "Charged",
+    "drained": "Drained",
+    "racePredictions": "Race predictions",
+    "runningDetails": "Running details",
+    "recoveryTime": "Recovery: {{val}} h",
+    "recoveryTimeTitle": "Recovery time",
+    "heartRateRecovery": "1 min recovery: {{val}}",
+    "heartRateRecoveryTitle": "1-min HR recovery",
+    "chronicLabel": "chronic",
+    "ratioLabel": "ratio",
+    "title": "Wearable summary",
     "bodyBattery": "Body Battery",
-    "peak": "peak",
-    "low": "low: {{val}}",
+    "peak": "Peak",
+    "lowLabel": "Low",
     "avgStress": "Avg Stress",
+    "maxStress": "Max Stress",
     "max": "Max: {{val}}",
     "restingHr": "Resting HR",
-    "recovery": "Recovery: {{val}}",
-    "vo2Max": "VO2 Max",
-    "fitnessAge": "Fit Age: {{val}}",
+    "vo2Max": "VO₂ Max",
+    "fitnessAge": "Fitness age: {{val}}",
+    "fitnessAgeTitle": "Fitness age",
     "readiness": "Readiness",
-    "recHours": "Rec: {{val}}",
     "trainingLoad": "Training Load",
     "acute": "acute",
     "ratio": "Ratio: {{val}}",
@@ -457,7 +498,7 @@
     "empty": "No wearable data synced for this day.",
     "skinTemp": "Skin Temperature",
     "weekly": "weekly",
-    "low2": "(low: {{val}})",
+    "weeklyDetail": "Weekly: {{val}}",
     "runningFitness": "Running fitness",
     "race5k": "5K",
     "race10k": "10K",
@@ -466,7 +507,9 @@
     "enduranceScore": "Endurance",
     "hillScore": "Hill",
     "lactateThreshold": "Lactate threshold",
-    "bpmUnit": "bpm"
+    "bpmUnit": "bpm",
+    "hoursUnit": "h",
+    "yearsUnit": "years"
   },
   "foodCsvImport": {
     "title": "Import Food Data",
@@ -2033,6 +2076,11 @@
       "empty": "No alternatives found",
       "retry": "Retry",
       "catalogUnavailable": "Free Exercise DB is unavailable, so only your library is shown."
+    },
+    "equipmentLink": {
+      "label": "Bar or machine",
+      "automatic": "Automatic",
+      "hint": "The plate calculator loads this for the exercise. Automatic picks a bar from the equipment."
     },
     "distanceUnit": {
       "label": "Distance unit",
@@ -4281,6 +4329,9 @@
       },
       "injuries": {
         "description": "Follow an injury with 0 to 10 pain ratings beside your running and lifting."
+      },
+      "bowelTracking": {
+        "description": "Log bowel movements with the Bristol scale and see how often and what kind."
       }
     },
     "foodLogging": {
@@ -4435,6 +4486,17 @@
       "aiConversions": "AI-assisted unit conversions",
       "tokenStats": "Show token usage",
       "messageTimestamps": "Show message timestamps"
+    },
+    "weeklyCalorieBudget": {
+      "title": "Weekly calorie budget",
+      "description": "Carry what you ate above or below your targets earlier in the week over the days left. Your week's budget is the sum of its daily targets.",
+      "maxShift": "Largest daily change",
+      "ruleCap": "A day's target never moves by more than this share of its own target, and never goes below your safety floor.",
+      "ruleCycling": "With calorie cycling on, planned high days do not count as going over, and high days take a bigger share of the change than low days.",
+      "ruleWeekStart": "The week starts on your first day of the week (Preferences). Nothing carries into the next week.",
+      "ruleCompleted": "Only finished days count. A day with nothing logged counts as on target, and today's eating moves tomorrow, not today.",
+      "ruleStartsToday": "Turning it on starts from today: earlier days of this week are not counted.",
+      "ruleExercise": "Exercise calories your adjustment mode adds back count on the day you logged them, so a workout is never counted twice."
     },
     "fineli": {
       "dialogTitle": "Finnish Food Database (Fineli) Import",
@@ -5529,7 +5591,6 @@
     "mealsLoadError": "Failed to load meal entries.",
     "updateError": "Failed to update entry.",
     "updateSuccess": "Entry updated.",
-    "wearableHealthSummary": "Daily Wearable Health Summary",
     "entryPhoto": "Photos for this entry",
     "entryPhotoAlt": "Diary entry photo",
     "addEntryPhoto": "Add photo",
@@ -5700,7 +5761,27 @@
       "added": "+{{amount}} {{unit}} from your workouts",
       "stepLabel": "Workout refuel ({{percentage}}% of {{workout}} {{unit}}):"
     },
-    "fromExercise": "+{{grams}} g from exercise"
+    "fromExercise": "+{{grams}} g from exercise",
+    "weeklyBudget": {
+      "title": "Weekly budget",
+      "used": "Used of {{total}}",
+      "remaining": "Remaining",
+      "todayTarget": "Target for this day",
+      "reasonNoDays": "No finished days counted yet this week, so this day keeps its own target.",
+      "reasonOnTrack": "You are on track for the week, so this day keeps its own target.",
+      "daysLeftOne": "1 day left",
+      "daysLeftMany": "{{count}} days left",
+      "reasonUnder": "{{amount}} {{unit}} under so far, spread over {{daysLeft}}: {{shift}} {{unit}} on this day.",
+      "reasonOver": "{{amount}} {{unit}} over so far, spread over {{daysLeft}}: {{shift}} {{unit}} on this day.",
+      "cyclingShare": "High days take a bigger share and low days a smaller one.",
+      "stepLabel": "Weekly budget:",
+      "estimateNoteCycling": "The week total is an estimate: the days left use your calorie cycling plan.",
+      "limitedByCap": "Limited to ±{{percent}}% of your daily target.",
+      "limitedByCapLater": "Limited to ±{{percent}}% of your daily target; the rest stays in the week for the later days.",
+      "limitedByFloor": "A safety floor limited how the change was shared.",
+      "unloggedDays": "{{count}} day(s) with nothing logged count as on target.",
+      "estimateNote": "The week total is an estimate: the days left use this day’s base target ({{base}} {{unit}})."
+    }
   },
   "nutrientGoalDirection": {
     "min": "Min",
@@ -6023,7 +6104,8 @@
       "sleep": "Sleep",
       "symptoms": "Symptoms",
       "oralCare": "Oral care",
-      "bloodPressure": "Blood pressure"
+      "bloodPressure": "Blood pressure",
+      "bowel": "Bowel"
     },
     "noRecentActivity": "No recent activity found.",
     "healthDataImportCSV": {
@@ -7521,7 +7603,24 @@
       "resetZoom": "Reset zoom",
       "windowEvents": "Events in view"
     },
-    "oralCareTab": "Oral care"
+    "oralCareTab": "Oral care",
+    "trim": {
+      "action": "Trim",
+      "title": "Trim activity",
+      "description": "The shaded parts will be removed. You can undo this at any time.",
+      "suggestedTooFast": "The end is faster than a person can run, so the end handle has been placed where that starts.",
+      "suggestedStopped": "The recording stays in one place at the end, so the end handle has been placed where you stopped.",
+      "speedChart": "Speed over time",
+      "start": "Start",
+      "end": "End",
+      "distance": "Distance",
+      "time": "Time",
+      "pace": "Pace",
+      "trimmed": "Trimmed",
+      "undo": "Undo",
+      "failed": "Could not change the activity."
+    },
+    "bowelTab": "Bowel"
   },
   "sleepHealth": {
     "hrvStatus": "HRV Status",
@@ -8074,6 +8173,15 @@
     }
   },
   "customCategoryManager": {
+    "hidden": "Hidden",
+    "showAgain": "Show again",
+    "removeTitle": "Hide or delete {{name}}?",
+    "removeMessage": "Hide this category to keep its history and remove it from new check-ins. You can show it again later. Deleting it also removes its history.",
+    "hide": "Hide (keep history)",
+    "deleteWithHistory": "Delete including history",
+    "permanentTitle": "Delete permanently?",
+    "permanentMessage": "This permanently deletes {{name}} and all measurements logged under it. This cannot be undone.",
+    "deletePermanently": "Delete permanently",
     "addCategoryButton": "Add Category",
     "noCustomCategories": "No custom categories yet. Add one to get started!",
     "editCategoryButton": "Edit",
@@ -8471,7 +8579,8 @@
       "skip": "Skip this step",
       "social": "Share meals and workouts with people on this server",
       "achievements": "XP, levels and badges for what you log",
-      "injuries": "Injuries and how they feel"
+      "injuries": "Injuries and how they feel",
+      "bowelTracking": "Bowel movements"
     },
     "foodSources": {
       "title": "Connect food databases",
@@ -10042,7 +10151,7 @@
     "last90Days": "Last 90 Days",
     "corosWarning": "Note: Daily FIT file downloads are subject to COROS rate limits (up to 50/day; remaining activities are deferred to subsequent syncs). Activity workouts are synced; daily health/sleep metrics are not yet imported.",
     "capturePrivacyNote": "Warning: Raw diagnostic capture files contain your personal activity, GPS track, and health data. Review and redact any sensitive information before sharing.",
-    "polarWarning": "Note: Polar only allows syncing data recorded after you connected your account to SparkyFitness.",
+    "polarWarning": "Note: Polar gives up to 365 days of daily activity and heart rate, but only workouts uploaded after you connected your account to SparkyFitness.",
     "startDate": "Start Date",
     "syncNow": "Start Sync",
     "timeoutWarning": "For large date ranges, the browser may time out, but the server will continue syncing in the background.",
@@ -10242,7 +10351,9 @@
     "mealUnavailable": "Meal unavailable",
     "linkedMealServingMeal": "Linked meal: {{meal}} ({{serving}}) • {{mealType}}",
     "linkedMealServing": "Linked meal: {{meal}} ({{serving}})",
-    "mealNeedsVolume": "Enter the glass volume for a meal drink."
+    "mealNeedsVolume": "Enter the glass volume for a meal drink.",
+    "quickAddToggle": "Show in Quick-Add Drinks",
+    "quickAddHint": "Shows as a one-tap drink button on the Dashboard and Diary. Quick-add presets cannot be the primary water container."
   },
   "homeFasting": {
     "startNew": "Start a New Fast",
@@ -10474,6 +10585,38 @@
     "watts": "W"
   },
   "exerciseAnalytics": {
+    "activityMap": {
+      "title": "Everywhere you have been",
+      "description": "All your GPS activities on one map. The more often you use a street, the stronger its line. Only you can see this.",
+      "loading": "Loading your map...",
+      "error": "Your map could not be loaded. Please try again later.",
+      "empty": "No GPS activities yet. Record one in the mobile app, connect a watch or service, or import a FIT, GPX or TCX file.",
+      "sport": "Sport",
+      "allSports": "All sports",
+      "year": "Year",
+      "allTime": "All time",
+      "recent": "Highlight the last {{days}} days",
+      "hideHome": "Hide my home",
+      "hideHomeNote": "Taking a screenshot? Hide my home leaves out 200 m around where each activity starts and ends. An activity that started somewhere else and passes your home still shows it.",
+      "total_one": "{{activities}} activity, {{distance}}",
+      "total_other": "{{activities}} activities, {{distance}}",
+      "pending_one": "Still adding {{count}} older activity.",
+      "pending_other": "Still adding {{count}} older activities.",
+      "clickHint": "Click a line to see the activities there.",
+      "nothingHere": "No activities there. Click closer to a line.",
+      "here": "Activities here: {{total}}",
+      "sports": {
+        "running": "Running",
+        "cycling": "Cycling",
+        "walking": "Walking",
+        "hiking": "Hiking",
+        "swimming": "Swimming",
+        "rowing": "Rowing",
+        "fitness_equipment": "Gym Cardio",
+        "strength": "Strength",
+        "other": "Other"
+      }
+    },
     "finder": {
       "title": "Activity Interrogation & Distance Search",
       "description": "Query and compare past activities by distance milestones, routes, or keywords (e.g. Half Marathons, 10ks, 5ks).",
@@ -10706,6 +10849,7 @@
     "title": "Quick-Add Drink Presets",
     "description": "One-tap presets for common caffeinated and alcoholic beverages",
     "addFromCatalog": "Add from Catalog",
+    "addCustom": "Add Custom Preset",
     "catalogTitle": "Drink Preset Catalog",
     "catalogDescription": "Choose a preset to add to your quick-add drink buttons.",
     "presetAdded": "Preset added successfully.",
@@ -10840,6 +10984,7 @@
   },
   "adaptiveCoaching": {
     "reasons": {
+      "timeOff": "Lighter for now: you are coming back after time off.",
       "painReported": "Lighter today: you reported pain here last time.",
       "painRepeated": "Lighter today: pain here two sessions running. Consider an alternative.",
       "sessionPain": "Holding weight: you reported discomfort in your last workout.",
@@ -11287,6 +11432,7 @@
     "weeks_other": "{{count}} weeks",
     "days_one": "{{count}} day",
     "days_other": "{{count}} days",
+    "weeksWithOff": "{{weeks}}, {{off}} off",
     "daysPerWeek_one": "Workout days per week, last {{count}} week",
     "daysPerWeek_other": "Workout days per week, last {{count}} weeks",
     "chartLabel": "Workout days per week",
@@ -12588,6 +12734,11 @@
     "photo": "Photo",
     "photoOf": "Photo of {{name}}",
     "photoHint": "One photo per machine. Remove it to choose another.",
+    "plateLoaded": "Plate loaded",
+    "plateLoadedHint": "The plate calculator subtracts the starting weight from the weight you log and splits the plates evenly over the horns.",
+    "baseWeight": "Starting weight ({{unit}})",
+    "baseWeightHint": "What the sled or arms weigh with no plates on. Leave it blank to log plates only.",
+    "weightHorns": "Weight horns you load",
     "failedToSavePhoto": "Failed to save the photo.",
     "stack": {
       "title": "Weight stack",
@@ -12720,6 +12871,83 @@
       "changed": "Your training has changed since. Look for a better week again.",
       "failed": "That did not work. Please try again."
     }
+  },
+  "timeOff": {
+    "line": {
+      "stillOff": "Still taking time off?",
+      "until": "Time off until {{date}}",
+      "since": "Time off since {{date}}",
+      "easy": "Easy training only, when you feel like it.",
+      "better": "No fever for a day, and feeling better?",
+      "welcome": "Welcome back. Take it gently at first?",
+      "returning": "Easing back into training",
+      "liftsUntil": "Lighter strength sessions until {{date}}.",
+      "planned": "Time off planned: {{from}} to {{until}}",
+      "plannedFrom": "Time off planned from {{from}}",
+      "ask": "Taking a break?",
+      "newPlanBelow": "After this long, starting a new plan below is a fair choice too.",
+      "newPlan": "Or start a new plan"
+    },
+    "actions": {
+      "back": "I'm back",
+      "stillOff": "Still off",
+      "extend": "Extend",
+      "change": "Change",
+      "better": "Yes, feeling better",
+      "notYet": "Not yet",
+      "ease": "Come back gently",
+      "skip": "Carry on as planned",
+      "cancel": "Cancel time off",
+      "take": "Take time off",
+      "no": "No"
+    },
+    "past": {
+      "row": "{{from}} to {{until}} · {{reason}}",
+      "remove": "Remove this time off"
+    },
+    "dialog": {
+      "changeTitle": "Change time off",
+      "title": "Take time off",
+      "intro": "Training waits for you and your streak is kept. Food, water and medication carry on as usual.",
+      "why": "Why",
+      "private": "Only you see the reason. People you share with see the days off.",
+      "from": "First day off",
+      "until": "Last day off",
+      "sickRest": "Rest while you are sick. No training is offered until you say you feel better.",
+      "during": "During it",
+      "nothing": "Nothing",
+      "easy": "Easy only",
+      "finishMoves": "Your program stays where it is. It would finish on {{after}} instead of {{before}}.",
+      "placeKept": "Your program stays where it is until you are back.",
+      "raceInside": "Your goal date falls inside this time off, and it does not move.",
+      "pastRace": "Your goal date does not move, so the last workouts no longer fit before it. The program page shows your options.",
+      "garmin": "Workouts already sent to Garmin stay on its calendar.",
+      "save": "Save",
+      "start": "Take time off",
+      "notSure_one": "Not sure yet. Ask me again every {{count}} day.",
+      "notSure_other": "Not sure yet. Ask me again every {{count}} days."
+    },
+    "reason": {
+      "sick": "Sick",
+      "away": "Away",
+      "break": "Just need a break"
+    },
+    "plan": {
+      "oneSetFewer": "Your first strength session has one set fewer.",
+      "halfSetsLighter": "Strength sessions have about half the sets at {{percent}}% of the weight for {{days}} days.",
+      "halfSets": "Strength sessions have about half the sets for {{days}} days.",
+      "runsShorterEasy_one": "Your next workout is {{percent}}% shorter, with no hard parts.",
+      "runsShorterEasy_other": "Your next {{count}} workouts are {{percent}}% shorter, with no hard parts.",
+      "runsShorter_one": "Your next workout is {{percent}}% shorter.",
+      "runsShorter_other": "Your next {{count}} workouts are {{percent}}% shorter.",
+      "runsEasy_one": "Your next workout is an easy one.",
+      "runsEasy_other": "Your next {{count}} workouts are easy ones."
+    },
+    "errors": {
+      "overlap": "You already have time off on some of these days.",
+      "save": "Could not save your time off. Please try again."
+    },
+    "day": "Time off"
   },
   "trainingPrograms": {
     "season": {
@@ -12893,6 +13121,7 @@
       "skip": "Skip",
       "startClear": "Start today",
       "startDay": "First workout",
+      "startDayOff": "Your next workout waits until your time off ends.",
       "startDayPast": "Started {{date}}. Your next workout is scheduled from today.",
       "startDaySet": "Starts {{date}}. Nothing shows in the Diary before then.",
       "startDayToday": "Starts today, {{date}}. Pick a later date if you want to begin then.",
@@ -13167,7 +13396,8 @@
       "food": "Food",
       "training": "Training",
       "bloodPressure": "Blood pressure",
-      "body": "Body"
+      "body": "Body",
+      "bowel": "Bowel"
     },
     "metrics": {
       "mood": "Mood",
@@ -13194,7 +13424,9 @@
       "trainingLoad": "Training load",
       "weightTrend": "Weight trend",
       "steps": "Steps",
-      "vo2Max": "VO2 max"
+      "vo2Max": "VO2 max",
+      "bowelMovements": "Bowel movements",
+      "bristolAverage": "Average Bristol type"
     },
     "metricNouns": {
       "meditated": "meditating"
@@ -13381,7 +13613,9 @@
       "weight": "weight",
       "sleep": "sleep",
       "workouts": "workouts",
-      "meditation": "meditation"
+      "meditation": "meditation",
+      "bowel": "bowel movements",
+      "bristol": "Bristol types"
     },
     "answer": {
       "throughYesterday": "Through yesterday",
@@ -13504,6 +13738,7 @@
     "shortBy": "{{diff}} {{unit}} short of the target",
     "overBy": "{{diff}} {{unit}} over the target",
     "nothingBelow": "The target is lighter than the empty bar, collars included.",
+    "nothingBelowMachine": "The target is lighter than the machine's starting weight.",
     "nothingAbove": "The target is heavier than your plates can load.",
     "tooLarge": "This inventory is too large to search. Remove some plates or pairs.",
     "openForSet": "Plate calculator for set {{setNumber}}",
@@ -13534,10 +13769,20 @@
     "resetToStandard": "Reset to standard",
     "invalid": "Check the weights and pairs: weights have at most 3 decimals, each plate size is listed once, and pairs are whole numbers up to 20.",
     "failedToLoad": "Failed to load your plates and bars.",
+    "changedElsewhere": "Your plates and bars were changed somewhere else after you opened this. Close it and open it again to see them, then make your change again.",
     "failedToSave": "Failed to save plates and bars.",
     "failedToReset": "Failed to reset plates and bars.",
     "saved": "Plates and bars saved.",
-    "reset": "Plates and bars reset."
+    "reset": "Plates and bars reset.",
+    "noPlatesMachine": "No plates, the starting weight alone.",
+    "perHorn": "Plates on each horn",
+    "loadSummaryMachine": "{{perSide}} {{unit}} per horn · {{total}} {{unit}} total",
+    "machineSummary": "{{machine}} · starting weight {{weight}} {{unit}} · {{count}} horns",
+    "baseWeight": "Starting weight {{weight}} {{unit}}",
+    "barOrMachine": "Bar or machine",
+    "rememberForExercise": "Remember for this exercise",
+    "failedToLoadLinks": "Failed to load the bars and machines your exercises use.",
+    "failedToSaveLink": "Failed to save the bar or machine for this exercise."
   },
   "heartRate": {
     "exerciseSession": "Exercise Session",
@@ -14688,12 +14933,7 @@
       "percent": "%",
       "hours": "h",
       "minutes": "min",
-      "days": "days",
-      "ratio": "",
-      "direction": "",
-      "count": "",
-      "flag": "",
-      "phase": ""
+      "days": "days"
     },
     "directions": {
       "toward": "toward your goal",
@@ -15120,7 +15360,8 @@
     "sections": {
       "bloodPressure": "Blood pressure",
       "medications": "Medications",
-      "associations": "Before and after each change"
+      "associations": "Before and after each change",
+      "bowel": "Bowel movements"
     },
     "latestWeek": "Latest 7 days",
     "wholeRange": "All days",
@@ -15154,7 +15395,13 @@
     "noReadings": "No blood pressure readings in these days.",
     "footer": "Self-reported data from SparkyFitness. Not a diagnosis.",
     "chartCaption": "Each day's average, mmHg.",
-    "chartMarks": "A numbered line is a medication change, listed below by its number."
+    "chartMarks": "A numbered line is a medication change, listed below by its number.",
+    "noBowel": "Nothing logged in these days.",
+    "bowelMovements": "Movements",
+    "bowelDays": "Days logged",
+    "bowelNone": "Days marked with none",
+    "bowelFlagged": "Blood, or black or red, logged on:",
+    "bowelNote": "Bristol types: 1-2 hard, 3-4 typical, 5-7 loose. Days with nothing logged are unknown, not zero."
   },
   "bloodPressure": {
     "addTitle": "Log a reading",
@@ -16394,6 +16641,60 @@
       "generic": "The meal planner could not be changed."
     }
   },
+  "splitClock": {
+    "title": "Split clock",
+    "partOfTotal": "Part {{current}} of {{total}}",
+    "transition": "Transition",
+    "total": "Total",
+    "nextUp": "Next: {{name}}",
+    "lastPart": "Last part",
+    "start": "Start",
+    "next": "Next",
+    "finish": "Finish",
+    "undo": "Undo last tap",
+    "transitionsOn": "Transitions on",
+    "transitionsOff": "Transitions off",
+    "shorten": "Shorten {{name}} by 5 seconds",
+    "lengthen": "Lengthen {{name}} by 5 seconds",
+    "running": "Running",
+    "stations": "Stations",
+    "transitions": "Transitions",
+    "splits": "Splits",
+    "unfinished": "Unfinished: {{done}} of {{total}} parts",
+    "runsSlowed": "Your runs slowed {{percent}}%.",
+    "runsSpedUp": "Your runs sped up {{percent}}%.",
+    "runsSteady": "Your runs held steady.",
+    "slowestStation": "{{name}} took the longest of the stations.",
+    "templateAdded": "Added. Find it under your presets.",
+    "targetResult": "Target {{target}}: {{delta}}",
+    "lastResult": "Last time ({{date}}): {{delta}}",
+    "behind": "{{time}} behind target",
+    "ahead": "{{time}} ahead of target",
+    "target": "Target time",
+    "lastTotal": "Last time: {{time}}",
+    "templateFull": "Full race",
+    "templateHalf": "Half race",
+    "templateSingle": "Runs and one station",
+    "womenOpen": "Women open",
+    "menOpen": "Men open",
+    "womenPro": "Women pro",
+    "menPro": "Men pro",
+    "skiErg": "Ski erg",
+    "sledPush": "Sled push",
+    "sledPull": "Sled pull",
+    "burpeeBroadJump": "Burpee broad jump",
+    "row": "Row",
+    "farmersCarry": "Farmers carry",
+    "sandbagLunge": "Sandbag lunge",
+    "wallBalls": "Wall balls",
+    "hybridRace": "Hybrid race",
+    "checkRules": "Weights come from published guides, not an official rulebook. Check your event's rules; you can edit the preset.",
+    "template": "Race",
+    "division": "Division",
+    "station": "Station",
+    "addPreset": "Add preset",
+    "bpm": "{{bpm}} bpm"
+  },
   "share": {
     "gradientStart": "Gradient start color",
     "gradientEnd": "Gradient end color",
@@ -16704,7 +17005,10 @@
       "firstQuest": "First Quest",
       "perfectWeek": "Perfect Week",
       "comeback": "Comeback",
-      "earlySupporter": "Early Supporter"
+      "earlySupporter": "Early Supporter",
+      "races": "Races",
+      "firstHalfMarathon": "First Half Marathon",
+      "firstMarathon": "First Marathon"
     },
     "about": {
       "workouts": "Finish workouts of at least 10 minutes, or 3 working sets.",
@@ -16720,7 +17024,10 @@
       "firstQuest": "Complete your first weekly quest.",
       "perfectWeek": "Complete every quest of one week.",
       "comeback": "Be active again after two weeks or more away.",
-      "earlySupporter": "You were here before Achievements began. Thank you."
+      "earlySupporter": "You were here before Achievements began. Thank you.",
+      "races": "Finish races and add your official time to the race log.",
+      "firstHalfMarathon": "Finish your first half marathon.",
+      "firstMarathon": "Finish your first marathon."
     },
     "amount": {
       "workouts_one": "{{number}} workout",
@@ -16736,7 +17043,9 @@
       "activities_one": "{{number}} activity",
       "activities_other": "{{number}} activities",
       "challenges_one": "{{number}} challenge",
-      "challenges_other": "{{number}} challenges"
+      "challenges_other": "{{number}} challenges",
+      "races_one": "{{number}} race",
+      "races_other": "{{number}} races"
     },
     "rule": {
       "workout": "Workouts and cardio",
@@ -16814,5 +17123,302 @@
     "loading": "Loading…",
     "notWorking": "This link does not work. It may have ended, or it may be incomplete.",
     "finished": "Finished"
+  },
+  "mealShare": {
+    "menu": "Share a copy…",
+    "title": "Share a copy of {{name}}",
+    "description": "Anyone signed in to this server who has the link can add their own copy of this meal, so send it only to people you want to have it. The copy includes its notes, photos, recipe steps and source link, with copies of the foods you made. They can change their copy freely; yours stays as it is. Later changes to your meal are not included.",
+    "active": "A link works until {{when}}.",
+    "none": "No link is active.",
+    "notShown": "This link was made before links could be shown again. Make a new link to get one you can copy.",
+    "replaces": "Making a new link stops this one, so anyone who has not used it yet needs the new link.",
+    "loadingStatus": "Checking for a live link…",
+    "statusFailed": "Could not check whether this meal has a live link.",
+    "retry": "Try again",
+    "link": "Share link",
+    "copyLink": "Copy link",
+    "copied": "Link copied",
+    "copyFailed": "Could not copy",
+    "stop": "Stop the link",
+    "stopped": "The link no longer works.",
+    "newLink": "Make a new link",
+    "create": "Make a link ({{days}} days)",
+    "errors": {
+      "invalid": "This link is not valid any more. Ask for a new one.",
+      "rateLimited": "Too many tries. Wait a few minutes and try again.",
+      "tooLarge": "This meal uses too many foods or meals to share.",
+      "notFound": "This meal was not found.",
+      "incomplete": "This meal uses a food or meal that can no longer be read, so it cannot be shared. Replace or remove that ingredient first.",
+      "notYours": "This meal uses meals or foods from another account that are not public, so it cannot be shared.",
+      "foodUnavailable": "A public food or meal this meal uses is no longer available, so the copy cannot be added. Ask for a new link.",
+      "changed": "A newer link was made for this meal, so this one was not stopped. Check the link shown now.",
+      "generic": "Something went wrong. Try again."
+    },
+    "open": {
+      "button": "Add a shared meal",
+      "title": "Add a shared meal",
+      "description": "You get your own copy, including the foods it uses, so you can change amounts, ingredients and nutrition without affecting the original.",
+      "linkLabel": "Link or code",
+      "placeholder": "Paste the link you were sent",
+      "loading": "Opening the meal…",
+      "servings": "Makes {{count}} servings",
+      "mealItem": "meal",
+      "energy": "{{value}} {{unit}}",
+      "copies": "Adds {{foods}} foods and {{meals}} meals used as ingredients to your library.",
+      "add": "Add to my meals",
+      "added": "{{name}} added to your meals",
+      "alreadyAdded": "You already have {{name}} from this link"
+    }
+  },
+  "bowel": {
+    "warning": "Blood, or black or red stool, is worth telling a doctor about. Get urgent help if the bleeding is heavy or does not stop.",
+    "typeNumbered": "Type {{type}}: {{name}}",
+    "bristol": {
+      "1": "Hard lumps",
+      "2": "Lumpy",
+      "3": "Cracked",
+      "4": "Smooth and soft",
+      "5": "Soft blobs",
+      "6": "Mushy",
+      "7": "Watery"
+    },
+    "amounts": {
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+    },
+    "colours": {
+      "brown": "Brown",
+      "yellow": "Yellow",
+      "green": "Green",
+      "black": "Black",
+      "red": "Red",
+      "pale": "Pale"
+    },
+    "straining": {
+      "mild": "Mild straining",
+      "none": "No straining",
+      "severe": "Severe straining"
+    },
+    "urgency": {
+      "none": "No urgency",
+      "mild": "Mild urgency",
+      "moderate": "Moderate urgency",
+      "severe": "Severe urgency"
+    },
+    "consistency": {
+      "hard": "Hard (1-2)",
+      "typical": "Typical (3-4)",
+      "loose": "Loose (5-7)"
+    },
+    "errors": {
+      "save": "Could not save the entry.",
+      "delete": "Could not delete the entry.",
+      "import": "Could not copy the entries."
+    },
+    "context": {
+      "water": "{{litres}} L water",
+      "fibre": "{{grams}} g fibre",
+      "dayOf": "That day",
+      "dayBefore": "Day before",
+      "nothing": "Nothing logged",
+      "sleep": "Sleep before: {{hours}} h {{minutes}} m",
+      "medications": "Medication in the 24 h before: ",
+      "title": "Around this time"
+    },
+    "toast": {
+      "saved": "Movement saved",
+      "savedType": "Type {{type}} saved",
+      "undo": "Undo"
+    },
+    "entry": {
+      "pain": "Pain {{pain}}/10",
+      "duration": "Took {{time}}"
+    },
+    "fields": {
+      "straining": "Straining",
+      "incomplete": "Incomplete",
+      "blood": "Blood",
+      "mucus": "Mucus",
+      "type": "Type",
+      "time": "Time",
+      "amount": "Amount",
+      "colour": "Colour",
+      "urgency": "Urgency",
+      "pain": "Pain (0-10)",
+      "notes": "Notes",
+      "duration": "Time spent (m:ss)"
+    },
+    "stats": {
+      "notLogged": "Not logged",
+      "none": "None yet",
+      "daysAgo": "{{count}} days ago",
+      "today": "Today",
+      "thisDay": "This day",
+      "noMovement": "No movement",
+      "last": "Last one",
+      "week": "Last 7 days",
+      "daysAgo_one": "{{count}} day ago"
+    },
+    "title": "Bowel movements",
+    "description": "Tap a type to save it now. Every detail is optional.",
+    "noMovementToday": "No movement today",
+    "noMovementDay": "No movement this day",
+    "log": "Log",
+    "notSure": "Save without a type",
+    "import": {
+      "offer": "{{count}} symptom entries have a Bristol type. Copy them here? The originals stay.",
+      "action": "Copy entries",
+      "offer_one": "{{count}} symptom entry has a Bristol type. Copy it here? The original stays."
+    },
+    "entries": "Entries",
+    "loading": "Loading...",
+    "loadError": "Failed to load this day.",
+    "emptyMarked": "Marked as no movement",
+    "empty": "Nothing logged for this day",
+    "typeUnknown": "Type not noted",
+    "edit": "Edit",
+    "delete": "Delete",
+    "dialog": {
+      "editTitle": "Edit entry",
+      "createTitle": "Log a bowel movement"
+    },
+    "deleteTitle": "Delete this entry?",
+    "deleteBody": "This cannot be undone.",
+    "report": {
+      "loadError": "Failed to load the bowel report.",
+      "noData": "-",
+      "perDay": "Per day",
+      "perDayHint": "{{movements}} over {{count}} logged days",
+      "ofTotal": "{{count}} of {{total}}",
+      "daysSince": "Days since last",
+      "longestRun": "Most days in a row marked none: {{count}}",
+      "usualTime": "Usual time",
+      "needMore": "Needs a few more entries",
+      "clamped": "Showing the last 366 days of the range.",
+      "chart": "Movements per day",
+      "export": "Export CSV",
+      "movements": "Movements",
+      "chartNote": "Days with nothing logged are left blank, not counted as zero.",
+      "consistency": "Consistency"
+    },
+    "bristolDescription": {
+      "1": "Separate hard lumps",
+      "2": "Lumpy and sausage-like",
+      "3": "Sausage shape with cracks",
+      "4": "Smooth soft sausage or snake",
+      "5": "Soft blobs with clear-cut edges",
+      "6": "Mushy with ragged edges",
+      "7": "Liquid with no solid pieces"
+    },
+    "bristolMeaning": {
+      "1": "Severe constipation",
+      "2": "Mild constipation",
+      "3": "Normal",
+      "4": "Normal",
+      "5": "Lacking fiber",
+      "6": "Mild diarrhea",
+      "7": "Severe diarrhea"
+    },
+    "calendar": {
+      "empty": "Nothing logged this month.",
+      "loggedDays": "Days logged",
+      "movements": "Movements",
+      "perDay": "Per logged day",
+      "noMovementDays": "No-movement days",
+      "usualTime": "Usual time",
+      "previous": "Previous month",
+      "next": "Next month",
+      "error": "Could not load this month.",
+      "noType": "No type",
+      "legend": "The picture is the most unusual type of the day. Dots show a day with more than one movement.",
+      "title": "Bowel calendar"
+    }
+  },
+  "races": {
+    "title": "Races",
+    "add": "Add race",
+    "addTitle": "Add a race",
+    "editTitle": "Edit race",
+    "unnamed": "Race",
+    "empty": "No races yet. Add one that is coming up, or one you have run.",
+    "coming": "Coming up",
+    "today": "Today",
+    "daysLeft_one": "in {{count}} day",
+    "daysLeft_other": "in {{count}} days",
+    "goalShort": "goal {{time}}",
+    "countdown": "countdown",
+    "noTime": "No time",
+    "placeShort": "position {{place}}",
+    "best": "Personal best",
+    "bestOf": "{{distance}} best",
+    "unit": {
+      "km": "km",
+      "miles": "mi"
+    },
+    "distance": {
+      "5k": "5K",
+      "10k": "10K",
+      "half": "Half marathon",
+      "marathon": "Marathon",
+      "none": "Not set",
+      "other": "Other distance"
+    },
+    "surface": {
+      "road": "Road",
+      "trail": "Trail",
+      "track": "Track"
+    },
+    "field": {
+      "name": "Name",
+      "namePlaceholder": "City 10K",
+      "date": "Race day",
+      "surface": "Surface",
+      "distance": "Distance",
+      "customDistance": "Official distance ({{unit}})",
+      "goal": "Goal time",
+      "official": "Official time",
+      "place": "Finishing position",
+      "fieldSize": "Finishers",
+      "run": "Run from your diary",
+      "category": "Category",
+      "categoryPlaceholder": "M40",
+      "notes": "Notes",
+      "countdown": "Count down to this race"
+    },
+    "run": {
+      "none": "No run"
+    },
+    "prompt": {
+      "question": "How did {{name}} go? Add your official time.",
+      "add": "Add result",
+      "dismiss": "Not now"
+    },
+    "detail": {
+      "pace": "Pace",
+      "placeOf": "{{place}} of {{total}}",
+      "againstGoal": "Against goal",
+      "underGoal": "{{time}} under",
+      "overGoal": "{{time}} over",
+      "recovery_one": "Take about {{count}} easy week before your next plan.",
+      "recovery_other": "Take about {{count}} easy weeks before your next plan.",
+      "showRun": "Splits and weather",
+      "hideRun": "Hide run",
+      "notCounted": "Edit the race to count down to it."
+    },
+    "ageGrade": {
+      "line": "Age grade {{percent}}%",
+      "choose": "Age grade: compare with",
+      "pick": "Choose",
+      "female": "Female standards",
+      "male": "Male standards",
+      "about": "Your time against the best for your age on race day. 2025 road tables, USATF Masters Long Distance Running.",
+      "showInList": "Show age grade in the list"
+    },
+    "delete": {
+      "title": "Delete this race?",
+      "description": "The run stays in your diary."
+    },
+    "planLink": "Training plan"
   }
 }

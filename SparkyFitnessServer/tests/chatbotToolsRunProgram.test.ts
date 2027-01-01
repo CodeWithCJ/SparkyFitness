@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
+}));
 vi.mock('../models/runProgramRepository.js', () => ({
   getRunProgram: vi.fn(),
   upsertRunProgram: vi.fn(),
@@ -523,7 +526,7 @@ describe('sparky_manage_run_program: realign_run_program', () => {
     vi.mocked(adjustRunProgram).mockImplementation(
       async (_u, source, change) => {
         expect(source).toBe('assistant');
-        const result = change({
+        const result = await change({
           workouts: held.workouts,
           next: held.next_index,
           programId: held.program_id,

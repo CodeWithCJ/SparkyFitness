@@ -1,5 +1,8 @@
 import React from 'react';
+import { testLiveDailyTotalsLayout } from './helpers/liveDailyTotalsLayoutTestUtils';
+import { ScrollView } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { mockWindowSize } from '../helpers/mockWindowSize';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import FoodEntryMultiAddScreen from '../../src/screens/FoodEntryMultiAddScreen';
 import { useMealTypes } from '../../src/hooks/useMealTypes';
@@ -15,6 +18,10 @@ import {
 } from '../../src/stores/foodSearchSelectionStore';
 import type { FoodItem } from '../../src/types/foods';
 import type { BatchSubmitResult } from '../../src/hooks/useAddFoodEntriesBatch';
+
+jest.mock('../../src/components/LiveDailyTotalsStrip', () =>
+  require('./helpers/liveDailyTotalsLayoutTestUtils').mockLiveDailyTotalsStrip()
+);
 
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
@@ -158,7 +165,10 @@ describe('FoodEntryMultiAddScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    queryClient = createTestQueryClient();
+    queryClient = createTestQueryClient({
+      queries: { retry: false, gcTime: Infinity },
+      mutations: { retry: false },
+    });
     mockUseFoodVariants.mockReturnValue({
       variants: [],
       isLoading: false,
@@ -185,6 +195,15 @@ describe('FoodEntryMultiAddScreen', () => {
     queryClient.clear();
   });
 
+  testLiveDailyTotalsLayout(
+    () => {
+      seedBasket([makeFood('f0')]);
+      return renderScreen();
+    },
+    ScrollView,
+    '-mx-4 -mt-4 mb-1'
+  );
+
   test('shows an empty state when nothing is selected', () => {
     const screen = renderScreen();
     expect(screen.getByText('No foods selected')).toBeTruthy();
@@ -199,6 +218,56 @@ describe('FoodEntryMultiAddScreen', () => {
     expect(screen.getByText('Food f1')).toBeTruthy();
     // Both rows default to one serving (quantityText '1').
     expect(screen.getAllByDisplayValue('100')).toHaveLength(2);
+  });
+
+  describe('in-app number pad', () => {
+    let size: ReturnType<typeof mockWindowSize>;
+    beforeEach(() => {
+      size = mockWindowSize(360, 1);
+      seedBasket([makeFood('f0'), makeFood('f1')]);
+    });
+    afterEach(() => size.mockRestore());
+
+    test('edits only the focused row and returns to Add all without submitting', () => {
+      const screen = renderScreen();
+      const [first, second] = screen.getAllByDisplayValue('100');
+      fireEvent(first, 'focus');
+      fireEvent.press(screen.getByLabelText('5'));
+      fireEvent(second, 'focus');
+      // A late blur from the previous row must not detach the new target.
+      fireEvent(first, 'blur');
+      fireEvent.press(screen.getByLabelText('8'));
+      fireEvent.press(screen.getByLabelText('Done'));
+
+      const { drafts } = useFoodSearchSelectionStore.getState();
+      expect(drafts.get(keyFor('f0'))?.quantityText).toBe('5');
+      expect(drafts.get(keyFor('f1'))?.quantityText).toBe('8');
+      expect(screen.queryByLabelText('Backspace')).toBeNull();
+      expect(screen.getByText('Add all (2)')).toBeTruthy();
+      expect(submitBatch).not.toHaveBeenCalled();
+    });
+
+    test('steps the draft even when several taps land in the same render', () => {
+      const screen = renderScreen();
+      fireEvent(screen.getAllByDisplayValue('100')[0], 'focus');
+      act(() => {
+        fireEvent.press(screen.getByLabelText('5'));
+        fireEvent.press(screen.getByLabelText('Increase value'));
+        fireEvent.press(screen.getByLabelText('Increase value'));
+      });
+      expect(screen.getByDisplayValue('7')).toBeTruthy();
+    });
+
+    test('removing the focused row closes its keypad', () => {
+      const screen = renderScreen();
+      fireEvent(screen.getAllByDisplayValue('100')[0], 'focus');
+      expect(screen.getByLabelText('Backspace')).toBeTruthy();
+      fireEvent.press(screen.getByLabelText('Remove Food f0'));
+
+      expect(screen.queryByLabelText('Backspace')).toBeNull();
+      expect(screen.getByText('Add all (1)')).toBeTruthy();
+      expect(screen.getByDisplayValue('100')).toBeTruthy();
+    });
   });
 
   test('removing a row drops it from the screen and the shared basket', () => {

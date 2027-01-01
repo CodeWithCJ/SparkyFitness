@@ -45,6 +45,10 @@ export const requestGrantedHealthPermissions = async (
 // HealthKit grants unlimited history with the normal read authorization — there is
 // no separate history permission to request (Android Health Connect counterpart).
 export const ensureHistoryReadPermission = async (): Promise<boolean> => true;
+// HealthKit keeps read grants private. Continue to query each type directly.
+export const getReadableRecordTypes = async (): Promise<Set<string> | null> =>
+  null;
+
 export const readHealthRecords = HealthKit.readHealthRecords;
 export const readHealthRecordsDetailed = HealthKit.readHealthRecordsDetailed;
 export const readMinMaxAvgByDayDetailed = HealthKit.readMinMaxAvgByDayDetailed;
@@ -129,13 +133,13 @@ export const loadSyncDuration = HealthKitPreferences.loadSyncDuration;
 // relying on a permission version bump, so a type added to a metric in an update
 // (e.g. caffeine in Nutrition) is requested without one. Android keeps the version.
 export const refreshEnabledMetricPermissions = async (
-  healthMetricStates: HealthMetricStates,
+  healthMetricStates: HealthMetricStates | null,
   writebackStates: Record<string, boolean> | null = {}
 ): Promise<boolean> => {
   // Read and write in one request; see shared/healthPermissionSets.
   const permissions = [
     ...HEALTH_METRICS.filter(
-      (metric) => healthMetricStates[metric.stateKey]
+      (metric) => healthMetricStates?.[metric.stateKey]
     ).flatMap((metric) => healthMetricPermissions(metric)),
     ...enabledWritebackPermissions(writebackStates ?? {}),
   ];

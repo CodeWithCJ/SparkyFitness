@@ -4,6 +4,7 @@ import type { RecipeImportPickerTarget } from '../services/recipeImportSelection
 import type { BarcodeLookupContext } from '../utils/barcodeFoods';
 import type { PickerImage } from '../utils/pickerImages';
 import type { RunSummaryParams } from '../utils/runSummary';
+import type { TrendRange } from '../utils/trendRange';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type {
@@ -18,6 +19,7 @@ import type {
   ImmunizationResponse,
   Injury,
   IndividualSessionResponse,
+  BowelMovementResponse,
   MedicationEntry,
   MindfulnessSessionResponse,
   OralCareSessionResponse,
@@ -31,6 +33,7 @@ import type {
   WorkoutFormat,
   WorkoutProgramFile,
   SocialPost,
+  SessionSplitSummary,
 } from '@workspace/shared';
 import type { FoodFormData } from '../components/FoodForm';
 import type { NutritionLabelScan } from '../utils/labelScanFood';
@@ -167,6 +170,7 @@ export type RootStackParamList = {
   WorkoutSplits: { goal?: WorkoutSplitGoal } | undefined;
   WorkoutFinder: undefined;
   RunnerRoutines: undefined;
+  HybridRace: undefined;
   WorkoutSplitImport: {
     splitId: string;
     trainer?: TrainerOptions;
@@ -179,11 +183,16 @@ export type RootStackParamList = {
   RunProgramBrowse: undefined;
   /** `programId` is the program the row was shown for; a different active program is "not in your program any more". */
   RunProgramWorkout: { index: number; programId: string };
+  /** Starts time off from training, or changes `breakId`. */
+  TimeOff: { breakId?: string; startDay?: string } | undefined;
   RunProgramRace: { distance?: RaceDistance; raceDay?: string } | undefined;
   /** Blocks of training that lead up to a race. */
   SeasonPlan: undefined;
   FitnessTest: undefined;
   FitnessTestResult: { id: string };
+  Races: undefined;
+  /** No `raceId` adds a race. `edit` opens the form, with `runId` chosen. */
+  RaceDetail: { raceId?: string; edit?: boolean; runId?: string };
   RunProgramEdit: { id?: string; fromProgramId?: string } | undefined;
   PersonalRecords: undefined;
   LabResults: undefined;
@@ -222,7 +231,7 @@ export type RootStackParamList = {
   /** `marker` is a `LabMarker` id: `builtin:<key>` or `custom:<uuid>`. */
   LabResultDetail: { marker: string; name?: string };
   LabResultAdd: { marker?: string };
-  BloodPressure: undefined;
+  BloodPressure: { initialDays?: 7 | 30 | 90 } | undefined;
   BloodPressureAdd: {
     /** A reading to edit. */
     reading?: {
@@ -254,12 +263,15 @@ export type RootStackParamList = {
   /** `routeId` opens a saved route in the editor and saves over it. */
   RouteDraw: { routeId?: string } | undefined;
   RouteGenerate: undefined;
-  TrainingCalendar: undefined;
+  /** Every GPS activity of the person on one private map. */
+  ActivityMap: undefined;
+  TrainingCalendar: { date?: string } | undefined;
   WatchRunLive: undefined;
   MealPlanForm: { template?: MealPlanTemplate; initialMeal?: Meal } | undefined;
   // #2115, Phase 12: mobile-only water-container CRUD.
   WaterContainers: undefined;
-  WaterContainerEdit: { containerId?: number } | undefined;
+  WaterContainerEdit:
+    { containerId?: number; defaultQuickAdd?: boolean } | undefined;
   /** The drinks logged on `date` (YYYY-MM-DD). */
   WaterLog: { date: string };
   // NFC tags (#941): the list, the setup form and the screen a tag link opens.
@@ -417,15 +429,16 @@ export type RootStackParamList = {
     | undefined;
   RunSummary: RunSummaryParams;
   Reports: undefined;
-  HydrationReport: undefined;
+  HydrationReport: { range?: TrendRange } | undefined;
   OralCareReport: undefined;
+  BowelReport: undefined;
   SubstancesReport: undefined;
-  MeasurementsReport: undefined;
+  MeasurementsReport: { range?: TrendRange } | undefined;
   ReportsSettings: SettingsTargetParams;
-  NutritionReport: undefined;
-  SleepAnalytics: undefined;
-  MoodReport: undefined;
-  HeartRateReport: undefined;
+  NutritionReport: { range?: TrendRange } | undefined;
+  SleepAnalytics: { range?: TrendRange } | undefined;
+  MoodReport: { range?: TrendRange } | undefined;
+  HeartRateReport: { range?: TrendRange } | undefined;
   CompareReport: undefined;
   CustomReports: undefined;
   YearInReview: undefined;
@@ -605,16 +618,30 @@ export type RootStackParamList = {
     intervalRepsCompleted?: number;
     intervalStatus?: 'rx' | 'scaled';
     intervalScalingNotes?: string;
+    splitSummary?: SessionSplitSummary;
+    splitTargetSeconds?: number;
     /** Finished from the focus view: the summary is drawn as the Phone-Summary board. */
     focusStyle?: boolean;
   };
   ActivityDetail: { session: IndividualSessionResponse };
+  TrimActivity: { entryId: string };
   FastingDetail: undefined;
   FastingSettings: SettingsTargetParams;
   MindfulnessDetail: { selectedDate?: string } | undefined;
   /** Logs a mindful session for `date`, or edits `session` when one is passed. */
   MindfulnessLog:
     { date?: string; session?: MindfulnessSessionResponse } | undefined;
+  /** A day of bowel movements (#4798). */
+  Bowel: { date?: string } | undefined;
+  /** Logs a movement for `date`, or edits `entry`. */
+  BowelLog:
+    | {
+        date?: string;
+        entry?: BowelMovementResponse;
+        /** Preselects a type; the home screen widget passes it. */
+        bristolType?: number;
+      }
+    | undefined;
   /** A day of oral care (#1862): the goal, streak and sessions. */
   OralCare: { date?: string } | undefined;
   /**
@@ -683,12 +710,15 @@ export type RootStackParamList = {
   NutrientDisplaySettings: undefined;
   AllergenSettings: undefined;
   DashboardSettings: SettingsTargetParams;
+  DashboardPages: undefined;
+  DashboardPageEditor: { pageId?: string };
   HealthTrendsSettings: undefined;
   CoachSettings: SettingsTargetParams;
   WatchSettings: SettingsTargetParams;
   WatchComplications: undefined;
   WatchComplicationEdit: { complicationId?: string } | undefined;
   AddMenuSettings: SettingsTargetParams;
+  AppIconShortcutsSettings: SettingsTargetParams;
   DiarySettings: SettingsTargetParams;
   OfflineSettings: SettingsTargetParams;
   CustomCategories: undefined;
@@ -696,6 +726,7 @@ export type RootStackParamList = {
   WorkoutSettings: SettingsTargetParams;
   WarmupSettings: SettingsTargetParams;
   TreadmillSettings: { settingId?: string } | undefined;
+  RunWindowSettings: { settingId?: string } | undefined;
   HeartRateZonesSettings: SettingsTargetParams;
   ServerSettings: SettingsTargetParams;
   PasskeySettings: undefined;

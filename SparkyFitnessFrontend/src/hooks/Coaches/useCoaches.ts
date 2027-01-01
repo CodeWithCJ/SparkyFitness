@@ -9,6 +9,7 @@ import type {
   UpdateCoachProfileBody,
 } from '@workspace/shared';
 import {
+  clearCoachThread,
   answerCoachNudge,
   checkInNow,
   resetTodayCheckin,
@@ -53,7 +54,7 @@ export function useCoachSettings() {
   const available = useCoachesAvailable();
   return useQuery({
     queryKey: coachKeys.settings(),
-    queryFn: getCoachSettings,
+    queryFn: () => getCoachSettings(user?.id ?? ''),
     enabled: !!user && available,
   });
 }
@@ -63,7 +64,7 @@ export function useCoachUnread() {
   const available = useCoachesAvailable();
   return useQuery({
     queryKey: coachKeys.unread(),
-    queryFn: getCoachUnread,
+    queryFn: () => getCoachUnread(user?.id ?? ''),
     enabled: !!user && available,
     refetchInterval: UNREAD_REFETCH_MS,
     refetchOnWindowFocus: true,
@@ -386,6 +387,21 @@ export function useCheckInNow() {
     },
     meta: {
       errorMessage: t('coaches.checkInNow.failed', 'Could not run a check-in.'),
+    },
+  });
+}
+
+/** Clears one coach's thread; the coach and its settings stay. */
+export function useClearCoachThread(profileId: string) {
+  const queryClient = useQueryClient();
+  const { t } = useTranslation();
+  return useMutation({
+    mutationFn: (coachId: string) => clearCoachThread(profileId, coachId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: coachKeys.all });
+    },
+    meta: {
+      errorMessage: t('chat.clearCoach.failed'),
     },
   });
 }

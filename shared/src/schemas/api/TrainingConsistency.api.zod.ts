@@ -25,6 +25,8 @@ export const trainingConsistencySchema = z.object({
       weekStart: z.string(),
       /** Distinct days with at least one logged workout. */
       workoutDays: z.number(),
+      /** Mostly marked as time off, without a workout: the streak skips it. */
+      off: z.boolean().optional(),
     })
   ),
   /** Distinct days with a logged workout inside `weeks`, ascending. */
@@ -38,6 +40,9 @@ export const trainingConsistencySchema = z.object({
     current: z.number(),
     /** Longest run inside `weeks`. */
     longest: z.number(),
+    /** Weeks off the current and the longest streak skipped, when any. */
+    currentWeeksOff: z.number().optional(),
+    longestWeeksOff: z.number().optional(),
   }),
   /** Working (non-warmup) sets per primary muscle for the week. */
   muscleSets: z.object({

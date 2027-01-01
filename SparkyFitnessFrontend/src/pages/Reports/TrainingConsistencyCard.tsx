@@ -48,6 +48,15 @@ const TrainingConsistencyCard = ({ data }: TrainingConsistencyCardProps) => {
   const weeksText = (count: number) =>
     t('trainingConsistency.weeks', { count, defaultValue: '{{count}} weeks' });
 
+  // A streak that skips weeks says so.
+  const streakText = (weeks: number, off: number | undefined) =>
+    off
+      ? t('trainingConsistency.weeksWithOff', '{{weeks}}, {{off}} off', {
+          weeks: weeksText(weeks),
+          off: weeksText(off),
+        })
+      : weeksText(weeks);
+
   return (
     <Card>
       <CardHeader>
@@ -59,11 +68,17 @@ const TrainingConsistencyCard = ({ data }: TrainingConsistencyCardProps) => {
         <div className="grid grid-cols-3 gap-2">
           <Stat
             label={t('trainingConsistency.streak', 'Week streak')}
-            value={weeksText(data.weeklyStreak.current)}
+            value={streakText(
+              data.weeklyStreak.current,
+              data.weeklyStreak.currentWeeksOff
+            )}
           />
           <Stat
             label={t('trainingConsistency.longest', 'Longest')}
-            value={weeksText(data.weeklyStreak.longest)}
+            value={streakText(
+              data.weeklyStreak.longest,
+              data.weeklyStreak.longestWeeksOff
+            )}
           />
           <Stat
             label={t('trainingConsistency.thisWeek', 'This week')}
@@ -92,14 +107,20 @@ const TrainingConsistencyCard = ({ data }: TrainingConsistencyCardProps) => {
               <div
                 key={week.weekStart}
                 className="flex-1 flex flex-col justify-end h-full"
-                title={`${week.weekStart}: ${week.workoutDays}`}
+                title={
+                  week.off
+                    ? `${week.weekStart}: ${week.workoutDays} · ${t('timeOff.day', 'Time off')}`
+                    : `${week.weekStart}: ${week.workoutDays}`
+                }
               >
                 <div
                   data-testid="consistency-week-bar"
                   className={
                     week.workoutDays > 0
                       ? 'rounded-sm bg-green-500'
-                      : 'rounded-sm bg-muted'
+                      : week.off
+                        ? 'rounded-sm bg-purple-400'
+                        : 'rounded-sm bg-muted'
                   }
                   style={{
                     height: `${Math.max(week.workoutDays, 0) * (100 / 7)}%`,

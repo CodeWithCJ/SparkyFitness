@@ -4,6 +4,7 @@ import { Watch } from 'lucide-react';
 import {
   catchUpFor,
   daysBetween,
+  isPausedDay,
   instantToDay,
   buildProgramTimeline,
   itemsByDay,
@@ -36,6 +37,7 @@ const PREVIEW_RUNS = 7;
 const COLOR_DONE = '#22c55e55';
 const COLOR_NEXT = '#3b82f655';
 const COLOR_UPCOMING = '#3b82f622';
+const COLOR_TIME_OFF = '#a855f733';
 
 interface TrainingProgramCalendarProps {
   program: RunProgramResponse;
@@ -76,8 +78,9 @@ const TrainingProgramCalendar = ({
       runDays: program.run_days,
       startDay: program.start_date,
       endDay: program.end_date,
+      pauses: program.pauses,
     }),
-    [program.run_days, program.start_date, program.end_date]
+    [program.run_days, program.start_date, program.end_date, program.pauses]
   );
   const doneToday = program.last_done_date === today;
   const base = { total: status.total, next: status.done, today, doneToday };
@@ -389,10 +392,26 @@ const TrainingProgramCalendar = ({
               label: t('trainingPrograms.calendar.legendAhead', 'Planned'),
               color: COLOR_UPCOMING,
             },
+            ...(program.pauses?.length
+              ? [
+                  {
+                    label: t('timeOff.day', 'Time off'),
+                    color: COLOR_TIME_OFF,
+                  },
+                ]
+              : []),
           ]}
           renderDay={(day): DayCellRender | undefined => {
             const here = byDay.get(day);
-            if (!here || here.length === 0) return undefined;
+            if (!here || here.length === 0) {
+              if (!isPausedDay(day, program.pauses)) return undefined;
+              const label = t('timeOff.day', 'Time off');
+              return {
+                fill: COLOR_TIME_OFF,
+                title: label,
+                ariaLabel: `${dayText(day, 'long')}: ${label}`,
+              };
+            }
             const done = here.some((item) => item.state === 'done');
             const next = here.some((item) => item.state === 'next');
             return {

@@ -152,6 +152,9 @@ export const shoesQueryKey = ['shoes'] as const;
 /** Root of every bike query (list and detail); invalidate it to refresh all. */
 export const bikesQueryKey = ['bikes'] as const;
 export const plateInventoryQueryKey = ['plateInventory'] as const;
+export const exerciseEquipmentLinksQueryKey = [
+  'exerciseEquipmentLinks',
+] as const;
 export const gymMachinesQueryKey = ['gymMachines'] as const;
 export const allergenPreferencesQueryKey = ['allergenPreferences'] as const;
 
@@ -160,6 +163,8 @@ export const goalsQueryKey = (date: string) => ['goals', date] as const;
 export const goalPresetsQueryKey = ['goalPresets'] as const;
 
 export const weeklyGoalPlansQueryKey = ['weeklyGoalPlans'] as const;
+
+export const goalsRangeRootQueryKey = ['goalsRange'] as const;
 
 export const goalsRangeQueryKey = (
   startDate: string,
@@ -476,6 +481,18 @@ export const nutrientDisplayPreferencesQueryKey = [
 ] as const;
 
 export const chatHistoryQueryKey = ['chatHistory'] as const;
+/** The original chat (null) keeps the root key; the other threads sit under it. */
+export const chatThreadQueryKey = (
+  coachId: string | null,
+  /** Undefined is a chat not saved yet, which has no messages to load. */
+  chatId: string | null | undefined
+) =>
+  coachId
+    ? ([...chatHistoryQueryKey, 'coach', coachId] as const)
+    : chatId === null
+      ? chatHistoryQueryKey
+      : ([...chatHistoryQueryKey, 'chat', chatId ?? 'new'] as const);
+export const sparkyChatsQueryKey = ['sparkyChats'] as const;
 
 export const coachSettingsQueryKey = ['coaches', 'settings'] as const;
 export const coachUnreadQueryKey = ['coaches', 'unread'] as const;
@@ -540,6 +557,8 @@ export const runEstimatesQueryKey = (today: string) =>
 /** Coordinates are rounded to two decimals, as the server sends them on. */
 export const weatherConditionsQueryKey = (lat: number, lon: number) =>
   ['weatherConditions', lat.toFixed(2), lon.toFixed(2)] as const;
+export const runWindowForecastQueryKey = (area: string) =>
+  ['runWindowForecast', area] as const;
 export const fitnessFatigueRootQueryKey = ['fitnessFatigue'] as const;
 export const fitnessFatigueQueryKey = (today: string) =>
   [...fitnessFatigueRootQueryKey, today] as const;
@@ -618,6 +637,14 @@ export const customMoodsQueryKey = ['customMoods'] as const;
 
 export const symptomEntriesQueryKey = (fromDate: string, toDate: string) =>
   ['symptomEntries', fromDate, toDate] as const;
+export const bowelTrackingQueryKeyRoot = ['bowelTracking'] as const;
+export const bowelDayQueryKey = (date: string) =>
+  [...bowelTrackingQueryKeyRoot, 'day', date] as const;
+export const bowelHistoryQueryKey = (startDate: string, endDate: string) =>
+  [...bowelTrackingQueryKeyRoot, 'history', startDate, endDate] as const;
+export const bowelContextQueryKey = (ids: string[]) =>
+  [...bowelTrackingQueryKeyRoot, 'context', ...ids] as const;
+
 export const symptomEntriesRootQueryKey = ['symptomEntries'] as const;
 // Overlapping lists get their own key: the same range without the flag holds
 // fewer entries (the history screen's 30 days can match a calendar month).
@@ -682,6 +709,8 @@ export const runningRecordsQueryKey = () =>
 
 /** The person's run program and place in it (server-backed). */
 export const runProgramQueryKey = ['runProgram'] as const;
+/** Time off from training (owner only). */
+export const trainingBreaksQueryKey = ['trainingBreaks'] as const;
 /** The person's running fitness tests and the paces they gave (server-backed). */
 export const fitnessTestsQueryKey = ['fitnessTests'] as const;
 /** The tests one recorded run can count as; under the tests key so a save refreshes it. */
@@ -690,6 +719,10 @@ export const fitnessTestCandidatesQueryKey = (exerciseEntryId: string) =>
 
 /** The person's weekly running distance target and race (server-backed). */
 export const runGoalsQueryKey = ['runGoals'] as const;
+/** The race log, and the runs of one day to link to a race. */
+export const racesQueryKey = ['races'] as const;
+export const raceRunsQueryKey = (date: string) =>
+  ['races', 'runs', date] as const;
 /** The blocks of training that lead up to the person's race. */
 export const seasonPlanQueryKey = ['seasonPlan'] as const;
 /** The person's own saved run programs. */
@@ -778,3 +811,21 @@ export const yearInReviewQueryKey = (year: number) =>
 export const mealPlannerQueryKeyRoot = ['mealPlanner'] as const;
 export const mealPlannerQueryKey = (start: string, end: string) =>
   [...mealPlannerQueryKeyRoot, start, end] as const;
+
+export const achievementsQueryKeyRoot = ['achievements'] as const;
+
+export const hybridRaceLastAttemptQueryKeyRoot = [
+  'hybridRaceLastAttempt',
+] as const;
+export const hybridRaceLastAttemptQueryKey = (
+  partNames: readonly string[],
+  beforeSessionId: string | undefined
+) =>
+  [
+    ...hybridRaceLastAttemptQueryKeyRoot,
+    partNames,
+    beforeSessionId ?? null,
+  ] as const;
+
+/** Every GPS activity of the person, for My map. */
+export const activityMapQueryKey = ['activityMap'] as const;

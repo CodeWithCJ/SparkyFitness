@@ -1,12 +1,19 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   loadUserPreferences,
   loadChatHistory,
-  clearChatHistory,
   deleteChatMessage,
+  isChatTurnRunning,
+  stopChatTurn,
+  waitForChatTurn,
 } from '@/api/Chatbot/sparkyChatService';
 import { chatbotKeys } from '@/api/keys/ai';
+import { isApprovalBeingSaved, pause, pendingTurnId } from '@/utils/chatTurn';
+import {
+  useChatInvalidation,
+  useDiaryInvalidation,
+} from '@/hooks/useInvalidateKeys';
 
 export const useChatPreferencesQuery = () => {
   const { t } = useTranslation();
@@ -24,47 +31,34 @@ export const useChatPreferencesQuery = () => {
 };
 
 export const useChatHistoryQuery = (
+  profileId: string,
   autoClearSetting: string,
   enabled: boolean,
-  coachId: string | null = null
+  coachId: string | null = null,
+  chatId: string | null = null
 ) => {
-  const { t } = useTranslation();
-
   return useQuery({
-    queryKey: chatbotKeys.history(autoClearSetting, coachId),
-    queryFn: () => loadChatHistory(autoClearSetting, coachId),
+    queryKey: chatbotKeys.history(autoClearSetting, coachId, chatId),
+    queryFn: async ({ signal }) => {
+      const loadMessages = () =>
+        loadChatHistory(profileId, autoClearSetting, coachId, chatId);
+      for (;;) {
+        const messages = await loadMessages();
+        const turnId = pendingTurnId(messages);
+        // Saving an answered approval can take a while. Until then the message
+        // still asks for it, and the answer cannot be joined.
+        if (!turnId || !isApprovalBeingSaved(messages)) return messages;
+        if (!(await isChatTurnRunning(profileId, turnId)))
+          return loadMessages();
+        await pause(signal, 1000);
+      }
+    },
     enabled,
-    // A thread takes its messages when it mounts, so a coach's is loaded fresh
-    // each time it is opened: a cached one lacks the message behind the dot.
-    ...(coachId ? { staleTime: 0, gcTime: 0 } : {}),
-    meta: {
-      errorMessage: t(
-        'chat.errorLoadingHistory',
-        'Failed to load chat history.'
-      ),
-    },
-  });
-};
-
-export const useClearChatHistoryMutation = () => {
-  const queryClient = useQueryClient();
-  const { t } = useTranslation();
-
-  return useMutation({
-    mutationFn: (clearType: 'manual' | 'all') => clearChatHistory(clearType),
-    onSuccess: () => {
-      queryClient.removeQueries({ queryKey: [...chatbotKeys.all, 'history'] });
-    },
-    meta: {
-      successMessage: t(
-        'chat.successClearingHistory',
-        'Chat history cleared successfully.'
-      ),
-      errorMessage: t(
-        'chat.errorClearingHistory',
-        'Failed to clear chat history.'
-      ),
-    },
+    // A thread takes its messages when it mounts, so it is loaded fresh each
+    // time it is opened (see openedAt where it is used): a cached
+    // one lacks what was written since.
+    staleTime: 0,
+    gcTime: 0,
   });
 };
 
@@ -73,9 +67,37 @@ export const useDeleteChatMessage = () => {
   return async (id: string) => {
     await deleteChatMessage(id);
     const queryKey = [...chatbotKeys.all, 'history'];
+    // Also a load on its way, which may have the message still in it.
     await queryClient.cancelQueries({ queryKey });
-    queryClient.setQueriesData<Array<{ id: string }>>({ queryKey }, (entries) =>
-      entries?.filter((entry) => entry.id !== id)
-    );
+    // Starts the cancelled loads again. A thread opened later loads its own.
+    void queryClient.invalidateQueries({ queryKey });
+  };
+};
+
+/**
+ * What to do when an answer stops arriving. `left` is whether the thread went
+ * off screen: the answer is then finished without it, and what it logs shows
+ * once it is done.
+ */
+export const useEndChatTurn = (profileId: string) => {
+  const queryClient = useQueryClient();
+  const invalidateDiary = useDiaryInvalidation();
+  const invalidateChat = useChatInvalidation();
+  const refresh = () => {
+    invalidateDiary();
+    invalidateChat();
+    void queryClient.invalidateQueries({ queryKey: ['foodAssistant'] });
+  };
+  return (turnId: string | null, isAbort: boolean, left: boolean) => {
+    refresh();
+    if (!turnId || !isAbort) return Promise.resolve();
+    // A failed Stop shows its own error.
+    return (
+      left
+        ? waitForChatTurn(profileId, turnId)
+        : stopChatTurn(profileId, turnId)
+    )
+      .catch(() => {})
+      .then(refresh);
   };
 };

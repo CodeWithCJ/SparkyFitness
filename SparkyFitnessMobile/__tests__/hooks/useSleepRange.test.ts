@@ -123,6 +123,7 @@ describe('useSleepRange', () => {
         segments: [],
         // No session, so no recording zone to take one from.
         zone: null,
+        entryId: null,
       });
       expect(second.segments).toEqual([]);
       expect(third.timeInBedSeconds).toBe(28800);
@@ -279,6 +280,18 @@ describe('useSleepRange', () => {
       expect(summary.averageTimeInBedSeconds).toBe((28800 + 21600) / 2);
       expect(summary.averageTimeAsleepSeconds).toBe(27000);
       expect(summary.nightsWithData).toBe(2);
+    });
+
+    test("carries the main sleep session's id onto its column, for opening its details", () => {
+      const summary = buildSleepTimelineSummary([nightOn(DAY)], DAY, 1);
+
+      expect(summary.days[0].entryId).toBe(`night-${DAY}`);
+    });
+
+    test('gives a day with no main sleep a null entryId, so it has nothing to open', () => {
+      const summary = buildSleepTimelineSummary([], DAY, 1);
+
+      expect(summary.days[0].entryId).toBeNull();
     });
 
     test('reports null averages for a window with no sleep at all', () => {

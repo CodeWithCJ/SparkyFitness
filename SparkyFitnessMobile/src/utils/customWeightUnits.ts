@@ -62,10 +62,20 @@ export function customOpsInStoredUnit(
   categories: readonly UnitCategory[],
   weightMode: WeightDisplayMode
 ): CustomOp[] {
-  const ids = lbsCategoryIds(categories, weightMode);
-  return operations.map((op) =>
-    op.kind === 'save' && typeof op.value === 'number' && ids.has(op.categoryId)
-      ? { ...op, value: Math.round(lbsToKg(op.value) * 1000) / 1000 }
-      : op
-  );
+  const byId = new Map(categories.map((category) => [category.id, category]));
+  return operations.map((op) => {
+    if (op.kind !== 'save' || typeof op.value !== 'number') return op;
+    const category = byId.get(op.categoryId);
+    const observedUnit = op.expectedUnit ?? category?.measurement_type;
+    const isNumeric =
+      category?.data_type === 'numeric' || category?.data_type == null;
+    if (
+      weightMode !== 'kg' &&
+      isNumeric &&
+      observedUnit?.trim().toLowerCase() === 'kg'
+    ) {
+      return { ...op, value: Math.round(lbsToKg(op.value) * 1000) / 1000 };
+    }
+    return op;
+  });
 }

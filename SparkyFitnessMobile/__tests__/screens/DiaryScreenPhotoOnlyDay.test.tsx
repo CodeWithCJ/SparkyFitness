@@ -26,9 +26,9 @@ jest.mock('../../src/hooks/useMeasurements', () => ({
   useMeasurements: () => ({ measurements: null, customMeasurements: [] }),
 }));
 
-// Sleep is settled and empty throughout: this suite is about the photo arm of the
-// predicate, and an unmocked query would stay pending and hide the day behind the
-// screen's loading gate.
+// Sleep and blood pressure are settled and empty throughout: this suite is about the
+// photo arm of the predicate, and an unmocked query would stay pending and hide the day
+// behind the screen's loading gate.
 jest.mock('../../src/hooks/useSleepDay', () => ({
   useSleepDay: () => ({
     wakeUp: null,
@@ -37,6 +37,15 @@ jest.mock('../../src/hooks/useSleepDay', () => ({
     isLoading: false,
     isError: false,
     isForbidden: false,
+    refetch: jest.fn(),
+  }),
+}));
+
+jest.mock('../../src/hooks/useBloodPressure', () => ({
+  useBloodPressureRange: () => ({
+    readings: [],
+    isLoading: false,
+    isError: false,
     refetch: jest.fn(),
   }),
 }));

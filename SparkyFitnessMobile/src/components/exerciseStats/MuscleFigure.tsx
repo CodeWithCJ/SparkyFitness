@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { ClipPath, Defs, G, Path, Rect } from 'react-native-svg';
 import { useCSSVariable } from 'uniwind';
 import {
   heatLevel,
@@ -27,11 +27,29 @@ interface DrawnPath {
   level: number;
 }
 
+type FigureSide = 'front' | 'back' | 'both';
+
+export function muscleKeysForSide(figure: BodyFigure, side: FigureSide) {
+  const width = Number(MUSCLE_FIGURES[figure].viewBox.split(' ')[2]);
+  return new Set(
+    MUSCLE_FIGURES[figure].paths.flatMap(({ d, svgClass }) => {
+      // The source draws separate silhouettes on each side of its midpoint.
+      const x = Number(/^M\s*([\d.]+)/i.exec(d)?.[1]);
+      return svgClass &&
+        (side === 'both' || x < width / 2 === (side === 'front'))
+        ? [svgClassToMuscleKey(svgClass)]
+        : [];
+    })
+  );
+}
+
 interface MuscleFigureProps {
   figure: BodyFigure;
+  side?: FigureSide;
+  height?: number;
   setsByMuscle: Record<string, number>;
   selectedKey: string | null;
-  onSelect: (key: string) => void;
+  onSelect?: (key: string) => void;
   accessibilityLabel: string;
 }
 
@@ -42,6 +60,8 @@ interface MuscleFigureProps {
  */
 const MuscleFigure: React.FC<MuscleFigureProps> = ({
   figure,
+  side = 'both',
+  height,
   setsByMuscle,
   selectedKey,
   onSelect,
@@ -82,12 +102,17 @@ const MuscleFigure: React.FC<MuscleFigureProps> = ({
     .split(' ')
     .map(Number);
 
+  const width = side === 'both' ? viewBoxWidth : viewBoxWidth / 2;
+  const left = side === 'back' ? width : 0;
+  const visibleBox =
+    side === 'both' ? viewBox : `${left} 0 ${width} ${viewBoxHeight}`;
+
   return (
     <View
       style={{
         width: '100%',
         maxWidth: 420,
-        aspectRatio: viewBoxWidth / viewBoxHeight,
+        ...(height ? { height } : { aspectRatio: width / viewBoxHeight }),
       }}
       // One image to a screen reader; its muscles are picked from the
       // Sets per Muscle rows, which the label points to.
@@ -96,37 +121,50 @@ const MuscleFigure: React.FC<MuscleFigureProps> = ({
       accessibilityLabel={accessibilityLabel}
       testID={`muscle-figure-${figure}-body`}
     >
-      <Svg width="100%" height="100%" viewBox={viewBox}>
-        {paths.map((path, index) => {
-          if (path.outline) {
+      <Svg width="100%" height="100%" viewBox={visibleBox}>
+        {side !== 'both' && (
+          <Defs>
+            <ClipPath id="visible-muscle-side">
+              <Rect x={left} y={0} width={width} height={viewBoxHeight} />
+            </ClipPath>
+          </Defs>
+        )}
+        <G clipPath={side === 'both' ? undefined : 'url(#visible-muscle-side)'}>
+          {paths.map((path, index) => {
+            if (path.outline) {
+              return (
+                <Path
+                  key={index}
+                  d={path.d}
+                  fill={bodyFill}
+                  stroke={outlineStroke}
+                  strokeWidth={1}
+                />
+              );
+            }
+            const { muscle } = path;
+            const selected = muscle !== null && muscle === selectedKey;
+            const dimmed = selectedKey !== null && muscle !== null && !selected;
             return (
               <Path
                 key={index}
                 d={path.d}
-                fill={bodyFill}
-                stroke={outlineStroke}
-                strokeWidth={1}
+                fill={
+                  path.level > 0
+                    ? MUSCLE_HEAT_COLORS[path.level - 1]
+                    : emptyFill
+                }
+                stroke={selected ? selectedStroke : regionStroke}
+                strokeWidth={selected ? 1.75 : 0.5}
+                opacity={dimmed ? 0.22 : 1}
+                testID={muscle ? `muscle-figure-${muscle}` : undefined}
+                onPress={
+                  muscle && onSelect ? () => onSelect(muscle) : undefined
+                }
               />
             );
-          }
-          const { muscle } = path;
-          const selected = muscle !== null && muscle === selectedKey;
-          const dimmed = selectedKey !== null && muscle !== null && !selected;
-          return (
-            <Path
-              key={index}
-              d={path.d}
-              fill={
-                path.level > 0 ? MUSCLE_HEAT_COLORS[path.level - 1] : emptyFill
-              }
-              stroke={selected ? selectedStroke : regionStroke}
-              strokeWidth={selected ? 1.75 : 0.5}
-              opacity={dimmed ? 0.22 : 1}
-              testID={muscle ? `muscle-figure-${muscle}` : undefined}
-              onPress={muscle ? () => onSelect(muscle) : undefined}
-            />
-          );
-        })}
+          })}
+        </G>
       </Svg>
     </View>
   );

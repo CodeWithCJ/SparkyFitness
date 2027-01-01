@@ -439,6 +439,21 @@ async function mergeExercises(
           [keepId, removeIds, userId]
         )
       ).rowCount ?? 0;
+    // The bar or machine remembered for a merged exercise moves to the kept
+    // one unless it has its own (the first merged exercise's wins); the rest
+    // go with their exercises.
+    await client.query(
+      `UPDATE exercise_equipment_links l SET exercise_id = $1, updated_at = NOW()
+       WHERE l.user_id = $3
+         AND l.exercise_id = (
+           SELECT m.exercise_id FROM exercise_equipment_links m
+           WHERE m.user_id = $3 AND m.exercise_id = ANY($2::uuid[])
+           ORDER BY array_position($2::uuid[], m.exercise_id) LIMIT 1)
+         AND NOT EXISTS (
+           SELECT 1 FROM exercise_equipment_links k
+           WHERE k.user_id = $3 AND k.exercise_id = $1)`,
+      [keepId, removeIds, userId]
+    );
 
     // Movement guides follow the exercise. Where the kept one (or an earlier
     // removed one) already has a guide for that source and view, it wins and
@@ -455,6 +470,12 @@ async function mergeExercises(
            )
          ORDER BY source, view, updated_at DESC
        )`,
+      [keepId, removeIds, userId]
+    );
+    // What was sent to Garmin as a removed exercise comes back as the kept one.
+    await client.query(
+      `UPDATE garmin_exercise_links SET exercise_id = $1
+       WHERE exercise_id = ANY($2::uuid[]) AND user_id = $3`,
       [keepId, removeIds, userId]
     );
     const deleted = await client.query(

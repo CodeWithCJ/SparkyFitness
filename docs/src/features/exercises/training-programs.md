@@ -26,7 +26,9 @@ Some programs come in two versions. Use **3 runs a week** or **4 runs a week** o
 
 If you already have a program, choosing a different one asks first. Switching starts the new program at week 1 and switches it on; your place in the old one is not kept, but your run days, first day and goal date stay.
 
-The programs you made in the mobile app appear under **Your plans** and start the same way. Creating and editing your own plans, and the race plan builder, are in the mobile app only for now.
+The programs you made in the mobile app appear under **Your plans** and start the same way. Create and edit your own plans in the mobile app, or ask Sparky in the chat to write one, such as "Write me a 6-week hill plan". Sparky shows the workouts first and saves only after you agree. The race plan builder is in the mobile app only for now.
+
+You can also ask Sparky to change your running goals: your race day, its distance and your weekly distance.
 
 Training for a race further away? A [season plan](/features/exercises/season-plan) lines up several programs that lead to it.
 
@@ -85,7 +87,11 @@ On a day the program has a workout for you, the **Exercise** card in the Diary s
 - **Scheduled** on a later day, showing what is coming.
 - **Up next** when you have not chosen run days.
 
-Nothing shows before the first day, after the goal date, once today's workout is done, or when the program is off or finished. **Open program** goes to the training programs page.
+Nothing shows before the first day, on your days off, after the goal date, once today's workout is done, or when the program is off or finished. **Open program** goes to the training programs page.
+
+## Time off
+
+Sick, away, or need a break? **Take time off** on the program page holds your place, moves the later dates along and, when you are back and an easier return applies, offers it as a choice next to carrying on as planned; otherwise it simply carries on as planned. See [Time Off From Training](/features/exercises/time-off).
 
 ## If it does not work
 
@@ -105,7 +111,7 @@ For a treadmill run, use **Send indoor run to Garmin** instead. A treadmill make
 
 ### Strength workouts
 
-A saved workout (Exercises → Workout presets) can be sent the same way: on the web open its **⋯** menu and choose **Send to Garmin**; in the app tap **Send to Garmin** on the workout's screen. A workout that contains a weighted carry (an exercise logged by weight and distance) cannot be sent, because Garmin strength steps have no distance. It is scheduled for today as a Garmin strength workout with each exercise's sets, reps, weights and rest. Exercise names are matched to Garmin's own exercise list (for example "Lat Pulldown" becomes Garmin's Lat Pull-down). Anything Garmin has no match for is sent as a generic step with your exercise's name as a note, and Sparky tells you which ones. The API is `POST /api/integrations/garmin/push-strength-workout` with `{ "preset_id": "…", "date": "YYYY-MM-DD" }`.
+A saved workout (Exercises → Workout presets) can be sent the same way: on the web open its **⋯** menu and choose **Send to Garmin**; in the app tap **Send to Garmin** on the workout's screen. A workout that contains a weighted carry (an exercise logged by weight and distance) cannot be sent, because Garmin strength steps have no distance. It is scheduled for today as a Garmin strength workout with each exercise's sets, reps, weights and rest. Exercise names are matched to Garmin's own exercise list (for example "Lat Pulldown" becomes Garmin's Lat Pull-down). Anything Garmin has no match for is sent as a generic step with your exercise's name as a note, and Sparky tells you which ones. Sparky remembers which exercise it sent, so when the workout syncs back the sets are logged under that same exercise, even where Garmin spells it differently. If one send holds two exercises that Garmin has a single name for, Sparky can't tell them apart and logs both under Garmin's name. Across separate sends the last one wins: if two workouts sent later hold different exercises with the same Garmin name, both sync back under the exercise sent last. The API is `POST /api/integrations/garmin/push-strength-workout` with `{ "preset_id": "…", "date": "YYYY-MM-DD" }`.
 
 ### Weekly workout plans
 

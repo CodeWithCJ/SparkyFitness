@@ -10,6 +10,7 @@ import {
   formatXLabel30d90d,
 } from './charts/chartFormatting';
 import LineSeriesMark from './charts/LineSeriesMark';
+import ChartTitleRow from './charts/ChartTitleRow';
 import { formatMoodTooltip } from '../utils/moodReport';
 import type { MoodDataPoint } from '../hooks/useMood';
 import type { HealthTrendDateRange } from '../types/healthTrends';
@@ -31,6 +32,8 @@ type MoodLineChartProps = {
    * `MoodHistoryCard`, which already supplies its own title and background.
    */
   title?: string;
+  /** Opens this chart's own detailed report. Only meaningful alongside `title`. */
+  onSeeMore?: () => void;
 };
 
 const X_TICK_COUNT: Record<HealthTrendDateRange, number> = {
@@ -56,6 +59,7 @@ const MoodLineChart: React.FC<MoodLineChartProps> = ({
   isError,
   range,
   title,
+  onSeeMore,
 }) => {
   const { t } = useTranslation();
   const font = useChartFont(CHART_LABEL_FONT_SIZE);
@@ -203,9 +207,7 @@ const MoodLineChart: React.FC<MoodLineChartProps> = ({
 
   return (
     <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">
-      <Text className="text-text-primary text-lg font-semibold mb-2">
-        {title}
-      </Text>
+      <ChartTitleRow title={title} onSeeMore={onSeeMore} />
       <MoodTooltip text={tooltipText} />
       {plot}
     </View>

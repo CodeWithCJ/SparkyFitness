@@ -27,6 +27,7 @@ const TRACKING_FEATURES = [
   'immunizations',
   'bloodPressure',
   'oralCare',
+  'bowelTracking',
   'routines',
   'injuries',
   'symptoms',
@@ -59,6 +60,8 @@ function trackingHint(t: TFunction, feature: TrackingFeature): string {
       return t('onboarding.tracking.bloodPressure', 'Readings and their trend');
     case 'oralCare':
       return t('onboarding.tracking.oralCare', 'Brushing and flossing');
+    case 'bowelTracking':
+      return t('onboarding.tracking.bowelTracking', 'Bowel movements');
     case 'routines':
       return t(
         'onboarding.tracking.routines',

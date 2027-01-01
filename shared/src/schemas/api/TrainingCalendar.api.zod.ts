@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { timeOffDaysSchema } from './RunProgram.api.zod.ts';
 import {
   formStatusSchema,
   fitnessFatiguePointSchema,
@@ -165,6 +166,8 @@ export const trainingCalendarResponseSchema = z.object({
   end: day,
   /** The person's local today. */
   today: day,
+  /** Days off in the range, without the reason. Absent from an older server. */
+  timeOff: z.array(timeOffDaysSchema).optional(),
   planned: z.array(plannedItemSchema),
   completed: z.array(completedItemSchema),
   /** Planned days that clash, from today on. Older servers leave it out. */

@@ -22,6 +22,7 @@ import { NoteMarkdown } from '../components/NoteMarkdown';
 import EntryImageOverride from '../components/EntryImageOverride';
 import Icon from '../components/Icon';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useQuantityKeypad } from '../components/QuantityKeypad';
 import StepperInput from '../components/StepperInput';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import CalendarSheet, {
@@ -43,7 +44,9 @@ import {
 import MealBatchWeightSection from '../components/MealBatchWeightSection';
 import { localizeFoodUnit } from '../utils/foodUnitLocalization';
 import { useMeal } from '../hooks/useMeals';
-import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
+import LiveDailyTotalsStrip, {
+  useWrapLiveDailyTotals,
+} from '../components/LiveDailyTotalsStrip';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import { usableFoodImages } from '../utils/foodImages';
 import NutritionMacroCard from '../components/NutritionMacroCard';
@@ -124,7 +127,15 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     : 'en-US';
   const { foodEntryMealId, initialMeal } = route.params;
   const insets = useSafeAreaInsets();
+  const scrollDailyTotals = useWrapLiveDailyTotals();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
+  const {
+    field: quantityField,
+    pad: quantityPad,
+    scrollRef: quantityScrollRef,
+  } = useQuantityKeypad({
+    bottomInset: activeWorkoutBarPadding,
+  });
   const calendarRef = useRef<CalendarSheetRef>(null);
   const timeSheetRef = useRef<TimeSheetRef>(null);
 
@@ -473,10 +484,12 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     }
   };
 
-  const adjustQuantity = (delta: number) => {
+  const adjustQuantity = (delta: number, text: string) => {
     const step = isWeightUnit ? (effectiveUnit === 'g' ? 10 : 1) : 0.5;
-    const next = quantity + delta * step;
-    setQuantityText(String(Math.max(step, next)));
+    const value = parseDecimalInput(text) || 0;
+    const next = String(Math.max(step, value + delta * step));
+    setQuantityText(next);
+    return next;
   };
 
   const handleUnitChange = (nextUnit: string) => {
@@ -750,35 +763,39 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const scaledFiber =
     baseTotals.fiber != null ? baseTotals.fiber * displayScale : undefined;
 
+  const dailyTotals = effectiveDate && (
+    <LiveDailyTotalsStrip
+      date={effectiveDate}
+      delta={computeFoodNutritionDelta(
+        {
+          calories: scaledCalories,
+          protein: scaledProtein,
+          carbs: scaledCarbs,
+          fat: scaledFat,
+          fiber: scaledFiber ?? 0,
+        },
+        effectiveDate === initialDate
+          ? {
+              calories: meal.calories,
+              protein: meal.protein,
+              carbs: meal.carbs,
+              fat: meal.fat,
+              fiber: meal.dietary_fiber ?? 0,
+            }
+          : null
+      )}
+      showNetCarbs={showNetCarbs}
+      className={scrollDailyTotals ? '-mx-4 -mt-4' : undefined}
+    />
+  );
+
   return (
     <View className="flex-1 bg-background">
       {header}
-      {effectiveDate && (
-        <LiveDailyTotalsStrip
-          date={effectiveDate}
-          delta={computeFoodNutritionDelta(
-            {
-              calories: scaledCalories,
-              protein: scaledProtein,
-              carbs: scaledCarbs,
-              fat: scaledFat,
-              fiber: scaledFiber ?? 0,
-            },
-            effectiveDate === initialDate
-              ? {
-                  calories: meal.calories,
-                  protein: meal.protein,
-                  carbs: meal.carbs,
-                  fat: meal.fat,
-                  fiber: meal.dietary_fiber ?? 0,
-                }
-              : null
-          )}
-          showNetCarbs={showNetCarbs}
-        />
-      )}
+      {!scrollDailyTotals && dailyTotals}
 
       <ScrollView
+        ref={quantityScrollRef}
         className="flex-1"
         contentContainerClassName="px-4 py-4 gap-4"
         contentContainerStyle={{
@@ -786,6 +803,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
         }}
         keyboardShouldPersistTaps="handled"
       >
+        {scrollDailyTotals && dailyTotals}
         {/* Name */}
         <View>
           <Text className="text-text-secondary text-sm mb-1">
@@ -858,11 +876,12 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
           </Text>
           <View className="flex-row items-center">
             <StepperInput
+              keypad={quantityField}
               value={effectiveQuantityText}
               onChangeText={updateQuantityText}
               onBlur={clampQuantity}
-              onIncrement={() => adjustQuantity(1)}
-              onDecrement={() => adjustQuantity(-1)}
+              onIncrement={(text) => adjustQuantity(1, text)}
+              onDecrement={(text) => adjustQuantity(-1, text)}
               keyboardType="decimal-pad"
             />
             <BottomSheetPicker
@@ -1152,6 +1171,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
               })}
         </Button>
       </ScrollView>
+      {quantityPad}
 
       <CalendarSheet
         ref={calendarRef}

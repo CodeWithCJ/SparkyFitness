@@ -35,18 +35,14 @@ interface Props {
   weightUnit: 'kg' | 'lbs';
   getImageSource: GetImageSource;
   onAddSet: (entryId: string) => void;
-  /** Moves the exercise in front of the current one and opens its page. */
-  onDoNow: (entryId: string) => void;
-  /** A hold is running or counting down: the cursor cannot move off it. */
-  doNowDisabled?: boolean;
   onSwap: (entryId: string) => void;
   onPressOverflow: (entryId: string) => void;
 }
 
 /**
- * An exercise that is not the current one and has nothing logged yet, drawn as
- * a dashed card: its planned sets against last time, with Add set and Do it
- * now. The full page (hero card, steppers) is for the exercise being done.
+ * Another exercise while a timed hold runs, drawn as a dashed, read-only card:
+ * its sets against last time, with Add set. Its full page, where sets are
+ * logged, is back once the hold ends.
  */
 function FocusExercisePreview({
   exercise,
@@ -57,8 +53,6 @@ function FocusExercisePreview({
   weightUnit: preferredWeightUnit,
   getImageSource,
   onAddSet,
-  onDoNow,
-  doNowDisabled = false,
   onSwap,
   onPressOverflow,
 }: Props) {
@@ -117,7 +111,7 @@ function FocusExercisePreview({
   );
 
   return (
-    <FocusAwayFrame testID="focus-exercise-preview" className="gap-3">
+    <FocusAwayFrame testID="focus-exercise-preview" className="gap-3" dimmed>
       <View className="flex-row items-center gap-2.5">
         <View
           className="h-10 w-10 items-center justify-center overflow-hidden rounded-lg bg-raised"
@@ -195,17 +189,32 @@ function FocusExercisePreview({
           <Text className="w-8 text-[12px] font-bold uppercase text-text-secondary">
             {t('activeWorkout.focus.preview.set', { defaultValue: 'Set' })}
           </Text>
-          <Text className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary">
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary"
+          >
             {t('activeWorkout.focus.preview.prev', { defaultValue: 'Prev' })}
           </Text>
           {showWeight && (
-            <Text className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary">
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+              className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary"
+            >
               {weightUnit === 'kg'
                 ? t('workout.kg', { defaultValue: 'kg' })
                 : t('workout.lbs', { defaultValue: 'lb' })}
             </Text>
           )}
-          <Text className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary">
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            className="flex-1 text-center text-[12px] font-bold uppercase text-text-secondary"
+          >
             {t('activeWorkout.focus.preview.reps', { defaultValue: 'Reps' })}
           </Text>
         </View>
@@ -277,38 +286,15 @@ function FocusExercisePreview({
             })}
           </Text>
         </Pressable>
-        <Pressable
-          testID="focus-preview-do-now"
-          onPress={() => onDoNow(exercise.id)}
-          disabled={doNowDisabled}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: doNowDisabled }}
-          accessibilityLabel={t('activeWorkout.focus.preview.doNowLabel', {
-            defaultValue: 'Do {{name}} now',
-            name,
-          })}
-          className={`min-h-12 flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-raised active:opacity-70 ${
-            doNowDisabled ? 'opacity-40' : ''
-          }`}
-        >
-          <Icon name="play" size={14} color={textPrimary} />
-          <Text className="text-base font-bold text-text-primary">
-            {t('activeWorkout.focus.preview.doNow', {
-              defaultValue: 'Do it now',
-            })}
-          </Text>
-        </Pressable>
       </View>
-      {doNowDisabled && (
-        <Text
-          testID="focus-preview-do-now-hint"
-          className="text-center text-[13px] text-text-secondary"
-        >
-          {t('activeWorkout.focus.preview.doNowHeld', {
-            defaultValue: 'Finish or cancel the hold first',
-          })}
-        </Text>
-      )}
+      <Text
+        testID="focus-preview-hold-hint"
+        className="text-center text-[13px] text-text-secondary"
+      >
+        {t('activeWorkout.focus.preview.doNowHeld', {
+          defaultValue: 'Finish or cancel the hold first',
+        })}
+      </Text>
     </FocusAwayFrame>
   );
 }

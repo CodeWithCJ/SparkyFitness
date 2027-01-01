@@ -1,4 +1,5 @@
 import express from 'express';
+import { z } from 'zod';
 import {
   answerNudgeBodySchema,
   createCustomCoachBodySchema,
@@ -9,6 +10,7 @@ import {
   updateBuiltinCoachBodySchema,
   updateCoachProfileBodySchema,
 } from '@workspace/shared';
+import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import coachService, {
   CoachAnswerError,
@@ -17,6 +19,7 @@ import coachService, {
   CoachNotFoundError,
 } from '../../services/coachService.js';
 import aiCoachRepository from '../../models/aiCoachRepository.js';
+import { clearCoachThread } from '../../models/chatRepository.js';
 import {
   runCheckinNow,
   resetTodayCheckin,
@@ -56,7 +59,9 @@ function enforceCoachEvaluationLimit(
  */
 const router = express.Router();
 
-router.use(requireSelfActor);
+// An app can name the profile its thread belongs to: after a switch in another
+// tab the session's own would be the wrong one.
+router.use(onBehalfOfMiddleware, requireSelfActor);
 
 const invalid = (error: { format: () => unknown }) => ({
   error: 'Invalid request body',
@@ -295,6 +300,42 @@ router.delete('/custom/:id', async (req, res, next) => {
   } catch (error) {
     const known = knownError(error);
     if (known) return res.status(known.status).json(known.body);
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /v2/coaches/{coachId}/messages:
+ *   delete:
+ *     summary: Clear one coach's thread
+ *     description: Deletes the messages; the coach and its settings stay.
+ *     tags: [AI & Insights]
+ *     parameters:
+ *       - in: path
+ *         name: coachId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       204:
+ *         description: Cleared.
+ *       400:
+ *         description: Invalid coach.
+ *       403:
+ *         description: Not the account owner.
+ */
+router.delete('/:coachId/messages', async (req, res, next) => {
+  // Messages hold the ID as text, in lower case.
+  const coachId = z.uuid().toLowerCase().safeParse(req.params.coachId);
+  if (!coachId.success) {
+    return res.status(400).json({ error: 'Invalid coach.' });
+  }
+  try {
+    await clearCoachThread(req.userId, coachId.data);
+    res.sendStatus(204);
+  } catch (error) {
     next(error);
   }
 });

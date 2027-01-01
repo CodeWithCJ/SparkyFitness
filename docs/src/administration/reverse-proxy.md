@@ -49,6 +49,23 @@ Links use `SPARKY_FITNESS_FRONTEND_URL`, so set that to the public address. The 
 
 With Cloudflare Access, add a **Bypass** policy for these four paths. With client certificates, do not require one for them.
 
+## Web application firewalls
+
+Some firewalls refuse a request that holds too many values. CrowdSec AppSec does this from version 1.8.3, with a limit of 1,000, and a synced workout with a GPS route can hold tens of thousands. The sync then fails with a `403`, and the CrowdSec log shows `too_many_args`.
+
+Update both the server and the mobile app first. Current versions send long routes and heart rate in a compact form, which keeps normal syncs under the limit.
+
+A few unusually large items can still go over it, because they cannot be split: one day with very many workouts, or one night of sleep with hundreds of stage changes. If a sync still fails after updating, or you cannot update yet, allow large requests on the two upload addresses only. Add this to your CrowdSec AppSec configuration file and restart CrowdSec:
+
+```yaml
+pre_eval:
+  - filter: req.URL.Path in ["/api/health-data", "/api/generic-health/samples"]
+    apply:
+      - AllowProtocolError(ProtocolErrorTooManyArgs)
+```
+
+CrowdSec does not inspect the values past its limit in those requests. All other addresses keep the normal limit.
+
 ## Running behind Cloudflare Tunnel + Cloudflare Access
 
 SparkyFitness has its own login, so Cloudflare Access adds a second authentication layer in front of the app. These settings keep the two working together:

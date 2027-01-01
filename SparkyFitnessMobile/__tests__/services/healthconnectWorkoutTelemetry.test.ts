@@ -1,3 +1,4 @@
+import { createTelemetryRunContext } from '../../src/services/shared/telemetryBudget';
 jest.mock('react-native-health-connect', () => ({
   readRecords: jest.fn(),
   requestExerciseRoute: jest.fn(),
@@ -341,13 +342,16 @@ describe('prefetchSessionRoutes', () => {
       { time: at(0), latitude: 1, longitude: 2 },
     ]);
 
-    await prefetchSessionRoutes(new Date(at(0)), new Date(at(600)));
+    const run = createTelemetryRunContext();
+    await prefetchSessionRoutes(new Date(at(0)), new Date(at(600)), 5, run);
     expect(requestExerciseRoute).toHaveBeenCalledTimes(1);
 
     // The later in-window read consumes the cached points without a dialog.
     const points = await collectSessionRoute(
       consentSession('prefetch-1'),
-      true
+      true,
+      undefined,
+      run.routes
     );
     expect(points).toHaveLength(1);
     expect(requestExerciseRoute).toHaveBeenCalledTimes(1);
@@ -370,14 +374,47 @@ describe('prefetchSessionRoutes', () => {
       ],
     });
 
-    await prefetchSessionRoutes(new Date(at(0)), new Date(at(600)));
+    await prefetchSessionRoutes(
+      new Date(at(0)),
+      new Date(at(600)),
+      5,
+      createTelemetryRunContext()
+    );
     expect(requestExerciseRoute).not.toHaveBeenCalled();
+  });
+
+  it('keeps overlapping prompts for the same session isolated', async () => {
+    const session = consentSession('overlap');
+    readRecords.mockResolvedValue({ records: [session] });
+    requestExerciseRoute
+      .mockResolvedValueOnce([{ time: at(0), latitude: 1, longitude: 2 }])
+      .mockResolvedValueOnce([{ time: at(0), latitude: 3, longitude: 4 }]);
+    const runs = ['A', 'B'].map((importScope) =>
+      createTelemetryRunContext({ importScope })
+    );
+    await Promise.all(
+      runs.map((run) =>
+        prefetchSessionRoutes(new Date(at(0)), new Date(at(600)), 5, run)
+      )
+    );
+    const points = await Promise.all(
+      runs.map((run) =>
+        collectSessionRoute(session, true, undefined, run.routes)
+      )
+    );
+    expect(points.map((route) => route[0].lat).sort()).toEqual([1, 3]);
+    expect(requestExerciseRoute).toHaveBeenCalledTimes(2);
   });
 
   it('a failed session read costs the prefetch, not the sync', async () => {
     readRecords.mockRejectedValue(new Error('unavailable'));
     await expect(
-      prefetchSessionRoutes(new Date(at(0)), new Date(at(600)))
+      prefetchSessionRoutes(
+        new Date(at(0)),
+        new Date(at(600)),
+        5,
+        createTelemetryRunContext()
+      )
     ).resolves.toBeUndefined();
   });
 
@@ -387,7 +424,12 @@ describe('prefetchSessionRoutes', () => {
     });
     requestExerciseRoute.mockRejectedValue(new Error('denied'));
 
-    await prefetchSessionRoutes(new Date(at(0)), new Date(at(600)));
+    await prefetchSessionRoutes(
+      new Date(at(0)),
+      new Date(at(600)),
+      5,
+      createTelemetryRunContext()
+    );
 
     const [key, stored] = AsyncStorage.setItem.mock.calls[0];
     expect(key).toContain('prefetch-4');

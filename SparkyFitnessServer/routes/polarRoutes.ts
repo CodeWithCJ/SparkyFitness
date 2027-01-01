@@ -2,11 +2,13 @@ import { resolveMockDataOptions } from '../utils/mockDataOptions.js';
 import express from 'express';
 import polarIntegrationService from '../integrations/polar/polarService.js';
 import polarService from '../services/polarService.js';
+import { validateSyncDateRange } from '../utils/syncDateRange.js';
 import { log } from '../config/logging.js';
 import requireSelfActor from '../middleware/requireSelfMiddleware.js';
 import { OAuthStateError } from '../utils/oauthState.js';
 import authMiddleware from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   syncClaimTarget,
@@ -14,6 +16,23 @@ import {
 } from '../services/providerSyncClaim.js';
 import { publicErrorMessage } from '../utils/errors.js';
 const router = express.Router();
+
+// A sync can cover a year. The limit stops one account from repeating that
+// endlessly, and leaves room to sync dates that failed again.
+const polarSyncRateLimiter = createUserRateLimiter(5, 10 * 60_000);
+const enforcePolarSyncRateLimit: express.RequestHandler = (req, res, next) => {
+  const retryAfter = polarSyncRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many Polar sync requests. Please try again in a few minutes.',
+    });
+    return;
+  }
+  next();
+};
 /**
  * @swagger
  * /integrations/polar/authorize:
@@ -179,11 +198,25 @@ router.post('/callback', authMiddleware.authenticate, async (req, res) => {
  *               providerId:
  *                 type: string
  *                 description: The unique identifier of the Polar provider to sync.
+ *               startDate:
+ *                 type: string
+ *                 format: date
+ *                 description: First day of daily activity and heart rate to sync. Polar keeps 365 days.
+ *               endDate:
+ *                 type: string
+ *                 format: date
+ *                 description: Last day to sync. Defaults to today. Sent without startDate, the 7 days before it are synced too.
  *     responses:
  *       200:
- *         description: Polar data sync completed successfully.
+ *         description: Polar data sync completed. `warnings` lists the dates that could not be synced.
+ *       400:
+ *         description: Invalid date range.
  *       401:
  *         description: Unauthorized.
+ *       403:
+ *         description: The diary and check-in permissions are both required.
+ *       429:
+ *         description: Too many sync requests.
  *       500:
  *         description: Error initiating manual Polar sync.
  */
@@ -191,10 +224,21 @@ router.post(
   '/sync',
   authMiddleware.authenticate,
   checkPermissionMiddleware('diary'),
+  // The sync also writes heart rate and other check-in data as the owner, so
+  // row security won't stop a delegate who only has the diary.
+  checkPermissionMiddleware('checkin'),
+  enforcePolarSyncRateLimit,
   async (req, res) => {
     try {
       const userId = req.userId;
       const { providerId, startDate, endDate } = req.body;
+      const rangeCheck = validateSyncDateRange(startDate, endDate, {
+        required: false,
+      });
+      if (!rangeCheck.valid) {
+        res.status(400).json({ message: rangeCheck.error });
+        return;
+      }
       const { dataSource, saveMockData } = await resolveMockDataOptions(
         req.body,
         req.authenticatedUserId
@@ -220,10 +264,14 @@ router.post(
         res.status(409).json(SYNC_ALREADY_RUNNING_RESPONSE);
         return;
       }
-      await started.running;
-      res
-        .status(200)
-        .json({ message: 'Polar data sync completed successfully.' });
+      const result = await started.running;
+      const warnings = ('warnings' in result && result.warnings) || [];
+      res.status(200).json({
+        message: warnings.length
+          ? 'Polar data sync completed, but some dates failed.'
+          : 'Polar data sync completed successfully.',
+        warnings,
+      });
     } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       log('error', `Error initiating manual Polar sync: ${error.message}`);

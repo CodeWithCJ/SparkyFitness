@@ -342,7 +342,7 @@ router.get('/training-consistency', authenticate, async (req, res, next) => {
   }
   try {
     const data = await reportService.getTrainingConsistency(
-      req.userId,
+      req.authenticatedUserId || req.userId,
       String(targetUserId),
       parsedQuery.data.modality
     );
@@ -398,7 +398,7 @@ router.get('/strength-volume', authenticate, async (req, res, next) => {
   }
   try {
     const data = await reportService.getStrengthVolume(
-      req.userId,
+      actorId,
       String(targetUserId)
     );
     res.status(200).json(data);

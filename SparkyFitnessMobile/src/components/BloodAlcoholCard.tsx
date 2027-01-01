@@ -193,7 +193,7 @@ const BloodAlcoholCard: React.FC<BloodAlcoholCardProps> = ({
                     bloodAlcoholAt(estimate.doses, model, nowMs),
                     unit
                   )}
-                  <Text className="text-text-muted text-xs">
+                  <Text className="text-text-muted" style={{ fontSize: 12 }}>
                     {' '}
                     {unitLabel(t, unit)}
                   </Text>
@@ -215,7 +215,7 @@ const BloodAlcoholCard: React.FC<BloodAlcoholCardProps> = ({
                 </Text>
                 <Text className="text-text-primary text-2xl font-bold">
                   {formatBac(estimate.peak.permille, unit)}
-                  <Text className="text-text-muted text-xs">
+                  <Text className="text-text-muted" style={{ fontSize: 12 }}>
                     {' '}
                     {unitLabel(t, unit)}
                   </Text>

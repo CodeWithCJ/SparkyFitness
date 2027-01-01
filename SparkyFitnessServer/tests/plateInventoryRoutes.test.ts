@@ -11,6 +11,7 @@ vi.mock('../models/plateInventoryRepository.js', () => ({
   getPlateInventory: vi.fn(),
   savePlateInventory: vi.fn(),
   deletePlateInventory: vi.fn(),
+  PlateInventoryChangedError: class PlateInventoryChangedError extends Error {},
 }));
 
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -112,6 +113,44 @@ describe('Plate inventory routes (v2)', () => {
     );
   });
 
+  it('answers 409 with a code when the inventory changed since the edit began', async () => {
+    vi.mocked(plateRepo.savePlateInventory).mockRejectedValue(
+      new plateRepo.PlateInventoryChangedError()
+    );
+    const res = await request(app)
+      .put('/api/v2/plate-inventory')
+      .send({
+        ...validBody(),
+        expected_updated_at: '2026-10-24T00:00:00.000Z',
+      });
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('PLATE_INVENTORY_CHANGED');
+    expect(plateRepo.savePlateInventory).toHaveBeenCalledWith(
+      'test-user-id',
+      expect.objectContaining({
+        expected_updated_at: '2026-10-24T00:00:00.000Z',
+      }),
+      'test-user-id'
+    );
+  });
+
+  it('refuses an expected_updated_at that is not a time', async () => {
+    const res = await request(app)
+      .put('/api/v2/plate-inventory')
+      .send({ ...validBody(), expected_updated_at: 'yesterday' });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('accepts the standard bars with their own preset ids', async () => {
+    vi.mocked(plateRepo.savePlateInventory).mockResolvedValue(
+      {} as Awaited<ReturnType<typeof plateRepo.savePlateInventory>>
+    );
+    const body = validBody();
+    body.bars = kg.bars.map((bar) => ({ ...bar, id: `preset-${bar.kind}` }));
+    const res = await request(app).put('/api/v2/plate-inventory').send(body);
+    expect(res.statusCode).toBe(200);
+  });
+
   it('accepts odd plates with up to three decimals', async () => {
     vi.mocked(plateRepo.savePlateInventory).mockResolvedValue(
       {} as Awaited<ReturnType<typeof plateRepo.savePlateInventory>>
@@ -158,6 +197,16 @@ describe('Plate inventory routes (v2)', () => {
       (b: ReturnType<typeof validBody>) => ({
         ...b,
         bars: [b.bars[0]!, { ...b.bars[1]!, id: b.bars[0]!.id }],
+      }),
+    ],
+    [
+      'a bar taking a preset id that is not its own',
+      (b: ReturnType<typeof validBody>) => ({
+        ...b,
+        bars: [
+          { ...b.bars[0]!, id: 'preset-trap', kind: 'other' },
+          ...b.bars.slice(1),
+        ],
       }),
     ],
     [

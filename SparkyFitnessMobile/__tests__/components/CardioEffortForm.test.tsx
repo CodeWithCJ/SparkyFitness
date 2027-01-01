@@ -1,4 +1,5 @@
 import React from 'react';
+import { Dimensions } from 'react-native';
 import { render, fireEvent } from '@testing-library/react-native';
 import CardioEffortForm from '../../src/components/CardioEffortForm';
 import type { WorkoutCardSet } from '../../src/utils/workoutSession';
@@ -20,6 +21,29 @@ const makeSet = (overrides?: Partial<WorkoutCardSet>): WorkoutCardSet => ({
 });
 
 describe('CardioEffortForm', () => {
+  it('uses the available field width for minutes and seconds at large text sizes', () => {
+    const size = jest
+      .spyOn(Dimensions, 'get')
+      .mockReturnValue({ width: 320, height: 800, scale: 3, fontScale: 3.2 });
+    try {
+      const row = render(
+        <CardioEffortForm
+          set={makeSet()}
+          exerciseName="Run"
+          mode="edit"
+          distanceUnit="km"
+        />
+      );
+      const input = row.getByLabelText(
+        'Duration in minutes and seconds for Run'
+      );
+      expect(input.props.value).toBe('30:00');
+      expect(input.props.className.split(/\s+/)).toContain('w-full');
+    } finally {
+      size.mockRestore();
+    }
+  });
+
   it('seeds m:ss from the set duration and km from the set distance', () => {
     const { getByLabelText } = render(
       <CardioEffortForm

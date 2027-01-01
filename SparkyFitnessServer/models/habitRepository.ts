@@ -23,6 +23,7 @@ async function listHabits(userId: string) {
               is_routine, routine_group
        FROM custom_categories
        WHERE user_id = $1
+         AND NOT is_archived
          AND data_type = 'boolean'
          AND name <> ALL($2::text[])
        ORDER BY name ASC`,
@@ -52,6 +53,7 @@ async function upsertHabitLog(
       `SELECT id FROM custom_categories
        WHERE id = $1
          AND user_id = $2
+         AND NOT is_archived
          AND data_type = 'boolean'
          AND name <> ALL($3::text[])
          AND ($4::boolean = false OR is_routine = true)
@@ -185,6 +187,7 @@ async function getRoutinesForDay(
        FROM custom_categories
        WHERE user_id = $1
          AND is_routine = true
+         AND NOT is_archived
          AND data_type = 'boolean'
          AND name <> ALL($2::text[])
        ORDER BY COALESCE(NULLIF(TRIM(routine_group), ''), '') ASC, name ASC`,
@@ -273,6 +276,7 @@ async function getRoutineForDay(
        WHERE id = $1
          AND user_id = $2
          AND is_routine = true
+         AND NOT is_archived
          AND data_type = 'boolean'
          AND name <> ALL($3::text[])`,
       [routineId, userId, OWNER_ONLY_CUSTOM_CATEGORY_NAMES]
@@ -336,6 +340,7 @@ async function getRoutineAnswers(
        FROM custom_categories c
        WHERE c.user_id = $1
          AND c.is_routine = true
+         AND NOT c.is_archived
          AND c.data_type = 'boolean'
          AND c.name <> ALL($2::text[])
        ORDER BY c.name ASC`,

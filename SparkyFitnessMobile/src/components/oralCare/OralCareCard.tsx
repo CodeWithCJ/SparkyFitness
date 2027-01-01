@@ -1,22 +1,15 @@
 import React from 'react';
+import type { OralCareDaySummaryResponse } from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Icon from '../Icon';
 import { useOralCareDay } from '../../hooks/useOralCare';
 import { formatOralCareClock } from '../../utils/oralCare';
-import type { RootStackParamList, TabParamList } from '../../types/navigation';
-
-type OralCareCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
+import type { DashboardNavigation } from '../dashboard/cards/defineDashboardCard';
 
 interface OralCareCardProps {
-  navigation: OralCareCardNavigation;
+  navigation: DashboardNavigation;
   selectedDate: string;
 }
 
@@ -25,18 +18,36 @@ const OralCareCard: React.FC<OralCareCardProps> = ({
   navigation,
   selectedDate,
 }) => {
-  const { t } = useTranslation();
-  const [accentPrimary] = useCSSVariable(['--color-accent-primary']) as [
-    string,
-  ];
   const { data: day } = useOralCareDay(selectedDate);
   if (!day) return null;
+  return (
+    <OralCareCardView
+      day={day}
+      onPress={() => navigation.navigate('OralCare', { date: selectedDate })}
+      onLog={() => navigation.navigate('OralCareLog', { date: selectedDate })}
+    />
+  );
+};
 
+export function OralCareCardView({
+  day,
+  onPress,
+  onLog,
+}: {
+  day: Pick<
+    OralCareDaySummaryResponse,
+    'settings' | 'brushing_count' | 'brushing_seconds' | 'streak'
+  >;
+  onPress?: () => void;
+  onLog?: () => void;
+}) {
+  const { t } = useTranslation();
+  const accentPrimary = useCSSVariable('--color-accent-primary') as string;
   const target = day.settings.daily_target;
   return (
     <Pressable
       className="bg-surface rounded-xl p-4 mb-3 shadow-sm"
-      onPress={() => navigation.navigate('OralCare', { date: selectedDate })}
+      onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={t('oralCare.card.a11y', {
         defaultValue: 'Oral care, brushed {{brushed}} of {{target}}',
@@ -50,9 +61,7 @@ const OralCareCard: React.FC<OralCareCardProps> = ({
         </Text>
         <View className="flex-row items-center gap-3">
           <Pressable
-            onPress={() =>
-              navigation.navigate('OralCareLog', { date: selectedDate })
-            }
+            onPress={onLog}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={t('oralCare.actions.log', {
@@ -89,6 +98,6 @@ const OralCareCard: React.FC<OralCareCardProps> = ({
       </Text>
     </Pressable>
   );
-};
+}
 
 export default OralCareCard;

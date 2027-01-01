@@ -12,10 +12,11 @@ import type {
   AchievementsOverview,
 } from '@workspace/shared';
 import AchievementNews from '../../src/components/achievements/AchievementNews';
-import AchievementsCard from '../../src/components/achievements/AchievementsCard';
+import DashboardCardHost from '../../src/components/dashboard/DashboardCardHost';
 import { initializeI18n } from '../../src/localization/i18n';
 import AchievementsScreen from '../../src/screens/AchievementsScreen';
 import * as api from '../../src/services/api/achievementsApi';
+import { newDashboardCard } from '../../src/utils/dashboardLayout';
 import { toAttachmentRequest } from '../../src/utils/socialAttachment';
 
 jest.mock('../../src/services/api/achievementsApi');
@@ -224,7 +225,14 @@ describe('Achievements in the app', () => {
   });
 
   it('opens the screen from the Dashboard card', async () => {
-    wrap(<AchievementsCard navigation={navigation as never} />);
+    wrap(
+      <DashboardCardHost
+        card={newDashboardCard('achievements')}
+        date="2027-01-09"
+        isConnected
+        navigation={navigation}
+      />
+    );
     fireEvent.press(await screen.findByText('65 XP today'));
     expect(navigation.navigate).toHaveBeenCalledWith('Achievements');
   });

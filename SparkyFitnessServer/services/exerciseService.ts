@@ -1,3 +1,4 @@
+import { getLightDaysOrNone, type LightDays } from './trainingBreakService.js';
 import type { PoolClient } from 'pg';
 import {
   captureSessionCalorieLinkWithClient,
@@ -151,29 +152,62 @@ function assertImportImageLimits(rows: readonly { images?: unknown }[]): void {
   }
 }
 
+/**
+ * A row of the exercise list and search queries in `models/exercise.ts`,
+ * which returns them untyped; the JSON columns may arrive parsed or as text.
+ * `tags` is set on every row these service functions return.
+ */
+interface ExerciseListRow {
+  id: string;
+  name: string;
+  category?: string | null;
+  force?: string | null;
+  level?: string | null;
+  mechanic?: string | null;
+  equipment?: string[] | string | null;
+  primary_muscles?: string[] | string | null;
+  secondary_muscles?: string[] | string | null;
+  instructions?: string[] | string | null;
+  images?: string[] | string | null;
+  calories_per_hour?: number | null;
+  description?: string | null;
+  user_id?: string | null;
+  is_custom?: boolean | null;
+  shared_with_public?: boolean | null;
+  modality?: string | null;
+  tags?: string[];
+}
+
+/**
+ * An exercise list row with the tags saying why the signed-in person sees it:
+ * `private` (their own), `public`, or `family` (shared through family access).
+ */
+function withOwnershipTags(
+  exercise: ExerciseListRow,
+  authenticatedUserId: string
+): ExerciseListRow {
+  const tags: string[] = [];
+  const isOwner = exercise.user_id === authenticatedUserId;
+  if (isOwner) tags.push('private');
+  if (exercise.shared_with_public) tags.push('public');
+  if (!isOwner && !exercise.shared_with_public) tags.push('family');
+  return { ...exercise, tags };
+}
+
 async function getExercisesWithPagination(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  targetUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  searchTerm: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  categoryFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ownershipFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  equipmentFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  muscleGroupFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  currentPage: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  itemsPerPage: any
+  authenticatedUserId: string,
+  targetUserId: string,
+  searchTerm: string | undefined,
+  categoryFilter: string | undefined,
+  ownershipFilter: string | undefined,
+  equipmentFilter: string[],
+  muscleGroupFilter: string[],
+  currentPage: string | undefined,
+  itemsPerPage: string | undefined
 ) {
   try {
-    const limit = parseInt(itemsPerPage, 10) || 10;
-    const offset = ((parseInt(currentPage, 10) || 1) - 1) * limit;
+    const limit = Number.parseInt(itemsPerPage ?? '', 10) || 10;
+    const offset = ((Number.parseInt(currentPage ?? '', 10) || 1) - 1) * limit;
     const [exercises, totalCount] = await Promise.all([
       exerciseDb.getExercisesWithPagination(
         targetUserId,
@@ -194,23 +228,10 @@ async function getExercisesWithPagination(
         muscleGroupFilter
       ),
     ]);
-    const taggedExercises = await Promise.all(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      exercises.map(async (exercise: any) => {
-        const tags = [];
-        const isOwner = exercise.user_id === authenticatedUserId;
-        if (isOwner) {
-          tags.push('private');
-        }
-        if (exercise.shared_with_public) {
-          tags.push('public');
-        }
-        if (!isOwner && !exercise.shared_with_public) {
-          // If not owned and not public, it must be visible due to family access
-          tags.push('family');
-        }
-        return { ...exercise, tags };
-      })
+    // The repository returns its rows untyped.
+    const rows: ExerciseListRow[] = exercises;
+    const taggedExercises = rows.map((exercise) =>
+      withOwnershipTags(exercise, authenticatedUserId)
     );
     return { exercises: taggedExercises, totalCount };
   } catch (error) {
@@ -223,16 +244,11 @@ async function getExercisesWithPagination(
   }
 }
 async function searchExercises(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  name: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  targetUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  equipmentFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  muscleGroupFilter: any
+  authenticatedUserId: string,
+  name: string | null | undefined,
+  targetUserId: string,
+  equipmentFilter: string[] | null | undefined,
+  muscleGroupFilter: string[] | null | undefined
 ) {
   try {
     const exercises = await exerciseDb.searchExercises(
@@ -241,22 +257,10 @@ async function searchExercises(
       equipmentFilter,
       muscleGroupFilter
     );
-    const taggedExercises = await Promise.all(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      exercises.map(async (exercise: any) => {
-        const tags = [];
-        const isOwner = exercise.user_id === authenticatedUserId;
-        if (isOwner) {
-          tags.push('private');
-        }
-        if (exercise.shared_with_public) {
-          tags.push('public');
-        }
-        if (!isOwner && !exercise.shared_with_public) {
-          tags.push('family');
-        }
-        return { ...exercise, tags };
-      })
+    // The repository returns its rows untyped.
+    const rows: ExerciseListRow[] = exercises;
+    const taggedExercises = rows.map((exercise) =>
+      withOwnershipTags(exercise, authenticatedUserId)
     );
     return taggedExercises;
   } catch (error) {
@@ -269,20 +273,13 @@ async function searchExercises(
   }
 }
 async function searchExercisesPaginated(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  name: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  targetUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  equipmentFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  muscleGroupFilter: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  limit: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  offset: any
+  authenticatedUserId: string,
+  name: string | null | undefined,
+  targetUserId: string,
+  equipmentFilter: string[] | null | undefined,
+  muscleGroupFilter: string[] | null | undefined,
+  limit: number,
+  offset: number
 ) {
   try {
     const { exercises, totalCount } = await exerciseDb.searchExercisesPaginated(
@@ -293,22 +290,10 @@ async function searchExercisesPaginated(
       limit,
       offset
     );
-    const taggedExercises = await Promise.all(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      exercises.map(async (exercise: any) => {
-        const tags = [];
-        const isOwner = exercise.user_id === authenticatedUserId;
-        if (isOwner) {
-          tags.push('private');
-        }
-        if (exercise.shared_with_public) {
-          tags.push('public');
-        }
-        if (!isOwner && !exercise.shared_with_public) {
-          tags.push('family');
-        }
-        return { ...exercise, tags };
-      })
+    // The repository returns its rows untyped.
+    const rows: ExerciseListRow[] = exercises;
+    const taggedExercises = rows.map((exercise) =>
+      withOwnershipTags(exercise, authenticatedUserId)
     );
     return { exercises: taggedExercises, totalCount };
   } catch (error) {
@@ -355,15 +340,75 @@ function mapRecentSessionRow(row: RecentSessionRow) {
     })),
   };
 }
+/** The most sessions of one exercise read while looking for usual ones. */
+const MAX_SESSIONS_READ = 200;
+
+const inLightDays = (
+  row: RecentSessionRow,
+  lightDays: readonly LightDays[]
+): boolean =>
+  lightDays.some(
+    (light) => row.entry_date >= light.start && row.entry_date <= light.end
+  );
+
+/**
+ * Sessions done light on purpose after time off are not what someone lifts, so
+ * they never become the next target. Kept when there is nothing else.
+ */
+function withoutLightSessions(
+  rows: RecentSessionRow[],
+  lightDays: readonly LightDays[]
+): RecentSessionRow[] {
+  const usual = rows.filter((row) => !inLightDays(row, lightDays));
+  return (usual.length > 0 ? usual : rows).slice(
+    0,
+    PROGRESSION_HISTORY_SESSIONS
+  );
+}
+
+async function usualRecentSessions(
+  userId: string,
+  exerciseId: string,
+  excludePresetEntryId: string | null,
+  presetId: number | null,
+  knownLightDays?: readonly LightDays[]
+): Promise<RecentSessionRow[]> {
+  const lightDays = knownLightDays ?? (await getLightDaysOrNone(userId));
+  // Light sessions are filtered after the read, so read on until enough usual
+  // ones turn up, the history ends or the limit is reached.
+  let limit = PROGRESSION_HISTORY_SESSIONS;
+  for (;;) {
+    const rows = await exerciseEntryDb.getRecentSessionsForExercise(
+      userId,
+      exerciseId,
+      excludePresetEntryId,
+      limit,
+      presetId
+    );
+    const usual = rows.filter((row) => !inLightDays(row, lightDays)).length;
+    if (
+      lightDays.length === 0 ||
+      usual >= PROGRESSION_HISTORY_SESSIONS ||
+      rows.length < limit ||
+      limit >= MAX_SESSIONS_READ
+    ) {
+      return withoutLightSessions(rows, lightDays);
+    }
+    limit = Math.min(limit * 2, MAX_SESSIONS_READ);
+  }
+}
+
 async function getExerciseStats(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   exerciseId: any,
   excludePresetEntryId: string | null = null,
-  presetId: number | null = null
+  presetId: number | null = null,
+  // Read once by a caller asking for many exercises.
+  knownLightDays?: readonly LightDays[]
 ) {
-  const [bestRow, lastRow, recentRows] = await Promise.all([
+  const [bestRow, lastRow, recentSessions] = await Promise.all([
     // Best/last stay exercise-global across presets by design: a heavier lift
     // is a PR regardless of which preset it was performed under. Best alone
     // skips sets done inside interval/WOD sessions — it is also the live PR
@@ -384,18 +429,18 @@ async function getExerciseStats(
     // reflect this preset's own history instead of a different preset's.
     // Enough of them are returned for progression to count consecutive
     // failed sessions (#3834).
-    exerciseEntryDb.getRecentSessionsForExercise(
+    usualRecentSessions(
       userId,
       exerciseId,
       excludePresetEntryId,
-      PROGRESSION_HISTORY_SESSIONS,
-      presetId
+      presetId,
+      knownLightDays
     ),
   ]);
   return {
     bestSet: bestRow ? mapSetStatsRow(bestRow) : null,
     lastSet: lastRow ? mapSetStatsRow(lastRow) : null,
-    recentSessions: recentRows.map(mapRecentSessionRow),
+    recentSessions: recentSessions.map(mapRecentSessionRow),
   };
 }
 
@@ -423,6 +468,7 @@ async function getExerciseStatsBatch(
     presetId: number | null;
     stats: Awaited<ReturnType<typeof getExerciseStats>>;
   }> = [];
+  const lightDays = await getLightDaysOrNone(userId);
   for (
     let start = 0;
     start < unique.length;
@@ -437,7 +483,8 @@ async function getExerciseStatsBatch(
           userId,
           item.exerciseId,
           null,
-          item.presetId ?? null
+          item.presetId ?? null,
+          lightDays
         ),
       }))
     );
@@ -946,7 +993,11 @@ async function deleteExerciseEntry(authenticatedUserId: string, id: string) {
     if (!entry) {
       throw new Error('Exercise entry not found.'); // Should not happen if entryOwnerId was found
     }
-    const success = await exerciseEntryDb.deleteExerciseEntry(id, entryOwnerId);
+    const success = await exerciseEntryDb.deleteExerciseEntry(
+      id,
+      entryOwnerId,
+      true
+    );
     if (!success) {
       throw new Error('Exercise entry not found or not authorized to delete.');
     }

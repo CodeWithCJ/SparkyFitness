@@ -6,7 +6,6 @@ interface NutrientPillProps {
   consumed: number;
   goal?: number;
   unit?: string;
-  fullWidth?: boolean;
   accentColor?: string;
   /** A short line under the value, such as grams added by exercise. */
   note?: string;
@@ -17,14 +16,11 @@ const NutrientPill: React.FC<NutrientPillProps> = ({
   consumed,
   goal,
   unit = 'g',
-  fullWidth = false,
   accentColor,
   note,
 }) => {
   return (
-    <View
-      className={`${fullWidth ? 'w-full' : 'w-[23%]'} bg-border rounded-xl px-1 py-2 items-center`}
-    >
+    <View className="w-full grow bg-border rounded-xl px-1 py-2 items-center">
       <View className="flex-row items-center gap-1 mb-1 max-w-full">
         {accentColor ? (
           <View
@@ -32,23 +28,17 @@ const NutrientPill: React.FC<NutrientPillProps> = ({
             style={{ backgroundColor: accentColor }}
           />
         ) : null}
-        <Text className="text-xs text-text-primary shrink" numberOfLines={1}>
+        <Text className="text-xs text-text-primary shrink text-center">
           {label}
         </Text>
       </View>
-      <Text
-        className="text-xs font-bold text-text-primary text-center"
-        numberOfLines={1}
-      >
+      <Text className="max-w-full text-xs font-bold text-text-primary text-center">
         {goal && goal > 0
           ? `${Math.round(consumed)}${unit} / ${Math.round(goal)}${unit}`
           : `${Math.round(consumed)}${unit}`}
       </Text>
       {note ? (
-        <Text
-          className="text-[10px] text-text-muted text-center"
-          numberOfLines={2}
-        >
+        <Text className="max-w-full text-[10px] text-text-secondary text-center">
           {note}
         </Text>
       ) : null}

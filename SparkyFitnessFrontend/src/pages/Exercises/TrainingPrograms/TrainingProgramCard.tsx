@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  isPausedDay,
   planMinutes,
   type ProgramStatus,
   type RunProgramResponse,
@@ -76,6 +77,7 @@ const TrainingProgramCard = ({
   const startDay = program.start_date;
   const endDay = program.end_date;
   const futureStart = startDay !== null && startDay > today;
+  const dayOff = isPausedDay(today, program.pauses);
   const fraction = status.total > 0 ? status.done / status.total : 0;
   const lastChange = program.adjustment_log.at(-1) ?? null;
   const recentChange =
@@ -360,17 +362,22 @@ const TrainingProgramCard = ({
                           'Starts {{date}}. Nothing shows in the Diary before then.',
                           { date: dayText(startDay) }
                         )
-                      : startDay
+                      : dayOff
                         ? t(
-                            'trainingPrograms.card.startDayPast',
-                            'Started {{date}}. Your next workout is scheduled from today.',
-                            { date: dayText(startDay) }
+                            'trainingPrograms.card.startDayOff',
+                            'Your next workout waits until your time off ends.'
                           )
-                        : t(
-                            'trainingPrograms.card.startDayToday',
-                            'Starts today, {{date}}. Pick a later date if you want to begin then.',
-                            { date: dayText(today) }
-                          )}
+                        : startDay
+                          ? t(
+                              'trainingPrograms.card.startDayPast',
+                              'Started {{date}}. Your next workout is scheduled from today.',
+                              { date: dayText(startDay) }
+                            )
+                          : t(
+                              'trainingPrograms.card.startDayToday',
+                              'Starts today, {{date}}. Pick a later date if you want to begin then.',
+                              { date: dayText(today) }
+                            )}
                   </p>
                 </div>
 

@@ -49,6 +49,7 @@ interface FormState {
   unit: 'ml' | 'oz' | 'liter';
   servingsPerContainer: string;
   isPrimary: boolean;
+  isQuickAdd: boolean;
   hydrationFactor: string;
   linkedFoodId: string | null;
   linkedVariantId: string | null;
@@ -68,6 +69,7 @@ const EMPTY_FORM: FormState = {
   unit: 'ml',
   servingsPerContainer: '1',
   isPrimary: false,
+  isQuickAdd: false,
   hydrationFactor: '1',
   linkedFoodId: null,
   linkedVariantId: null,
@@ -80,10 +82,12 @@ const EMPTY_FORM: FormState = {
 };
 
 function formStateFromContainer(
-  container: WaterContainer | undefined
+  container: WaterContainer | undefined,
+  defaultQuickAdd = false
 ): FormState {
-  if (!container) return EMPTY_FORM;
+  if (!container) return { ...EMPTY_FORM, isQuickAdd: defaultQuickAdd };
   const unit = (container.unit as FormState['unit']) || 'ml';
+  const isQuickAdd = Boolean(container.is_quick_add);
   return {
     name: container.name,
     // Volumes are persisted in millilitres. The field is labelled with the
@@ -97,7 +101,8 @@ function formStateFromContainer(
     ),
     unit,
     servingsPerContainer: String(container.servings_per_container ?? 1),
-    isPrimary: container.is_primary,
+    isPrimary: isQuickAdd ? false : container.is_primary,
+    isQuickAdd,
     hydrationFactor: String(container.hydration_factor ?? 1),
     linkedFoodId: container.linked_food_id ?? null,
     linkedVariantId: container.linked_variant_id ?? null,
@@ -119,6 +124,7 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
   const usesNativeHeader = useNativeIOSHeadersActive();
   const containerId = route.params?.containerId;
   const isEditing = containerId !== undefined;
+  const defaultQuickAdd = Boolean(route.params?.defaultQuickAdd);
 
   const { containers, isLoading: isContainersLoading } =
     useWaterContainersQuery();
@@ -141,11 +147,13 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
   ).length;
 
   const [form, setForm] = useState<FormState>(() =>
-    formStateFromContainer(existingContainer)
+    formStateFromContainer(existingContainer, defaultQuickAdd)
   );
 
   const [mode, setMode] = useState<ContainerMode>(() =>
-    existingContainer?.linked_food_id || existingContainer?.linked_meal_id
+    existingContainer?.linked_food_id ||
+    existingContainer?.linked_meal_id ||
+    (!isEditing && defaultQuickAdd)
       ? 'food'
       : 'water'
   );
@@ -182,6 +190,7 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
         selection.kind === 'meal'
           ? {
               ...current,
+              name: current.name.trim() ? current.name : selection.name,
               linkedFoodId: null,
               linkedVariantId: null,
               linkedFoodName: null,
@@ -192,6 +201,7 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
             }
           : {
               ...current,
+              name: current.name.trim() ? current.name : selection.foodName,
               linkedFoodId: selection.foodId,
               linkedVariantId: selection.variantId,
               linkedFoodName: selection.foodName,
@@ -279,13 +289,17 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
 
     const isLinked = mode === 'food';
     const mealId = isLinked ? form.linkedMealId : null;
+    const isQuickAdd = form.isQuickAdd;
+    const nextSortOrder =
+      containers.reduce((max, c) => Math.max(max, c.sort_order ?? 0), 0) + 1;
     const body = {
       name: form.name.trim(),
       // 0 is the server's "no override": a food-linked container measures the
       // drink by the food it holds; a meal drink keeps its glass volume.
       volume: isLinked && !mealId ? 0 : parseDecimalInput(form.volume),
       unit: form.unit,
-      is_primary: form.isPrimary,
+      is_primary: isQuickAdd ? false : form.isPrimary,
+      is_quick_add: isQuickAdd,
       servings_per_container: isLinked
         ? 1
         : parseInt(form.servingsPerContainer, 10),
@@ -295,6 +309,7 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
       linked_meal_id: mealId,
       linked_meal_type_id: isLinked ? form.linkedMealTypeId : null,
       linked_quantity: isLinked ? parseDecimalInput(form.linkedQuantity) : 1,
+      ...(isEditing ? {} : { sort_order: nextSortOrder }),
     };
 
     try {
@@ -367,9 +382,13 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
   const header = useScreenHeader({
     title: isEditing
       ? t('waterContainerEdit.editTitle', { defaultValue: 'Edit container' })
-      : t('waterContainerEdit.createTitle', {
-          defaultValue: 'Add container',
-        }),
+      : form.isQuickAdd
+        ? t('waterContainerEdit.createQuickAddTitle', {
+            defaultValue: 'Add quick-add drink',
+          })
+        : t('waterContainerEdit.createTitle', {
+            defaultValue: 'Add container',
+          }),
     left: { kind: 'back', disabled: isSaving },
     right: {
       kind: 'primary',
@@ -576,15 +595,47 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
 
         <View className="flex-row items-center justify-between mt-4">
           <Text className="text-sm font-semibold text-text-secondary">
-            {t('waterContainerEdit.primary', {
-              defaultValue: 'Primary container',
+            {t('waterContainerEdit.quickAdd', {
+              defaultValue: 'Quick-add drink preset',
             })}
           </Text>
           <Switch
-            value={form.isPrimary}
-            onValueChange={(value) => updateField('isPrimary', value)}
+            accessibilityLabel={t('waterContainerEdit.quickAdd', {
+              defaultValue: 'Quick-add drink preset',
+            })}
+            value={form.isQuickAdd}
+            onValueChange={(value) =>
+              setForm((current) => ({
+                ...current,
+                isQuickAdd: value,
+                isPrimary: value ? false : current.isPrimary,
+              }))
+            }
           />
         </View>
+        <Text className="text-xs text-text-muted mt-1">
+          {t('waterContainerEdit.quickAddHint', {
+            defaultValue:
+              'Shows as a one-tap drink button on the Dashboard. Quick-add presets cannot be the primary water container.',
+          })}
+        </Text>
+
+        {!form.isQuickAdd ? (
+          <View className="flex-row items-center justify-between mt-4">
+            <Text className="text-sm font-semibold text-text-secondary">
+              {t('waterContainerEdit.primary', {
+                defaultValue: 'Primary container',
+              })}
+            </Text>
+            <Switch
+              accessibilityLabel={t('waterContainerEdit.primary', {
+                defaultValue: 'Primary container',
+              })}
+              value={form.isPrimary}
+              onValueChange={(value) => updateField('isPrimary', value)}
+            />
+          </View>
+        ) : null}
 
         <Text className="text-sm font-semibold text-text-secondary mb-1.5 mt-4">
           {t('waterContainerEdit.hydrationFactor', {
@@ -743,6 +794,15 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
                     </View>
                   ) : null}
                 </View>
+
+                {form.linkedFoodId ? (
+                  <Text className="text-xs text-text-muted mt-1">
+                    {t('waterContainerEdit.quantityScalingHint', {
+                      defaultValue:
+                        "Scales the linked food's calories, caffeine, and water proportionally.",
+                    })}
+                  </Text>
+                ) : null}
 
                 <Text className="text-sm font-semibold text-text-secondary mb-1.5 mt-4">
                   {t('waterContainerEdit.linkedMealType', {

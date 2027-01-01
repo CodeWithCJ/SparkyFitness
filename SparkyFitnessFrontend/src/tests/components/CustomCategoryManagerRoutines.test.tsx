@@ -231,3 +231,64 @@ describe('CustomCategoryManager routine section', () => {
     expect(payload).not.toHaveProperty('reminder_times');
   });
 });
+
+describe('CustomCategoryManager history choices', () => {
+  it('waits for a choice and hides with history by default', async () => {
+    mockCategories.push(category({}));
+    renderManager();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(mockDeleteCategory).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Hide (keep history)'));
+    expect(mockDeleteCategory).toHaveBeenCalledWith({
+      categoryId: 'c1',
+      mode: 'hide',
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  it('can cancel the second step and only permanently deletes after confirmation', async () => {
+    mockCategories.push(category({}));
+    renderManager();
+    const chooseDelete = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      fireEvent.click(screen.getByText('Delete including history'));
+      expect(
+        screen.getByText(
+          'This permanently deletes Brush teeth and all measurements logged under it. This cannot be undone.'
+        )
+      ).toBeInTheDocument();
+    };
+    chooseDelete();
+    fireEvent.click(screen.getByText('Cancel'));
+    chooseDelete();
+    expect(mockDeleteCategory).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Delete permanently'));
+    expect(mockDeleteCategory).toHaveBeenCalledWith({
+      categoryId: 'c1',
+      mode: 'delete_with_history',
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+  });
+
+  it('shows hidden rows separately with restore and confirmed deletion', () => {
+    mockCategories.push(category({ is_archived: true }));
+    renderManager();
+    expect(screen.getByText('Hidden')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Edit' })
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Delete'));
+    expect(screen.getByText('Delete permanently')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(mockDeleteCategory).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Show again'));
+    expect(mockUpdateCategory).toHaveBeenCalledWith({
+      categoryId: 'c1',
+      categoryData: { is_archived: false },
+    });
+  });
+});

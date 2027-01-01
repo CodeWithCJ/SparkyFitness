@@ -11,6 +11,7 @@ import {
   type ExerciseEntrySetResponse,
   type ExerciseModality,
   type ExerciseCoachingSignal,
+  type LiftReturnEase,
   type ExerciseRecentSessionSet,
   type ExerciseSnapshotResponse,
   type IntervalEngineStep,
@@ -23,6 +24,10 @@ import {
   buildIntervalPhases,
   calculateDropSetWeightsKg,
   calculateWarmupSets,
+  defaultsToTransitions,
+  isHybridRacePreset,
+  isHybridRaceShape,
+  shiftSplit,
   type WarmupOptions,
   isWarmupSetType,
   keyLiveStartInputs,
@@ -55,6 +60,7 @@ import {
   ungroupSessionExercise,
   SIDE_SWITCH_REST_SEC,
   isSideSwitchAfter,
+  MAX_REST_SEC,
 } from '../utils/workoutSession';
 import type {
   LiveExerciseConfig,
@@ -62,6 +68,12 @@ import type {
   PrBaselineEntry,
 } from '../utils/workoutSession';
 import { newUuid } from '../utils/ids';
+import {
+  buildSplitParts,
+  isSplitClockOn,
+  splitOriginMs,
+  withSplitDurations,
+} from '../utils/splitClock';
 import {
   toggleWorkoutUnits,
   type ExerciseUnitKind,
@@ -733,6 +745,8 @@ export interface ActiveWorkoutState {
    * keeps suggesting the same values.
    */
   coachingSignals: Record<string, ExerciseCoachingSignal | null>;
+  /** Lighter lifting on the way back from time off, while it lasts. */
+  returnEase: LiftReturnEase | null;
   /**
    * Session exercise ids whose adaptive adjustment the lifter declined
    * ("use my usual"); their placeholders fall back to plain progression.
@@ -791,6 +805,23 @@ export interface ActiveWorkoutState {
   intervalStatus: 'rx' | 'scaled';
   intervalScalingNotes: string;
 
+  /** For Time only: one tap ends each part, and each part keeps its time. */
+  splitClockEnabled: boolean;
+  /** Time the move between parts too: a tap to end one, a tap to start. */
+  splitTransitions: boolean;
+  /** The finish time aimed for on the split clock, in seconds. */
+  splitTargetSeconds: number | null;
+  setSplitTarget: (seconds: number | null) => void;
+  /** End run parts by GPS distance. */
+  splitGpsRuns: boolean;
+  setSplitGpsRuns: (enabled: boolean) => void;
+  setSplitClockEnabled: (enabled: boolean) => void;
+  setSplitTransitions: (enabled: boolean) => void;
+  /** Take back the last split-clock tap. */
+  undoSplit: () => void;
+  /** Move `deltaSec` into finished part `index` from its neighbor. */
+  adjustSplit: (index: number, deltaSec: number) => void;
+
   startWorkout: (
     session: PresetSessionResponse,
     opts?: {
@@ -848,7 +879,8 @@ export interface ActiveWorkoutState {
    */
   captureCoachingSignals: (
     exerciseIds: readonly string[],
-    signals: readonly ExerciseCoachingSignal[]
+    signals: readonly ExerciseCoachingSignal[],
+    returnEase?: LiftReturnEase | null
   ) => void;
   /** Decline (or restore) the adaptive adjustment for one session exercise. */
   setAdaptiveDeclined: (entryId: string, declined: boolean) => void;
@@ -1001,6 +1033,13 @@ export interface ActiveWorkoutState {
    * chips must stay in agreement.
    */
   setExerciseRest: (entryId: string, seconds: number) => void;
+  /**
+   * Set the rest after a set, and after the sets still to do later in the
+   * exercise that share its current rest and kind (warm-up or working), so a
+   * change carries on while a rest planned differently is kept. A superset
+   * writes whole rounds, for every member.
+   */
+  setUpcomingRest: (setId: string, seconds: number) => void;
   /**
    * Rebase `startedAt` so the wall-clock span from start to the last completed
    * set equals `minutes` — the end-of-workout "adjust duration" path for a
@@ -1190,6 +1229,7 @@ const initialData: Pick<
   | 'earlierSessionSets'
   | 'exerciseConfigs'
   | 'coachingSignals'
+  | 'returnEase'
   | 'declinedAdaptive'
   | 'weightUnit'
   | 'exerciseUnits'
@@ -1208,6 +1248,10 @@ const initialData: Pick<
   | 'intervalRepsCompleted'
   | 'intervalStatus'
   | 'intervalScalingNotes'
+  | 'splitClockEnabled'
+  | 'splitTransitions'
+  | 'splitTargetSeconds'
+  | 'splitGpsRuns'
 > = {
   sessionId: null,
   runId: null,
@@ -1246,6 +1290,7 @@ const initialData: Pick<
   earlierSessionSets: {},
   exerciseConfigs: {},
   coachingSignals: {},
+  returnEase: null,
   declinedAdaptive: {},
   weightUnit: 'kg',
   exerciseUnits: {},
@@ -1264,6 +1309,10 @@ const initialData: Pick<
   intervalRepsCompleted: 0,
   intervalStatus: 'rx',
   intervalScalingNotes: '',
+  splitClockEnabled: false,
+  splitTransitions: false,
+  splitTargetSeconds: null,
+  splitGpsRuns: false,
 };
 
 /**
@@ -1566,6 +1615,7 @@ function adoptAssumedSetValues(
     | 'plannedSetValues'
     | 'exerciseConfigs'
     | 'coachingSignals'
+    | 'returnEase'
     | 'declinedAdaptive'
     | 'weightUnit'
     | 'exerciseUnits'
@@ -1739,6 +1789,66 @@ export function restSecAfterLoggingSet(
   if (!steps.some((s) => s.setId === setId)) return null;
   const next = nextStepAfter(steps, { ...completedSetIds, [setId]: 0 }, setId);
   return next == null ? null : restSecBeforeNextSet(session, setId, next.setId);
+}
+
+/** The exercises that take their rest together: a superset's members, or just it. */
+function roundMembers(
+  session: PresetSessionResponse,
+  exercise: ExerciseEntryResponse
+): ExerciseEntryResponse[] {
+  const run = getSupersetRuns(session.exercises).find((r) =>
+    r.entryIds.includes(exercise.id)
+  );
+  return run == null
+    ? [exercise]
+    : session.exercises.filter((e) => run.entryIds.includes(e.id));
+}
+
+/** A round's planned rest: the first member that has a set in it speaks for all. */
+function roundRestSec(members: ExerciseEntryResponse[], index: number): number {
+  const set = members.find((m) => m.sets[index] != null)?.sets[index];
+  return set?.rest_time ?? getDefaultRestSec();
+}
+
+/**
+ * The rest to show on a set still to do, or null when none can follow it (the
+ * last set, a drop set or the other side next, a format that times itself).
+ * Inside a superset it is the rest after the round.
+ */
+export function upcomingRestForSet(
+  state: Pick<
+    ActiveWorkoutState,
+    'session' | 'steps' | 'completedSetIds' | 'workoutFormat'
+  >,
+  setId: string
+): { seconds: number; perRound: boolean } | null {
+  const { session, steps, completedSetIds, workoutFormat } = state;
+  if (session == null || workoutFormat !== 'standard') return null;
+  const at = locateSet(session, setId);
+  if (at == null || completedSetIds[setId] != null) return null;
+  const members = roundMembers(session, at.exercise);
+  const perRound = members.length > 1;
+  // Log the rest of the round too, so the rest is judged at its end.
+  const round = members.flatMap((m) => {
+    const set = m.sets[at.setIndex];
+    return set != null ? [String(set.id)] : [];
+  });
+  const lastOfRound = round[round.length - 1];
+  const done = { ...completedSetIds };
+  for (const id of round) done[id] = 0;
+  const owed = restSecAfterLoggingSet(session, steps, done, lastOfRound);
+  if (owed == null) return null;
+  // What logging the round starts, so the preview, an edit and the countdown
+  // agree even when a deleted set left a member with another rest.
+  const seconds = owed > 0 ? owed : roundRestSec(members, at.setIndex);
+  // Zero is shown, and adjustable, only when it was chosen: a drop set next
+  // takes no rest whatever the set before says.
+  const next = nextStepAfter(steps, done, lastOfRound);
+  const nextAt = next != null ? locateSet(session, next.setId) : null;
+  const nextSet = nextAt?.exercise.sets[nextAt.setIndex];
+  const dropNext = isDropSetType(nextSet?.set_type);
+  if (owed === 0 && (seconds > 0 || dropNext)) return null;
+  return { seconds, perRound };
 }
 
 /**
@@ -2100,6 +2210,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const workoutFormat = opts?.workoutFormat ?? 'standard';
         const timeCapSeconds = opts?.timeCapSeconds ?? null;
         const startedMs = Date.now();
+        const partKinds = buildSplitParts({
+          session,
+          steps,
+          completedSetIds: {},
+          setStartedAt: {},
+        }).map((part) => part.kind);
         let intervalPhases: IntervalPhase[] = [];
         if (workoutFormat !== 'standard') {
           let engineSteps: IntervalEngineStep[] = [];
@@ -2218,6 +2334,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           exerciseUnits: {},
           // Adaptive signals are fetched after start, like the history.
           coachingSignals: {},
+          returnEase: null,
           declinedAdaptive: {},
           sourcePresetId: opts?.sourcePresetId ?? null,
           sourceServerConfigId: opts?.sourceServerConfigId ?? null,
@@ -2234,6 +2351,15 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           intervalRepsCompleted: 0,
           intervalStatus: 'rx',
           intervalScalingNotes: '',
+          // A workout made as a hybrid race starts on the split clock; other
+          // For Time workouts turn it on from the HUD.
+          splitClockEnabled:
+            workoutFormat === 'for_time' &&
+            isHybridRacePreset(session.description) &&
+            isHybridRaceShape(partKinds),
+          splitTransitions: defaultsToTransitions(partKinds),
+          splitTargetSeconds: null,
+          splitGpsRuns: false,
         });
         sendWorkoutEvent(get(), 'workout.started', startedMs);
       },
@@ -2308,12 +2434,17 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           exerciseConfigs: {},
           exerciseUnits: {},
           coachingSignals: {},
+          returnEase: null,
           declinedAdaptive: {},
           // Nor was it started from a preset this session — no update-preset
           // prompt on finish.
           sourcePresetId: null,
           sourceServerConfigId: sourceServerConfigId ?? null,
           workoutFormat: 'standard',
+          splitClockEnabled: false,
+          splitTransitions: false,
+          splitTargetSeconds: null,
+          splitGpsRuns: false,
           timeCapSeconds: null,
           intervalPhases: [],
           intervalPhaseIndex: 0,
@@ -2538,7 +2669,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         });
       },
 
-      captureCoachingSignals: (exerciseIds, signals) => {
+      captureCoachingSignals: (exerciseIds, signals, returnEase = null) => {
         const state = get();
         if (state.sessionId == null) return;
         const byId = new Map(signals.map((s) => [s.exercise_id, s]));
@@ -2549,7 +2680,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           next[exerciseId] = byId.get(exerciseId) ?? null;
           changed = true;
         }
-        if (changed) set({ coachingSignals: next });
+        if (changed) set({ coachingSignals: next, returnEase });
       },
 
       setAdaptiveDeclined: (entryId, declined) => {
@@ -2647,6 +2778,19 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (targetIndex < 0) return;
         // Already logged — the done row owns its own un-complete control.
         if (state.completedSetIds[setId] != null) return;
+        // On the split clock only the part under way can end from the phone,
+        // as on the web: a later part has no start yet, and its time would run
+        // into the next. A completion with its own time comes from a watch,
+        // which has already marked the set done, so it is kept.
+        const underWay = state.steps.findIndex(
+          (s) => state.completedSetIds[s.setId] == null
+        );
+        if (
+          isSplitClockOn(state) &&
+          completedAtMs == null &&
+          underWay !== targetIndex
+        )
+          return;
 
         cancelCurrentRestNotification(state.rest);
 
@@ -2663,6 +2807,28 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               ? completedAtMs
               : Date.now(),
         };
+
+        // On the split clock a part starts when the one before it ended,
+        // unless its own start was tapped. The stamp saves with the set.
+        let setStartedAt = state.setStartedAt;
+        let splitSession = session;
+        if (isSplitClockOn(state) && session != null) {
+          const previous = state.steps[targetIndex - 1];
+          const start =
+            state.setStartedAt[setId] ??
+            (previous
+              ? state.completedSetIds[previous.setId]
+              : splitOriginMs(state));
+          if (start != null) {
+            setStartedAt = { ...setStartedAt, [setId]: start };
+            splitSession = withSplitDurations(
+              session,
+              completedSetIds,
+              setStartedAt,
+              [setId]
+            );
+          }
+        }
 
         sendWorkoutEvent(
           state,
@@ -2696,7 +2862,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (!nextStep) {
           // No uncompleted step remains: workout is done. No final rest timer.
           set({
-            session,
+            session: splitSession,
+            setStartedAt,
             completedSetIds,
             prSetIds,
             activeSetId: null,
@@ -2728,7 +2895,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             : READY_REST;
 
         set({
-          session,
+          session: splitSession,
+          setStartedAt,
           completedSetIds,
           prSetIds,
           activeSetId: nextStep.setId,
@@ -2749,6 +2917,102 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             nextStep.setId
           );
         }
+      },
+
+      setSplitClockEnabled: (enabled) => {
+        set({ splitClockEnabled: enabled });
+      },
+
+      setSplitTransitions: (enabled) => {
+        set({ splitTransitions: enabled });
+      },
+
+      setSplitGpsRuns: (enabled) => {
+        set({ splitGpsRuns: enabled });
+      },
+
+      setSplitTarget: (seconds) => {
+        set((state) => ({
+          splitTargetSeconds: seconds,
+          sessionRevision: state.sessionRevision + 1,
+          hasUnsavedChanges: true,
+        }));
+      },
+
+      undoSplit: () => {
+        const state = get();
+        if (!isSplitClockOn(state)) return;
+        const undone = state.steps.findIndex(
+          (s) => state.completedSetIds[s.setId] == null
+        );
+        const index = undone < 0 ? state.steps.length : undone;
+        const current = state.steps[index];
+        // A tapped start is the last tap while the part is under way.
+        if (
+          current &&
+          state.splitTransitions &&
+          state.setStartedAt[current.setId] != null
+        ) {
+          set({
+            setStartedAt: { ...state.setStartedAt, [current.setId]: null },
+            sessionRevision: state.sessionRevision + 1,
+            hasUnsavedChanges: true,
+          });
+          return;
+        }
+        const last = state.steps[index - 1];
+        if (!last) return;
+        const completedSetIds = { ...state.completedSetIds };
+        delete completedSetIds[last.setId];
+        set({
+          completedSetIds,
+          ...(current && state.setStartedAt[current.setId] != null
+            ? {
+                setStartedAt: {
+                  ...state.setStartedAt,
+                  [current.setId]: null,
+                },
+              }
+            : {}),
+          activeSetId: last.setId,
+          sessionRevision: state.sessionRevision + 1,
+          hasUnsavedChanges: true,
+        });
+      },
+
+      adjustSplit: (index, deltaSec) => {
+        const state = get();
+        const origin = splitOriginMs(state);
+        if (!isSplitClockOn(state) || origin == null || !state.session) return;
+        const changes = shiftSplit(
+          buildSplitParts(state),
+          origin,
+          index,
+          deltaSec,
+          Date.now()
+        );
+        if (changes.size === 0) return;
+        const completedSetIds = { ...state.completedSetIds };
+        const setStartedAt = { ...state.setStartedAt };
+        const setIds: string[] = [];
+        for (const [i, stamps] of changes) {
+          const id = state.steps[i]!.setId;
+          setIds.push(id);
+          setStartedAt[id] = stamps.startedAtMs;
+          if (stamps.endedAtMs != null) completedSetIds[id] = stamps.endedAtMs;
+        }
+        set({
+          session: withSplitDurations(
+            state.session,
+            completedSetIds,
+            setStartedAt,
+            setIds
+          ),
+          completedSetIds,
+          setStartedAt,
+          sessionRevision: state.sessionRevision + 1,
+          hasUnsavedChanges: true,
+        });
       },
 
       completeActiveSet: () => {
@@ -2774,6 +3038,15 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
       uncompleteSet: (setId) => {
         const state = get();
         if (state.completedSetIds[setId] == null) return;
+        // On the split clock only the latest part can be reopened: a middle
+        // one would leave the parts after it starting from a time that is gone.
+        if (isSplitClockOn(state)) {
+          const index = state.steps.findIndex((s) => s.setId === setId);
+          const laterDone = state.steps
+            .slice(index + 1)
+            .some((s) => state.completedSetIds[s.setId] != null);
+          if (laterDone) return;
+        }
         const next = { ...state.completedSetIds };
         delete next[setId];
         // Unchecking a set retracts its PR stamp too — a set that isn't
@@ -2818,6 +3091,20 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           }
         }
         if (!changed) return;
+        // On the split clock a middle part cannot be cleared while a later one
+        // is done, as with uncompleteSet.
+        if (isSplitClockOn(state)) {
+          const firstCleared = state.steps.findIndex(
+            (s) =>
+              state.completedSetIds[s.setId] != null && next[s.setId] == null
+          );
+          const laterDone =
+            firstCleared >= 0 &&
+            state.steps
+              .slice(firstCleared + 1)
+              .some((s) => next[s.setId] != null);
+          if (laterDone) return;
+        }
 
         // Same cursor invariant as uncompleteSet: land on the earliest
         // uncompleted step, clearing a now-stale rest if the cursor moved.
@@ -2846,6 +3133,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         set({
           completedSetIds: {},
           prSetIds: {},
+          setStartedAt: isSplitClockOn(state) ? {} : state.setStartedAt,
           // Rewind the cursor to the first step and drop any running rest.
           activeSetId: state.steps[0]?.setId ?? null,
           rest: READY_REST,
@@ -3462,6 +3750,45 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               ? {
                   ...e,
                   sets: e.sets.map((s) => ({ ...s, rest_time: seconds })),
+                }
+              : e
+          ),
+        };
+        set(buildSessionEditState(state, next));
+      },
+
+      setUpcomingRest: (setId, seconds) => {
+        const state = get();
+        const session = state.session;
+        const from = session != null ? locateSet(session, setId) : null;
+        if (session == null || from == null) return;
+        const restSec = Math.max(0, Math.min(MAX_REST_SEC, seconds));
+        const members = roundMembers(session, from.exercise);
+        const anchor = from.exercise.sets[from.setIndex];
+        const currentRest = roundRestSec(members, from.setIndex);
+        const warmup = isWarmupSetType(anchor.set_type);
+        const applies = (index: number) =>
+          index === from.setIndex ||
+          (index > from.setIndex &&
+            roundRestSec(members, index) === currentRest &&
+            members.every((m) => {
+              const set = m.sets[index];
+              return (
+                set == null ||
+                (isWarmupSetType(set.set_type) === warmup &&
+                  state.completedSetIds[String(set.id)] == null)
+              );
+            }));
+        const memberIds = new Set(members.map((m) => m.id));
+        const next: PresetSessionResponse = {
+          ...session,
+          exercises: session.exercises.map((e) =>
+            memberIds.has(e.id)
+              ? {
+                  ...e,
+                  sets: e.sets.map((s, index) =>
+                    applies(index) ? { ...s, rest_time: restSec } : s
+                  ),
                 }
               : e
           ),
@@ -4534,6 +4861,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         earlierSessionSets: state.earlierSessionSets,
         exerciseConfigs: state.exerciseConfigs,
         coachingSignals: state.coachingSignals,
+        returnEase: state.returnEase,
         declinedAdaptive: state.declinedAdaptive,
         weightUnit: state.weightUnit,
         exerciseUnits: state.exerciseUnits,
@@ -4553,6 +4881,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         intervalRepsCompleted: state.intervalRepsCompleted,
         intervalStatus: state.intervalStatus,
         intervalScalingNotes: state.intervalScalingNotes,
+        splitClockEnabled: state.splitClockEnabled,
+        splitTransitions: state.splitTransitions,
+        splitTargetSeconds: state.splitTargetSeconds,
+        splitGpsRuns: state.splitGpsRuns,
       }),
       migrate: (persistedState, version) => {
         // v4 changed `completedSetIds` values from `true` to epoch-ms tap

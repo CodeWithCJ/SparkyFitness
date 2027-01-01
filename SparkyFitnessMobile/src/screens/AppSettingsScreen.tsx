@@ -316,18 +316,16 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
           })}
         />
         <SettingsRowGroup>
-          {isConnected && (
-            <NotSearchable reason="the page it opens is listed on its own">
-              <SettingsRow
-                icon="dashboard-settings"
-                title={t('settings.rows.dashboard', {
-                  defaultValue: 'Dashboard',
-                })}
-                onPress={() => navigation.navigate('DashboardSettings')}
-                iconColor={catGreen}
-              />
-            </NotSearchable>
-          )}
+          <NotSearchable reason="the page it opens is listed on its own">
+            <SettingsRow
+              icon="dashboard-settings"
+              title={t('settings.rows.dashboard', {
+                defaultValue: 'Dashboard',
+              })}
+              onPress={() => navigation.navigate('DashboardSettings')}
+              iconColor={catGreen}
+            />
+          </NotSearchable>
           {isConnected && (
             <NotSearchable reason="the page it opens is listed on its own">
               <SettingsRow
@@ -355,6 +353,16 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
                 defaultValue: 'Quick Actions',
               })}
               onPress={() => navigation.navigate('AddMenuSettings')}
+              iconColor={catBlue}
+            />
+          </NotSearchable>
+          <NotSearchable reason="the page it opens is listed on its own">
+            <SettingsRow
+              icon="app-shortcuts"
+              title={t('settings.rows.appIconShortcuts', {
+                defaultValue: 'App Icon Shortcuts',
+              })}
+              onPress={() => navigation.navigate('AppIconShortcutsSettings')}
               iconColor={catBlue}
             />
           </NotSearchable>

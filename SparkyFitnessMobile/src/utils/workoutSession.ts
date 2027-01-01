@@ -38,7 +38,6 @@ import {
   isWeightDurationModality,
   resolveExerciseModality,
   setVolumeKg as sharedSetVolumeKg,
-  volumeMultiplier,
   setsDurationMinutes,
   scaleSavedWarmupKg,
   sourceDisplayName,
@@ -380,12 +379,7 @@ export function buildSessionSubtitle(
         continue;
       }
       totalSets += ex.sets.length;
-      const convention = ex.exercise_snapshot?.load_convention;
-      for (const set of ex.sets)
-        totalVolumeKg +=
-          (set.weight ?? 0) *
-          (set.reps ?? 0) *
-          volumeMultiplier(convention, set.side);
+      totalVolumeKg += getExerciseVolumeKg(ex);
     }
 
     const parts: string[] = [];
@@ -497,15 +491,7 @@ export function buildSessionSubtitle(
   );
   if (!cardio && session.sets.length > 0) {
     const totalSets = session.sets.length;
-    const convention = session.exercise_snapshot?.load_convention;
-    const totalVolumeKg = session.sets.reduce(
-      (sum, set) =>
-        sum +
-        (set.weight ?? 0) *
-          (set.reps ?? 0) *
-          volumeMultiplier(convention, set.side),
-      0
-    );
+    const totalVolumeKg = getExerciseVolumeKg(session);
     const parts: string[] = [];
     parts.push(
       t('workout.setCount', {
@@ -1475,6 +1461,26 @@ export function getRpeTone(rpe: number): RpeTone {
   return 'max';
 }
 
+/**
+ * The RPE values a set can be rated with a tap or a drag: whole points to 6,
+ * then half points, where the reps left tell sets apart. Both watches use the
+ * same list (`rpeValues` on Wear OS, the RPE picker on the Apple Watch).
+ */
+export const RPE_STEPS: readonly number[] = [
+  1, 2, 3, 4, 5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10,
+];
+
+/** The next RPE step from `base` (0 when unrated); null past either end. */
+export function stepRpe(base: number, direction: 1 | -1): number | null {
+  return (
+    (direction === 1
+      ? RPE_STEPS.find((step) => step > base)
+      : RPE_STEPS.findLast((step) => step < base)) ??
+    // Minus on an unrated set starts at the bottom of the scale.
+    (base < RPE_STEPS[0] ? RPE_STEPS[0] : null)
+  );
+}
+
 /** Client-added sets carry negative placeholder ids until the server assigns real ones. */
 export function isTempSetId(id: number): boolean {
   return id < 0;
@@ -1842,6 +1848,9 @@ export function setTypeLetter(
       return null;
   }
 }
+
+/** The longest rest a set can be given. */
+export const MAX_REST_SEC = 1800;
 
 /** Working-set numbers per set index; warmup/drop/failure rows repeat the previous number (they render a letter instead). */
 export function buildWorkingSetNumbers(
