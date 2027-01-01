@@ -121,6 +121,7 @@ import {
   isDurationModality,
   isWeightDurationModality,
   effectiveSetDurationSec,
+  formatDurationSeconds,
   exerciseOffersSides,
   effectiveMetricColumn,
   isMetricClampedToRpe,
@@ -207,6 +208,13 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // formats render their own card / HUD at the top of it and drive set timing
   // themselves, so the hold screen and the post-set effort / PR flow, which
   // belong to a plain standard workout, stay off for them.
+  // The interval HUD moves the phase one past the last when the clock runs out.
+  const clockFinished = useActiveWorkoutStore(
+    (s) =>
+      s.workoutFormat !== 'standard' &&
+      s.intervalPhases.length > 0 &&
+      s.intervalPhaseIndex >= s.intervalPhases.length
+  );
   const standardFocus =
     (workoutFormat ?? 'standard') === 'standard' && !guidedWorkoutEnabled;
   // A standard-format rest that is running blocks logging a new set (the
@@ -1024,9 +1032,16 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     useActiveWorkoutStore.getState().addSetToExercise(entryId);
   }, []);
 
+  const handlePressRest = useCallback(
+    (entryId: string) => handlePressRestChip(entryId, null),
+    [handlePressRestChip]
+  );
+
   const handleDeleteSet = useCallback(
     (setId: string) => {
       const store = useActiveWorkoutStore.getState();
+      // The row can go while it holds the keyboard.
+      if (focusedSetKeyRef.current != null) handleAccessoryDone();
       const exercise = store.session?.exercises.find((e) =>
         e.sets.some((s) => String(s.id) === setId)
       );
@@ -1059,7 +1074,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       }
       store.deleteSet(setId);
     },
-    [t]
+    [t, handleAccessoryDone]
   );
 
   const [setTypeMenu, setSetTypeMenu] = useState<{
@@ -1223,7 +1238,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // Assumed-aware, like the workout bar: a set with empty fields shows the
   // target its row shows in grey, so the banner and the rest line read
   // "load × reps" whenever one is known.
-  const activeSetDescription = describeActiveSetAssumed(session, activeSetId, {
+  const assumedSources = {
     previousSessionSets,
     plannedSetValues,
     exerciseConfigs,
@@ -1232,7 +1247,12 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     workoutFormat,
     coachingSignals,
     declinedAdaptive,
-  });
+  };
+  const activeSetDescription = describeActiveSetAssumed(
+    session,
+    activeSetId,
+    assumedSources
+  );
   const restNextSetText =
     activeSetDescription == null
       ? null
@@ -1248,6 +1268,34 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       latest == null || at > completedSetIds[latest] ? id : latest,
     null
   );
+  // What is next in each exercise, for the Exercises sheet's rows.
+  const exerciseTargets = new Map<string, string>();
+  if (exercisesSheetVisible) {
+    for (const exercise of session.exercises) {
+      const next = exercise.sets.find(
+        (set) => completedSetIds[String(set.id)] == null
+      );
+      const target =
+        next == null
+          ? null
+          : describeActiveSetAssumed(session, String(next.id), assumedSources);
+      const load =
+        target == null ? null : formatSetLoad(target, unitFor(exercise.id), t);
+      // A weighted hold is its load and its length.
+      const holdModality = resolveSnapshotModality(exercise.exercise_snapshot);
+      const planned = next != null ? plannedSetValues[String(next.id)] : null;
+      const holdSec =
+        next != null && isWeightDurationModality(holdModality)
+          ? (effectiveSetDurationSec(next, holdModality) ??
+            (planned != null
+              ? effectiveSetDurationSec(planned, holdModality)
+              : null))
+          : null;
+      const holdText = holdSec != null ? formatDurationSeconds(holdSec) : null;
+      const text = [load, holdText].filter(Boolean).join(' \u00b7 ');
+      if (text) exerciseTargets.set(exercise.id, text);
+    }
+  }
   const undoDescription = describeActiveSet(session, lastLoggedSetId);
   const undoLoad =
     undoDescription != null
@@ -1409,11 +1457,27 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         ) ?? '')
       : '';
 
-  const footerButtons = (
+  // Under the sets only once none is left to log: while one is, they would
+  // compete with Log set and move with the number of sets (#4825). Until then
+  // both are in the exercise list and the workout menu. A clock-driven format
+  // can end with rounds left, so there the end of its clock shows them too.
+  // For time has no such end: finishing is the End workout tap itself.
+  const setsLeft = session.exercises.some((exercise) =>
+    exercise.sets.some((set) => completedSetIds[String(set.id)] == null)
+  );
+  const showEndButton =
+    !setsLeft || clockFinished || workoutFormat === 'for_time';
+  const footerButtons = showEndButton ? (
     <>
-      <Button variant="ghost" onPress={handleAddExercise} className="mt-5 mx-1">
-        {t('workout.addExercise', { defaultValue: 'Add an Exercise' })}
-      </Button>
+      {(!setsLeft || clockFinished) && (
+        <Button
+          variant="ghost"
+          onPress={handleAddExercise}
+          className="mt-5 mx-1"
+        >
+          {t('workout.addExercise', { defaultValue: 'Add an Exercise' })}
+        </Button>
+      )}
 
       <Button
         variant="primary"
@@ -1423,7 +1487,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         {t('workout.endWorkout', { defaultValue: 'End Workout' })}
       </Button>
     </>
-  );
+  ) : null;
   // The focused cell stays clear of the keyboard bar riding on top of the
   // keyboard, and of the rest row it carries while a rest runs.
   const keyboardBottomOffset =
@@ -1599,6 +1663,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
             onUncomplete={handleUncomplete}
             onCommitField={handleCommitField}
             onDeleteSet={handleDeleteSet}
+            onPressRest={handlePressRest}
             onPressMetricHeader={handlePressMetricHeader}
             onPressSetType={handlePressSetType}
             onToggleSetDetail={handleToggleSetDetail}
@@ -1694,7 +1759,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         onPressThumb={handlePressThumb}
         onToggleExerciseNote={handleToggleExerciseNote}
         onReplaceExercise={handleReplaceExercise}
-        onPressRest={(entryId) => handlePressRestChip(entryId, null)}
+        onPressRest={handlePressRest}
         canAddWarmups={canAddWarmups}
         onAddWarmups={handleAddWarmups}
         onClearExerciseSets={handleClearExerciseSets}
@@ -1856,6 +1921,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           session.exercises[Math.min(focusIndex, session.exercises.length - 1)]
             ?.id ?? null
         }
+        targets={exerciseTargets}
+        getImageSource={getImageSource}
         undo={exercisesUndo}
         supersetBorders={focusSupersetBorders}
         onSelectExercise={handleShowExercise}

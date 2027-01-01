@@ -54,13 +54,17 @@ describe('FocusWorkoutSummary', () => {
     const { getByTestId, getByText } = render(
       <FocusWorkoutSummary {...base} />
     );
-    expect(getByTestId('focus-summary-effort').props.children).toBe(7);
+    expect(getByTestId('focus-summary-effort').props.children).toBe('7');
     expect(getByText('· Hard')).toBeTruthy();
     expect(getByTestId('focus-summary-effort-slider')).toBeTruthy();
     expect(effortBand(3)).toBe('easy');
     expect(effortBand(4)).toBe('moderate');
     expect(effortBand(8)).toBe('hard');
+    expect(effortBand(9)).toBe('max');
     expect(effortBand(10)).toBe('max');
+    // Half points stay in the lower band, as on the watch.
+    expect(effortBand(6.5)).toBe('moderate');
+    expect(effortBand(8.5)).toBe('hard');
   });
 
   it('rates only on release, not on every drag move', () => {
@@ -75,7 +79,7 @@ describe('FocusWorkoutSummary', () => {
     fireEvent(slider, 'responderGrant', { nativeEvent: { locationX: 85 } });
     fireEvent(slider, 'responderMove', { nativeEvent: { locationX: 95 } });
     expect(onRateEffort).not.toHaveBeenCalled();
-    expect(getByTestId('focus-summary-effort').props.children).toBe(10);
+    expect(getByTestId('focus-summary-effort').props.children).toBe('10');
     fireEvent(slider, 'responderRelease', { nativeEvent: {} });
     expect(onRateEffort).toHaveBeenCalledTimes(1);
     expect(onRateEffort).toHaveBeenCalledWith(10);
@@ -105,7 +109,7 @@ describe('FocusWorkoutSummary', () => {
         onRateEffort={onRateEffort}
       />
     );
-    expect(getByTestId('focus-summary-effort').props.children).toBe(1);
+    expect(getByTestId('focus-summary-effort').props.children).toBe('1');
     expect(getByText('Easy')).toBeTruthy();
     expect(onRateEffort).not.toHaveBeenCalled();
   });
