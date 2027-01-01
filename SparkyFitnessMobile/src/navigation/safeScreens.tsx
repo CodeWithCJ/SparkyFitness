@@ -67,6 +67,7 @@ import RoutesScreen from '../screens/RoutesScreen';
 import RouteDetailScreen from '../screens/RouteDetailScreen';
 import RouteDrawScreen from '../screens/RouteDrawScreen';
 import RouteGenerateScreen from '../screens/RouteGenerateScreen';
+import ActivityMapScreen from '../screens/ActivityMapScreen';
 import RunProgramWorkoutScreen from '../screens/RunProgramWorkoutScreen';
 import PersonalRecordsScreen from '../screens/PersonalRecordsScreen';
 import TrainingCalendarScreen from '../screens/TrainingCalendarScreen';
@@ -274,6 +275,7 @@ export const SafeRoutes = withErrorBoundary(RoutesScreen, 'Routes', { canGoBack:
 export const SafeRouteDetail = withErrorBoundary(RouteDetailScreen, 'RouteDetail', { canGoBack: true });
 export const SafeRouteDraw = withErrorBoundary(RouteDrawScreen, 'RouteDraw', { canGoBack: true });
 export const SafeRouteGenerate = withErrorBoundary(RouteGenerateScreen, 'RouteGenerate', { canGoBack: true });
+export const SafeActivityMap = withErrorBoundary(ActivityMapScreen, 'ActivityMap', { canGoBack: true });
 export const SafeRunProgramEdit = withErrorBoundary(RunProgramEditScreen, 'RunProgramEdit', { canGoBack: true });
 export const SafeRunProgramWorkout = withErrorBoundary(RunProgramWorkoutScreen, 'RunProgramWorkout', { canGoBack: true });
 export const SafeMealPlanForm = withErrorBoundary(MealPlanFormScreen, 'MealPlanForm', { canGoBack: true });

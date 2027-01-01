@@ -27,6 +27,7 @@ const FULL_BLEED_ROUTES = new Set([
   'RecordActivity',
   'RouteDraw',
   'RouteGenerate',
+  'ActivityMap',
   'ProgressPhotoCompare',
   'ProgressPhotoTimelapse',
   'WatchRunLive',

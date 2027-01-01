@@ -261,6 +261,8 @@ export type RootStackParamList = {
   /** `routeId` opens a saved route in the editor and saves over it. */
   RouteDraw: { routeId?: string } | undefined;
   RouteGenerate: undefined;
+  /** Every GPS activity of the person on one private map. */
+  ActivityMap: undefined;
   TrainingCalendar: { date?: string } | undefined;
   WatchRunLive: undefined;
   MealPlanForm: { template?: MealPlanTemplate; initialMeal?: Meal } | undefined;
