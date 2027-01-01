@@ -56,6 +56,8 @@ export const CACHE_COLLECTIONS = {
   trainingCalendar: 'training_calendar',
   /** The person's running goals (one document). */
   runGoals: 'run_goals',
+  /** The race log (one document). */
+  races: 'races',
   /** Fitness tests, newest first (one document). */
   fitnessTests: 'fitness_tests',
   /** Saved routes: the list under the single key, each route under its id. */

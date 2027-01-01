@@ -17396,6 +17396,23 @@
       "title": "Delete this race?",
       "description": "The run stays in your diary."
     },
-    "planLink": "Training plan"
+    "planLink": "Training plan",
+    "pacing": {
+      "title": "Pacing plan",
+      "badGoal": "This goal time and distance do not make a running pace. Check both.",
+      "needsGoal": "Add a distance and a goal time to get a time for every split.",
+      "even": "Even effort",
+      "fasterFinish": "Faster finish",
+      "course": "Course",
+      "flat": "Flat",
+      "noCourse": "For hills, save the course as a route in the mobile app.",
+      "clock": "Race time",
+      "courseMissing": "The course has not loaded, so this plan is for a flat race.",
+      "hills": "Slower uphill and faster downhill, following the course. A guide, not a rule.",
+      "noElevation": "This course has no heights, so the plan is for a flat race.",
+      "mismatch": "This course is not the length of the race, so the plan is for a flat race.",
+      "strategy": "Strategy",
+      "inApp": "Record the race in the mobile app to see how far ahead or behind you are."
+    }
   }
 }

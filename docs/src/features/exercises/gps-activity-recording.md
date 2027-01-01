@@ -125,6 +125,24 @@ With an Apple Watch connected to a phone recording, the watch shows the current 
 
 ---
 
+## Race pacer
+
+Follows a coming race against its goal time while you record it. Add the race with a distance and goal time under [Races](/features/exercises/races) first.
+
+| Control | What it does |
+| --- | --- |
+| **Race pacer** | Shown before an outdoor run when you have such a race and no interval plan chosen. Turn it on and pick the race |
+| Ahead / behind | Your race time against the plan at this point of the course. Under 5 seconds counts as **On pace** |
+| **Run …** | The plan's pace for the kilometer or mile you are in |
+| **finish about …** | Your finish time at this rate. Appears after 1 km or a tenth of the race, whichever is later |
+| **I am at the … marker** | Appears near each kilometer or mile. Press it as you pass the course marker |
+
+**Press the markers.** GPS often reads a race slightly long, which makes you look further ahead than you are. A marker puts the pacer back in the right place.
+
+**The race clock never stops.** It runs from **Start**, so auto-pause is off and stops count. In a big race, press **Start** at the start line, not at the gun.
+
+With voice cues on, each split also says how far ahead or behind you are and the next pace. On iPhone the lock screen shows it too. The pacer runs on the phone, not on a watch. Open the race once before race day while connected, so its course is saved on the phone.
+
 ## Training programs
 
 Training programs are optional and off by default. Open **Library → Training programs**, read the programs and tap **Start program** on the one you want:

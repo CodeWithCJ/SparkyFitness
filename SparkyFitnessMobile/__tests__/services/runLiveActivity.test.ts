@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { buildRacePacePlan } from '@workspace/shared';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import type { RecordingSession } from '../../src/services/gpsRecordingService';
 import type { WatchRunLive } from '../../src/stores/watchRunLiveStore';
@@ -98,6 +99,39 @@ describe('run Live Activity props', () => {
       canToggle: true,
     });
     expect(props?.clockStartedAt).toBe(NOW - 600_000);
+  });
+
+  it('shows how a race is going against its goal', () => {
+    const plan = buildRacePacePlan({
+      distanceMeters: 5000,
+      goalSeconds: 1500,
+      splitMeters: 1000,
+    })!;
+    const points = Array.from({ length: 5 }, (_, i) => ({
+      t: NOW - 600_000 + i * 150_000,
+      lat: 51.5 + (i * 600) / 111_194.9,
+      lon: -0.12,
+      alt: null,
+      hacc: 5,
+      vacc: null,
+      speed: null,
+      course: null,
+      seg: 0,
+    }));
+    const props = computeRecordingProps(
+      {
+        session: session({
+          indoor: false,
+          pacer: { plan, raceName: 'City 5K' },
+        }),
+        points,
+      },
+      ctx,
+      NOW,
+      null
+    );
+    // 2.4 km in 10:00, where the goal allows 12:00.
+    expect(props?.stepLabel).toMatch(/^2:00 ahead · 5:00/);
   });
 
   it('reports a paused recording and stops offering Lap indoors', () => {

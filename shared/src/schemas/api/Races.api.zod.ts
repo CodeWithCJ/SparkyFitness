@@ -1,8 +1,11 @@
 import { z } from 'zod';
+import { RACE_PACING_STRATEGIES } from '../../utils/racePacing.ts';
 import { runDayStringSchema } from './RunProgram.api.zod.ts';
 
 export const raceSurfaceSchema = z.enum(['road', 'trail', 'track']);
 export type RaceSurface = z.infer<typeof raceSurfaceSchema>;
+
+export const racePacingStrategySchema = z.enum(RACE_PACING_STRATEGIES);
 
 /** The diary run a race points at, or one offered for it. */
 export const raceRunSchema = z.object({
@@ -37,6 +40,13 @@ export const raceSchema = z.object({
   run: raceRunSchema.nullable(),
   /** The one the running goals count down to. */
   is_countdown: z.boolean(),
+  /**
+   * How the pacing plan spreads the effort, null for even. Absent, like the
+   * course, from a server that cannot store it.
+   */
+  pacing_strategy: racePacingStrategySchema.nullable().optional(),
+  /** The saved route whose hills the pacing plan follows. */
+  pacing_route_id: z.string().nullable().optional(),
 });
 export type Race = z.infer<typeof raceSchema>;
 
@@ -69,6 +79,8 @@ const raceFields = {
   category: z.string().trim().min(1).max(50).nullable(),
   notes: z.string().trim().min(1).max(2000).nullable(),
   exercise_entry_id: z.uuid().nullable(),
+  pacing_strategy: racePacingStrategySchema.nullable(),
+  pacing_route_id: z.uuid().nullable(),
 };
 
 export const createRaceBodySchema = z.object(raceFields).partial().extend({

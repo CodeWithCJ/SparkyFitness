@@ -7,15 +7,40 @@ import type {
   UpdateRaceBody,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
+import { accountGeneration } from '../../offline/accountGeneration';
+import { cachedRead } from '../../offline/cachedRead';
+import {
+  CACHE_COLLECTIONS,
+  SINGLE_DOCUMENT_KEY,
+} from '../../offline/collections';
+import { removeCacheDocuments } from '../../offline/writeThrough';
 
 const SERVICE = 'Races API';
 
-export const fetchRaces = (): Promise<ListRacesResponse> =>
+/** The saved race list is stale once a change is accepted. */
+const forgetRaces =
+  (askedUnder: number) =>
+  async <T>(value: T): Promise<T> => {
+    await removeCacheDocuments(askedUnder, CACHE_COLLECTIONS.races, [
+      SINGLE_DOCUMENT_KEY,
+    ]);
+    return value;
+  };
+
+export const fetchRacesFromServer = (): Promise<ListRacesResponse> =>
   apiFetch<ListRacesResponse>({
     endpoint: '/api/v2/races',
     serviceName: SERVICE,
     operation: 'fetch races',
   });
+
+/** Kept on the phone: race day is often spent away from a home server. */
+export const fetchRaces = (): Promise<ListRacesResponse> =>
+  cachedRead(
+    CACHE_COLLECTIONS.races,
+    SINGLE_DOCUMENT_KEY,
+    fetchRacesFromServer
+  );
 
 export const fetchRaceRuns = async (date: string): Promise<RaceRun[]> =>
   (
@@ -33,7 +58,7 @@ export const createRace = (body: CreateRaceBody): Promise<Race> =>
     operation: 'add race',
     method: 'POST',
     body,
-  });
+  }).then(forgetRaces(accountGeneration()));
 
 export const updateRace = (id: string, body: UpdateRaceBody): Promise<Race> =>
   apiFetch<Race>({
@@ -42,7 +67,7 @@ export const updateRace = (id: string, body: UpdateRaceBody): Promise<Race> =>
     operation: 'save race',
     method: 'PATCH',
     body,
-  });
+  }).then(forgetRaces(accountGeneration()));
 
 export const deleteRace = (id: string): Promise<void> =>
   apiFetch<void>({
@@ -50,7 +75,7 @@ export const deleteRace = (id: string): Promise<void> =>
     serviceName: SERVICE,
     operation: 'delete race',
     method: 'DELETE',
-  });
+  }).then(forgetRaces(accountGeneration()));
 
 export const dismissRacePrompt = (id: string): Promise<void> =>
   apiFetch<void>({
@@ -58,4 +83,4 @@ export const dismissRacePrompt = (id: string): Promise<void> =>
     serviceName: SERVICE,
     operation: 'dismiss race prompt',
     method: 'POST',
-  });
+  }).then(forgetRaces(accountGeneration()));

@@ -23,6 +23,8 @@ import Toast from 'react-native-toast-message';
 import Button from '../components/ui/Button';
 import FormInput from '../components/FormInput';
 import ProgramActionRow from '../components/recording/ProgramActionRow';
+import RacePacerCard from '../components/recording/RacePacerCard';
+import RacePacerSetup from '../components/recording/RacePacerSetup';
 import RecordingSwitchRow from '../components/recording/RecordingSwitchRow';
 import HeartRateBandCard from '../components/recording/HeartRateBandCard';
 import SuggestedRangesCard from '../components/recording/SuggestedRangesCard';
@@ -61,6 +63,8 @@ import { usePreferencesHydrated } from '../hooks/usePreferencesHydrated';
 import { formatTreadmillPercent } from '../utils/treadmillCorrectionFormat';
 import { invalidateExerciseCache } from '../hooks/invalidateExerciseCache';
 import { usePreferences } from '../hooks/usePreferences';
+import { useRacePlan } from '../hooks/useRacePlan';
+import { useRaces } from '../hooks/useRaces';
 import { useSuggestedRanges } from '../hooks/useSuggestedRanges';
 import { useHeatConditions } from '../hooks/useHeatConditions';
 import HeatPaceCard from '../components/recording/HeatPaceCard';
@@ -97,6 +101,7 @@ import {
   getGpsRecordingSnapshot,
   hydrate,
   markLap,
+  markRaceMarker,
   pauseRecording,
   resumeRecording,
   setRecordingAudioCues,
@@ -111,6 +116,7 @@ import {
 } from '../services/gpsRecordingService';
 import {
   adjustPaceBandForHeat,
+  buildRacePacePlan,
   adjustPlanPaceForHeat,
   applyHeartRateTargets,
   applyPaceTargets,
@@ -136,6 +142,8 @@ import {
   useRunProgram,
 } from '../services/runProgramService';
 import { runProgramQueryKey } from '../hooks/queryKeys';
+import { readRacePacer } from '../utils/racePacer';
+import { raceName } from '../utils/raceText';
 import { programSummary } from '../utils/runProgramSummary';
 import {
   averageHeartRate,
@@ -143,6 +151,7 @@ import {
   type RunSummaryParams,
 } from '../utils/runSummary';
 import { toLocalDateString } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useRecordingCaloriesPerHour } from '../hooks/useRecordingCaloriesPerHour';
 import { estimateRecordingKcal } from '../utils/recordingCalories';
@@ -463,6 +472,44 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       if (preset && usesWorkDistance(preset.options)) setIntervalChoice('off');
     }
   }
+  // A race with a goal time can be paced: outdoors on the phone, without an
+  // interval plan that would tell the runner something else.
+  const [pacerOn, setPacerOn] = useState(route.params?.raceId !== undefined);
+  const [pacerRaceId, setPacerRaceId] = useState(route.params?.raceId ?? null);
+  const { data: raceLog } = useRaces();
+  const today = useToday();
+  const pacerRaces = useMemo(
+    () =>
+      (raceLog?.races ?? [])
+        .filter(
+          (race) =>
+            // The kept copy can be from an earlier day.
+            race.race_date >= raceLog!.today &&
+            race.race_date >= today &&
+            !race.official_seconds &&
+            buildRacePacePlan({
+              distanceMeters: race.distance_km && race.distance_km * 1000,
+              goalSeconds: race.goal_seconds,
+              splitMeters: METERS_PER_KM,
+            }) !== null
+        )
+        .sort((a, b) => a.race_date.localeCompare(b.race_date)),
+    [raceLog, today]
+  );
+  const pacerRace =
+    pacerRaces.find((race) => race.id === pacerRaceId) ?? pacerRaces[0] ?? null;
+  const pacerAvailable =
+    pacerRace !== null &&
+    !fitnessTestParam &&
+    activity === 'run' &&
+    !indoor &&
+    !onWatch &&
+    intervalChoice === 'off';
+  const pacing = pacerAvailable && pacerOn;
+  const { plan: pacerPlan, courseMissing } = useRacePlan(
+    pacing ? pacerRace : null,
+    distanceUnit
+  );
   const [warmOpen, setWarmOpen] = useState(false);
   const warmBand = warmPace.band ?? defaultWarmPaceBand(distanceUnit);
   const basePlan = useMemo<IntervalPlan | undefined>(() => {
@@ -711,11 +758,17 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
   }, []);
 
   const isLive = session?.status === 'recording';
+  // A race clock keeps running through a pause, so its reading keeps moving.
+  const racePending =
+    session?.pacer !== undefined &&
+    session.pacer.doneSeconds === undefined &&
+    session.status !== 'finished';
+  const ticking = isLive || racePending;
   useEffect(() => {
-    if (!isLive) return;
+    if (!ticking) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [isLive]);
+  }, [ticking]);
 
   // Each second, let a timed plan move on to its next step.
   const hasIntervals =
@@ -894,13 +947,18 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           await startRecording({
             activity,
             // Indoors there are no location fixes for it to judge by.
-            autoPause: autoPause && !indoor,
+            // A race clock keeps running, so a race never pauses itself.
+            autoPause: autoPause && !indoor && !pacing,
             audioCues: audioCues
               ? distanceUnit === 'miles'
                 ? 'miles'
                 : 'km'
               : undefined,
             intervals: startPlan,
+            pacer:
+              pacing && pacerPlan && pacerRace
+                ? { plan: pacerPlan, raceName: raceName(t, pacerRace) }
+                : undefined,
             checkInMinutes: audioCues ? checkInMinutes : 0,
             indoor,
             paceBand:
@@ -931,6 +989,9 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       inclineValue,
       inclineInvalid,
       autoPause,
+      pacing,
+      pacerPlan,
+      pacerRace,
       paceAlert,
       runPaceBand,
       heartRateAlert,
@@ -1678,9 +1739,21 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
               />
             </View>
           ) : null}
+          {pacerAvailable ? (
+            <RacePacerSetup
+              races={pacerRaces}
+              race={pacerRace}
+              plan={pacerPlan}
+              courseMissing={courseMissing}
+              unit={distanceUnit}
+              enabled={pacerOn}
+              onEnabledChange={setPacerOn}
+              onRace={setPacerRaceId}
+            />
+          ) : null}
           {/* A phone indoors has no location fixes for auto-pause; the
               watch judges by its step counter, so it keeps the switch. */}
-          {indoor && !onWatch ? null : (
+          {(indoor && !onWatch) || pacing ? null : (
             <RecordingSwitchRow
               testID="auto-pause-switch"
               title={t('recordActivity.autoPause.title', {
@@ -2065,6 +2138,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           meters: distance,
         })
       : null;
+    const pacerReading = readRacePacer(session, distance, now);
     const indoorSession = session.indoor === true;
     const kcal = estimateRecordingKcal(caloriesPerHour, active);
     // Still running from before this visit (or from earlier in it): say when it
@@ -2132,6 +2206,14 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
             {formatClock(active)}
           </Text>
         </View>
+        {session.pacer && pacerReading ? (
+          <RacePacerCard
+            pacer={session.pacer}
+            reading={pacerReading}
+            unit={distanceUnit}
+            onMarker={(meters) => void markRaceMarker(meters)}
+          />
+        ) : null}
         {session.intervals && intervalPos && !finished ? (
           <IntervalCard
             plan={session.intervals.plan}
@@ -2494,7 +2576,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
           </Button>
         )}
         {/* This recording only: the saved preferences stay as they are. */}
-        {finished || session.indoor ? null : (
+        {finished || session.indoor || session.pacer ? null : (
           <RecordingSwitchRow
             testID="live-auto-pause-switch"
             title={t('recordActivity.autoPause.title', {

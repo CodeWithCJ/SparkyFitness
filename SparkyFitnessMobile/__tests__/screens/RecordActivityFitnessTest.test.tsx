@@ -80,6 +80,9 @@ jest.mock('../../src/hooks/useWatchConnectivity', () => ({
 jest.mock('../../src/services/watchRunControl', () => ({
   startRunOnWatch: jest.fn(() => Promise.resolve('q1')),
 }));
+jest.mock('../../src/hooks/useRaces', () => ({
+  useRaces: () => ({ data: undefined }),
+}));
 jest.mock('../../src/services/runProgramService', () => ({
   useRunProgram: jest.fn(),
   completeProgramWorkout: jest.fn(() => Promise.resolve()),

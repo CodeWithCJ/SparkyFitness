@@ -53,6 +53,7 @@ import {
   normalizePaceBand,
   planHasDistanceSteps,
   stepHeartRateAlert,
+  raceCourseMeters,
   stepPaceAlert,
   type FitnessTestType,
   zone2LiveBand,
@@ -62,6 +63,7 @@ import {
   type IntervalPlan,
   type PaceAlertState,
   type PaceBand,
+  type RacePacePlan,
 } from '@workspace/shared';
 import { newUuid } from '../utils/ids';
 import { fireImpactHaptic } from './haptics';
@@ -87,6 +89,14 @@ import {
   type CueEvent,
   type CueUnit,
 } from '../utils/recordingCues';
+import {
+  pacerDoneCue,
+  pacerSplitCue,
+  pacerStateCue,
+  raceClockSeconds,
+  readRacePacer,
+  type RecordingPacer,
+} from '../utils/racePacer';
 import {
   CHECK_IN_CHOICES,
   INITIAL_COACHING_STATE,
@@ -198,6 +208,8 @@ export interface RecordingSession {
    * are on, after the pace has been outside it for a few seconds.
    */
   paceBand?: PaceBand;
+  /** A race being run to a goal time. */
+  pacer?: RecordingPacer;
   /** A heart-rate range to stay inside, read from a paired watch. */
   heartRateBand?: HeartRateBand;
   /**
@@ -613,6 +625,8 @@ export function ingestFixes(
     let added = 0;
     let sessionChanged = false;
     let pointsRewritten = false;
+    // The time of the fix that crossed the race finish, when one did.
+    let pacerCrossedAt: number | undefined;
     for (const fix of fixes) {
       // A fix measured before the resumed segment started cannot affect the
       // route or the auto-pause detector, even when it arrives from a queued
@@ -706,10 +720,19 @@ export function ingestFixes(
         ) {
           sessionChanged = true;
         }
+        // The race time is the crossing fix's, not the batch's last fix.
+        if (pacerCrossedAt === undefined && crossPacerFinish(accepted.t)) {
+          pacerCrossedAt = accepted.t;
+          sessionChanged = true;
+        }
       }
     }
-    const splitText = added > 0 ? cueSplit() : null;
-    if (splitText) sessionChanged = true;
+    const splitCueText = added > 0 ? cueSplit() : null;
+    const pacerStep =
+      added > 0 ? advancePacer(splitCueText !== null, pacerCrossedAt) : null;
+    if (splitCueText || pacerStep?.changed) sessionChanged = true;
+    const splitText =
+      [splitCueText, pacerStep?.text].filter(Boolean).join(' ') || null;
     if (advanceIntervals(Date.now())) sessionChanged = true;
     // Spoken with the split, so a milestone or check-in due at the same fix
     // does not cut the split off.
@@ -932,6 +955,80 @@ function cueSplit(): string | null {
     previousSplitSeconds: previous?.durationSeconds,
     unit,
     isRide: session.activity === 'ride',
+  });
+}
+
+/**
+ * Follows a race against its plan: notes the race time the first time the race
+ * distance is covered, and gives what to add to a split just announced.
+ */
+function advancePacer(
+  splitDone: boolean,
+  crossedAt?: number
+): { changed: boolean; text: string | null } | null {
+  const pacer = session?.pacer;
+  const last = points[points.length - 1];
+  if (!session || !pacer || !last) return null;
+  const t = i18n.t.bind(i18n);
+  const unit = session.audioCues;
+  if (crossedAt !== undefined && pacer.doneSeconds !== undefined) {
+    fireImpactHaptic();
+    const reading = readRacePacer(session, recordedMeters(), crossedAt)!;
+    return {
+      changed: true,
+      text: unit ? pacerDoneCue(t, pacer.doneSeconds, reading.status) : null,
+    };
+  }
+  if (pacer.doneSeconds !== undefined) return null;
+  if (!splitDone || !unit) return null;
+  const reading = readRacePacer(session, recordedMeters(), last.t)!;
+  return { changed: false, text: pacerSplitCue(t, reading.status, unit) };
+}
+
+/**
+ * Notes the race time when the fix at time `at` is the first to cover the race
+ * distance. True when it did.
+ */
+function crossPacerFinish(at: number): boolean {
+  const pacer = session?.pacer;
+  if (!session || !pacer || pacer.doneSeconds !== undefined) return false;
+  const course = raceCourseMeters(recordedMeters(), pacer.marker);
+  if (course < pacer.plan.distanceMeters) return false;
+  session = {
+    ...session,
+    pacer: { ...pacer, doneSeconds: raceClockSeconds(session, at) },
+  };
+  return true;
+}
+
+/**
+ * The runner is at the course marker `courseMeters` from the start. From here
+ * the pacer measures from it, so GPS that reads long or short stops adding up.
+ */
+export function markRaceMarker(courseMeters: number): Promise<void> {
+  return enqueue(async () => {
+    await hydrate();
+    const pacer = session?.pacer;
+    if (!session || !pacer || session.status === 'finished') return;
+    if (
+      pacer.doneSeconds !== undefined ||
+      courseMeters <= (pacer.marker?.courseMeters ?? 0) ||
+      courseMeters >= pacer.plan.distanceMeters
+    ) {
+      return;
+    }
+    const meters = recordedMeters();
+    session = {
+      ...session,
+      pacer: { ...pacer, marker: { recordedMeters: meters, courseMeters } },
+    };
+    await persistSession();
+    publish();
+    fireImpactHaptic();
+    if (session.audioCues) {
+      const reading = readRacePacer(session, meters, Date.now())!;
+      speakRecordingCue(pacerStateCue(i18n.t.bind(i18n), reading.status));
+    }
   });
 }
 
@@ -1509,6 +1606,8 @@ export interface StartRecordingOptions {
   checkInMinutes?: number;
   /** A pace band to stay inside, with an alert when outside it. */
   paceBand?: PaceBand;
+  /** A race to follow to its goal time; outdoors only, as it needs distance. */
+  pacer?: { plan: RacePacePlan; raceName: string };
   /**
    * A heart-rate range to stay inside: the phone buzzes, and speaks when
    * voice cues are on, once a paired watch's reading has been outside it for
@@ -1676,6 +1775,7 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
       ...(normalizeHeartRateBand(options.heartRateBand)
         ? { heartRateBand: normalizeHeartRateBand(options.heartRateBand)! }
         : {}),
+      ...(options.pacer && !indoor ? { pacer: options.pacer } : {}),
       ...(options.program && intervals ? { program: options.program } : {}),
       ...(options.fitnessTest ? { fitnessTest: options.fitnessTest } : {}),
       savedEntryId: null,
@@ -1856,7 +1956,7 @@ export async function setRecordingAutoPause(
   const heldByIt = await enqueue(async () => {
     await hydrate();
     if (!session || session.status === 'finished') return false;
-    if (enabled && session.indoor) return false;
+    if (enabled && (session.indoor || session.pacer)) return false;
     if ((session.autoPause === true) === enabled) return false;
     const held = !enabled && session.status === 'paused' && session.autoPaused;
     session = { ...session, autoPause: enabled };

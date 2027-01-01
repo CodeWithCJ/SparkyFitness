@@ -194,6 +194,56 @@ describe.runIf(RUN)('race log', () => {
     expect(await races()).toEqual([]);
   });
 
+  it('keeps the pacing choices, takes only an own route, and survives its deletion', async () => {
+    const addRoute = async (id: string, userId: string) =>
+      sys.query(
+        `INSERT INTO routes (id, user_id, name, activity, source, distance_m, points)
+         VALUES ($1, $2, 'Course', 'run', 'gpx', 10000, '[]')`,
+        [id, userId]
+      );
+    const mine = '00000000-0000-4000-b510-0000000000a1';
+    const theirs = '00000000-0000-4000-b510-0000000000a2';
+    const other = '00000000-0000-4000-b510-000000000002';
+    await sys.query(
+      `INSERT INTO public."user" (id, name, email, email_verified)
+       VALUES ($1, 'Other', 'race-other@example.test', TRUE)
+       ON CONFLICT (id) DO NOTHING`,
+      [other]
+    );
+    try {
+      await addRoute(mine, OWNER);
+      await addRoute(theirs, other);
+      const made = await createRace(OWNER, {
+        race_date: SOON,
+        distance_km: 10,
+        goal_seconds: 3000,
+      });
+      expect(made).toMatchObject({
+        pacing_strategy: null,
+        pacing_route_id: null,
+      });
+      await expect(
+        updateRace(OWNER, made.id, { pacing_route_id: theirs })
+      ).rejects.toThrow('not one of yours');
+      expect(
+        await updateRace(OWNER, made.id, {
+          pacing_strategy: 'faster_finish',
+          pacing_route_id: mine,
+        })
+      ).toMatchObject({
+        pacing_strategy: 'faster_finish',
+        pacing_route_id: mine,
+        goal_seconds: 3000,
+      });
+      await sys.query('DELETE FROM routes WHERE id = $1', [mine]);
+      expect(await races()).toMatchObject([
+        { pacing_strategy: 'faster_finish', pacing_route_id: null },
+      ]);
+    } finally {
+      await sys.query('DELETE FROM public."user" WHERE id = $1', [other]);
+    }
+  });
+
   it('refuses a result for a race still to come', async () => {
     await expect(
       createRace(OWNER, { race_date: SOON, official_seconds: 2700 })

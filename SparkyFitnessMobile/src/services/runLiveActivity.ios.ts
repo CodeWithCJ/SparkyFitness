@@ -31,6 +31,7 @@ import {
   type DiaryActivity,
 } from '../utils/gpsRecording';
 import { intervalStepName } from '../utils/recordingCues';
+import { pacerStateText, readRacePacer } from '../utils/racePacer';
 import { rateDisplay } from '../utils/rideSpeed';
 import { notificationText } from '../utils/recordingNotification';
 import { createConcurrencyLimiter } from '../utils/concurrency';
@@ -179,8 +180,16 @@ export function computeRecordingProps(
     session.intervals && status === 'running'
       ? intervalPosition(session.intervals.plan, active)
       : null;
-  const stepLabel =
-    position && !position.done
+  const pacer =
+    status === 'running'
+      ? readRacePacer(session, summary.distanceMeters, now)
+      : null;
+  const stepLabel = pacer
+    ? `${pacerStateText(ctx.t, pacer.status)} · ${paceText(
+        ctx,
+        (pacer.status.targetSecondsPerKm * unitMeters) / 1000
+      )}`
+    : position && !position.done
       ? ctx.t('recordActivity.liveActivity.step', {
           defaultValue: '{{name}} · {{current}} of {{total}}',
           name: intervalStepName(
@@ -376,12 +385,24 @@ function sync(): void {
       next.status === lastSentProps.status &&
       next.statusLabel === lastSentProps.statusLabel &&
       next.title === lastSentProps.title &&
-      next.stepLabel === lastSentProps.stepLabel;
+      // A race pacer's line is a reading too: it changes every second or so.
+      (next.stepLabel === lastSentProps.stepLabel ||
+        (source?.kind === 'phone' &&
+          getGpsRecordingSnapshot().session?.pacer != null));
     if (quiet) {
       scheduleRepaint(MIN_REPAINT_MS - (now - lastSentAt));
       return;
     }
     await apply(next);
+    // The race clock runs with no event to say so, so an unfinished race
+    // repaints on its own until it ends.
+    const pacer =
+      source?.kind === 'phone'
+        ? getGpsRecordingSnapshot().session?.pacer
+        : undefined;
+    if (pacer != null && pacer.doneSeconds === undefined) {
+      scheduleRepaint(MIN_REPAINT_MS);
+    }
   }).catch((error) => logError('sync failed', error));
 }
 

@@ -23,6 +23,7 @@ import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
 import FormInput from '../components/FormInput';
+import RacePacingCard from '../components/races/RacePacingCard';
 import Button from '../components/ui/Button';
 import { useOpenDiaryRun } from '../hooks/useOpenDiaryRun';
 import { usePreferences } from '../hooks/usePreferences';
@@ -384,11 +385,12 @@ const Fact: React.FC<{ label: string; value: string }> = ({ label, value }) => (
 
 const RaceResult: React.FC<{
   race: Race;
+  today: string;
   unit: DistanceUnit;
   navigation: Props['navigation'];
   onEdit: () => void;
   onDelete: () => void;
-}> = ({ race, unit, navigation, onEdit, onDelete }) => {
+}> = ({ race, today, unit, navigation, onEdit, onDelete }) => {
   const { t } = useTranslation();
   const { profile } = useProfile();
   const { openRun, opening } = useOpenDiaryRun(navigation, unit);
@@ -507,6 +509,16 @@ const RaceResult: React.FC<{
           />
         ) : null}
       </View>
+
+      {race.race_date >= today && !race.official_seconds ? (
+        <RacePacingCard
+          race={race}
+          unit={unit}
+          onStart={() =>
+            navigation.navigate('RecordActivity', { raceId: race.id })
+          }
+        />
+      ) : null}
 
       {gradable ? (
         <View className="bg-surface rounded-xl p-4 mb-3">
@@ -671,6 +683,7 @@ const RaceDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     ) : race ? (
       <RaceResult
         race={race}
+        today={data.today}
         unit={unit}
         navigation={navigation}
         onEdit={() => setEditing(true)}

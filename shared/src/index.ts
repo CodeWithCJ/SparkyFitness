@@ -477,6 +477,7 @@ export * from './utils/sourceDisplayName.ts';
 export * from './utils/measurementSourcePriority.ts';
 export * from './utils/raceTimePredictions.ts';
 export * from './utils/raceLog.ts';
+export * from './utils/racePacing.ts';
 export * from './utils/ageGrade.ts';
 export * from './utils/bestEfforts.ts';
 export * from './utils/smoothing.ts';

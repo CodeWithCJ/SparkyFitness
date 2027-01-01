@@ -37,6 +37,11 @@ jest.mock('../../src/hooks/useScreenHeader', () => ({
 jest.mock('../../src/hooks/useOpenDiaryRun', () => ({
   useOpenDiaryRun: () => ({ openRun: jest.fn(), opening: false }),
 }));
+jest.mock('../../src/services/routeService', () => ({
+  useRoutes: () => ({ routes: mockRoutes }),
+  useRoute: () => ({ route: null }),
+}));
+let mockRoutes: { id: string; name: string; distanceM: number }[] = [];
 jest.mock('../../src/components/CalendarSheet', () => ({
   __esModule: true,
   default: () => null,
@@ -132,6 +137,7 @@ beforeAll(async () => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockGender = 'female';
+  mockRoutes = [];
   useAppPreferencesStore.setState({
     showRaceAgeGrade: false,
     paceReferenceRace: null,
@@ -269,5 +275,64 @@ describe('RaceDetailScreen', () => {
         expect.objectContaining({ official_seconds: 2790 })
       )
     );
+  });
+});
+
+describe('the pacing plan', () => {
+  const paced = race({
+    ...coming,
+    distance_km: 10,
+    goal_seconds: 3000,
+    pacing_strategy: null,
+    pacing_route_id: null,
+  });
+
+  it('lists every split and opens the recorder with the pacer on', async () => {
+    mocked.fetchRaces.mockResolvedValue(log({ races: [paced] }));
+    showDetail({ raceId: 'coming' });
+
+    expect(await screen.findByText('Pacing plan')).toBeTruthy();
+    expect(screen.getByText('25:00')).toBeTruthy();
+    expect(screen.getAllByText('50:00').length).toBeGreaterThan(0);
+
+    fireEvent.press(screen.getByText('Record with the pacer'));
+    expect(navigation.navigate).toHaveBeenCalledWith('RecordActivity', {
+      raceId: 'coming',
+    });
+  });
+
+  it('saves the way to run it', async () => {
+    mocked.fetchRaces.mockResolvedValue(log({ races: [paced] }));
+    mocked.updateRace.mockResolvedValue(paced);
+    showDetail({ raceId: 'coming' });
+
+    fireEvent.press(await screen.findByText('Faster finish'));
+    await waitFor(() =>
+      expect(mocked.updateRace).toHaveBeenCalledWith('coming', {
+        pacing_strategy: 'faster_finish',
+      })
+    );
+  });
+
+  it('hides the choices an older server cannot keep', async () => {
+    const { pacing_strategy: _s, pacing_route_id: _r, ...old } = paced;
+    mocked.fetchRaces.mockResolvedValue(log({ races: [old] }));
+    showDetail({ raceId: 'coming' });
+
+    expect(await screen.findByText('Pacing plan')).toBeTruthy();
+    expect(screen.queryByText('Faster finish')).toBeNull();
+    expect(screen.getByText('25:00')).toBeTruthy();
+  });
+
+  it('asks for a goal time, and is gone once the race is run', async () => {
+    showDetail({ raceId: 'coming' });
+    expect(
+      await screen.findByText(/Add a distance and a goal time/)
+    ).toBeTruthy();
+    screen.unmount();
+
+    showDetail({ raceId: 'past' });
+    await screen.findByText('City 10K');
+    expect(screen.queryByText('Pacing plan')).toBeNull();
   });
 });

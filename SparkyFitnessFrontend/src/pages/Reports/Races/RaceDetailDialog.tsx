@@ -21,6 +21,7 @@ import {
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useRaceMutations } from '@/hooks/Reports/useRaces';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
+import { RacePacingPlan } from './RacePacingPlan';
 import { useRaceFormat } from './useRaceFormat';
 
 // Loaded when asked for: it brings the map with it.
@@ -139,6 +140,10 @@ export const RaceDetailDialog = ({
             />
           )}
         </dl>
+
+        {race.race_date >= today && !race.official_seconds && (
+          <RacePacingPlan race={race} />
+        )}
 
         {gradable && (
           <div className="rounded-md border p-3 text-sm">

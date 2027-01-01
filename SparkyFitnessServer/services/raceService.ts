@@ -16,6 +16,7 @@ import {
   insertRaceWith,
   listRaces,
   ownsExerciseEntryWith,
+  ownsRouteWith,
   setCountdownWith,
   updateRaceWith,
   withRaceTransaction,
@@ -88,6 +89,7 @@ async function checkRace(
     race_date: string;
     official_seconds?: number | null;
     exercise_entry_id?: string | null;
+    pacing_route_id?: string | null;
   },
   day: string,
   countdown: boolean | undefined
@@ -103,6 +105,12 @@ async function checkRace(
     !(await ownsExerciseEntryWith(client, userId, race.exercise_entry_id))
   ) {
     throw new InvalidRaceError('That run is not in your diary.');
+  }
+  if (
+    race.pacing_route_id &&
+    !(await ownsRouteWith(client, userId, race.pacing_route_id))
+  ) {
+    throw new InvalidRaceError('That route is not one of yours.');
   }
 }
 
@@ -146,6 +154,7 @@ export async function updateRace(
             ? stored.official_seconds
             : values.official_seconds,
         exercise_entry_id: values.exercise_entry_id,
+        pacing_route_id: values.pacing_route_id,
       },
       day,
       countdown

@@ -21,6 +21,8 @@ export const RACE_WRITE_COLUMNS = [
   'category',
   'notes',
   'exercise_entry_id',
+  'pacing_strategy',
+  'pacing_route_id',
 ] as const;
 
 export type RaceValues = Partial<
@@ -35,6 +37,7 @@ const SELECT_RACES = `SELECT r.id, r.name,
   to_char(r.race_date, 'YYYY-MM-DD') AS race_day, r.distance_km, r.surface,
   r.goal_seconds, r.official_seconds, r.place, r.field_size, r.category,
   r.notes, r.exercise_entry_id, r.result_prompted_at,
+  r.pacing_strategy, r.pacing_route_id,
   to_char(e.entry_date, 'YYYY-MM-DD') AS run_day, e.exercise_name,
   e.distance AS run_distance, e.duration_minutes, e.source AS run_source,
   COALESCE(NULLIF(s.nickname, ''), s.name) AS run_shoe,
@@ -77,6 +80,8 @@ function mapRow(row: Record<string, unknown>): StoredRace {
           }
         : null,
     is_countdown: row.is_countdown === true,
+    pacing_strategy: (row.pacing_strategy as Race['pacing_strategy']) ?? null,
+    pacing_route_id: (row.pacing_route_id as string | null) ?? null,
     result_prompted: row.result_prompted_at !== null,
   };
 }
@@ -208,6 +213,18 @@ export async function ownsExerciseEntryWith(
   const result = await client.query(
     'SELECT 1 FROM exercise_entries WHERE id = $1 AND user_id = $2',
     [entryId, userId]
+  );
+  return result.rows.length > 0;
+}
+
+export async function ownsRouteWith(
+  client: Client,
+  userId: string,
+  routeId: string
+): Promise<boolean> {
+  const result = await client.query(
+    'SELECT 1 FROM routes WHERE id = $1 AND user_id = $2',
+    [routeId, userId]
   );
   return result.rows.length > 0;
 }
