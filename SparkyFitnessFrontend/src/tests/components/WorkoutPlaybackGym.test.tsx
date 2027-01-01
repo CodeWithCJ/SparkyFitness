@@ -49,6 +49,11 @@ jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
   useLoadPlateInventory: () => async () => null,
 }));
 
+jest.mock('@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks', () => ({
+  useLoadExerciseEquipmentLinks: () => async () => [],
+  useExerciseEquipmentLinks: () => ({ data: undefined }),
+}));
+
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: 'user-1' }),
 }));
