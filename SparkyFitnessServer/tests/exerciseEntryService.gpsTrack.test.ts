@@ -85,7 +85,7 @@ describe('attachGpsTrackToExerciseEntry', () => {
       [entryId]
     );
     expect(client.query).toHaveBeenLastCalledWith('COMMIT');
-    expect(reapplyActivityEdits).toHaveBeenCalledWith(userId);
+    expect(reapplyActivityEdits).toHaveBeenCalledWith(userId, 'actor-1');
     const lockOrder = client.query.mock.invocationCallOrder[1];
     const gpsInsertOrder = vi.mocked(
       workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient

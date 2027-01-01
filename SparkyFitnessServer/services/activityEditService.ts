@@ -314,8 +314,16 @@ export async function undoTrim(
  * Trims again whatever a sync or upload has just written back. Call it after
  * anything that stores tracks. Never throws: the sync it follows has already
  * been saved.
+ *
+ * Only the owner's own writes, or a sync on their behalf, may replace the
+ * saved original: a delegate's write leaves the trim alone, so it cannot swap
+ * in values that undo would then restore.
  */
-export async function reapplyActivityEdits(userId: string): Promise<void> {
+export async function reapplyActivityEdits(
+  userId: string,
+  actingUserId = userId
+): Promise<void> {
+  if (actingUserId !== userId) return;
   try {
     const client = await getClient(userId);
     let rules: edits.ActivityEditRow[];

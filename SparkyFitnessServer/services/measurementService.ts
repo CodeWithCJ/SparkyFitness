@@ -635,7 +635,7 @@ async function processHealthData(
         d.type === 'ExerciseSession' || d.type === 'Workout'
     )
   ) {
-    await reapplyActivityEdits(userId);
+    await reapplyActivityEdits(userId, actingUserId);
   }
   return {
     message:

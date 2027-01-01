@@ -6,6 +6,7 @@ vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 import {
   ActivityEditError,
+  reapplyActivityEdits,
   trimEntry,
   undoTrim,
 } from '../services/activityEditService.js';
@@ -28,6 +29,11 @@ describe('trimming for someone else', () => {
   it('refuses an undo from a family delegate before touching the diary', async () => {
     const result = undoTrim('owner', 'delegate', ENTRY);
     await expect(result).rejects.toBeInstanceOf(ActivityEditError);
+    expect(mocks.getClient).not.toHaveBeenCalled();
+  });
+
+  it('leaves a trim alone when a family delegate wrote the activity', async () => {
+    await reapplyActivityEdits('owner', 'delegate');
     expect(mocks.getClient).not.toHaveBeenCalled();
   });
 });
