@@ -12,6 +12,7 @@ import LiveDailyTotalsStrip, {
   useWrapLiveDailyTotals,
 } from '../components/LiveDailyTotalsStrip';
 import Icon from '../components/Icon';
+import { useQuantityKeypad } from '../components/QuantityKeypad';
 import StepperInput from '../components/StepperInput';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import CalendarSheet, {
@@ -70,6 +71,11 @@ type Props = FoodPhotoFlowScreenProps<'LogEntry'>;
 
 const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t, i18n: translationI18n } = useTranslation();
+  const {
+    field: quantityField,
+    pad: quantityPad,
+    scrollRef: quantityScrollRef,
+  } = useQuantityKeypad();
   const dateLocale = translationI18n.language.startsWith('pl')
     ? 'pl-PL'
     : 'en-US';
@@ -220,11 +226,12 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
     if (text === '' || DECIMAL_INPUT_REGEX.test(text)) setQuantity(text);
   };
 
-  const adjustQuantity = (delta: number) => {
-    const current = parseDecimalInput(quantity);
+  const adjustQuantity = (delta: number, text: string) => {
+    const current = parseDecimalInput(text);
     const base = Number.isFinite(current) && current > 0 ? current : 0;
-    const next = Math.max(0, Math.round((base + delta) * 100) / 100);
-    setQuantity(String(next));
+    const next = String(Math.max(0, Math.round((base + delta) * 100) / 100));
+    setQuantity(next);
+    return next;
   };
 
   const mealPickerOptions = useMemo(
@@ -372,6 +379,7 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
       {!scrollDailyTotals && dailyTotals}
 
       <KeyboardAwareScrollView
+        ref={quantityScrollRef}
         contentContainerClassName="px-4 py-4"
         bottomOffset={80}
         keyboardShouldPersistTaps="handled"
@@ -459,23 +467,26 @@ const FoodPhotoLogEntryScreen: React.FC<Props> = ({ navigation, route }) => {
               {t('foodPhotoLogEntry.servings', { defaultValue: 'Servings' })}
             </Text>
             <StepperInput
+              keypad={quantityField}
               value={quantity}
               onChangeText={handleQuantityChange}
-              onIncrement={() => adjustQuantity(1)}
-              onDecrement={() => adjustQuantity(-1)}
+              onIncrement={(text) => adjustQuantity(1, text)}
+              onDecrement={(text) => adjustQuantity(-1, text)}
               keyboardType="decimal-pad"
             />
           </View>
         )}
       </KeyboardAwareScrollView>
 
-      <FooterSaveBar
-        onPress={() => {
-          void handleSave();
-        }}
-        disabled={isPending}
-        busy={isPending}
-      />
+      {quantityPad ?? (
+        <FooterSaveBar
+          onPress={() => {
+            void handleSave();
+          }}
+          disabled={isPending}
+          busy={isPending}
+        />
+      )}
 
       <CalendarSheet
         ref={calendarRef}

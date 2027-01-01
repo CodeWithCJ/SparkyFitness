@@ -5,10 +5,12 @@ import Button from './ui/Button';
 import {
   useSheetBackdrop,
   useSheetEdgeInsets,
+  useSheetHardwareBack,
   SheetScrollBody,
 } from './ui/sheetChrome';
 import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
+import { useQuantityKeypad } from './QuantityKeypad';
 import StepperInput from './StepperInput';
 import { useUpdateFoodEntry } from '../hooks/useUpdateFoodEntry';
 import type { FoodEntry } from '../types/foodEntries';
@@ -31,6 +33,7 @@ const ServingAdjustSheet = forwardRef<
   ServingAdjustSheetProps
 >(({ onViewEntry }, ref) => {
   const { t } = useTranslation();
+  const { field: quantityField, pad: quantityPad } = useQuantityKeypad();
   const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
   const { sheetStyle } = useSheetEdgeInsets();
@@ -81,18 +84,18 @@ const ServingAdjustSheet = forwardRef<
     if (quantity <= 0) setQuantityText(formatQuantity(0.5));
   };
 
-  const adjustQuantity = (delta: number) => {
+  const adjustQuantity = (delta: number, text: string) => {
     const step = (entry?.serving_size ?? 2) / 2;
-    if (quantity <= 0) {
-      if (delta > 0) setQuantityText(formatQuantity(step));
-      return;
-    }
+    const current = parseDecimalInput(text) || 0;
+    if (current <= 0 && delta < 0) return text;
     const boundary =
       delta > 0
-        ? Math.ceil(quantity / step) * step
-        : Math.floor(quantity / step) * step;
-    const next = boundary !== quantity ? boundary : quantity + delta * step;
-    setQuantityText(formatQuantity(Math.max(0.5, next)));
+        ? Math.ceil(current / step) * step
+        : Math.floor(current / step) * step;
+    const next = boundary !== current ? boundary : current + delta * step;
+    const result = formatQuantity(current <= 0 ? step : Math.max(0.5, next));
+    setQuantityText(result);
+    return result;
   };
 
   const updateQuantityText = (text: string) => {
@@ -111,12 +114,23 @@ const ServingAdjustSheet = forwardRef<
   };
 
   const renderBackdrop = useSheetBackdrop();
+  const [isOpen, setIsOpen] = useState(false);
+  useSheetHardwareBack(isOpen && !quantityPad, () =>
+    bottomSheetRef.current?.dismiss()
+  );
 
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
       style={sheetStyle}
       enableDynamicSizing
+      onAnimate={(_, to) => {
+        if (to >= 0) setIsOpen(true);
+      }}
+      onChange={(index) => {
+        if (index >= 0) setIsOpen(true);
+      }}
+      onDismiss={() => setIsOpen(false)}
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
       android_keyboardInputMode="adjustPan"
@@ -124,7 +138,7 @@ const ServingAdjustSheet = forwardRef<
       backgroundStyle={{ backgroundColor: surfaceBg }}
       handleIndicatorStyle={{ backgroundColor: textMuted }}
     >
-      <SheetScrollBody className="px-6 pb-safe-or-8">
+      <SheetScrollBody className={quantityPad ? 'px-6' : 'px-6 pb-safe-or-8'}>
         {entry && (
           <>
             {/* Header */}
@@ -147,11 +161,12 @@ const ServingAdjustSheet = forwardRef<
             <View className="items-center mb-5">
               <View className="flex-row items-center">
                 <StepperInput
+                  keypad={quantityField}
                   value={quantityText}
                   onChangeText={updateQuantityText}
                   onBlur={clampQuantity}
-                  onDecrement={() => adjustQuantity(-1)}
-                  onIncrement={() => adjustQuantity(1)}
+                  onDecrement={(text) => adjustQuantity(-1, text)}
+                  onIncrement={(text) => adjustQuantity(1, text)}
                   InputComponent={BottomSheetTextInput}
                 />
                 <Text className="text-text-secondary text-lg ml-3">
@@ -182,16 +197,19 @@ const ServingAdjustSheet = forwardRef<
               </TouchableOpacity>
             )} */}
 
-            {/* Done button */}
-            <Button
-              variant="primary"
-              onPress={handleDone}
-              disabled={isPending || quantity <= 0}
-            >
-              {isPending
-                ? t('common.saving', { defaultValue: 'Saving…' })
-                : t('common.done', { defaultValue: 'Done' })}
-            </Button>
+            {quantityPad ? (
+              <View className="-mx-6">{quantityPad}</View>
+            ) : (
+              <Button
+                variant="primary"
+                onPress={handleDone}
+                disabled={isPending || quantity <= 0}
+              >
+                {isPending
+                  ? t('common.saving', { defaultValue: 'Saving…' })
+                  : t('common.done', { defaultValue: 'Done' })}
+              </Button>
+            )}
           </>
         )}
       </SheetScrollBody>

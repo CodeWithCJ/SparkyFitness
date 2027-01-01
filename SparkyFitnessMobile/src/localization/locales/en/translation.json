@@ -3057,7 +3057,14 @@
       }
     }
   },
+  "numericKeypad": {
+    "hide": "Hide keyboard",
+    "backspace": "Backspace",
+    "increase": "Increase value",
+    "decrease": "Decrease value"
+  },
   "workout": {
+    "keypadSign": "Change sign",
     "addDropSets": "Add {{sets}} drop sets (-{{percent}}%)",
     "addOtherSide": "Add other side",
     "sideBoth": "Both sides",

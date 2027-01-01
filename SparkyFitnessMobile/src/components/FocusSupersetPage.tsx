@@ -52,6 +52,7 @@ import type {
   SetInputField,
   SetRowAccessoryHandle,
 } from './SetRowChrome';
+import { WorkoutKeypadContext } from './WorkoutKeypad';
 import { focusWithAndroidImeRetry } from '../utils/keyboardFocus';
 import {
   DEFAULT_WARMUP_PLATE_ROUNDING,
@@ -70,6 +71,7 @@ import {
   REPS_WHEEL_RANGE,
   weightWheelRange,
   formatFocusWeight,
+  formatSetInput,
   machineStackStepper,
 } from '../utils/focusView';
 import {
@@ -528,6 +530,8 @@ function StepEditor({
   const setId = String(set.id);
   const assumedWeightKg = assumed?.[setIndex]?.weight ?? null;
   const weight = useStepperField({
+    keypadMode: bodyweight ? 'signed' : 'decimal',
+    commitKey: weightUnit,
     value:
       set.weight != null ? storedWeightInUnit(set.weight, weightUnit) : null,
     assumed:
@@ -550,6 +554,7 @@ function StepEditor({
       }),
   });
   const reps = useStepperField({
+    keypadMode: 'integer',
     value: set.reps ?? null,
     assumed: assumed?.[setIndex]?.reps ?? null,
     step: 1,
@@ -575,13 +580,14 @@ function StepEditor({
   const effortField = effortFieldOf(exercise, metricColumn);
   const effortValue = (effortField === 'rir' ? set.rir : set.rpe) ?? null;
   const effort = useStepperField({
+    keypadMode: 'decimal',
     value: effortValue,
     assumed: null,
     step: 1,
     stepFrom: effortField === 'rpe' ? stepRpe : undefined,
-    min: 0,
+    min: effortField === 'rir' ? 0 : 1,
     max: 10,
-    format: formatRpe,
+    format: formatSetInput,
     parse: (text) =>
       (effortField === 'rir' ? parseRirInput : parseRpeInput)(text) ?? NaN,
     commitKey: effortField ?? undefined,
@@ -678,12 +684,14 @@ function StepEditor({
   // Move the keyboard here when the screen focuses this set on its own (Next
   // Set, or a rest running out); a tap has already focused the input.
   const isFocused = focusedSetKey === renderKey;
+  const keypad = React.useContext(WorkoutKeypadContext);
   useEffect(() => {
     if (!isFocused) return;
     const ref = inputRefFor(focusedField);
     if (ref?.current == null || ref.current.isFocused()) return;
+    if (keypad && focusedField !== 'duration') return ref.current?.focus();
     return focusWithAndroidImeRetry(ref);
-  }, [isFocused, focusedField, inputRefFor]);
+  }, [isFocused, focusedField, inputRefFor, keypad]);
   const weightLabel =
     weightUnit === 'kg'
       ? t('workout.kg', { defaultValue: 'kg' })

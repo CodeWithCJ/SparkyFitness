@@ -550,7 +550,8 @@ const ANDROID_PHANTOM_HIDE_GRACE_MS = 150;
  */
 export function useDeactivateOnKeyboardDismiss(
   onDeactivate: () => void,
-  active: boolean
+  active: boolean,
+  customKeypad = false
 ): void {
   // Read by the hide listener; a ref so a focus change doesn't resubscribe
   // and drop a pending grace timer.
@@ -560,6 +561,7 @@ export function useDeactivateOnKeyboardDismiss(
   }, [active]);
 
   useEffect(() => {
+    if (customKeypad) return;
     if (Platform.OS !== 'android') {
       const subscription = KeyboardEvents.addListener(
         'keyboardDidHide',
@@ -596,7 +598,7 @@ export function useDeactivateOnKeyboardDismiss(
       show.remove();
       cancel();
     };
-  }, [onDeactivate]);
+  }, [onDeactivate, customKeypad]);
 }
 
 /**
