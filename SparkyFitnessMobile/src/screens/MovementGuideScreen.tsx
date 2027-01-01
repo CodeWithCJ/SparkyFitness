@@ -295,7 +295,7 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
               </Pressable>
             </View>
           )}
-          {hasLegacyGuide && (
+          {hasLegacyGuide && formExercise && (
             <Text className="text-text-secondary text-xs">
               {t('repCounting.guide.legacyPrompt', {
                 defaultValue:

@@ -762,12 +762,14 @@ export default function MovementGuideDialog({
               )}`
             : ''}
         </div>
-        <div>
-          {t(
-            'repCounting.guide.legacyPrompt',
-            'Add a new video to also get form checks.'
-          )}
-        </div>
+        {formExercise && (
+          <div>
+            {t(
+              'repCounting.guide.legacyPrompt',
+              'Add a new video to also get form checks.'
+            )}
+          </div>
+        )}
       </div>
     );
 
