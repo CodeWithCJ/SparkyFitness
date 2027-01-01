@@ -72,6 +72,7 @@ import {
 } from '../hooks/useCoaches';
 import { useCoachTemplateText } from '../hooks/useCoachTemplateText';
 import Icon from '../components/Icon';
+import ServerGate from '../components/ServerGate';
 import ActionSheet, { type ActionSheetRef } from '../components/ActionSheet';
 import SafeImage from '../components/SafeImage';
 import ImageLightbox from '../components/ImageLightbox';
@@ -1625,6 +1626,24 @@ function Centered({ text }: { text: string }) {
   );
 }
 
+function LoadFailed({ text, onRetry }: { text: string; onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <View className="flex-1 items-center justify-center gap-4 p-8">
+      <Text className="text-text-muted text-center text-base">{text}</Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onRetry}
+        className="rounded-lg border border-border-subtle bg-surface px-4 py-2 active:opacity-70"
+      >
+        <Text className="text-text-primary text-sm font-semibold">
+          {t('chat.retry', { defaultValue: 'Retry' })}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export default function ChatScreen({
   navigation,
   route,
@@ -1717,8 +1736,14 @@ export default function ChatScreen({
   const startChatConversation = useAppPreferencesStore(
     (s) => s.startChatConversation
   );
-  const { data: setting, isLoading: loadingSetting } =
-    useActiveAiServiceSetting();
+  // A failed request must not read as "no provider": the server may just be out
+  // of reach.
+  const {
+    data: setting,
+    isLoading: loadingSetting,
+    isError: settingFailed,
+    refetch: refetchSetting,
+  } = useActiveAiServiceSetting({ throwOnFailure: true });
   const { preferences, refetch: refetchPreferences } = usePreferences({
     enabled: !!baseUrl,
   });
@@ -1931,6 +1956,15 @@ export default function ChatScreen({
                 'No active server config. Set one up in Settings first.',
             })}
           />
+        ) : settingFailed && setting === undefined && !readOnly ? (
+          <ServerGate>
+            <LoadFailed
+              text={t('aiSettings.server.error', {
+                defaultValue: 'Could not check the AI provider.',
+              })}
+              onRetry={() => void refetchSetting()}
+            />
+          </ServerGate>
         ) : !serviceConfigId && !readOnly ? (
           <Centered
             text={t('chat.noProvider', {
@@ -1943,22 +1977,12 @@ export default function ChatScreen({
             <ActivityIndicator color={accent} />
           </View>
         ) : readOnly && historyData === undefined ? (
-          <View className="flex-1 items-center justify-center gap-4 p-8">
-            <Text className="text-text-muted text-center text-base">
-              {t('chat.errorRetry', {
-                defaultValue: 'Something went wrong. Tap retry to try again.',
-              })}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void refetchHistory()}
-              className="rounded-lg border border-border-subtle bg-surface px-4 py-2 active:opacity-70"
-            >
-              <Text className="text-text-primary text-sm font-semibold">
-                {t('chat.retry', { defaultValue: 'Retry' })}
-              </Text>
-            </Pressable>
-          </View>
+          <LoadFailed
+            text={t('chat.errorRetry', {
+              defaultValue: 'Something went wrong. Tap retry to try again.',
+            })}
+            onRetry={() => void refetchHistory()}
+          />
         ) : (
           <ChatThread
             connectComposer={connectComposer}
