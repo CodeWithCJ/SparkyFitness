@@ -45,17 +45,36 @@ export function loggingStreakWithTimeOff(
   return { days, daysOff };
 }
 
-/** The longest run of consecutive logged days up to `today`, newest first. */
+/** Whether every day strictly between `older` and `newer` is a day off. */
+function onlyDaysOffBetween(
+  older: string,
+  newer: string,
+  pauses: readonly DayPause[]
+): boolean {
+  for (let day = addDays(newer, -1); day > older; day = addDays(day, -1)) {
+    if (!isPausedDay(day, pauses)) return false;
+  }
+  return true;
+}
+
+/**
+ * The longest run of consecutive logged days up to `today`, newest first. Days
+ * off between two logged days do not break a run, as in
+ * {@link loggingStreakWithTimeOff}, and are not counted.
+ */
 export function longestLoggingStreak(
   daysNewestFirst: readonly string[],
-  today: string
+  today: string,
+  pauses: readonly DayPause[] = []
 ): number {
   let longest = 0;
   let run = 0;
   let previous: string | null = null;
   for (const day of daysNewestFirst) {
     if (day > today) continue;
-    run = previous !== null && day === addDays(previous, -1) ? run + 1 : 1;
+    const joined =
+      previous !== null && onlyDaysOffBetween(day, previous, pauses);
+    run = joined ? run + 1 : 1;
     longest = Math.max(longest, run);
     previous = day;
   }

@@ -29,7 +29,7 @@ async function getLoggingStreak(
   return {
     // A day off does not break it, as in the coach and the assistant.
     current: loggingStreakWithTimeOff(days, today, timeOff.pauses).days,
-    longest: longestLoggingStreak(days, today),
+    longest: longestLoggingStreak(days, today, timeOff.pauses),
   };
 }
 

@@ -8,6 +8,7 @@ import {
   findProgram,
   lightSessionWindows,
   loggingStreakWithTimeOff,
+  longestLoggingStreak,
   matchPlan,
   nextOpenDay,
   pausesFromBreaks,
@@ -417,6 +418,16 @@ describe('streaks', () => {
       days: 1,
       daysOff: 0,
     });
+  });
+
+  it('of the best run skip the days off too', () => {
+    const logged = ['2026-12-16', '2026-12-13', '2026-12-12'];
+    const pause = [{ start: '2026-12-14', end: '2026-12-15' }];
+    expect(longestLoggingStreak(logged, '2026-12-17', pause)).toBe(3);
+    expect(longestLoggingStreak(logged, '2026-12-17', [])).toBe(2);
+    // A gap that is only partly days off still ends the run.
+    const partly = [{ start: '2026-12-14', end: '2026-12-14' }];
+    expect(longestLoggingStreak(logged, '2026-12-17', partly)).toBe(2);
   });
 });
 
