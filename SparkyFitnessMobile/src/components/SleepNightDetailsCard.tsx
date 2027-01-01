@@ -162,9 +162,9 @@ const Row: React.FC<{
   testID?: string;
 }> = ({ label, value, detail, testID }) => (
   <View testID={testID} className="py-1.5">
-    <View className="flex-row justify-between">
-      <Text className="text-sm text-text-secondary flex-1 pr-2">{label}</Text>
-      <Text className="text-sm font-medium text-text-primary text-right">
+    <View className="flex-row flex-wrap justify-between gap-x-2 gap-y-0.5">
+      <Text className="text-sm text-text-secondary max-w-full">{label}</Text>
+      <Text className="text-sm font-medium text-text-primary text-right max-w-full">
         {value}
       </Text>
     </View>

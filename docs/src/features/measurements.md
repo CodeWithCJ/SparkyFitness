@@ -69,7 +69,18 @@ The list under the form holds your latest weight, body measurements and custom v
 
 ## When two sources record the same value
 
-A day holds one value per field. When more than one app or device sends it, the last one to sync is kept. To choose instead, use the **Measurement Sources** card in **Settings → Developer & Integrations → Food & Exercise Data Providers**:
+**Several weigh-ins in one day.** SparkyFitness keeps one value per day for each standard body measurement. Suppose your scale records these two weigh-ins on the same day.
+
+| Time  | Weight | Body fat |
+| ----- | -----: | -------: |
+| 07:00 |  80 kg |      20% |
+| 18:00 |  82 kg |        — |
+
+Your daily check-in can show the evening weight of 82 kg alongside the morning body fat reading of 20%. To see both weigh-ins, open your scale’s app.
+
+**Different sources.** When more than one app or device sends the same measurement, SparkyFitness keeps the last value to sync by default. To choose which source takes priority, open Settings in the web app and search for Rank sources.
+
+**Ranking cannot keep multiple readings from the same source or bring back a value that was overwritten.**
 
 | Control          | What it does                                                                                 |
 | ---------------- | -------------------------------------------------------------------------------------------- |

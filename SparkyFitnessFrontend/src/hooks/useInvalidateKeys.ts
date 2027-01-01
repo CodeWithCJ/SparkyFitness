@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   exerciseEntryKeys,
   exerciseKeys,
+  exerciseSearchKeys,
   presetKeys,
 } from '@/api/keys/exercises';
 import {
@@ -153,6 +154,8 @@ export const useExerciseInvalidation = () => {
   return useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
     queryClient.invalidateQueries({ queryKey: exerciseKeys.all });
+    // Library search results and their equipment filter list.
+    queryClient.invalidateQueries({ queryKey: exerciseSearchKeys.all });
     queryClient.invalidateQueries({ queryKey: presetKeys.all });
     queryClient.invalidateQueries({ queryKey: ['workoutPlanTemplates'] });
     queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
@@ -181,6 +184,7 @@ export const useRunProgramInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
     queryClient.invalidateQueries({ queryKey: reportKeys.trainingCalendars });
+    queryClient.invalidateQueries({ queryKey: reportKeys.allRaces });
   }, [queryClient]);
 };
 

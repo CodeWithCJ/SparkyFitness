@@ -1,15 +1,17 @@
 import React, { useMemo } from 'react';
-import { inventoryForExerciseUnit } from '../utils/exerciseUnits';
+import { calculatorInventoryForExerciseUnit } from '../utils/exerciseUnits';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import {
   calculatePlateLoad,
   plateCalcInputFor,
-  suggestBar,
+  plateCalcInputForMachine,
+  barForExercise,
   type PlateLoad,
+  type PlateLoadedMachineFields,
   type PlateUnit,
 } from '@workspace/shared';
-import { usePlateInventory } from '../hooks/usePlateInventory';
+import { usePlateSetup } from '../hooks/usePlateInventory';
 import { formatPlateWeight } from '../utils/plateFormat';
 
 interface PlateBarGraphicProps {
@@ -17,6 +19,12 @@ interface PlateBarGraphicProps {
   targetWeight: number | null;
   weightUnit: PlateUnit;
   equipment?: readonly string[] | null;
+  /** The workout preset's machine; a plate-loaded one replaces the bar. */
+  machine?: PlateLoadedMachineFields | null;
+  /** The exercise, for the bar or machine the person linked to it. */
+  exerciseId?: string | null;
+  /** The account's unit, when the exercise is switched to another (#4049). */
+  preferredWeightUnit?: PlateUnit;
 }
 
 const PLATE_HEIGHT_MIN = 16;
@@ -74,6 +82,8 @@ export function usePlateLoad(
   targetWeight: number | null,
   weightUnit: PlateUnit,
   equipment?: readonly string[] | null,
+  presetMachine?: PlateLoadedMachineFields | null,
+  exerciseId?: string | null,
   /** The account's unit, when the exercise is switched to another (#4049). */
   preferredWeightUnit?: PlateUnit
 ) {
@@ -82,32 +92,46 @@ export function usePlateLoad(
     hasSaved,
     isLoading,
     isError,
-  } = usePlateInventory(weightUnit);
+    machine,
+    link,
+    equipmentLoading,
+    equipmentFailed,
+  } = usePlateSetup(weightUnit, presetMachine, exerciseId);
   // A switched exercise loads from the standard plates of its unit when the
-  // saved plates are in the other one.
+  // saved plates are in the other one, keeping the bar remembered for it.
   const inventory = useMemo(
     () =>
       preferredWeightUnit == null
         ? savedInventory
-        : inventoryForExerciseUnit(
+        : calculatorInventoryForExerciseUnit(
             savedInventory,
             weightUnit,
-            preferredWeightUnit
+            preferredWeightUnit,
+            link
           ),
-    [savedInventory, weightUnit, preferredWeightUnit]
+    [savedInventory, weightUnit, preferredWeightUnit, link]
   );
-  const bar = suggestBar(equipment, inventory.bars);
+  const bar = machine ? null : barForExercise(equipment, link, inventory.bars);
 
   const result = useMemo(() => {
-    if (!bar || targetWeight == null || targetWeight <= 0) return null;
+    if (targetWeight == null || targetWeight <= 0) return null;
+    if (machine) {
+      return calculatePlateLoad(
+        plateCalcInputForMachine(inventory, machine, targetWeight, weightUnit)
+      );
+    }
+    if (!bar) return null;
     return calculatePlateLoad(
       plateCalcInputFor(inventory, bar, targetWeight, weightUnit)
     );
-  }, [inventory, bar, targetWeight, weightUnit]);
+  }, [inventory, bar, machine, targetWeight, weightUnit]);
 
   if ((isLoading || isError) && !hasSaved) return null;
-  if (!bar || !result) return null;
-  return { result, unit: inventory.unit };
+  // Until the exercise's link is read, or while that read has failed, the bar
+  // it names is unknown, so the automatic bar would show the wrong plates.
+  if (equipmentLoading || equipmentFailed) return null;
+  if (!result) return null;
+  return { result, unit: inventory.unit, isMachine: machine != null };
 }
 
 /**
@@ -119,23 +143,43 @@ export default function PlateBarGraphic({
   targetWeight,
   weightUnit,
   equipment,
+  machine,
+  exerciseId,
+  preferredWeightUnit,
 }: PlateBarGraphicProps) {
   const { t } = useTranslation();
-  const load = usePlateLoad(targetWeight, weightUnit, equipment);
+  const load = usePlateLoad(
+    targetWeight,
+    weightUnit,
+    equipment,
+    machine,
+    exerciseId,
+    preferredWeightUnit
+  );
   if (!load) return null;
-  const { result, unit } = load;
+  const { result, unit, isMachine } = load;
 
   if (result.status === 'exact' && result.load) {
     return (
       <View
         accessible
-        accessibilityLabel={t('plates.graphicLabel', {
-          defaultValue:
-            '{{perSide}} {{unit}} per side on a {{bar}} {{unit}} bar',
-          perSide: formatPlateWeight(result.load.perSideWeight),
-          bar: formatPlateWeight(result.barWeight),
-          unit: unit,
-        })}
+        accessibilityLabel={
+          isMachine
+            ? t('plates.graphicLabelMachine', {
+                defaultValue:
+                  '{{perSide}} {{unit}} per horn on {{base}} {{unit}} starting weight',
+                perSide: formatPlateWeight(result.load.perSideWeight),
+                base: formatPlateWeight(result.barWeight),
+                unit: unit,
+              })
+            : t('plates.graphicLabel', {
+                defaultValue:
+                  '{{perSide}} {{unit}} per side on a {{bar}} {{unit}} bar',
+                perSide: formatPlateWeight(result.load.perSideWeight),
+                bar: formatPlateWeight(result.barWeight),
+                unit: unit,
+              })
+        }
       >
         <PlateSide load={result.load} barWeight={result.barWeight} />
       </View>
@@ -158,9 +202,13 @@ export default function PlateBarGraphic({
               weight: formatPlateWeight(result.below.totalWeight),
               unit: unit,
             })
-          : t('plates.graphicBelowBar', {
-              defaultValue: 'Plates: lighter than the bar',
-            })}
+          : isMachine
+            ? t('plates.graphicBelowBase', {
+                defaultValue: 'Plates: lighter than the starting weight',
+              })
+            : t('plates.graphicBelowBar', {
+                defaultValue: 'Plates: lighter than the bar',
+              })}
       </Text>
     );
   }

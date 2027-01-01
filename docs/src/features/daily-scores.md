@@ -4,13 +4,13 @@
 
 Three rings for the day on the web Diary and the iOS and Android Dashboard. Each runs from 0 to 100 and is judged against your own recent history. Go back a day to see that day's scores and details.
 
-1. Find **Daily scores** in the web **Diary** or mobile **Dashboard**.
-2. Select a score to open its breakdown and history.
+1. Find **Daily scores** in the web **Diary** or on a mobile **Dashboard** page. To add it on mobile, go to **Settings → App Settings → Dashboard → Dashboard pages**, tap a page, then choose **Add card → Daily Scores**. Resize the card to show a trend and tap **Done** to save.
+2. Select a score in the overview to open its breakdown and history. On mobile, you can also use **Details** in the overview or tap the compact card.
 3. Use the **Vitals** strip for the readings behind morning recovery. Select it to see their ranges and sources.
 
 ## If it does not work
 
-A ring can be empty when measurements are missing or while SparkyFitness learns your usual range. Check that a device sends sleep, HRV and resting heart rate. The reference requirements for morning recovery and the weekly trend are below.
+On mobile, empty rings hold the card’s place while scores load. A ring can also be empty when measurements are missing or while SparkyFitness learns your usual range. Check that a device sends sleep, HRV and resting heart rate. The reference requirements for morning recovery and the weekly trend are below.
 
 | Ring | Answers | Needs |
 | --- | --- | --- |

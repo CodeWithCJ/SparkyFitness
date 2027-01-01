@@ -167,6 +167,7 @@ class MainActivity : ComponentActivity() {
         "workout", "run" -> WatchPage.WORKOUT
         "fasting" -> WatchPage.FASTING
         "steps" -> WatchPage.STEPS
+        "bowel" -> WatchPage.BOWEL
         else -> null
       }
       if (page != null) {
@@ -438,6 +439,7 @@ fun SparkyWearRoot(sessionManager: WearSessionManager) {
                 )
                 WatchPage.FASTING -> FastingPage(store = sessionManager.checkInStore, isCurrentPage = isCurrentPage)
                 WatchPage.STEPS -> StepsPage(store = sessionManager.checkInStore, isCurrentPage = isCurrentPage)
+                WatchPage.BOWEL -> BowelPage(store = sessionManager.checkInStore, isCurrentPage = isCurrentPage)
               }
             }
           }

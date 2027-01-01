@@ -1,76 +1,107 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState, Platform } from 'react-native';
 import { ExtensionStorage } from '@bacons/apple-targets';
+import { useQuery } from '@tanstack/react-query';
+import {
+  isFeatureEnabled,
+  isShownByFeature,
+  type FeatureKey,
+} from '@workspace/shared';
 import Constants from 'expo-constants';
 import * as QuickActions from 'expo-quick-actions';
 import Toast from 'react-native-toast-message';
+import {
+  APP_ICON_SHORTCUT_IDS,
+  APP_ICON_SHORTCUTS,
+  resolveAppIconShortcutLabel,
+  type AppIconShortcutId,
+  type AppIconShortcutLabelContext,
+} from '../constants/appIconShortcuts';
+import {
+  buildAndroidLauncherShortcutPayload,
+  isAppIconShortcutId,
+  resolveAppIconShortcuts,
+} from '../utils/appIconShortcuts';
 import i18n from '../localization/i18n';
 import { navigationRef } from '../components/ActiveWorkoutBar';
 import {
   changeWaterIntake,
   fetchWaterContainers,
 } from '../services/api/measurementsApi';
-import { useFeatureOnState } from './useFeatureOnState';
+import { getSettings as getCycleSettings } from '../services/api/cycleApi';
+import { useFeatureChoicesQuery } from './useFeatureChoices';
+import { startGuidedCheckIn } from './useGuidedCheckIn';
 import { DEFAULT_WATER_CONTAINER_ID } from './useWaterIntakeMutation';
-import { dailySummaryQueryKey, waterIntakeLogQueryKey } from './queryKeys';
+import {
+  cycleSettingsQueryKey,
+  dailySummaryQueryKey,
+  waterIntakeLogQueryKey,
+} from './queryKeys';
 import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
 import { queryClient } from './queryClient';
 import { getTodayDate } from '../utils/dateUtils';
 import { addLog } from '../services/LogService';
-import { refreshBackgroundWaterShortcut } from '../services/backgroundWater';
+import {
+  getAndroidPinnedShortcutIds,
+  refreshBackgroundWaterShortcut,
+  setAndroidLauncherShortcuts,
+  updateAndroidPinnedShortcuts,
+} from '../services/backgroundWater';
 import { accountGeneration } from '../offline/accountGeneration';
 import { subscribeAccountChanged } from '../offline/events';
+import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
+import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import type { SharedCycleSettings } from '../types/womensHealth';
 
-type QuickActionId = 'scan-food' | 'search-food' | 'log-water' | 'fasting';
-
-const FASTING_ACTION_ID: QuickActionId = 'fasting';
-
-/**
- * The shortcuts for this platform. Icons are SF Symbols on iOS and drawables on
- * Android (targets/android-background-water/res, copied in by
- * plugins/withBackgroundWater.ts). Fasting is left out while it is turned off
- * in Settings → Features.
- */
-export function quickActionItems({
-  fasting,
-}: {
-  fasting: boolean;
-}): QuickActions.Action[] {
-  const ios = Platform.OS === 'ios';
-  const items: QuickActions.Action[] = [
-    {
-      id: 'scan-food',
-      title: i18n.t('quickActions.scanFood', { defaultValue: 'Scan food' }),
-      icon: ios ? 'symbol:barcode.viewfinder' : 'ic_shortcut_scan_food',
-    },
-    {
-      id: 'search-food',
-      title: i18n.t('quickActions.searchFood', { defaultValue: 'Log food' }),
-      icon: ios ? 'symbol:magnifyingglass' : 'ic_shortcut_search_food',
-    },
-    {
-      id: 'log-water',
-      title: i18n.t('quickActions.logWater', { defaultValue: 'Log water' }),
-      icon: 'symbol:drop.fill',
-    },
-    {
-      id: 'fasting',
-      title: i18n.t('quickActions.fasting', { defaultValue: 'Fasting' }),
-      icon: ios ? 'symbol:timer' : 'ic_shortcut_fasting',
-    },
-  ];
-  // Android's "Log water" is a native shortcut that logs without opening the
-  // app (targets/android-background-water), so it is not one of these.
-  return items.filter(
-    (item) =>
-      (fasting || item.id !== FASTING_ACTION_ID) &&
-      (Platform.OS !== 'android' || item.id !== 'log-water')
-  );
+export interface QuickActionItemsOptions extends AppIconShortcutLabelContext {
+  /** User-selected shortcut ids; null/undefined uses the shipped defaults. */
+  shortcuts?: readonly AppIconShortcutId[] | null;
+  /** Feature gate predicate; defaults to every feature enabled. */
+  isFeatureOn?: (feature: FeatureKey) => boolean;
 }
 
-// Registering the shortcuts replaces every dynamic shortcut on Android, the
-// native "Log water" one included, so it is put back afterwards.
+/**
+ * The shortcuts registered through `expo-quick-actions` for this platform.
+ * Icons are SF Symbols on iOS and adaptive drawables on Android
+ * (`targets/android-background-water/res`, copied in by
+ * `plugins/withBackgroundWater.ts`). Shortcuts whose optional feature is turned
+ * off in Settings → Features are left out.
+ */
+export function quickActionItems({
+  shortcuts,
+  isFeatureOn = () => true,
+  cycleDiscreet,
+  cycleMode,
+}: QuickActionItemsOptions = {}): QuickActions.Action[] {
+  const ios = Platform.OS === 'ios';
+  const selected = resolveAppIconShortcuts(shortcuts);
+  const labelContext: AppIconShortcutLabelContext = {
+    cycleDiscreet,
+    cycleMode,
+  };
+  return selected
+    .filter((id) => {
+      const def = APP_ICON_SHORTCUTS[id];
+      if (!isShownByFeature(def.feature, isFeatureOn)) return false;
+      // On Android's fallback path (builds without `setLauncherShortcuts`),
+      // "Log water" is restored natively so it logs without opening the app.
+      if (!ios && def.runsInBackgroundOnAndroid) return false;
+      return true;
+    })
+    .map((id) => {
+      const def = APP_ICON_SHORTCUTS[id];
+      return {
+        id: def.id,
+        title: resolveAppIconShortcutLabel(id, i18n.t, labelContext),
+        icon: ios ? def.iosIcon : def.androidIcon,
+      };
+    });
+}
+
+// Legacy Android fallback: registering via expo-quick-actions replaces every
+// dynamic shortcut, the native "Log water" one included, so it is put back
+// afterwards when selected.
 function restoreLogWaterShortcut(): Promise<void> {
   return refreshBackgroundWaterShortcut(
     i18n.t('quickActions.logWater', { defaultValue: 'Log water' }),
@@ -143,75 +174,296 @@ export function whenNavigationReady(run: () => void): void {
   pendingNavigation.push(run);
 }
 
+async function openWellnessShortcut(): Promise<void> {
+  let settings = queryClient.getQueryData<SharedCycleSettings | null>(
+    cycleSettingsQueryKey
+  );
+  if (settings === undefined) {
+    try {
+      settings = await queryClient.ensureQueryData({
+        queryKey: cycleSettingsQueryKey,
+        queryFn: getCycleSettings,
+        staleTime: 1000 * 60 * 5,
+        retry: false,
+      });
+    } catch (error) {
+      void addLog(
+        `Quick action wellness settings load failed: ${String(error)}`,
+        'WARNING'
+      );
+      Toast.show({
+        type: 'error',
+        text1: i18n.t('quickActions.wellnessFailed', {
+          defaultValue: 'Could not load wellness settings',
+        }),
+      });
+      return;
+    }
+  }
+  whenNavigationReady(() => {
+    navigationRef.navigate(
+      settings?.onboarded_at ? 'CycleLogModal' : 'CycleOnboarding'
+    );
+  });
+}
+
 export function runQuickAction(id: string): void {
-  switch (id as QuickActionId) {
+  if (!isAppIconShortcutId(id)) return;
+  switch (id) {
     case 'scan-food':
       whenNavigationReady(() => navigationRef.navigate('FoodScan'));
       return;
     case 'search-food':
       whenNavigationReady(() => navigationRef.navigate('FoodSearch'));
       return;
-    case 'fasting':
-      whenNavigationReady(() => navigationRef.navigate('FastingDetail'));
-      return;
     case 'log-water':
       void logWaterDrink();
       return;
-    default:
+    case 'fasting':
+      whenNavigationReady(() => navigationRef.navigate('FastingDetail'));
+      return;
+    case 'food-photo':
+      whenNavigationReady(() =>
+        navigationRef.navigate('FoodScan', { initialMode: 'photo' })
+      );
+      return;
+    case 'describe-meal':
+      whenNavigationReady(() =>
+        navigationRef.navigate('FoodPhotoFlow', {
+          screen: 'Describe',
+          params: { date: getTodayDate() },
+        })
+      );
+      return;
+    case 'daily-checkin':
+      whenNavigationReady(() => {
+        const date = getTodayDate();
+        startGuidedCheckIn(date, i18n.t, (step, guidedCheckIn) =>
+          navigationRef.navigate(step, { date, guidedCheckIn })
+        );
+      });
+      return;
+    case 'log-mood':
+      whenNavigationReady(() => navigationRef.navigate('MoodLog'));
+      return;
+    case 'journal':
+      whenNavigationReady(() => navigationRef.navigate('Journal'));
+      return;
+    case 'brush-timer':
+      whenNavigationReady(() =>
+        navigationRef.navigate('OralCareLog', { startTimer: true })
+      );
+      return;
+    case 'oral-care':
+      whenNavigationReady(() => navigationRef.navigate('OralCareLog'));
+      return;
+    case 'ask-sparky':
+      whenNavigationReady(() => navigationRef.navigate('Chat'));
+      return;
+    case 'start-workout':
+      whenNavigationReady(() => {
+        if (useActiveWorkoutStore.getState().sessionId !== null) {
+          navigationRef.navigate('ActiveWorkout');
+        } else {
+          navigationRef.navigate('PresetSearch');
+        }
+      });
+      return;
+    case 'log-workout':
+      whenNavigationReady(() => navigationRef.navigate('WorkoutAdd'));
+      return;
+    case 'record-activity':
+      whenNavigationReady(() => navigationRef.navigate('RecordActivity'));
+      return;
+    case 'log-activity':
+      whenNavigationReady(() => navigationRef.navigate('ActivityAdd'));
+      return;
+    case 'measurements':
+      whenNavigationReady(() => navigationRef.navigate('MeasurementsAdd'));
+      return;
+    case 'medications':
+      whenNavigationReady(() => navigationRef.navigate('MedicationsList'));
+      return;
+    case 'blood-pressure':
+      whenNavigationReady(() => navigationRef.navigate('BloodPressureAdd', {}));
+      return;
+    case 'symptoms':
+      whenNavigationReady(() => navigationRef.navigate('SymptomLog'));
+      return;
+    case 'progress-photos':
+      whenNavigationReady(() => navigationRef.navigate('ProgressPhotos'));
+      return;
+    case 'wellness':
+      void openWellnessShortcut();
+      return;
+    case 'mindfulness':
+      whenNavigationReady(() => navigationRef.navigate('MindfulnessDetail'));
       return;
   }
 }
 
+function subscribeAndroidForeground(onStoreChange: () => void): () => void {
+  if (Platform.OS !== 'android') return () => undefined;
+  const subscription = AppState.addEventListener('change', (state) => {
+    if (state === 'active') onStoreChange();
+  });
+  return () => subscription.remove();
+}
+
+function getHasPinnedWellnessSnapshot(): boolean {
+  if (Platform.OS !== 'android') return false;
+  return getAndroidPinnedShortcutIds().includes('wellness');
+}
+
+function getFalseSnapshot(): boolean {
+  return false;
+}
+
 /**
  * App icon long-press menu (iOS Home Screen, Android launcher). Registers the
- * shortcuts once the user is signed in and runs the one the app was launched
- * with, or tapped while running.
+ * user's chosen shortcuts once signed in and runs the one the app was launched
+ * with, or tapped while running (including Android pinned home-screen icons).
  */
 export function useQuickActions(enabled: boolean): void {
-  // The titles are read when the items are registered, so a language change
-  // has to register them again.
+  // Titles are read when registered, so a language change re-registers them.
   const language = useTranslation().i18n.language;
-  // So does turning fasting off or on in Settings → Features: the launcher
-  // keeps the list it was last given. While the choices are not known it
-  // stays, as it was before Features. Read from the choices alone, since this
-  // lives outside the screens and has no use for the cycle settings.
-  const fastingOn = useFeatureOnState('fasting').state !== 'off';
-  // An account change clears the query cache, which does not tell the
-  // choices query above; the account-changed event renders this again, so it
-  // reads the new account's switch.
-  useSyncExternalStore(subscribeAccountChanged, accountGeneration);
+  const savedShortcuts = useAppPreferencesStore((s) => s.appIconShortcuts);
+  const selectedShortcuts = useMemo(
+    () => resolveAppIconShortcuts(savedShortcuts),
+    [savedShortcuts]
+  );
+
+  // An account change clears the query cache; subscribing here forces a fresh
+  // read of the new account's feature switches.
+  const generation = useSyncExternalStore(
+    subscribeAccountChanged,
+    accountGeneration
+  );
+
+  // Track whether Android has a pinned Wellness shortcut on the home screen so
+  // cycle settings still load for accurate mode/discreet labels even when
+  // Wellness is not in the 4-slot long-press menu.
+  const hasPinnedWellness = useSyncExternalStore(
+    subscribeAndroidForeground,
+    enabled ? getHasPinnedWellnessSnapshot : getFalseSnapshot
+  );
+
+  const needsCycleSettings =
+    selectedShortcuts.includes('wellness') || hasPinnedWellness;
+
+  const { data: choicesResponse } = useFeatureChoicesQuery();
+  const { data: cycleSettings, isLoading: cycleLoading } = useQuery({
+    queryKey: cycleSettingsQueryKey,
+    queryFn: getCycleSettings,
+    enabled: enabled && needsCycleSettings,
+    staleTime: 1000 * 60 * 5,
+  });
+
+  const choices = choicesResponse?.feature_choices;
+  const cycleEnabled = cycleSettings?.enabled;
+  // Fail closed for discreet mode while cycle settings load, are absent, or
+  // fail to load.
+  const cycleDiscreet =
+    cycleLoading ||
+    cycleSettings == null ||
+    (cycleSettings.discreet_mode ?? false);
+  const cycleMode = cycleSettings?.mode ?? 'standard';
+
+  const activeShortcuts = useMemo(() => {
+    const sources = { choices, cycleEnabled };
+    return selectedShortcuts.filter((id) =>
+      isShownByFeature(APP_ICON_SHORTCUTS[id].feature, (feature) =>
+        isFeatureEnabled(feature, 'mobile', sources)
+      )
+    );
+  }, [selectedShortcuts, choices, cycleEnabled]);
+
   useEffect(() => {
     if (!enabled || (Platform.OS !== 'ios' && Platform.OS !== 'android')) {
       return;
     }
-    const items = quickActionItems({ fasting: fastingOn });
-    const registered = QuickActions.setItems(items).catch(() => undefined);
-    if (Platform.OS === 'android') {
-      void registered.then(restoreLogWaterShortcut);
-    }
-    // On Android the action comes from an intent to MainActivity, which is
-    // exported, so any installed app can send one with any id. Only the ids
-    // registered here are run: Android's Log water is the native shortcut,
-    // whose activity is not exported, so another app cannot log water
-    // through this path.
-    // Fasting is the exception: it only opens a screen, which the
-    // sparkyfitnessmobile://fasting link already lets any app do, so a
-    // shortcut pinned or tapped before fasting was turned off still opens
-    // that screen, which then says fasting is off.
-    const registeredIds = new Set(items.map((item) => item.id));
-    const run = (action: QuickActions.Action): void => {
-      if (registeredIds.has(action.id) || action.id === FASTING_ACTION_ID) {
-        runQuickAction(action.id);
-      }
+
+    const labelContext: AppIconShortcutLabelContext = {
+      cycleDiscreet,
+      cycleMode,
     };
+    const activeSet = new Set<AppIconShortcutId>(activeShortcuts);
+
+    let cancelled = false;
+
+    if (Platform.OS === 'android') {
+      const payloads = activeShortcuts.map((id) =>
+        buildAndroidLauncherShortcutPayload(id, i18n.t, labelContext)
+      );
+      const pinnedPayloads = APP_ICON_SHORTCUT_IDS.map((id) =>
+        buildAndroidLauncherShortcutPayload(id, i18n.t, labelContext)
+      );
+      void setAndroidLauncherShortcuts(payloads).then((result) => {
+        if (cancelled || result !== 'unsupported') return;
+        const fallbackItems = quickActionItems({
+          shortcuts: activeShortcuts,
+          cycleDiscreet,
+          cycleMode,
+        });
+        const registered = QuickActions.setItems(fallbackItems).catch(
+          () => undefined
+        );
+        if (activeSet.has('log-water')) {
+          void registered.then(() => {
+            if (!cancelled) return restoreLogWaterShortcut();
+          });
+        }
+      });
+      // Update any pinned home-screen shortcuts (including actions outside the
+      // 4-slot menu, such as Wellness when discreet mode or language changes).
+      void updateAndroidPinnedShortcuts(pinnedPayloads);
+    } else {
+      const iosItems = quickActionItems({
+        shortcuts: activeShortcuts,
+        cycleDiscreet,
+        cycleMode,
+      });
+      void QuickActions.setItems(iosItems).catch(() => undefined);
+    }
+
+    // On Android, MainActivity is exported so any installed app can send a
+    // shortcut intent with any id. Never run the mutating `log-water` action
+    // through MainActivity on Android: its non-exported LogWaterActivity
+    // handles it natively. Every other shortcut only opens a screen, and may
+    // come from a home-screen pinned shortcut even if it is not currently in
+    // the 4 long-press launcher slots (or its feature was later toggled off).
+    const run = (action: QuickActions.Action): void => {
+      if (!isAppIconShortcutId(action.id)) return;
+      if (
+        Platform.OS === 'android' &&
+        APP_ICON_SHORTCUTS[action.id].runsInBackgroundOnAndroid
+      ) {
+        return;
+      }
+      if (action.id === 'log-water' && !activeSet.has('log-water')) {
+        return;
+      }
+      runQuickAction(action.id);
+    };
+
     const initial = QuickActions.initial;
     if (initial && initial !== handledLaunchAction) {
       handledLaunchAction = initial;
       run(initial);
     }
     const subscription = QuickActions.addListener(run);
-    return () => subscription.remove();
-  }, [enabled, language, fastingOn]);
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
+  }, [
+    enabled,
+    language,
+    generation,
+    activeShortcuts,
+    cycleDiscreet,
+    cycleMode,
+  ]);
 }
 
 const CONTROL_ROUTE_KEY = 'pendingControlRoute';

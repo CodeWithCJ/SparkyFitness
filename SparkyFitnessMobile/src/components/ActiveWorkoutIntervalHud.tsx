@@ -28,6 +28,7 @@ import { resolveSnapshotModality } from '../utils/workoutSession';
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
 import SafeImage from './SafeImage';
+import SplitClock from './SplitClock';
 
 interface Props {
   /** Needed only for the guided-mode exercise image. */
@@ -58,6 +59,15 @@ export default function ActiveWorkoutIntervalHud({ getImageSource }: Props) {
   const guidedEnabled = useAppPreferencesStore((s) => s.guidedWorkoutEnabled);
 
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
+  const splitClockEnabled = useActiveWorkoutStore((s) => s.splitClockEnabled);
+  // Once a part is finished the clock cannot be switched: turned on, it would
+  // time over untimed parts; turned off, its timed parts could not come back.
+  const splitStartedLate = useActiveWorkoutStore(
+    (s) => Object.keys(s.completedSetIds).length > 0
+  );
+  const setSplitClockEnabled = useActiveWorkoutStore(
+    (s) => s.setSplitClockEnabled
+  );
   // The shared 1s clock drives the phase, its cues and the countdown. A
   // standard workout renders no HUD, so it does not tick.
   const now = useClockTick(workoutFormat !== 'standard');
@@ -330,6 +340,9 @@ export default function ActiveWorkoutIntervalHud({ getImageSource }: Props) {
     pillLabel = t('interval.finished', { defaultValue: 'Completed' });
   }
 
+  // The split clock is a race clock: it has no pause, and draws its own time.
+  const splitClockOn = workoutFormat === 'for_time' && splitClockEnabled;
+
   const formatTitle = workoutFormat.toUpperCase().replace('_', ' ');
 
   // AMRAP has no fixed rounds: the header follows the +1 Round count.
@@ -339,6 +352,9 @@ export default function ActiveWorkoutIntervalHud({ getImageSource }: Props) {
       ? intervalRoundsCompleted + 1
       : (phase?.round ?? 1);
   const totalRounds = phase?.totalRounds;
+
+  const showSplitToggle =
+    workoutFormat === 'for_time' && !isIntervalPaused && !splitStartedLate;
 
   const roundLabel = totalRounds
     ? t('interval.roundOfTotal', {
@@ -394,72 +410,109 @@ export default function ActiveWorkoutIntervalHud({ getImageSource }: Props) {
               />
             </Pressable>
           )}
-          <Pressable
-            className={`px-3 py-1.5 rounded-lg flex-row items-center gap-1.5 ${
-              isIntervalPaused ? 'bg-emerald-600' : 'bg-raised'
-            }`}
-            onPress={() => {
-              if (isIntervalPaused) {
-                resumeInterval();
-              } else {
-                // A paused clock must not keep talking.
-                stopGuidedSpeech();
-                pauseInterval();
-              }
-            }}
-            accessibilityLabel={
-              isIntervalPaused
-                ? t('interval.resume', { defaultValue: 'Resume' })
-                : t('interval.pause', { defaultValue: 'Pause' })
-            }
-          >
-            <Icon
-              name={isIntervalPaused ? 'play' : 'pause'}
-              size={14}
-              color={isIntervalPaused ? '#ffffff' : '#94a3b8'}
-            />
-            <Text
-              className={`text-xs font-semibold ${
-                isIntervalPaused ? 'text-white' : 'text-text-secondary'
+          {showSplitToggle && (
+            <Pressable
+              testID="split-clock-toggle"
+              accessibilityRole="switch"
+              accessibilityState={{ checked: splitClockEnabled }}
+              onPress={() => setSplitClockEnabled(!splitClockEnabled)}
+              hitSlop={8}
+              className={`px-3 py-1.5 rounded-lg ${
+                splitClockEnabled ? 'bg-accent-primary' : 'bg-raised'
               }`}
             >
-              {isIntervalPaused
-                ? t('interval.resume', { defaultValue: 'Resume' })
-                : t('interval.pause', { defaultValue: 'Pause' })}
-            </Text>
-          </Pressable>
+              <Text
+                className={`text-xs font-semibold ${
+                  splitClockEnabled ? 'text-white' : 'text-text-secondary'
+                }`}
+              >
+                {t('splitClock.title', { defaultValue: 'Split clock' })}
+              </Text>
+            </Pressable>
+          )}
+          {!splitClockOn && (
+            <Pressable
+              className={`px-3 py-1.5 rounded-lg flex-row items-center gap-1.5 ${
+                isIntervalPaused ? 'bg-emerald-600' : 'bg-raised'
+              }`}
+              onPress={() => {
+                if (isIntervalPaused) {
+                  resumeInterval();
+                } else {
+                  // A paused clock must not keep talking.
+                  stopGuidedSpeech();
+                  pauseInterval();
+                }
+              }}
+              accessibilityLabel={
+                isIntervalPaused
+                  ? t('interval.resume', { defaultValue: 'Resume' })
+                  : t('interval.pause', { defaultValue: 'Pause' })
+              }
+            >
+              <Icon
+                name={isIntervalPaused ? 'play' : 'pause'}
+                size={14}
+                color={isIntervalPaused ? '#ffffff' : '#94a3b8'}
+              />
+              <Text
+                className={`text-xs font-semibold ${
+                  isIntervalPaused ? 'text-white' : 'text-text-secondary'
+                }`}
+              >
+                {isIntervalPaused
+                  ? t('interval.resume', { defaultValue: 'Resume' })
+                  : t('interval.pause', { defaultValue: 'Pause' })}
+              </Text>
+            </Pressable>
+          )}
         </View>
       </View>
+
+      {splitClockOn && <SplitClock />}
+      {/* The cap still ends the race with its cues, so it stays on screen. */}
+      {splitClockOn && timeCapSeconds != null && (
+        <Text className="text-xs text-text-muted text-center mb-2">
+          {t('interval.timeCapLabel', {
+            defaultValue: 'Cap: {{cap}}',
+            cap: formatClock(timeCapSeconds),
+          })}
+        </Text>
+      )}
 
       {/* Main HUD: Big Countdown Clock & Phase Pill */}
-      <View className="items-center justify-center my-3">
-        <View className={`px-3 py-1 rounded-full mb-2 ${pillBg}`}>
-          <Text className={`text-xs tracking-wider ${pillText}`}>
-            {pillLabel}
+      {!splitClockOn && (
+        <View className="items-center justify-center my-3">
+          <View className={`px-3 py-1 rounded-full mb-2 ${pillBg}`}>
+            <Text className={`text-xs tracking-wider ${pillText}`}>
+              {pillLabel}
+            </Text>
+          </View>
+
+          <Text className="text-5xl font-black text-text-primary tracking-tight font-mono">
+            {formatClock(displayClockSec)}
           </Text>
+
+          {timeCapSeconds != null && (
+            <Text className="text-xs text-text-muted mt-1">
+              {t('interval.timeCapLabel', {
+                defaultValue: 'Cap: {{cap}}',
+                cap: formatClock(timeCapSeconds),
+              })}
+            </Text>
+          )}
         </View>
-
-        <Text className="text-5xl font-black text-text-primary tracking-tight font-mono">
-          {formatClock(displayClockSec)}
-        </Text>
-
-        {timeCapSeconds != null && (
-          <Text className="text-xs text-text-muted mt-1">
-            {t('interval.timeCapLabel', {
-              defaultValue: 'Cap: {{cap}}',
-              cap: formatClock(timeCapSeconds),
-            })}
-          </Text>
-        )}
-      </View>
+      )}
 
       {/* Progress Bar */}
-      <View className="w-full h-1.5 bg-raised rounded-full overflow-hidden mb-3">
-        <View
-          className="h-full bg-accent-primary rounded-full"
-          style={{ width: `${progressPercent}%` }}
-        />
-      </View>
+      {!splitClockOn && (
+        <View className="w-full h-1.5 bg-raised rounded-full overflow-hidden mb-3">
+          <View
+            className="h-full bg-accent-primary rounded-full"
+            style={{ width: `${progressPercent}%` }}
+          />
+        </View>
+      )}
 
       {guidedStep != null && (
         <View testID="interval-guided-step" className="items-center mb-3">

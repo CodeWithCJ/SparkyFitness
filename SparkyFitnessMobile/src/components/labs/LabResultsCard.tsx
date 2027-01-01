@@ -2,20 +2,16 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Icon from '../Icon';
 import LabStatusBadge from './LabStatusBadge';
 import { useLabMarkers } from '../../hooks/useLabResults';
 import { formatDateLabel } from '../../utils/dateUtils';
-import { labResultStatus, labResultText } from '../../utils/labResults';
-import type { RootStackParamList, TabParamList } from '../../types/navigation';
-
-type LabResultsCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
+import {
+  labResultStatus,
+  labResultText,
+  type LabMarker,
+} from '../../utils/labResults';
+import type { DashboardNavigation } from '../dashboard/cards/defineDashboardCard';
 
 const MAX_ROWS = 4;
 
@@ -23,16 +19,30 @@ const MAX_ROWS = 4;
  * Newest lab results on the Dashboard. Shows nothing until the user has a lab
  * marker, so it adds no clutter for people who do not track labs.
  */
-const LabResultsCard: React.FC<{ navigation: LabResultsCardNavigation }> = ({
+const LabResultsCard: React.FC<{ navigation: DashboardNavigation }> = ({
   navigation,
 }) => {
-  const { t, i18n } = useTranslation();
-  const [accentPrimary] = useCSSVariable(['--color-accent-primary']) as [
-    string,
-  ];
-  const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const { markers } = useLabMarkers();
+  if (markers.length === 0) return null;
 
+  return (
+    <LabResultsCardView
+      markers={markers}
+      onPress={() => navigation.navigate('LabResults')}
+    />
+  );
+};
+
+export function LabResultsCardView({
+  markers,
+  onPress,
+}: {
+  markers: readonly LabMarker[];
+  onPress?: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const accentPrimary = useCSSVariable('--color-accent-primary') as string;
+  const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const rows = useMemo(
     () =>
       markers
@@ -42,9 +52,6 @@ const LabResultsCard: React.FC<{ navigation: LabResultsCardNavigation }> = ({
         .slice(0, MAX_ROWS),
     [markers]
   );
-
-  // Nothing to show until the user has tracked a lab marker.
-  if (markers.length === 0) return null;
 
   // Counted over every marker with a result, not just the rows shown, so a
   // low or high result past the first few never goes unmentioned. Text-only
@@ -58,7 +65,7 @@ const LabResultsCard: React.FC<{ navigation: LabResultsCardNavigation }> = ({
   return (
     <Pressable
       className="bg-surface rounded-xl p-4 mb-3 shadow-sm"
-      onPress={() => navigation.navigate('LabResults')}
+      onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={t('labs.card.a11y', {
         defaultValue: 'Lab results',
@@ -116,6 +123,6 @@ const LabResultsCard: React.FC<{ navigation: LabResultsCardNavigation }> = ({
       )}
     </Pressable>
   );
-};
+}
 
 export default LabResultsCard;

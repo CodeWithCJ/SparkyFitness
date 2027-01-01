@@ -1,7 +1,10 @@
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { useKeepAwake } from 'expo-keep-awake';
+import { createInstance } from 'i18next';
+import { I18nextProvider } from 'react-i18next';
 
+import { RESOURCE_MAP } from '../../src/localization/generatedLocaleResources';
 import ImportHistoryScreen from '../../src/screens/ImportHistoryScreen';
 import {
   useBackfillRunner,
@@ -97,6 +100,8 @@ const runner = (overrides: Partial<BackfillRunner> = {}): BackfillRunner => ({
   lastOutcome: null,
   lastError: undefined,
   frozenSelectionDiffers: false,
+  preferencesUnavailable: false,
+  noResumableMetrics: false,
   enabledMetricCount: null,
   estimatedMsRemaining: null,
   start: jest.fn(),
@@ -388,10 +393,114 @@ describe('ImportHistoryScreen', () => {
         frozenSelectionDiffers: true,
       })
     );
-    const changed = renderScreen();
-    await waitFor(() =>
-      expect(changed.getByTestId('metric-selection-notice')).toBeTruthy()
+    // An older translation may still promise that Resume uses the original set.
+    const i18n = createInstance();
+    await i18n.init({
+      lng: 'de',
+      fallbackLng: 'en',
+      resources: { en: RESOURCE_MAP.en },
+    });
+    i18n.addResource(
+      'de',
+      'translation',
+      'importHistory.interrupted.selectionChanged',
+      'Resume continues with the original selection.'
     );
+    const changed = render(
+      <I18nextProvider i18n={i18n}>
+        <ImportHistoryScreen navigation={mockNavigation} route={route} />
+      </I18nextProvider>
+    );
+    await waitFor(() =>
+      expect(changed.getByTestId('metric-selection-notice')).toHaveTextContent(
+        /Resume skips metrics you turned off/
+      )
+    );
+  });
+
+  test('disables only Resume when none of the original metrics remain', async () => {
+    const state = runner({
+      status: 'interrupted',
+      checkpoint: checkpoint(),
+      noResumableMetrics: true,
+      frozenSelectionDiffers: true,
+    });
+    mockUseBackfillRunner.mockReturnValue(state);
+    const { getByText } = renderScreen();
+    await waitFor(() => expect(mockInitHealthConnect).toHaveBeenCalled());
+    expect(getByText(/None of the metrics/)).toBeTruthy();
+    fireEvent.press(getByText('Resume'));
+    expect(state.start).not.toHaveBeenCalled();
+    fireEvent.press(getByText('Start Over'));
+    expect(state.startOver).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['idle', 'interrupted', 'done'] as const)(
+    'shows failed verification on the %s screen',
+    async (status) => {
+      mockUseBackfillRunner.mockReturnValue(
+        runner({ status, checkpoint: checkpoint(), lastOutcome: 'no-server' })
+      );
+      const { getByText } = renderScreen();
+      await waitFor(() =>
+        expect(getByText(/verify the active account/)).toBeTruthy()
+      );
+    }
+  );
+
+  test.each(['interrupted', 'done'] as const)(
+    'explains a failed reset and keeps Start Over available on the %s screen',
+    async (status) => {
+      const state = runner({
+        status,
+        checkpoint: checkpoint({
+          status: status === 'done' ? 'done' : 'in-progress',
+        }),
+        lastOutcome: 'clear-failed',
+      });
+      mockUseBackfillRunner.mockReturnValue(state);
+      const view = renderScreen();
+      expect(
+        await view.findByText(/Couldn’t clear your saved import progress/)
+      ).toBeTruthy();
+      fireEvent.press(view.getByText('Start Over'));
+      expect(state.startOver).toHaveBeenCalledTimes(1);
+      expect(state.start).not.toHaveBeenCalled();
+    }
+  );
+
+  test.each(['idle', 'interrupted'] as const)(
+    'keeps Retry available after no-metrics when settings cannot be refreshed (%s)',
+    async (status) => {
+      const state = runner({
+        status,
+        checkpoint: status === 'interrupted' ? checkpoint() : null,
+        lastOutcome: 'no-metrics',
+        preferencesUnavailable: true,
+        enabledMetricCount: null,
+      });
+      mockUseBackfillRunner.mockReturnValue(state);
+      const view = renderScreen();
+      fireEvent.press(await view.findByText('Retry'));
+      expect(state.start).toHaveBeenCalledTimes(1);
+      expect(
+        view.queryByText(/None of the metrics|No metrics are enabled/)
+      ).toBeNull();
+      expect(view.getByText(/load your sync settings/)).toBeTruthy();
+    }
+  );
+
+  test('offers a settings retry instead of treating a failed read as an opt-out', async () => {
+    const state = runner({
+      status: 'interrupted',
+      checkpoint: checkpoint(),
+      preferencesUnavailable: true,
+    });
+    mockUseBackfillRunner.mockReturnValue(state);
+    const view = renderScreen();
+    fireEvent.press(await view.findByText('Retry'));
+    expect(state.start).toHaveBeenCalled();
+    expect(state.startOver).not.toHaveBeenCalled();
   });
 
   test('interrupted: buttons re-enable when the abandoned run releases the claim', async () => {

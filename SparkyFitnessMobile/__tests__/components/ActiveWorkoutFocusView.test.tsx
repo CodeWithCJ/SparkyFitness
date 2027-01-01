@@ -58,10 +58,20 @@ import {
 import {
   FOCUS_FOLLOW_GRACE_MS,
   formatLastTimeSets,
+  recentSessionTrend,
   shouldFollowActive,
   summarizePlan,
   swipePageDelta,
 } from '../../src/utils/focusView';
+
+// Saved bars come from the plate inventory query; these tests have no
+// QueryClient and no named bars.
+jest.mock('../../src/hooks/usePlateInventory', () => ({
+  ...jest.requireActual('../../src/hooks/usePlateInventory'),
+  useSavedBars: () => undefined,
+  useUsesPlates: (equipment: readonly string[] | null | undefined) =>
+    jest.requireActual('@workspace/shared').usesBarbell(equipment),
+}));
 
 jest.mock('../../src/hooks/useExerciseStats', () => ({
   useExerciseStats: jest.fn(),
@@ -133,6 +143,8 @@ jest.mock('../../src/components/ActiveWorkoutFocusSets', () => {
       previousSets,
       holdCard,
       holdReadyCard,
+      completedSetIds,
+      onCompleteSet,
     }: any) {
       // The real card / rest card attach this ref; fake a measured position.
       const { useContext } = require('react');
@@ -156,6 +168,14 @@ jest.mock('../../src/components/ActiveWorkoutFocusSets', () => {
       return (
         <>
           <Text testID="focus-sets">{`sets:${exercise.id}`}</Text>
+          <Text
+            testID="focus-log-set"
+            onPress={() =>
+              onCompleteSet(
+                exercise.sets.find((set: any) => !completedSetIds[set.id]).id
+              )
+            }
+          />
           {holdCard}
           {holdReadyCard}
           <Text testID="focus-previous-sets">
@@ -207,6 +227,7 @@ const handlers = {
   onActivateSet: jest.fn(),
   onRegisterAccessoryHandle: jest.fn(),
   onDeleteSet: jest.fn(),
+  onPressRest: jest.fn(),
   onDismissKeyboard: jest.fn(),
   onPressMetricHeader: jest.fn(),
   onPressSetType: jest.fn(),
@@ -466,50 +487,53 @@ describe('ActiveWorkoutFocusView', () => {
   });
 
   describe('exercise preview', () => {
-    it('draws a dashed card with Add set and Do it now for another exercise', () => {
-      render(viewElement('a', { activeSetId: 'a-0' }));
-      expect(screen.queryByTestId('focus-exercise-preview')).toBeNull();
-      fireEvent.press(screen.getByTestId('focus-chip-c'));
-      expect(screen.getByTestId('focus-exercise-preview')).toBeTruthy();
-      expect(screen.getByText('0/2 sets')).toBeTruthy();
-      expect(screen.queryByTestId('focus-sets')).toBeNull();
+    const heldOnA = {
+      ...IDLE_HOLD,
+      phase: 'running' as const,
+      entryId: 'a',
+      setId: 'a-0',
+      targetSec: 13,
+      startedAt: 0,
+    };
 
-      fireEvent.press(screen.getByTestId('focus-preview-add-set'));
-      expect(handlers.onAddSet).toHaveBeenCalledWith('c');
-    });
-
-    it('Do it now moves the exercise in front and opens its page', () => {
+    it('opens the full page of an exercise nothing is logged in, ready to log', () => {
       const doExerciseNow = jest.fn();
       useActiveWorkoutStore.setState({ doExerciseNow } as never);
-      const { rerender } = render(viewElement('a', { activeSetId: 'a-0' }));
+      render(viewElement('a', { activeSetId: 'a-0' }));
       fireEvent.press(screen.getByTestId('focus-chip-c'));
-      fireEvent.press(screen.getByTestId('focus-preview-do-now'));
-      expect(doExerciseNow).toHaveBeenCalledWith('c');
-      rerender(viewElement('c', { activeSetId: 'c-0' }));
       expect(shownName()).toBe('Deadlift');
       expect(screen.queryByTestId('focus-exercise-preview')).toBeNull();
+      expect(doExerciseNow).not.toHaveBeenCalled();
+
+      fireEvent.press(screen.getByTestId('focus-log-set'));
+      expect(doExerciseNow).toHaveBeenCalledWith('c');
+      expect(handlers.onCompleteSet).toHaveBeenCalledWith('c-0');
+      expect(doExerciseNow.mock.invocationCallOrder[0]).toBeLessThan(
+        handlers.onCompleteSet.mock.invocationCallOrder[0]
+      );
     });
 
-    it('disables Do it now with a hint while a hold is running', () => {
+    it('does not move an exercise that already has a logged set', () => {
       const doExerciseNow = jest.fn();
       useActiveWorkoutStore.setState({ doExerciseNow } as never);
       render(
-        viewElement('a', {
-          activeSetId: 'a-0',
-          hold: {
-            ...IDLE_HOLD,
-            phase: 'running',
-            entryId: 'a',
-            setId: 'a-0',
-            targetSec: 13,
-            startedAt: Date.now(),
-          },
-        })
+        viewElement('a', { activeSetId: 'a-0', completedSetIds: { 'c-0': 1 } })
       );
       fireEvent.press(screen.getByTestId('focus-chip-c'));
-      expect(screen.getByTestId('focus-preview-do-now-hint')).toBeTruthy();
-      fireEvent.press(screen.getByTestId('focus-preview-do-now'));
+      fireEvent.press(screen.getByTestId('focus-log-set'));
       expect(doExerciseNow).not.toHaveBeenCalled();
+      expect(handlers.onCompleteSet).toHaveBeenCalledWith('c-1');
+    });
+
+    it('is a read-only card with Add set and a hint while a hold runs', () => {
+      render(viewElement('a', { activeSetId: 'a-0', hold: heldOnA }));
+      fireEvent.press(screen.getByTestId('focus-chip-c'));
+      expect(screen.getByTestId('focus-exercise-preview')).toBeTruthy();
+      expect(screen.getByText('0/2 sets')).toBeTruthy();
+      expect(screen.queryByTestId('focus-log-set')).toBeNull();
+      expect(screen.getByTestId('focus-preview-hold-hint')).toBeTruthy();
+      fireEvent.press(screen.getByTestId('focus-preview-add-set'));
+      expect(handlers.onAddSet).toHaveBeenCalledWith('c');
     });
 
     it('previews another exercise during a hold even when it has logged sets', () => {
@@ -529,7 +553,7 @@ describe('ActiveWorkoutFocusView', () => {
       );
       fireEvent.press(screen.getByTestId('focus-chip-c'));
       expect(screen.getByTestId('focus-exercise-preview')).toBeTruthy();
-      expect(screen.getByTestId('focus-preview-do-now-hint')).toBeTruthy();
+      expect(screen.getByTestId('focus-preview-hold-hint')).toBeTruthy();
     });
 
     it('previews the cursor exercise too when the hold runs on another exercise', () => {
@@ -550,7 +574,7 @@ describe('ActiveWorkoutFocusView', () => {
       const preview = screen.getByTestId('focus-exercise-preview');
       expect(preview).toBeTruthy();
       expect(within(preview).getByText(/^1\/\d+ sets$/)).toBeTruthy();
-      expect(screen.getByTestId('focus-preview-do-now-hint')).toBeTruthy();
+      expect(screen.getByTestId('focus-preview-hold-hint')).toBeTruthy();
     });
 
     it('previews a superset member during a hold instead of the editable round page', () => {
@@ -635,6 +659,48 @@ describe('ActiveWorkoutFocusView', () => {
       );
       fireEvent.press(screen.getByTestId('focus-superset-log'));
       expect(handlers.onCompleteSet).toHaveBeenCalledWith('a-0');
+    });
+
+    it('moves a superset opened early in front once, before its first set is logged', () => {
+      const doExerciseNow = jest.fn();
+      useActiveWorkoutStore.setState({ doExerciseNow } as never);
+      const early = (completedSetIds: Record<string, number>) =>
+        viewElement(
+          'c',
+          { supersetBorders: borders, activeSetId: 'c-0', completedSetIds },
+          superset
+        );
+      const view = render(early({}));
+      // Opened from the partner's chip; the set logged is still A1's.
+      fireEvent.press(screen.getByTestId('focus-chip-b'));
+      expect(doExerciseNow).not.toHaveBeenCalled();
+      fireEvent.press(screen.getByTestId('focus-superset-log'));
+      expect(doExerciseNow).toHaveBeenCalledTimes(1);
+      expect(doExerciseNow).toHaveBeenCalledWith('a');
+      expect(handlers.onCompleteSet).toHaveBeenCalledWith('a-0');
+      expect(doExerciseNow.mock.invocationCallOrder[0]).toBeLessThan(
+        handlers.onCompleteSet.mock.invocationCallOrder[0]
+      );
+
+      // Once a member has a logged set, the block keeps its place.
+      view.rerender(early({ 'a-0': 1 }));
+      fireEvent.press(screen.getByTestId('focus-superset-log'));
+      expect(handlers.onCompleteSet).toHaveBeenLastCalledWith('b-0');
+      expect(doExerciseNow).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not move the superset the workout is on', () => {
+      const doExerciseNow = jest.fn();
+      useActiveWorkoutStore.setState({ doExerciseNow } as never);
+      render(
+        viewElement(
+          'a',
+          { supersetBorders: borders, activeSetId: 'a-0' },
+          superset
+        )
+      );
+      fireEvent.press(screen.getByTestId('focus-superset-log'));
+      expect(doExerciseNow).not.toHaveBeenCalled();
     });
 
     it('lets the round card weight and reps be typed in', () => {
@@ -1065,6 +1131,152 @@ describe('ActiveWorkoutFocusView', () => {
       expect(order).toEqual(['commit:h-0', 'start:h-0']);
     });
 
+    describe('wheels, rest and delete', () => {
+      const timed = (modality: string) => {
+        const hold = makeExercise('h', 'Weighted Plank', { superset_group: 1 });
+        hold.exercise_snapshot = { ...hold.exercise_snapshot, modality };
+        return {
+          exercises: [
+            hold,
+            makeExercise('b', 'Lateral Raise', { superset_group: 1 }),
+          ],
+        };
+      };
+      const holdBorders = new Map([
+        ['h', { color: '#c8a2ff', isLast: false }],
+        ['b', { color: '#c8a2ff', isLast: true }],
+      ]);
+      const list = (id: string) => screen.getByTestId(id);
+
+      beforeEach(() => {
+        jest.clearAllMocks();
+        useAppPreferencesStore.setState({ focusSetInput: 'wheels' });
+      });
+
+      it("picks a hold's seconds on a wheel and starts it from there", () => {
+        const start = jest.fn();
+        render(
+          viewElement(
+            'h',
+            {
+              supersetBorders: holdBorders,
+              activeSetId: 'h-0',
+              hold: { ...IDLE_HOLD, start },
+            },
+            timed('duration')
+          )
+        );
+        const card = screen.getByTestId('focus-superset-round-card');
+        fireEvent.press(
+          within(card).getByRole('button', { name: 'Hold time in seconds' })
+        );
+        expect(screen.queryByTestId('focus-wheel-reps')).toBeNull();
+        fireEvent(list('focus-wheel-seconds'), 'accessibilityAction', {
+          nativeEvent: { actionName: 'increment' },
+        });
+        expect(handlers.onCommitField).toHaveBeenCalledWith('h-0', {
+          duration: expect.any(Number),
+        });
+        fireEvent.press(
+          screen.getAllByRole('button', { name: 'Start hold' }).at(-1)!
+        );
+        expect(start).toHaveBeenCalled();
+      });
+
+      it("picks a weighted hold's weight on a wheel", () => {
+        render(
+          viewElement(
+            'h',
+            { supersetBorders: holdBorders, activeSetId: 'h-0' },
+            timed('weight_duration')
+          )
+        );
+        const card = screen.getByTestId('focus-superset-round-card');
+        fireEvent.press(within(card).getByRole('button', { name: 'kg' }));
+        expect(list('focus-wheel-weight')).toBeTruthy();
+        expect(screen.queryByTestId('focus-wheel-reps')).toBeNull();
+      });
+
+      it('opens weight and seconds together on a finished hold', () => {
+        render(
+          viewElement(
+            'h',
+            {
+              supersetBorders: holdBorders,
+              activeSetId: 'b-0',
+              completedSetIds: { 'h-0': 1 },
+            },
+            timed('weight_duration')
+          )
+        );
+        const row = screen.getByTestId('focus-superset-step-h-0');
+        fireEvent.press(within(row).getByRole('button', { expanded: false }));
+        fireEvent.press(within(row).getByRole('button', { name: 'kg' }));
+        expect(list('focus-wheel-weight')).toBeTruthy();
+        expect(list('focus-wheel-seconds')).toBeTruthy();
+      });
+
+      it('deletes the current set, any other set, or the last round', () => {
+        render(
+          viewElement(
+            'a',
+            { supersetBorders: borders, activeSetId: 'a-0' },
+            superset
+          )
+        );
+        fireEvent.press(screen.getByTestId('focus-set-delete'));
+        expect(handlers.onDeleteSet).toHaveBeenLastCalledWith('a-0');
+        fireEvent.press(screen.getAllByLabelText('Delete set 2')[0]);
+        expect(handlers.onDeleteSet).toHaveBeenLastCalledWith('a-1');
+        handlers.onDeleteSet.mockClear();
+        fireEvent.press(screen.getByTestId('focus-superset-remove-round'));
+        expect(handlers.onDeleteSet.mock.calls).toEqual([['a-1'], ['b-1']]);
+      });
+
+      it('keeps a last round that has something logged in it', () => {
+        render(
+          viewElement(
+            'a',
+            {
+              supersetBorders: borders,
+              activeSetId: 'a-0',
+              completedSetIds: { 'b-1': 1 },
+            },
+            superset
+          )
+        );
+        expect(
+          screen.getByTestId('focus-superset-remove-round')
+        ).toBeDisabled();
+      });
+
+      it('shows the round rest and changes it for every member in one tap', () => {
+        useActiveWorkoutStore.getState().startWorkout(superset);
+        useActiveWorkoutStore.getState().setExerciseRest('a', 90);
+        render(
+          viewElement(
+            'a',
+            { supersetBorders: borders, activeSetId: 'a-0' },
+            superset
+          )
+        );
+        const row = screen.getByTestId('focus-set-rest-row');
+        expect(within(row).getByText('Round Rest')).toBeTruthy();
+        expect(within(row).getByText('1:30')).toBeTruthy();
+        fireEvent.press(within(row).getByLabelText('Add 15 seconds'));
+        expect(within(row).getByText('1:45')).toBeTruthy();
+        const rests = useActiveWorkoutStore
+          .getState()
+          .session!.exercises.map((e) => e.sets.map((s) => s.rest_time));
+        expect(rests.slice(0, 2)).toEqual([
+          [105, 105],
+          [105, 105],
+        ]);
+        fireEvent.press(screen.getByTestId('focus-set-rest-value'));
+        expect(handlers.onPressRest).toHaveBeenCalledWith('a');
+      });
+    });
+
     it('shows the page from either member, with no open-alone buttons', () => {
       render(
         viewElement(
@@ -1195,6 +1407,30 @@ describe('ActiveWorkoutFocusView', () => {
         ['p', { color: '#f0a060', isLast: false }],
         ['q', { color: '#f0a060', isLast: true }],
       ]);
+
+      it('moves the superset in front before a hold started early', () => {
+        const doExerciseNow = jest.fn();
+        useActiveWorkoutStore.setState({ doExerciseNow } as never);
+        const start = jest.fn();
+        const base = holdSession(2, 2);
+        render(
+          viewElement(
+            'c',
+            { activeSetId: 'c-0', hold: { ...IDLE_HOLD, start } },
+            {
+              ...base,
+              exercises: [makeExercise('c', 'Deadlift'), ...base.exercises],
+            }
+          )
+        );
+        fireEvent.press(screen.getByTestId('focus-chip-p'));
+        fireEvent.press(screen.getByTestId('focus-hold-start'));
+        expect(doExerciseNow).toHaveBeenCalledWith('p');
+        expect(start).toHaveBeenCalledWith('p-0');
+        expect(doExerciseNow.mock.invocationCallOrder[0]).toBeLessThan(
+          start.mock.invocationCallOrder[0]
+        );
+      });
 
       it('runs the superset on its one page, with Start hold in the round card', () => {
         const start = jest.fn();
@@ -1483,12 +1719,7 @@ describe('ActiveWorkoutFocusView', () => {
           completedSetIds: { 'a-0': 1 },
         })
       );
-      expect(screen.getByTestId('focus-exercise-preview')).toBeTruthy();
-      expect(
-        within(screen.getByTestId('focus-exercise-preview')).getByText(
-          'Deadlift'
-        )
-      ).toBeTruthy();
+      expect(shownName()).toBe('Deadlift');
     });
 
     it('follows again once the grace period has passed', () => {
@@ -1541,6 +1772,126 @@ describe('ActiveWorkoutFocusView', () => {
     expect(screen.queryByText('Chest')).toBeNull();
     expect(screen.queryByText('Barbell')).toBeNull();
     expect(screen.getByLabelText('Best 40 × 8')).toBeTruthy();
+  });
+
+  describe('recent sessions', () => {
+    const session = (entryDate: string, weight: number, reps: number) => ({
+      entryDate,
+      sets: [{ setNumber: 1, setType: 'normal', weight, reps }],
+    });
+    const history = {
+      data: {
+        bestSet: null,
+        recentSessions: [
+          session('2025-03-22', 62.5, 8),
+          session('2025-03-15', 60, 8),
+          session('2025-03-08', 60, 7),
+          session('2025-03-01', 55, 8),
+        ],
+      },
+    };
+
+    it('lists the last three with a line over all of them, oldest first', () => {
+      mockUseExerciseStats.mockReturnValue(history);
+      render(viewElement('a'));
+      expect(screen.getAllByTestId('focus-recent-row')).toHaveLength(3);
+      expect(screen.getByText('62.5×8')).toBeTruthy();
+      expect(screen.queryByText('55×8')).toBeNull();
+      expect(screen.getByTestId('focus-recent-trend')).toHaveProp(
+        'accessibilityLabel',
+        'Top weight, oldest to newest: 55 kg, 60 kg, 60 kg, 62.5 kg'
+      );
+      fireEvent.press(screen.getByTestId('focus-recent-toggle'));
+      expect(screen.queryByTestId('focus-recent-row')).toBeNull();
+    });
+
+    it('draws no line for a single session and nothing with no history', () => {
+      mockUseExerciseStats.mockReturnValue({
+        data: { bestSet: null, recentSessions: [session('2025-03-22', 60, 8)] },
+      });
+      const { rerender } = render(viewElement('a'));
+      expect(screen.getAllByTestId('focus-recent-row')).toHaveLength(1);
+      expect(screen.queryByTestId('focus-recent-trend')).toBeNull();
+      mockUseExerciseStats.mockReturnValue({ data: undefined });
+      rerender(viewElement('b'));
+      expect(screen.queryByTestId('focus-recent-sessions')).toBeNull();
+    });
+
+    it('goes away with the Previous values setting', () => {
+      mockUseExerciseStats.mockReturnValue(history);
+      useAppPreferencesStore.setState({ focusShowPrevious: false });
+      render(viewElement('a'));
+      expect(screen.queryByTestId('focus-recent-sessions')).toBeNull();
+    });
+  });
+
+  describe('recentSessionTrend', () => {
+    const day = (entryDate: string, ...sets: object[]) => ({
+      entryDate,
+      sets: sets.map((set, i) => ({
+        setNumber: i + 1,
+        setType: 'normal',
+        weight: null,
+        reps: null,
+        ...set,
+      })) as any,
+    });
+
+    it('takes the best working set, leaving out warm-ups and empty days', () => {
+      expect(
+        recentSessionTrend(
+          [
+            day(
+              '2025-03-03',
+              { setType: 'warmup', weight: 90, reps: 1 },
+              { weight: 60, reps: 8 },
+              { weight: 65, reps: 5 }
+            ),
+            day('2025-03-02', { reps: 8 }),
+            day('2025-03-01', { weight: 50, reps: 8 }),
+          ],
+          'weight_reps'
+        )
+      ).toEqual({
+        metric: 'weight',
+        points: [
+          { date: '2025-03-01', value: 50 },
+          { date: '2025-03-03', value: 65 },
+        ],
+      });
+    });
+
+    it('plots what changed when the weight stayed the same', () => {
+      const lift = [
+        day('2025-03-02', { weight: 60, reps: 10 }),
+        day('2025-03-01', { weight: 60, reps: 8 }),
+      ];
+      expect(recentSessionTrend(lift, 'weight_reps')?.metric).toBe('reps');
+      const hold = [
+        day('2025-03-02', { weight: 10, duration: 45 }),
+        day('2025-03-01', { weight: 10, duration: 40 }),
+      ];
+      expect(recentSessionTrend(hold, 'weight_duration')).toEqual({
+        metric: 'duration',
+        points: [
+          { date: '2025-03-01', value: 40 },
+          { date: '2025-03-02', value: 45 },
+        ],
+      });
+      // Nothing changed at all: a level line of the weight.
+      expect(
+        recentSessionTrend([lift[0], lift[0]], 'weight_reps')?.metric
+      ).toBe('weight');
+    });
+
+    it('falls back to reps without weights, and is null under two points', () => {
+      const days = [
+        day('2025-03-02', { reps: 12 }),
+        day('2025-03-01', { reps: 10 }),
+      ];
+      expect(recentSessionTrend(days, 'reps_only')?.metric).toBe('reps');
+      expect(recentSessionTrend(days.slice(1), 'reps_only')).toBeNull();
+    });
   });
 
   describe('restored list-view controls', () => {
@@ -1696,6 +2047,7 @@ describe('ActiveWorkoutFocusView', () => {
         bestSet: null,
         recentSessions: [
           {
+            entryDate: '2025-03-01',
             sets: [
               { setNumber: 1, setType: 'warmup', weight: 20, reps: 10 },
               { setNumber: 2, setType: 'normal', weight: 40, reps: 7 },
@@ -1837,9 +2189,9 @@ describe('ActiveWorkoutFocusView', () => {
       fireEvent.press(screen.getByTestId('media-toggle'));
       expect(mediaState()).toBe('expanded');
 
-      // Away to a not-started exercise: a dashed preview, no demo.
+      // Away to a not-started exercise: its own demo, per the setting.
       fireEvent.press(screen.getByLabelText(/^Exercise 2 of 2/));
-      expect(screen.getByTestId('focus-exercise-preview')).toBeTruthy();
+      expect(screen.getByTestId('focus-away-frame')).toBeTruthy();
       // Back on the started one: minimized again, scrolled to the set.
       scrollTo().mockClear();
       fireEvent.press(screen.getByLabelText(/^Exercise 1 of 2/));

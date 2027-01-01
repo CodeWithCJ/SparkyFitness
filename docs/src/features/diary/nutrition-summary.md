@@ -56,7 +56,7 @@ The **Nutrients** card on the Dashboard is the app's version of this card.
 | An entry in an opened food | Opens that entry in the Diary |
 | **7d**, **30d**, **90d** | Beside the day on that page: the chart and averages over a longer period |
 
-**Choose the nutrients** in **Settings → Dashboard → Dashboard Nutrients**. Every built-in nutrient has a switch, your custom ones follow, and the card shows exactly what is on. To change the order, drag them in [Nutrient Display](/features/settings/nutrient-display-settings) under **Mobile → Summary**.
+**Choose the nutrients** in **Settings → App Settings → Dashboard → Dashboard Nutrients**. Every built-in nutrient has a switch, your custom ones follow, and the card shows exactly what is on. To change the order, drag them in [Nutrient Display](/features/settings/nutrient-display-settings) under **Mobile → Summary**.
 
 **Salt** is worked out from sodium (sodium × 2.5) and shown in grams, as on European labels. Its goal is your sodium goal converted the same way, so there is nothing extra to log.
 

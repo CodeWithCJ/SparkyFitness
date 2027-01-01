@@ -2,7 +2,10 @@ import compareRepository from '../models/compareRepository.js';
 import reportRepository, {
   NUTRITION_RANGE_COL_ALIASES,
 } from '../models/reportRepository.js';
-import { getBloodPressureDays } from '../models/customReportMetricsRepository.js';
+import {
+  getBloodPressureDays,
+  getBowelDays,
+} from '../models/customReportMetricsRepository.js';
 import medicationEntryRepository from '../models/medicationEntryRepository.js';
 import medicationRepository from '../models/medicationRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -445,6 +448,9 @@ async function loadSeries(
     case 'diastolic':
     case 'cuffPulse':
       return getBloodPressureDays(userId, key, from, to);
+    case 'bowelMovements':
+    case 'bristolAverage':
+      return getBowelDays(userId, key, from, to);
     case 'weightTrend':
       return loadWeightTrend(userId, from, to);
     case 'steps': {

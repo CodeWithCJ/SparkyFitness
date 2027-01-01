@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 
+import { formatRpe } from './ActiveWorkoutSetRow';
 import { FocusPageButton } from './FocusPage';
 import FocusEffortSlider, {
   EFFORT_SCALE,
@@ -86,6 +87,8 @@ function FocusEffortSheet({
           })
         : t('activeWorkout.focus.effort.repsLeft', {
             count: repsLeft,
+            // "1.5" in the app's language; `count` still picks the plural.
+            replace: { count: formatRpe(repsLeft) },
             defaultValue: '{{count}} reps left',
             defaultValue_one: '{{count}} rep left',
             defaultValue_other: '{{count}} reps left',
@@ -211,6 +214,7 @@ function FocusEffortSheet({
             <FocusEffortSlider
               metric={metric}
               value={value}
+              halfPoints
               onChange={setValue}
               caption={caption}
             />

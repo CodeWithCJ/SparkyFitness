@@ -1,4 +1,9 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import {
+  OTHER_SOURCE_IDS_FIELD,
+  packSourceIds,
+  packWorkoutSeries,
+} from '@workspace/shared';
 
 // The health-data pre-cleanup range-deletes a source's workouts before the
 // payload is re-inserted. It must never touch workouts the person logged, and a
@@ -24,6 +29,15 @@ vi.mock('../models/workoutTelemetryRepository.js', () => ({
   bulkInsertExerciseEntryGpsPoints: vi.fn(),
   bulkInsertExerciseEntryLaps: vi.fn(),
   bulkInsertExerciseEntryHrZones: vi.fn(),
+  persistWorkoutTrackAndLapsAtomically: vi.fn(),
+}));
+vi.mock('../services/heartRateZoneService.js', () => ({
+  default: {
+    resolveZonesForUser: vi.fn(async () => ({
+      floors: [95, 114, 133, 152, 171],
+      effectiveMethod: 'percent_max',
+    })),
+  },
 }));
 vi.mock('../models/activityDetailsRepository.js', () => ({
   default: { createActivityDetail: vi.fn() },
@@ -41,6 +55,9 @@ const measurementService = (await import('../services/measurementService.js'))
   .default;
 const exerciseEntryDb = (await import('../models/exerciseEntry.js')).default;
 const exerciseDb = (await import('../models/exercise.js')).default;
+const telemetryRepo = await import('../models/workoutTelemetryRepository.js');
+const { upsertSamplesByDay } =
+  await import('../services/healthMetricSampleWriter.js');
 
 const deleteMock = () =>
   exerciseEntryDb.deleteExerciseEntriesByEntrySourceAndDate as Mock;
@@ -241,5 +258,100 @@ describe('processHealthData pre-cleanup keeps Active Calories (#3620)', () => {
     expect(excludedExerciseName).toBeUndefined();
     expect(keepSourceIds).toEqual([]);
     expect(keepDailySummaryName).toBe('Active Calories');
+  });
+});
+
+describe('processHealthData with packed workout series (#4789)', () => {
+  const at = (second: number) =>
+    new Date(Date.UTC(2026, 9, 16, 9, 0, second)).toISOString();
+  const plain = workout({
+    source: 'HealthKit',
+    source_id: 'hk-1',
+    gps_points: [0, 5, 10].map((s) => ({
+      t: at(s),
+      lat: 51.5 + s / 1000,
+      lon: -0.12,
+      hr: 120 + s,
+    })),
+    hr_samples: [0, 5, 10].map((s) => ({ t: at(s), bpm: 120 + s })),
+    laps: [{ lap_index: 1, start_time: at(0), end_time: at(10) }],
+  });
+
+  // Runs the plan builder, as the real call does, so the route and laps it
+  // would store can be compared.
+  const captureTrackPlans = (plans: unknown[]) =>
+    (
+      telemetryRepo.persistWorkoutTrackAndLapsAtomically as Mock
+    ).mockImplementation(
+      async (
+        _userId: string,
+        _actingUserId: string,
+        _entryId: string,
+        _options: unknown,
+        buildPlan: (existing: unknown[]) => unknown
+      ) => {
+        plans.push(await buildPlan([]));
+        return { gpsRows: [], laps: [] };
+      }
+    );
+
+  it('stores a packed workout exactly like a plain one', async () => {
+    const plainPlans: unknown[] = [];
+    captureTrackPlans(plainPlans);
+    await measurementService.processHealthData([plain], 'user-1', 'user-1');
+    const expected = {
+      entry: (exerciseEntryDb.createExerciseEntry as Mock).mock.calls,
+      samples: (upsertSamplesByDay as Mock).mock.calls,
+    };
+    expect(expected.samples).toHaveLength(1);
+    const entryCalls = structuredClone(expected.entry);
+    const sampleCalls = structuredClone(expected.samples);
+    vi.clearAllMocks();
+    const packedPlans: unknown[] = [];
+    captureTrackPlans(packedPlans);
+
+    const packed = packWorkoutSeries(plain);
+    expect(packed).not.toHaveProperty('gps_points');
+    await measurementService.processHealthData([packed], 'user-1', 'user-1');
+
+    expect((exerciseEntryDb.createExerciseEntry as Mock).mock.calls).toEqual(
+      entryCalls
+    );
+    expect((upsertSamplesByDay as Mock).mock.calls).toEqual(sampleCalls);
+    expect(plainPlans).toHaveLength(1);
+    expect(packedPlans).toEqual(plainPlans);
+    expect(JSON.stringify(plainPlans)).toContain('51.505');
+    expect(JSON.stringify(plainPlans)).toContain('lap_index');
+  });
+
+  it('refuses an unreadable series before anything is deleted', async () => {
+    const result = await measurementService.processHealthData(
+      [
+        workout({
+          source: 'HealthKit',
+          source_id: 'hk-1',
+          gps_points_packed: 'v1;t,lat;not-a-time,1',
+        }),
+      ],
+      'user-1',
+      'user-1'
+    );
+
+    expect(result.errors[0]?.error).toContain('gps_points_packed');
+    expect(deleteMock()).not.toHaveBeenCalled();
+    expect(exerciseEntryDb.createExerciseEntry).not.toHaveBeenCalled();
+  });
+
+  it('keeps workouts sent in the other requests of a split upload', async () => {
+    await measurementService.processHealthData(
+      [{ ...plain, [OTHER_SOURCE_IDS_FIELD]: packSourceIds(['hk-2', 'a, b']) }],
+      'user-1',
+      'user-1'
+    );
+
+    expect(deleteMock().mock.calls[0]?.[5]).toEqual(['hk-1', 'hk-2', 'a, b']);
+    expect(
+      JSON.stringify((exerciseEntryDb.createExerciseEntry as Mock).mock.calls)
+    ).not.toContain(OTHER_SOURCE_IDS_FIELD);
   });
 });

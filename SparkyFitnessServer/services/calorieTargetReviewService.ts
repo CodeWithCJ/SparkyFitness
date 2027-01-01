@@ -5,7 +5,10 @@ import {
   ADAPTIVE_TDEE_STABILITY_DAYS,
   ADAPTIVE_TDEE_ESTIMATE_WINDOW_DAYS,
 } from '@workspace/shared';
-import type { CalorieTargetReview } from '@workspace/shared';
+import type {
+  CalorieTargetReview,
+  WeeklyCalorieBudgetDay,
+} from '@workspace/shared';
 import adaptiveTdeeService from './AdaptiveTdeeService.js';
 import goalService from './goalService.js';
 import { getEffectiveCalorieSafetyFloor } from './calorieSafetyFloorService.js';
@@ -51,7 +54,11 @@ async function getCalorieTargetReview(
       return { enforcedKcal: null };
     }),
   ]);
-  const target = Number(goals?.calories);
+  // The weekly budget's change belongs to this one day, not to the target.
+  const budgetShift =
+    (goals?.weekly_calorie_budget as WeeklyCalorieBudgetDay | undefined)
+      ?.shift ?? 0;
+  const target = Number(goals?.calories) - budgetShift;
   const observedSpan = tdee.weightObservationSpanDays;
   // Matched food counts describe the observed interval, not the entire
   // selection window. A shorter fully logged interval is not missing food.

@@ -24,6 +24,7 @@ import {
 } from '../utils/plannedEntrySql.js';
 import { CHECK_IN_SOURCES_SQL } from './measurementSourceRepository.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
+import { splitClockLegPredicateSql } from '../utils/splitClockLegs.js';
 import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
   effectiveLinkSql,
@@ -436,6 +437,7 @@ async function getCustomMeasurementsData(
                   count(*) OVER () AS total
            FROM custom_measurements
            WHERE user_id = $1 AND category_id = $2 AND entry_date BETWEEN $3 AND $4
+             AND EXISTS (SELECT 1 FROM custom_categories cc WHERE cc.id = custom_measurements.category_id AND cc.user_id = $1)
          )
          SELECT category_id, entry_date, entry_hour, value, notes, entry_timestamp,
                 source
@@ -2042,6 +2044,7 @@ async function getRunCandidates(
          AND ee.distance > 0
          AND ee.duration_minutes > 0
          AND ee.exercise_name != 'Active Calories'
+         AND NOT ${splitClockLegPredicateSql('ee')}
        ORDER BY ee.entry_date ASC`,
       [userId, startDate, endDate]
     );

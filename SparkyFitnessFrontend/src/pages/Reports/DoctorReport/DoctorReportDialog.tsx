@@ -37,16 +37,20 @@ export function DoctorReportDialog({ onClose }: { onClose: () => void }) {
     bloodPressure: true,
     medications: true,
     associations: true,
+    // Sensitive, so the person adds it on purpose.
+    bowel: false,
   });
   const offers: DoctorReportSections = {
     bloodPressure: isShown('bloodPressure'),
     medications: isShown('medications'),
     associations: isShown('bloodPressure') && isShown('medications'),
+    bowel: isShown('bowelTracking'),
   };
   const sections: DoctorReportSections = {
     bloodPressure: offers.bloodPressure && picked.bloodPressure,
     medications: offers.medications && picked.medications,
     associations: offers.associations && picked.associations,
+    bowel: offers.bowel && picked.bowel,
   };
   const startDate = addDays(today, 1 - days);
   const report = useDoctorReport(sections, startDate, today);
@@ -71,6 +75,10 @@ export function DoctorReportDialog({ onClose }: { onClose: () => void }) {
         'doctorReport.sections.associations',
         'Before and after each change'
       ),
+    },
+    {
+      key: 'bowel',
+      label: t('doctorReport.sections.bowel', 'Bowel movements'),
     },
   ];
   const nothingPicked = !Object.values(sections).some(Boolean);

@@ -1,5 +1,6 @@
 import {
   bodyRecordTime,
+  bodySlotEmpty,
   bodyValueForDay,
   bodyWriteSignature,
   checkInRowsByDate,
@@ -33,7 +34,48 @@ describe('bodyValueForDay', () => {
     expect(bodyValueForDay('boneMass', day)).toBe(3.1);
   });
 
-  it('turns body water into a mass using the same day weight', () => {
+  it('uses the mass paired with the original reading even after the daily weight changes', () => {
+    const day = row({
+      weight: 82,
+      body_water_percentage: 50,
+      body_water_mass_kg: 40,
+    });
+    expect(bodyValueForDay('bodyWaterMass', day)).toBe(40);
+    expect(
+      bodyValueForDay('bodyWaterMass', { ...day, body_water_mass_kg: null })
+    ).toBeNull();
+  });
+
+  it('needs no daily weight for a paired mass and requires a clear of both fields to delete it', () => {
+    const paired = row({
+      weight: null,
+      body_water_percentage: 50,
+      body_water_mass_kg: 40,
+    });
+    expect(bodyValueForDay('bodyWaterMass', paired)).toBe(40);
+    expect(bodySlotEmpty('bodyWaterMass', paired)).toBe(false);
+    for (const incomplete of [
+      { body_water_percentage: 50, body_water_mass_kg: null },
+      { body_water_percentage: null, body_water_mass_kg: 40 },
+      { body_water_mass_kg: null },
+      { body_water_mass_kg: 40 },
+    ]) {
+      const day = row(incomplete);
+      expect(bodyValueForDay('bodyWaterMass', day)).toBeNull();
+      expect(bodySlotEmpty('bodyWaterMass', day)).toBe(false);
+    }
+    expect(
+      bodySlotEmpty(
+        'bodyWaterMass',
+        row({
+          body_water_percentage: null,
+          body_water_mass_kg: null,
+        })
+      )
+    ).toBe(true);
+  });
+
+  it('falls back to the daily weight for older servers without a mass field', () => {
     expect(
       bodyValueForDay(
         'bodyWaterMass',

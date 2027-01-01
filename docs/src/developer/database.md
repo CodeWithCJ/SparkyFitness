@@ -101,20 +101,22 @@ These tables are managed by Better Auth and are not exposed through family shari
 
 ### Food & Nutrition (Tier 2/3: Owner-Write, Delegate-Read/Write)
 
-| Table                            | Purpose                                                                                   |
-| -------------------------------- | ----------------------------------------------------------------------------------------- |
-| `foods`                          | Custom food items created by user                                                         |
-| `food_variants`                  | Serving size options for foods                                                            |
-| `food_entries`                   | Logged meals/calories for the day                                                         |
-| `food_entry_meals`               | Meal details associated with logged entries                                               |
-| `meal_copy_operations`           | Completed meal copy request IDs for safe retries                                          |
-| `meals`                          | Custom meal templates                                                                     |
-| `meal_foods`                     | Ingredients assigned to meals                                                             |
-| `meal_types`                     | Custom meal type definitions (breakfast, lunch, etc.)                                     |
-| `meal_plans`                     | Dated meal planner lines (a meal, food or note on a day and meal type; logged on request) |
-| `meal_plan_templates`            | Reusable meal plan templates (supports multiple active plans per user)                    |
-| `meal_plan_template_assignments` | Scheduled meal templates to calendar                                                      |
-| `meal_plan_assignment_sets`      | Sets within assigned meal plans                                                           |
+| Table                            | Purpose                                                                                                |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `foods`                          | Custom food items created by user                                                                      |
+| `food_variants`                  | Serving size options for foods                                                                         |
+| `food_entries`                   | Logged meals/calories for the day                                                                      |
+| `food_entry_meals`               | Meal details associated with logged entries                                                            |
+| `meal_copy_operations`           | Completed meal copy request IDs for safe retries                                                       |
+| `meals`                          | Custom meal templates                                                                                  |
+| `meal_foods`                     | Ingredients assigned to meals                                                                          |
+| `meal_types`                     | Custom meal type definitions (breakfast, lunch, etc.)                                                  |
+| `meal_plans`                     | Dated meal planner lines (a meal, food or note on a day and meal type; logged on request)              |
+| `meal_plan_templates`            | Reusable meal plan templates (supports multiple active plans per user)                                 |
+| `meal_plan_template_assignments` | Scheduled meal templates to calendar                                                                   |
+| `meal_plan_assignment_sets`      | Sets within assigned meal plans                                                                        |
+| `meal_share_links`               | Share links for a copy of a meal: code hash, encrypted code, expiry and a frozen snapshot (owner-only) |
+| `meal_share_redemptions`         | The copy a person got from a meal share link, so opening the link again returns it (owner-only)        |
 
 ### Recipe Ingredient Imports (Tier 1: Owner-Only)
 
@@ -140,6 +142,8 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `bikes`                             | Bike inventory with distance and moving time from linked rides; linked from `exercise_entries.bike_id`                                             |
 | `bike_components`                   | Per-bike components with install date, expected life and wear; replaced parts stay as retired history                                              |
 | `plate_inventories`                 | Bars and plates a person owns, for the plate calculator (one row per user)                                                                         |
+| `plate_bars`                        | One row per bar of a plate inventory, keyed by user and bar id, so exercises can link to a bar                                                     |
+| `exercise_equipment_links`          | The bar or plate-loaded machine a person uses for an exercise (one per user and exercise)                                                          |
 | `exercise_movement_guides`          | A person's own movement guide per exercise for camera rep counting (joint, side, view, ranges; never video)                                        |
 | `gym_machines`                      | Gym machines with number and settings; linked from `workout_preset_exercises.machine_id`                                                           |
 | `action_tags`                       | NFC tags: a random tag code plus the saved action a tap runs (owner-only)                                                                          |
@@ -176,6 +180,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `sleep_entry_stages`            | Sleep stage breakdowns (REM, Deep, Light)                                                                                                                                                                                                                            |
 | `sleep_need_calculations`       | AI sleep need calculations                                                                                                                                                                                                                                           |
 | `daily_sleep_need`              | Sleep goals calculated for the day                                                                                                                                                                                                                                   |
+| `daily_walking_loads`           | Walking load worked out per day from step samples, saved so reports load faster. Derived data, checked against the steps and workouts on every read; safe to empty                                                                                                   |
 | `health_metric_samples`         | Intraday wearable telemetry — heart rate, HRV, respiration, SpO2, stress, body battery, skin temperature, blood glucose, steps per interval. One JSONB-bucketed row per user/metric/day/provider (not one row per sample)                                            |
 | `recovery_v4_morning_snapshots` | Private, immutable morning result per local wake date. The owner can delete it with synced data.                                                                                                                                                                     |
 | `vitals_entries`                | Blood pressure, blood glucose, temperature, and pulse logs                                                                                                                                                                                                           |
@@ -195,7 +200,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `lab_results`                | Lab results with their own unit and reference range, for built-in or custom markers, and an optional `fasting` flag (NULL when not recorded)                                                                                                                                                                               |
 | `lab_marker_aliases`         | Names or built-in marker keys merged into another marker; import and result creation follow them so merged duplicates do not come back                                                                                                                                                                                     |
 | `lab_marker_names`           | A user's own name for a built-in lab marker, shown in place of the catalog name and matched on import                                                                                                                                                                                                                      |
-| `lab_reports`                | One imported lab report (a PDF or photo read into results); results link to it with `report_id`, and the report itself is not stored. `client_request_id` makes a retried import save once                                                                                                                                 |
+| `lab_reports`                | One group of results linked by `report_id`. `origin` distinguishes imports from manual groups. `client_request_id` makes retries safe. Optional local collection time and a revision belong to the report. Each new linked result has a row position.                                                                      |
 | `immunizations`              | One vaccine a person has had (name, date, dose, lot, administered by, optional next-due date)                                                                                                                                                                                                                              |
 | `user_custom_moods`          | User-defined mood tags (icon/color)                                                                                                                                                                                                                                                                                        |
 | `medications`                | Custom medication inventory lists                                                                                                                                                                                                                                                                                          |
@@ -210,6 +215,8 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `symptom_entry_treatments`   | Medications and relief methods used for a symptom entry, with effectiveness                                                                                                                                                                                                                                                |
 | `symptom_entry_photos`       | Photos attached to a symptom entry                                                                                                                                                                                                                                                                                         |
 | `symptom_free_days`          | Explicit "no symptoms today" markers                                                                                                                                                                                                                                                                                       |
+| `bowel_movements`            | Bowel movements: Bristol type, time, amount, colour, urgency, pain and flags                                                                                                                                                                                                                                               |
+| `bowel_no_movement_days`     | Days marked "no movement", a real zero unlike a day with nothing logged                                                                                                                                                                                                                                                    |
 
 ### Social (Tier 2: Audience-Checked)
 
@@ -268,12 +275,15 @@ XP, levels, badges, weekly quests and the opt-in leaderboard. Written only by th
 | `cycle_test_entries`         | Ovulation and pregnancy test logs                                                                                                                                                                                                                 |
 | `pregnancies`                | Pregnancy records (due date, status)                                                                                                                                                                                                              |
 | `run_programs`               | A person's run program, their place in it, its Diary schedule, goal date, adjustments to it and which diary entries its workouts were done as                                                                                                     |
-| `run_goals`                  | A person's weekly running distance target and the race they are counting down to                                                                                                                                                                  |
+| `run_goals`                  | A person's weekly running distance target and which race they are counting down to                                                                                                                                                                |
+| `races`                      | A person's race log: coming and past races, goal and official times, place and the linked run                                                                                                                                                     |
 | `garmin_water_pushes`        | How much water this app has added to Garmin Connect's hydration total for each day, one row per user per day, so only the change is sent and the Garmin sync can take it back off Garmin's total                                                  |
+| `garmin_exercise_links`      | The exercise last sent to Garmin Connect under each Garmin exercise code, one row per user per code, so a synced workout is logged under the exercise that was sent instead of a new one                                                          |
 | `training_blocks`            | A person's season: the ordered blocks of training that lead up to a race, each with its run and lifting days, waiting to be started into `run_programs`                                                                                           |
 | `garmin_weight_pushes`       | The weight and body fat last sent to Garmin Connect for each day, one row per user per day, so a weigh-in is sent once and a changed value is sent again                                                                                          |
 | `intervals_nutrition_pushes` | The daily nutrition totals (kcal, protein, carbohydrates, fat) last accepted by Intervals.icu for each day, one row per user per day, so pushing and removal only touch values SparkyFitness wrote                                                |
 | `custom_run_programs`        | A person's own run or walk plans: a name, the activity and an ordered list of workouts, each a list of timed steps. Starting one copies it into `run_programs`                                                                                    |
+| `exercise_entry_map_lines`   | Each recorded track thinned to at most 200 points for the activity map. Derived from `exercise_entry_gps_points`, refilled when `track_revision` changes, and deleted with the track                                                              |
 | `fitness_tests`              | A person's running fitness tests (5K time trial, 30-minute run, Cooper test): measurements, whether it was run outdoors or on a treadmill (and the incline), result, the training paces derived from them and the recorded activity it was run as |
 | `routes`                     | A person's saved routes: name, activity, source (drawn, GPX, activity), distance, elevation gain, a simplified track of points and optional turn cues                                                                                             |
 | `pregnancy_kick_sessions`    | Fetal kick-counter sessions                                                                                                                                                                                                                       |
@@ -311,6 +321,7 @@ XP, levels, badges, weekly quests and the opt-in leaderboard. Written only by th
 | Table                        | Purpose                                                                    |
 | ---------------------------- | -------------------------------------------------------------------------- |
 | `sparky_chat_history`        | AI Assistant chat messages and history                                     |
+| `sparky_chats`               | AI Assistant chats: title and account worked in                            |
 | `coach_profile`              | AI coaches: shared "About me", check-in times, daily message limit, pause  |
 | `user_coaches`               | AI coaches a person switched on or created, with rule changes and settings |
 | `coach_nudges`               | Messages AI coaches sent, why, and whether they were read                  |

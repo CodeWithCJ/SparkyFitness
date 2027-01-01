@@ -11,6 +11,7 @@ import Icon, { type IconName } from '../components/Icon';
 import Button from '../components/ui/Button';
 import WorkoutCompleteHero from '../components/WorkoutCompleteHero';
 import WorkoutCompleteWodCard from '../components/WorkoutCompleteWodCard';
+import SplitResultCard from '../components/SplitResultCard';
 import WorkoutCompleteStatTiles from '../components/WorkoutCompleteStatTiles';
 import WorkoutCompletePrCard from '../components/WorkoutCompletePrCard';
 import WorkoutCompleteExerciseList from '../components/WorkoutCompleteExerciseList';
@@ -97,6 +98,8 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
     intervalRepsCompleted,
     intervalStatus,
     intervalScalingNotes,
+    splitSummary,
+    splitTargetSeconds,
     focusStyle = false,
   } = route.params;
 
@@ -125,6 +128,10 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
   const hasRecords = summary.prRows.length > 0;
 
   const durationMinutes = useMemo(() => {
+    // A finished split clock times the whole workout, runs included.
+    if (splitSummary?.finished && splitSummary.totalSeconds > 0) {
+      return splitSummary.totalSeconds / 60;
+    }
     const split = buildSessionDurationMinutes(
       session,
       completedSetIds,
@@ -147,7 +154,7 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
     );
     if (stamped > 0) return stamped;
     return summarizeWorkoutSpan(completedSetIds, startedAt)?.totalMinutes ?? 0;
-  }, [session, completedSetIds, startedAt]);
+  }, [session, completedSetIds, startedAt, splitSummary]);
 
   const { data: refreshedSession, isError: caloriesFailed } = useQuery({
     queryKey: workoutSessionQueryKey(session.id),
@@ -357,6 +364,15 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
               timeCapSeconds={timeCapSeconds}
               durationMinutes={durationMinutes}
               completedSetCount={summary.completedSetCount}
+              splitSummary={splitSummary}
+            />
+          )}
+
+          {splitSummary && (
+            <SplitResultCard
+              summary={splitSummary}
+              sessionId={session.id}
+              targetSeconds={splitTargetSeconds}
             />
           )}
 

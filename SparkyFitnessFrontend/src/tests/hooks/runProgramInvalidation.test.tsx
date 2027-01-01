@@ -40,6 +40,7 @@ describe('run program cache invalidation', () => {
       ['exerciseEntries'],
       ['dailyProgress'],
       ['reports', 'trainingCalendar'],
+      ['reports', 'races'],
     ]);
   });
 });

@@ -416,3 +416,13 @@
 "watch.workout.typeWarmup" = "Warm-up";
 "watch.workout.undoSetHint" = "remove last log";
 "watch.workout.upNextSets" = "%lld sets";
+"watch.bowel.title" = "Bowel";
+"watch.bowel.sent" = "Type %lld sent";
+"watch.bowel.type" = "Type %lld";
+"watch.bowel.name.1" = "Hard lumps";
+"watch.bowel.name.2" = "Lumpy";
+"watch.bowel.name.3" = "Cracked";
+"watch.bowel.name.4" = "Smooth and soft";
+"watch.bowel.name.5" = "Soft blobs";
+"watch.bowel.name.6" = "Mushy";
+"watch.bowel.name.7" = "Watery";

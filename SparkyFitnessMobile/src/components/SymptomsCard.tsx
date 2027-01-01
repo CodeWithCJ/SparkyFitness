@@ -1,10 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity, Pressable } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import Icon from './Icon';
 import { getAppLocale } from '../localization';
@@ -14,17 +11,12 @@ import {
   useSymptomFreeDays,
   useSymptomActions,
 } from '../hooks/useSymptoms';
-import { useToday } from '../hooks/useDeviceClock';
+import { useNowMs, useToday } from '../hooks/useDeviceClock';
 import { addDays } from '../utils/dateUtils';
-import type { RootStackParamList, TabParamList } from '../types/navigation';
-
-type SymptomsCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
+import type { DashboardNavigation } from './dashboard/cards/defineDashboardCard';
 
 interface SymptomsCardProps {
-  navigation: SymptomsCardNavigation;
+  navigation: DashboardNavigation;
   date?: string;
 }
 
@@ -37,7 +29,7 @@ export default function SymptomsCard({ navigation, date }: SymptomsCardProps) {
     string,
   ];
 
-  const [now] = useState(() => Date.now());
+  const now = useNowMs();
 
   // Past 7 days ending at selectedDate
   const sevenDaysAgo = useMemo(() => addDays(selectedDate, -6), [selectedDate]);

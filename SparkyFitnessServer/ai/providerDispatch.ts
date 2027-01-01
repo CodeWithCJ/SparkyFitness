@@ -565,11 +565,13 @@ export function toStrictJsonSchema(input: unknown): JsonSchemaNode {
 }
 
 /**
- * Deep clone a schema and recursively strip `additionalProperties`. Gemini's
- * `responseSchema` is an OpenAPI subset that rejects it; `propertyOrdering`
- * (a Gemini extension) is preserved.
+ * Convert a schema to the OpenAPI subset Gemini's `responseSchema` accepts.
+ * Deep clones, recursively strips `additionalProperties` and rewrites a
+ * nullable type array (`['string', 'null']`), which Gemini rejects with a 400,
+ * as `type: 'string', nullable: true`. `propertyOrdering` (a Gemini extension)
+ * is preserved.
  */
-function stripAdditionalProperties(input: JsonSchemaNode): JsonSchemaNode {
+function toGeminiSchema(input: JsonSchemaNode): JsonSchemaNode {
   const clone: JsonSchemaNode = JSON.parse(JSON.stringify(input));
   const walk = (
     node: JsonSchemaNode | boolean | (JsonSchemaNode | boolean)[]
@@ -580,6 +582,13 @@ function stripAdditionalProperties(input: JsonSchemaNode): JsonSchemaNode {
       return;
     }
     delete node.additionalProperties;
+    if (Array.isArray(node.type)) {
+      const types = node.type.filter((type) => type !== 'null');
+      if (types.length === 1) {
+        if (types.length < node.type.length) node.nullable = true;
+        node.type = types[0];
+      }
+    }
     if (node.properties) {
       for (const child of Object.values(node.properties)) {
         walk(child);
@@ -654,9 +663,7 @@ function buildGoogleRequest(
   if (ctx.jsonSchema || parseJson) {
     generationConfig.responseMimeType = 'application/json';
     if (ctx.jsonSchema) {
-      generationConfig.responseSchema = stripAdditionalProperties(
-        ctx.jsonSchema
-      );
+      generationConfig.responseSchema = toGeminiSchema(ctx.jsonSchema);
     }
   }
   if (Object.keys(generationConfig).length > 0) {

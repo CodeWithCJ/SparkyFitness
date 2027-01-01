@@ -14,19 +14,20 @@ import { formatZodError } from './errors.js';
  * sent with every request.
  */
 export const CATEGORY_SUMMARIES: Record<ChatToolCategorySlug, string> = {
-  food: 'log meals/water, search foods, view diaries and what is left of the daily goals, favorites, meal plans, saved food preferences and recipe/meal-plan tasks, active caffeine, estimated blood alcohol, custom nutrients, water containers, allergens, and barcode lookup',
+  food: 'log meals and water, search foods, diary and what is left today, favorites, meal plans, food preferences and recipe tasks, caffeine, blood alcohol, custom nutrients, water containers, allergens, barcodes',
   exercise:
-    'log workouts, search exercises, suggest alternative exercises (injury, equipment, variety), rate how workouts felt and explain adaptive workout suggestions, view exercise diaries, exercise stats/analytics, heart rate and speed within one recorded activity, create/manage workout plans and next workouts, follow and adjust a run program such as Beginner 5K, browse and add ready-made strength programs (full body, upper/lower, push/pull/legs)',
+    'log workouts, exercise search, alternatives, history and statistics, workout feedback, heart rate and speed within an activity, workout plans and next workouts, run programs, race seasons, ready-made strength programs',
   checkin:
-    'log weight, measurements, mood, sleep, fasting, check-ins, progress photos, and sleep-science analytics',
-  goals: 'view/change goals and targets',
+    'weight, measurements, mood, sleep, fasting, symptoms, progress photos, sleep science',
+  goals: 'view and change goals and targets',
   reports:
-    'daily/weekly summaries, progress reports, trends, TDEE, the daily dashboard calorie-balance summary, and whether two tracked things go together or changed since a habit started',
+    'daily and weekly summaries, trends, TDEE, calorie balance, whether two tracked things go together or changed since a habit started',
   coaching:
-    'coaching plans, weekly calorie target review, nudges, patterns, and check-in wizard',
-  vision: 'analyze food photos and scan nutrition labels',
+    'coaching plans, calorie target review, nudges, patterns, check-in wizard',
+  vision:
+    'analyze food photos, estimate described meals, scan nutrition labels',
   profile:
-    'profile details, preferences, units, timezone, habits, connected integrations, and synced-data listing',
+    'profile, preferences, units, timezone, habits, connected integrations, synced data',
   medications: 'medication and GLP-1 tracking',
 };
 
@@ -34,7 +35,7 @@ const EnableToolsSchema = z.object({
   categories: z
     .array(z.enum(CHAT_TOOL_CATEGORY_SLUGS))
     .min(1)
-    .describe('The tool categories to enable for the rest of this request.'),
+    .describe('Categories to load'),
 });
 
 export const ENABLE_TOOLS_TOOL_NAME = 'sparky_enable_tools';
@@ -52,8 +53,7 @@ export function buildMetaTools() {
   return {
     [ENABLE_TOOLS_TOOL_NAME]: tool({
       description:
-        'Enables additional tool categories when the current request needs tools that are not loaded. ' +
-        'Call this BEFORE telling the user something cannot be done. Categories: ' +
+        'Loads more tools when the request needs one you do not have. Call it BEFORE saying something cannot be done. Categories: ' +
         CHAT_TOOL_CATEGORY_SLUGS.map(
           (slug) => `${slug} (${CATEGORY_SUMMARIES[slug]})`
         ).join('; ') +

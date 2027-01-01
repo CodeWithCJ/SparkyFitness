@@ -1,3 +1,4 @@
+import type { CustomCategoryDeleteMode } from '@workspace/shared';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -16,6 +17,7 @@ import {
 } from '../offline/wellnessWrites';
 import {
   customCategoriesQueryKey,
+  customReportDataQueryKeyRoot,
   customMeasurementsRootQueryKey,
   customMeasurementsByDateQueryKey,
   latestManualCustomEntriesRootQueryKey,
@@ -26,6 +28,7 @@ import { refreshHealthSyncCache } from './refreshHealthSyncCache';
 import { addLog } from '../services/LogService';
 import type {
   SaveCustomCategoryPayload,
+  UpdateCustomCategoryPayload,
   SaveCustomMeasurementPayload,
 } from '../types/customMeasurements';
 
@@ -52,6 +55,8 @@ function useInvalidateCustomCategories() {
     });
     // A category edit can add, change or remove a routine.
     queryClient.invalidateQueries({ queryKey: routinesQueryKeyRoot });
+    queryClient.invalidateQueries({ queryKey: customReportDataQueryKeyRoot });
+    refreshHealthSyncCache(queryClient);
   };
 }
 
@@ -75,7 +80,7 @@ export function useUpdateCustomCategory() {
       payload,
     }: {
       id: string;
-      payload: SaveCustomCategoryPayload;
+      payload: UpdateCustomCategoryPayload;
     }) => updateCustomCategory(id, payload),
     onSuccess: invalidate,
     onError: (err: Error) => {
@@ -87,7 +92,12 @@ export function useUpdateCustomCategory() {
 export function useDeleteCustomCategory() {
   const invalidate = useInvalidateCustomCategories();
   return useMutation({
-    mutationFn: (id: string) => deleteCustomCategory(id),
+    mutationFn: (
+      input: string | { id: string; mode?: CustomCategoryDeleteMode }
+    ) =>
+      typeof input === 'string'
+        ? deleteCustomCategory(input)
+        : deleteCustomCategory(input.id, input.mode),
     onSuccess: invalidate,
     onError: (err: Error) => {
       addLog(`Failed to delete custom category: ${err.message}`, 'ERROR');

@@ -47,17 +47,21 @@ function Tile({
   label,
   color,
   width,
+  fitValue,
 }: {
   value: string;
   label: string;
   color?: string;
   width: string;
+  fitValue: boolean;
 }) {
   return (
     <View
       className={`${width} items-center justify-between rounded-[14px] bg-raised px-1 py-2.5`}
     >
       <Text
+        numberOfLines={fitValue ? 1 : undefined}
+        adjustsFontSizeToFit={fitValue}
         className="text-center text-[22px] font-bold text-text-primary"
         style={{ fontVariant: ['tabular-nums'], ...(color ? { color } : null) }}
       >
@@ -92,12 +96,16 @@ function FocusWorkoutSummary({
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const { effectiveWidth, fontScale, onLayout } = useWorkoutTableWidth();
-  const tileWidth =
-    effectiveWidth >= (fontScale <= 1.15 ? 250 : 400)
+  const fourColumns = effectiveWidth >= (fontScale <= 1.15 ? 250 : 400);
+  const tileLayout = {
+    width: fourColumns
       ? 'w-[22%] grow'
       : effectiveWidth >= 200
         ? 'w-[48%]'
-        : 'w-full';
+        : 'w-full',
+    // Fit long values such as "12,450 lbs" on phones without undoing large text.
+    fitValue: fourColumns && fontScale <= 1.15,
+  };
   const avgBpm = heartRate != null ? Math.round(heartRate.avgBpm) : null;
   const zoneColor = useHeartRateZoneColor(avgBpm);
   const [heartRateColor] = useCSSVariable(['--color-heart-rate']) as string[];
@@ -149,17 +157,17 @@ function FocusWorkoutSummary({
         className="flex-row flex-wrap justify-between gap-2"
       >
         <Tile
-          width={tileWidth}
+          {...tileLayout}
           label={t('workoutComplete.focus.time', { defaultValue: 'Time' })}
           value={durationMinutes > 0 ? formatDuration(durationMinutes) : '—'}
         />
         <Tile
-          width={tileWidth}
+          {...tileLayout}
           label={t('workoutComplete.stats.volume', { defaultValue: 'Volume' })}
           value={volumeText}
         />
         <Tile
-          width={tileWidth}
+          {...tileLayout}
           label={energyUnitLabel(energyUnit, t).toUpperCase()}
           value={
             caloriesKcal != null && caloriesKcal > 0
@@ -168,7 +176,7 @@ function FocusWorkoutSummary({
           }
         />
         <Tile
-          width={tileWidth}
+          {...tileLayout}
           label={t('workoutComplete.focus.avgBpm', { defaultValue: 'Avg bpm' })}
           value={avgBpm != null ? formatLocalizedNumber(avgBpm) : '—'}
           color={avgBpm != null ? (zoneColor ?? heartRateColor) : undefined}

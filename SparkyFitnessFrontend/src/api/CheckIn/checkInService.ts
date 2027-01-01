@@ -157,7 +157,7 @@ export const saveCheckInMeasurements = async (
 };
 
 export const saveCustomMeasurement = async (
-  payload: UpdateCustomMeasurementsRequest
+  payload: UpdateCustomMeasurementsRequest & { expected_unit?: string }
 ): Promise<void> => {
   await apiCall('/measurements/custom-entries', {
     method: 'POST',

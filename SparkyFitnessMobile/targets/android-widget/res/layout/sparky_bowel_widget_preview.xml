@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:background="#FFFFFFFF"
+    android:padding="10dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="@string/widget_bowel_title"
+        android:textSize="13sp"
+        android:textColor="#FF5F5F5F"
+        android:maxLines="1" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:orientation="horizontal">
+        <ImageView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1"
+            android:background="#FFF5EDE0" android:padding="3dp" android:src="@drawable/sparky_bristol_1"
+            android:importantForAccessibility="no" />
+        <ImageView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:background="#FFF5EDE0" android:padding="3dp" android:src="@drawable/sparky_bristol_2"
+            android:importantForAccessibility="no" />
+        <ImageView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:background="#FFF5EDE0" android:padding="3dp" android:src="@drawable/sparky_bristol_3"
+            android:importantForAccessibility="no" />
+        <ImageView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:background="#FFF5EDE0" android:padding="3dp" android:src="@drawable/sparky_bristol_4"
+            android:importantForAccessibility="no" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:orientation="horizontal">
+        <ImageView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1"
+            android:background="#FFF5EDE0" android:padding="3dp" android:src="@drawable/sparky_bristol_5"
+            android:importantForAccessibility="no" />
+        <ImageView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:background="#FFF5EDE0" android:padding="3dp" android:src="@drawable/sparky_bristol_6"
+            android:importantForAccessibility="no" />
+        <ImageView android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1" android:layout_marginStart="6dp"
+            android:background="#FFF5EDE0" android:padding="3dp" android:src="@drawable/sparky_bristol_7"
+            android:importantForAccessibility="no" />
+    </LinearLayout>
+</LinearLayout>

@@ -65,6 +65,8 @@ const NATIVE_TABS_ROUTE_EXCLUSIONS = {
   FoodSettings: 'Root-stack settings route presented above the tab host.',
   AllergenSettings: 'Root-stack settings route presented above the tab host.',
   ChatSettings: 'Root-stack voice settings route presented above the tab host.',
+  DashboardPages: 'Page management is presented above the tab host.',
+  DashboardPageEditor: 'The layout editor is presented above the tab host.',
   DashboardSettings: 'Root-stack settings route presented above the tab host.',
   WorkoutSettings: 'Root-stack settings route presented above the tab host.',
   ServerSettings: 'Root-stack settings route presented above the tab host.',

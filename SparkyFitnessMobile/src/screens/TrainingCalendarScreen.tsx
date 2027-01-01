@@ -61,7 +61,7 @@ const WEEK_TOTAL_WIDTH = 44;
  * scheduled workout plans) against what was done (the diary's workouts), with
  * a status on every planned item, weekly totals and a day's detail.
  */
-const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
+const TrainingCalendarScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const appLocale = useAppLocale();
@@ -79,7 +79,7 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
   // cached months that disagree on today cannot keep rewriting it.
   const deviceToday = getTodayDate();
   const [openingDay, setOpeningDay] = useState<string | null>(null);
-  const opening = openingDay ?? deviceToday;
+  const opening = route?.params?.date ?? openingDay ?? deviceToday;
   const [mode, setMode] = useState<ViewMode>('month');
   // What the person picked; until they pick, the view sits on today.
   const [anchorPick, setAnchorPick] = useState<string | null>(null);
@@ -98,7 +98,7 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
   if (data?.today && openingDay === null) setOpeningDay(data.today);
   // Everything that depends on today follows the response on screen, which a
   // focus refetch keeps current after midnight.
-  const today = data?.today ?? opening;
+  const today = data?.today ?? deviceToday;
   const header = useScreenHeader({
     title: t('screens.trainingCalendar', { defaultValue: 'Training calendar' }),
     left: { kind: 'back' },

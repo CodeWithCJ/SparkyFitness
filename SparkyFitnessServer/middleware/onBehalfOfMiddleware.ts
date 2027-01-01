@@ -3,7 +3,8 @@ import { noteAccountAccess } from '../services/accountEventService.js';
 import { log } from '../config/logging.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const onBehalfOfMiddleware = async (req: any, res: any, next: any) => {
-  const onBehalfOfUserId = req.headers['x-on-behalf-of-user-id'];
+  // IDs are compared as text, and the database returns them in lower case.
+  const onBehalfOfUserId = req.headers['x-on-behalf-of-user-id']?.toLowerCase();
   const authUserId = req.authenticatedUserId || req.userId;
 
   if (onBehalfOfUserId && authUserId) {

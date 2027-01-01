@@ -1,9 +1,13 @@
+import { createInstance } from 'i18next';
 import React from 'react';
+import { I18nextProvider } from 'react-i18next';
 import { render } from '@testing-library/react-native';
 
 import SleepStagesBreakdown from '../../src/components/SleepStagesBreakdown';
-import { initializeI18n } from '../../src/localization/i18n';
+import { initializeI18n, RESOURCE_MAP } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import { buildSleepEntry, buildStageEvent } from '../helpers/sleepFixtures';
+import { expectScalableSleepText } from '../helpers/sleepLayout';
 
 jest.mock('uniwind', () => ({
   useCSSVariable: (keys: string | string[]) =>
@@ -44,6 +48,56 @@ describe('SleepStagesBreakdown', () => {
       4
     );
   });
+
+  test.each(['en', 'it', 'pl'] as const)(
+    'lets a long stage, duration and three-digit share wrap independently in %s',
+    async (language) => {
+      const i18n = createInstance();
+      await i18n.init({
+        lng: language,
+        resources: RESOURCE_MAP,
+        fallbackLng: 'en',
+        returnEmptyString: false,
+      });
+      const { getByTestId, getByText } = render(
+        <I18nextProvider i18n={i18n}>
+          <SleepStagesBreakdown
+            entry={buildSleepEntry({
+              time_asleep_in_seconds: 46740,
+              deep_sleep_seconds: null,
+              light_sleep_seconds: null,
+              rem_sleep_seconds: null,
+              awake_sleep_seconds: null,
+              stage_events: [
+                buildStageEvent({
+                  stage_type: 'asleep',
+                  start_time: '2026-08-22T20:00:00Z',
+                  end_time: '2026-08-23T08:59:00Z',
+                  duration_in_seconds: 46740,
+                }),
+              ],
+            })}
+          />
+        </I18nextProvider>
+      );
+
+      expect(getByTestId('sleep-stage-asleep').props.className).toContain(
+        'flex-wrap'
+      );
+      const label = getByText(catalogText(language, 'sleep.stage.asleep'));
+      const duration = getByText(
+        `12${catalogText(language, 'time.hoursShort')} 59${catalogText(language, 'time.minutesShort')}`
+      );
+      const percent = getByText(
+        catalogText(language, 'sleep.percentValue', { percent: 100 })
+      );
+      expect(label.props.className).toContain('shrink');
+      expect(duration.props.className).toContain('max-w-full');
+      expect(percent.props.className.split(' ')).not.toContain('w-12');
+      expect(percent.props.className).toContain('min-w-12');
+      expectScalableSleepText(label, duration, percent);
+    }
+  );
 
   test('percentages sum to exactly 100 after rounding', () => {
     // Three equal thirds are the classic largest-remainder trap: naive rounding gives 99.
@@ -197,7 +251,9 @@ describe('SleepStagesBreakdown', () => {
       />
     );
 
-    expect(getByTestId('sleep-stage-restless')).toBeTruthy();
+    expect(getByTestId('sleep-stage-restless').props.className).toContain(
+      'flex-wrap'
+    );
     expect(getByText('Restlessness')).toBeTruthy();
     expect(getByText('3m')).toBeTruthy();
     expect(renderedPercents(queryAllByText)).toEqual([25, 25, 25, 25]);

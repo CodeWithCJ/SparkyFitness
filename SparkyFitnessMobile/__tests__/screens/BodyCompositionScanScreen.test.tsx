@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import { ApiError } from '../../src/services/api/errors';
 import { getActiveServerConfigId } from '../../src/services/storage';
 import { initializeI18n } from '../../src/localization/i18n';
 import { waitingRows } from '../../src/offline/wellnessQueue';
@@ -205,6 +206,60 @@ describe('BodyCompositionScanScreen', () => {
     expect(screen.getByText(/You already logged 75 kg/)).toBeTruthy();
     expect(screen.getByLabelText('Include Weight').props.value).toBe(false);
   });
+
+  it('ignores archived categories in the destination picker and surfaces server save errors', async () => {
+    mockCategories = [
+      {
+        id: 'hidden-smm',
+        name: 'skeletal_muscle_mass',
+        display_name: 'Hidden Muscle',
+        measurement_type: 'kg',
+        is_archived: true,
+      },
+      {
+        id: 'active-mass',
+        name: 'Active Mass',
+        display_name: 'Active Mass',
+        measurement_type: 'kg',
+        is_archived: false,
+      },
+    ];
+    mockScan.mockResolvedValue({
+      scan: {
+        test_date: '2025-05-02',
+        alternative_date: null,
+        mass_unit: 'kg',
+        values: { skeletal_muscle_mass: 40 },
+      },
+      page_image: null,
+    });
+    mockSave.mockRejectedValueOnce(
+      new ApiError(
+        'HTTP 400',
+        400,
+        JSON.stringify({
+          error: 'The hidden custom measurement cannot take a daily number',
+        })
+      )
+    );
+
+    const screen = await open();
+    const destBtn = screen.getByLabelText('Save Skeletal muscle mass to');
+    expect(screen.getByText(/New: Skeletal Muscle Mass/)).toBeTruthy();
+    fireEvent.press(destBtn);
+    expect(screen.getByText('Active Mass')).toBeTruthy();
+    expect(screen.queryByText('Hidden Muscle')).toBeNull();
+
+    fireEvent.press(screen.getByText('Save 1 measurement'));
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          text2: 'The hidden custom measurement cannot take a daily number',
+        })
+      )
+    );
+  });
 });
 
 describe('customOpsInStoredUnit', () => {
@@ -224,5 +279,31 @@ describe('customOpsInStoredUnit', () => {
       { ...save, value: 45.359 },
     ]);
     expect(customOpsInStoredUnit([save], categories, 'kg')).toEqual([save]);
+  });
+
+  it('converts using expectedUnit observed at input time even if category refreshed mid-edit', () => {
+    // Category refreshed from kg -> lb while form stayed open: op was typed as lbs for kg.
+    const refreshedToLb = [
+      { id: 'a', measurement_type: 'lb', data_type: 'numeric' },
+    ];
+    expect(
+      customOpsInStoredUnit(
+        [{ ...save, value: 135, expectedUnit: 'kg' }],
+        refreshedToLb,
+        'lbs'
+      )
+    ).toEqual([{ ...save, value: 61.235, expectedUnit: 'kg' }]);
+
+    // Category refreshed from lb -> kg while form stayed open: op was typed as literal lb.
+    const refreshedToKg = [
+      { id: 'a', measurement_type: 'kg', data_type: 'numeric' },
+    ];
+    expect(
+      customOpsInStoredUnit(
+        [{ ...save, value: 135, expectedUnit: 'lb' }],
+        refreshedToKg,
+        'lbs'
+      )
+    ).toEqual([{ ...save, value: 135, expectedUnit: 'lb' }]);
   });
 });

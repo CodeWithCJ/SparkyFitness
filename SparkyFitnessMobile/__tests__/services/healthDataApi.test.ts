@@ -1,5 +1,5 @@
 import {
-  syncHealthData,
+  syncHealthData as upload,
   checkServerConnection,
   HealthDataPayload,
   _fetchWithRetry as fetchWithRetry,
@@ -7,6 +7,12 @@ import {
   FETCH_TIMEOUT_MS,
   SESSION_CHUNK_SIZE,
 } from '../../src/services/api/healthDataApi';
+import {
+  countJsonValues,
+  OTHER_SOURCE_IDS_FIELD,
+  unpackSourceIds,
+  unpackWorkoutSeries,
+} from '@workspace/shared';
 import { TimeoutError } from '../../src/utils/concurrency';
 import {
   getActiveServerConfig,
@@ -341,6 +347,15 @@ describe('healthDataApi', () => {
   });
 
   describe('syncHealthData', () => {
+    const syncHealthData = async (data: HealthDataPayload) => {
+      const serverConfig = (await getActiveServerConfig())!;
+      return upload(data, {
+        serverConfig,
+        current: () => true,
+        check: () => {},
+        key: (name) => name,
+      });
+    };
     const testConfig: ServerConfig = {
       id: 'test-id',
       url: 'https://example.com',
@@ -351,6 +366,38 @@ describe('healthDataApi', () => {
       { type: 'steps', date: '2024-06-15', value: 10000 },
       { type: 'calories', date: '2024-06-15', value: 2500 },
     ];
+
+    test('uses the verified credentials and stops between chunks if the login changes', async () => {
+      mockGetActiveServerConfig.mockResolvedValue({
+        ...testConfig,
+        apiKey: 'replacement',
+      });
+      let active = true;
+      mockFetch.mockImplementation(async () => {
+        active = false;
+        return { ok: true, json: async () => ({ success: true }) };
+      });
+      const rows = Array(CHUNK_SIZE + 1).fill(testData[0]);
+      await expect(
+        upload(rows, {
+          serverConfig: testConfig,
+          key: (name) => name,
+          current: () => active,
+          check: () => {
+            if (!active) throw new Error('changed');
+          },
+        })
+      ).rejects.toThrow('changed');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://example.com/api/health-data',
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'Bearer test-api-key-12345',
+          }),
+        })
+      );
+    });
 
     test('throws error when no server config exists', async () => {
       mockGetActiveServerConfig.mockResolvedValue(null);
@@ -998,6 +1045,254 @@ describe('healthDataApi', () => {
       });
     });
 
+    describe('JSON value budget (#4789)', () => {
+      const ok = {
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ processed: [{}], errors: [] }),
+      };
+      // A new server each time, so no test sees another's answer.
+      let serverNumber = 0;
+      const useServer = (capabilities: unknown) => {
+        serverNumber += 1;
+        mockGetActiveServerConfig.mockResolvedValue({
+          ...testConfig,
+          id: `budget-${serverNumber}`,
+        });
+        mockFetch.mockImplementation((url: string) =>
+          Promise.resolve(
+            url.endsWith('/capabilities') ? capabilities : { ...ok }
+          )
+        );
+      };
+      const newServer = {
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({ recordTypes: [], features: ['packedSeries'] }),
+      };
+      const uploads = () =>
+        mockFetch.mock.calls
+          .filter(([url]) => !String(url).endsWith('/capabilities'))
+          .map(([, init]) => JSON.parse(init.body) as HealthDataPayload);
+      const at = (day: number, second: number) =>
+        new Date(Date.UTC(2026, 0, day, 15, 0, second)).toISOString();
+      const longRun = (day: number) => ({
+        type: 'ExerciseSession',
+        source: 'HealthKit',
+        source_id: `run-${day}`,
+        date: at(day, 0).slice(0, 10),
+        timestamp: at(day, 0),
+        gps_points: Array.from({ length: 2000 }, (_, i) => ({
+          t: at(day, i * 5),
+          lat: 51.5 + i / 1e5,
+          lon: -0.12 - i / 1e5,
+          alt: 30.5,
+          speed: 3.1,
+          hr: 150,
+          cad: 170,
+          power: 250,
+          gct: 240,
+          vo: 81.2,
+          stride: 110,
+          dist: i * 15,
+          hacc: 3,
+          vacc: 2,
+          course: 90,
+        })),
+        hr_samples: Array.from({ length: 1200 }, (_, i) => ({
+          t: at(day, i * 8),
+          bpm: 150,
+        })),
+        raw_data: { uuid: `run-${day}` },
+      });
+
+      test('stops before the workout POST if the profile changes during the capability check', async () => {
+        let active = true;
+        mockFetch.mockImplementationOnce(async () => {
+          await Promise.resolve();
+          active = false;
+          return newServer;
+        });
+
+        await expect(
+          upload([longRun(1)], {
+            serverConfig: { ...testConfig, id: 'switch-during-check' },
+            key: (name) => name,
+            importKey: (name) => name,
+            current: () => active,
+            check: () => {
+              if (!active) throw new Error('changed');
+            },
+          })
+        ).rejects.toThrow('changed');
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        expect(uploads()).toEqual([]);
+      });
+
+      test('sends long GPS workouts under the usual firewall limit', async () => {
+        useServer(newServer);
+        const runs = [longRun(1), longRun(2)];
+        expect(countJsonValues(runs[0])).toBeGreaterThan(30_000);
+
+        await syncHealthData(runs);
+
+        for (const body of uploads()) {
+          expect(countJsonValues(body)).toBeLessThan(1000);
+        }
+        expect(uploads().flat().map(unpackWorkoutSeries)).toEqual(runs);
+      });
+
+      test.each([
+        ['an older server', { ok: false, status: 404 }],
+        ['a server without the feature', { ...ok }],
+        ['a failed check', { ok: false, status: 502 }],
+      ])('sends plain lists to %s', async (_name, capabilities) => {
+        useServer(capabilities);
+        const run = longRun(1);
+        await syncHealthData([run]);
+        expect(uploads()).toEqual([[run]]);
+      });
+
+      test('packs as soon as the server has been updated', async () => {
+        useServer({ ok: false, status: 404 });
+        await syncHealthData([longRun(1)]);
+        expect(uploads().flat()[0]).toHaveProperty('gps_points');
+
+        mockFetch.mockClear();
+        mockFetch.mockImplementation((url: string) =>
+          Promise.resolve(url.endsWith('/capabilities') ? newServer : ok)
+        );
+        await syncHealthData([longRun(1)]);
+        expect(uploads().flat()[0]).toHaveProperty('gps_points_packed');
+      });
+
+      const summaryRuns = Array.from({ length: 28 }, (_, i) => ({
+        type: 'ExerciseSession',
+        source: 'HealthKit',
+        source_id: `run, ${i}`,
+        date: at(i + 1, 0).slice(0, 10),
+        timestamp: at(i + 1, 0),
+        telemetry: Object.fromEntries(
+          Array.from({ length: 40 }, (_v, k) => [`k${k}`, k])
+        ),
+      })) as unknown as HealthDataPayload;
+
+      test('names the workouts of the other requests when it splits by day', async () => {
+        useServer(newServer);
+        await syncHealthData(summaryRuns);
+
+        const sent = uploads();
+        expect(sent.length).toBeGreaterThan(1);
+        const all = summaryRuns.map((run) => run.source_id);
+        for (const body of sent) {
+          expect(countJsonValues(body)).toBeLessThan(1000);
+          const own = body.map((run) => run.source_id);
+          const others = unpackSourceIds(
+            (body[0] as unknown as Record<string, unknown>)[
+              OTHER_SOURCE_IDS_FIELD
+            ]
+          );
+          expect([...own, ...others].sort()).toEqual([...all].sort());
+        }
+      });
+
+      test('splits a day of many blood pressure readings between readings', async () => {
+        useServer(newServer);
+        const readings = Array.from({ length: 84 }, (_, i) =>
+          ['systolic', 'diastolic'].map((half) => ({
+            type: `blood_pressure_${half}`,
+            source: 'HealthKit',
+            value: 120,
+            unit: 'mmHg',
+            date: at(1, 0).slice(0, 10),
+            timestamp: at(1, i),
+          }))
+        ).flat() as unknown as HealthDataPayload;
+
+        await syncHealthData(readings);
+
+        const sent = uploads();
+        expect(sent.length).toBeGreaterThan(1);
+        for (const body of sent) {
+          expect(countJsonValues(body)).toBeLessThan(1000);
+          const halves = new Map<string, number>();
+          for (const record of body) {
+            const instant = String(record.timestamp);
+            halves.set(instant, (halves.get(instant) ?? 0) + 1);
+          }
+          expect([...halves.values()].every((n) => n === 2)).toBe(true);
+        }
+        expect(sent.flat()).toHaveLength(readings.length);
+      });
+
+      test('does not split by values for a server that cannot be told', async () => {
+        useServer({ ok: false, status: 404 });
+        await syncHealthData(summaryRuns);
+        expect(uploads()).toEqual([summaryRuns]);
+      });
+
+      test('asks again after a failed check', async () => {
+        useServer({ ok: false, status: 502 });
+        await syncHealthData([longRun(1)]);
+        mockFetch.mockClear();
+        mockFetch.mockImplementation((url: string) =>
+          Promise.resolve(url.endsWith('/capabilities') ? newServer : ok)
+        );
+        await syncHealthData([longRun(1)]);
+        expect(uploads()[0][0]).toHaveProperty('gps_points_packed');
+      });
+
+      test('keeps measurement batches within the budget, in order', async () => {
+        useServer(newServer);
+        const data = Array.from({ length: 1000 }, (_, i) => ({
+          type: 'heart_rate',
+          source: 'HealthKit',
+          date: '2026-01-01',
+          timestamp: at(1, i),
+          unit: 'bpm',
+          value: i,
+        }));
+        await syncHealthData(data);
+        for (const body of uploads()) {
+          expect(countJsonValues(body)).toBeLessThanOrEqual(900);
+        }
+        expect(uploads().flat()).toEqual(data);
+      });
+
+      test('keeps body water with the weight of its day', async () => {
+        useServer(newServer);
+        const day = (type: string) =>
+          Array.from({ length: 300 }, (_, i) => ({
+            type,
+            source: 'Health Connect',
+            date: at(1, i * 86400).slice(0, 10),
+            timestamp: at(1, i * 86400),
+            value: i + 1,
+          }));
+        await syncHealthData([...day('body_water_mass'), ...day('weight')]);
+        expect(uploads().length).toBeGreaterThan(1);
+        for (const body of uploads()) {
+          const days = (type: string) =>
+            body.filter((r) => r.type === type).map((r) => r.date);
+          expect(days('body_water_mass')).toEqual(days('weight'));
+        }
+      });
+
+      test('says so when a firewall refuses the upload', async () => {
+        useServer(newServer);
+        mockFetch.mockResolvedValue({
+          ok: false,
+          status: 403,
+          text: () => Promise.resolve('<html>CrowdSec</html>'),
+        });
+        await expect(
+          syncHealthData([{ type: 'steps', date: '2026-01-01', value: 1 }])
+        ).rejects.toThrow(/firewall in front of the server/);
+        expect(uploads()).toHaveLength(1);
+      });
+    });
+
     describe('chunking', () => {
       test('sends single request for payload within chunk size', async () => {
         mockGetActiveServerConfig.mockResolvedValue(testConfig);
@@ -1174,27 +1469,29 @@ describe('healthDataApi', () => {
         );
       });
 
-      test('never splits exercise/workout for same source across chunks', async () => {
+      test('never splits one day of a source, even past every limit', async () => {
         mockGetActiveServerConfig.mockResolvedValue(testConfig);
         mockFetch.mockResolvedValue({
           ok: true,
           json: () => Promise.resolve({ success: true }),
         });
 
-        // More records than CHUNK_SIZE — must still be a single request, because
-        // the server range-deletes per source before inserting.
+        // Must still be a single request, because the server range-deletes the
+        // source's day before inserting.
         const data = Array.from({ length: CHUNK_SIZE + 500 }, (_, i) => ({
           type: 'ExerciseSession',
-          date: `2024-01-${String((i % 28) + 1).padStart(2, '0')}`,
+          date: '2024-01-01',
           value: i,
           source: 'healthkit',
         })) as HealthDataPayload;
 
         await syncHealthData(data);
 
-        // All sent in a single request despite exceeding CHUNK_SIZE
-        expect(mockFetch).toHaveBeenCalledTimes(1);
-        const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+        const uploads = mockFetch.mock.calls.filter(
+          ([url]) => !String(url).endsWith('/capabilities')
+        );
+        expect(uploads).toHaveLength(1);
+        const body = JSON.parse(uploads[0][1].body);
         expect(body).toHaveLength(CHUNK_SIZE + 500);
       });
 

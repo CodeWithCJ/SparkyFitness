@@ -8,6 +8,7 @@ import {
   suggestedExercisesQueryKey,
   bikesQueryKey,
   dailySummaryQueryKey,
+  dailySummaryRootQueryKey,
   dailySummaryRangeRootQueryKey,
   workoutSessionQueryKeyRoot,
   workoutLocationsQueryKey,
@@ -20,6 +21,7 @@ import {
   powerCurveRootQueryKey,
   zone2TrendRootQueryKey,
   fitnessTestsQueryKey,
+  hybridRaceLastAttemptQueryKeyRoot,
   injuriesQueryKey,
 } from './queryKeys';
 
@@ -51,6 +53,14 @@ export function invalidateExerciseCache(
   void queryClient.invalidateQueries({
     queryKey: [...strengthVolumeRootQueryKey],
   });
+  // Credited exercise counts toward a finished day's allowance, so the weekly
+  // budget shown on later days' summaries changes too. Marked stale only: the
+  // day and range reads below already refetch, so a screen on one of them does
+  // not fetch twice.
+  void queryClient.invalidateQueries({
+    queryKey: dailySummaryRootQueryKey,
+    refetchType: 'none',
+  });
   void queryClient.invalidateQueries({
     queryKey: dailySummaryQueryKey(entryDate),
   });
@@ -80,6 +90,10 @@ export function invalidateExerciseCache(
   void queryClient.invalidateQueries({ queryKey: ['cardioSessions'] });
   void queryClient.invalidateQueries({
     queryKey: mobilitySessionsRootQueryKey,
+  });
+  // The attempt a hybrid race is compared with is read from saved workouts.
+  void queryClient.invalidateQueries({
+    queryKey: [...hybridRaceLastAttemptQueryKeyRoot],
   });
   void queryClient.invalidateQueries({
     queryKey: ['activeWorkoutPlan'],

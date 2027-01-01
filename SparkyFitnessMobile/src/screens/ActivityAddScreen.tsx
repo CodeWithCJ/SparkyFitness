@@ -325,7 +325,7 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
 
           {/* Date row */}
-          <View className="flex-row items-center mb-4">
+          <View className="flex-row flex-wrap items-center gap-x-4 gap-y-1 mb-4">
             <DateSelectRow
               date={state.entryDate}
               onPress={() => calendarSheetRef.current?.present()}
@@ -339,10 +339,10 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
                   'activityAdd.accessibility.useYesterday',
                   { defaultValue: 'Use yesterday' }
                 )}
-                className="flex-row items-center mx-4"
+                className="flex-row items-center max-w-full"
                 onPress={() => setDate(addDays(getTodayDate(), -1))}
               >
-                <Text className="text-text-link text-sm font-medium mx-1.5">
+                <Text className="text-text-link text-sm font-medium mx-1.5 shrink">
                   {t('activityAdd.actions.useYesterday', {
                     defaultValue: 'Use Yesterday',
                   })}
@@ -355,10 +355,10 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 accessibilityLabel={t('activityAdd.accessibility.useToday', {
                   defaultValue: 'Use today',
                 })}
-                className="flex-row items-center mx-4"
+                className="flex-row items-center max-w-full"
                 onPress={() => setDate(getTodayDate())}
               >
-                <Text className="text-text-link text-sm font-medium mx-1.5">
+                <Text className="text-text-link text-sm font-medium mx-1.5 shrink">
                   {t('activityAdd.actions.useToday', {
                     defaultValue: 'Use Today',
                   })}

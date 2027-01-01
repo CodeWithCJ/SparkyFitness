@@ -125,10 +125,11 @@ const SleepBiometricTrendChart: React.FC<SleepBiometricTrendChartProps> = ({
     <View testID={testID} className="pt-1 pb-2">
       {body != null ? (
         <View
-          style={{ height: CHART_HEIGHT }}
+          testID={testID ? `${testID}-status` : undefined}
+          style={{ minHeight: CHART_HEIGHT }}
           className="justify-center items-center"
         >
-          <Text className="text-text-muted text-sm">{body}</Text>
+          <Text className="text-text-muted text-sm text-center">{body}</Text>
         </View>
       ) : (
         <>

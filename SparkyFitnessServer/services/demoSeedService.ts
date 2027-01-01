@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import { scheduleJob, type ScheduledTask } from './scheduledJobs.js';
 import type { PoolClient } from 'pg';
 import { getSystemClient } from '../db/poolManager.js';
+import { lockAccountChatsForDelete } from '../models/chatRepository.js';
 import userRepository from '../models/userRepository.js';
 import { log } from '../config/logging.js';
 import { todayInZone, addDays } from '@workspace/shared';
@@ -290,9 +291,11 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM journal_entries WHERE user_id = $1', [
     userId,
   ]);
+  await lockAccountChatsForDelete(client, userId);
   await client.query('DELETE FROM sparky_chat_history WHERE user_id = $1', [
     userId,
   ]);
+  await client.query('DELETE FROM sparky_chats WHERE user_id = $1', [userId]);
   await client.query('DELETE FROM injection_entries WHERE user_id = $1', [
     userId,
   ]);
@@ -427,6 +430,12 @@ export async function cleanDemoUserData(
     userId,
   ]);
   await client.query('DELETE FROM oral_care_sessions WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM bowel_movements WHERE user_id = $1', [
+    userId,
+  ]);
+  await client.query('DELETE FROM bowel_no_movement_days WHERE user_id = $1', [
     userId,
   ]);
   await client.query('DELETE FROM immunizations WHERE user_id = $1', [userId]);

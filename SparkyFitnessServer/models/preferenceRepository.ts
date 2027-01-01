@@ -178,6 +178,8 @@ async function updateUserPreferences(
         cycling_ftp_watts = CASE WHEN $90 THEN $89::integer ELSE cycling_ftp_watts END,
         workout_refuel_percentage = COALESCE($91, workout_refuel_percentage),
         use_garmin_step_goal = COALESCE($92, use_garmin_step_goal),
+        weekly_calorie_budget_enabled = COALESCE($93, weekly_calorie_budget_enabled),
+        weekly_calorie_budget_max_shift_percent = COALESCE($94, weekly_calorie_budget_max_shift_percent),
         updated_at = now()
       WHERE user_id = $28
       RETURNING *`,
@@ -274,6 +276,8 @@ async function updateUserPreferences(
         'cycling_ftp_watts' in preferenceData,
         preferenceData.workout_refuel_percentage,
         preferenceData.use_garmin_step_goal,
+        preferenceData.weekly_calorie_budget_enabled,
+        preferenceData.weekly_calorie_budget_max_shift_percent,
       ]
     );
     return result.rows[0];
@@ -416,6 +420,8 @@ async function upsertUserPreferences(
        cycling_ftp_watts,
        workout_refuel_percentage,
        use_garmin_step_goal,
+        weekly_calorie_budget_enabled,
+        weekly_calorie_budget_max_shift_percent,
        created_at, updated_at
      ) VALUES (
        $1, COALESCE($2, 'yyyy-MM-dd'), COALESCE($44, 'HH:mm'), COALESCE($3, 'lbs'), COALESCE($4, 'in'), COALESCE($5, 'km'),
@@ -488,6 +494,8 @@ async function upsertUserPreferences(
         $89::integer,
        COALESCE($91, 0),
        COALESCE($92, false),
+        COALESCE($93, FALSE),
+        COALESCE($94::smallint, 20),
        now(), now()
      )
      ON CONFLICT (user_id) DO UPDATE SET
@@ -582,6 +590,8 @@ async function upsertUserPreferences(
         cycling_ftp_watts = CASE WHEN $90 THEN $89::integer ELSE user_preferences.cycling_ftp_watts END,
        workout_refuel_percentage = COALESCE($91, user_preferences.workout_refuel_percentage),
        use_garmin_step_goal = COALESCE($92, user_preferences.use_garmin_step_goal),
+        weekly_calorie_budget_enabled = COALESCE($93, user_preferences.weekly_calorie_budget_enabled),
+        weekly_calorie_budget_max_shift_percent = COALESCE($94, user_preferences.weekly_calorie_budget_max_shift_percent),
        updated_at = now()
      RETURNING *`,
       [
@@ -677,6 +687,8 @@ async function upsertUserPreferences(
         'cycling_ftp_watts' in preferenceData,
         preferenceData.workout_refuel_percentage,
         preferenceData.use_garmin_step_goal,
+        preferenceData.weekly_calorie_budget_enabled,
+        preferenceData.weekly_calorie_budget_max_shift_percent,
       ]
     );
     return result.rows[0];

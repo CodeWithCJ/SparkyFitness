@@ -85,6 +85,7 @@ interface BiometricsRow {
 }
 
 interface CustomCategoryRow {
+  is_archived?: boolean;
   id: string;
   name: string;
   measurement_type: string;
@@ -348,7 +349,7 @@ export function buildCheckinTools(userId: string, tz: string) {
     sparky_manage_checkin: tool({
       description: `Health tracking: weight, steps, body measurements, mood (with optional energy and focus), sleep, fasting, custom metrics.
 
-Actions:
+Actions ("?" = optional, always send the rest; entry_date is today unless the user names a day):
 - log_biometrics(entry_date, weight?, steps?, height?, neck?, waist?, hips?, body_fat?, muscle_mass?, bone_mass?, body_water?, bmr?, weight_unit?:"kg"|"lbs", height_unit?:"cm"|"in", measurements_unit?:"cm"|"in")
 - log_mood(entry_date?, mood_value?:1-10, energy_value?:1-5, focus_value?:1-5, notes?, mood_tags?) -- each call logs a NEW check-in (several per day are fine); every field is optional but at least one is required
 - log_sleep(entry_date, duration_seconds?, sleep_score?:0-100, bedtime?, wake_time?, source?)
@@ -432,8 +433,9 @@ Actions:
               );
               const category = categories.find(
                 (cat: CustomCategoryRow) =>
+                  !cat.is_archived &&
                   String(cat.name).toLowerCase() ===
-                  args.category_name.toLowerCase()
+                    args.category_name.toLowerCase()
               );
               if (!category) {
                 return ERRORS.VALIDATION(
@@ -467,6 +469,7 @@ Actions:
                 created_at?: string | Date;
               }
               const categories = rows
+                .filter((cat: CustomCategoryRow) => !cat.is_archived)
                 .map((row: CustomCategoryRow) => ({
                   id: row.id,
                   category_name: row.name,

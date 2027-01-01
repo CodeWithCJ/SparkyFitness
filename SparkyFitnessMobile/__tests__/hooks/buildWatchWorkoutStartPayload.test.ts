@@ -91,6 +91,28 @@ describe('buildWatchWorkoutStartPayload set kinds', () => {
     expect(sets.map((s) => s.restSeconds)).toEqual([90, 0, 90]);
   });
 
+  it('takes no rest between the parts of a split clock workout', () => {
+    const session = sessionWith('weight_reps', { rest_time: 90 });
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useActiveWorkoutStore.setState({
+        workoutFormat: 'for_time',
+        splitClockEnabled: true,
+      });
+    });
+    const payload = buildWatchWorkoutStartPayload(
+      session,
+      ((_key: string, opts?: { defaultValue?: string }) =>
+        opts?.defaultValue ?? '') as never,
+      Date.now()
+    );
+    expect(payload.splitClock).toBe(true);
+    expect(payload.exercises[0].sets[0]).toMatchObject({
+      restSeconds: 0,
+      restAfterSeconds: 0,
+    });
+  });
+
   it('marks a carry and sends its distance in km', () => {
     const set = firstSet(
       sessionWith('weight_distance', { weight: 40, distance: 0.03 })

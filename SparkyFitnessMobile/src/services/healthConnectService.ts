@@ -36,6 +36,17 @@ export const requestGrantedHealthPermissions =
   HealthConnect.requestGrantedHealthPermissions;
 export const ensureHistoryReadPermission =
   HealthConnect.ensureHistoryReadPermission;
+// Preview reads each record type directly. A workout's extra sync permissions
+// (e.g. cadence) are not needed to display the number of sessions.
+export const getReadableRecordTypes = async (): Promise<Set<string> | null> => {
+  const grants = await HealthConnect.getGrantedHealthPermissions();
+  return new Set(
+    grants
+      .filter((grant) => grant.accessType === 'read')
+      .map((grant) => grant.recordType)
+  );
+};
+
 export const readHealthRecords = HealthConnect.readHealthRecords;
 export const readHealthRecordsDetailed =
   HealthConnect.readHealthRecordsDetailed;
@@ -110,7 +121,7 @@ export const loadStringPreference =
 export const saveSyncDuration = HealthConnectPreferences.saveSyncDuration;
 export const loadSyncDuration = HealthConnectPreferences.loadSyncDuration;
 export const refreshEnabledMetricPermissions = async (
-  healthMetricStates: HealthMetricStates,
+  healthMetricStates: HealthMetricStates | null,
   writebackStates: Record<string, boolean> | null = {}
 ): Promise<boolean> =>
   migrateEnabledMetricPermissionsIfNeeded({
@@ -151,11 +162,17 @@ export const setupBackgroundDeliveryForEnabledMetrics =
 export const subscribeToEnabledMetricChanges =
   (_onDataAvailable: () => void): (() => void) =>
   () => {};
-export const refreshSubscriptions = (): void => {};
+export const refreshSubscriptions = (
+  _owner: WritebackAccount | null,
+  _change?: { recordType: string; enabled: boolean }
+): void => {};
 export const cleanupAllSubscriptions = (): void => {};
 export const disableAllBackgroundDelivery = async (): Promise<boolean> => true;
-export const startObservers = (_onDataAvailable: () => void): void => {};
-export const stopObservers = (): void => {};
+export const startObservers = (
+  _onDataAvailable: () => void,
+  _owner?: WritebackAccount
+): void => {};
+export const stopObservers = (_reason?: 'disabled' | 'unmount'): void => {};
 
 export const syncHealthData = (
   syncDuration: SyncDuration,

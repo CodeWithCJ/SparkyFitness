@@ -20,6 +20,7 @@ import {
   applyExerciseCalorieBurnDedup,
   deviceProjectionTotalOf,
   projectionExtraKcal,
+  weeklyBudgetShiftKcal,
   resolveBmrInputs,
   resolveDeviceProjectionSnapshot,
   sumFoodEntryCalories,
@@ -27,6 +28,7 @@ import {
 import type {
   CalorieCyclingDay,
   ExerciseSessionResponse,
+  WeeklyCalorieBudgetDay,
   LactationEnergy,
   MacroGrams,
   WorkoutRefuelDay,
@@ -242,6 +244,7 @@ export async function getDailySummary({
     userPreferences: dayPreferences,
     measurements,
     extraGoalKcal: projectionExtraKcal(adjustedGoals),
+    weeklyBudgetShiftKcal: weeklyBudgetShiftKcal(adjustedGoals),
     adaptiveTdeeKcal: adaptiveTdeeForEstimateOf(adjustedGoals),
     includeExtraGoalKcalInEstimate: actorUserId === targetUserId,
     includeAdaptiveTdeeInEstimate:
@@ -270,6 +273,9 @@ export async function getDailySummary({
       Number(adjustedGoalData?.[nutrient] ?? 0) !==
       Number(rawGoalData?.[nutrient] ?? 0)
   );
+
+  const weeklyBudget =
+    adjustedGoalData?.weekly_calorie_budget as WeeklyCalorieBudgetDay;
 
   const computedAdjustedGoals: {
     calories: number;
@@ -328,6 +334,17 @@ export async function getDailySummary({
     ...(adjustedGoalData?.calorie_cycling
       ? {
           calorieCycling: adjustedGoalData.calorie_cycling as CalorieCyclingDay,
+        }
+      : {}),
+    // The weekly calorie budget on this day, when switched on for it. Its
+    // target is the day's goal in the balance, which Device Projection may
+    // have moved, so the card and the Diary show the same number.
+    ...(weeklyBudget
+      ? {
+          weeklyCalorieBudget: {
+            ...weeklyBudget,
+            target: calorieBalance.goal,
+          },
         }
       : {}),
     // Extra calories while breastfeeding (#1929); no birth date in it.

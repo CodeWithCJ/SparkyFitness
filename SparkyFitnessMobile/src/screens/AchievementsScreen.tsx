@@ -21,8 +21,8 @@ import TodayTab from '../components/achievements/TodayTab';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import ServerGate from '../components/ServerGate';
 import StatusView from '../components/StatusView';
+import { achievementsQueryKeyRoot } from '../hooks/queryKeys';
 import {
-  achievementsQueryKeyRoot,
   useAchievements,
   useAchievementsStatus,
 } from '../hooks/useAchievements';

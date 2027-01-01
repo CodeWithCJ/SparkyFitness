@@ -54,6 +54,7 @@ import {
   UpdateCheckInMeasurementsRequest,
   UpdateCustomMeasurementsRequest,
   ageFromDateOfBirth,
+  isMetricStoredCustomUnit,
   isRawSeriesCategory,
   withoutHiddenCategories,
 } from '@workspace/shared';
@@ -211,7 +212,9 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       withoutHiddenCategories(
         allCustomCategories,
         hiddenCustomCategories
-      ).filter((category) => !isRawSeriesCategory(category)),
+      ).filter(
+        (category) => !category.is_archived && !isRawSeriesCategory(category)
+      ),
     [allCustomCategories, hiddenCustomCategories]
   );
   // Form values come from what was actually recorded on the selected date;
@@ -272,8 +275,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     useState(true);
 
   const shouldConvertCustomMeasurement = useCallback((unit: string) => {
-    const convertibleUnits = ['kg', 'lbs', 'st_lbs', 'cm', 'inches', 'ft_in'];
-    return convertibleUnits.includes(unit.toLowerCase());
+    return isMetricStoredCustomUnit(unit);
   }, []);
 
   // Keep just the user's edits. Background check-ins can refresh every other
@@ -340,45 +342,106 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const setBodyFatPercentage = (value: string) =>
     edit('bodyFatPercentage', value);
 
-  const { derivedCustomValues, derivedCustomNotes } = useMemo(() => {
-    const newCustomValues: Record<string, string> = {};
-    const newCustomNotes: Record<string, string> = {};
+  const { derivedCustomValues, derivedCustomNotes, derivedCustomUnits } =
+    useMemo(() => {
+      const newCustomValues: Record<string, string> = {};
+      const newCustomNotes: Record<string, string> = {};
+      const newCustomUnits: Record<string, string> = {};
 
-    if (
-      existingCustom &&
-      existingCustom.length > 0 &&
-      customCategories &&
-      customCategories.length > 0
-    ) {
-      existingCustom.forEach((measurement: CustomMeasurementsResponse) => {
-        const category = customCategories.find(
-          (c) => c.id === measurement.category_id
-        );
-        if (category && category.frequency !== 'Unlimited') {
-          if (category.data_type === 'numeric') {
-            // Keep value in Metric (cm/kg) as stored in DB. UnitInput handles preferred display.
-            newCustomValues[measurement.category_id] =
-              measurement.value !== null && measurement.value !== undefined
-                ? measurement.value.toString()
-                : '';
-          } else {
-            newCustomValues[measurement.category_id] =
-              measurement.value?.toString() || '';
+      if (
+        existingCustom &&
+        existingCustom.length > 0 &&
+        customCategories &&
+        customCategories.length > 0
+      ) {
+        existingCustom.forEach((measurement: CustomMeasurementsResponse) => {
+          const category = customCategories.find(
+            (c) => c.id === measurement.category_id
+          );
+          if (category && category.frequency !== 'Unlimited') {
+            if (category.data_type === 'numeric') {
+              // Keep value in Metric (cm/kg) as stored in DB. UnitInput handles preferred display.
+              newCustomValues[measurement.category_id] =
+                measurement.value !== null && measurement.value !== undefined
+                  ? measurement.value.toString()
+                  : '';
+            } else {
+              newCustomValues[measurement.category_id] =
+                measurement.value?.toString() || '';
+            }
+            newCustomNotes[measurement.category_id] = measurement.notes || '';
+            const readingUnit = measurement.custom_categories?.measurement_type;
+            if (typeof readingUnit === 'string') {
+              newCustomUnits[measurement.category_id] = readingUnit;
+            }
           }
-          newCustomNotes[measurement.category_id] = measurement.notes || '';
-        }
-      });
-    }
-    return {
-      derivedCustomValues: newCustomValues,
-      derivedCustomNotes: newCustomNotes,
-    };
-  }, [existingCustom, customCategories]);
+        });
+      }
+      return {
+        derivedCustomValues: newCustomValues,
+        derivedCustomNotes: newCustomNotes,
+        derivedCustomUnits: newCustomUnits,
+      };
+    }, [existingCustom, customCategories]);
 
+  const customCategoriesById = useMemo(
+    () => new Map(customCategories.map((c) => [c.id, c])),
+    [customCategories]
+  );
   const isCustomLoaded =
     existingCustom !== undefined && customCategories.length > 0;
-  const [customValues, setCustomValues, markValuesSent, dropSentValue] =
+  const [customValues, setCustomValuesRaw, markValuesSent, dropSentValue] =
     useFieldDrafts(derivedCustomValues, selectedDate, isCustomLoaded);
+  const nextDraftUnitRev = useRef(0);
+  // Covers the custom saves too: a second Save would mark newer text as sent.
+  const submittingDays = useRef(new Set<string>());
+  const [customDraftUnitsByDate, setCustomDraftUnitsByDate] = useState<
+    Record<string, Record<string, { unit: string; rev: number }>>
+  >({});
+  const setCustomValues = useCallback(
+    (next: React.SetStateAction<Record<string, string>>) => {
+      const resolved = typeof next === 'function' ? next(customValues) : next;
+      setCustomValuesRaw(resolved);
+      setCustomDraftUnitsByDate((prevByDate) => {
+        const prevUnits = prevByDate[selectedDate] ?? {};
+        const nextUnits: Record<string, { unit: string; rev: number }> = {
+          ...prevUnits,
+        };
+        const isPendingSave = submittingDays.current.has(dayKey);
+        let changed = false;
+        for (const [id, nextVal] of Object.entries(resolved)) {
+          const prevVal = customValues[id] ?? '';
+          const baseVal = derivedCustomValues[id] ?? '';
+          if (nextVal === '' || (nextVal === baseVal && !isPendingSave)) {
+            if (id in nextUnits) {
+              delete nextUnits[id];
+              changed = true;
+            }
+          } else if (nextVal !== prevVal) {
+            const cat = customCategoriesById.get(id);
+            if (cat && typeof cat.measurement_type === 'string') {
+              nextUnits[id] = {
+                unit: cat.measurement_type,
+                rev: ++nextDraftUnitRev.current,
+              };
+              changed = true;
+            }
+          }
+        }
+        return changed
+          ? { ...prevByDate, [selectedDate]: nextUnits }
+          : prevByDate;
+      });
+    },
+    [
+      customValues,
+      dayKey,
+      derivedCustomValues,
+      customCategoriesById,
+      selectedDate,
+      setCustomValuesRaw,
+    ]
+  );
   const [customNotes, setCustomNotes, markNotesSent, dropSentNote] =
     useFieldDrafts(derivedCustomNotes, selectedDate, isCustomLoaded);
 
@@ -387,7 +450,11 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const latestCustom = useRef(
     new Map<
       string,
-      { values: Record<string, string>; notes: Record<string, string> }
+      {
+        values: Record<string, string>;
+        notes: Record<string, string>;
+        units: Record<string, string>;
+      }
     >()
   );
   useEffect(() => {
@@ -395,10 +462,9 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     latestCustom.current.set(dayKey, {
       values: derivedCustomValues,
       notes: derivedCustomNotes,
+      units: derivedCustomUnits,
     });
   });
-  // Covers the custom saves too: a second Save would mark newer text as sent.
-  const submittingDays = useRef(new Set<string>());
 
   // Latest recorded values (on or before the selected date), shown as input
   // placeholders so past measurements give context without being resubmitted.
@@ -508,13 +574,12 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       // when it lacks the category.
       const rawSeries = isRawSeriesCategory(m.custom_categories);
       if (rawSeries && !isManualSeriesRow(m)) return;
-      const category = rawSeries
-        ? (allCustomCategories.find((c) => c.id === m.category_id) ??
-          (m.custom_categories && {
-            ...m.custom_categories,
-            id: m.category_id,
-          }))
-        : customCategories.find((c) => c.id === m.category_id);
+      const category =
+        allCustomCategories.find((c) => c.id === m.category_id) ??
+        (m.custom_categories && {
+          ...m.custom_categories,
+          id: m.category_id,
+        });
       allMeasurements.push({
         id: m.id,
         entry_date: m.entry_date.toString(),
@@ -620,7 +685,6 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     defaultMeasurementUnit,
     formatDateInUserTimezone,
     allCustomCategories,
-    customCategories,
     hiddenCustomCategories,
   ]);
 
@@ -760,6 +824,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       const hourlyTimestamp = hourlyDateTime.toISOString();
 
       const categoryMap = new Map(customCategories.map((c) => [c.id, c]));
+      const submittedDraftUnits = customDraftUnitsByDate[selectedDate] ?? {};
 
       // A Yes / No note typed with no answer has no value entry; include it so
       // the person is told it was not saved.
@@ -784,11 +849,13 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
           const latest = latestCustom.current.get(dayKey) ?? {
             values: derivedCustomValues,
             notes: derivedCustomNotes,
+            units: derivedCustomUnits,
           };
-          const inputValue =
-            typedValue !== (derivedCustomValues[categoryId] || '')
-              ? typedValue
-              : (latest.values[categoryId] ?? '');
+          const valueEdited =
+            typedValue !== (derivedCustomValues[categoryId] || '');
+          const inputValue = valueEdited
+            ? typedValue
+            : (latest.values[categoryId] ?? '');
           const note =
             (customNotes[categoryId] || '') !==
             (derivedCustomNotes[categoryId] || '')
@@ -834,13 +901,23 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
           if (!inputValue && !note) return;
 
           const isHourly = category.frequency === 'Hourly';
+          const draftMeta = valueEdited
+            ? submittedDraftUnits[categoryId]
+            : undefined;
+          const expectedUnit =
+            draftMeta?.unit ??
+            (valueEdited ? undefined : latest.units[categoryId]) ??
+            category.measurement_type;
 
-          const customMeasurementData: UpdateCustomMeasurementsRequest = {
+          const customMeasurementData: UpdateCustomMeasurementsRequest & {
+            expected_unit?: string;
+          } = {
             category_id: categoryId,
             notes: note,
             entry_date: selectedDate,
             entry_hour: isHourly ? currentHour : null,
             entry_timestamp: isHourly ? hourlyTimestamp : currentTimestamp,
+            expected_unit: expectedUnit,
           };
 
           if (category.data_type === 'numeric') {
@@ -854,7 +931,19 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
             customMeasurementData.value = inputValue;
           }
 
-          return saveCustomMeasurement(customMeasurementData);
+          const saved = await saveCustomMeasurement(customMeasurementData);
+          if (draftMeta !== undefined) {
+            setCustomDraftUnitsByDate((prevByDate) => {
+              const prevUnits = prevByDate[selectedDate];
+              if (!prevUnits || prevUnits[categoryId]?.rev !== draftMeta.rev) {
+                return prevByDate;
+              }
+              const nextUnits = { ...prevUnits };
+              delete nextUnits[categoryId];
+              return { ...prevByDate, [selectedDate]: nextUnits };
+            });
+          }
+          return saved;
         });
 
       // All of them, so the day stays locked while any is still out.

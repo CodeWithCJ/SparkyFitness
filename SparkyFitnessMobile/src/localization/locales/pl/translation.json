@@ -104,7 +104,29 @@
       "turkish": "Turecki",
       "korean": "한국어",
       "czech": "Čeština",
-      "bulgarian": "Български"
+      "bulgarian": "Български",
+      "arabic": "العربية",
+      "catalan": "Català",
+      "danish": "Dansk",
+      "greek": "Ελληνικά",
+      "persian": "فارسی",
+      "finnish": "Suomi",
+      "gusii": "Ekegusii",
+      "hebrew": "עברית",
+      "croatian": "Hrvatski",
+      "indonesian": "Bahasa Indonesia",
+      "japanese": "日本語",
+      "kazakh": "Қазақ тілі",
+      "portuguese": "Português",
+      "romanian": "Română",
+      "slovak": "Slovenčina",
+      "slovenian": "Slovenščina",
+      "serbian": "Српски",
+      "swedish": "Svenska",
+      "tamil": "தமிழ்",
+      "telugu": "తెలుగు",
+      "ukrainian": "Українська",
+      "vietnamese": "Tiếng Việt"
     },
     "lastSynced": "Ostatnia synchronizacja: {{time}}",
     "addServer": "Dotknij, aby dodać serwer",
@@ -352,7 +374,9 @@
         "guidedCountdown": "odliczanie prowadzone",
         "bedtimeReminder": "sen, wyciszenie, pora snu",
         "chatTimestamps": "data, czas, zegar, historia, sparky, trener",
-        "dashboardNutrients": "karta składników odżywczych, makroskładniki, sól, sód, cukier, tłuszcze nasycone, niestandardowe składniki odżywcze"
+        "dashboardNutrients": "karta składników odżywczych, makroskładniki, sól, sód, cukier, tłuszcze nasycone, niestandardowe składniki odżywcze",
+        "injuries": "ból regeneracja kontuzja obciążenie",
+        "workoutRefuel": "trening uzupełnienie bieg węglowodany adaptacyjne"
       }
     },
     "groups": {
@@ -1211,7 +1235,8 @@
         "health": "Zdrowie",
         "progress": "Postęp"
       },
-      "socialSubtitle": "Udostępniaj treningi i posiłki oraz obserwuj innych"
+      "socialSubtitle": "Udostępniaj treningi i posiłki oraz obserwuj innych",
+      "injuriesSubtitle": "Oceny bólu obok biegów i treningu siłowego"
     },
     "duplicateExercise": "Zduplikuj ćwiczenie",
     "symptomLog": "Zapis objawu",
@@ -1362,7 +1387,8 @@
     "toothbrushing": "Szczotkowanie zębów",
     "exercise": "Ćwiczenie",
     "waistCircumference": "Obwód talii",
-    "medications": "Leki"
+    "medications": "Leki",
+    "skinTemperature": "Temperatura skóry"
   },
   "healthCategories": {
     "Common": "Ogólne",
@@ -1914,6 +1940,14 @@
       "howText": "Mleko to około 500 kcal dziennie w pierwszych 6 miesiącach i około 400 kcal od 6 do 12 miesiąca; połowa tej wartości, gdy dziecko dostaje też inne pokarmy lub mieszankę. Utrata masy ciała nie jest odejmowana, ponieważ Twój cel masy ciała już ją uwzględnia. Gdy Twój cel wynika ze zmierzonego wydatku energetycznego, mleko jest już wliczone. To szacunek, a nie porada medyczna. Skonsultuj się z położną lub lekarzem.",
       "override": "Użyj własnej wartości ({{unit}} dziennie)",
       "overrideHint": "Pozostaw puste, aby użyć wyliczonej wartości. Maksymalnie 1500 kcal."
+    },
+    "workoutRefuel": {
+      "title": "Uzupełnienie po treningu",
+      "hint": "Dodaje część zapisanych danego dnia treningów do celu kalorycznego w postaci węglowodanów. Całodniowe kalorie aktywne z zegarka nie są liczone. Zmiany obowiązują od dzisiaj; wcześniejsze dni zachowują dotychczasowe ustawienie.",
+      "amount": "Ile dodać z powrotem",
+      "effect": "Przykład: przy {{workouts}} treningach po {{workout}} {{unit}} tygodniowo, {{percentage}}% dodaje {{added}} {{unit}} w każdym dniu treningowym. Zjedzenie tej wartości oznacza utratę o około {{rate}} {{rateUnit}} mniej tygodniowo.",
+      "unavailable": "Przy Twoich bieżących ustawieniach nic nie zmienia. Działa z celami adaptacyjnymi; cele dynamiczne, procentowe i z urządzenia już dodają aktywność, a cele stałe pozostają bez zmian.",
+      "pausedCycling": "Wstrzymane, gdy włączone jest cyklowanie kalorii, ponieważ cyklowanie już przydziela niektórym dniom więcej."
     }
   },
   "dashboardSettings": {
@@ -4228,7 +4262,8 @@
     "surplusEstimate": "Szacowana nadwyżka: {{surplus}} {{unit}}",
     "deficitEstimateNote": "Uwzględnia spalanie spoczynkowe. Zgrubny szacunek przy {{kcalPerKg}} kcal na kg. To nie porada medyczna.",
     "deficitEstimateTodayNote": "Uwzględnia spalanie spoczynkowe. Szacunek na cały dzień, jeśli nie zjesz już nic więcej. Zgrubny szacunek przy {{kcalPerKg}} kcal na kg. To nie porada medyczna.",
-    "deficitEstimateInfoLabel": "O tym szacunku"
+    "deficitEstimateInfoLabel": "O tym szacunku",
+    "workoutRefuel": "+{{amount}} {{unit}} z Twoich treningów"
   },
   "dateRange": {
     "removeTitle": "Wybierz zakres dat do usunięcia",
@@ -6012,7 +6047,8 @@
       "chooseFromLibrary": "Wybierz z biblioteki",
       "setAsMain": "Ustaw jako główne",
       "remove": "Usuń",
-      "photo": "Zdjęcie"
+      "photo": "Zdjęcie",
+      "viewPhoto": "Zobacz zdjęcie"
     },
     "labels": {
       "main": "Główne"
@@ -8821,7 +8857,13 @@
       "minimum": "Min. {{value}}",
       "runningPace": "Tempo biegu {{value}}, bez okrążeń rozgrzewki, regeneracji i wyciszenia",
       "zone2Share": "Podczas biegu: {{inZone}}% w strefie 2 ({{lower}}–{{upper}} bpm), {{above}}% powyżej i {{below}}% poniżej.",
-      "rpm": "{{value}} rpm"
+      "rpm": "{{value}} rpm",
+      "zone2Trend": {
+        "title": "Bieganie w strefie 2, ostatnie 12 tygodni",
+        "latest": "Tydzień od {{week}}: {{inZone}}% w strefie 2, {{above}}% powyżej, {{below}}% poniżej",
+        "chartA11y": "Udział biegania w strefie 2 w każdym z ostatnich 12 tygodni",
+        "note": "Tylko odcinki biegowe, w porównaniu z Twoją bieżącą strefą 2 ({{lower}}–{{upper}} bpm). Biegi bez oznaczonych odcinków są pomijane."
+      }
     },
     "consistency": {
       "title": "Systematyczność treningów",
@@ -12452,7 +12494,8 @@
       "lh": "LH",
       "progesterone": "Progesteron",
       "prolactin": "Prolaktyna",
-      "tpo_antibodies": "Przeciwciała anty-TPO"
+      "tpo_antibodies": "Przeciwciała anty-TPO",
+      "glucose": "Glukoza"
     },
     "rangeFromReport": "Użyj zakresu wydrukowanego na wyniku. Zostanie zapisany z tym wynikiem.",
     "import": {
@@ -12500,7 +12543,8 @@
       "marker": "Wskaźnik",
       "readAs": "Na wyniku: {{text}}",
       "valueInvalid": "Wpisz wynik jako liczbę.",
-      "changeMarkerFor": "Zmień wskaźnik, obecnie {{name}}"
+      "changeMarkerFor": "Zmień wskaźnik, obecnie {{name}}",
+      "dateNotRead": "Nie udało się odczytać daty badania, więc przyjęto dzisiejszą. Sprawdź ją względem raportu."
     },
     "moreActions": "Więcej działań",
     "deleteMarker": "Usuń wskaźnik i wszystkie wyniki",
@@ -12521,6 +12565,64 @@
     "sex": {
       "female": "kobieta",
       "male": "mężczyzna"
+    },
+    "fasting": {
+      "unknown": "Nie zapisano",
+      "yes": "Na czczo",
+      "no": "Nie na czczo",
+      "label": "Pobrane na czczo?",
+      "reportLabel": "Czy te próbki pobrano na czczo?",
+      "all": "Wszystkie",
+      "rowHint": "Raport oznacza część wyników jako pobrane na czczo lub nie; są zapisywane w ten sposób. Wybór powyżej dotyczy każdego wyniku."
+    },
+    "merge": {
+      "done_one": "Przeniesiono {{count}} wynik do {{name}}",
+      "done_other": "Moved {{count}} results to {{name}}",
+      "done_few": "Przeniesiono {{count}} wyniki do {{name}}",
+      "done_many": "Przeniesiono {{count}} wyników do {{name}}",
+      "previewMoved_one": "{{count}} wynik zostanie przeniesiony do {{name}}.",
+      "previewMoved_other": "{{count}} results will move to {{name}}.",
+      "previewMoved_few": "{{count}} wyniki zostaną przeniesione do {{name}}.",
+      "previewMoved_many": "{{count}} wyników zostanie przeniesionych do {{name}}.",
+      "unitConflict_one": "{{count}} wynik jest w jednostce {{unit}}, innej jednostce. Nie jest przeliczany, a wykres pokazuje jedną jednostkę naraz.",
+      "unitConflict_other": "{{count}} results are in {{unit}}, another unit. They are not converted, and the chart shows one unit at a time.",
+      "unitConflict_few": "{{count}} wyniki są w jednostce {{unit}}, innej jednostce. Nie są przeliczane, a wykres pokazuje jedną jednostkę naraz.",
+      "unitConflict_many": "{{count}} wyników jest w jednostce {{unit}}, innej jednostce. Nie są przeliczane, a wykres pokazuje jedną jednostkę naraz.",
+      "sameDay": "W tych dniach będzie więcej niż jeden wynik: {{days}}. Dodatkowe możesz potem usunąć.",
+      "cannotUndo": "Tej operacji nie można cofnąć.",
+      "confirm": "Scal",
+      "preview": "Podgląd",
+      "withThis": "Scal ten wskaźnik z innym",
+      "failed": "Scalanie mogło się nie zakończyć. Twoje wskaźniki zostały odświeżone; sprawdź je przed ponowną próbą.",
+      "into": "Scal {{name}} z…"
+    },
+    "rename": {
+      "title": "Zmień nazwę wskaźnika",
+      "name": "Nazwa",
+      "taken": "Masz już wskaźnik o tej nazwie.",
+      "mergeInstead": "Zamiast tego je scal",
+      "failed": "Nie udało się zmienić nazwy wskaźnika.",
+      "builtinHint": "Tylko Ty widzisz tę nazwę. Raporty, które ją drukują, są dopasowywane do tego wskaźnika.",
+      "reset": "Użyj „{{name}}”"
+    },
+    "byDate": {
+      "days": "Dni z wynikami",
+      "limit": "Wyświetlane są Twoje 5000 najnowszych wyników. Starsze dni nie są wymienione.",
+      "unknownMarker": "Nieznany wskaźnik"
+    },
+    "view": {
+      "byMarker": "Wg wskaźnika",
+      "byDate": "Wg daty"
+    },
+    "move": {
+      "done": "Przeniesiono do {{name}}",
+      "title": "Przenieś wynik",
+      "description": "Przenieś {{value}} z dnia {{date}} do innego wskaźnika. Jego jednostka i zakres pozostaną bez zmian.",
+      "to": "Przenieś do",
+      "pick": "Wybierz wskaźnik",
+      "confirm": "Przenieś",
+      "failed": "Nie udało się przenieść wyniku.",
+      "oldServer": "Twój serwer jest za stary, aby przenosić wyniki. Zaktualizuj go i spróbuj ponownie."
     }
   },
   "actionTags": {
@@ -13450,7 +13552,9 @@
     },
     "routines": {
       "title": "Rutyny",
-      "description": "Zaplanowane nawyki do odhaczenia, takie jak mycie zębów czy pielęgnacja skóry, z przypomnieniami i seriami. Gdy funkcja jest wyłączona, przypomnienia o rutynach są wstrzymane i wracają po jej włączeniu."
+      "description": "Zaplanowane nawyki do odhaczenia, takie jak mycie zębów czy pielęgnacja skóry, z przypomnieniami i seriami. Gdy funkcja jest wyłączona, przypomnienia o rutynach są wstrzymane i wracają po jej włączeniu.",
+      "setupAction": "Dodaj rutynę",
+      "setupNote": "Rutyny to własne pomiary Tak / Nie. Dodawaj je i edytuj w Ustawienia → Własne pomiary."
     },
     "recipesTab": {
       "title": "Karta Przepisy",
@@ -13474,6 +13578,9 @@
     "repCounting": {
       "title": "Liczenie powtórzeń (beta)",
       "description": "Licz powtórzenia kamerą i naucz aplikację własnego ruchu. Zawsze potwierdzasz liczbę."
+    },
+    "injuries": {
+      "description": "Śledź kontuzję za pomocą ocen bólu od 0 do 10 obok swoich biegów i treningów siłowych."
     }
   },
   "offline": {
@@ -14617,8 +14724,10 @@
       "loadFailed": "Nie udało się wczytać historii wyników.",
       "empty": "Brak wyników dla tego okresu.",
       "tapHint": "Przytrzymaj dzień, aby zobaczyć jego wynik",
-      "showDailyValues": "Pokazuj dzienne wartości",
-      "hideDailyValues": "Ukryj dzienne wartości"
+      "showDailyValues": "Pokaż wartości dzienne",
+      "hideDailyValues": "Ukryj dzienne wartości",
+      "jump": "Przejdź do historii",
+      "refreshFailed": "Nie udało się odświeżyć historii regeneracji. Wyświetlono ostatnio wczytane wartości."
     },
     "scoreStages": {
       "recovery": {
@@ -14683,7 +14792,30 @@
     "morningProvisionalExplain": "Ta wartość może się zmienić podczas synchronizacji danych snu.",
     "morningHistoryExplain": "Dni bez zapisanej wartości są przeliczane na podstawie najnowszych zsynchronizowanych danych.",
     "weeklyBreathingContext": "Twoja częstość oddechów ostatniej nocy była znacznie powyżej normy. To ogranicza wynik z 7 nocy; nie jest to diagnoza.",
-    "weeklyTemperatureContext": "Twoja temperatura skóry była znacznie powyżej normy przez dwie noce z rzędu. To ogranicza wynik z 7 nocy; nie jest to diagnoza."
+    "weeklyTemperatureContext": "Twoja temperatura skóry była znacznie powyżej normy przez dwie noce z rzędu. To ogranicza wynik z 7 nocy; nie jest to diagnoza.",
+    "strainComparison": {
+      "scale": "Oba wyniki używają skali 0–100 i są obliczane osobno.",
+      "noRecovery": "Brak ocen porannej regeneracji w tym okresie.",
+      "show": "Porównaj z obciążeniem",
+      "tapHint": "Przytrzymaj dzień, aby zobaczyć oba wyniki",
+      "loading": "Wczytywanie dziennego obciążenia…",
+      "refreshFailed": "Nie udało się odświeżyć dziennego obciążenia.",
+      "loadFailed": "Nie udało się wczytać obciążenia dla tego okresu.",
+      "noStrain": "Brak dziennych ocen obciążenia w tym okresie.",
+      "dayValues": "{{date}} · Poranna regeneracja: {{recovery}} · Obciążenie: {{strain}}"
+    },
+    "vitalTrend": {
+      "latestInPeriod": "Najnowsze odczyty w tym okresie",
+      "value": "{{value}} {{unit}}",
+      "latestReading": "Ostatni odczyt · {{date}}",
+      "measuredOn": "Zmierzone {{date}}",
+      "dayAverages": "Średnie z poprzedniego dnia · pokazywane wg daty regeneracji",
+      "nightMeasurements": "Pomiary nocne",
+      "personalRange": "Zakres osobisty",
+      "empty": "Brak porównywalnych odczytów w tym okresie.",
+      "tapHint": "Przytrzymaj dzień, aby zobaczyć jego odczyt"
+    },
+    "morningScaleShort": "Około 50 to u Ciebie norma. Wyższa wartość oznacza lepszą regenerację."
   },
   "machines": {
     "title": "Maszyny",
@@ -14880,7 +15012,8 @@
     },
     "goal": {
       "muscle": "Buduj mięśnie",
-      "strength": "Zyskaj siłę"
+      "strength": "Zyskaj siłę",
+      "running": "Trening siłowy dla biegaczy"
     },
     "import": {
       "activate": "Ustaw jako mój aktywny plan",
@@ -14924,7 +15057,9 @@
       "upper_a": "Góra A",
       "upper_b": "Góra B",
       "workout_a": "Trening A",
-      "workout_b": "Trening B"
+      "workout_b": "Trening B",
+      "runner_a": "Siła A",
+      "runner_b": "Siła B"
     },
     "splits": {
       "body_part_5": {
@@ -14974,11 +15109,25 @@
       "upper_lower_4_home": {
         "description": "Góra i dół, cztery dni w tygodniu. Potrzebne są hantle, ławka i drążek do podciągania.",
         "name": "Góra / dół, 4 dni"
+      },
+      "runner_strength_2": {
+        "name": "Trening siłowy dla biegaczy, 2 dni",
+        "description": "Dwie krótkie sesje tygodniowo obok biegów: ciężkie dźwignięcia na kilka powtórzeń i kilka szybkich skoków, aby biegać szybciej przy tym samym wysiłku. Zaczyna się od trzech łatwych tygodni i łagodzi przed startem. Wykorzystuje sztangę, hantle, maszyny i wyciągi."
+      },
+      "runner_strength_2_garage": {
+        "name": "Trening siłowy dla biegaczy, 2 dni",
+        "description": "Dwie krótkie sesje tygodniowo obok biegów: ciężkie dźwignięcia na kilka powtórzeń i kilka szybkich skoków, aby biegać szybciej przy tym samym wysiłku. Zaczyna się od trzech łatwych tygodni i łagodzi przed startem. Potrzebne są sztanga, stojak do przysiadów, hantle i stopień."
+      },
+      "runner_strength_2_home": {
+        "name": "Trening siłowy dla biegaczy, 2 dni",
+        "description": "Dwie krótkie sesje tygodniowo obok biegów, głównie po jednej nodze naraz, więc wystarczą hantle. Opuszczaj każde powtórzenie przez trzy sekundy, aby zachować wysiłek. Zaczyna się od trzech łatwych tygodni i łagodzi przed startem. Potrzebne są hantle oraz ławka lub stopień."
       }
     },
     "target": {
       "hold": "{{sets}} x {{seconds}} s",
-      "reps": "{{sets}} x {{reps}}"
+      "reps": "{{sets}} x {{reps}}",
+      "repsEachSide": "{{sets}} x {{reps}} na stronę",
+      "holdEachSide": "{{sets}} x {{seconds}} s na stronę"
     },
     "venue": {
       "garage": "Siłownia w garażu",
@@ -15006,6 +15155,41 @@
       "core": "Brzuch i tułów",
       "legs": "Nogi",
       "shoulders": "Barki"
+    },
+    "runner": {
+      "daysFit": "Wybrane tak, aby pasowały do Twoich biegów: nigdy w dniu długiego biegu ani dzień przed nim.",
+      "daysOne": "Obok Twoich biegów mieści się tylko jedna sesja, dlatego proponujemy jedną.",
+      "daysNone": "Żadna sesja nie pasuje obok Twoich biegów. Wybierz dni, które najbardziej Ci odpowiadają.",
+      "daysNoRuns": "Nie masz ustawionych dni biegowych, więc te dni są po prostu dobrze rozłożone. Wybierz dni, które nie wypadają przed ciężkim lub długim biegiem.",
+      "daysUnknown": "Nie udało się sprawdzić Twoich biegów. Zostaw dni puste, aby zostały wybrane po dodaniu programu.",
+      "newToLifting": "Dopiero zaczynam trening siłowy",
+      "newToLiftingHint": "Pomija skoki w pierwszych trzech tygodniach.",
+      "message": "Dodaje ćwiczenia do Twojej biblioteki oraz plan z datami dla każdej części poniżej, z własnymi szablonami. Początkowe ciężary ustawisz podczas zapisywania pierwszego treningu.",
+      "schedule": "Jak to działa",
+      "from": "{{phase}}: od {{start}}",
+      "range": "{{phase}}: {{start}} do {{end}}",
+      "raceWeek": "Brak treningu siłowego w tygodniu startu. Twoje zawody odbywają się {{date}}.",
+      "afterRace": "Twoje zawody {{date}} są w ciągu trzech tygodni, więc program zaczyna się po nich.",
+      "raceLater": "Jeśli później ustawisz lub przesuniesz zawody, dodaj program ponownie, aby zwolnić przed startem.",
+      "phase": {
+        "learn": {
+          "name": "Pierwsze tygodnie",
+          "note": "Lekkie serie po 8 powtórzeń, aby poznać ćwiczenia. Każda seria powinna być łatwa."
+        },
+        "build": {
+          "name": "Pełny program",
+          "note": "Ciężko na kilka powtórzeń. Kończ serię z około 2 powtórzeniami w zapasie."
+        },
+        "taper": {
+          "name": "Przed startem",
+          "note": "Jedna sesja w tygodniu z połową serii."
+        }
+      },
+      "hint": {
+        "title": "Dodaj trening siłowy dla biegaczy",
+        "text": "Dwie krótkie sesje tygodniowo, wkomponowane wokół Twoich biegów.",
+        "dismiss": "Ukryj tę sugestię"
+      }
     }
   },
   "workoutPrograms": {
@@ -15600,7 +15784,10 @@
     "streak_one": "🔥 {{count}} dzień",
     "streak_other": "🔥 {{count}} days",
     "streak_few": "🔥 {{count}} dni",
-    "streak_many": "🔥 {{count}} dni"
+    "streak_many": "🔥 {{count}} dni",
+    "setupAction": "Dodaj rutynę",
+    "none": "Brak rutyn. Rutyny to własne pomiary Tak / Nie.",
+    "editLink": "Edytuj w Własnych pomiarach"
   },
   "foodDescribe": {
     "blockedTitle": "Nie udało się oszacować tego posiłku",
@@ -16664,5 +16851,107 @@
     "loadError": "Nie udało się wczytać testów.",
     "logNotSaved": "Nie udało się zapisać wpisu",
     "logNotSavedHint": "Zapisz go, a następnie rozpocznij śledzenie ciąży."
+  },
+  "injuries": {
+    "safety": {
+      "title": "Skontaktuj się najpierw z lekarzem, jeśli masz którykolwiek z poniższych objawów:",
+      "disclaimer": "To zapisuje tylko to, co podasz. Nie stawia diagnozy i nigdy nie stwierdza, że możesz trenować."
+    },
+    "edit": "Edytuj kontuzję",
+    "add": "Dodaj kontuzję",
+    "fields": {
+      "area": "Obszar",
+      "side": "Strona",
+      "started": "Początek",
+      "feeling": "Jak to odczuwasz (opcjonalnie)",
+      "advice": "Wskazówki od specjalisty (opcjonalnie)",
+      "note": "Notatka (opcjonalnie)"
+    },
+    "howWas": "Jak się dzisiaj czuje Twoja kontuzja: {{injury}}?",
+    "rate": "Ból {{pain}} na 10",
+    "scaleHint": "0 oznacza brak bólu, 10 to najgorszy ból.",
+    "saved": "Zapisano: {{pain}} na 10",
+    "range": "{{from}} do {{to}}",
+    "since": "Od {{date}}",
+    "markRecovered": "Oznacz jako wyleczoną",
+    "reopen": "Otwórz ponownie",
+    "delete": "Usuń kontuzję",
+    "adviceTitle": "Otrzymane wskazówki",
+    "noRatings": "Brak ocen.",
+    "pain": "Ból",
+    "runChart": "Bieganie tygodniowo ({{unit}})",
+    "liftChart": "Serie treningu siłowego tygodniowo",
+    "togetherNote": "Pokazane obok siebie. Zmiana bólu i treningu w tym samym tygodniu nastąpiły jednocześnie; nie oznacza to, że jedno spowodowało drugie.",
+    "ratings": "Oceny",
+    "outOfTen": "{{pain}} na 10",
+    "deleteRating": "Usuń ocenę",
+    "deleteConfirm": "Usuwa kontuzję i wszystkie jej oceny.",
+    "loadFailed": "Nie udało się wczytać Twoich kontuzji.",
+    "title": "Kontuzje",
+    "empty": "Brak zapisanych kontuzji. Dodaj jedną, aby śledzić, jak się z czasem zmienia.",
+    "lastRating": "Ostatnio {{pain}} na 10, dnia {{date}}",
+    "status": {
+      "open": "Otwarta",
+      "recovered": "Wyleczona"
+    },
+    "area": {
+      "neck": "Szyja",
+      "shoulder": "Bark",
+      "elbow": "Łokieć",
+      "wrist": "Nadgarstek",
+      "hand": "Dłoń",
+      "upperBack": "Górna część pleców",
+      "lowerBack": "Dolna część pleców",
+      "chest": "Klatka piersiowa",
+      "abdomen": "Brzuch",
+      "hip": "Biodro",
+      "groin": "Pachwina",
+      "glute": "Pośladek",
+      "quadriceps": "Czworogłowe uda",
+      "hamstring": "Dwugłowe uda",
+      "knee": "Kolano",
+      "shin": "Piszczel",
+      "calf": "Łydka",
+      "achilles": "Ścięgno Achillesa",
+      "ankle": "Kostka",
+      "foot": "Stopa",
+      "other": "Inne"
+    },
+    "side": {
+      "left": "Lewa",
+      "right": "Prawa",
+      "both": "Obie"
+    },
+    "moment": {
+      "during": "Podczas treningu",
+      "after": "Po treningu",
+      "nextMorning": "Następny poranek",
+      "other": "Inny moment"
+    },
+    "warning": {
+      "fever": "Gorączka",
+      "suddenSwelling": "Nagły obrzęk",
+      "numbness": "Drętwienie",
+      "bonePain": "Ból w kości",
+      "cannotBearWeight": "Niemożność obciążenia kończyny"
+    },
+    "saveFailed": "Nie udało się zapisać",
+    "deleteRatingConfirm": "Usuwa ocenę z dnia {{date}}.",
+    "moreActions": "Więcej działań"
+  },
+  "cardioTargets": {
+    "target": "Cel: {{targets}}",
+    "plannedActual": "Planowane → faktyczne",
+    "notLogged": "nie zapisano",
+    "distance": "Dystans",
+    "duration": "Czas",
+    "pace": "Tempo",
+    "rpe": "RPE",
+    "targetPace": "Docelowe tempo (m:ss /{{unit}})",
+    "targetPaceHint": "Docelowe tempo w minutach i sekundach na {{unit}} dla: {{name}}",
+    "targetRpe": "Docelowe RPE (1–10)",
+    "targetRpeHint": "Docelowe RPE od 1 do 10 dla: {{name}}",
+    "actualRpe": "Twoje RPE (1–10)",
+    "actualRpeHint": "Twoje RPE od 1 do 10 dla: {{name}}"
   }
 }
