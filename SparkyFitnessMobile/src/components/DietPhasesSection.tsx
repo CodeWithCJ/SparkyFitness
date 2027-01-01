@@ -16,6 +16,7 @@ import Button from './ui/Button';
 import { useDietPhases, useSaveDietPhases } from '../hooks/useGoals';
 import { usePreferences } from '../hooks/usePreferences';
 import { useAppLocale } from '../localization';
+import { formatLocalizedNumber } from '../localization/i18n';
 import { dietPhaseErrorCode } from '../services/api/dietPhasesApi';
 import { getApiErrorMessage } from '../services/api/errors';
 import { formatDate } from '../utils/dateUtils';
@@ -103,11 +104,11 @@ const DietPhasesSection: React.FC<DietPhasesSectionProps> = ({ onEdit }) => {
     weightUnit === 'kg'
       ? t('goals.dietPhases.weightKg', {
           defaultValue: '{{value}} kg',
-          value: Number(kg.toFixed(1)),
+          value: formatLocalizedNumber(Number(kg.toFixed(1))),
         })
       : t('goals.dietPhases.weightLbs', {
           defaultValue: '{{value}} lbs',
-          value: Number(kgToLbs(kg).toFixed(1)),
+          value: formatLocalizedNumber(Number(kgToLbs(kg).toFixed(1))),
         });
 
   const save = async (next: DietPhaseSaveInput[]) => {

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-30_
+_Last updated: 2027-01-01_
 
 SparkyFitness Server is the backend API package for the SparkyFitness monorepo. Use this file as the primary guide for work inside `SparkyFitnessServer/`.
 
@@ -23,6 +23,7 @@ If a task also touches `shared/`, the frontend, or the mobile app, read the rele
 
 ## Current Snapshot
 
+- Diet phases (diet_phases, /api/v2/diet-phases) override the Goal Mode for the days they cover through services/dietPhaseService.ts; a target-weight phase ends on the day the chart's weight trend reaches it. The maintenance range (/api/v2/onboarding/maintenance-range*) is read-only advice and never changes a calorie target.
 - A water container links to a food (#2115) or a saved meal (#2898), never both; `upsertWaterIntake` logs either, and `services/savedMealLogger.ts` is the one-press meal log shared with action tags.
 - Owner-only Mealie ingredient import previews, reviewed food mappings, ordinary meal snapshots and explicit source nutrition sync use `/api/v2/recipe-imports`.
 - The owner-only map of every GPS activity keeps each track thinned to at most 200 points in `exercise_entry_map_lines` and serves it in pages from `GET /api/v2/activity-map` (`routes/v2/activityMapRoutes.ts`, `services/activityMapService.ts`, `models/activityMapRepository.ts`).

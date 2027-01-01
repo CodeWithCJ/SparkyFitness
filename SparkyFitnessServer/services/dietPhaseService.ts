@@ -16,8 +16,10 @@ import type {
   DietPhaseErrorCode,
   DietPhasesResponse,
   SaveDietPhasesBody,
+  WeightTrendOptions,
 } from '@workspace/shared';
 import dietPhaseRepository from '../models/dietPhaseRepository.js';
+import preferenceRepository from '../models/preferenceRepository.js';
 import type {
   DietPhaseRecord,
   DietPhaseToSave,
@@ -38,6 +40,13 @@ export class DietPhaseValidationError extends Error {
 
 /** Trend days needed before the latest point: the trend is a 7-day average. */
 const TREND_LEAD_DAYS = 14;
+/** An exponential trend depends on older readings too. */
+const EMA_LEAD_DAYS = 120;
+
+interface TrendPreferences {
+  weight_trend_smoothing?: WeightTrendOptions['method'];
+  weight_trend_ema_alpha?: number | null;
+}
 
 /** Whether the phase could still end by reaching its target today. */
 function awaitsTarget(phase: DietPhaseRecord, today: string): boolean {
@@ -68,26 +77,43 @@ async function resolvePhases(
       compareDays(phase.start_date, min) < 0 ? phase.start_date : min,
     today
   );
+  // The same smoothing as the weight chart, so the phase ends when the trend
+  // the person sees reaches the target.
+  const stored = await preferenceRepository.getUserPreferences(userId);
+  const preferences = stored as TrendPreferences | undefined;
+  const trendOptions: WeightTrendOptions = {
+    method: preferences?.weight_trend_smoothing,
+    alpha: preferences?.weight_trend_ema_alpha ?? undefined,
+  };
+  const leadDays =
+    trendOptions.method === 'ema' ? EMA_LEAD_DAYS : TREND_LEAD_DAYS;
   const weights = await dietPhaseRepository.getWeightsInRange(
     userId,
-    addDays(earliest, -TREND_LEAD_DAYS),
+    addDays(earliest, -leadDays),
     today,
     authenticatedUserId
   );
-  const trend = computeDailyWeightTrend(weights);
+  const trend = computeDailyWeightTrend(weights, trendOptions);
   const resolved: DietPhaseRecord[] = [];
   for (const phase of phases) {
     if (
       waiting.includes(phase) &&
       dietPhaseTargetReached(phase, trend, today)
     ) {
-      await dietPhaseRepository.markDietPhaseTargetReached(
+      const recorded = await dietPhaseRepository.markDietPhaseTargetReached(
         userId,
         phase.id,
         today,
-        authenticatedUserId
+        authenticatedUserId,
+        {
+          phase_type: phase.phase_type,
+          start_date: phase.start_date,
+          target_weight_kg: phase.target_weight_kg,
+        }
       );
-      resolved.push({ ...phase, target_reached_on: today });
+      // A delegate cannot write it, and an edited phase is not the one that
+      // was checked: neither ends today, so the next load checks again.
+      resolved.push(recorded ? { ...phase, target_reached_on: today } : phase);
     } else {
       resolved.push(phase);
     }
@@ -166,7 +192,7 @@ export async function getDietPhaseOverview(
  * The rows to write for `body` against the stored plan, or a refusal: an id
  * that is not one of the person's phases, a phase without an end, overlapping
  * phases, or a change to what any day before `today` used. A kept phase keeps
- * its reached day unless its target changed.
+ * its reached day unless its type, start or target changed.
  */
 export function planDietPhaseSave(
   existing: readonly DietPhaseRecord[],
@@ -183,7 +209,12 @@ export function planDietPhaseSave(
         throw new DietPhaseValidationError('invalid', 'Unknown phase id');
       }
       seen.add(phase.id);
-      if (stored.target_weight_kg === phase.target_weight_kg) {
+      // The reached day belongs to the phase as it was checked.
+      if (
+        stored.target_weight_kg === phase.target_weight_kg &&
+        stored.phase_type === phase.phase_type &&
+        stored.start_date === phase.start_date
+      ) {
         reached = stored.target_reached_on;
       }
     }

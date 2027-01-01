@@ -138,23 +138,41 @@ export async function replaceDietPhases(
 }
 
 /**
- * Records the day a phase's weight target was reached, once. Under a
- * delegate's context RLS lets the update touch no row, which is fine: the
- * phase still ends that day in memory and the owner's next load records it.
+ * Records the day a phase's weight target was reached, once, and says whether
+ * it did. Under a delegate's context RLS lets the update touch no row: the
+ * phase then keeps running for that request, and the owner's next load
+ * records it.
  */
 export async function markDietPhaseTargetReached(
   userId: string,
   phaseId: string,
   day: string,
-  authenticatedUserId?: string
-): Promise<void> {
+  authenticatedUserId?: string,
+  evaluated?: {
+    phase_type: string;
+    start_date: string;
+    target_weight_kg: number | null;
+  }
+): Promise<boolean> {
   const client = await getClient(userId, authenticatedUserId);
   try {
-    await client.query(
+    // Only the phase that was checked: an edit in between changes one of
+    // these, and the reached day is then not for the phase as it is now.
+    const result = await client.query(
       `UPDATE diet_phases SET target_reached_on = $3, updated_at = NOW()
-       WHERE user_id = $1 AND id = $2 AND target_reached_on IS NULL`,
-      [userId, phaseId, day]
+       WHERE user_id = $1 AND id = $2 AND target_reached_on IS NULL
+         AND ($4::text IS NULL OR (phase_type = $4 AND start_date = $5::date
+           AND target_weight_kg = $6::numeric))`,
+      [
+        userId,
+        phaseId,
+        day,
+        evaluated?.phase_type ?? null,
+        evaluated?.start_date ?? null,
+        evaluated?.target_weight_kg ?? null,
+      ]
     );
+    return (result.rowCount ?? 0) > 0;
   } finally {
     client.release();
   }

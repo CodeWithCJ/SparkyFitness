@@ -102,7 +102,7 @@ const PhaseForm: React.FC<PhaseFormProps> = ({
   const [weeks, setWeeks] = useState(
     phase.duration_weeks ? String(phase.duration_weeks) : '8'
   );
-  const [target, setTarget] = useState(
+  const [shownTarget] = useState(() =>
     phase.target_weight_kg === null
       ? ''
       : String(
@@ -114,6 +114,8 @@ const PhaseForm: React.FC<PhaseFormProps> = ({
           )
         )
   );
+  const [target, setTarget] = useState(shownTarget);
+  const [rateValid, setRateValid] = useState(true);
   const startSheetRef = useRef<CalendarSheetRef>(null);
   const endSheetRef = useRef<CalendarSheetRef>(null);
 
@@ -121,12 +123,18 @@ const PhaseForm: React.FC<PhaseFormProps> = ({
   const effectiveEndMode: EndMode =
     maintenance && endMode === 'target' ? 'date' : endMode;
   const targetNumber = Number(target.replace(',', '.'));
-  const targetKg =
+  const editedTargetKg =
     target.trim() === '' || !Number.isFinite(targetNumber) || targetNumber <= 0
       ? null
       : Math.round(
           (targetUnit === 'kg' ? targetNumber : lbsToKg(targetNumber)) * 100
         ) / 100;
+  // An untouched field keeps the stored kilograms: the text shown is rounded,
+  // and converting it back would change the target.
+  const targetKg =
+    target === shownTarget && phase.target_weight_kg !== null
+      ? phase.target_weight_kg
+      : editedTargetKg;
   const weeksNumber = Number(weeks);
 
   const endModeOptions = [
@@ -153,6 +161,8 @@ const PhaseForm: React.FC<PhaseFormProps> = ({
   ];
 
   const handleSave = useCallback(async () => {
+    // The rate field shows its own error; what it last held is not the draft.
+    if (!rateValid) return;
     const error =
       effectiveEndMode === 'date' &&
       (endDate === null || compareDays(endDate, startDate) < 0)
@@ -207,6 +217,7 @@ const PhaseForm: React.FC<PhaseFormProps> = ({
     others,
     phase.id,
     rateKg,
+    rateValid,
     savePhases,
     startDate,
     t,
@@ -261,6 +272,7 @@ const PhaseForm: React.FC<PhaseFormProps> = ({
           weightUnit={weightUnit}
           energyUnit={energyUnit}
           onChange={setRateKg}
+          onValidityChange={setRateValid}
         />
       )}
       <DateRow

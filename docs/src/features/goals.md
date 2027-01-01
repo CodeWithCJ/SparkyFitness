@@ -81,9 +81,16 @@ Each phase has:
 
 - **A type and weekly rate:** lose, maintain or gain, with the same weekly weight change you set in [Goal Mode → Weekly weight change](/features/settings/calculation-settings#weekly-weight-change) (kg, g, lb or st + lb per week, up to 2 kg). Maintenance has no rate.
 - **A start date and an end:** a last day, or a number of whole weeks counted from the start day (4 weeks from Monday 5 January ends on Sunday 1 February).
-- **An optional target weight (loss and gain only):** the phase ends as soon as your smoothed weight trend (the same 7-day trend the weight chart and Adaptive TDEE use) reaches it, at or below the target for a loss phase, at or above it for a gain phase. A phase can also run with only a target and no end date, until the trend gets there. It ends on the day SparkyFitness sees the trend reach the target (when you log or sync a weight, or when the plan or a day's calorie target is next loaded), never earlier, so weighing in late cannot change a day you already logged.
+- **An optional target weight (loss and gain only):** the phase ends as soon as your smoothed weight trend (the same trend the weight chart shows: the 7-day average, or the exponential smoothing you chose in Calculation Settings) reaches it, at or below the target for a loss phase, at or above it for a gain phase. A phase can also run with only a target and no end date, until the trend gets there. It ends on the day SparkyFitness sees the trend reach the target (when you log or sync a weight, or when the plan or a day's calorie target is next loaded), never earlier, so weighing in late cannot change a day you already logged.
 
 While a phase covers a day, it **replaces your Goal Mode** for that day with **Weekly weight change** at the phase's rate. Everything else in Calculation Settings still applies as you set it: the calculation method (Adaptive or Manual), the daily calorie goal adjustment mode, the safety floor and calorie cycling. Days outside every phase, including gaps between phases, use your Goal Mode from Calculation Settings. With no phases planned, nothing changes.
+
+**Controls** (Goals page; the mobile app has the same actions on its phase screens):
+
+- **Add phase** opens the phase form. Fill in the type, rate, start, end and optional target weight, then press **Save**. The whole plan is checked together, and a refused save says why (overlap, no end, or a change to past days).
+- **Edit** on a phase opens the same form. A phase that has started can only change its end.
+- **End today** stops a running phase today. Days before today keep their targets.
+- **Delete** removes a phase that has not started.
 
 **Rules for a plan:**
 
@@ -96,7 +103,7 @@ The Goals page shows the current phase, the days left in it and what comes next,
 
 For each day, in this order:
 
-1. **The day's base goal** comes from an active [weekly goal plan](#goal-presets-and-weekly-plans) (its preset for that weekday), else your daily goals. Phases do not change it.
+1. **The day's base goal** comes from a goal set for that exact date, else from an active [weekly goal plan](#weekly-goal-plans) (its preset for that weekday), else your daily goals. Phases do not change it.
 2. **Goal Mode** comes from the diet phase covering the day, else from Calculation Settings. It adjusts the base goal as described in [Goal Mode](/features/settings/calculation-settings#_4-goal-mode-caloric-deficits).
 3. **Calorie cycling** then spreads the result over the week, unless a weekly plan sets the day (cycling is paused on those days).
 

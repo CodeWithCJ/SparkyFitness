@@ -107,6 +107,8 @@ const Review: React.FC = () => {
   const { data, isError } = useQuery({
     queryKey: maintenanceReviewQueryKey,
     queryFn: fetchMaintenanceReview,
+    // Read again each time it opens: the logs behind it can change.
+    staleTime: 0,
   });
   if (isError) {
     return (
@@ -228,7 +230,9 @@ const MaintenanceRangeCard: React.FC<{
   }
 
   const weight =
-    trendKg === null ? '' : `${shownWeight(trendKg, unit)} ${unit}`;
+    trendKg === null
+      ? ''
+      : `${formatLocalizedNumber(shownWeight(trendKg, unit))} ${unit}`;
   const title = headsUp
     ? card === 'above'
       ? t('maintenanceRange.aboveTitle', {
@@ -288,8 +292,8 @@ const MaintenanceRangeCard: React.FC<{
       {!headsUp && !asking && range ? (
         <Text className="text-sm text-text-primary">
           {t('maintenanceRange.current', {
-            low: shownWeight(range.lowKg, unit),
-            high: shownWeight(range.highKg, unit),
+            low: formatLocalizedNumber(shownWeight(range.lowKg, unit)),
+            high: formatLocalizedNumber(shownWeight(range.highKg, unit)),
             unit,
             defaultValue: '{{low}} to {{high}} {{unit}}',
           })}
@@ -297,7 +301,12 @@ const MaintenanceRangeCard: React.FC<{
       ) : null}
 
       {asking || editing ? (
-        <RangeForm data={data} unit={unit} onDone={() => setEditing(false)} />
+        <RangeForm
+          key={unit}
+          data={data}
+          unit={unit}
+          onDone={() => setEditing(false)}
+        />
       ) : null}
 
       <View className="flex-row flex-wrap items-center gap-3">

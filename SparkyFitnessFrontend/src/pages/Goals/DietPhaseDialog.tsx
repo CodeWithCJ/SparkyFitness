@@ -130,7 +130,7 @@ export const DietPhaseDialog = ({
   const [weeks, setWeeks] = useState(
     phase.duration_weeks ? String(phase.duration_weeks) : '4'
   );
-  const [target, setTarget] = useState(
+  const [shownTarget] = useState(() =>
     phase.target_weight_kg === null
       ? ''
       : String(
@@ -142,16 +142,23 @@ export const DietPhaseDialog = ({
           )
         )
   );
+  const [target, setTarget] = useState(shownTarget);
 
   const maintenance = rateKg === 0;
   const weeksNumber = Number(weeks);
   const targetNumber = Number(target);
-  const targetKg =
+  const editedTargetKg =
     target.trim() === '' || !Number.isFinite(targetNumber) || targetNumber <= 0
       ? null
       : Math.round(
           (targetUnit === 'kg' ? targetNumber : lbsToKg(targetNumber)) * 100
         ) / 100;
+  // An untouched field keeps the stored kilograms: the text shown is rounded,
+  // and converting it back would change the target.
+  const targetKg =
+    target === shownTarget && phase.target_weight_kg !== null
+      ? phase.target_weight_kg
+      : editedTargetKg;
   const effectiveEndMode: EndMode =
     maintenance && endMode === 'target' ? 'date' : endMode;
   const endValid =

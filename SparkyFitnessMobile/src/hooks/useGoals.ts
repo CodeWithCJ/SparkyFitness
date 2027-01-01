@@ -32,7 +32,9 @@ import {
   nutrientGoalPreferencesQueryKey,
   weeklyGoalPlansQueryKey,
   dietPhasesQueryKey,
+  maintenanceRangeQueryKey,
 } from './queryKeys';
+import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 export function useGoalsQuery(date: string, { enabled = true } = {}) {
   const query = useQuery({
@@ -193,6 +195,8 @@ export function useDietPhases({ enabled = true } = {}) {
     queryFn: fetchDietPhases,
     enabled,
   });
+  // The list is read against today's date: a new day on return shows it.
+  useRefetchOnFocus(query.refetch, enabled);
   return {
     dietPhases: query.data ?? null,
     isLoading: query.isLoading,
@@ -211,6 +215,8 @@ export function useSaveDietPhases() {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: dietPhasesQueryKey });
+      // A maintenance phase from today changes the maintenance card.
+      queryClient.invalidateQueries({ queryKey: maintenanceRangeQueryKey });
       invalidateResolvedGoals(queryClient);
     },
   });

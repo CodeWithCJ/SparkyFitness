@@ -213,9 +213,12 @@ export const useUpdateCheckInMeasurementFieldMutation = () => {
       queryClient.invalidateQueries({ queryKey: checkInKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
       queryClient.invalidateQueries({ queryKey: reportKeys.all });
-      // The goal weight plan is built from the weigh-in trend.
+      // The goal weight plan and the maintenance check read the weigh-in trend.
       queryClient.invalidateQueries({
         queryKey: onboardingKeys.goalWeightPlan(),
+      });
+      queryClient.invalidateQueries({
+        queryKey: onboardingKeys.maintenanceRange(),
       });
     },
     meta: {
@@ -259,6 +262,9 @@ export const useSaveCheckInMeasurementsMutation = () => {
       queryClient.invalidateQueries({ queryKey: reportKeys.all });
       queryClient.invalidateQueries({
         queryKey: onboardingKeys.goalWeightPlan(),
+      });
+      queryClient.invalidateQueries({
+        queryKey: onboardingKeys.maintenanceRange(),
       });
       return queryClient.invalidateQueries({ queryKey: checkInKeys.all });
     },

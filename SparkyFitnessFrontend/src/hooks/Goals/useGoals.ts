@@ -22,6 +22,7 @@ import {
 import { fetchDietPhases, saveDietPhases } from '@/api/Goals/dietPhases';
 import { HttpApiError } from '@/api/api';
 import { toast } from '@/hooks/use-toast';
+import { startedOn } from '@/utils/queryOwner';
 import type { DietPhasesResponse, SaveDietPhasesBody } from '@workspace/shared';
 import type { ExpandedGoals, GoalPreset, WeeklyGoalPlan } from '@/types/goals';
 import { DEFAULT_GOALS } from '@/constants/goals';
@@ -310,8 +311,16 @@ export const useSaveDietPhasesMutation = () => {
   const { t } = useTranslation();
   return useMutation({
     mutationFn: (body: SaveDietPhasesBody) => saveDietPhases(body),
-    onSuccess: (data) => {
+    onMutate: () => startedOn(queryClient, goalKeys.dietPhases()),
+    onSuccess: (data, _body, started) => {
+      // An account switch while the save was in flight: its answer is not for
+      // whoever is on screen now.
+      if (!started.isCurrent()) return;
       queryClient.setQueryData(goalKeys.dietPhases(), data);
+      // Entering or leaving a maintenance phase changes the maintenance card.
+      queryClient.invalidateQueries({
+        queryKey: onboardingKeys.maintenanceRange(),
+      });
       return invalidateResolvedGoals(queryClient, goalKeys.dietPhases());
     },
     onError: (error) => {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
@@ -28,6 +28,8 @@ interface WeeklyWeightGoalFieldsProps {
   weightUnit?: string;
   energyUnit: 'kcal' | 'kJ';
   onChange: (weeklyChangeKg: number) => void;
+  /** Called when the text shown stops or starts being a valid rate. */
+  onValidityChange?: (valid: boolean) => void;
 }
 
 const directionOf = (value: number): Direction =>
@@ -38,6 +40,7 @@ export default function WeeklyWeightGoalFields({
   weightUnit,
   energyUnit,
   onChange,
+  onValidityChange,
 }: WeeklyWeightGoalFieldsProps) {
   const { t } = useTranslation();
   const locale = useAppLocale();
@@ -65,6 +68,9 @@ export default function WeeklyWeightGoalFields({
   const [syncedProfileUnit, setSyncedProfileUnit] = useState(profileUnit);
   const [invalid, setInvalid] = useState(false);
   const [syncedChange, setSyncedChange] = useState(weeklyChangeKg);
+  useEffect(() => {
+    onValidityChange?.(!invalid);
+  }, [invalid, onValidityChange]);
   if (syncedChange !== weeklyChangeKg || syncedProfileUnit !== profileUnit) {
     const savedChanged = syncedChange !== weeklyChangeKg;
     const nextUnit = followsProfile ? profileUnit : unit;

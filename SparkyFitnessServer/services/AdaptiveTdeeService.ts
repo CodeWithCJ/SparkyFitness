@@ -335,7 +335,7 @@ async function calculateAdaptiveTdee(
     ] = await Promise.all([
       userRepository.getUserProfile(userId),
       preferenceRepository.getUserPreferences(userId),
-      loadCalorieRuleTimeline(userId, endDateStr, endDateStr),
+      loadCalorieRuleTimeline(userId, startDateStr, endDateStr),
       measurementRepository.getCheckInMeasurementsByDateRange(
         userId,
         startDateStr,
@@ -465,7 +465,7 @@ async function calculateAdaptiveTdeeRange(
     ] = await Promise.all([
       userRepository.getUserProfile(userId),
       preferenceRepository.getUserPreferences(userId),
-      loadCalorieRuleTimeline(userId, startDateStr, endDateStr),
+      loadCalorieRuleTimeline(userId, fetchStartDateStr, endDateStr),
       measurementRepository.getCheckInMeasurementsByDateRange(
         userId,
         fetchStartDateStr,

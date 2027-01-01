@@ -1,4 +1,6 @@
+import { isPlannedEntryRow } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
+import { plannedEntryEditedSql } from '../utils/plannedEntrySql.js';
 import type { PoolClient } from 'pg';
 
 export interface StoredMaintenanceRange {
@@ -145,15 +147,28 @@ async function getActivity(userId: string, start: string, end: string) {
         WHERE user_id = $1 AND steps > 0 AND entry_date BETWEEN $2 AND $3`,
       [userId, start, end]
     );
+    // A prefilled plan row the person never started is not a workout.
     const workouts = await client.query(
-      `SELECT COUNT(DISTINCT entry_date)::int AS days FROM exercise_entries
-        WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-          AND COALESCE(exercise_name, '') <> 'Active Calories'`,
+      `SELECT TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS day, ee.source,
+              ${plannedEntryEditedSql('ee')} AS edited,
+              COALESCE((
+                SELECT json_agg(json_build_object(
+                         'completed_at', s.completed_at,
+                         'started_at', s.started_at))
+                  FROM exercise_entry_sets s
+                 WHERE s.exercise_entry_id = ee.id), '[]'::json) AS sets
+         FROM exercise_entries ee
+        WHERE ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3
+          AND COALESCE(ee.exercise_name, '') <> 'Active Calories'`,
       [userId, start, end]
     );
+    const days = new Set<string>();
+    for (const row of workouts.rows) {
+      if (!isPlannedEntryRow(row)) days.add(row.day);
+    }
     return {
       averageSteps: numberOrNull(steps.rows[0]?.steps),
-      workoutDays: Number(workouts.rows[0]?.days ?? 0),
+      workoutDays: days.size,
     };
   });
 }

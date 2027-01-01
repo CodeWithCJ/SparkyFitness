@@ -22,11 +22,13 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 export const useMaintenanceRange = () => {
   const { t } = useTranslation();
   const { isActingOnBehalf } = useActiveUser();
-  const { goalMode, goalModeWeeklyChangeKg } = usePreferences();
+  const { goalMode, goalModeCustomPercentage, goalModeWeeklyChangeKg } =
+    usePreferences();
   return useQuery({
     queryKey: [
       ...onboardingKeys.maintenanceRange(),
       goalMode,
+      goalModeCustomPercentage,
       goalModeWeeklyChangeKg,
     ],
     queryFn: getMaintenanceRange,

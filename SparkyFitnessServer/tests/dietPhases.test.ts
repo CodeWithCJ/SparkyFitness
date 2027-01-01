@@ -32,6 +32,9 @@ vi.mock('../models/dietPhaseRepository.js', () => ({
     getWeightsInRange: vi.fn(),
   },
 }));
+vi.mock('../models/preferenceRepository.js', () => ({
+  default: { getUserPreferences: vi.fn(async () => undefined) },
+}));
 vi.mock('../models/calorieRuleHistoryRepository.js', () => ({
   default: { getCalorieRuleHistory: vi.fn(async () => []) },
 }));
@@ -552,13 +555,15 @@ describe('loading phases', () => {
       { date: '2026-01-19', weight: 78 },
       { date: '2026-01-20', weight: 77 },
     ]);
+    repo.markDietPhaseTargetReached.mockResolvedValue(true);
     const [resolved] = await loadDietPhasesForCalories('u1', 'u1');
     expect(resolved?.target_reached_on).toBe('2026-01-20');
     expect(repo.markDietPhaseTargetReached).toHaveBeenCalledWith(
       'u1',
       't',
       '2026-01-20',
-      'u1'
+      'u1',
+      { phase_type: 'loss', start_date: '2026-01-05', target_weight_kg: 80 }
     );
     expect(repo.getWeightsInRange).toHaveBeenCalledWith(
       'u1',
