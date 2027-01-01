@@ -129,28 +129,40 @@ const configOf = async (current: LiveShare): Promise<ServerConfig | null> =>
     (config) => config.id === current.serverConfigId
   ) ?? null;
 
-/** Whether the server says the link is over, rather than being unreachable. */
-const isOver = (error: unknown): boolean =>
-  error instanceof ApiError &&
-  (error.statusCode === 404 || error.statusCode === 403);
+/** Whether the server says the link is gone, rather than being unreachable. */
+const isGone = (error: unknown): boolean =>
+  error instanceof ApiError && error.statusCode === 404;
+
+/** Sharing is switched off on the server: the row is still there, unended. */
+const isDisabled = (error: unknown): boolean =>
+  error instanceof ApiError && error.statusCode === 403;
+
+function retryEndLater(): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => void run(), RETRY_END_MS);
+}
 
 async function end(current: LiveShare): Promise<void> {
   try {
     const config = await configOf(current);
-    if (config) {
-      await (current.ending === 'stop' ? deleteLiveShare : finishLiveShare)(
-        config,
-        current.id
-      );
+    // Without its server the row cannot be ended: keep trying until the link
+    // expires, rather than report an end that has not happened.
+    if (!config) {
+      retryEndLater();
+      return;
     }
+    await (current.ending === 'stop' ? deleteLiveShare : finishLiveShare)(
+      config,
+      current.id
+    );
     await setShare(null);
   } catch (error) {
-    if (isOver(error)) {
+    if (isGone(error)) {
       await setShare(null);
       return;
     }
-    if (retryTimer) clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => void run(), RETRY_END_MS);
+    // Also while sharing is switched off: the row is ended once it is on again.
+    retryEndLater();
   }
 }
 
@@ -201,7 +213,9 @@ async function send(
     );
   } catch (error) {
     // Anything else is dropped on purpose: the next position replaces it.
-    if (isOver(error)) await setShare(null);
+    if (isGone(error)) await setShare(null);
+    // Switched off on the server: the row stays, so it is ended when it can be.
+    else if (isDisabled(error)) await setShare({ ...current, ending: 'stop' });
   } finally {
     sending = null;
   }
@@ -238,7 +252,13 @@ async function step(): Promise<void> {
     if (shouldFinish(current, session)) {
       await setShare({ ...current, ending: 'finish' });
     } else if (session && current.recordingId === null) {
-      await setShare({ ...current, recordingId: session.id });
+      // A link made on another server is not for this recording.
+      const active = await getActiveServerConfig();
+      await setShare(
+        active?.id === current.serverConfigId
+          ? { ...current, recordingId: session.id }
+          : { ...current, ending: 'stop' }
+      );
     }
     current = getShare();
     if (!current) return;
