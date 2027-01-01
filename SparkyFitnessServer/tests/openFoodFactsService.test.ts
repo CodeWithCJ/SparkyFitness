@@ -1159,7 +1159,9 @@ describe('openFoodFactsService', () => {
 
         const result = await searchOpenFoodFacts('Kirkland bagel');
 
-        expect(searchQueries()[1]).toBe('brands:kirkland bagel');
+        expect(searchQueries()[1]).toBe(
+          '(brands:kirkland OR brands:"xx:kirkland" OR brands:"xx:Kirkland") bagel'
+        );
         expect(result.products.map((product) => product.code)).toEqual([
           'bagel',
           'named',
@@ -1181,8 +1183,8 @@ describe('openFoodFactsService', () => {
         const result = await searchOpenFoodFacts('bagel kirkland');
 
         expect(searchQueries().slice(1)).toEqual([
-          'brands:bagel kirkland',
-          'brands:kirkland bagel',
+          '(brands:bagel OR brands:"xx:bagel" OR brands:"xx:Bagel") kirkland',
+          '(brands:kirkland OR brands:"xx:kirkland" OR brands:"xx:Kirkland") bagel',
         ]);
         expect(result.products.map((product) => product.code)).toEqual([
           'bagel',
@@ -1198,7 +1200,9 @@ describe('openFoodFactsService', () => {
 
         await searchOpenFoodFacts('kirkland:* (bagel)');
 
-        expect(searchQueries()[1]).toBe('brands:kirkland bagel');
+        expect(searchQueries()[1]).toBe(
+          '(brands:kirkland OR brands:"xx:kirkland" OR brands:"xx:Kirkland") bagel'
+        );
       });
 
       it('does not ask again when a hit already has every word', async () => {
@@ -1330,9 +1334,22 @@ describe('openFoodFactsService', () => {
         const queries = searchQueries();
         expect(queries).toEqual([
           'bagel kirkland',
-          'brands:bagel kirkland',
-          'brands:kirkland bagel',
+          '(brands:bagel OR brands:"xx:bagel" OR brands:"xx:Bagel") kirkland',
+          '(brands:kirkland OR brands:"xx:kirkland" OR brands:"xx:Kirkland") bagel',
         ]);
+      });
+
+      it('does not repeat xx: taxonomy ids when capitalization is unchanged (#4863)', async () => {
+        fetchMock
+          .mockResolvedValueOnce(hitsResponse([namedKirkland]))
+          .mockResolvedValueOnce(hitsResponse([kirklandBagel]))
+          .mockResolvedValueOnce(productsResponse([]));
+
+        await searchOpenFoodFacts('365 bagel');
+
+        expect(searchQueries()[1]).toBe(
+          '(brands:365 OR brands:"xx:365") bagel'
+        );
       });
 
       it('keeps a brand hit that has no barcode', async () => {

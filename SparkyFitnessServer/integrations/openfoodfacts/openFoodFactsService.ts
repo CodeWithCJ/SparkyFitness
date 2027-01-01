@@ -604,13 +604,28 @@ const BRAND_RETRY_MAX_WORDS = 3;
 const BRAND_RETRY_MAX_HITS = 20;
 
 /**
+ * Matches plain brand names and Search-a-licious 2.0 `xx:` taxonomy ids
+ * (lowercase and capitalized, since some ids keep initial capitals — #4863).
+ */
+function brandFieldClause(brandWord: string): string {
+  const capitalized = brandWord[0].toUpperCase() + brandWord.slice(1);
+  const terms = [
+    `brands:${brandWord}`,
+    `brands:"xx:${brandWord}"`,
+    ...(capitalized !== brandWord ? [`brands:"xx:${capitalized}"`] : []),
+  ];
+  return `(${terms.join(' OR ')})`;
+}
+
+/**
  * Search-a-licious matches any of the words, so "kirkland bagel" fills the
  * page with products named Kirkland and leaves the Kirkland bagels far down.
  * When no hit has every word, ask again with one word at a time as the brand
- * (`brands:kirkland bagel`) and return the first answer with hits. The words
- * come from normalizeSearchText, letters and digits only, so the person's text
- * cannot add query syntax. A failed retry returns nothing: the plain search
- * already answered.
+ * (`(brands:kirkland OR brands:"xx:kirkland" OR brands:"xx:Kirkland") bagel`)
+ * and return the first answer with hits. The words come from
+ * normalizeSearchText, letters and digits only, so the person's text cannot
+ * add query syntax. A failed retry returns nothing: the plain search already
+ * answered.
  */
 async function searchBrandHits(
   hits: SearchALiciousHit[],
@@ -637,7 +652,7 @@ async function searchBrandHits(
       if (remainingMs <= 0) break;
       const rest = words.filter((word) => word !== brandWord).join(' ');
       const data = await requestSearchALicious(
-        `brands:${brandWord} ${rest}`,
+        `${brandFieldClause(brandWord)} ${rest}`,
         1,
         BRAND_RETRY_MAX_HITS,
         language,
