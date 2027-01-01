@@ -428,3 +428,19 @@ describe('guide form merging', () => {
     expect(created).toEqual([FORM_CHECK_DETAIL_TYPE]);
   });
 });
+
+describe('updateExerciseEntry form_check preflight', () => {
+  it('rejects a new form_check with null data before any write', async () => {
+    await expect(
+      exerciseService.updateExerciseEntry('user', 'user', 'entry', {
+        activity_details: [
+          {
+            provider_name: FORM_CHECK_PROVIDER_NAME,
+            detail_type: FORM_CHECK_DETAIL_TYPE,
+            detail_data: null,
+          },
+        ],
+      })
+    ).rejects.toThrow('Invalid form_check');
+  });
+});

@@ -120,9 +120,6 @@ export default function RepCameraScreen({ navigation, route }: Props) {
     movementType
   );
   const { guides } = useMovementGuides(exerciseId);
-  const guide = guides.find((g) => g.source === 'camera')?.guide as
-    CameraGuide | undefined;
-  const joint = guide?.joint ?? defaults.joint;
 
   const formCuesEnabled = useAppPreferencesStore((s) => s.formCuesEnabled);
   const formSpokenCuesEnabled = useAppPreferencesStore(
@@ -170,11 +167,11 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   );
   const setFormLastView = useAppPreferencesStore((s) => s.setFormLastView);
 
-  const [permission, requestPermission] = useCameraPermissions();
-  const [facing, setFacing] = useState<'front' | 'back'>('front');
-  const [chosenView, setChosenView] = useState<FormView | null>(
-    formExercise ? (formLastViewByExercise[formExercise] ?? null) : null
-  );
+  const [pickedView, setChosenView] = useState<FormView | null>(null);
+  // The movement, and so the remembered angle, may only be known after a read.
+  const chosenView =
+    pickedView ??
+    (formExercise ? (formLastViewByExercise[formExercise] ?? null) : null);
   // Until an angle is picked, open on one that was taught, so the person's own
   // guide is used. A video from in front is often read as diagonal.
   const view: FormView =
@@ -183,6 +180,13 @@ export default function RepCameraScreen({ navigation, route }: Props) {
       guides.some((g) => g.source === 'camera' && g.view === option)
     ) ??
     (formExercise ? 'front' : defaults.view);
+  // One guide for the angle being filmed, for counting, readings and cues.
+  const guide = guides.find((g) => g.source === 'camera' && g.view === view)
+    ?.guide as CameraGuide | undefined;
+  const joint = guide?.joint ?? defaults.joint;
+
+  const [permission, requestPermission] = useCameraPermissions();
+  const [facing, setFacing] = useState<'front' | 'back'>('front');
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [safetyModalOpen, setSafetyModalOpen] = useState(
     Boolean(
@@ -210,10 +214,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
 
   const counter = useRef<RepCounter | null>(null);
   const formEngine = useRef<FormEngine | null>(null);
-  const viewGuide = formExercise
-    ? (guides.find((g) => g.source === 'camera' && g.view === view)?.guide as
-        CameraGuide | undefined)
-    : undefined;
+  const viewGuide = formExercise ? guide : undefined;
   const frames = useRef<PoseFrame[]>([]);
   const formGraphPoints = useRef<FormHeightPoint[]>([]);
   const readySince = useRef<number | null>(null);
@@ -258,6 +259,8 @@ export default function RepCameraScreen({ navigation, route }: Props) {
 
   const beginCountdown = useCallback(
     (ready: boolean) => {
+      // Counting waits for the exercise's chosen movement.
+      if (movementType === undefined) return;
       if (
         (formExercise || (guide && !teach)) &&
         formCuesEnabled &&
@@ -359,6 +362,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
       known,
       joint,
       teach,
+      movementType,
     ]
   );
 

@@ -855,19 +855,18 @@ export default function MovementGuideDialog({
       });
       return;
     }
-    if (
-      guideAction?.mode === 'add' &&
-      guideAction.existing.guide.kind === 'camera'
-    ) {
-      if (guideAction.existing.view !== view) {
-        await commitSave(built.guide);
-        return;
-      }
-      if (guideAction.existing.guide.joint !== built.guide.joint) {
+    // Add reps to the guide saved for the angle being written, which is not
+    // always the one "Add reps" was opened from.
+    const destination =
+      guideAction?.mode === 'add' && matchedGuide?.guide.kind === 'camera'
+        ? matchedGuide.guide
+        : null;
+    if (destination) {
+      if (destination.joint !== built.guide.joint) {
         setPendingMergeConfirm({ kind: 'joint_differs', built: built.guide });
         return;
       }
-      const merged = mergeCameraGuides(guideAction.existing.guide, built.guide);
+      const merged = mergeCameraGuides(destination, built.guide);
       if (merged.depthDiffers) {
         setPendingMergeConfirm({
           kind: 'depth_differs',

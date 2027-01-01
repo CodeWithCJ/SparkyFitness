@@ -444,6 +444,7 @@ const ExerciseDatabaseManager = () => {
                       setGuideExercise({
                         id: exercise.id,
                         name: exercise.name,
+                        movement_type: exercise.movement_type,
                       })
                     }
                   >

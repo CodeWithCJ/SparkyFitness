@@ -497,14 +497,16 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
       return;
     }
 
+    // Add reps to the guide saved for the angle being written, which is not
+    // always the one "Add reps" was opened from.
     const oldGuide =
-      existingGuide?.guide.kind === 'camera' ? existingGuide.guide : null;
-    if (mode === 'add' && oldGuide && existingGuide) {
+      matchedGuide?.guide.kind === 'camera' ? matchedGuide.guide : null;
+    if (mode === 'add' && existingGuide) {
       const viewLabel =
         view === 'diagonal'
           ? t('repCounting.view.diagonal', { defaultValue: 'Diagonal' })
           : getFormViewLabel(view, t);
-      if (existingGuide.view !== view) {
+      if (!oldGuide) {
         await commitGuide(result.guide);
         Toast.show({
           type: 'info',
@@ -717,25 +719,31 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                 </Button>
               )}
             </View>
+          </>
+        ) : null}
 
-            <View
-              onStartShouldSetResponder={() => true}
-              onResponderGrant={(e) => seekToTouch(e.nativeEvent.locationX)}
-              onResponderMove={(e) => seekToTouch(e.nativeEvent.locationX)}
-            >
-              <View pointerEvents="none">
-                <FormHeightGraph
-                  points={graphPoints}
-                  marks={marks}
-                  unclear={analysis.unclear}
-                  cursorMs={playhead}
-                  width={graphWidth}
-                  height={72}
-                  strokeColor={accent}
-                />
-              </View>
-            </View>
+        {/* Outside the video: a camera set that was not recorded still needs
+            the graph to seek before adding or removing a rep. */}
+        <View
+          onStartShouldSetResponder={() => true}
+          onResponderGrant={(e) => seekToTouch(e.nativeEvent.locationX)}
+          onResponderMove={(e) => seekToTouch(e.nativeEvent.locationX)}
+        >
+          <View pointerEvents="none">
+            <FormHeightGraph
+              points={graphPoints}
+              marks={marks}
+              unclear={analysis.unclear}
+              cursorMs={playhead}
+              width={graphWidth}
+              height={72}
+              strokeColor={accent}
+            />
+          </View>
+        </View>
 
+        {videoUri ? (
+          <>
             {playAsLive && formExercise && liveFormSnap && (
               <View className="bg-raised rounded-2xl p-3 gap-2">
                 <View className="flex-row justify-between gap-1">

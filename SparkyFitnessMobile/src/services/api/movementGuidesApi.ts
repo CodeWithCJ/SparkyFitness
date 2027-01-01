@@ -57,7 +57,7 @@ export const saveMovementGuide = async (
     }
     return saved;
   } catch (error) {
-    const status = (error as { status?: number } | null)?.status;
+    const status = (error as { statusCode?: number } | null)?.statusCode;
     if (
       status === 400 &&
       body.guide.kind === 'camera' &&

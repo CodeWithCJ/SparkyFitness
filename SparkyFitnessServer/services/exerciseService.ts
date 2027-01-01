@@ -679,7 +679,12 @@ async function updateExerciseEntry(
     assertExerciseWriteBounds(updateData, 'Exercise entry update');
     if (updateData.activity_details && updateData.activity_details.length > 0) {
       for (const detail of updateData.activity_details) {
-        if (detail.detail_data !== null && detail.detail_data !== 'null') {
+        // Null data means "unchanged" only for a detail that already exists;
+        // a new one must be rejected here, before the entry is written.
+        if (
+          !detail.id ||
+          (detail.detail_data !== null && detail.detail_data !== 'null')
+        ) {
           assertValidFormCheckDetail(detail.detail_type, detail.detail_data);
         }
       }
