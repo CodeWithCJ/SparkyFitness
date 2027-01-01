@@ -1,5 +1,5 @@
 import { DEFAULT_GOALS } from '@/constants/goals';
-import { calculateAllAdvancedNutrients } from '@workspace/shared';
+import { calculateAge, calculateAllAdvancedNutrients } from '@workspace/shared';
 import { ExpandedGoals } from '@/types/goals';
 import {
   FatBreakdownAlgorithm,
@@ -47,8 +47,8 @@ export const createInitialPlan = (
   const weightKg = Number(formData.currentWeight) || 0;
 
   const waterGoalMl = Math.round(weightKg * 35);
-  const age =
-    new Date().getFullYear() - new Date(formData.birthDate).getFullYear();
+  // The same age as calculateBasePlan uses.
+  const age = formData.birthDate ? calculateAge(formData.birthDate) : 30;
 
   if (!formData.sex || !formData.activityLevel) {
     return null;
