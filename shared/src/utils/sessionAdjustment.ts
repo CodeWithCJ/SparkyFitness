@@ -513,10 +513,11 @@ function withSavedSets<T extends GroupedExercise>(performed: T, saved: T): T {
   // Walk the saved sets in order: one the person did stays, one we left out
   // goes back where it was, and what they added comes last.
   const done = [...(performed.sets ?? [])];
+  const savedSets = saved.sets ?? [];
   const merged: typeof done = [];
   let used = 0;
   let restored = 0;
-  for (const set of saved.sets ?? []) {
+  for (const set of savedSets) {
     const next = done[used];
     if (next && next.set_type === set.set_type) {
       merged.push(next);
@@ -526,10 +527,17 @@ function withSavedSets<T extends GroupedExercise>(performed: T, saved: T): T {
       restored += 1;
     }
   }
-  merged.push(...done.slice(used));
+  // Those places hold only while the person's sets still follow the saved
+  // ones. After a set put in front (a warm-up) or changed (a failure set) they
+  // do not, so the sets we left out go last, in their own order.
+  const aligned = used + restored === savedSets.length;
+  const left = savedSets.filter((set) => !isWarmupSetType(set.set_type));
+  const sets = aligned
+    ? [...merged, ...done.slice(used)]
+    : [...done, ...left.slice(-missing)];
   return {
     ...performed,
-    sets: merged.map((set, index) =>
+    sets: sets.map((set, index) =>
       'set_number' in set ? { ...set, set_number: index + 1 } : set
     ),
   };

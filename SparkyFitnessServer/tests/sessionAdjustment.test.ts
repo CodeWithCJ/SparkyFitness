@@ -527,6 +527,36 @@ describe('applying and undoing changes', () => {
       expect(types(undone[0])).toEqual(types(saved[0]));
     });
 
+    it('keep the sets the person did in their own order', () => {
+      const saved = [withSets('a', ['normal', 'normal', 'normal', 'normal'])];
+      const { applied } = adjustSession(saved, [
+        {
+          position: 0,
+          exercise_id: 'a',
+          kind: 'fewer_sets',
+          replacement: null,
+          sets: 2,
+        },
+      ]);
+      const undo = (sets: string[]) => {
+        const performed = [withSets('a', sets)];
+        return types(undoSessionAdjustment(performed, saved, applied)[0]);
+      };
+      expect(undo(['warmup', 'normal', 'normal'])).toEqual([
+        'warmup',
+        'normal',
+        'normal',
+        'normal',
+        'normal',
+      ]);
+      expect(undo(['failure', 'normal'])).toEqual([
+        'failure',
+        'normal',
+        'normal',
+        'normal',
+      ]);
+    });
+
     it('stay out of it when the person did the sets after all, or more', () => {
       const did = (extra: number) =>
         undoSessionAdjustment(
