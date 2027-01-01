@@ -1708,6 +1708,8 @@
     "consumed": "Consumed",
     "remaining": "remaining",
     "ofCaloriesWithUnit": "of {{value}} {{unit}}",
+    "energyStatLabel": "{{label}}, {{value}} {{unit}}",
+    "energyBalanceLabel": "{{balance}} {{unit}} remaining, goal {{goal}} {{unit}}",
     "burned": "Burned",
     "hydration": "Hydration",
     "ofVolume": "of {{value}} {{unit}}",
