@@ -3,7 +3,11 @@ import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { LIVE_SHARE_HOURS, type LiveShareActivity } from '@workspace/shared';
 import { getAppLocale } from '../../localization';
-import { useLiveShare, type LiveShare } from '../../services/liveShareService';
+import {
+  cancelLiveShareCreation,
+  useLiveShare,
+  type LiveShare,
+} from '../../services/liveShareService';
 import {
   createLiveLink,
   openLiveLink,
@@ -22,7 +26,10 @@ export interface LiveShareChoice {
 }
 
 /** The link that exists: until when it works, and what to do with it. */
-const ActiveLink: React.FC<{ share: LiveShare }> = ({ share }) => {
+const ActiveLink: React.FC<{ share: LiveShare; onStop?: () => void }> = ({
+  share,
+  onStop,
+}) => {
   const { t } = useTranslation();
   if (share.ending) {
     return (
@@ -82,7 +89,7 @@ const ActiveLink: React.FC<{ share: LiveShare }> = ({ share }) => {
       <Button
         variant="destructive"
         testID="live-share-stop"
-        onPress={() => void stopLiveLink(t)}
+        onPress={() => (onStop ? onStop() : void stopLiveLink(t))}
       >
         {t('recordActivity.liveShare.stop', { defaultValue: 'Stop sharing' })}
       </Button>
@@ -127,7 +134,10 @@ export const LiveShareSetupCard: React.FC<{
           value={on}
           onValueChange={(enabled) => {
             onChange({ ...choice, enabled });
-            if (!enabled && share) void stopLiveLink(t);
+            if (!enabled) {
+              cancelLiveShareCreation();
+              if (share) void stopLiveLink(t);
+            }
           }}
         />
       </View>
@@ -139,7 +149,16 @@ export const LiveShareSetupCard: React.FC<{
           })}
         </Text>
       ) : null}
-      {share ? <ActiveLink share={share} /> : null}
+      {share ? (
+        <ActiveLink
+          share={share}
+          onStop={() => {
+            // Start must not make another link.
+            onChange({ ...choice, enabled: false });
+            void stopLiveLink(t);
+          }}
+        />
+      ) : null}
       {on && !share ? (
         <>
           <Text className="text-text-secondary text-xs mt-3 mb-2">

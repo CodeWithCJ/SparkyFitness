@@ -12,6 +12,17 @@ import {
 import { frontendUrl, hashToken } from './accountInviteService.js';
 
 /**
+ * The address of the page. `SPARKY_FITNESS_LIVE_SHARE_URL` can point at a host
+ * that shows only this page; without it the links use the frontend address.
+ */
+function liveLinkUrl(token: string): string {
+  const base = process.env.SPARKY_FITNESS_LIVE_SHARE_URL?.trim();
+  return base
+    ? `${base.replace(/\/+$/, '')}/live#${token}`
+    : frontendUrl(`/live#${token}`);
+}
+
+/**
  * Makes a link. The token goes after `#`, which browsers never send, so it does
  * not reach an access log; the server keeps only its hash.
  */
@@ -28,7 +39,7 @@ export async function startLiveShare(
   });
   return {
     id: row.id,
-    url: frontendUrl(`/live#${token}`),
+    url: liveLinkUrl(token),
     expires_at: row.expires_at.toISOString(),
   };
 }

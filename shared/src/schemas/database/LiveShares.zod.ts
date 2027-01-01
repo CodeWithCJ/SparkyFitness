@@ -17,7 +17,9 @@ export const liveSharesSchema = z.object({
   paused: z.boolean(),
   elapsed_seconds: z.number().nullable(),
   distance_meters: z.number().nullable(),
-  trail: z.array(z.object({ lat: z.number(), lon: z.number() })),
+  trail: z.array(
+    z.object({ lat: z.number(), lon: z.number(), gap: z.boolean().optional() })
+  ),
 });
 
 export const liveSharesInitializerSchema = liveSharesSchema.partial({

@@ -3,6 +3,7 @@ import Toast from 'react-native-toast-message';
 import type { TFunction } from 'i18next';
 import type { CreateLiveShareBody } from '@workspace/shared';
 import {
+  LiveShareCancelled,
   startLiveShare,
   stopLiveShare,
   type LiveShare,
@@ -63,7 +64,9 @@ export async function createLiveLink(
 ): Promise<void> {
   try {
     sendLiveLink(t, await startLiveShare(body));
-  } catch {
+  } catch (error) {
+    // Switched off or discarded meanwhile: nothing to offer, nothing failed.
+    if (error instanceof LiveShareCancelled) return;
     Toast.show({
       type: 'error',
       text1: t('recordActivity.liveShare.createFailed', {

@@ -43,9 +43,9 @@ location /api/v2/live-share-public/   { proxy_pass http://sparkyfitness-frontend
 location /                            { return 404; }
 ```
 
-Add the headers from the top of this page: the limit on wrong guesses counts per visitor address, so it needs `X-Forwarded-For`.
+Add the headers from the top of this page: the limit on wrong guesses counts per visitor address, so it needs `X-Forwarded-For`. With this extra proxy in front of the bundled one, also set `SPARKY_FITNESS_TRUSTED_PROXY_HOPS=2`, or every visitor shares one address and one limit (see [Environment Variables](/install/environment-variables)).
 
-Links use `SPARKY_FITNESS_FRONTEND_URL`, so set that to the public address. The secret part of a link comes after `#`, which browsers do not send, so it does not appear in your proxy's logs.
+Set `SPARKY_FITNESS_LIVE_SHARE_URL` to the public address of this host, for example `https://live.example.com`. Links are made from it. Leave `SPARKY_FITNESS_FRONTEND_URL` on your normal address, because invitations, password resets, sign-in and provider connections still use it. Without `SPARKY_FITNESS_LIVE_SHARE_URL` the links use `SPARKY_FITNESS_FRONTEND_URL`, so it then has to be a host that serves the whole app. The secret part of a link comes after `#`, which browsers do not send, so it does not appear in your proxy's logs.
 
 With Cloudflare Access, add a **Bypass** policy for these four paths. With client certificates, do not require one for them.
 

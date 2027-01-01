@@ -2126,7 +2126,8 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
             </Text>
           </View>
         ) : null}
-        {finished ? null : <LiveShareRunningCard />}
+        {/* Also after Finish, while the server has not confirmed it yet. */}
+        <LiveShareRunningCard />
         {indoorSession ? null : points.length > 1 ? (
           <View className="mb-4">
             <RouteMap

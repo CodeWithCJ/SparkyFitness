@@ -1,6 +1,6 @@
 import type {
   LiveShareActivity,
-  LiveSharePoint,
+  LiveShareTrailPoint,
   UpdateLiveShareBody,
 } from '@workspace/shared';
 import { LIVE_SHARE_MAX_TRAIL_POINTS } from '@workspace/shared';
@@ -19,7 +19,7 @@ export interface LiveShareViewRow {
   seconds_since_update: number | null;
   elapsed_seconds: number | null;
   distance_meters: number | null;
-  trail: LiveSharePoint[];
+  trail: LiveShareTrailPoint[];
 }
 
 /** Makes a link, deleting the owner's earlier ones that still hold a position. */
@@ -56,7 +56,9 @@ export async function updateLiveShare(
   update: UpdateLiveShareBody
 ): Promise<boolean> {
   const { position } = update;
-  const point = position ? JSON.stringify([position]) : '[]';
+  const point = position
+    ? JSON.stringify([update.trail_gap ? { ...position, gap: true } : position])
+    : '[]';
   const { rowCount } = await withClient({ targetUserId: userId }, (client) =>
     client.query(
       `UPDATE live_shares

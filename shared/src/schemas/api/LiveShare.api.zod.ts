@@ -24,6 +24,12 @@ export const liveSharePointSchema = z.strictObject({
 });
 export type LiveSharePoint = z.infer<typeof liveSharePointSchema>;
 
+/** A trail point; gap starts a new line, so the hidden start area is not crossed. */
+export const liveShareTrailPointSchema = liveSharePointSchema.extend({
+  gap: z.boolean().optional(),
+});
+export type LiveShareTrailPoint = z.infer<typeof liveShareTrailPointSchema>;
+
 export const createLiveShareBodySchema = z.strictObject({
   activity: liveShareActivitySchema,
   hours: z.literal(LIVE_SHARE_HOURS).default(LIVE_SHARE_DEFAULT_HOURS),
@@ -47,6 +53,8 @@ export const updateLiveShareBodySchema = z.strictObject({
   position_age_seconds: z.number().int().min(0).max(86_400),
   /** Whether the position may join the trail: see `isOnLiveShareTrail`. */
   on_trail: z.boolean(),
+  /** The position is the first on the trail since one left it. */
+  trail_gap: z.boolean().optional(),
   paused: z.boolean(),
   elapsed_seconds: z.number().int().min(0).max(604_800),
   distance_meters: z.number().min(0).max(2_000_000),
@@ -73,7 +81,7 @@ export const liveShareViewSchema = z.discriminatedUnion('status', [
     seconds_since_update: z.number().nullable(),
     elapsed_seconds: z.number().nullable(),
     distance_meters: z.number().nullable(),
-    trail: z.array(liveSharePointSchema),
+    trail: z.array(liveShareTrailPointSchema),
   }),
 ]);
 export type LiveShareView = z.infer<typeof liveShareViewSchema>;

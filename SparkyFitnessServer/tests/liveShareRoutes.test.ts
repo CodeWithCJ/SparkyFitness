@@ -118,6 +118,20 @@ describe('sharing your live location', () => {
     });
   });
 
+  it('uses the live link address when one is set', async () => {
+    vi.stubEnv('SPARKY_FITNESS_LIVE_SHARE_URL', 'https://live.example.com/');
+    try {
+      const res = await request(app)
+        .post('/shares')
+        .send({ activity: 'run' });
+      expect(res.body.url).toMatch(
+        /^https:\/\/live\.example\.com\/live#[\w-]{43}$/
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('gives every recording a different link', async () => {
     const make = () => request(app).post('/shares').send({ activity: 'walk' });
     expect((await make()).body.url).not.toBe((await make()).body.url);

@@ -7,7 +7,7 @@ import {
   TileLayer,
   useMap,
 } from 'react-leaflet';
-import type { LiveSharePoint } from '@workspace/shared';
+import type { LiveSharePoint, LiveShareTrailPoint } from '@workspace/shared';
 import 'leaflet/dist/leaflet.css';
 
 /** Moves the map only once the position leaves it, so panning is not undone. */
@@ -24,10 +24,15 @@ export const LiveShareMap = ({
   trail,
 }: {
   position: LiveSharePoint;
-  trail: LiveSharePoint[];
+  trail: LiveShareTrailPoint[];
 }) => {
   const { t } = useTranslation();
-  const line = trail.map((p): [number, number] => [p.lat, p.lon]);
+  // A gap starts a new line, so the hidden start area is never drawn across.
+  const lines = trail.reduce<[number, number][][]>((all, p) => {
+    if (p.gap || all.length === 0) all.push([]);
+    all[all.length - 1].push([p.lat, p.lon]);
+    return all;
+  }, []);
   return (
     <div
       role="region"
@@ -46,11 +51,15 @@ export const LiveShareMap = ({
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           referrerPolicy="origin"
         />
-        {line.length > 1 && (
-          <Polyline
-            positions={line}
-            pathOptions={{ color: '#06b6d4', weight: 4, opacity: 0.9 }}
-          />
+        {lines.map(
+          (line, index) =>
+            line.length > 1 && (
+              <Polyline
+                key={index}
+                positions={line}
+                pathOptions={{ color: '#06b6d4', weight: 4, opacity: 0.9 }}
+              />
+            )
         )}
         <CircleMarker
           center={[position.lat, position.lon]}
