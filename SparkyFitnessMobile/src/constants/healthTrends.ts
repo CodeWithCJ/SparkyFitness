@@ -66,9 +66,9 @@ export const HEALTH_TREND_FEATURES: Partial<
 };
 
 /**
- * The Reports screen a graph's "view more" link opens, for the graphs that have a
- * dedicated Reports screen. A key absent here (vo2max has no Reports entry) falls back
- * to the Reports hub.
+ * The Reports screen a graph's "See More" link opens, for the graphs that have a
+ * dedicated Reports screen. A key absent here (vo2max has no Reports entry) shows no
+ * link at all.
  */
 export const HEALTH_TREND_REPORT_LINKS: Partial<
   Record<HealthTrendKey, keyof RootStackParamList>
