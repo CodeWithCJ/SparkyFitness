@@ -16,11 +16,11 @@ The **Wearable summary** card shows readings from your watch or ring for the sel
 | Training Load | The first available reading in order of acute load, weekly load, chronic load and acute-to-chronic ratio. Other available readings appear below it. |
 | Running fitness | Endurance, hill score or lactate threshold. Open **Running details** for additional readings. |
 
-Only reported readings appear. If your device provides estimated race times, look under **Race predictions** or **Running details**. On a day with only predictions, the times appear directly on the card.
+**Available readings.** Only reported readings appear. If your device provides estimated race times, look under **Race predictions** or **Running details**. On a day with only predictions, the times appear directly on the card.
 
 ## Body Battery & Stress
 
-A second card, **Body Battery & Stress**, draws both measures on one chart: the line is your Body Battery and the bars are your stress. Your sleep and workouts sit under it, so you can see what charged or drained you. It is on the web **Diary** and on the app's **Dashboard**.
+**Reading the chart.** The **Body Battery & Stress** card draws both measures on one chart: the line is your Body Battery and the bars are your stress. Your sleep and workouts sit under it, so you can see what charged or drained you. It is on the web **Diary** and on the app's **Dashboard**.
 
 | Part | What it shows |
 | --- | --- |
@@ -31,19 +31,19 @@ A second card, **Body Battery & Stress**, draws both measures on one chart: the 
 | Legend | The time spent in each stress band |
 | Sleep and workouts | One row for each, with its length and the points it added or used. A workout's number is the Body Battery at its end minus the one at its start. A nap has no number when the device sends none |
 
-The card appears only on days your watch sent one of the two. In the app, go to **Settings → App Settings → Dashboard → Dashboard pages** and tap the page you want to edit. Select **Body Battery & Stress**. To move it, choose a destination under **Move to another page**. To hide it, choose **Remove from page** and confirm. Tap **Done** to save. Keep at least one card on each page.
+**Dashboard settings.** The card appears only on days your watch sent one of the two. In the app, go to **Settings → App Settings → Dashboard → Dashboard pages** and tap the page you want to edit. Select **Body Battery & Stress**. To move it, choose a destination under **Move to another page**. To hide it, choose **Remove from page** and confirm. Tap **Done** to save. Keep at least one card on each page.
 
 ## Where it comes from
 
-A connected service sends the day's numbers: Garmin, Oura, Fitbit, COROS, Polar, Apple Health or Health Connect. See [External Providers](/features/settings/external-providers).
+**Data sources.** A connected service sends the day's numbers: Garmin, Oura, Fitbit, COROS, Polar, Apple Health or Health Connect. See [External Providers](/features/settings/external-providers).
 
-For VO₂ max, fitness age, endurance, hill score, lactate threshold and race predictions, a record for the selected day can use the latest earlier reading from the same provider when that day's value is missing.
+**Earlier readings.** For VO₂ max, fitness age, endurance, hill score, lactate threshold and race predictions, a record for the selected day can use the latest earlier reading from the same provider when that day's value is missing.
 
 ## When there is nothing to show
 
-The web Diary shows the card only when it has a reading to display for the selected day.
+**Missing card.** The web Diary shows the card only when it has a reading to display for the selected day.
 
-The three scores built from this data have their own page: [Daily Scores](/features/daily-scores).
+**Related scores.** See [Daily Scores](/features/daily-scores) for the three scores built from this data.
 
 ## Try it first
 
@@ -51,9 +51,9 @@ The three scores built from this data have their own page: [Daily Scores](/featu
 2. Run a sync from the same card.
 3. Open the **Diary** and find **Wearable summary**.
 
-You see one tile for each measure your device reported, such as Body Battery and Avg Stress.
+**Expected result.** You see one tile for each measure your device reported, such as Body Battery and Avg Stress.
 
-If the card is missing on a day you expected readings, check the provider card for a failed sync.
+**Sync troubleshooting.** If the card is missing on a day you expected readings, check the provider card for a failed sync.
 
 
-Next step: [Reports](/features/reports) to carry on from here.
+**Next step.** Open [Reports](/features/reports).

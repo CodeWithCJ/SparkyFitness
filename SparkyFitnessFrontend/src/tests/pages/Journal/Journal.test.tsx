@@ -20,7 +20,7 @@ jest.mock('react-i18next', () =>
 // Open the calendar in the month covered by the journal fixtures.
 jest.mock('@/components/journal/journalConfig', () => ({
   ...jest.requireActual('@/components/journal/journalConfig'),
-  todayDayString: () => '2026-12-16',
+  todayDayString: () => '2026-12-17',
 }));
 
 let mockIsActingOnBehalf = false;
