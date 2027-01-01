@@ -1,4 +1,9 @@
-import type { TelemetryRunContext } from '../shared/telemetryBudget';
+import { isOwnWrittenExerciseRecord } from './dataTransformation';
+import {
+  createGraceWindowClaimLimiter,
+  createTelemetryRunContext,
+  type TelemetryRunContext,
+} from '../shared/telemetryBudget';
 import { readRecords, requestExerciseRoute } from 'react-native-health-connect';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -17,7 +22,9 @@ import {
   type SeriesPoint,
 } from '../shared/telemetryDownsample';
 import {
+  enrichedSessionOrder,
   hasEnrichedSession,
+  isWithinTelemetryGracePeriod,
   sessionTelemetryKey,
 } from '../shared/enrichedSessionCache';
 import { isRetryableHealthReadError } from '../shared/quotaError';
@@ -242,18 +249,83 @@ export const sessionCacheKey = (record: unknown): string | null => {
 };
 
 /**
- * Resolves route consent for sessions in the window that need it, one dialog at
- * a time, caching the resulting points for the timed read. Failures only cost
- * routes, never the sync.
- *
- * `limit` must match the telemetry budget the enrichment pass will use. This
- * runs *before* that pass and outside its budget, so an unbounded prefetch over
- * a year-long window would serially resolve consent for thousands of sessions
- * that enrichment then never reaches — recreating the very foreground stall
- * this bounding exists to prevent (#2191). Sessions are taken newest-first, the
- * same order enrichment claims its budget in, so the prefetch warms exactly the
- * sessions that will be enriched.
+ * Both passes must spend their slots on the same workouts, including those
+ * with no route. Choose before concurrent reads start so completion order
+ * cannot change which workouts receive telemetry (#2191).
  */
+export async function selectTelemetrySessions<T>(
+  input: readonly T[],
+  ctx: TelemetryRunContext
+) {
+  // Exercise write-back records already belong to the diary (#1750).
+  const records = input.filter((record) => !isOwnWrittenExerciseRecord(record));
+  const telemetryAllowed = new Set<T>();
+  const byNewest = [...records].sort((a, b) => {
+    const aStart = (a as { startTime?: string }).startTime ?? '';
+    const bStart = (b as { startTime?: string }).startTime ?? '';
+    return String(bStart).localeCompare(String(aStart));
+  });
+  let skippedInvalid = 0;
+  let skippedAlreadyCollected = 0;
+  const allowGraceWindowClaim = createGraceWindowClaimLimiter(ctx.budget);
+  const deferredGraceSessions: T[] = [];
+  // All Sync rotates cached sessions to the back after upload. Prioritize
+  // unseen workouts, then the least recently collected, so repeated runs
+  // progress through the range.
+  const selectionOrder = ctx.force
+    ? await enrichedSessionOrder(ctx.importScope)
+    : null;
+  const collectionRank = (record: unknown): number => {
+    const key = sessionCacheKey(record);
+    if (!key || !selectionOrder) return -1;
+    return selectionOrder.get(key) ?? -1;
+  };
+  const candidates = selectionOrder
+    ? byNewest.sort((a, b) => collectionRank(a) - collectionRank(b))
+    : byNewest;
+  for (const record of candidates) {
+    const rec = record as Record<string, unknown>;
+    if (typeof rec.startTime !== 'string' || typeof rec.endTime !== 'string') {
+      skippedInvalid++;
+      continue;
+    }
+    // Invalid windows must not consume a slot in either pass.
+    const startMs = Date.parse(rec.startTime);
+    const endMs = Date.parse(rec.endTime);
+    if (
+      !Number.isFinite(startMs) ||
+      !Number.isFinite(endMs) ||
+      endMs <= startMs
+    ) {
+      skippedInvalid++;
+      continue;
+    }
+    if (
+      !ctx.force &&
+      (await hasEnrichedSession(ctx.importScope, sessionCacheKey(record)))
+    ) {
+      skippedAlreadyCollected++;
+      continue;
+    }
+    // Reserve a share for older workouts while recent ones wait for heart
+    // rate samples. Offer unused slots back to the deferred sessions (#2300).
+    if (!allowGraceWindowClaim(isWithinTelemetryGracePeriod(rec.endTime))) {
+      deferredGraceSessions.push(record);
+      continue;
+    }
+    if (!ctx.claim()) break;
+    telemetryAllowed.add(record);
+  }
+
+  for (const record of deferredGraceSessions) {
+    if (!ctx.claim()) break;
+    telemetryAllowed.add(record);
+  }
+
+  return { records, telemetryAllowed, skippedInvalid, skippedAlreadyCollected };
+}
+
+/** Resolve permission dialogs before the timed session read. */
 export async function prefetchSessionRoutes(
   startTime: Date,
   endTime: Date,
@@ -261,6 +333,7 @@ export async function prefetchSessionRoutes(
   run: TelemetryRunContext
 ): Promise<void> {
   if (!run.interactive || limit <= 0) return;
+  run.routePrefetchAttempted = true;
   const { routes, force, importScope } = run;
 
   let sessions: Record<string, unknown>[];
@@ -295,50 +368,15 @@ export async function prefetchSessionRoutes(
     return;
   }
 
-  // Newest-first, matching enrichExerciseSessions' claim order.
-  sessions.sort((a, b) =>
-    String(b.startTime ?? '').localeCompare(String(a.startTime ?? ''))
-  );
-
-  // The limit counts enrichment CANDIDATES, not consent requests.
-  //
-  // enrichExerciseSessions spends a budget claim on every valid uncached
-  // session, whether or not it needs consent. Counting only issued requests
-  // would let the prefetch skip past the newest sessions (embedded route, or no
-  // route at all) without spending its limit, walk back to older ones, and
-  // prompt for sessions enrichment will never reach.
-  let candidates = 0;
-  for (const session of sessions) {
-    if (candidates >= limit) break;
-
-    // Same validity test enrichExerciseSessions applies before claiming, so
-    // the two walk the same sessions in the same order.
-    const startTime = session.startTime;
-    const endTime = session.endTime;
-    if (typeof startTime !== 'string' || typeof endTime !== 'string') continue;
-    const startMs = Date.parse(startTime);
-    const endMs = Date.parse(endTime);
-    if (
-      !Number.isFinite(startMs) ||
-      !Number.isFinite(endMs) ||
-      endMs <= startMs
-    ) {
-      continue;
-    }
-
-    // Sessions whose telemetry is already collected are skipped by enrichment,
-    // so they are not candidates and warming their route would be wasted
-    // consent work. A forced run will re-read them, so they are candidates
-    // again — and warming here is what keeps their consent dialogs outside the
-    // engine's per-metric timeout.
-    if (
-      !force &&
-      (await hasEnrichedSession(importScope, sessionCacheKey(session)))
-    )
-      continue;
-
-    candidates++;
-
+  // A preview needs its own claims. Spending the real budget here would
+  // leave no slots for the timed pass to read the approved routes.
+  const preview = createTelemetryRunContext({
+    budget: Math.min(limit, run.budget),
+    force,
+    importScope,
+  });
+  const { telemetryAllowed } = await selectTelemetrySessions(sessions, preview);
+  for (const session of telemetryAllowed) {
     const route = session.exerciseRoute as HcExerciseRoute | undefined;
     const recordId = (session.metadata as { id?: string } | undefined)?.id;
     if (routeHasData(route) || !routeNeedsConsent(route) || !recordId) continue;
@@ -375,16 +413,11 @@ const metersOf = (
 export async function collectSessionRoute(
   session: Record<string, unknown>,
   interactive: boolean,
-  /**
-   * Called when a consent request threw or an unexpired `'denied'` cooldown is
-   * still active. `requestExerciseRoute` throws identically for a real refusal
-   * and a transient failure, so the caller keeps the session out of the
-   * permanent reuse cache while the 24h cooldown is active — letting
-   * `DENIAL_EXPIRY_MS` actually expire on a later sync without re-prompting
-   * inside 24h.
-   */
-  onPossiblySpuriousDenial?: () => void,
-  routes?: TelemetryRunContext['routes']
+  // Keep the workout out of the reuse cache if consent was deferred,
+  // failed, or remains in the denial cooldown.
+  onRetryableRoute?: () => void,
+  routes?: TelemetryRunContext['routes'],
+  prefetchAttempted = false
 ): Promise<WorkoutGpsPoint[]> {
   const route = session.exerciseRoute as HcExerciseRoute | undefined;
   const recordId = (session.metadata as { id?: string } | undefined)?.id;
@@ -394,11 +427,10 @@ export async function collectSessionRoute(
   if (routeNeedsConsent(route) && interactive && recordId) {
     const prefetched = routes?.get(recordId);
     if (prefetched) return prefetched;
-    // A throw during this run's prefetch already wrote 'denied' to storage;
-    // remember that failure so the caller skips permanent caching for this
-    // sync, matching an inline requestExerciseRoute throw below.
-    if (prefetched === null) {
-      onPossiblySpuriousDenial?.();
+    // A failed prompt leaves null. A failed read or a late arrival can
+    // leave no entry at all. Neither should prompt inside the metric timeout.
+    if (prefetched === null || prefetchAttempted) {
+      onRetryableRoute?.();
       return [];
     }
     const remembered = await getRouteConsent(recordId);
@@ -406,7 +438,7 @@ export async function collectSessionRoute(
       // Unexpired cooldown: skip re-prompting inside DENIAL_EXPIRY_MS (24h),
       // while keeping the session out of the permanent reuse cache so the next
       // sync after expiry can re-prompt and heal a transient failure.
-      onPossiblySpuriousDenial?.();
+      onRetryableRoute?.();
       return [];
     }
     try {
@@ -419,7 +451,7 @@ export async function collectSessionRoute(
       // again within 24h, and signal the caller to keep the session uncached
       // until DENIAL_EXPIRY_MS expires and a later sync can retry.
       await setRouteConsent(recordId, 'denied');
-      onPossiblySpuriousDenial?.();
+      onRetryableRoute?.();
       return [];
     }
   }
@@ -699,7 +731,11 @@ const round = (value: number | null, digits = 2): number | null =>
  */
 export async function collectSessionTelemetry(
   session: Record<string, unknown>,
-  options: { interactive: boolean; routes?: TelemetryRunContext['routes'] }
+  options: {
+    interactive: boolean;
+    routes?: TelemetryRunContext['routes'];
+    routePrefetchAttempted?: boolean;
+  }
 ): Promise<SessionTelemetryBundle> {
   const startTime = session.startTime as string | undefined;
   const endTime = session.endTime as string | undefined;
@@ -745,7 +781,8 @@ export async function collectSessionTelemetry(
         () => {
           routeRetryable = true;
         },
-        options.routes
+        options.routes,
+        options.routePrefetchAttempted
       ),
       readSeries('HeartRate'),
       readSeries('Speed'),

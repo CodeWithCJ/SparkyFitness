@@ -78,6 +78,7 @@ export * from './schemas/api/ClinicalRecords.api.zod.ts';
 export * from './mindfulness/breathPatterns.ts';
 export * from './schemas/api/Mindfulness.api.zod.ts';
 export * from './schemas/api/OralCare.api.zod.ts';
+export * from './schemas/api/BowelTracking.api.zod.ts';
 export * from './constants/foodLoggingPreferences.ts';
 export * from './schemas/api/FastingOutcome.api.zod.ts';
 export * from './utils/fastingOutcomeForm.ts';
@@ -264,6 +265,8 @@ export * from './utils/macroGoals.ts';
 export * from './utils/energyUnit.ts';
 export * from './utils/sleepSameNight.ts';
 export * from './utils/oralCare.ts';
+export * from './utils/bowelTracking.ts';
+export * from './utils/bristolArt.ts';
 export * from './utils/rawDataSeries.ts';
 export * from './utils/spreadsheetFormula.ts';
 export * from './challenges/rules.ts';
@@ -385,6 +388,8 @@ export * from './schemas/database/Immunizations.zod.ts';
 export * from './schemas/database/MindfulnessSessions.zod.ts';
 export * from './schemas/database/BreathingPatterns.zod.ts';
 export * from './schemas/database/OralCareSessions.zod.ts';
+export * from './schemas/database/BowelMovements.zod.ts';
+export * from './schemas/database/BowelNoMovementDays.zod.ts';
 export * from './schemas/database/Challenges.zod.ts';
 export * from './schemas/database/ChallengeMembers.zod.ts';
 export * from './schemas/database/ChallengeDailyScores.zod.ts';
@@ -479,6 +484,8 @@ export * from './utils/adaptiveCoaching.ts';
 export * from './utils/runIntervals.ts';
 export * from './utils/paceTargets.ts';
 export * from './utils/heatPace.ts';
+export * from './utils/sunTimes.ts';
+export * from './utils/runWindow.ts';
 export * from './utils/paceZones.ts';
 export * from './utils/racePaceZones.ts';
 export * from './utils/heartRateTargets.ts';
@@ -592,6 +599,7 @@ export * from './schemas/database/RecipeFoodMappings.zod.ts';
 
 export * from './utils/recipeImport.ts';
 export * from './utils/temperatureUnit.ts';
+export * from './utils/customMeasurementUnits.ts';
 
 export {
   BLOOD_GLUCOSE_MG_DL_PER_MMOL_L,

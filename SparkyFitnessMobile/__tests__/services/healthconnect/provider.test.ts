@@ -1,5 +1,6 @@
 import {
   healthReadProvider,
+  prepareInteractiveRead,
   readCumulativeByDay,
   readMinMaxAvgByDay,
   postProcessRaw,
@@ -8,8 +9,12 @@ import {
   aggregateGroupByPeriod,
   aggregateRecord,
   readRecords,
+  requestExerciseRoute,
 } from 'react-native-health-connect';
+import { HEALTH_METRICS } from '../../../src/HealthMetrics';
+import { collectHealthData } from '../../../src/services/shared/healthSyncEngine';
 import { createTelemetryRunContext } from '../../../src/services/shared/telemetryBudget';
+import { buildForegroundWindows } from '../../../src/utils/syncUtils';
 
 jest.mock('../../../src/services/LogService', () => ({
   addLog: jest.fn(),
@@ -201,7 +206,59 @@ describe('healthconnect provider', () => {
     });
   });
 
+  test('24h sync asks for yesterday morning’s route before the timed workout read', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 6, 3, 15) });
+    const windows = buildForegroundWindows('24h');
+    jest.useRealTimers();
+    const workouts = HEALTH_METRICS.filter((m) => m.id === 'exerciseSession');
+    const telemetry = createTelemetryRunContext({ interactive: true });
+    const run = {
+      startTime: new Date(2026, 6, 2, 8).toISOString(),
+      endTime: new Date(2026, 6, 2, 9).toISOString(),
+      exerciseType: 56,
+      metadata: { id: 'morning-run', dataOrigin: 'com.example.app' },
+      exerciseRoute: { type: 'CONSENT_REQUIRED' },
+    };
+    const starts: string[] = [];
+    mockReadRecords.mockImplementation(async (type, { timeRangeFilter }) => {
+      if (type !== 'ExerciseSession') return { records: [] };
+      const { startTime } = timeRangeFilter;
+      starts.push(startTime);
+      return { records: startTime <= run.startTime ? [run] : [] };
+    });
+
+    (requestExerciseRoute as jest.Mock).mockResolvedValueOnce([
+      { time: run.startTime, latitude: 51.5, longitude: -0.12 },
+      { time: run.endTime, latitude: 51.51, longitude: -0.13 },
+    ]);
+    await prepareInteractiveRead(workouts, windows, telemetry);
+    expect(requestExerciseRoute).toHaveBeenCalledWith('morning-run');
+    const [result] = await collectHealthData(
+      healthReadProvider,
+      workouts,
+      windows,
+      {
+        timeoutLabelPrefix: 'Health Connect',
+        telemetry,
+      }
+    );
+
+    const midnight = new Date(2026, 6, 2).toISOString();
+    expect(starts).toEqual([midnight, midnight]);
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]).toMatchObject({
+      gps_points: [
+        { t: run.startTime, lat: 51.5, lon: -0.12 },
+        { t: run.endTime, lat: 51.51, lon: -0.13 },
+      ],
+    });
+    expect(requestExerciseRoute).toHaveBeenCalledTimes(1);
+  });
+
   test('the provider object wires every capability', () => {
+    expect(healthReadProvider.prepareInteractiveRead).toBe(
+      prepareInteractiveRead
+    );
     expect(healthReadProvider.readCumulativeByDay).toBe(readCumulativeByDay);
     expect(healthReadProvider.readMinMaxAvgByDay).toBe(readMinMaxAvgByDay);
     expect(healthReadProvider.postProcessRaw).toBe(postProcessRaw);

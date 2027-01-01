@@ -314,6 +314,21 @@ it.each([
   ['sparky_manage_medications', { action: 'update_entry', notes: null }],
   ['sparky_manage_run_program', { action: 'start_run_program' }],
   ['sparky_manage_run_program', { action: 'realign_run_program' }],
+  ['sparky_manage_run_program', { action: 'update_own_run_program' }],
+  ['sparky_manage_run_program', { action: 'delete_own_run_program' }],
+  [
+    'sparky_manage_run_program',
+    { action: 'set_running_goals', race_date: null },
+  ],
+  [
+    'sparky_manage_run_program',
+    { set_running_goals: { weekly_distance_km: null } },
+  ],
+  [
+    'sparky_manage_run_program',
+    { action: 'set_running_goals', race_date: 'none' },
+  ],
+  ['sparky_plan_training_week', { action: 'undo_training_week' }],
   ['sparky_plan_training_week', { action: 'apply_training_week' }],
   ['sparky_plan_season', { action: 'create_season_plan' }],
   ['sparky_plan_season', { action: 'start_season_block' }],

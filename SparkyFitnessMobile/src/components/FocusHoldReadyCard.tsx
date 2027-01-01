@@ -1,21 +1,26 @@
 import { LOG_LOCKED_OPACITY, useFocusLogLocked } from './focusLogLock';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, type TextInputInstance } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 
 import { HeroLabel, HeroStepper } from './FocusSetCells';
+import FocusSetWheelSheet, { useSetWheels } from './FocusSetWheelSheet';
 import FocusTimerRing from './FocusTimerRing';
 import Icon from './Icon';
+import { formatLocalizedNumber } from '../localization';
 import { withAlpha } from '../utils/colors';
+import {
+  HOLD_STEP_SEC,
+  HOLD_WHEEL_RANGE,
+  setWheelValues,
+} from '../utils/focusView';
 import { formatRestCountdown } from '../utils/workoutSession';
 
 const RING_SIZE = 208;
 /** Inside a superset's round card the timer is smaller. */
 const COMPACT_RING_SIZE = 120;
-/** Seconds a -/+ tap moves the planned length. */
-const STEP_SEC = 5;
-const MIN_SEC = 5;
+const MIN_SEC = HOLD_WHEEL_RANGE.min;
 
 interface FocusHoldReadyCardProps {
   /** "Set 2", shown with "Ready" above the ring. */
@@ -64,6 +69,12 @@ function FocusHoldReadyCard({
     const next = Math.max(MIN_SEC, (targetSec ?? 0) + delta);
     if (next !== targetSec) onChangeSeconds(next);
   };
+  const inputRef = useRef<TextInputInstance>(null);
+  const wheels = useSetWheels({ seconds: inputRef });
+  const wheelBase = targetSec ?? MIN_SEC;
+  const timeLabel = t('activeWorkout.focus.hold.timeSeconds', {
+    defaultValue: 'Time (s)',
+  });
   const startLabel = t('activeWorkout.focus.hold.startHold', {
     defaultValue: 'Start hold',
   });
@@ -142,12 +153,10 @@ function FocusHoldReadyCard({
         </Text>
       </FocusTimerRing>
       <View className="w-full gap-1">
-        <HeroLabel>
-          {t('activeWorkout.focus.hold.timeSeconds', {
-            defaultValue: 'Time (s)',
-          })}
-        </HeroLabel>
+        <HeroLabel>{timeLabel}</HeroLabel>
         <HeroStepper
+          inputRef={inputRef}
+          onPressValue={wheels.onPressSeconds}
           value={draft ?? seedText}
           onChangeText={setDraft}
           onBlur={commitDraft}
@@ -162,8 +171,8 @@ function FocusHoldReadyCard({
           incrementLabel={t('activeWorkout.focus.hold.increaseTime', {
             defaultValue: 'Increase hold time',
           })}
-          onDecrement={() => step(-STEP_SEC)}
-          onIncrement={() => step(STEP_SEC)}
+          onDecrement={() => step(-HOLD_STEP_SEC)}
+          onIncrement={() => step(HOLD_STEP_SEC)}
         />
       </View>
       <Pressable
@@ -184,6 +193,32 @@ function FocusHoldReadyCard({
           {startLabel}
         </Text>
       </Pressable>
+      {wheels.open && (
+        <FocusSetWheelSheet
+          title={setLabel}
+          seconds={{
+            label: timeLabel,
+            value: wheelBase,
+            values: () =>
+              setWheelValues({
+                base: wheelBase,
+                step: HOLD_STEP_SEC,
+                ...HOLD_WHEEL_RANGE,
+              }),
+            format: formatLocalizedNumber,
+            onChange: onChangeSeconds,
+          }}
+          onLog={() => {
+            // With no length set the wheel shows its first stop: start that.
+            if (targetSec == null) onChangeSeconds(wheelBase);
+            onStart();
+          }}
+          logLabel={startLabel}
+          logDisabled={logLocked}
+          onType={wheels.onType}
+          onClose={wheels.onClose}
+        />
+      )}
     </View>
   );
 }

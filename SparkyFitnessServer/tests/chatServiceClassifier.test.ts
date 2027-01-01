@@ -25,6 +25,12 @@ describe('classifyByKeywords', () => {
     expect(result).toEqual(expect.arrayContaining(['food', 'reports']));
   });
 
+  it('sends a Bristol type to checkin, where bowel logging lives', () => {
+    expect(classifyByKeywords('log Bristol type 4 after breakfast')).toContain(
+      'checkin'
+    );
+  });
+
   it('stems weigh/weighing/weighed to checkin', () => {
     expect(classifyByKeywords('I am weighing myself now')).toContain('checkin');
     expect(classifyByKeywords('I weighed in this morning')).toContain(
@@ -85,6 +91,12 @@ describe('classifyByKeywords', () => {
     );
     expect(classifyByKeywords('my bench has plateaued')).toContain('exercise');
     expect(classifyByKeywords('has my squat stalled?')).toContain('exercise');
+  });
+
+  it('routes a multi-week plan request to exercise', () => {
+    expect(classifyByKeywords('Write me a 6-week hill plan')).toContain(
+      'exercise'
+    );
   });
 
   it('adds the training-review guidance only when exercise is active', () => {
@@ -463,6 +475,10 @@ describe('heldBackChatTools', () => {
       'sparky_plan_training_week',
     ],
     ['Am I ready for a longer run?', 'sparky_manage_run_program'],
+    ['What is my training this week?', 'sparky_plan_training_week'],
+    ['Show this week\u0027s training', 'sparky_plan_training_week'],
+    ['Show this week\u2019s training', 'sparky_plan_training_week'],
+    ['Write me a 6-week hill plan', 'sparky_manage_run_program'],
     ['I missed my run yesterday', 'sparky_manage_run_program'],
     ['move my long run to Sunday', 'sparky_manage_run_program'],
   ])('sends the tool when asked: %s', (text, name) => {

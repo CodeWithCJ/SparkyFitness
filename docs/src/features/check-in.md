@@ -24,8 +24,8 @@ While Fasting is turned off on the website (**Settings → Features**), this tab
 
 **Mood card**: answer "How are you feeling today?":
 
-- Set your **Overall mood** with the slider (or tap the emoji face under it): 15 built-in moods from *Sad* to *Excited*
-- Tick any number of mood **tags** that also apply (for example: *sensitive*, *tired*, *anxious*)
+- Set your **Overall mood** with the slider (or tap the emoji face under it): 15 built-in moods from _Sad_ to _Excited_
+- Tick any number of mood **tags** that also apply (for example: _sensitive_, _tired_, _anxious_)
 - Manage which moods show up, and add your own custom moods, from the **Manage** button
 - Add free-text **notes**
 - Press **Save Mood**
@@ -53,14 +53,19 @@ A small daily space for breathing and meditation:
   - **Coherent Resonance** for HRV maximization
 
   Press **Begin Breathing**, follow the Inhale / Hold / Exhale / Rest prompts, and the session is logged when you press **Complete**.
+
 - **Meditation Timer**: run an open or timed session with **Start Timer**, **Pause**, and **Save & Finish**
-- **Today's Sessions**: log a session manually (type: *Meditation*, *Breathwork*, *Reflection*, *Mindful Walking*, *Yoga* or *Other*, minutes and seconds), or edit and delete past sessions
+- **Today's Sessions**: log a session manually (type: _Meditation_, _Breathwork_, _Reflection_, _Mindful Walking_, _Yoga_ or _Other_, minutes and seconds), or edit and delete past sessions
 
 While Mindfulness is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
 
 ## Oral care tab
 
 Log brushing, flossing and the rest of your oral care, run the brushing timer, and set your daily brushing goal. See [Oral Care](/features/oral-care). While Oral care is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
+
+## Bowel tab
+
+Log bowel movements with the Bristol scale and see the last seven days. See [Bowel Tracking](/features/bowel-tracking). While Bowel tracking is turned off on the website (**Settings → Features**), this tab leaves the page, and a link to it offers to turn it back on.
 
 ## Blood pressure tab
 

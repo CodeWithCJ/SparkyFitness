@@ -41,6 +41,8 @@ export interface TelemetryRunContext {
   /** One-time route grants belong only to this run. Null records a failed
    * prompt even if persisting the native denial cooldown failed. */
   readonly routes: Map<string, WorkoutGpsPoint[] | null>;
+  /** Once Android has attempted consent, timed reads may only use existing grants. */
+  routePrefetchAttempted?: boolean;
   /** Verified destination for this run. Unscoped probes never reuse uploads. */
   readonly importScope?: string;
   /**

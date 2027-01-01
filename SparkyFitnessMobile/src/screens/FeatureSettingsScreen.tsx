@@ -333,6 +333,23 @@ function OralCareFeatureRows() {
   );
 }
 
+function BowelFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="bowelTracking"
+      icon="bowel"
+      title={t('featureSettings.bowelTracking.title', {
+        defaultValue: 'Bowel movements',
+      })}
+      description={t('featureSettings.bowelTracking.description', {
+        defaultValue:
+          'Log bowel movements with the Bristol scale and see them over time. While it is off, its reminder stops and comes back when you turn it on.',
+      })}
+    />
+  );
+}
+
 /** Reminders about ongoing episodes stop while it is off and come back when it
  * is on; symptoms logged in the cycle hub follow cycle tracking instead. */
 function SymptomsFeatureRows() {
@@ -613,6 +630,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <BloodPressureFeatureRows />;
     case 'oralCare':
       return <OralCareFeatureRows />;
+    case 'bowelTracking':
+      return <BowelFeatureRows />;
     case 'routines':
       return <RoutinesFeatureRows />;
     case 'symptoms':

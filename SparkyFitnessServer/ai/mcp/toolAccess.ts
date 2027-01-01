@@ -37,8 +37,14 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'get_active_workout_plan',
     'propose_plan_changes',
   ],
-  sparky_manage_run_program: ['get_run_program', 'get_fitness_tests'],
-  sparky_plan_training_week: ['suggest_training_week'],
+  sparky_manage_run_program: [
+    'get_run_program',
+    'get_fitness_tests',
+    'get_running_goals',
+    'list_own_run_programs',
+    'get_own_run_program',
+  ],
+  sparky_plan_training_week: ['suggest_training_week', 'get_training_calendar'],
   sparky_plan_season: ['get_season_plan', 'preview_season_plan'],
   sparky_manage_workout_splits: [
     'list_workout_splits',
@@ -104,6 +110,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'get_ongoing',
     'list_options',
     'get_metrics',
+    'list_bowel_movements',
   ],
   // goals
   sparky_manage_goals: ['list_goal_timeline'],

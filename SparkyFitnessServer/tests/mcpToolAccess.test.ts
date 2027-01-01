@@ -143,6 +143,25 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
         action: 'get_run_program',
       })
     ).toBe(true);
+    for (const action of [
+      'get_running_goals',
+      'list_own_run_programs',
+      'get_own_run_program',
+    ]) {
+      expect(
+        isToolCallAllowedReadOnly('sparky_manage_run_program', { action }),
+        action
+      ).toBe(true);
+    }
+    for (const [action, allowed] of [
+      ['get_training_calendar', true],
+      ['undo_training_week', false],
+    ] as const) {
+      expect(
+        isToolCallAllowedReadOnly('sparky_plan_training_week', { action }),
+        action
+      ).toBe(allowed);
+    }
     // Searching the Free Exercise DB catalog only reads; importing writes.
     expect(
       isToolCallAllowedReadOnly('sparky_manage_exercise', {
@@ -156,6 +175,10 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
     ).toBe(false);
     for (const action of [
       'realign_run_program',
+      'set_running_goals',
+      'create_own_run_program',
+      'update_own_run_program',
+      'delete_own_run_program',
       'adjust_run_program_running',
     ]) {
       expect(

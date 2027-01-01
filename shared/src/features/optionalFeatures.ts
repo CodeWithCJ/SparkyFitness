@@ -94,6 +94,11 @@ export const OPTIONAL_FEATURES = {
     storage: 'choices',
   },
   oralCare: { group: 'health', defaultEnabled: true, storage: 'choices' },
+  bowelTracking: {
+    group: 'health',
+    defaultEnabled: true,
+    storage: 'choices',
+  },
   routines: { group: 'health', defaultEnabled: true, storage: 'choices' },
   symptoms: { group: 'health', defaultEnabled: true, storage: 'choices' },
   // Injuries and pain ratings. Hides UI only; it deletes nothing.

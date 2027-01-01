@@ -210,3 +210,7 @@ export function formatList<T>(
 export function formatConfirmation(message: string): string {
   return `✅ ${message}`;
 }
+
+/** What an unconfirmed change answers: what it would do, and to ask first. */
+export const confirmFirst = (what: string): string =>
+  `${what} Confirm with the user first. If they agree, call this action again with the same fields and confirmed=true. Nothing was changed.`;

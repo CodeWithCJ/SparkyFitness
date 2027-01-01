@@ -300,7 +300,7 @@ describe('formCheckWorkout', () => {
   it('retries saveMovementGuide without form field on HTTP 400', async () => {
     mockApiFetch
       .mockRejectedValueOnce(
-        Object.assign(new Error('Bad Request'), { status: 400 })
+        Object.assign(new Error('Bad Request'), { statusCode: 400 })
       )
       .mockResolvedValueOnce({ id: 'guide-1' });
 

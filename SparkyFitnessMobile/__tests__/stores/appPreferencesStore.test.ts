@@ -370,6 +370,7 @@ describe('appPreferencesStore', () => {
         'healthTrends',
         'mindfulness',
         'oralCare',
+        'bowel',
         'routines',
         'labResults',
         'challenges',

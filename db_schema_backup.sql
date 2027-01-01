@@ -2873,6 +2873,57 @@ CREATE TABLE public.bikes (
 
 
 --
+-- Name: bowel_movements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bowel_movements (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    entry_date date NOT NULL,
+    occurred_at timestamp with time zone DEFAULT now() NOT NULL,
+    bristol_type smallint,
+    amount character varying(10),
+    colour character varying(10),
+    urgency smallint,
+    pain smallint,
+    straining smallint DEFAULT 0 NOT NULL,
+    incomplete boolean DEFAULT false NOT NULL,
+    blood boolean DEFAULT false NOT NULL,
+    mucus boolean DEFAULT false NOT NULL,
+    duration_seconds integer,
+    notes text,
+    client_id uuid,
+    source_symptom_entry_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid,
+    CONSTRAINT bowel_movements_amount_check CHECK (((amount)::text = ANY ((ARRAY['small'::character varying, 'medium'::character varying, 'large'::character varying])::text[]))),
+    CONSTRAINT bowel_movements_bristol_type_check CHECK (((bristol_type >= 1) AND (bristol_type <= 7))),
+    CONSTRAINT bowel_movements_colour_check CHECK (((colour)::text = ANY ((ARRAY['brown'::character varying, 'yellow'::character varying, 'green'::character varying, 'black'::character varying, 'red'::character varying, 'pale'::character varying])::text[]))),
+    CONSTRAINT bowel_movements_duration_seconds_check CHECK (((duration_seconds >= 1) AND (duration_seconds <= 14400))),
+    CONSTRAINT bowel_movements_pain_check CHECK (((pain >= 0) AND (pain <= 10))),
+    CONSTRAINT bowel_movements_straining_check CHECK (((straining >= 0) AND (straining <= 2))),
+    CONSTRAINT bowel_movements_urgency_check CHECK (((urgency >= 0) AND (urgency <= 3)))
+);
+
+
+--
+-- Name: bowel_no_movement_days; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bowel_no_movement_days (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    entry_date date NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid
+);
+
+
+--
 -- Name: breathing_patterns; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -9696,6 +9747,22 @@ ALTER TABLE ONLY public.bikes
 
 
 --
+-- Name: bowel_movements bowel_movements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_movements
+    ADD CONSTRAINT bowel_movements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: bowel_no_movement_days bowel_no_movement_days_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_no_movement_days
+    ADD CONSTRAINT bowel_no_movement_days_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: breathing_patterns breathing_patterns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11344,6 +11411,14 @@ ALTER TABLE ONLY public.user_symptom_options
 
 
 --
+-- Name: bowel_no_movement_days uq_bowel_no_movement_days_user_date; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_no_movement_days
+    ADD CONSTRAINT uq_bowel_no_movement_days_user_date UNIQUE (user_id, entry_date);
+
+
+--
 -- Name: coach_nudges uq_coach_nudges_daily; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12137,6 +12212,27 @@ CREATE UNIQUE INDEX idx_bikes_user_default ON public.bikes USING btree (user_id)
 --
 
 CREATE INDEX idx_bikes_user_status ON public.bikes USING btree (user_id, status);
+
+
+--
+-- Name: idx_bowel_movements_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_bowel_movements_user_client_id ON public.bowel_movements USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
+-- Name: idx_bowel_movements_user_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bowel_movements_user_date ON public.bowel_movements USING btree (user_id, entry_date);
+
+
+--
+-- Name: idx_bowel_movements_user_source_symptom; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_bowel_movements_user_source_symptom ON public.bowel_movements USING btree (user_id, source_symptom_entry_id) WHERE (source_symptom_entry_id IS NOT NULL);
 
 
 --
@@ -15141,6 +15237,54 @@ ALTER TABLE ONLY public.bikes
 
 ALTER TABLE ONLY public.bikes
     ADD CONSTRAINT bikes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: bowel_movements bowel_movements_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_movements
+    ADD CONSTRAINT bowel_movements_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bowel_movements bowel_movements_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_movements
+    ADD CONSTRAINT bowel_movements_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bowel_movements bowel_movements_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_movements
+    ADD CONSTRAINT bowel_movements_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: bowel_no_movement_days bowel_no_movement_days_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_no_movement_days
+    ADD CONSTRAINT bowel_no_movement_days_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bowel_no_movement_days bowel_no_movement_days_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_no_movement_days
+    ADD CONSTRAINT bowel_no_movement_days_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bowel_no_movement_days bowel_no_movement_days_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bowel_no_movement_days
+    ADD CONSTRAINT bowel_no_movement_days_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -18399,6 +18543,18 @@ ALTER TABLE public.bike_components ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bikes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: bowel_movements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.bowel_movements ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bowel_no_movement_days; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.bowel_no_movement_days ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: breathing_patterns; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -19210,6 +19366,20 @@ CREATE POLICY modify_policy ON public.bike_components USING (public.has_diary_ac
 --
 
 CREATE POLICY modify_policy ON public.bikes USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
+-- Name: bowel_movements modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.bowel_movements USING (public.has_symptom_access(user_id)) WITH CHECK (public.has_symptom_access(user_id));
+
+
+--
+-- Name: bowel_no_movement_days modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.bowel_no_movement_days USING (public.has_symptom_access(user_id)) WITH CHECK (public.has_symptom_access(user_id));
 
 
 --
@@ -20578,6 +20748,20 @@ CREATE POLICY select_policy ON public.bike_components FOR SELECT USING (public.h
 --
 
 CREATE POLICY select_policy ON public.bikes FOR SELECT USING (public.has_diary_read_access(user_id));
+
+
+--
+-- Name: bowel_movements select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.bowel_movements FOR SELECT USING (public.has_symptom_read_access(user_id));
+
+
+--
+-- Name: bowel_no_movement_days select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.bowel_no_movement_days FOR SELECT USING (public.has_symptom_read_access(user_id));
 
 
 --
@@ -22655,6 +22839,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bike_components TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bikes TO sparky_app;
+
+
+--
+-- Name: TABLE bowel_movements; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bowel_movements TO sparky_app;
+
+
+--
+-- Name: TABLE bowel_no_movement_days; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bowel_no_movement_days TO sparky_app;
 
 
 --
