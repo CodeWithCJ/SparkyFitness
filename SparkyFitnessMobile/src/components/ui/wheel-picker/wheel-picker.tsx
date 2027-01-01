@@ -106,9 +106,17 @@ const WheelPicker: React.FC<Props> = ({
     [visibleRest, scrollY, itemHeight]
   );
 
+  // The slow-drag timer below finishes a scroll later, so it reads the latest
+  // props through this ref, not the ones of the render that started it.
+  const latest = useRef({ options, selectedIndex, onChange, onMovingChange });
+  useEffect(() => {
+    latest.current = { options, selectedIndex, onChange, onMovingChange };
+  });
+
   const handleScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const current = latest.current;
     const offsetY = Math.min(
-      itemHeight * (options.length - 1),
+      itemHeight * (current.options.length - 1),
       Math.max(event.nativeEvent.contentOffset.y, 0)
     );
 
@@ -118,13 +126,16 @@ const WheelPicker: React.FC<Props> = ({
       index++;
     }
 
-    const nextValue = options[index]?.value ?? 0;
-    if (index !== selectedIndex && nextValue !== lastEmittedValueRef.current) {
+    const nextValue = current.options[index]?.value ?? 0;
+    if (
+      index !== current.selectedIndex &&
+      nextValue !== lastEmittedValueRef.current
+    ) {
       lastEmittedValueRef.current = nextValue;
       lastUserScrollIndex.current = index;
-      onChange(nextValue);
+      current.onChange(nextValue);
     }
-    onMovingChange?.(false);
+    current.onMovingChange?.(false);
   };
 
   const handleMomentumScrollBegin = () => {

@@ -216,45 +216,9 @@ function FocusSetWheelSheet({
   const effortShown = useRef<number | null>(null);
   // A switch redraws the weight wheel in the other unit, so one picked while
   // that wheel still spins waits until it has reported its weight.
-  // WheelPicker keeps the callbacks of the render that scheduled its slow-drag
-  // timer, so these read refs for the current state, never a stale closure.
-  const weightMovingRef = useRef(false);
-  const unitSwitchWaits = useRef(false);
-  const unitRef = useRef(unit);
-  useEffect(() => {
-    unitRef.current = unit;
-  });
-  const handleWeightMoving = (moving: boolean) => {
-    weightMovingRef.current = moving;
-    setWeightMoving(moving);
-    if (!moving && unitSwitchWaits.current) {
-      unitSwitchWaits.current = false;
-      unitRef.current?.onSwitch();
-    }
-  };
-  const unitWheel: SetWheel | null =
-    weight != null && unit != null
-      ? {
-          label: t('activeWorkout.focus.wheels.unit', { defaultValue: 'Unit' }),
-          value: UNITS.indexOf(unit.value),
-          values: () => UNITS.map((_, index) => index),
-          format: (index) =>
-            UNITS[index] === 'kg'
-              ? t('workout.kg', { defaultValue: 'kg' })
-              : t('workout.lbs', { defaultValue: 'lb' }),
-          onChange: (index) => {
-            const current = unitRef.current ?? unit;
-            const differs = UNITS[index] !== current.value;
-            if (weightMovingRef.current) unitSwitchWaits.current = differs;
-            else if (differs) current.onSwitch();
-          },
-        }
-      : null;
-  const compact =
-    [weight, unitWheel, reps, seconds, effort].filter((w) => w != null)
-      .length >= COMPACT_COLUMNS;
   // A value that changed under the open wheel (the watch) is not what it
-  // shows: write the shown one before logging, so the set keeps it.
+  // shows: write the shown one before logging or switching the unit, so the
+  // set keeps it.
   const commitShown = () => {
     const columns = [
       { wheel: weight, shown: weightShown },
@@ -268,6 +232,38 @@ function FocusSetWheelSheet({
       }
     }
   };
+  const [unitSwitchWaits, setUnitSwitchWaits] = useState(false);
+  const handleWeightMoving = (moving: boolean) => {
+    setWeightMoving(moving);
+    if (!moving && unitSwitchWaits) {
+      setUnitSwitchWaits(false);
+      commitShown();
+      unit?.onSwitch();
+    }
+  };
+  const unitWheel: SetWheel | null =
+    weight != null && unit != null
+      ? {
+          label: t('activeWorkout.focus.wheels.unit', { defaultValue: 'Unit' }),
+          value: UNITS.indexOf(unit.value),
+          values: () => UNITS.map((_, index) => index),
+          format: (index) =>
+            UNITS[index] === 'kg'
+              ? t('workout.kg', { defaultValue: 'kg' })
+              : t('workout.lbs', { defaultValue: 'lb' }),
+          onChange: (index) => {
+            const differs = UNITS[index] !== unit.value;
+            if (weightMoving) setUnitSwitchWaits(differs);
+            else if (differs) {
+              commitShown();
+              unit.onSwitch();
+            }
+          },
+        }
+      : null;
+  const compact =
+    [weight, unitWheel, reps, seconds, effort].filter((w) => w != null)
+      .length >= COMPACT_COLUMNS;
   const dismiss = useCallback(() => sheetRef.current?.dismiss(), []);
   useSheetHardwareBack(true, dismiss);
   useEffect(() => {
