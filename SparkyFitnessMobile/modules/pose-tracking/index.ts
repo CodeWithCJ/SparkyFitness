@@ -3,13 +3,14 @@ import {
   requireNativeView,
   requireOptionalNativeModule,
 } from 'expo';
-import type { ComponentType } from 'react';
+import type { ComponentType, Ref } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import type { PoseFrame, PoseLandmark } from '@workspace/shared';
 
 /**
- * Finds body points with MediaPipe, on the phone. Nothing is recorded or sent
- * anywhere; only the points reach JavaScript, where `@workspace/shared` counts.
+ * Finds body points with MediaPipe, on the phone. Only the points reach
+ * JavaScript, where `@workspace/shared` counts. Nothing is sent anywhere; video
+ * is kept only if the person turns on recording, as a temporary file.
  */
 
 /** One frame as the native side sends it: x, y, z, visibility for 33 points. */
@@ -27,8 +28,22 @@ export interface PoseCameraViewProps {
   style?: StyleProp<ViewStyle>;
   active: boolean;
   facing: 'front' | 'back';
+  /** Set the camera up so that a set can be recorded. */
+  recordVideo?: boolean;
+  ref?: Ref<PoseCameraRef>;
   onPose: (event: { nativeEvent: RawPoseFrame }) => void;
   onCameraError: (event: { nativeEvent: { message: string } }) => void;
+}
+
+/** A recorded set. `startMs` is on the same clock as the frames' `timeMs`. */
+export interface RecordedSet {
+  uri: string;
+  startMs: number;
+}
+
+export interface PoseCameraRef {
+  startRecording: () => Promise<void>;
+  stopRecording: () => Promise<RecordedSet | null>;
 }
 
 export interface AnalyzedVideo {

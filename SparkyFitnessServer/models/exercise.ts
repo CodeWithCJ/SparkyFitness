@@ -7,6 +7,8 @@ import {
   isExerciseLoadConvention,
   isExerciseModality,
   isHealthActivityType,
+  isMovementType,
+  type MovementType,
   normalizeBodyweightPercentage,
   resolveExerciseModality,
   type ExerciseDistanceUnit,
@@ -100,6 +102,17 @@ function healthActivityTypeWrite(value: unknown): {
     ? { provided: true, value }
     : { provided: false, value: null };
 }
+/** `movement_type`, written like `healthActivityTypeWrite`. */
+function movementTypeWrite(value: unknown): {
+  provided: boolean;
+  value: MovementType | null;
+} {
+  if (value === null || value === '') return { provided: true, value: null };
+  return isMovementType(value)
+    ? { provided: true, value }
+    : { provided: false, value: null };
+}
+
 /**
  * How a request's `distance_unit` (#4307) is written, like
  * `healthActivityTypeWrite`: omitted or unknown keeps the stored value; null
@@ -125,7 +138,7 @@ async function getExerciseById(
       `SELECT id, source, source_id, name, force, level, mechanic, equipment,
               primary_muscles, secondary_muscles, instructions, category, images,
               calories_per_hour, description, user_id, is_custom, shared_with_public,
-              modality, health_activity_type, load_convention, distance_unit, created_at, updated_at
+              modality, health_activity_type, movement_type, load_convention, distance_unit, created_at, updated_at
        FROM exercises WHERE id = $1`,
       [id]
     );
@@ -314,7 +327,7 @@ async function getExercisesWithPagination(
       SELECT id, source, source_id, name, force, level, mechanic, equipment,
              primary_muscles, secondary_muscles, instructions, category, images,
              calories_per_hour, description, user_id, is_custom, shared_with_public,
-             modality, health_activity_type, load_convention, distance_unit, created_at, updated_at
+             modality, health_activity_type, movement_type, load_convention, distance_unit, created_at, updated_at
       FROM exercises
       WHERE ${whereClauses.join(' AND ')}
       ORDER BY ${orderClause}
@@ -546,7 +559,7 @@ async function searchExercises(
       SELECT id, source, source_id, name, force, level, mechanic, equipment,
               primary_muscles, secondary_muscles, instructions, category, images,
               calories_per_hour, description, user_id, is_custom, shared_with_public,
-              modality, health_activity_type, load_convention, distance_unit
+              modality, health_activity_type, movement_type, load_convention, distance_unit
        FROM exercises
        WHERE ${whereClauses.join(' AND ')}
        ORDER BY ${orderClause}
@@ -654,7 +667,7 @@ async function searchExercisesPaginated(
       SELECT id, source, source_id, name, force, level, mechanic, equipment,
               primary_muscles, secondary_muscles, instructions, category, images,
               calories_per_hour, description, user_id, is_custom, shared_with_public,
-              modality, health_activity_type, load_convention, distance_unit
+              modality, health_activity_type, movement_type, load_convention, distance_unit
        FROM exercises
        WHERE ${whereSql}
        ORDER BY ${orderClause}
@@ -721,6 +734,8 @@ interface ExerciseWriteData {
   is_quick_exercise?: unknown;
   modality?: string | null;
   health_activity_type?: unknown;
+  /** One of `MOVEMENT_TYPES`; null or '' is Automatic. */
+  movement_type?: unknown;
   /** Validated with `isExerciseLoadConvention`; anything else keeps the default. */
   load_convention?: unknown;
   /** Percentage of body weight moved for bodyweight_reps exercises (default 100). */
@@ -745,9 +760,9 @@ async function createExercise(
         source, source_id, name, force, level, mechanic, equipment,
         primary_muscles, secondary_muscles, instructions, category, images,
         calories_per_hour, description, is_custom, user_id, shared_with_public,
-        modality, health_activity_type, load_convention, bodyweight_percentage, distance_unit, created_at, updated_at
+        modality, health_activity_type, load_convention, bodyweight_percentage, distance_unit, movement_type, created_at, updated_at
       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, now(), now())
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, now(), now())
        RETURNING *`,
       [
         exerciseData.source,
@@ -800,6 +815,7 @@ async function createExercise(
             string | number | null | undefined
         ),
         distanceUnitWrite(exerciseData.distance_unit).value,
+        movementTypeWrite(exerciseData.movement_type).value,
       ]
     );
     return result.rows[0];
@@ -857,6 +873,7 @@ async function updateExercise(
     updateData.health_activity_type
   );
   const distanceUnitUpdate = distanceUnitWrite(updateData.distance_unit);
+  const movementTypeUpdate = movementTypeWrite(updateData.movement_type);
   const loadConvention = isExerciseLoadConvention(updateData.load_convention)
     ? updateData.load_convention
     : null;
@@ -908,8 +925,9 @@ async function updateExercise(
         load_convention = COALESCE($20, load_convention),
         bodyweight_percentage = COALESCE($21, bodyweight_percentage),
         distance_unit = CASE WHEN $22::boolean THEN $23::text ELSE distance_unit END,
+        movement_type = CASE WHEN $24::boolean THEN $25::text ELSE movement_type END,
         updated_at = now()
-      WHERE id = $24
+      WHERE id = $26
       RETURNING *`,
       [
         updateData.name,
@@ -952,6 +970,8 @@ async function updateExercise(
         bodyweightPercentage,
         distanceUnitUpdate.provided,
         distanceUnitUpdate.value,
+        movementTypeUpdate.provided,
+        movementTypeUpdate.value,
         id,
       ]
     );
@@ -1002,7 +1022,7 @@ async function getRecentExercises(userId: any, limit: any) {
         e.id, e.source, e.source_id, e.name, e.force, e.level, e.mechanic, e.equipment,
         e.primary_muscles, e.secondary_muscles, e.instructions, e.category, e.images,
         e.calories_per_hour, e.description, e.user_id, e.is_custom, e.shared_with_public,
-        e.modality, e.health_activity_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at
+        e.modality, e.health_activity_type, e.movement_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at
       FROM exercise_entries ee
       JOIN exercises e ON ee.exercise_id = e.id
       WHERE ee.user_id = $1
@@ -1010,7 +1030,7 @@ async function getRecentExercises(userId: any, limit: any) {
       GROUP BY e.id, e.source, e.source_id, e.name, e.force, e.level, e.mechanic, e.equipment,
                e.primary_muscles, e.secondary_muscles, e.instructions, e.category, e.images,
                e.calories_per_hour, e.description, e.user_id, e.is_custom, e.shared_with_public,
-               e.modality, e.health_activity_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at
+               e.modality, e.health_activity_type, e.movement_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at
       ORDER BY MAX(ee.entry_date) DESC, MAX(ee.created_at) DESC
       LIMIT $2`,
       [userId, limit]
@@ -1052,7 +1072,7 @@ async function getTopExercises(userId: any, limit: any) {
         e.id, e.source, e.source_id, e.name, e.force, e.level, e.mechanic, e.equipment,
         e.primary_muscles, e.secondary_muscles, e.instructions, e.category, e.images,
         e.calories_per_hour, e.description, e.user_id, e.is_custom, e.shared_with_public,
-        e.modality, e.health_activity_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at,
+        e.modality, e.health_activity_type, e.movement_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at,
         COUNT(ee.exercise_id) AS usage_count
       FROM exercise_entries ee
       JOIN exercises e ON ee.exercise_id = e.id
@@ -1061,7 +1081,7 @@ async function getTopExercises(userId: any, limit: any) {
       GROUP BY e.id, e.source, e.source_id, e.name, e.force, e.level, e.mechanic, e.equipment,
                e.primary_muscles, e.secondary_muscles, e.instructions, e.category, e.images,
                e.calories_per_hour, e.description, e.user_id, e.is_custom, e.shared_with_public,
-               e.modality, e.health_activity_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at
+               e.modality, e.health_activity_type, e.movement_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at
       ORDER BY usage_count DESC
       LIMIT $2`,
       [userId, limit]

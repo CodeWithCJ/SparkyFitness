@@ -323,6 +323,8 @@ interface ExerciseCopySource {
   modality?: ExerciseModality | null;
   /** Health activity type override (#1750); a copy keeps it. */
   health_activity_type?: string | null;
+  /** Chosen movement for camera counting; a copy keeps it. */
+  movement_type?: string | null;
   /** Own distance unit (#4307); a copy keeps it. */
   distance_unit?: string | null;
   calories_per_hour?: number | null;
@@ -2422,6 +2424,7 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                 modality: original.modality ?? undefined,
                 health_activity_type: original.health_activity_type ?? null,
                 distance_unit: original.distance_unit ?? null,
+                movement_type: original.movement_type ?? null,
                 calories_per_hour: original.calories_per_hour ?? 0,
                 description: original.description ?? null,
                 level: original.level ?? null,

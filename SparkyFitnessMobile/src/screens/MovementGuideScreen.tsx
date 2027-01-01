@@ -6,11 +6,10 @@ import * as ImagePicker from 'expo-image-picker';
 import Toast from 'react-native-toast-message';
 import {
   MIN_GUIDE_REPS,
-  formExerciseFor,
-  guessRepExercise,
   summarizeCameraGuide,
   type DepthGoal,
   type MovementGuideResponse,
+  resolveRepMovement,
 } from '@workspace/shared';
 
 import {
@@ -39,8 +38,10 @@ import {
   getFormCheckLabel,
   getFormSafetyNoticeCopy,
 } from '../utils/formFeedbackCopy';
+import { toLocalDateString } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 
+import { useExerciseMovementType } from '../hooks/useExerciseMovementType';
 type Props = RootStackScreenProps<'MovementGuide'>;
 const VIDEO_FPS = 15;
 
@@ -49,6 +50,8 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { exerciseId, exerciseName } = route.params;
   const { guides } = useMovementGuides(exerciseId);
+  const movementType = useExerciseMovementType(exerciseId);
+  const movement = resolveRepMovement(exerciseName, movementType);
   const { remove } = useMovementGuideMutations();
   const [progress, setProgress] = useState<number | null>(null);
   const recording = useSyncExternalStore(subscribeRecording, heldRecording);
@@ -96,7 +99,7 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
       holdRecording({
         exerciseId,
         exerciseName,
-        exercise: guessRepExercise(exerciseName),
+        exercise: movement.exercise,
         frames,
         aspectRatio: result.frames[0]?.aspectRatio ?? 0.5625,
         confirmedReps: null,
@@ -169,7 +172,7 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
     left: { kind: 'back' },
   });
 
-  const formExercise = formExerciseFor(exerciseName);
+  const { formExercise } = movement;
   const safetyCopy = getFormSafetyNoticeCopy(t);
   const formCuesEnabled = useAppPreferencesStore((s) => s.formCuesEnabled);
   const formSpokenCuesEnabled = useAppPreferencesStore(
@@ -309,7 +312,7 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
               entry.updated_at
             );
             const dateText = entry.updated_at
-              ? entry.updated_at.slice(0, 10)
+              ? toLocalDateString(entry.updated_at)
               : '';
             return (
               <View
@@ -497,7 +500,7 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
             </View>
           )}
         </View>
-        {formExercise && (
+        {(formExercise || guides.some((g) => g.source === 'camera')) && (
           <View className="bg-raised rounded-2xl p-4 gap-3">
             <Text className="text-text-primary text-base font-bold">
               {t('repCounting.form.settingsTitle', {
@@ -526,44 +529,46 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
                 onValueChange={setFormSpokenCuesEnabled}
               />
             </View>
-            <View className="gap-1.5">
-              <Text className="text-text-secondary text-xs">
-                {t('repCounting.form.depthGoalLabel', {
-                  defaultValue: 'Depth goal',
-                })}
-              </Text>
-              <View className="flex-row gap-2">
-                {(['usual', 'parallel', 'deeper'] as const).map((goal) => (
-                  <Pressable
-                    key={goal}
-                    onPress={() => setFormDepthGoal(formExercise, goal)}
-                    className={`flex-1 py-1.5 rounded-full items-center ${
-                      depthGoal === goal ? 'bg-accent-fill' : 'bg-background'
-                    }`}
-                  >
-                    <Text
-                      className={`text-xs font-medium ${
-                        depthGoal === goal
-                          ? 'text-on-accent'
-                          : 'text-text-primary'
+            {formExercise && (
+              <View className="gap-1.5">
+                <Text className="text-text-secondary text-xs">
+                  {t('repCounting.form.depthGoalLabel', {
+                    defaultValue: 'Depth goal',
+                  })}
+                </Text>
+                <View className="flex-row gap-2">
+                  {(['usual', 'parallel', 'deeper'] as const).map((goal) => (
+                    <Pressable
+                      key={goal}
+                      onPress={() => setFormDepthGoal(formExercise, goal)}
+                      className={`flex-1 py-1.5 rounded-full items-center ${
+                        depthGoal === goal ? 'bg-accent-fill' : 'bg-background'
                       }`}
                     >
-                      {goal === 'usual'
-                        ? t('repCounting.form.depthUsual', {
-                            defaultValue: 'Usual',
-                          })
-                        : goal === 'parallel'
-                          ? t('repCounting.form.depthParallel', {
-                              defaultValue: 'Parallel',
+                      <Text
+                        className={`text-xs font-medium ${
+                          depthGoal === goal
+                            ? 'text-on-accent'
+                            : 'text-text-primary'
+                        }`}
+                      >
+                        {goal === 'usual'
+                          ? t('repCounting.form.depthUsual', {
+                              defaultValue: 'Usual',
                             })
-                          : t('repCounting.form.depthDeeper', {
-                              defaultValue: 'Deeper',
-                            })}
-                    </Text>
-                  </Pressable>
-                ))}
+                          : goal === 'parallel'
+                            ? t('repCounting.form.depthParallel', {
+                                defaultValue: 'Parallel',
+                              })
+                            : t('repCounting.form.depthDeeper', {
+                                defaultValue: 'Deeper',
+                              })}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
               </View>
-            </View>
+            )}
             {disabledChecks.length > 0 && (
               <View className="gap-1.5">
                 <Text className="text-text-secondary text-xs">
@@ -575,9 +580,11 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
                   {disabledChecks.map((checkId) => (
                     <Pressable
                       key={checkId}
-                      onPress={() =>
-                        setFormCheckDisabled(formExercise, checkId, false)
-                      }
+                      onPress={() => {
+                        if (formExercise) {
+                          setFormCheckDisabled(formExercise, checkId, false);
+                        }
+                      }}
                       className="bg-background px-3 py-1 rounded-full"
                     >
                       <Text className="text-text-primary text-xs">

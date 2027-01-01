@@ -1,4 +1,5 @@
 import type {
+  PaceCueId,
   FormCheckId,
   FormExercise,
   FormPhase,
@@ -244,4 +245,16 @@ export function formatFormSummaryLines(
   }
 
   return lines;
+}
+
+/** What to say when a rep differs from the saved guide. */
+export function getPaceCueText(id: PaceCueId, t: TFunction): string {
+  const text: Record<PaceCueId, string> = {
+    further: t('repCounting.paceCues.further', { defaultValue: 'Go further' }),
+    slower: t('repCounting.paceCues.slower', { defaultValue: 'Slow down' }),
+    faster: t('repCounting.paceCues.faster', {
+      defaultValue: 'A bit faster',
+    }),
+  };
+  return text[id];
 }

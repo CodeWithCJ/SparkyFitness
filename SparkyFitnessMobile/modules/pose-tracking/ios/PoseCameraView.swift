@@ -19,6 +19,10 @@ public class PoseCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDeleg
   private var lastMs = 0
   private var aspectRatio = 9.0 / 16.0
   private var brightness = 0.0
+  private var recording = false
+  private var writer: AVAssetWriter?
+  private var writerInput: AVAssetWriterInput?
+  private var recordStartMs = 0
 
   public required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -33,7 +37,102 @@ public class PoseCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDeleg
 
   public override func willMove(toWindow newWindow: UIWindow?) {
     super.willMove(toWindow: newWindow)
-    if newWindow == nil { stop() } else if active { start() }
+    if newWindow == nil {
+      stop()
+      // Leaving the screen drops an unfinished recording.
+      queue.async { self.discardRecording() }
+    } else if active {
+      start()
+    }
+  }
+
+  /// Keeps a temporary copy of the set on this phone, without sound.
+  func startRecording() {
+    queue.async {
+      self.discardRecording()
+      self.removeOldRecordings()
+      self.recording = true
+    }
+  }
+
+  /// Answers with the file and the time of its first picture, or nil.
+  func stopRecording(_ promise: Promise) {
+    queue.async {
+      self.recording = false
+      guard let writer = self.writer, let input = self.writerInput, writer.status == .writing else {
+        self.discardRecording()
+        promise.resolve(nil)
+        return
+      }
+      let startMs = self.recordStartMs
+      self.writer = nil
+      self.writerInput = nil
+      input.markAsFinished()
+      writer.finishWriting {
+        guard writer.status == .completed else {
+          try? FileManager.default.removeItem(at: writer.outputURL)
+          promise.resolve(nil)
+          return
+        }
+        promise.resolve(["uri": writer.outputURL.absoluteString, "startMs": startMs])
+      }
+    }
+  }
+
+  private var cachesDirectory: URL {
+    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+  }
+
+  private func discardRecording() {
+    recording = false
+    // Cancelling also removes the unfinished file.
+    if writer?.status == .writing { writer?.cancelWriting() }
+    writer = nil
+    writerInput = nil
+  }
+
+  private func removeOldRecordings() {
+    let files = try? FileManager.default.contentsOfDirectory(
+      at: cachesDirectory, includingPropertiesForKeys: nil)
+    for file in files ?? [] where file.lastPathComponent.hasPrefix("pose-set-") {
+      try? FileManager.default.removeItem(at: file)
+    }
+  }
+
+  private func append(_ sampleBuffer: CMSampleBuffer) {
+    let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+    if writer == nil {
+      guard let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+      let url = cachesDirectory.appendingPathComponent("pose-set-\(UUID().uuidString).mp4")
+      guard let next = try? AVAssetWriter(outputURL: url, fileType: .mp4) else {
+        recording = false
+        return
+      }
+      let input = AVAssetWriterInput(
+        mediaType: .video,
+        outputSettings: [
+          AVVideoCodecKey: AVVideoCodecType.h264,
+          AVVideoWidthKey: CVPixelBufferGetWidth(pixels),
+          AVVideoHeightKey: CVPixelBufferGetHeight(pixels),
+        ])
+      input.expectsMediaDataInRealTime = true
+      guard next.canAdd(input) else {
+        recording = false
+        return
+      }
+      next.add(input)
+      guard next.startWriting() else {
+        recording = false
+        return
+      }
+      next.startSession(atSourceTime: time)
+      writer = next
+      writerInput = input
+      recordStartMs = Int(CMTimeGetSeconds(time) * 1000)
+    }
+    if writer?.status == .writing, writerInput?.isReadyForMoreMediaData == true {
+      writerInput?.append(sampleBuffer)
+    }
   }
 
   func setActive(_ value: Bool) {
@@ -114,6 +213,7 @@ public class PoseCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDeleg
     from connection: AVCaptureConnection
   ) {
     let timeMs = Int(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer)) * 1000)
+    if recording { append(sampleBuffer) }
     // About 15 a second, and never a second frame while one is being read.
     if busy && timeMs - lastMs < 1000 { return }
     if timeMs - lastMs < 60 { return }

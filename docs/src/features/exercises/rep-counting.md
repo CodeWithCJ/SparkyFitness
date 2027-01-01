@@ -36,6 +36,16 @@ In an active workout, open the exercise menu and choose **Count reps with camera
 
 The big dots are your joints: **blue** marks the joint being counted and **green** the others. When a form check is off during a squat or deadlift set, its lines highlight in orange alongside an icon and cue banner.
 
+## Movement type
+
+The camera first needs to know what kind of movement an exercise is. It guesses from an English name. If your exercise has another name or language, edit it and pick **Movement type** (for example Squat or Curl) on the Exercises page in the browser, or on the exercise's edit screen on the phone. **Automatic** goes back to the name. Counting follows one main joint, so a movement with several stages, such as a burpee, may count wrongly; type the right number when you confirm.
+
+## Joint readings (every other movement)
+
+While the camera counts, and while you replay a video, other movements show: the bend of the joint being counted (left and right, or one from the side), a second joint beside it, body lean, the speed in degrees per second, and for each rep the range moved, the time bending, straightening and held, and the speed compared with rep 1. They are estimates and do not say whether a rep was good.
+
+For a movement with a saved guide, the phone camera also compares each rep with that guide and can show **Go further** (the rep moved much less), **Slow down** (reps came much faster) or **A bit faster** (much slower). They follow the **Live form cues** and **Spoken form cues** switches on the Movement guide screen.
+
 ## Live form checks (squat and deadlift)
 
 For squats and deadlifts, the camera estimates phase, movement height, speed against rep 1 and angle-specific checks (such as depth, knees, shoulders, hips, hands, lean, heels and standing straight at the top). Before the first set, a safety notice explains that cues are estimates only; declining keeps rep counting with form cues off.
@@ -50,13 +60,14 @@ For squats and deadlifts, the camera estimates phase, movement height, speed aga
 
 ## Movement guide: teach your own movement
 
-A guide tells the camera how **you** do an exercise. Open an exercise and choose **Movement guide**: on the phone pick a video to watch it back with the body points on it, or record with the camera (body points only, no video), on the website upload one (up to 2 minutes and 500 MB). 3 clear reps per angle are enough to start; 5 to 10 works best.
+A guide tells the camera how **you** do an exercise. Open an exercise and choose **Movement guide**: on the phone pick a video to watch it back with the body points on it, or record with the camera (body points only, unless you turn on **Record my set to check the count**), on the website upload one (up to 2 minutes and 500 MB). 3 clear reps per angle are enough to start; 5 to 10 works best.
 
 ![Movement guide with a saved guide](/screenshots/exercises/cards/movement-guide.png)
 
 | Control                      | What it does                                                                                                |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Your video                   | A video you picked plays with the body points on it. Sets counted live are not recorded                     |
+| Your video                   | A video you picked, or a camera set you recorded, plays with the body points on it                          |
+| **Play as live** readings    | Speed, height, body positions, each rep's times and which checks passed. All are estimates from the camera  |
 | **We counted … reps**        | What the counter found. If it is right, save                                                                |
 | **Reps you did**             | Your own count; it should match the marks                                                                   |
 | **Adjust**                   | Opens the timeline and the settings below. It opens by itself when your count differs                       |
@@ -74,7 +85,7 @@ With no connection, a guide saved on the phone is kept there and uploads when yo
 
 ## Privacy
 
-The video is analysed on your phone or in your browser. It is never uploaded or kept. Only the small movement guide is saved on your server (a few numbers, such as the joint and how far it moves), and only you can read it. Saved form check summaries on a workout (`form_check` in workout activity details) are visible to people who have access to view your diary. Please do not film other people.
+The video is analysed on your phone or in your browser. It is never uploaded or kept. If you turn on **Record my set to check the count** on the phone's camera screen (off at first), the set is also recorded there without sound, so you can watch it in **Review movement** and fix the count; that temporary video is deleted when you leave the camera. Only the small movement guide is saved on your server (a few numbers, such as the joint and how far it moves), and only you can read it. Saved form check summaries on a workout (`form_check` in workout activity details) are visible to people who have access to view your diary. Please do not film other people.
 
 ## Limits
 

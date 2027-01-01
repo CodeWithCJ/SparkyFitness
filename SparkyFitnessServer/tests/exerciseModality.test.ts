@@ -130,8 +130,8 @@ describe('exercise modality writers', () => {
       expect(params[params.length - 1]).toBe(id);
       // modality, source_id, the two health_activity_type binds,
       // load_convention, bodyweight_percentage, the two distance_unit binds,
-      // then the id.
-      expect(params).toHaveLength(UPDATE_MODALITY_PARAM + 9);
+      // the two movement_type binds, then the id.
+      expect(params).toHaveLength(UPDATE_MODALITY_PARAM + 11);
     });
   });
 

@@ -6,5 +6,8 @@ export * from './phases.ts';
 export * from './cues.ts';
 export * from './summary.ts';
 export * from './formEngine.ts';
+export * from './readings.ts';
+export * from './jointReadings.ts';
+export * from './paceCues.ts';
 export * from './mirror.ts';
 export * from './replay.ts';

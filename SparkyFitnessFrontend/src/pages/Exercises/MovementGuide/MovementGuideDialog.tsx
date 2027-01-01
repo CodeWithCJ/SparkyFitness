@@ -3,14 +3,16 @@ import { useTranslation } from 'react-i18next';
 import {
   RECORDING_FORMAT,
   RECORDING_MAX_FRAMES,
-  REP_EXERCISE_DEFAULTS,
   addMark,
   analyzeRecording,
   MIN_GUIDE_REPS,
   buildCameraGuide,
   createFormReplay,
-  formExerciseFor,
-  guessRepExercise,
+  formOverlay,
+  thinGraphPoints,
+  todayInZone,
+  type FormReadingsSnapshot,
+  type FormHeightPoint as FormReplayPoint,
   isWideStanceExercise,
   mergeCameraGuides,
   removeMark,
@@ -31,6 +33,10 @@ import {
   type RepJoint,
   poseSkeleton,
   type PoseLandmark,
+  resolveRepMovement,
+  replayJointReadings,
+  indexAtTime,
+  jointOverlay,
 } from '@workspace/shared';
 import { AlertTriangle, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -43,6 +49,10 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/hooks/use-toast';
+import { usePreferences } from '@/contexts/PreferencesContext';
+import { useLatestCheckInMeasurements } from '@/hooks/CheckIn/useCheckIn';
+import FormReadingsPanel from './FormReadingsPanel';
+import JointReadingsPanel from './JointReadingsPanel';
 import {
   useMovementGuideMutations,
   useMovementGuides,
@@ -57,6 +67,8 @@ import {
 interface Props {
   exerciseId: string;
   exerciseName: string;
+  /** Chosen movement type; null goes by the name. */
+  movementType?: string | null;
   onClose: () => void;
 }
 
@@ -154,15 +166,153 @@ function PoseDrawing({
   );
 }
 
+/** Movement height with each rep marked and, below, speed up or down. */
+function HeightGraph({
+  points: allPoints,
+  label,
+  cursorMs,
+  marks,
+  unclear,
+  onSeek,
+}: {
+  points: readonly FormReplayPoint[];
+  label: string;
+  /** Where playback is; the whole set is drawn around it. */
+  cursorMs?: number;
+  /** Rep marks to number, in place of the ones the points carry. */
+  marks?: readonly number[];
+  /** Stretches where the joint was not clear. */
+  unclear?: readonly { fromMs: number; toMs: number }[];
+  onSeek?: (timeMs: number) => void;
+}) {
+  const points = thinGraphPoints(allPoints);
+  const firstMs = points[0]?.timeMs ?? 0;
+  const spanMs = Math.max(1, (points.at(-1)?.timeMs ?? 0) - firstMs);
+  const xOf = (timeMs: number) =>
+    Math.min(1, Math.max(0, (timeMs - firstMs) / spanMs)) * 236 + 2;
+  const xAt = (index: number) => xOf(points[index]?.timeMs ?? firstMs);
+  // On a replay the whole set is faint, and what has played is drawn over it.
+  const toLine = (line: readonly FormReplayPoint[]) =>
+    line
+      .map((pt) => {
+        const y = 44 - Math.max(0, Math.min(1, pt.height)) * 40;
+        return `${xOf(pt.timeMs).toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
+  const fastest = Math.max(0.1, ...points.map((p) => Math.abs(p.speed ?? 0)));
+  return (
+    <svg
+      viewBox="0 0 240 72"
+      className="h-24 w-full rounded bg-background/60"
+      role="img"
+      aria-label={label}
+      onClick={(event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        if (!onSeek || box.width === 0) return;
+        const share = (event.clientX - box.left) / box.width;
+        onSeek(firstMs + Math.min(1, Math.max(0, share)) * spanMs);
+      }}
+    >
+      {unclear?.map((range) => (
+        <rect
+          key={`unclear-${range.fromMs}`}
+          x={xOf(range.fromMs)}
+          y="0"
+          width={Math.max(0, xOf(range.toMs) - xOf(range.fromMs))}
+          height="72"
+          className="fill-amber-500/20"
+        />
+      ))}
+      {points.map((pt, idx) => {
+        const size = (Math.abs(pt.speed ?? 0) / fastest) * 11;
+        if (size < 0.5) return null;
+        return (
+          <rect
+            key={pt.timeMs}
+            x={xAt(idx)}
+            y={(pt.speed ?? 0) > 0 ? 60 - size : 60}
+            width={1.5}
+            height={size}
+            fill={(pt.speed ?? 0) > 0 ? '#22c55e' : '#f472b6'}
+          />
+        );
+      })}
+      {(
+        marks?.map((timeMs, i) => ({ timeMs, rep: i + 1 })) ??
+        points.flatMap((pt) =>
+          pt.rep ? [{ timeMs: pt.timeMs, rep: pt.rep }] : []
+        )
+      ).map((mark) => (
+        <g key={mark.rep} className="text-muted-foreground">
+          <line
+            x1={xOf(mark.timeMs)}
+            y1="0"
+            x2={xOf(mark.timeMs)}
+            y2="72"
+            stroke="currentColor"
+            strokeOpacity={0.4}
+          />
+          <text
+            x={xOf(mark.timeMs) - 2}
+            y="8"
+            fontSize="7"
+            textAnchor="end"
+            fill="currentColor"
+          >
+            {mark.rep}
+          </text>
+        </g>
+      ))}
+      {cursorMs !== undefined && (
+        <line
+          data-testid="graph-cursor"
+          x1={xOf(cursorMs)}
+          y1="0"
+          x2={xOf(cursorMs)}
+          y2="72"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        />
+      )}
+      <polyline
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeOpacity={cursorMs === undefined ? 1 : 0.3}
+        className="text-primary"
+        points={toLine(points)}
+      />
+      {cursorMs !== undefined && (
+        <polyline
+          data-testid="graph-played"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          className="text-primary"
+          points={toLine(points.filter((pt) => pt.timeMs <= cursorMs))}
+        />
+      )}
+    </svg>
+  );
+}
+
 export default function MovementGuideDialog({
   exerciseId,
   exerciseName,
+  movementType,
   onClose,
 }: Props) {
   const { t } = useTranslation();
-  const exercise = guessRepExercise(exerciseName);
-  const formExercise = formExerciseFor(exerciseName);
-  const defaults = REP_EXERCISE_DEFAULTS[exercise ?? 'squat'];
+  const { formatDate, measurementUnit, timezone } = usePreferences();
+  const { data: latestCheckIn } = useLatestCheckInMeasurements(
+    todayInZone(timezone || 'UTC'),
+    { silent: true }
+  );
+  const heightCm = Number(latestCheckIn?.height) || null;
+  const { exercise, formExercise, defaults } = useMemo(
+    () => resolveRepMovement(exerciseName, movementType),
+    [exerciseName, movementType]
+  );
   const { data, isLoading, isError, refetch } = useMovementGuides(exerciseId);
   const guides = data?.guides ?? [];
   const cameraGuides = guides.filter((g) => g.source === 'camera');
@@ -217,10 +367,16 @@ export default function MovementGuideDialog({
   const [livePlayback, setLivePlayback] = useState<{
     cSnap: RepCounterSnapshot | null;
     fSnap: FormSnapshot | null;
-    points: { timeMs: number; height: number }[];
-  }>({ cSnap: null, fSnap: null, points: [] });
+    points: FormReplayPoint[];
+    /** Every point of the set, for the graph. */
+    whole: FormReplayPoint[];
+    readings: FormReadingsSnapshot | null;
+  }>({ cSnap: null, fSnap: null, points: [], whole: [], readings: null });
 
   const replayRef = useRef<FormReplay | null>(null);
+  const wholeRef = useRef<{ key: string; points: FormReplayPoint[] } | null>(
+    null
+  );
 
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(
@@ -250,6 +406,26 @@ export default function MovementGuideDialog({
   );
 
   const matchedGuide = cameraGuides.find((g) => g.view === view);
+  const jointReplay = useMemo(
+    () =>
+      formExercise
+        ? null
+        : replayJointReadings(
+            activeFrames,
+            { ...defaults, joint, aspectRatio: result?.aspectRatio },
+            view,
+            edited
+          ),
+    [
+      formExercise,
+      activeFrames,
+      defaults,
+      joint,
+      result?.aspectRatio,
+      view,
+      edited,
+    ]
+  );
   const simKey = `${activeFrames.length}:${activeFrames[0]?.timeMs ?? 0}:${view}:${joint}:${side}:${slowMotion}:${matchedGuide?.id ?? ''}`;
 
   const getReplayConfig = (): FormReplayConfig => {
@@ -259,6 +435,7 @@ export default function MovementGuideDialog({
         : undefined;
     return {
       key: simKey,
+      heightCm,
       frames: activeFrames,
       counterOptions: {
         ...defaults,
@@ -284,12 +461,21 @@ export default function MovementGuideDialog({
     if (!replayRef.current) {
       replayRef.current = createFormReplay(cfg);
     }
+    // The whole set's graph is worked out once for each setting.
+    if (wholeRef.current?.key !== cfg.key) {
+      wholeRef.current = {
+        key: cfg.key,
+        points: createFormReplay(cfg).stepTo(Number.POSITIVE_INFINITY).points,
+      };
+    }
     const step = replayRef.current.stepTo(targetMs, cfg);
     if (step.advanced || step.reset) {
       setLivePlayback({
         cSnap: step.cSnap,
         fSnap: step.form,
         points: step.points,
+        whole: wholeRef.current.points,
+        readings: step.readings,
       });
     }
   };
@@ -341,12 +527,14 @@ export default function MovementGuideDialog({
   const frame = result?.frames[frameIndex];
 
   const length = Math.max(analysis.durationMs, 1);
-  const path = analysis.graph
-    .map(
-      (point, i) =>
-        `${i === 0 ? 'M' : 'L'}${((point.timeMs / length) * 1000).toFixed(1)} ${(56 - point.value * 50).toFixed(1)}`
-    )
-    .join('');
+
+  // One graph for the whole set: the movement, its speed and the rep marks.
+  const speeds = jointReplay?.points ?? (playAsLive ? livePlayback.whole : []);
+  const graphPoints = analysis.graph.map((point) => ({
+    timeMs: point.timeMs,
+    height: point.value,
+    speed: speeds[indexAtTime(speeds, point.timeMs)]?.speed ?? null,
+  }));
 
   const seek = (ms: number) => {
     setPlayheadMs(ms);
@@ -730,6 +918,23 @@ export default function MovementGuideDialog({
     seek(part.startMs);
   };
 
+  const overlay =
+    playAsLive && formExercise && frame && frame.landmarks.length >= 33
+      ? formOverlay(frame.landmarks, view, result?.aspectRatio)
+      : null;
+
+  // Movements without written checks show their joint angles as it plays.
+  const jointIndex =
+    jointReplay && frame
+      ? indexAtTime(jointReplay.snapshots, frame.timeMs)
+      : -1;
+  const jointNow = jointReplay?.snapshots[jointIndex] ?? null;
+  const markers =
+    overlay?.markers ??
+    (jointNow && frame && frame.landmarks.length >= 33
+      ? jointOverlay(frame.landmarks, joint, view)
+      : []);
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
@@ -795,7 +1000,7 @@ export default function MovementGuideDialog({
                   entry.updated_at
                 );
                 const dateText = entry.updated_at
-                  ? entry.updated_at.slice(0, 10)
+                  ? formatDate(entry.updated_at)
                   : '';
                 return (
                   <div
@@ -897,6 +1102,14 @@ export default function MovementGuideDialog({
                         (g) => g.view === slotView
                       );
                       if (entry) return renderEntryCard(entry);
+                      // A video from in front is often read as diagonal, so
+                      // that guide already fills the front slot.
+                      if (
+                        slotView === 'front' &&
+                        cameraGuides.some((g) => g.view === 'diagonal')
+                      ) {
+                        return null;
+                      }
                       return (
                         <div
                           key={slotView}
@@ -1077,6 +1290,21 @@ export default function MovementGuideDialog({
                   preserveAspectRatio="none"
                   className="pointer-events-none absolute inset-0 h-full w-full"
                 >
+                  {overlay?.lines.map((line) => (
+                    <line
+                      key={line.key}
+                      x1={line.x1}
+                      y1={line.y1}
+                      x2={line.x2}
+                      y2={line.y2}
+                      vectorEffect="non-scaling-stroke"
+                      stroke={line.key === 'centre' ? 'white' : '#62f08a'}
+                      strokeWidth={1.5}
+                      strokeDasharray={
+                        line.key === 'centre' ? '3 6' : undefined
+                      }
+                    />
+                  ))}
                   {frame && frame.landmarks.length >= 33 && (
                     <PoseDrawing
                       landmarks={frame.landmarks}
@@ -1091,8 +1319,39 @@ export default function MovementGuideDialog({
                     />
                   )}
                 </svg>
+                {markers.map((marker) => {
+                  // Out to its own side of the body, so numbers stay apart.
+                  const centre = overlay?.lines.find(
+                    (line) => line.key === 'centre'
+                  );
+                  const out = marker.x < (centre?.x1 ?? 0.5) ? -1 : 1;
+                  return (
+                    <span
+                      key={marker.id}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#62f08a] text-xs font-bold text-[#101722]"
+                      style={{
+                        left: `${(marker.x + out * 0.08) * 100}%`,
+                        top: `${marker.y * 100}%`,
+                      }}
+                    >
+                      {marker.number}
+                    </span>
+                  );
+                })}
               </div>
             </div>
+            <HeightGraph
+              points={graphPoints}
+              marks={marks}
+              unclear={analysis.unclear}
+              cursorMs={frame?.timeMs}
+              onSeek={seek}
+              label={t(
+                'repCounting.jointReadings.graph',
+                'Joint angle over time'
+              )}
+            />
             {formExercise && !noticeAccepted && !noticeDeclined && (
               <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs space-y-2">
                 <div className="font-semibold">
@@ -1194,8 +1453,9 @@ export default function MovementGuideDialog({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold">
                     {phaseLabel(livePlayback.fSnap.phase)} ·{' '}
-                    {livePlayback.cSnap?.count ?? 0}{' '}
-                    {t('repCounting.counting', 'reps')}
+                    {t('repCounting.guide.learned', '{{count}} reps', {
+                      count: livePlayback.cSnap?.count ?? 0,
+                    })}
                   </span>
                   <div className="flex flex-wrap gap-1">
                     {livePlayback.fSnap.checks.map((c) => (
@@ -1225,41 +1485,30 @@ export default function MovementGuideDialog({
                     ))}
                   </div>
                 </div>
-                {livePlayback.fSnap.latestCue && (
-                  <div className="rounded bg-amber-500/20 px-2 py-1 font-medium text-amber-700 dark:text-amber-300">
-                    {cueText(livePlayback.fSnap.latestCue.id)}
-                  </div>
+                {/* Always there, so the page does not jump when a cue comes. */}
+                <div
+                  className={`min-h-9 rounded px-3 py-2 text-sm font-semibold text-amber-700 dark:text-amber-300 ${
+                    livePlayback.fSnap.latestCue ? 'bg-amber-500/20' : ''
+                  }`}
+                >
+                  {livePlayback.fSnap.latestCue
+                    ? cueText(livePlayback.fSnap.latestCue.id)
+                    : null}
+                </div>
+                {livePlayback.readings && formExercise && (
+                  <FormReadingsPanel
+                    exercise={formExercise}
+                    readings={livePlayback.readings}
+                    reps={livePlayback.fSnap.finishedReps}
+                    unit={measurementUnit}
+                    checkLabel={checkLabel}
+                  />
                 )}
-                {livePlayback.points.length > 1 && (
-                  <svg
-                    viewBox="0 0 240 48"
-                    className="h-12 w-full rounded bg-background/60"
-                    role="img"
-                    aria-label={t(
-                      'repCounting.form.heightGraph',
-                      'Height over time'
-                    )}
-                  >
-                    <polyline
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      className="text-primary"
-                      points={livePlayback.points
-                        .map((pt, idx) => {
-                          const x =
-                            (idx /
-                              Math.max(1, livePlayback.points.length - 1)) *
-                              236 +
-                            2;
-                          const y =
-                            44 - Math.max(0, Math.min(1, pt.height)) * 40;
-                          return `${x.toFixed(1)},${y.toFixed(1)}`;
-                        })
-                        .join(' ')}
-                    />
-                  </svg>
-                )}
+              </div>
+            )}
+            {jointReplay && jointNow && (
+              <div className="space-y-3 rounded-md border p-3 text-xs">
+                <JointReadingsPanel joint={joint} readings={jointNow} />
               </div>
             )}
             {angleParts.length > 1 && (
@@ -1336,41 +1585,6 @@ export default function MovementGuideDialog({
             {adjust && (
               <>
                 <div>
-                  <svg
-                    viewBox="0 0 1000 64"
-                    preserveAspectRatio="none"
-                    className="h-16 w-full text-primary"
-                    aria-hidden="true"
-                  >
-                    {analysis.unclear.map((range) => (
-                      <rect
-                        key={range.fromMs}
-                        x={(range.fromMs / length) * 1000}
-                        width={((range.toMs - range.fromMs) / length) * 1000}
-                        height={64}
-                        className="fill-amber-500/20"
-                      />
-                    ))}
-                    <path
-                      d={path}
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                    {marks.map((mark) => (
-                      <line
-                        key={mark}
-                        x1={(mark / length) * 1000}
-                        x2={(mark / length) * 1000}
-                        y1={50}
-                        y2={64}
-                        stroke="currentColor"
-                        strokeWidth={5}
-                        vectorEffect="non-scaling-stroke"
-                      />
-                    ))}
-                  </svg>
                   <input
                     type="range"
                     min={0}

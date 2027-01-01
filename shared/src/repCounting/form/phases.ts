@@ -7,6 +7,16 @@ const TOP_THRESHOLD = 0.85;
 const DEAD_BAND = 0.02;
 const RANGE_MEMORY = 5;
 const MIN_SPAN = 0.08;
+/** Lighter than the rep counter's, so the live phase keeps up with the body. */
+const PHASE_SMOOTHING_MS = 40;
+/**
+ * How far a short but real rep travels, in body lengths: the hips in a squat
+ * (starts at the top), the hands in a deadlift (starts at the bottom). It only
+ * stands in until the first rep shows the person's own range. It is kept on the
+ * short side: a longer rep stretches the range as it goes, while a guess that
+ * is too long would keep the first rep from ever reaching its far end.
+ */
+const FIRST_REP_SPAN = { top: 0.34, bottom: 0.32 } as const;
 
 export interface PhaseSample {
   phase: FormPhase;
@@ -22,7 +32,7 @@ export interface PhaseSample {
  * permanently stretching the range.
  */
 export function createPhaseTracker(startEnd: 'top' | 'bottom') {
-  const smoother = createSmoother();
+  const smoother = createSmoother(PHASE_SMOOTHING_MS);
   const highs: number[] = [];
   const lows: number[] = [];
   let runMax = -Infinity;
@@ -63,16 +73,23 @@ export function createPhaseTracker(startEnd: 'top' | 'bottom') {
         runMax = smoothed;
       }
 
-      const { low, high } = learnedRange();
-      const span = high - low;
-      if (span < MIN_SPAN) {
-        return {
-          phase: startEnd,
-          height: startEnd === 'top' ? 1 : 0,
-          ready: false,
-        };
+      let { low, high } = learnedRange();
+      const learnedSpan = high - low;
+      if (startEnd === 'top' && lows.length === 0) {
+        low = Math.min(low, high - FIRST_REP_SPAN.top);
+      } else if (startEnd === 'bottom' && highs.length === 0) {
+        high = Math.max(high, low + FIRST_REP_SPAN.bottom);
       }
-      const height = Math.max(0, Math.min(1, (smoothed - low) / span));
+      const span = high - low;
+      const height =
+        span < MIN_SPAN
+          ? startEnd === 'top'
+            ? 1
+            : 0
+          : Math.max(0, Math.min(1, (smoothed - low) / span));
+      if (learnedSpan < MIN_SPAN) {
+        return { phase: startEnd, height, ready: false };
+      }
       if (height < BOTTOM_THRESHOLD) {
         phase = 'bottom';
       } else if (height > TOP_THRESHOLD) {

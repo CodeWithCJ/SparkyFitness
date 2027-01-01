@@ -19,6 +19,14 @@ jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
   useQueryClient: () => ({ getQueryData: () => undefined }),
 }));
+jest.mock('../../src/hooks/useBodyHeightCm', () => ({
+  useBodyHeightCm: () => null,
+}));
+
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: undefined }),
+}));
+
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));
@@ -251,7 +259,7 @@ it('plays the live view without stopping the video on every frame', () => {
     expect(mockPlayer.play).toHaveBeenCalledTimes(1);
     expect(mockPlayer.pause).not.toHaveBeenCalled();
     // 4 seconds in, the first made-up rep is done.
-    expect(screen.getByText(/1 reps/)).toBeTruthy();
+    expect(screen.getByText(/1 rep\b/)).toBeTruthy();
 
     fireEvent.press(screen.getByText('Stop live view'));
     expect(mockPlayer.pause).toHaveBeenCalled();
@@ -279,3 +287,7 @@ it('stays open to save the other angle, then leaves', async () => {
   expect(mockMutateAsync.mock.calls[1][0].view).toBe('side');
   expect(goBack).toHaveBeenCalledTimes(1);
 });
+
+jest.mock('../../src/hooks/useExerciseMovementType', () => ({
+  useExerciseMovementType: () => null,
+}));

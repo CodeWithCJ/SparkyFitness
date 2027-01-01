@@ -267,6 +267,7 @@ export const PREFERENCE_DEFAULTS = {
   presetSearchOwnershipFilter: 'all' as OwnershipFilter,
   formCuesEnabled: true,
   formSpokenCuesEnabled: false,
+  recordRepSet: false,
   formSafetyNoticeVersion: 0,
   formDisabledChecksByExercise: {} as Partial<
     Record<FormExercise, FormCheckId[]>
@@ -512,6 +513,8 @@ export type AppPreferencesData = {
   presetSearchOwnershipFilter: OwnershipFilter;
   formCuesEnabled: boolean;
   formSpokenCuesEnabled: boolean;
+  /** Keep a temporary video of a camera set, to check the count against. */
+  recordRepSet: boolean;
   formSafetyNoticeVersion: number;
   formDisabledChecksByExercise: Partial<Record<FormExercise, FormCheckId[]>>;
   formDepthGoalByExercise: Partial<Record<FormExercise, DepthGoal>>;
@@ -652,6 +655,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setPresetSearchOwnershipFilter: (value: OwnershipFilter) => void;
   setFormCuesEnabled: (value: boolean) => void;
   setFormSpokenCuesEnabled: (value: boolean) => void;
+  setRecordRepSet: (value: boolean) => void;
   setFormSafetyNoticeVersion: (version: number) => void;
   setFormCheckDisabled: (
     exercise: FormExercise,
@@ -1136,6 +1140,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setFormCuesEnabled: (value) => set({ formCuesEnabled: value }),
       setFormSpokenCuesEnabled: (value) =>
         set({ formSpokenCuesEnabled: value }),
+      setRecordRepSet: (value) => set({ recordRepSet: value }),
       setFormSafetyNoticeVersion: (version) =>
         set({ formSafetyNoticeVersion: version }),
       setFormCheckDisabled: (exercise, checkId, disabled) =>
@@ -1317,6 +1322,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         presetSearchOwnershipFilter: state.presetSearchOwnershipFilter,
         formCuesEnabled: state.formCuesEnabled,
         formSpokenCuesEnabled: state.formSpokenCuesEnabled,
+        recordRepSet: state.recordRepSet,
         formSafetyNoticeVersion: state.formSafetyNoticeVersion,
         formDisabledChecksByExercise: state.formDisabledChecksByExercise,
         formDepthGoalByExercise: state.formDepthGoalByExercise,

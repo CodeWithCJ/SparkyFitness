@@ -785,3 +785,7 @@ describe('ExerciseFormScreen — edit mode', () => {
     expect(navigation.goBack).toHaveBeenCalled();
   });
 });
+
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({ isEnabled: () => true }),
+}));

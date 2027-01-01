@@ -309,6 +309,10 @@ export const exerciseByIdOptions = (id: string) => ({
     ),
   },
 });
+/** The exercise's own movement type, for windows that only hold a diary copy. */
+export const useStoredMovementType = (id: string) =>
+  useQuery(exerciseByIdOptions(id)).data?.movement_type;
+
 export const exerciseProgressOptions = (
   exerciseId: string,
   startDate: string,

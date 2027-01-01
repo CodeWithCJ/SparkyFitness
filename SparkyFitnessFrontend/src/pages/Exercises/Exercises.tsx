@@ -155,6 +155,7 @@ const ExerciseDatabaseManager = () => {
   const [guideExercise, setGuideExercise] = useState<{
     id: string;
     name: string;
+    movement_type?: string | null;
   } | null>(null);
   const { energyUnit, convertEnergy } = usePreferences();
   const isMobile = useIsMobile();
@@ -793,6 +794,7 @@ const ExerciseDatabaseManager = () => {
           <MovementGuideDialog
             exerciseId={guideExercise.id}
             exerciseName={guideExercise.name}
+            movementType={guideExercise.movement_type}
             onClose={() => setGuideExercise(null)}
           />
         </Suspense>

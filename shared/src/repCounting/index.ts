@@ -2,6 +2,7 @@ export * from './types.ts';
 export * from './poseSignal.ts';
 export * from './framing.ts';
 export * from './exerciseDefaults.ts';
+export * from './movementTypes.ts';
 export * from './repTracker.ts';
 export * from './repCounter.ts';
 export * from './guide.ts';

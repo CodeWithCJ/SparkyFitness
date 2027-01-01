@@ -84,3 +84,7 @@ it('asks before removing the saved guides', () => {
   alert.mock.calls[0][2]?.[1].onPress?.();
   expect(mockRemove).toHaveBeenCalledWith(mockGuides);
 });
+
+jest.mock('../../src/hooks/useExerciseMovementType', () => ({
+  useExerciseMovementType: () => null,
+}));

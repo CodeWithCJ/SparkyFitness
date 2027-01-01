@@ -146,6 +146,7 @@ export const exerciseSnapshotResponseSchema = z
     tags: z.array(z.string()).nullable().optional(),
     duration_min: z.number().nullable().optional(),
     /** Health activity type override (#1750); null is Automatic. Optional: older servers omit it. */
+    movement_type: z.string().nullable().optional(),
     health_activity_type: z.string().nullable().optional(),
   })
   .strict();

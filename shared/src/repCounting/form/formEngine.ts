@@ -95,111 +95,97 @@ function spreadValue(values: readonly number[], center: number): number {
   return median(devs);
 }
 
-function retroactivePhaseMs(
+/**
+ * Each sample as the median of itself and its two neighbours on both sides, so
+ * a misread frame or two cannot pass for the top or the bottom of a rep.
+ */
+function withoutOddFrames(samples: readonly RawSample[]): RawSample[] {
+  return samples.map((sample, i) => {
+    const reach = Math.min(2, i, samples.length - 1 - i);
+    return {
+      timeMs: sample.timeMs,
+      raw: median(samples.slice(i - reach, i + reach + 1).map((s) => s.raw)),
+    };
+  });
+}
+
+/** When the movement first passes `level`, read between two frames. */
+function crossingMs(
   samples: readonly RawSample[],
-  direction: 'lift' | 'lower',
-  startEnd: 'top' | 'bottom'
-): number {
-  if (samples.length < 4) return 0;
-
-  if (startEnd === 'top') {
-    let minIdx = 0;
-    for (let i = 1; i < samples.length; i++) {
-      if (samples[i]!.raw < samples[minIdx]!.raw) minIdx = i;
-    }
-    if (direction === 'lower') {
-      let topIdx = 0;
-      for (let i = 1; i < minIdx; i++) {
-        if (samples[i]!.raw > samples[topIdx]!.raw) topIdx = i;
-      }
-      const span = samples[topIdx]!.raw - samples[minIdx]!.raw;
-      if (span < 0.08) return 0;
-      const high80 = samples[minIdx]!.raw + 0.8 * span;
-      const low20 = samples[minIdx]!.raw + 0.2 * span;
-      let t80: number | null = null;
-      let t20: number | null = null;
-      for (let i = topIdx; i <= minIdx; i++) {
-        const s = samples[i]!;
-        if (t80 === null && s.raw <= high80) t80 = s.timeMs;
-        if (t80 !== null && s.raw <= low20) {
-          t20 = s.timeMs;
-          break;
-        }
-      }
-      return t80 !== null && t20 !== null && t20 > t80
-        ? Math.round((t20 - t80) / 0.6)
-        : 0;
-    }
-    let peakIdx = minIdx;
-    for (let i = minIdx + 1; i < samples.length; i++) {
-      if (samples[i]!.raw > samples[peakIdx]!.raw) peakIdx = i;
-    }
-    const span = samples[peakIdx]!.raw - samples[minIdx]!.raw;
-    if (span < 0.08) return 0;
-    const low20 = samples[minIdx]!.raw + 0.2 * span;
-    const high80 = samples[minIdx]!.raw + 0.8 * span;
-    let t20: number | null = null;
-    let t80: number | null = null;
-    for (let i = minIdx; i <= peakIdx; i++) {
-      const s = samples[i]!;
-      if (t20 === null && s.raw >= low20) t20 = s.timeMs;
-      if (t20 !== null && s.raw >= high80) {
-        t80 = s.timeMs;
-        break;
-      }
-    }
-    return t20 !== null && t80 !== null && t80 > t20
-      ? Math.round((t80 - t20) / 0.6)
-      : 0;
-  }
-
-  // startEnd === 'bottom' (deadlift)
-  let maxIdx = 1;
-  for (let i = 2; i < samples.length; i++) {
-    if (samples[i]!.raw > samples[maxIdx]!.raw) maxIdx = i;
-  }
-  let minBefore = 0;
-  for (let i = 1; i < maxIdx; i++) {
-    if (samples[i]!.raw < samples[minBefore]!.raw) minBefore = i;
-  }
-  if (direction === 'lift') {
-    const span = samples[maxIdx]!.raw - samples[minBefore]!.raw;
-    if (span < 0.08) return 0;
-    const low20 = samples[minBefore]!.raw + 0.2 * span;
-    const high80 = samples[minBefore]!.raw + 0.8 * span;
-    let t20: number | null = null;
-    let t80: number | null = null;
-    for (let i = minBefore; i <= maxIdx; i++) {
-      const s = samples[i]!;
-      if (t20 === null && s.raw >= low20) t20 = s.timeMs;
-      if (t20 !== null && s.raw >= high80) {
-        t80 = s.timeMs;
-        break;
-      }
-    }
-    if (t20 === null || t80 === null || t80 - t20 < 150) return 0;
-    return Math.round((t80 - t20) / 0.6);
-  }
-  let minAfter = maxIdx;
-  for (let i = maxIdx + 1; i < samples.length; i++) {
-    if (samples[i]!.raw < samples[minAfter]!.raw) minAfter = i;
-  }
-  const span = samples[maxIdx]!.raw - samples[minAfter]!.raw;
-  if (span < 0.08) return 0;
-  const high80 = samples[minAfter]!.raw + 0.8 * span;
-  const low20 = samples[minAfter]!.raw + 0.2 * span;
-  let t80: number | null = null;
-  let t20: number | null = null;
-  for (let i = maxIdx; i <= minAfter; i++) {
+  from: number,
+  to: number,
+  level: number,
+  rising: boolean
+): number | null {
+  for (let i = from; i <= to; i++) {
     const s = samples[i]!;
-    if (t80 === null && s.raw <= high80) t80 = s.timeMs;
-    if (t80 !== null && s.raw <= low20) {
-      t20 = s.timeMs;
-      break;
-    }
+    if (rising ? s.raw < level : s.raw > level) continue;
+    const before = i > from ? samples[i - 1]! : null;
+    if (before === null || before.raw === s.raw) return s.timeMs;
+    const part = (level - before.raw) / (s.raw - before.raw);
+    return before.timeMs + part * (s.timeMs - before.timeMs);
   }
-  if (t80 === null || t20 === null || t20 - t80 < 150) return 0;
-  return Math.round((t20 - t80) / 0.6);
+  return null;
+}
+
+/** Full travel time from one end to the other, without the pauses there. */
+function travelMs(
+  samples: readonly RawSample[],
+  from: number,
+  to: number
+): number {
+  const start = samples[from]!.raw;
+  const span = samples[to]!.raw - start;
+  if (Math.abs(span) < 0.08) return 0;
+  const rising = span > 0;
+  const t20 = crossingMs(samples, from, to, start + 0.2 * span, rising);
+  const t80 = crossingMs(samples, from, to, start + 0.8 * span, rising);
+  return t20 !== null && t80 !== null && t80 > t20
+    ? Math.round((t80 - t20) / 0.6)
+    : 0;
+}
+
+/** Index of the lowest or highest sample between two places, the first one. */
+function extremeIndex(
+  samples: readonly RawSample[],
+  from: number,
+  to: number,
+  want: 'low' | 'high'
+): number {
+  let found = from;
+  for (let i = from + 1; i <= to; i++) {
+    const better =
+      want === 'low'
+        ? samples[i]!.raw < samples[found]!.raw
+        : samples[i]!.raw > samples[found]!.raw;
+    if (better) found = i;
+  }
+  return found;
+}
+
+/** How long each half of the rep took, and the samples the next rep needs. */
+function timeRep(
+  rawSamples: readonly RawSample[],
+  startEnd: 'top' | 'bottom'
+): { lowerMs: number; liftMs: number; carryOver: RawSample[] } {
+  if (rawSamples.length < 4) return { lowerMs: 0, liftMs: 0, carryOver: [] };
+  const samples = withoutOddFrames(rawSamples);
+  const last = samples.length - 1;
+  const startsHigh = startEnd === 'top';
+  // The far end of the rep: the bottom of a squat, the top of a deadlift.
+  const turn = startsHigh
+    ? extremeIndex(samples, 0, last, 'low')
+    : extremeIndex(samples, 1, last, 'high');
+  const near = startsHigh ? 'high' : 'low';
+  const end = extremeIndex(samples, turn, last, near);
+  const first = travelMs(samples, extremeIndex(samples, 0, turn, near), turn);
+  const second = travelMs(samples, turn, end);
+  return {
+    lowerMs: startsHigh ? first : second,
+    liftMs: startsHigh ? second : first,
+    // Without a pause the next rep is already moving when this one closes.
+    carryOver: rawSamples.slice(end),
+  };
 }
 
 export function createFormEngine(options: FormEngineOptions) {
@@ -320,12 +306,11 @@ export function createFormEngine(options: FormEngineOptions) {
     referenceSource = ref.source;
 
     // Time every rep uniformly from the same raw-height samples.
-    const rawLower = retroactivePhaseMs(
-      accum.rawSamples,
-      'lower',
-      spec.startEnd
-    );
-    const rawLift = retroactivePhaseMs(accum.rawSamples, 'lift', spec.startEnd);
+    const {
+      lowerMs: rawLower,
+      liftMs: rawLift,
+      carryOver,
+    } = timeRep(accum.rawSamples, spec.startEnd);
     const lowerDuration = rawLower >= MIN_VALID_PHASE_MS ? rawLower : null;
     const liftDuration = rawLift >= MIN_VALID_PHASE_MS ? rawLift : null;
 
@@ -487,7 +472,7 @@ export function createFormEngine(options: FormEngineOptions) {
       cues.push(cue);
     }
 
-    accum = emptyAccum();
+    accum = { ...emptyAccum(), rawSamples: carryOver };
     waitingRepEndMs = null;
     waitingTurnPrevHeight = null;
   };

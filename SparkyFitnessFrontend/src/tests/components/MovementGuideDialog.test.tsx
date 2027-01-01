@@ -14,6 +14,18 @@ let mockQuery = { isLoading: false, isError: false };
 const mockRefetch = jest.fn();
 const mockSave = jest.fn();
 
+jest.mock('@/contexts/PreferencesContext', () => ({
+  usePreferences: () => ({
+    formatDate: (date: string) => date.slice(0, 10),
+    measurementUnit: 'cm',
+    timezone: 'UTC',
+  }),
+}));
+
+jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
+  useLatestCheckInMeasurements: () => ({ data: null }),
+}));
+
 jest.mock('@/hooks/Exercises/useMovementGuides', () => ({
   useMovementGuides: () => ({
     data: { guides: mockGuides },

@@ -6,6 +6,11 @@ import {
 } from '../repCounter.ts';
 import type { PoseFrame } from '../types.ts';
 import { createFormEngine } from './formEngine.ts';
+import {
+  createReadingsTracker,
+  type FormReadingsSnapshot,
+  type ReadingsTracker,
+} from './readings.ts';
 import type { FormCheckId, FormEngineOptions, FormSnapshot } from './types.ts';
 
 type FormEngine = ReturnType<typeof createFormEngine>;
@@ -13,6 +18,28 @@ type FormEngine = ReturnType<typeof createFormEngine>;
 export interface FormHeightPoint {
   timeMs: number;
   height: number;
+  /** Metres a second, upwards. */
+  speed?: number | null;
+  /** The rep that finished at this point. */
+  rep?: number;
+}
+
+/**
+ * At most about `max` points for drawing a graph, keeping each rep's mark, so a
+ * long set does not draw thousands of shapes.
+ */
+export function thinGraphPoints<T extends { rep?: number }>(
+  points: readonly T[],
+  max = 300
+): readonly T[] {
+  if (points.length <= max) return points;
+  const step = Math.ceil(points.length / max);
+  return points.filter(
+    (point, index) =>
+      point.rep !== undefined ||
+      index % step === 0 ||
+      index === points.length - 1
+  );
 }
 
 export type FormReplayEvent =
@@ -24,6 +51,8 @@ export interface FormReplayConfig {
   frames: readonly PoseFrame[];
   counterOptions: RepCounterOptions;
   engineOptions?: FormEngineOptions | null;
+  /** The person's height, to scale the readings. */
+  heightCm?: number | null;
 }
 
 export interface FormReplayStepResult {
@@ -32,6 +61,7 @@ export interface FormReplayStepResult {
   count: number;
   cSnap: RepCounterSnapshot | null;
   form: FormSnapshot | null;
+  readings: FormReadingsSnapshot | null;
   points: FormHeightPoint[];
   newEvents: FormReplayEvent[];
 }
@@ -49,6 +79,9 @@ export function createFormReplay(initialConfig: FormReplayConfig): FormReplay {
   let config = initialConfig;
   let counter: RepCounter;
   let engine: FormEngine | null = null;
+  let tracker: ReadingsTracker | null = null;
+  let readings: FormReadingsSnapshot | null = null;
+  let markedReps = 0;
   let idx = 0;
   let lastTimeMs = -Infinity;
   let points: FormHeightPoint[] = [];
@@ -66,6 +99,15 @@ export function createFormReplay(initialConfig: FormReplayConfig): FormReplay {
     engine = config.engineOptions
       ? createFormEngine(config.engineOptions)
       : null;
+    tracker = config.engineOptions
+      ? createReadingsTracker({
+          exercise: config.engineOptions.exercise,
+          view: config.engineOptions.view,
+          heightCm: config.heightCm,
+        })
+      : null;
+    readings = null;
+    markedReps = 0;
     idx = 0;
     lastTimeMs = -Infinity;
     points = [];
@@ -106,7 +148,15 @@ export function createFormReplay(initialConfig: FormReplayConfig): FormReplay {
         try {
           const nextForm = engine.update(f, cSnap);
           fSnap = nextForm;
-          points.push({ timeMs: f.timeMs, height: nextForm.height });
+          readings = tracker?.update(f, nextForm) ?? null;
+          const done = nextForm.finishedReps.length;
+          points.push({
+            timeMs: f.timeMs,
+            height: nextForm.height,
+            speed: readings?.speed ?? null,
+            ...(done > markedReps ? { rep: done } : {}),
+          });
+          markedReps = done;
         } catch {
           // Ignore playback simulation errors.
         }
@@ -134,6 +184,7 @@ export function createFormReplay(initialConfig: FormReplayConfig): FormReplay {
       count: cSnap?.count ?? 0,
       cSnap,
       form: fSnap,
+      readings,
       points: [...points],
       newEvents,
     };

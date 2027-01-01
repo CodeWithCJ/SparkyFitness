@@ -68,7 +68,7 @@ export function summarizeCameraGuide(
     depth: d
       ? {
           usualPct: Math.round(d.usual * 100),
-          variedPct: Math.round(d.spread * 100),
+          variedPct: Math.ceil(d.spread * 100),
         }
       : null,
     formPace: form.timing
@@ -78,13 +78,13 @@ export function summarizeCameraGuide(
         }
       : null,
     lean: l
-      ? { usualDeg: Math.round(l.usual), variedDeg: Math.round(l.spread) }
+      ? { usualDeg: Math.round(l.usual), variedDeg: Math.ceil(l.spread) }
       : null,
     heels: h
-      ? { usualDeg: Math.round(h.usual), variedDeg: Math.round(h.spread) }
+      ? { usualDeg: Math.round(h.usual), variedDeg: Math.ceil(h.spread) }
       : null,
     straight: s
-      ? { usualDeg: Math.round(s.usual), variedDeg: Math.round(s.spread) }
+      ? { usualDeg: Math.round(s.usual), variedDeg: Math.ceil(s.spread) }
       : null,
   };
 }

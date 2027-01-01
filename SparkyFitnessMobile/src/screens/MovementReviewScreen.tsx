@@ -17,18 +17,16 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Line, Path, Rect } from 'react-native-svg';
 import { VideoView, useVideoPlayer, type VideoPlayer } from 'expo-video';
 import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
 import {
-  REP_EXERCISE_DEFAULTS,
   addMark,
   analyzeRecording,
   MIN_GUIDE_REPS,
   buildCameraGuide,
   createFormReplay,
-  formExerciseFor,
+  type FormReadingsSnapshot,
   isWideStanceExercise,
   mergeCameraGuides,
   removeMark,
@@ -43,6 +41,9 @@ import {
   type MovementGuideListResponse,
   type RepCounterSnapshot,
   type RepJoint,
+  resolveRepMovement,
+  replayJointReadings,
+  indexAtTime,
 } from '@workspace/shared';
 
 import FormHeightGraph, {
@@ -63,11 +64,16 @@ import {
   speakFormRepCount,
   stopFormSpeech,
 } from '../services/formSpeech';
+import { useExerciseMovementType } from '../hooks/useExerciseMovementType';
 import {
   heldRecording,
   holdRecording,
   subscribeRecording,
 } from '../services/repRecordingHolder';
+import { useBodyHeightCm } from '../hooks/useBodyHeightCm';
+import { usePreferences } from '../hooks/usePreferences';
+import FormReadingsPanel from '../components/repCounting/FormReadingsPanel';
+import JointReadingsPanel from '../components/repCounting/JointReadingsPanel';
 import { addLog } from '../services/LogService';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import {
@@ -102,8 +108,11 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const recording = useSyncExternalStore(subscribeRecording, heldRecording);
   const exerciseName =
     route.params.exerciseName ?? recording?.exerciseName ?? '';
-  const defaults = REP_EXERCISE_DEFAULTS[recording?.exercise ?? 'squat'];
-  const formExercise = formExerciseFor(exerciseName);
+  const movementType = useExerciseMovementType(exerciseId);
+  const { formExercise, defaults } = resolveRepMovement(
+    exerciseName,
+    movementType
+  );
   const safetyCopy = getFormSafetyNoticeCopy(t);
   const formDisabledChecksByExercise = useAppPreferencesStore(
     (s) => s.formDisabledChecksByExercise
@@ -120,11 +129,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const setFormCuesEnabled = useAppPreferencesStore(
     (s) => s.setFormCuesEnabled
   );
-  const [accent, warning, text] = useCSSVariable([
-    '--color-accent-primary',
-    '--color-text-warning',
-    '--color-text-primary',
-  ]) as string[];
+  const accent = useCSSVariable('--color-accent-primary') as string;
 
   const angleParts = useMemo(
     () =>
@@ -196,12 +201,21 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     cSnap: RepCounterSnapshot | null;
     fSnap: FormSnapshot | null;
     points: FormHeightPoint[];
-  }>({ cSnap: null, fSnap: null, points: [] });
+    /** Every point of the set, for the graph. */
+    whole: FormHeightPoint[];
+    readings: FormReadingsSnapshot | null;
+  }>({ cSnap: null, fSnap: null, points: [], whole: [], readings: null });
+  const heightCm = useBodyHeightCm();
+  const { preferences } = usePreferences();
+  const lengthUnit =
+    preferences?.default_measurement_unit === 'inches' ? 'inches' : 'cm';
   const liveCounterSnap = livePlayback.cSnap;
   const liveFormSnap = livePlayback.fSnap;
-  const liveHeightGraph = livePlayback.points;
 
   const replayRef = useRef<FormReplay | null>(null);
+  const wholeRef = useRef<{ key: string; points: FormHeightPoint[] } | null>(
+    null
+  );
 
   const cachedList = exerciseId
     ? queryClient.getQueryData<MovementGuideListResponse>(
@@ -227,6 +241,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     return {
       key: simKey,
       frames: activeFrames,
+      heightCm,
       counterOptions: {
         ...defaults,
         joint,
@@ -253,6 +268,13 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     if (!replayRef.current) {
       replayRef.current = createFormReplay(cfg);
     }
+    // The whole set's graph is worked out once for each setting.
+    if (wholeRef.current?.key !== cfg.key) {
+      wholeRef.current = {
+        key: cfg.key,
+        points: createFormReplay(cfg).stepTo(Number.POSITIVE_INFINITY).points,
+      };
+    }
     const step = replayRef.current.stepTo(targetMs, cfg);
     if (speak) {
       for (const ev of step.newEvents) {
@@ -268,11 +290,13 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
         cSnap: step.cSnap,
         fSnap: step.form,
         points: step.points,
+        whole: wholeRef.current.points,
+        readings: step.readings,
       });
     }
   };
 
-  // Only a picked video can be watched back: camera sets are never recorded.
+  // A picked video, or a camera set the person chose to record.
   const videoUri = recording?.videoUri ?? null;
   const player = useVideoPlayer(videoUri, (created) => {
     created.muted = true;
@@ -325,25 +349,45 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   };
 
   const graphWidth = width - 32;
-  const graphHeight = 56;
-  const panelHeight = 360;
+  const maxPanelHeight = 360;
   const panelWidth = graphWidth;
   // Where the picture sits inside its panel, so the dots land on the body.
   const aspect = recording?.aspectRatio ?? 0.5625;
-  const pictureWidth = Math.min(panelWidth, panelHeight * aspect);
+  const pictureWidth = Math.min(panelWidth, maxPanelHeight * aspect);
   const pictureHeight = pictureWidth / aspect;
+  // No taller than the picture, so a wide video leaves no blank space.
+  const panelHeight = pictureHeight;
   const currentFrame = recording?.frames.find((f) => f.timeMs >= playhead);
-  const x = (timeMs: number) => ((timeMs - start) / length) * graphWidth;
-  const path = analysis.graph
-    .map(
-      (point, i) =>
-        `${i === 0 ? 'M' : 'L'}${x(point.timeMs).toFixed(1)} ${(
-          graphHeight -
-          4 -
-          point.value * (graphHeight - 8)
-        ).toFixed(1)}`
-    )
-    .join('');
+  // Movements without written checks show their joint angles as it plays.
+  const jointReplay = useMemo(
+    () =>
+      formExercise
+        ? null
+        : replayJointReadings(
+            activeFrames,
+            {
+              ...defaults,
+              joint,
+              aspectRatio: recording?.aspectRatio ?? 0.5625,
+            },
+            view,
+            edited
+          ),
+    [formExercise, activeFrames, defaults, joint, recording, view, edited]
+  );
+  const jointIndex = jointReplay
+    ? indexAtTime(jointReplay.snapshots, playhead)
+    : -1;
+  const jointNow = jointReplay?.snapshots[jointIndex] ?? null;
+  // One graph for the whole set: the movement, its speed and the rep marks.
+  const speeds = jointReplay?.points ?? (playAsLive ? livePlayback.whole : []);
+  const graphPoints = analysis.graph.map((point) => ({
+    timeMs: point.timeMs,
+    height: point.value,
+    speed: speeds[indexAtTime(speeds, point.timeMs)]?.speed ?? null,
+  }));
+  const seekToTouch = (locationX: number) =>
+    seek(start + (locationX / graphWidth) * length);
 
   const { save } = useMovementGuideMutations();
   const canSave = !!exerciseId && UUID.test(exerciseId);
@@ -615,6 +659,8 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                     joint={joint}
                     width={pictureWidth}
                     height={pictureHeight}
+                    guides={playAsLive && formExercise ? view : undefined}
+                    jointGuides={jointNow ? view : undefined}
                     offChecks={
                       playAsLive && liveFormSnap
                         ? liveFormSnap.checks
@@ -672,6 +718,24 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
               )}
             </View>
 
+            <View
+              onStartShouldSetResponder={() => true}
+              onResponderGrant={(e) => seekToTouch(e.nativeEvent.locationX)}
+              onResponderMove={(e) => seekToTouch(e.nativeEvent.locationX)}
+            >
+              <View pointerEvents="none">
+                <FormHeightGraph
+                  points={graphPoints}
+                  marks={marks}
+                  unclear={analysis.unclear}
+                  cursorMs={playhead}
+                  width={graphWidth}
+                  height={72}
+                  strokeColor={accent}
+                />
+              </View>
+            </View>
+
             {playAsLive && formExercise && liveFormSnap && (
               <View className="bg-raised rounded-2xl p-3 gap-2">
                 <View className="flex-row justify-between gap-1">
@@ -698,13 +762,13 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                 <View className="flex-row items-center justify-between">
                   <Text className="text-text-primary text-2xl font-bold">
                     {formatLocalizedNumber(liveCounterSnap?.count ?? 0)}{' '}
-                    {t('repCounting.counting', { defaultValue: 'reps' })}
+                    {t('repCounting.repsLabel', {
+                      count: liveCounterSnap?.count ?? 0,
+                      defaultValue: 'reps',
+                      defaultValue_one: 'rep',
+                      defaultValue_other: 'reps',
+                    })}
                   </Text>
-                  <FormHeightGraph
-                    points={liveHeightGraph}
-                    width={130}
-                    height={44}
-                  />
                 </View>
                 <View className="flex-row flex-wrap gap-1.5">
                   {liveFormSnap.checks.map((c) => (
@@ -722,15 +786,36 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                     </Text>
                   ))}
                 </View>
-                {liveFormSnap.latestCue && (
-                  <Text className="text-text-warning text-xs font-semibold">
-                    {getFormCueText(liveFormSnap.latestCue.id, t)}
+                {/* Always there, so the page does not jump when a cue comes. */}
+                <View
+                  className={`rounded-xl px-3 py-2 ${
+                    liveFormSnap.latestCue ? 'bg-bg-warning' : ''
+                  }`}
+                >
+                  <Text className="text-text-warning text-base font-semibold">
+                    {liveFormSnap.latestCue
+                      ? getFormCueText(liveFormSnap.latestCue.id, t)
+                      : ' '}
                   </Text>
+                </View>
+                {livePlayback.readings && (
+                  <FormReadingsPanel
+                    exercise={formExercise}
+                    readings={livePlayback.readings}
+                    reps={liveFormSnap.finishedReps}
+                    unit={lengthUnit}
+                  />
                 )}
               </View>
             )}
           </>
         ) : null}
+
+        {jointReplay && jointNow && (
+          <View className="bg-raised rounded-2xl p-3 gap-3">
+            <JointReadingsPanel joint={joint} readings={jointNow} />
+          </View>
+        )}
 
         {angleParts.length > 1 && (
           <View className="bg-raised rounded-xl p-3 gap-2">
@@ -838,50 +923,6 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
 
         {adjust ? (
           <>
-            <View
-              onStartShouldSetResponder={() => true}
-              onResponderGrant={(e) =>
-                seek(start + (e.nativeEvent.locationX / graphWidth) * length)
-              }
-              onResponderMove={(e) =>
-                seek(start + (e.nativeEvent.locationX / graphWidth) * length)
-              }
-            >
-              <Svg width={graphWidth} height={graphHeight} pointerEvents="none">
-                {analysis.unclear.map((range) => (
-                  <Rect
-                    key={range.fromMs}
-                    x={x(range.fromMs)}
-                    y={0}
-                    width={x(range.toMs) - x(range.fromMs)}
-                    height={graphHeight}
-                    fill={warning}
-                    opacity={0.18}
-                  />
-                ))}
-                <Path d={path} stroke={accent} strokeWidth={2} fill="none" />
-                {marks.map((mark) => (
-                  <Line
-                    key={mark}
-                    x1={x(mark)}
-                    y1={graphHeight - 14}
-                    x2={x(mark)}
-                    y2={graphHeight}
-                    stroke={accent}
-                    strokeWidth={5}
-                  />
-                ))}
-                <Line
-                  x1={x(playhead)}
-                  y1={0}
-                  x2={x(playhead)}
-                  y2={graphHeight}
-                  stroke={text}
-                  strokeWidth={2}
-                />
-              </Svg>
-            </View>
-
             <View className="flex-row gap-3">
               <Button
                 variant="secondary"

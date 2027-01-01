@@ -12,6 +12,8 @@ export interface Exercise {
   modality?: ExerciseModality | null;
   /** Health activity type override (#1750); null/absent is Automatic. */
   health_activity_type?: string | null;
+  /** Chosen movement for camera counting; null/absent goes by the name. */
+  movement_type?: string | null;
   /** How logged weight and reps count toward volume; absent on older servers, which means `total`. */
   load_convention?: ExerciseLoadConvention;
   /** Own distance unit (#4307); null/absent follows the account's. */

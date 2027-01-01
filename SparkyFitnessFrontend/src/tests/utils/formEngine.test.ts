@@ -526,7 +526,7 @@ describe('formEngine', () => {
     expect(result.cues).toEqual([]);
   });
 
-  it('tracks phases and timings within 10%', () => {
+  it('tracks phases and timings within 12%', () => {
     const linear = (s: number) => (s < 0.5 ? 1 - s * 2 : (s - 0.5) * 2);
     const res = runSet('squat', 'side', [
       (s) => ({ height: linear(s), leanDeg: 20 }),
@@ -539,8 +539,35 @@ describe('formEngine', () => {
     expect(phases.has('lift')).toBe(true);
     const rep2 = res.formResult.reps[1]!;
     // Total rep ~2508 ms => ~1254 ms down and ~1254 ms up.
-    expect(Math.abs(rep2.lowerMs! - 1254)).toBeLessThan(280);
-    expect(Math.abs(rep2.liftMs! - 1254)).toBeLessThan(280);
+    expect(Math.abs(rep2.lowerMs! - 1254)).toBeLessThan(150);
+    expect(Math.abs(rep2.liftMs! - 1254)).toBeLessThan(150);
+  });
+
+  it.each(['squat', 'deadlift'] as const)(
+    'follows the first %s rep smoothly instead of jumping to the far end',
+    (exercise) => {
+      const { snapshots } = runSet(exercise, 'side', [() => ({ leanDeg: 20 })]);
+      const jumps = snapshots
+        .slice(1)
+        .map((s, i) => Math.abs(s.height - snapshots[i]!.height));
+      expect(Math.max(...jumps)).toBeLessThan(0.2);
+      const heights = snapshots.map((s) => s.height);
+      expect(Math.min(...heights)).toBeLessThan(0.15);
+      expect(Math.max(...heights)).toBeGreaterThan(0.85);
+    }
+  );
+
+  it('does not call a rep slower because of misread frames at the top', () => {
+    const res = runSet('squat', 'front', [
+      () => ({}),
+      // Two frames near the end of rep 2 read the hips far too high.
+      (share) => (share > 0.9 && share < 0.96 ? { height: 1.6 } : {}),
+    ]);
+    const [rep1, rep2] = res.formResult.reps;
+    expect(Math.abs(rep2!.liftMs! - rep1!.liftMs!)).toBeLessThan(
+      rep1!.liftMs! * 0.12
+    );
+    expect(res.formResult.cues).toEqual([]);
   });
 
   it('detects slowing on a much slower rep', () => {

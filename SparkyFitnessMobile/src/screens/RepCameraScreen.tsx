@@ -5,6 +5,7 @@ import {
   Linking,
   Pressable,
   ScrollView,
+  Switch,
   Text,
   View,
   useWindowDimensions,
@@ -16,19 +17,19 @@ import { useKeepAwake } from 'expo-keep-awake';
 import * as Speech from 'expo-speech';
 import { Accelerometer } from 'expo-sensors';
 import {
-  REP_EXERCISE_DEFAULTS,
   checkFraming,
   compareWithGuide,
   createFormEngine,
+  createReadingsTracker,
   createRepCounter,
   formCheckSetResultSchema,
-  formExerciseFor,
-  guessRepExercise,
   isWideStanceExercise,
   mirrorFrontCameraPose,
   type BodyAnchor,
   type CameraGuide,
   type FormCheckId,
+  type FormReadingsSnapshot,
+  type ReadingsTracker,
   type FormSetResult,
   type FormSnapshot,
   type FormTips,
@@ -37,10 +38,19 @@ import {
   type PoseFrame,
   type RepCounter,
   type RepCounterSnapshot,
+  resolveRepMovement,
+  createJointReadingsTracker,
+  jointGraphPoint,
+  type JointReadingsSnapshot,
+  type JointReadingsTracker,
+  createPaceCoach,
+  type PaceCoach,
+  type PaceCueId,
 } from '@workspace/shared';
 
 import {
   PoseCameraView,
+  type PoseCameraRef,
   isPoseTrackingAvailable,
   toPoseFrame,
   type RawPoseFrame,
@@ -59,8 +69,17 @@ import FormHeightGraph, {
 import FormSafetyNoticeModal from '../components/repCounting/FormSafetyNoticeModal';
 import PoseOverlay from '../components/repCounting/PoseOverlay';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useBodyHeightCm } from '../hooks/useBodyHeightCm';
+import { usePreferences } from '../hooks/usePreferences';
+import FormReadingsPanel from '../components/repCounting/FormReadingsPanel';
+import JointReadingsPanel from '../components/repCounting/JointReadingsPanel';
+import { useExerciseMovementType } from '../hooks/useExerciseMovementType';
 import { useMovementGuides } from '../hooks/useMovementGuides';
-import { heldRecording, holdRecording } from '../services/repRecordingHolder';
+import {
+  heldRecording,
+  holdRecording,
+  releaseHeldVideo,
+} from '../services/repRecordingHolder';
 import {
   resolveLiveSetId,
   useActiveWorkoutStore,
@@ -75,6 +94,7 @@ import {
   getFormReferenceLabel,
   getFormSafetyNoticeCopy,
   getFormViewLabel,
+  getPaceCueText,
 } from '../utils/formFeedbackCopy';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -94,9 +114,11 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   const window = useWindowDimensions();
   useKeepAwake();
 
-  const exercise = guessRepExercise(exerciseName);
-  const formExercise = formExerciseFor(exerciseName);
-  const defaults = REP_EXERCISE_DEFAULTS[exercise ?? 'squat'];
+  const movementType = useExerciseMovementType(exerciseId);
+  const { exercise, formExercise, defaults, known } = resolveRepMovement(
+    exerciseName,
+    movementType
+  );
   const { guides } = useMovementGuides(exerciseId);
   const guide = guides.find((g) => g.source === 'camera')?.guide as
     CameraGuide | undefined;
@@ -106,6 +128,25 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   const formSpokenCuesEnabled = useAppPreferencesStore(
     (s) => s.formSpokenCuesEnabled
   );
+  const heightCm = useBodyHeightCm();
+  const { preferences } = usePreferences();
+  const lengthUnit =
+    preferences?.default_measurement_unit === 'inches' ? 'inches' : 'cm';
+  const readingsTracker = useRef<ReadingsTracker | null>(null);
+  const markedReps = useRef(0);
+  const jointTracker = useRef<JointReadingsTracker | null>(null);
+  const jointDone = useRef(0);
+  const paceCoach = useRef<PaceCoach | null>(null);
+  const [paceCue, setPaceCue] = useState<PaceCueId | null>(null);
+  const [jointReadings, setJointReadings] =
+    useState<JointReadingsSnapshot | null>(null);
+  const [readings, setReadings] = useState<FormReadingsSnapshot | null>(null);
+  const recordSet = useAppPreferencesStore((s) => s.recordRepSet);
+  const setRecordSet = useAppPreferencesStore((s) => s.setRecordRepSet);
+  const cameraRef = useRef<PoseCameraRef>(null);
+  const videoUri = useRef<string | undefined>(undefined);
+  const finishing = useRef(false);
+  const handedToReview = useRef(false);
   const formSafetyNoticeVersion = useAppPreferencesStore(
     (s) => s.formSafetyNoticeVersion
   );
@@ -131,9 +172,17 @@ export default function RepCameraScreen({ navigation, route }: Props) {
 
   const [permission, requestPermission] = useCameraPermissions();
   const [facing, setFacing] = useState<'front' | 'back'>('front');
-  const [view, setView] = useState<FormView>(
-    formExercise ? (formLastViewByExercise[formExercise] ?? 'front') : 'front'
+  const [chosenView, setChosenView] = useState<FormView | null>(
+    formExercise ? (formLastViewByExercise[formExercise] ?? null) : null
   );
+  // Until an angle is picked, open on one that was taught, so the person's own
+  // guide is used. A video from in front is often read as diagonal.
+  const view: FormView =
+    chosenView ??
+    (['front', 'diagonal', 'side'] as const).find((option) =>
+      guides.some((g) => g.source === 'camera' && g.view === option)
+    ) ??
+    (formExercise ? 'front' : defaults.view);
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [safetyModalOpen, setSafetyModalOpen] = useState(
     Boolean(
@@ -210,7 +259,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   const beginCountdown = useCallback(
     (ready: boolean) => {
       if (
-        formExercise &&
+        (formExercise || (guide && !teach)) &&
         formCuesEnabled &&
         formSafetyNoticeVersion < FORM_SAFETY_NOTICE_VERSION
       ) {
@@ -224,6 +273,14 @@ export default function RepCameraScreen({ navigation, route }: Props) {
         range: guide?.range,
       });
       formEngine.current = null;
+      readingsTracker.current = null;
+      jointTracker.current = null;
+      jointDone.current = 0;
+      setJointReadings(null);
+      paceCoach.current = null;
+      setPaceCue(null);
+      markedReps.current = 0;
+      setReadings(null);
       formGraphPoints.current = [];
       setFormSnapshot(null);
       setFormGraph([]);
@@ -246,12 +303,34 @@ export default function RepCameraScreen({ navigation, route }: Props) {
             wideStance: isWideStanceExercise(exerciseName),
             depthGoal: formDepthGoalByExercise[formExercise],
           });
+          readingsTracker.current = createReadingsTracker({
+            exercise: formExercise,
+            view,
+            heightCm,
+          });
         } catch (error) {
           addLog(`Failed to start form engine: ${String(error)}`, 'ERROR');
         }
       }
 
+      // Movements without written checks show their joint angles instead.
+      if (!formEngine.current && (known || guide)) {
+        jointTracker.current = createJointReadingsTracker({
+          joint,
+          view,
+          aspectRatio,
+        });
+        // Cues compare with a saved guide, so not while one is being recorded.
+        if (guide && !teach && formCuesEnabled) {
+          paceCoach.current = createPaceCoach(guide);
+        }
+      }
+
       frames.current = [];
+      // An earlier set's video goes as soon as a new set begins.
+      releaseHeldVideo();
+      videoUri.current = undefined;
+      finishing.current = false;
       spoken.current = 0;
       // The set being counted now; the watch may complete it before saving.
       const store = useActiveWorkoutStore.getState();
@@ -276,6 +355,10 @@ export default function RepCameraScreen({ navigation, route }: Props) {
       formDisabledChecksByExercise,
       exerciseName,
       formDepthGoalByExercise,
+      heightCm,
+      known,
+      joint,
+      teach,
     ]
   );
 
@@ -287,10 +370,15 @@ export default function RepCameraScreen({ navigation, route }: Props) {
         return;
       }
       counter.current?.start({ ready: readySince.current !== null });
+      if (recordSet) {
+        cameraRef.current?.startRecording?.().catch((error: unknown) => {
+          addLog(`Recording the set failed: ${String(error)}`, 'WARNING');
+        });
+      }
       setPhase('counting');
     }, 1000);
     return () => clearTimeout(timer);
-  }, [phase, countdown]);
+  }, [phase, countdown, recordSet]);
 
   const onPose = useCallback(
     ({ nativeEvent }: { nativeEvent: RawPoseFrame }) => {
@@ -316,20 +404,48 @@ export default function RepCameraScreen({ navigation, route }: Props) {
         }
         return;
       }
-      if (phase !== 'counting' || !counter.current) return;
+      if (phase !== 'counting' || !counter.current || finishing.current) return;
       frames.current.push(next);
       if (frames.current.length > MAX_HELD_FRAMES) frames.current.shift();
       const state = counter.current.update(next);
       setSnapshot(state);
 
+      let spokenPace: string | null = null;
+      if (jointTracker.current) {
+        const numbers = jointTracker.current.update(next, state.count);
+        formGraphPoints.current.push(
+          jointGraphPoint(numbers, jointDone.current)
+        );
+        const newRep = numbers.reps.length > jointDone.current;
+        jointDone.current = numbers.reps.length;
+        const cue = paceCoach.current?.update(numbers, state.shortReps);
+        if (cue) {
+          setPaceCue(cue);
+          spokenPace = getPaceCueText(cue, t);
+        } else if (newRep) {
+          setPaceCue(null);
+        }
+        const nowMs = Date.now();
+        if (nowMs - lastGraphUpdateMs.current >= 200) {
+          lastGraphUpdateMs.current = nowMs;
+          setFormGraph([...formGraphPoints.current]);
+          setJointReadings(numbers);
+        }
+      }
+
       let nextFormSnap: FormSnapshot | null = null;
       if (formEngine.current) {
         try {
           nextFormSnap = formEngine.current.update(next, state);
+          const numbers = readingsTracker.current?.update(next, nextFormSnap);
+          const done = nextFormSnap.finishedReps.length;
           formGraphPoints.current.push({
             timeMs: next.timeMs,
             height: nextFormSnap.height,
+            speed: numbers?.speed ?? null,
+            ...(done > markedReps.current ? { rep: done } : {}),
           });
+          markedReps.current = done;
           if (nextFormSnap.latestCue) {
             const cueKey = `${nextFormSnap.latestCue.rep}:${nextFormSnap.latestCue.id}`;
             if (cueKey !== lastSpokenCueKey.current) {
@@ -347,6 +463,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
           if (nowMs - lastGraphUpdateMs.current >= 200) {
             lastGraphUpdateMs.current = nowMs;
             setFormGraph([...formGraphPoints.current]);
+            setReadings(numbers ?? null);
           }
           const lastRepSpeed =
             nextFormSnap.finishedReps.at(-1)?.speedVsFirst ?? null;
@@ -378,7 +495,16 @@ export default function RepCameraScreen({ navigation, route }: Props) {
         }
       }
 
-      if (state.count > spoken.current) {
+      const countedNow = state.count > spoken.current;
+      if (spokenPace && formSpokenCuesEnabled && !voiceMuted) {
+        // One sentence, so the cue does not cut off the count.
+        speakFormCue(
+          countedNow ? `${state.count}. ${spokenPace}` : spokenPace,
+          Date.now(),
+          voiceMuted
+        );
+        spoken.current = state.count;
+      } else if (countedNow) {
         spoken.current = state.count;
         if (formExercise && formCuesEnabled) {
           speakFormRepCount(state.count, voiceMuted);
@@ -402,7 +528,24 @@ export default function RepCameraScreen({ navigation, route }: Props) {
     ]
   );
 
-  const finish = () => {
+  // The video is only for this screen and its review.
+  useEffect(
+    () => () => {
+      const kept = videoUri.current;
+      if (
+        kept &&
+        !handedToReview.current &&
+        heldRecording()?.videoUri === kept
+      ) {
+        releaseHeldVideo();
+      }
+    },
+    []
+  );
+
+  const finish = async () => {
+    if (finishing.current) return;
+    finishing.current = true;
     stopFormSpeech();
     const result = counter.current?.finish();
     const count = result?.count ?? 0;
@@ -419,6 +562,19 @@ export default function RepCameraScreen({ navigation, route }: Props) {
     setSnapshot(result ?? null);
     setReps(count);
     setTips(result && guide ? compareWithGuide(result.reps, guide) : null);
+    const video = recordSet
+      ? await cameraRef.current?.stopRecording?.().catch((error: unknown) => {
+          addLog(`Saving the set's video failed: ${String(error)}`, 'WARNING');
+          return null;
+        })
+      : null;
+    if (video) {
+      // The review plays the video from zero, so the points start there too.
+      frames.current = frames.current
+        .map((f) => ({ ...f, timeMs: f.timeMs - video.startMs }))
+        .filter((f) => f.timeMs >= 0);
+      videoUri.current = video.uri;
+    }
     holdRecording({
       exerciseId,
       exerciseName,
@@ -426,8 +582,10 @@ export default function RepCameraScreen({ navigation, route }: Props) {
       frames: frames.current,
       aspectRatio,
       confirmedReps: null,
+      videoUri: videoUri.current,
     });
     if (teach) {
+      handedToReview.current = true;
       navigation.replace('MovementReview', { exerciseId, exerciseName });
       return;
     }
@@ -450,6 +608,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
       frames: frames.current,
       aspectRatio,
       confirmedReps: reps,
+      videoUri: videoUri.current,
     });
 
   const saveSet = () => {
@@ -642,6 +801,8 @@ export default function RepCameraScreen({ navigation, route }: Props) {
           style={{ width: boxWidth, height: boxHeight }}
         >
           <PoseCameraView
+            ref={cameraRef}
+            recordVideo={recordSet}
             style={{ width: boxWidth, height: boxHeight }}
             active={foreground}
             facing={facing}
@@ -663,13 +824,25 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                 width={boxWidth}
                 height={boxHeight}
                 offChecks={offChecks}
+                guides={
+                  formExercise && formCuesEnabled && phase === 'counting'
+                    ? view
+                    : undefined
+                }
+                jointGuides={
+                  phase === 'counting' && jointReadings ? view : undefined
+                }
               />
             )}
           </View>
         </View>
       )}
 
-      <View className="flex-1 px-5 pt-4 justify-between">
+      <ScrollView
+        className="flex-1"
+        contentContainerClassName="grow px-5 pt-4 justify-between gap-3"
+        showsVerticalScrollIndicator={false}
+      >
         {cameraError && (
           <Text className="text-text-danger-subtle text-center">
             {cameraError}
@@ -677,7 +850,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
         )}
         {phase === 'check' && (
           <>
-            {!exercise && !guide && (
+            {!known && !guide && (
               <Text className="text-text-secondary text-center text-sm">
                 {t('repCounting.unknownExercise', {
                   defaultValue:
@@ -690,12 +863,25 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                 {problem}
               </Text>
               <Text className="text-text-secondary mt-1">
-                {t('repCounting.check.privacy', {
-                  defaultValue:
-                    'Nothing is recorded or uploaded. Please do not film other people.',
-                })}
+                {recordSet
+                  ? t('repCounting.check.privacyRecording', {
+                      defaultValue:
+                        'The video stays on this phone and is deleted when you leave the camera. It is never uploaded. Please do not film other people.',
+                    })
+                  : t('repCounting.check.privacy', {
+                      defaultValue:
+                        'Nothing is recorded or uploaded. Please do not film other people.',
+                    })}
               </Text>
-              {formExercise && formCuesEnabled && (
+              <View className="flex-row items-center justify-between mt-3">
+                <Text className="text-text-primary flex-1 mr-3">
+                  {t('repCounting.check.recordSet', {
+                    defaultValue: 'Record my set to check the count',
+                  })}
+                </Text>
+                <Switch value={recordSet} onValueChange={setRecordSet} />
+              </View>
+              {(formExercise ? formCuesEnabled : known || guide) && (
                 <View className="mt-3 gap-2">
                   <View className="flex-row items-center gap-2">
                     <Text className="text-text-secondary text-sm">
@@ -703,12 +889,14 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                         defaultValue: 'Camera angle:',
                       })}
                     </Text>
-                    {(['front', 'side'] as const).map((option) => (
+                    {(['front', 'diagonal', 'side'] as const).map((option) => (
                       <Pressable
                         key={option}
                         onPress={() => {
-                          setView(option);
-                          setFormLastView(formExercise, option);
+                          setChosenView(option);
+                          if (formExercise) {
+                            setFormLastView(formExercise, option);
+                          }
                         }}
                         className={`px-3 py-1.5 rounded-full ${
                           view === option ? 'bg-accent-fill' : 'bg-raised'
@@ -766,6 +954,21 @@ export default function RepCameraScreen({ navigation, route }: Props) {
         )}
         {phase === 'counting' && (
           <>
+            {jointReadings && (
+              <View className="bg-raised rounded-2xl p-3 gap-3">
+                {paceCue && (
+                  <View className="bg-bg-warning rounded-xl px-3 py-2">
+                    <Text className="text-text-warning text-lg font-bold text-center">
+                      {getPaceCueText(paceCue, t)}
+                    </Text>
+                  </View>
+                )}
+                <View className="items-center">
+                  <FormHeightGraph points={formGraph} width={280} height={72} />
+                </View>
+                <JointReadingsPanel joint={joint} readings={jointReadings} />
+              </View>
+            )}
             {formExercise && formCuesEnabled && formSnapshot ? (
               <View className="gap-2">
                 {phaseLabels && (
@@ -807,12 +1010,15 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                               defaultValue: '{{percent}}% vs rep 1',
                               percent: `${Math.round((lastFinishedRep.speedVsFirst - 1) * 100) > 0 ? '+' : ''}${formatLocalizedNumber(Math.round((lastFinishedRep.speedVsFirst - 1) * 100))}`,
                             })
-                          : t('repCounting.counting', {
+                          : t('repCounting.repsLabel', {
+                              count: snapshot?.count ?? 0,
                               defaultValue: 'reps',
+                              defaultValue_one: 'rep',
+                              defaultValue_other: 'reps',
                             }))}
                     </Text>
                   </View>
-                  <FormHeightGraph points={formGraph} />
+                  <FormHeightGraph points={formGraph} width={200} height={72} />
                 </View>
 
                 <View className="flex-row flex-wrap gap-1.5">
@@ -848,6 +1054,17 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                     <Text className="text-text-warning font-semibold text-sm text-center">
                       {getFormCueText(formSnapshot.latestCue.id, t)}
                     </Text>
+                  </View>
+                )}
+
+                {readings && formSnapshot && (
+                  <View className="bg-raised rounded-2xl p-3">
+                    <FormReadingsPanel
+                      exercise={formExercise}
+                      readings={readings}
+                      reps={formSnapshot.finishedReps}
+                      unit={lengthUnit}
+                    />
                   </View>
                 )}
 
@@ -1132,7 +1349,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
             </View>
           </ScrollView>
         )}
-      </View>
+      </ScrollView>
     </View>
   );
 
