@@ -28,7 +28,9 @@ import type {
 } from '../types/healthTrends';
 import CaloriesBarChart from './CaloriesBarChart';
 import HydrationBarChart from './HydrationBarChart';
-import SleepTimelineChart from './SleepTimelineChart';
+import SleepTimelineChart, {
+  type SleepTimelineChartNavigation,
+} from './SleepTimelineChart';
 import StepsBarChart from './StepsBarChart';
 import Vo2MaxLineChart from './Vo2MaxLineChart';
 import WeightLineChart from './WeightLineChart';
@@ -75,6 +77,7 @@ type HealthTrendsPagerProps = {
   customReports?: readonly CustomReportResponse[];
   activePage: number;
   onPageSelected: (page: number) => void;
+  navigation: SleepTimelineChartNavigation;
 };
 
 type HealthTrendPage = {
@@ -155,6 +158,7 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
   customReports = NO_CUSTOM_REPORTS,
   activePage,
   onPageSelected,
+  navigation,
 }) => {
   const { t } = useTranslation();
 
@@ -169,7 +173,9 @@ const HealthTrendsPager: React.FC<HealthTrendsPagerProps> = ({
         trendOptions={weightTrendOptions}
       />
     ),
-    sleep: () => <SleepTimelineChart {...sleep} range={range} />,
+    sleep: () => (
+      <SleepTimelineChart {...sleep} range={range} navigation={navigation} />
+    ),
     hydration: () => (
       <HydrationBarChart
         {...hydration}

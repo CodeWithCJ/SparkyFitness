@@ -705,6 +705,7 @@ export function useDashboardCards({
               customReports={pinnedCustomReports}
               activePage={trendView.index}
               onPageSelected={(index) => setTrendView({ index })}
+              navigation={navigation}
             />
             <WeightPlateauCard enabled={isConnected} />
           </View>

@@ -157,6 +157,7 @@ export const buildSleepTimelineSummary = (
         timeAsleepSeconds: null,
         segments: [],
         zone: null,
+        entryId: null,
       });
       continue;
     }
@@ -171,6 +172,7 @@ export const buildSleepTimelineSummary = (
       // The night is plotted on the clock it was slept on, not the one the phone is
       // currently set to, so a trip does not shift a fortnight of nights up the axis.
       zone: resolveSleepZone(mainSleep, profileTimezone),
+      entryId: mainSleep.id,
     };
 
     timelineDays.push(timelineDay);
