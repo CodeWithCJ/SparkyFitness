@@ -31,6 +31,8 @@ interface Props {
   value: number | string;
   options: PickerOption[];
   onChange: (index: number | string) => void;
+  /** True from the start of a drag until the wheel has settled and reported. */
+  onMovingChange?: (moving: boolean) => void;
   selectedIndicatorStyle?: StyleProp<ViewStyle>;
   itemTextStyle?: TextStyle;
   itemTextClassName?: string;
@@ -54,6 +56,7 @@ const WheelPicker: React.FC<Props> = ({
   value,
   options,
   onChange,
+  onMovingChange,
   selectedIndicatorStyle = {},
   containerStyle = {},
   itemStyle = {},
@@ -118,6 +121,7 @@ const WheelPicker: React.FC<Props> = ({
       lastUserScrollIndex.current = index;
       onChange(nextValue);
     }
+    onMovingChange?.(false);
   };
 
   const handleMomentumScrollBegin = () => {
@@ -248,6 +252,15 @@ const WheelPicker: React.FC<Props> = ({
             [{ nativeEvent: { contentOffset: { y: scrollY } } }],
             { useNativeDriver: true }
           )}
+          onScrollBeginDrag={() => {
+            // The last drag's pending end check must not fire, and report the
+            // wheel as stopped, while this drag is still under a finger.
+            if (scrollEndDragTimeoutRef.current != null) {
+              clearTimeout(scrollEndDragTimeoutRef.current);
+              scrollEndDragTimeoutRef.current = null;
+            }
+            onMovingChange?.(true);
+          }}
           onScrollEndDrag={handleScrollEndDrag}
           onMomentumScrollBegin={handleMomentumScrollBegin}
           onMomentumScrollEnd={handleMomentumScrollEnd}

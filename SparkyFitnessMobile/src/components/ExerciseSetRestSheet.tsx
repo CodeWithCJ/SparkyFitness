@@ -20,7 +20,7 @@ import {
   useSheetEdgeInsets,
   SheetScrollBody,
 } from './ui/sheetChrome';
-import { getDefaultRestSec } from '../utils/workoutSession';
+import { MAX_REST_SEC, getDefaultRestSec } from '../utils/workoutSession';
 
 export interface ExerciseSetRestItem {
   setId: string;
@@ -54,7 +54,6 @@ interface ExerciseSetRestSheetProps {
 const REST_STEP_SEC = 15;
 
 const ALL_KEY = 'all';
-const MAX_REST_SEC = 1800;
 
 function clampRestSeconds(seconds: number): number {
   if (!Number.isFinite(seconds)) return getDefaultRestSec();
