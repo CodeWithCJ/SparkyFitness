@@ -68,6 +68,7 @@ import {
 import { useExerciseMovementType } from '../hooks/useExerciseMovementType';
 import {
   heldRecording,
+  releaseHeldVideo,
   holdRecording,
   subscribeRecording,
 } from '../services/repRecordingHolder';
@@ -330,6 +331,13 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   }, [playing, slow, player, videoUri]);
 
   useEffect(() => () => stopFormSpeech(), []);
+  // A camera set's video was handed to this screen, so it goes when it closes.
+  useEffect(
+    () => () => {
+      if (heldRecording()?.videoUri?.includes('pose-set-')) releaseHeldVideo();
+    },
+    []
+  );
 
   useEffect(() => {
     if (!playAsLive) return;
@@ -675,7 +683,11 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                 />
                 <View className="absolute top-0 left-0">
                   <PoseOverlay
-                    landmarks={currentFrame?.landmarks ?? []}
+                    landmarks={
+                      currentFrame
+                        ? onlySide([currentFrame], joint, side)[0].landmarks
+                        : []
+                    }
                     joint={joint}
                     width={pictureWidth}
                     height={pictureHeight}

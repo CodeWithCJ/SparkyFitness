@@ -568,6 +568,7 @@ export default function MovementGuideDialog({
     setProblem(null);
     setResult(null);
     setSavedFeedback(null);
+    setSavedKey(null);
     setSelectedPartIdx(0);
     setEdited(null);
     setTrueCount(null);
@@ -781,6 +782,9 @@ export default function MovementGuideDialog({
       </div>
     );
 
+  const saveKey = `${view}:${joint}:${side}:${selectedPartIdx}:${marks.join()}`;
+  const [savedKey, setSavedKey] = useState<string | null>(null);
+
   const commitSave = async (guideToSave: CameraGuide) => {
     try {
       await save.mutateAsync({
@@ -799,6 +803,7 @@ export default function MovementGuideDialog({
               view: viewName[view],
             });
       setSavedFeedback({ view, text });
+      setSavedKey(saveKey);
       setGuideAction(null);
       setPendingMergeConfirm(null);
     } catch (error) {
@@ -942,7 +947,11 @@ export default function MovementGuideDialog({
   const markers =
     overlay?.markers ??
     (jointNow && frame && frame.landmarks.length >= 33
-      ? jointOverlay(frame.landmarks, joint, view)
+      ? jointOverlay(
+          onlySide([frame], joint, side)[0]?.landmarks ?? frame.landmarks,
+          joint,
+          view
+        )
       : []);
 
   return (
@@ -1836,7 +1845,11 @@ export default function MovementGuideDialog({
             <div className="flex flex-wrap justify-end gap-2">
               <Button
                 onClick={() => void onSave()}
-                disabled={marks.length !== count || save.isPending}
+                disabled={
+                  marks.length !== count ||
+                  save.isPending ||
+                  savedKey === saveKey
+                }
               >
                 {t('repCounting.review.save', 'Save as my guide')}
               </Button>

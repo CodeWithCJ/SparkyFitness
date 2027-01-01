@@ -581,8 +581,8 @@ export default function RepCameraScreen({ navigation, route }: Props) {
         })
       : null;
     // Closed while the video was being written: nothing will ever show it.
-    if (video && !mounted.current) {
-      deleteVideoCopy(video.uri);
+    if (!mounted.current) {
+      if (video) deleteVideoCopy(video.uri);
       return;
     }
     if (video) {
