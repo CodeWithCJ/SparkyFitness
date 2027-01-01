@@ -205,7 +205,10 @@ function FocusSetWheelSheet({
     '--color-surface',
     '--color-text-muted',
   ]) as [string, string];
-  const [weightMoving, setWeightMoving] = useState(false);
+  // A weight wheel that a new unit replaces never reports that it stopped, so
+  // the flag names the unit it was spinning in.
+  const [weightMovingIn, setWeightMovingIn] = useState<string | null>(null);
+  const weightMoving = weightMovingIn === (unit?.value ?? '');
   const [unitMoving, setUnitMoving] = useState(false);
   const [repsMoving, setRepsMoving] = useState(false);
   const [secondsMoving, setSecondsMoving] = useState(false);
@@ -214,8 +217,6 @@ function FocusSetWheelSheet({
   const repsShown = useRef<number | null>(null);
   const secondsShown = useRef<number | null>(null);
   const effortShown = useRef<number | null>(null);
-  // A switch redraws the weight wheel in the other unit, so one picked while
-  // that wheel still spins waits until it has reported its weight.
   // A value that changed under the open wheel (the watch) is not what it
   // shows: write the shown one before logging or switching the unit, so the
   // set keeps it.
@@ -232,13 +233,19 @@ function FocusSetWheelSheet({
       }
     }
   };
-  const [unitSwitchWaits, setUnitSwitchWaits] = useState(false);
+  // A switch redraws the weight wheel in the other unit, so one picked while
+  // that wheel still spins waits until it has reported its weight. It keeps
+  // the unit that was picked: an account preference that arrives meanwhile may
+  // already have made it the current one.
+  const [pendingUnit, setPendingUnit] = useState<'kg' | 'lbs' | null>(null);
   const handleWeightMoving = (moving: boolean) => {
-    setWeightMoving(moving);
-    if (!moving && unitSwitchWaits) {
-      setUnitSwitchWaits(false);
-      commitShown();
-      unit?.onSwitch();
+    setWeightMovingIn(moving ? (unit?.value ?? '') : null);
+    if (!moving && pendingUnit != null) {
+      setPendingUnit(null);
+      if (unit != null && pendingUnit !== unit.value) {
+        commitShown();
+        unit.onSwitch();
+      }
     }
   };
   const unitWheel: SetWheel | null =
@@ -252,8 +259,10 @@ function FocusSetWheelSheet({
               ? t('workout.kg', { defaultValue: 'kg' })
               : t('workout.lbs', { defaultValue: 'lb' }),
           onChange: (index) => {
-            const differs = UNITS[index] !== unit.value;
-            if (weightMoving) setUnitSwitchWaits(differs);
+            const picked = UNITS[index];
+            if (picked == null) return;
+            const differs = picked !== unit.value;
+            if (weightMoving) setPendingUnit(differs ? picked : null);
             else if (differs) {
               commitShown();
               unit.onSwitch();
@@ -316,6 +325,8 @@ function FocusSetWheelSheet({
           )}
           {unitWheel != null && (
             <WheelColumn
+              // An account unit that arrives later moves this wheel too.
+              key={unit?.value}
               wheel={unitWheel}
               testID="focus-wheel-unit"
               flex={COLUMN_FLEX.unit}
