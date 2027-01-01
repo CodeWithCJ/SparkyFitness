@@ -83,6 +83,11 @@ import { isPoseTrackingAvailable } from '../../modules/pose-tracking';
 import ActiveWorkoutOverflowSheet, {
   type OverflowMenuState,
 } from '../components/ActiveWorkoutOverflowSheet';
+import type { KeypadTarget } from '../hooks/useNumericKeypadField';
+import WorkoutKeypad, {
+  WorkoutKeypadContext,
+} from '../components/WorkoutKeypad';
+import { useSystemNumberKeyboard } from '../components/NumericKeypad';
 import ActiveWorkoutFocusView from '../components/ActiveWorkoutFocusView';
 import FocusRestCard from '../components/FocusRestCard';
 import Button from '../components/ui/Button';
@@ -271,7 +276,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // rest-expiry subscription below already sees a tap from the same tick.
   const [focusedSetKey, setFocusedSetKeyState] = useState<string | null>(null);
   const focusedSetKeyRef = useRef<string | null>(null);
+  const setFocusVersion = useRef(0);
   const setFocusedSetKey = useCallback((key: string | null) => {
+    setFocusVersion.current++;
     focusedSetKeyRef.current = key;
     setFocusedSetKeyState(key);
   }, []);
@@ -723,9 +730,33 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     [handleActivateSet]
   );
 
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const [keypad, setKeypad] = useState<KeypadTarget | null>(null);
+  const bindKeypad = useCallback(
+    (target: KeypadTarget) => {
+      const version = setFocusVersion.current;
+      setKeypad(target);
+      return () => {
+        setKeypad((current) => (current === target ? null : current));
+        // A cell can unmount without a native blur. Never release a later
+        // activation, including another field of this same set.
+        if (version === setFocusVersion.current) setFocusedSetKey(null);
+      };
+    },
+    [setFocusedSetKey]
+  );
+  const useSystemKeyboard = useSystemNumberKeyboard();
+  const previousSystemKeyboard = useRef(useSystemKeyboard);
+  useEffect(() => {
+    if (previousSystemKeyboard.current === useSystemKeyboard) return;
+    previousSystemKeyboard.current = useSystemKeyboard;
+    // The native blur and the keypad cleanup already release the edit.
+    if (focusedSetKey != null) Keyboard.dismiss();
+  }, [focusedSetKey, useSystemKeyboard]);
   useDeactivateOnKeyboardDismiss(
     useCallback(() => setFocusedSetKey(null), [setFocusedSetKey]),
-    focusedSetKey != null
+    focusedSetKey != null,
+    keypad != null
   );
 
   // The set the plate calculator is open for (its weight is kg, as stored).
@@ -798,11 +829,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     Keyboard.dismiss();
   }, [setFocusedSetKey]);
 
-  // The keyboard bar is mounted the whole time, so its props are memoized: a
-  // screen render that changes nothing on it (a sheet or menu opening, a rest
-  // pausing or resuming) must not re-render it. Next walks weight → reps → RPE
-  // (or a cardio form's duration → distance); the last field offers Log on an
-  // unlogged set, Next Set on a logged one, or only Done.
+  // Keep the keyboard actions stable while unrelated sheets or timers change.
+  // Both keyboards follow the visible fields in order. The numeric pad leaves
+  // logging on the set itself.
   const accessoryActions = useMemo<SetAccessoryAction[]>(() => {
     if (focusedSetKey == null || session == null) return [];
     const key = focusedSetKey;
@@ -818,9 +847,11 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     );
     // A multi-set cardio row has a distance cell after its duration cell, so
     // it walks duration -> distance -> RPE like the one-set form does.
-    const focusedIsDurationDistance =
-      resolveSnapshotModality(focusedExercise?.exercise_snapshot) ===
-      'duration_distance';
+    const modality = resolveSnapshotModality(
+      focusedExercise?.exercise_snapshot
+    );
+    const focusedIsDurationDistance = modality === 'duration_distance';
+    const column = effectiveMetricColumn(metricColumn, modality);
     const computedNextField = focusedEntryIsCardioForm
       ? focusedField === 'duration'
         ? ('distance' as const)
@@ -832,7 +863,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           : (focusedField === 'reps' ||
                 focusedField === 'duration' ||
                 (focusedField === 'distance' && focusedIsDurationDistance)) &&
-              metricColumn === 'rpe'
+              (column === 'rpe' || column === 'rir')
             ? ('rpe' as const)
             : null;
     // An editor that reports its inputs walks them in its own order (a
@@ -935,7 +966,6 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // cover the set being edited. The row ticks on the shared clock by itself,
   // so the element only changes when a rest starts or ends.
   const restRunning = restState !== 'ready';
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const barCarriesRest =
     restRunning && windowHeight >= MIN_WINDOW_HEIGHT_FOR_COMPACT_REST_ROW;
   const accessoryRestSlot = useMemo(
@@ -1210,7 +1240,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   const keyboardUp = useKeyboardState((state) => state.isVisible);
   const focusRestOverlay =
     restRunning &&
-    !(focusedSetKey != null && keyboardUp) &&
+    !(focusedSetKey != null && (keyboardUp || keypad)) &&
     (workoutFormat ?? 'standard') === 'standard';
   const scrollContentStyle = useMemo(() => {
     const basePadding = insets.bottom + 16;
@@ -1629,68 +1659,72 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       </View>
 
       <View className="flex-1">
-        <FocusLogLockContext.Provider value={logLocked}>
-          <ActiveWorkoutFocusView
-            scrollRef={scrollRef}
-            showRequest={focusShowRequest}
-            onDismissKeyboard={handleAccessoryDone}
-            onSelectedIndexChange={setFocusIndex}
-            onOpenPlateCalculator={openPlateCalculator}
-            session={session}
-            prSetIds={prSetIds}
-            activeExerciseId={activeExerciseId}
-            supersetBorders={focusSupersetBorders}
-            hold={hold}
-            nowBanner={focusNowBanner}
-            sessionId={sessionId}
-            verifiedSourcePresetId={effectiveVerifiedSourcePresetId}
-            historyScopeSettled={historyScopeSettled}
-            completedSetIds={completedSetIds}
-            activeSetId={activeSetId}
-            setRenderKeys={setRenderKeys}
-            metricColumn={metricColumn}
-            weightUnit={weightUnit}
-            distanceUnit={distanceUnit}
-            getImageSource={getImageSource}
-            scrollContentStyle={scrollContentStyle}
-            rail={focusRail}
-            keyboardBottomOffset={keyboardBottomOffset}
-            onSwap={handleSwapExercise}
-            onPressOverflow={handlePressOverflow}
-            onAddExercise={handleAddExercise}
-            onSeeAlternatives={handleReplaceExercise}
-            onCompleteSet={handleLogTap}
-            onUncomplete={handleUncomplete}
-            onCommitField={handleCommitField}
-            onDeleteSet={handleDeleteSet}
-            onPressRest={handlePressRest}
-            onPressMetricHeader={handlePressMetricHeader}
-            onPressSetType={handlePressSetType}
-            onToggleSetDetail={handleToggleSetDetail}
-            expandedSetKey={expandedSetKey}
-            noteEditorEntryId={noteEditorEntryId}
-            onCommitExerciseNote={handleCommitExerciseNote}
-            onAddSet={handleAddSet}
-            onActivateRpe={handleActivateRpe}
-            focusedSetKey={focusedSetKey}
-            focusedField={focusedField}
-            onActivateSet={handleActivateSet}
-            onRegisterAccessoryHandle={handleRegisterAccessoryHandle}
-            topSlot={
-              <ActiveWorkoutIntervalHud getImageSource={getImageSource} />
-            }
-            guidedCard={
-              guidedWorkoutEnabled && workoutFormat === 'standard' ? (
-                <ActiveWorkoutGuidedCard
-                  getImageSource={getImageSource}
-                  onCompleteSet={handleCompleteSet}
-                />
-              ) : undefined
-            }
-          >
-            {footerButtons}
-          </ActiveWorkoutFocusView>
-        </FocusLogLockContext.Provider>
+        <WorkoutKeypadContext.Provider
+          value={useSystemKeyboard ? null : bindKeypad}
+        >
+          <FocusLogLockContext.Provider value={logLocked}>
+            <ActiveWorkoutFocusView
+              scrollRef={scrollRef}
+              showRequest={focusShowRequest}
+              onDismissKeyboard={handleAccessoryDone}
+              onSelectedIndexChange={setFocusIndex}
+              onOpenPlateCalculator={openPlateCalculator}
+              session={session}
+              prSetIds={prSetIds}
+              activeExerciseId={activeExerciseId}
+              supersetBorders={focusSupersetBorders}
+              hold={hold}
+              nowBanner={focusNowBanner}
+              sessionId={sessionId}
+              verifiedSourcePresetId={effectiveVerifiedSourcePresetId}
+              historyScopeSettled={historyScopeSettled}
+              completedSetIds={completedSetIds}
+              activeSetId={activeSetId}
+              setRenderKeys={setRenderKeys}
+              metricColumn={metricColumn}
+              weightUnit={weightUnit}
+              distanceUnit={distanceUnit}
+              getImageSource={getImageSource}
+              scrollContentStyle={scrollContentStyle}
+              rail={focusRail}
+              keyboardBottomOffset={keyboardBottomOffset}
+              onSwap={handleSwapExercise}
+              onPressOverflow={handlePressOverflow}
+              onAddExercise={handleAddExercise}
+              onSeeAlternatives={handleReplaceExercise}
+              onCompleteSet={handleLogTap}
+              onUncomplete={handleUncomplete}
+              onCommitField={handleCommitField}
+              onDeleteSet={handleDeleteSet}
+              onPressRest={handlePressRest}
+              onPressMetricHeader={handlePressMetricHeader}
+              onPressSetType={handlePressSetType}
+              onToggleSetDetail={handleToggleSetDetail}
+              expandedSetKey={expandedSetKey}
+              noteEditorEntryId={noteEditorEntryId}
+              onCommitExerciseNote={handleCommitExerciseNote}
+              onAddSet={handleAddSet}
+              onActivateRpe={handleActivateRpe}
+              focusedSetKey={focusedSetKey}
+              focusedField={focusedField}
+              onActivateSet={handleActivateSet}
+              onRegisterAccessoryHandle={handleRegisterAccessoryHandle}
+              topSlot={
+                <ActiveWorkoutIntervalHud getImageSource={getImageSource} />
+              }
+              guidedCard={
+                guidedWorkoutEnabled && workoutFormat === 'standard' ? (
+                  <ActiveWorkoutGuidedCard
+                    getImageSource={getImageSource}
+                    onCompleteSet={handleCompleteSet}
+                  />
+                ) : undefined
+              }
+            >
+              {footerButtons}
+            </ActiveWorkoutFocusView>
+          </FocusLogLockContext.Provider>
+        </WorkoutKeypadContext.Provider>
         {focusRestOverlay && (
           <FocusRestCard
             nextText={focusRestNextText}
@@ -1705,12 +1739,22 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
 
       {restBarVisible && <LiveActiveWorkoutRestBar />}
 
-      <StickySetInputAccessoryBar
-        visible={focusedSetKey != null}
-        onDone={handleAccessoryDone}
-        actions={accessoryActions}
-        restSlot={accessoryRestSlot}
-      />
+      {keypad && focusedSetKey != null ? (
+        <WorkoutKeypad
+          target={keypad}
+          onDone={handleAccessoryDone}
+          actions={accessoryActions}
+          restSlot={accessoryRestSlot}
+          scrollRef={scrollRef}
+        />
+      ) : (
+        <StickySetInputAccessoryBar
+          visible={focusedSetKey != null}
+          onDone={handleAccessoryDone}
+          actions={accessoryActions}
+          restSlot={accessoryRestSlot}
+        />
+      )}
 
       <ExerciseSetRestSheet
         ref={setRestSheetRef}

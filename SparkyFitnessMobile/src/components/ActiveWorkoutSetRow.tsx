@@ -42,7 +42,7 @@ import {
   weightToKg,
 } from '../utils/unitConversions';
 import { formatLocalizedNumber } from '../localization';
-import { formatFocusWeight } from '../utils/focusView';
+import { formatFocusWeight, formatWeightInput } from '../utils/focusView';
 import {
   effectiveSetDurationSec,
   epley1RmKg,
@@ -97,12 +97,12 @@ function formatDistanceDraft(
   );
 }
 
-export function formatDisplayWeight(
+function formatWeightDraft(
   weightKg: number | null,
   unit: 'kg' | 'lbs'
 ): string {
   if (weightKg == null) return '';
-  return formatFocusWeight(storedWeightInUnit(weightKg, unit), unit);
+  return formatWeightInput(storedWeightInUnit(weightKg, unit), unit);
 }
 
 function formatMetricWeight(valueKg: number, unit: 'kg' | 'lbs'): string {
@@ -459,7 +459,7 @@ function ActiveWorkoutSetRow({
   // Local drafts while the row is current — committed on blur/step/log so the
   // store (kg) isn't rewritten on every keystroke of a decimal in progress.
   const [weightDraft, setWeightDraft] = useState(() =>
-    formatDisplayWeight(set.weight, weightUnit)
+    formatWeightDraft(set.weight, weightUnit)
   );
   const [repsDraft, setRepsDraft] = useState(() =>
     set.reps != null ? String(set.reps) : ''
@@ -574,7 +574,7 @@ function ActiveWorkoutSetRow({
     const effortSwitched = effortField !== prevEffortField;
     if (effortSwitched) setPrevEffortField(effortField);
     const fromStore = {
-      weight: formatDisplayWeight(set.weight, weightUnit),
+      weight: formatWeightDraft(set.weight, weightUnit),
       reps: set.reps != null ? String(set.reps) : '',
       duration: durationSeedText,
       distance: distanceSeedText,
@@ -668,7 +668,7 @@ function ActiveWorkoutSetRow({
   // placeholder in the cell, and what logging the set will record.
   const assumedWeightText =
     isLive && set.weight == null && assumed?.weight != null
-      ? formatDisplayWeight(assumed.weight, weightUnit)
+      ? formatWeightDraft(assumed.weight, weightUnit)
       : null;
 
   const assumedDurationText =
@@ -690,7 +690,7 @@ function ActiveWorkoutSetRow({
     // the re-seed writes the same values. The fill is committed above, so
     // it is not an edit left to write back.
     if (patch.weight != null) {
-      setWeightDraft(formatDisplayWeight(patch.weight, weightUnit));
+      setWeightDraft(formatWeightDraft(patch.weight, weightUnit));
     }
     if (patch.duration != null) setDurationDraft(String(patch.duration));
     if (patch.distance != null) {
@@ -745,7 +745,7 @@ function ActiveWorkoutSetRow({
       // conversion and drift the stored kg (e.g. 60 kg → 60.01 kg for a lbs
       // user). Only a real edit — a draft that no longer matches — reaches the
       // store. This also spares an unedited log a spurious revision bump.
-      if (text === formatDisplayWeight(set.weight, weightUnit)) return false;
+      if (text === formatWeightDraft(set.weight, weightUnit)) return false;
       // Never edited here: the store may have moved on under it.
       if (!edited.weight) return false;
       // A bodyweight set accepts a sign. Every other modality rejects it, so a
@@ -1335,7 +1335,10 @@ function ActiveWorkoutSetRow({
   const displayWeight =
     set.weight != null
       ? formatSetWeightText(
-          formatDisplayWeight(set.weight, weightUnit),
+          formatFocusWeight(
+            storedWeightInUnit(set.weight, weightUnit),
+            weightUnit
+          ),
           set.weight,
           modality
         )
