@@ -118,6 +118,12 @@ jest.mock('../../src/hooks/useBloodPressure', () => ({
   })),
 }));
 
+// As in BloodPressureScreen's own test: the focus-refetch call is exercised
+// there, not here, so it must not add an extra refetch on top of pull-to-refresh.
+jest.mock('../../src/hooks/useRefetchOnFocus', () => ({
+  useRefetchOnFocus: jest.fn(),
+}));
+
 // Keep the sleep read independent of the UI fixture. The real
 // useQuery would throw. Mocked to an empty day by default.
 jest.mock('../../src/hooks/useSleepDay', () => ({

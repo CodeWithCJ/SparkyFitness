@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import {
   adaptiveTdeeRangeQueryKeyRoot,
   bloodAlcoholRootQueryKey,
+  bloodPressureRootQueryKey,
   bodyBatteryStressRootQueryKey,
   customReportDataQueryKeyRoot,
   exerciseHistoryResetQueryKey,
@@ -40,6 +41,8 @@ export function refreshHealthSyncCache(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: measurementsQueryFamily });
   // The blood alcohol estimate reads the latest weight and height.
   void queryClient.invalidateQueries({ queryKey: bloodAlcoholRootQueryKey });
+  // Apple Health and Health Connect can sync blood pressure readings.
+  void queryClient.invalidateQueries({ queryKey: bloodPressureRootQueryKey });
   void queryClient.invalidateQueries({
     queryKey: measurementsRangeQueryFamily,
   });

@@ -67,6 +67,7 @@ import MeasurementsSummary from '../components/MeasurementsSummary';
 import RoutinesCard from '../components/RoutinesCard';
 import { useRoutinesForDay } from '../hooks/useRoutines';
 import { useBloodPressureRange } from '../hooks/useBloodPressure';
+import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import ServingAdjustSheet, {
   type ServingAdjustSheetRef,
 } from '../components/ServingAdjustSheet';
@@ -445,6 +446,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   } = useBloodPressureRange(selectedDate, selectedDate, {
     enabled: isConnected && isFeatureOn('bloodPressure'),
   });
+  useRefetchOnFocus(
+    refetchBloodPressure,
+    isConnected && isFeatureOn('bloodPressure')
+  );
   // The feature switch hides UI only, but a day's readings can still sit in
   // the query cache from before it was turned off; gate the value itself so
   // a stale cache entry cannot show the tile while the feature is off.
