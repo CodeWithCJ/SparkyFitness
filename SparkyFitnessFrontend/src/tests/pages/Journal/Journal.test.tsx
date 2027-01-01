@@ -433,7 +433,7 @@ describe('Journal page', () => {
       target: { value: 'A calm morning' },
     });
     fireEvent.change(within(dialog).getByLabelText('Date'), {
-      target: { value: '2026-12-16' },
+      target: { value: '2026-12-17' },
     });
     fireEvent.change(within(dialog).getByLabelText('Time'), {
       target: { value: '07:15' },
@@ -441,7 +441,7 @@ describe('Journal page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save Entry' }));
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({
-        entry_date: '2026-12-16',
+        entry_date: '2026-12-17',
         entry_time: '07:15',
         category: 'reflection',
         title: 'A calm morning',
