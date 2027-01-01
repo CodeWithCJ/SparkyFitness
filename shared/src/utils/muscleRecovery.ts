@@ -28,6 +28,7 @@ import {
   isValidTimeZone,
   localDateTimeToUtc,
 } from './timezone.ts';
+import { isLiftingEntry } from './trainingConsistency.ts';
 import { sessionLoad } from './trainingLoad.ts';
 
 /**
@@ -291,7 +292,10 @@ export function computeMuscleRecovery(
 
   const weighed = entries.map((entry): WeighedEntry => {
     const run = isRun(entry);
-    const hardSets = run ? [] : hardSetsDone(entry);
+    const hardSets =
+      run || !isLiftingEntry({ ...entry, exercise_category: entry.category })
+        ? []
+        : hardSetsDone(entry);
     return {
       entry,
       run,

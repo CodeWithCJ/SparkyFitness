@@ -293,3 +293,30 @@ describe('the recovery list', () => {
     ]);
   });
 });
+
+describe('what counts as lifting', () => {
+  it('leaves stretching and other timed work out of the lifting dose', () => {
+    const stretch = lift({
+      exercise_name: 'Hamstring stretch',
+      category: 'stretching',
+      exercise_primary_muscles: '["hamstrings"]',
+      sets: sets(4, { reps: null, duration: 30 }),
+    });
+    const result = recover([stretch], 0);
+    expect(result.of('hamstrings')).toMatchObject({
+      label: 'fresh',
+      cause: null,
+    });
+    expect(result.unknown_exercises).toEqual([]);
+  });
+
+  it('still counts a timed hold in a strength category', () => {
+    const plank = lift({
+      exercise_name: 'Plank',
+      category: 'strength',
+      exercise_primary_muscles: '["abdominals"]',
+      sets: sets(6, { reps: null, duration: 60 }),
+    });
+    expect(recover([plank], 0).of('abdominals').label).not.toBe('fresh');
+  });
+});
