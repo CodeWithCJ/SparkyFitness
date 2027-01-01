@@ -1,5 +1,6 @@
 import { addLog } from '../LogService';
 import { normalizeUrl, apiFetch } from './apiClient';
+import { ApiError } from './errors';
 import {
   voiceServiceOptionsSchema,
   type VoiceServiceOption,
@@ -120,7 +121,10 @@ export async function fetchActiveAiServiceSetting(options?: {
         'WARNING'
       );
       if (options?.throwOnFailure) {
-        throw new Error(`Active AI setting fetch failed: ${response.status}`);
+        throw new ApiError(
+          `Active AI setting fetch failed: ${response.status}`,
+          response.status
+        );
       }
       return null;
     }
