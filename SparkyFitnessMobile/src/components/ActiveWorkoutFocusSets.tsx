@@ -32,7 +32,6 @@ import { measureAnchoredMenuTrigger, type AnchorRect } from './AnchoredMenu';
 import ActiveWorkoutSetDetail from './ActiveWorkoutSetDetail';
 import ActiveWorkoutSetRow, {
   RPE_TONE_VARS,
-  formatRpe,
   parseRirInput,
   parseRpeInput,
   weightMetricText,
@@ -54,6 +53,7 @@ import {
   type SetInputField,
   type SetRowAccessoryHandle,
 } from './SetRowChrome';
+import { WorkoutKeypadContext } from './WorkoutKeypad';
 import { focusWithAndroidImeRetry } from '../utils/keyboardFocus';
 import {
   parseDecimalInput,
@@ -97,7 +97,8 @@ import type { ExerciseUnitKind } from '../utils/exerciseUnits';
 import {
   EFFORT_WHEEL_RANGE,
   REPS_WHEEL_RANGE,
-  formatFocusWeight,
+  formatWeightInput,
+  formatSetInput,
   machineStackStepper,
   weightWheelRange,
 } from '../utils/focusView';
@@ -361,6 +362,8 @@ const FocusSetRow = React.memo(function FocusSetRow({
   }, [setId]);
 
   const weight = useStepperField({
+    keypadMode: bodyweight ? 'signed' : 'decimal',
+    commitKey: weightUnit,
     value:
       set.weight != null ? storedWeightInUnit(set.weight, weightUnit) : null,
     assumed:
@@ -373,7 +376,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
     // An assisted bodyweight set carries a negative weight.
     min: bodyweight ? -Infinity : 0,
     wheelRange: weightWheelRange(weightUnit, bodyweight),
-    format: (value) => formatFocusWeight(value, weightUnit),
+    format: (value) => formatWeightInput(value, weightUnit),
     parse: bodyweight ? parseSignedDecimalInput : parseDecimalInput,
     onCommit: (next) =>
       onCommitField(setId, {
@@ -386,6 +389,7 @@ const FocusSetRow = React.memo(function FocusSetRow({
   // The watch's count stands in for the planned reps until a number is typed.
   const liveReps = useLiveReps(setId);
   const reps = useStepperField({
+    keypadMode: 'integer',
     value: set.reps ?? null,
     assumed: liveReps ?? assumed?.reps ?? null,
     step: 1,
@@ -401,15 +405,16 @@ const FocusSetRow = React.memo(function FocusSetRow({
   const effort = (effortField === 'rir' ? set.rir : set.rpe) ?? null;
   const parseEffort = effortField === 'rir' ? parseRirInput : parseRpeInput;
   const effortInput = useStepperField({
+    keypadMode: 'decimal',
     value: effort,
     assumed: null,
     step: 1,
     stepFrom: effortField === 'rpe' ? stepRpe : undefined,
-    min: 0,
+    min: effortField === 'rir' ? 0 : 1,
     max: 10,
     wheelRange: EFFORT_WHEEL_RANGE[effortField],
     wheelClears: true,
-    format: formatRpe,
+    format: formatSetInput,
     parse: (text) => parseEffort(text) ?? NaN,
     commitKey: effortField,
     onCommit: (next) =>
@@ -491,12 +496,14 @@ const FocusSetRow = React.memo(function FocusSetRow({
 
   // Move the keyboard here when the screen focuses this row on its own (Next
   // Set, or a rest running out); a tap has already focused the input.
+  const keypad = React.useContext(WorkoutKeypadContext);
   useEffect(() => {
     if (!isFocused) return;
     const ref = inputRefFor(activeField);
     if (ref.current?.isFocused()) return;
+    if (keypad) return ref.current?.focus();
     return focusWithAndroidImeRetry(ref);
-  }, [isFocused, activeField, inputRefFor]);
+  }, [isFocused, activeField, inputRefFor, keypad]);
   const isCurrent = state === 'current';
   const wheels = useSetWheels(
     { weight: weightInputRef, reps: repsInputRef, effort: effortInputRef },

@@ -7,6 +7,12 @@ import {
   screen,
   within,
 } from '@testing-library/react-native';
+import type { KeypadTarget } from '../../src/hooks/useNumericKeypadField';
+import WorkoutKeypad, {
+  WorkoutKeypadContext,
+} from '../../src/components/WorkoutKeypad';
+import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { formatFocusWeight } from '../../src/utils/focusView';
 import ActiveWorkoutFocusSets from '../../src/components/ActiveWorkoutFocusSets';
 import { FocusLogLockContext } from '../../src/components/focusLogLock';
 import {
@@ -17,7 +23,6 @@ import {
   __resetAppPreferencesStoreForTests,
   useAppPreferencesStore,
 } from '../../src/stores/appPreferencesStore';
-import i18n from '../../src/localization/i18n';
 import type {
   ExerciseRecentSessionSet,
   PresetSessionResponse,
@@ -117,7 +122,10 @@ function withTailCurrent(options: RenderOptions): RenderOptions {
   };
 }
 
-function renderSets(rawOptions: RenderOptions = {}) {
+function renderSets(
+  rawOptions: RenderOptions = {},
+  wrapper?: React.ComponentType<React.PropsWithChildren>
+) {
   const options = withTailCurrent(rawOptions);
   const callbacks = {
     onCompleteSet: jest.fn(),
@@ -161,7 +169,7 @@ function renderSets(rawOptions: RenderOptions = {}) {
       />
     </FocusLogLockContext.Provider>
   );
-  const utils = render(buildElement(options));
+  const utils = render(buildElement(options), { wrapper });
   /** Re-render the same sets (same callbacks) with updated options. */
   const rerenderSets = (next: RenderOptions) =>
     utils.rerender(buildElement(withTailCurrent(next)));
@@ -1723,5 +1731,217 @@ describe('deleting sets', () => {
       completedSetIds: { '102': 1 },
     });
     expect(screen.getByTestId('focus-remove-last-set')).toBeDisabled();
+  });
+});
+
+describe('live strength keypad', () => {
+  const next = jest.fn();
+  const done = jest.fn();
+  function WithKeypad({ children }: React.PropsWithChildren) {
+    const [target, setTarget] = React.useState<KeypadTarget | null>(null);
+    const bind = React.useCallback((field: KeypadTarget) => {
+      setTarget(field);
+      return () => setTarget((current) => (current === field ? null : current));
+    }, []);
+    return (
+      <WorkoutKeypadContext.Provider value={bind}>
+        {children}
+        {target && (
+          <WorkoutKeypad
+            target={target}
+            onDone={done}
+            scrollRef={{ current: null }}
+            actions={[{ key: 'next', label: 'Next', onPress: next }]}
+          />
+        )}
+      </WorkoutKeypadContext.Provider>
+    );
+  }
+  const key = (name: string) => screen.getByRole('button', { name });
+  const press = (...keys: string[]) =>
+    keys.forEach((name) => fireEvent.press(key(name)));
+
+  beforeAll(async () => {
+    await initializeI18n('en');
+  });
+  beforeEach(() => {
+    __resetAppPreferencesStoreForTests();
+    jest.clearAllMocks();
+  });
+
+  it.each([false, true])(
+    'replaces selected weight and edits at the caret without logging (compact: %s)',
+    (tail) => {
+      const { getByLabelText, callbacks } = renderSets({ tail }, WithKeypad);
+      const weight = getByLabelText('Weight for set 1');
+      expect(weight.props.showSoftInputOnFocus).toBe(false);
+      fireEvent(weight, 'focus');
+      press('2', '5', '.', '5', '.');
+      expect(weight.props.value).toBe('25.5');
+      fireEvent(weight, 'selectionChange', {
+        nativeEvent: { selection: { start: 0, end: 1 } },
+      });
+      press('3', 'Backspace', '4', 'Next');
+      expect(weight.props.value).toBe('45.5');
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(callbacks.onCommitField).not.toHaveBeenCalled();
+      fireEvent(weight, 'blur');
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+        weight: 45.5,
+      });
+      expect(screen.queryByLabelText('Backspace')).toBeNull();
+      expect(callbacks.onCompleteSet).not.toHaveBeenCalled();
+    }
+  );
+
+  it('uses the existing increment and integer-only keys for reps', () => {
+    const { getByLabelText, callbacks } = renderSets({}, WithKeypad);
+    const reps = getByLabelText('Reps for set 1');
+    fireEvent(reps, 'focus');
+    expect(key('.')).toBeDisabled();
+    press('8', 'Increase value');
+    expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+      reps: 9,
+    });
+    press('Hide keyboard');
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(callbacks.onCompleteSet).not.toHaveBeenCalled();
+  });
+
+  it('steps a typed RPE across the half-point threshold on the keypad', () => {
+    const { getByLabelText, callbacks } = renderSets({}, WithKeypad);
+    fireEvent(getByLabelText('RPE for set 1'), 'focus');
+    press('6', 'Increase value');
+    expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+      rpe: 6.5,
+    });
+  });
+
+  it('supports assisted weights and steps a negative draft', () => {
+    const { getByLabelText, callbacks } = renderSets(
+      { modality: 'bodyweight_reps' },
+      WithKeypad
+    );
+    fireEvent(getByLabelText('Weight for set 1'), 'focus');
+    press('5', 'Change sign', 'Decrease value');
+    expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+      weight: -7.5,
+    });
+  });
+
+  it('groups four-digit weights only outside the editor', () => {
+    expect(formatFocusWeight(1000, 'kg')).toBe('1,000');
+    const { getByLabelText } = renderSets(
+      { sets: [makeSet({ weight: 1000 })] },
+      WithKeypad
+    );
+    const weight = getByLabelText('Weight for set 1');
+    expect(weight.props.value).toBe('1000');
+    fireEvent(weight, 'focus');
+    press('Backspace', '.', '5');
+    expect(weight.props.value).toBe('0.5');
+  });
+
+  it.each([
+    ['rpe', null, 1],
+    ['rpe', 1, 1],
+    ['rpe', 1.5, 1],
+    ['rir', 1, 0],
+  ] as const)(
+    'respects the %s minimum when decrementing %s',
+    (metricColumn, initial, minimum) => {
+      const { getByLabelText, callbacks } = renderSets(
+        { metricColumn, sets: [makeSet({ [metricColumn]: initial })] },
+        WithKeypad
+      );
+      fireEvent(
+        getByLabelText(metricColumn.toUpperCase() + ' for set 1'),
+        'focus'
+      );
+      press('Decrease value');
+      expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+        [metricColumn]: minimum,
+      });
+    }
+  );
+
+  it.each(['Increase value', 'Increase reps for set 1'])(
+    'reselects the whole adjusted value after %s and preserves rapid consecutive taps',
+    (action) => {
+      const { getByLabelText, rerenderSets } = renderSets(
+        { sets: [makeSet({ reps: 9 })] },
+        WithKeypad
+      );
+      const reps = getByLabelText('Reps for set 1');
+      fireEvent(reps, 'focus');
+      press(action);
+      rerenderSets({ sets: [makeSet({ reps: 10 })] });
+      expect(reps.props.selection).toEqual({ start: 0, end: 2 });
+      act(() => press('3', '2'));
+      expect(reps.props.value).toBe('32');
+    }
+  );
+
+  it('commits a draft in its original unit before switching from kg to lb', () => {
+    const { getByLabelText, rerenderSets, callbacks } = renderSets(
+      { weightUnit: 'kg' },
+      WithKeypad
+    );
+    const weight = getByLabelText('Weight for set 1');
+    fireEvent(weight, 'focus');
+    press('1', '5');
+    rerenderSets({ weightUnit: 'lbs' });
+    fireEvent(weight, 'blur');
+    expect(callbacks.onCommitField).toHaveBeenCalledTimes(1);
+    expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { weight: 15 });
+  });
+
+  it('replaces the full converted value when the weight unit changes mid-edit', () => {
+    const { getByLabelText, rerenderSets } = renderSets(
+      { weightUnit: 'kg' },
+      WithKeypad
+    );
+    const weight = getByLabelText('Weight for set 1');
+    fireEvent(weight, 'focus');
+    rerenderSets({ weightUnit: 'lbs' });
+    expect(weight.props.value).toBe('132.3');
+    press('5');
+    expect(weight.props.value).toBe('5');
+  });
+
+  it('keeps the sign at the start and accepts a pasted typographic minus', () => {
+    const { getByLabelText, callbacks } = renderSets(
+      { modality: 'bodyweight_reps' },
+      WithKeypad
+    );
+    const weight = getByLabelText('Weight for set 1');
+    fireEvent(weight, 'focus');
+    fireEvent.changeText(weight, '−5');
+    fireEvent(weight, 'selectionChange', {
+      nativeEvent: { selection: { start: 0, end: 0 } },
+    });
+    press('1', 'Change sign');
+    fireEvent(weight, 'blur');
+    expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { weight: 15 });
+  });
+
+  it('uses the app decimal separator in German', async () => {
+    await i18n.changeLanguage('de');
+    try {
+      const { getByDisplayValue, callbacks, unmount } = renderSets(
+        {},
+        WithKeypad
+      );
+      const weight = getByDisplayValue('60');
+      fireEvent(weight, 'focus');
+      press('1', '2', ',', '5');
+      expect(weight.props.value).toBe('12,5');
+      unmount();
+      expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+        weight: 12.5,
+      });
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });

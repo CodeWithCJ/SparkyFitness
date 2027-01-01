@@ -19,6 +19,7 @@ import { StackActions } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../components/Icon';
+import { useQuantityKeypad } from '../components/QuantityKeypad';
 import StepperInput from '../components/StepperInput';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import { FooterSaveBar } from '../components/FormScreenChrome';
@@ -191,6 +192,11 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
   route,
 }) => {
   const { t, i18n } = useTranslation();
+  const {
+    field: quantityField,
+    pad: quantityPad,
+    scrollRef: quantityScrollRef,
+  } = useQuantityKeypad();
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? 'en-US';
   const insets = useSafeAreaInsets();
   const scrollDailyTotals = useWrapLiveDailyTotals();
@@ -439,6 +445,7 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
           </View>
         ) : (
           <ScrollView
+            ref={quantityScrollRef}
             className="flex-1"
             contentContainerClassName="px-4 pt-4 gap-3"
             contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
@@ -571,6 +578,16 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
             <View className="mt-2 gap-3">
               {selection.basketRows.map((row) => {
                 const quantityValid = isRowQuantityValid(row);
+                const adjustQuantity = (text: string, delta: number) => {
+                  const value = parseDecimalInput(text);
+                  const base =
+                    Number.isFinite(value) && value > 0
+                      ? value
+                      : rowServingSize(row);
+                  const quantityText = String(Math.max(0, base + delta));
+                  selection.updateDraft(row.key, { quantityText });
+                  return quantityText;
+                };
                 return (
                   <View
                     key={row.key}
@@ -618,6 +635,7 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
 
                     <View className="mt-3 flex-row items-center justify-between">
                       <StepperInput
+                        keypad={quantityField}
                         accessibilityLabels={{
                           decrement: t(
                             'foodEntryMultiAdd.accessibility.decreaseQuantity',
@@ -645,24 +663,8 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
                             });
                           }
                         }}
-                        onIncrement={() => {
-                          // Invalid text parses to NaN — fall back to the
-                          // seed quantity so a tap never writes "NaN".
-                          const base = isRowQuantityValid(row)
-                            ? rowQuantity(row)
-                            : rowServingSize(row);
-                          selection.updateDraft(row.key, {
-                            quantityText: String(base + 1),
-                          });
-                        }}
-                        onDecrement={() => {
-                          const base = isRowQuantityValid(row)
-                            ? rowQuantity(row)
-                            : rowServingSize(row);
-                          selection.updateDraft(row.key, {
-                            quantityText: String(Math.max(0, base - 1)),
-                          });
-                        }}
+                        onIncrement={(text) => adjustQuantity(text, 1)}
+                        onDecrement={(text) => adjustQuantity(text, -1)}
                       />
                       <BottomSheetPicker
                         value={row.mealTypeId}
@@ -754,14 +756,18 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
           </ScrollView>
         )}
 
-        <FooterSaveBar
-          label={addAllLabel}
-          busy={isSubmitting}
-          disabled={
-            isSubmitting || retryableRows.length === 0 || hasInvalidRetryableRow
-          }
-          onPress={handleAddAll}
-        />
+        {quantityPad ?? (
+          <FooterSaveBar
+            label={addAllLabel}
+            busy={isSubmitting}
+            disabled={
+              isSubmitting ||
+              retryableRows.length === 0 ||
+              hasInvalidRetryableRow
+            }
+            onPress={handleAddAll}
+          />
+        )}
       </KeyboardAvoidingView>
       <TimeSheet
         ref={timeSheetRef}

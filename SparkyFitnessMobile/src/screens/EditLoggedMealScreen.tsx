@@ -22,6 +22,7 @@ import { NoteMarkdown } from '../components/NoteMarkdown';
 import EntryImageOverride from '../components/EntryImageOverride';
 import Icon from '../components/Icon';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useQuantityKeypad } from '../components/QuantityKeypad';
 import StepperInput from '../components/StepperInput';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import CalendarSheet, {
@@ -128,6 +129,13 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const insets = useSafeAreaInsets();
   const scrollDailyTotals = useWrapLiveDailyTotals();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
+  const {
+    field: quantityField,
+    pad: quantityPad,
+    scrollRef: quantityScrollRef,
+  } = useQuantityKeypad({
+    bottomInset: activeWorkoutBarPadding,
+  });
   const calendarRef = useRef<CalendarSheetRef>(null);
   const timeSheetRef = useRef<TimeSheetRef>(null);
 
@@ -476,10 +484,12 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     }
   };
 
-  const adjustQuantity = (delta: number) => {
+  const adjustQuantity = (delta: number, text: string) => {
     const step = isWeightUnit ? (effectiveUnit === 'g' ? 10 : 1) : 0.5;
-    const next = quantity + delta * step;
-    setQuantityText(String(Math.max(step, next)));
+    const value = parseDecimalInput(text) || 0;
+    const next = String(Math.max(step, value + delta * step));
+    setQuantityText(next);
+    return next;
   };
 
   const handleUnitChange = (nextUnit: string) => {
@@ -785,6 +795,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
       {!scrollDailyTotals && dailyTotals}
 
       <ScrollView
+        ref={quantityScrollRef}
         className="flex-1"
         contentContainerClassName="px-4 py-4 gap-4"
         contentContainerStyle={{
@@ -865,11 +876,12 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
           </Text>
           <View className="flex-row items-center">
             <StepperInput
+              keypad={quantityField}
               value={effectiveQuantityText}
               onChangeText={updateQuantityText}
               onBlur={clampQuantity}
-              onIncrement={() => adjustQuantity(1)}
-              onDecrement={() => adjustQuantity(-1)}
+              onIncrement={(text) => adjustQuantity(1, text)}
+              onDecrement={(text) => adjustQuantity(-1, text)}
               keyboardType="decimal-pad"
             />
             <BottomSheetPicker
@@ -1159,6 +1171,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
               })}
         </Button>
       </ScrollView>
+      {quantityPad}
 
       <CalendarSheet
         ref={calendarRef}
