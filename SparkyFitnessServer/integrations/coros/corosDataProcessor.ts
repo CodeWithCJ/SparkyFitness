@@ -3,6 +3,7 @@ import type { ImportFitFileResult } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { importFitBuffer } from '../../services/fitImportService.js';
+import { reapplyActivityEdits } from '../../services/activityEditService.js';
 import { getOrCreateGarminExercise } from '../../services/garminService.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import { COROS_ENTRY_SOURCE, COROS_SPORT_TYPES } from './corosConstants.js';
@@ -13,11 +14,14 @@ export async function importCorosActivityFromFit(
   record: CorosSportRecord,
   fit: CorosFitResource
 ): Promise<ImportFitFileResult> {
-  return importFitBuffer(userId, userId, fit.data, fit.fileName, {
+  const result = await importFitBuffer(userId, userId, fit.data, fit.fileName, {
     source: COROS_ENTRY_SOURCE,
     sourceIdOverride: record.labelId,
     notesLabel: 'Logged from COROS',
   });
+  // A re-import replaces the rows a trim changed; put the trim back.
+  if (result.status !== 'failed') await reapplyActivityEdits(userId);
+  return result;
 }
 
 export async function importCorosActivitySummary(
