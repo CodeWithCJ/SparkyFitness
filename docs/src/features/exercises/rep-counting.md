@@ -43,7 +43,7 @@ For squats and deadlifts, the camera estimates phase, movement height, speed aga
 > **Estimates only. Stop if it hurts.** The app cannot see a rounded back or tell whether a lift is safe for you. Ask a doctor or physiotherapist first if you have an injury or health condition, and stop if you feel pain.
 
 - **One upload for both:** Saving a movement guide from a video also learns your usual form for that angle when at least 3 clear reps are measured.
-- **Play as live:** Picked videos can be replayed as live in **Review movement** (phone) and in **Movement guide** (website) with the same checks and cues.
+- **Play as live:** Picked videos can be replayed as live in **Review movement** (phone) and in **Movement guide** (website) with the same checks and cues. It starts the video from the beginning of the chosen angle; **Stop live view** ends it.
 - **Per-angle management:** On the **Movement guide** screen, each angle shows what was learned in plain words with **Add reps**, **Replace** (old and new side by side) and **Delete**.
 - **Single checks and depth goal:** Tap **This cue was wrong** after a set to turn that check off for the exercise, or manage spoken cues, depth goal (**Usual**, **Parallel**, **Deeper**) and turned-off checks in **Movement guide**.
 - **Remove form details:** Saved form summaries on a workout can be viewed on the workout detail page and removed with **Remove form details**.
@@ -65,7 +65,9 @@ A guide tells the camera how **you** do an exercise. Open an exercise and choose
 | Joint, side, view            | Which joint moves, which side to watch and where you filmed from                                            |
 | **Save as my guide**         | Saves the guide. It needs at least 3 clear reps                                                             |
 | **Reset to default**         | Removes your saved guides for this exercise                                                                 |
-| **Saved guide**              | Opening the guide again shows the reps it learned from, the joint and the view                              |
+| **Saved movement** (website) | Each angle with what was learned, or **not taught yet**. The exercise list marks taught exercises           |
+| **Add another video**        | Website: pick one more video for an exercise that already has a guide                                       |
+| **Now save Side**            | Shown after a save when the same video also has another angle. No second upload is needed                   |
 | **Export recording**         | Saves a file of body points, rep count and exercise name that you can share if you want to report a problem |
 
 With no connection, a guide saved on the phone is kept there and uploads when your server can be reached. The website needs a connection.

@@ -204,8 +204,7 @@ describe('movement guides', () => {
         formExercise: 'squat',
       });
     });
-    expect(saved[0].ok).toBe(true);
-    expect(saved[1].ok).toBe(true);
+    expect(saved.map((r) => r.ok)).toEqual([true, true]);
   });
 
   it('refuses a guide saved under the wrong source', () => {

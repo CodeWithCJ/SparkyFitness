@@ -163,7 +163,7 @@ export default function MovementGuideDialog({
   const exercise = guessRepExercise(exerciseName);
   const formExercise = formExerciseFor(exerciseName);
   const defaults = REP_EXERCISE_DEFAULTS[exercise ?? 'squat'];
-  const { data } = useMovementGuides(exerciseId);
+  const { data, isLoading, isError, refetch } = useMovementGuides(exerciseId);
   const guides = data?.guides ?? [];
   const cameraGuides = guides.filter((g) => g.source === 'camera');
   const { save, remove } = useMovementGuideMutations();
@@ -177,6 +177,10 @@ export default function MovementGuideDialog({
   const video = useRef<HTMLVideoElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [savedFeedback, setSavedFeedback] = useState<{
+    view: CameraView;
+    text: string;
+  } | null>(null);
 
   const [joint, setJoint] = useState<RepJoint>(defaults.joint);
   const [side, setSide] = useState<BodySide | 'clearer'>('clearer');
@@ -204,6 +208,8 @@ export default function MovementGuideDialog({
     }
   });
   const [noticeDeclined, setNoticeDeclined] = useState(false);
+  // Pressed Play as live before accepting the notice: start once accepted.
+  const [liveRequested, setLiveRequested] = useState(false);
   const [edited, setEdited] = useState<number[] | null>(null);
   const [trueCount, setTrueCount] = useState<number | null>(null);
   const [playheadMs, setPlayheadMs] = useState(0);
@@ -304,7 +310,11 @@ export default function MovementGuideDialog({
     const tick = () => {
       const ms = element.currentTime * 1000;
       setPlayheadMs(ms);
-      if (playAsLive) stepSimTo(ms);
+      if (playAsLive) {
+        stepSimTo(ms);
+        // The next camera angle is another set, so stop where this one ends.
+        if (activePart && ms >= activePart.endMs) element.pause();
+      }
       id = element.requestVideoFrameCallback(tick);
     };
     id = element.requestVideoFrameCallback(tick);
@@ -344,6 +354,16 @@ export default function MovementGuideDialog({
     if (playAsLive) stepSimTo(ms);
   };
 
+  const startLive = () => {
+    setLiveRequested(false);
+    seek(activePart?.startMs ?? 0);
+    setPlayAsLive(true);
+    replayRef.current?.reset(getReplayConfig());
+    void video.current?.play().catch(() => {
+      // The browser refused to start it; the play button still works.
+    });
+  };
+
   const choose = async (file: File | undefined) => {
     if (!file) return;
     abort.current?.abort();
@@ -351,6 +371,8 @@ export default function MovementGuideDialog({
     abort.current = controller;
     setProblem(null);
     setResult(null);
+    setSavedFeedback(null);
+    setSelectedPartIdx(0);
     setEdited(null);
     setTrueCount(null);
     setProgress(null);
@@ -569,15 +591,18 @@ export default function MovementGuideDialog({
         view,
         guide: guideToSave,
       });
-      if (formExercise && !guideToSave.form) {
-        toast({
-          title: t(
-            'repCounting.guide.savedCountingOnly',
-            'Saved for counting. Not enough clear reps for form checks.'
-          ),
-        });
-      }
-      onClose();
+      const text =
+        formExercise && !guideToSave.form
+          ? t(
+              'repCounting.guide.savedCountingOnly',
+              'Saved for counting. Not enough clear reps for form checks.'
+            )
+          : t('repCounting.review.savedView', 'Saved {{view}} guide.', {
+              view: viewName[view],
+            });
+      setSavedFeedback({ view, text });
+      setGuideAction(null);
+      setPendingMergeConfirm(null);
     } catch (error) {
       const status = (error as { status?: number } | null)?.status;
       if (
@@ -594,13 +619,15 @@ export default function MovementGuideDialog({
             view,
             guide: legacyGuide,
           });
-          toast({
-            title: t(
+          setSavedFeedback({
+            view,
+            text: t(
               'repCounting.guide.serverOutdated',
               'Saved for counting. Update your server to save form checks.'
             ),
           });
-          onClose();
+          setGuideAction(null);
+          setPendingMergeConfirm(null);
           return;
         } catch {
           // Fall through to generic failure toast.
@@ -630,9 +657,9 @@ export default function MovementGuideDialog({
         title:
           built.problem === 'too_few_reps'
             ? t(
-                'repCounting.review.tooFew',
-                'At least {{count}} clear reps are needed',
-                { count: MIN_GUIDE_REPS }
+                'repCounting.review.tooFewReps',
+                'At least {{min}} clear reps are needed',
+                { min: MIN_GUIDE_REPS }
               )
             : t('repCounting.review.tooSmall', 'That joint barely moved'),
       });
@@ -693,6 +720,16 @@ export default function MovementGuideDialog({
     URL.revokeObjectURL(link.href);
   };
 
+  const selectPart = (idx: number) => {
+    const part = angleParts[idx];
+    if (!part) return;
+    setSelectedPartIdx(idx);
+    setView(part.suggestedView);
+    setEdited(null);
+    setTrueCount(null);
+    seek(part.startMs);
+  };
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[92vh] max-w-5xl overflow-y-auto">
@@ -710,25 +747,12 @@ export default function MovementGuideDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {guides.length > 0 && (
-          <div className="space-y-2 rounded-md border p-3 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>
-                {t('repCounting.guide.saved', 'A saved guide is in use.')}
-                {saved?.kind === 'camera' && cameraGuides.length === 0 && (
-                  <span className="block text-muted-foreground">
-                    {t(
-                      'repCounting.guide.summary',
-                      'Taught from {{count}} reps. Joint: {{joint}}. Filmed from: {{view}}.',
-                      {
-                        count: saved.reps,
-                        joint: jointName[saved.joint],
-                        view: viewName[saved.view],
-                      }
-                    )}
-                  </span>
-                )}
-              </span>
+        <div className="space-y-2 rounded-md border p-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">
+              {t('repCounting.guide.savedSection', 'Saved movement')}
+            </span>
+            {guides.length > 0 && (
               <Button
                 variant="outline"
                 size="sm"
@@ -736,111 +760,187 @@ export default function MovementGuideDialog({
               >
                 {t('repCounting.guide.reset', 'Reset to default')}
               </Button>
+            )}
+          </div>
+          {isLoading ? (
+            <p className="text-muted-foreground text-xs" role="status">
+              {t('repCounting.guide.loading', 'Loading saved movement…')}
+            </p>
+          ) : isError ? (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 text-xs text-destructive"
+              role="alert"
+            >
+              <span>
+                {t(
+                  'repCounting.guide.loadError',
+                  'Could not load saved movement.'
+                )}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void refetch()}
+              >
+                {t('common.retry', 'Retry')}
+              </Button>
             </div>
-            {cameraGuides.map((entry) => {
-              if (entry.guide.kind !== 'camera') return null;
-              const facts = summarizeCameraGuide(
-                entry.guide,
-                entry.reps_taught,
-                entry.updated_at
-              );
-              const dateText = entry.updated_at
-                ? new Date(entry.updated_at).toLocaleDateString()
-                : '';
-              return (
-                <div
-                  key={entry.id}
-                  className="flex flex-wrap items-start justify-between gap-2 rounded border bg-muted/20 p-2.5 text-xs"
-                >
-                  <div className="space-y-0.5">
-                    <div className="font-medium">
-                      {viewName[entry.guide.view]} ·{' '}
-                      {t('repCounting.guide.learned', '{{count}} reps', {
-                        count: entry.reps_taught,
-                      })}
-                      {dateText ? ` · ${dateText}` : ''}
-                    </div>
-                    {renderGuideFacts(facts)}
-                    {entry.reps_taught < 5 && (
-                      <div className="text-muted-foreground">
-                        {t(
-                          'repCounting.guide.lowRepsHint',
-                          'Learned from only {{count}} reps. Add reps to make it more reliable.',
-                          { count: entry.reps_taught }
-                        )}
+          ) : (
+            (() => {
+              const renderEntryCard = (entry: MovementGuideResponse) => {
+                if (entry.guide.kind !== 'camera') return null;
+                const facts = summarizeCameraGuide(
+                  entry.guide,
+                  entry.reps_taught,
+                  entry.updated_at
+                );
+                const dateText = entry.updated_at
+                  ? entry.updated_at.slice(0, 10)
+                  : '';
+                return (
+                  <div
+                    key={entry.id}
+                    className="flex flex-wrap items-start justify-between gap-2 rounded border bg-muted/20 p-2.5 text-xs"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="font-medium">
+                        {viewName[entry.guide.view]} ·{' '}
+                        {t('repCounting.guide.learned', '{{count}} reps', {
+                          count: entry.reps_taught,
+                        })}
+                        {dateText ? ` · ${dateText}` : ''}
                       </div>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        setGuideAction({ mode: 'add', existing: entry });
-                        if (entry.view !== 'wrist') setView(entry.view);
-                        if (entry.guide.kind === 'camera') {
-                          setJoint(entry.guide.joint);
-                        }
-                        fileInputRef.current?.click();
-                      }}
-                    >
-                      {t('repCounting.guide.addReps', 'Add reps')}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setGuideAction({ mode: 'replace', existing: entry });
-                        if (entry.view !== 'wrist') setView(entry.view);
-                        if (entry.guide.kind === 'camera') {
-                          setJoint(entry.guide.joint);
-                        }
-                        fileInputRef.current?.click();
-                      }}
-                    >
-                      {t('repCounting.guide.replace', 'Replace')}
-                    </Button>
-                    {confirmDeleteId === entry.id ? (
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-destructive font-medium">
+                      {renderGuideFacts(facts)}
+                      {entry.reps_taught < 5 && (
+                        <div className="text-muted-foreground">
                           {t(
-                            'repCounting.guide.confirmDelete',
-                            'Delete this movement guide?'
+                            'repCounting.guide.lowRepsHint',
+                            'Learned from only {{reps}} reps. Add reps to make it more reliable.',
+                            { reps: entry.reps_taught }
                           )}
-                        </span>
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          onClick={() => {
-                            setConfirmDeleteId(null);
-                            remove.mutate([entry.id]);
-                          }}
-                        >
-                          {t('common.delete', 'Delete')}
-                        </Button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setGuideAction({ mode: 'add', existing: entry });
+                          if (entry.view !== 'wrist') setView(entry.view);
+                          if (entry.guide.kind === 'camera') {
+                            setJoint(entry.guide.joint);
+                          }
+                          fileInputRef.current?.click();
+                        }}
+                      >
+                        {t('repCounting.guide.addReps', 'Add reps')}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setGuideAction({ mode: 'replace', existing: entry });
+                          if (entry.view !== 'wrist') setView(entry.view);
+                          if (entry.guide.kind === 'camera') {
+                            setJoint(entry.guide.joint);
+                          }
+                          fileInputRef.current?.click();
+                        }}
+                      >
+                        {t('repCounting.guide.replace', 'Replace')}
+                      </Button>
+                      {confirmDeleteId === entry.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-destructive font-medium">
+                            {t(
+                              'repCounting.guide.confirmDelete',
+                              'Delete this movement guide?'
+                            )}
+                          </span>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              remove.mutate([entry.id]);
+                            }}
+                          >
+                            {t('common.delete', 'Delete')}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            {t('common.cancel', 'Cancel')}
+                          </Button>
+                        </div>
+                      ) : (
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => setConfirmDeleteId(null)}
+                          onClick={() => setConfirmDeleteId(entry.id)}
                         >
-                          {t('common.cancel', 'Cancel')}
+                          {t('common.delete', 'Delete')}
                         </Button>
-                      </div>
-                    ) : (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setConfirmDeleteId(entry.id)}
-                      >
-                        {t('common.delete', 'Delete')}
-                      </Button>
-                    )}
+                      )}
+                    </div>
                   </div>
+                );
+              };
+              if (formExercise) {
+                return (
+                  <div className="space-y-2">
+                    {(['front', 'side'] as const).map((slotView) => {
+                      const entry = cameraGuides.find(
+                        (g) => g.view === slotView
+                      );
+                      if (entry) return renderEntryCard(entry);
+                      return (
+                        <div
+                          key={slotView}
+                          className="rounded border border-dashed px-2.5 py-2 text-xs text-muted-foreground"
+                        >
+                          {t(
+                            'repCounting.guide.angleNotTaught',
+                            '{{view}}: not taught yet',
+                            { view: viewName[slotView] }
+                          )}
+                        </div>
+                      );
+                    })}
+                    {cameraGuides
+                      .filter((g) => g.view === 'diagonal')
+                      .map(renderEntryCard)}
+                  </div>
+                );
+              }
+              if (cameraGuides.length === 0) {
+                return (
+                  <div className="rounded border border-dashed px-2.5 py-2 text-xs text-muted-foreground">
+                    {saved?.kind === 'camera'
+                      ? t(
+                          'repCounting.guide.summary',
+                          'Taught from {{count}} reps. Joint: {{joint}}. Filmed from: {{view}}.',
+                          {
+                            count: saved.reps,
+                            joint: jointName[saved.joint],
+                            view: viewName[saved.view],
+                          }
+                        )
+                      : t('repCounting.guide.noneYet', 'Not taught yet')}
+                  </div>
+                );
+              }
+              return (
+                <div className="space-y-2">
+                  {cameraGuides.map(renderEntryCard)}
                 </div>
               );
-            })}
-          </div>
-        )}
+            })()
+          )}
+        </div>
 
         {guideAction && (
           <div className="flex items-center justify-between rounded-md border bg-muted/40 px-3 py-2 text-xs">
@@ -880,25 +980,63 @@ export default function MovementGuideDialog({
           </div>
         )}
 
-        <label className="text-sm font-medium">
-          {t(
-            'repCounting.video.choose',
-            '{{count}} clear reps per angle are enough to start. 5 to 10 is better.',
-            { count: MIN_GUIDE_REPS }
-          )}
-          <Input
-            ref={fileInputRef}
-            type="file"
-            accept="video/*"
-            className="mt-1"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              // So the same file can be picked again after a failure.
-              e.target.value = '';
-              void choose(file);
-            }}
-          />
-        </label>
+        {guides.length > 0 && !result ? (
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {t('repCounting.video.addAnother', 'Add another video')}
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="video/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                void choose(file);
+              }}
+            />
+          </div>
+        ) : (
+          <div className="space-y-1">
+            <label className="text-sm font-medium block">
+              {t(
+                'repCounting.video.chooseReps',
+                '{{min}} clear reps per angle are enough to start. 5 to 10 is better.',
+                { min: MIN_GUIDE_REPS }
+              )}
+              <Input
+                ref={fileInputRef}
+                type="file"
+                accept="video/*"
+                className="mt-1"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  // So the same file can be picked again after a failure.
+                  e.target.value = '';
+                  void choose(file);
+                }}
+              />
+            </label>
+            {guides.length === 0 && (
+              <p className="text-xs text-muted-foreground">
+                {formExercise
+                  ? t(
+                      'repCounting.video.whatItGivesForm',
+                      'Builds your rep-counting guide, plus live form checks and Play as live.'
+                    )
+                  : t(
+                      'repCounting.video.whatItGivesCount',
+                      'Builds your rep-counting guide.'
+                    )}
+              </p>
+            )}
+          </div>
+        )}
         {progress !== null && (
           <p className="text-sm" role="status">
             {t('repCounting.video.reading', 'Reading video… {{percent}}%', {
@@ -982,6 +1120,7 @@ export default function MovementGuideDialog({
                         // Ignore storage errors.
                       }
                       setNoticeAccepted(true);
+                      if (liveRequested) startLive();
                     }}
                   >
                     {t('repCounting.form.safetyNotice.confirm', 'Got it')}
@@ -991,6 +1130,7 @@ export default function MovementGuideDialog({
                     size="sm"
                     onClick={() => {
                       setNoticeDeclined(true);
+                      setLiveRequested(false);
                       setPlayAsLive(false);
                     }}
                   >
@@ -1001,25 +1141,34 @@ export default function MovementGuideDialog({
             )}
             {formExercise && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <Button
-                    variant={playAsLive ? 'default' : 'secondary'}
+                    variant="default"
                     size="sm"
                     onClick={() => {
                       if (!noticeAccepted) {
                         setNoticeDeclined(false);
+                        setLiveRequested(true);
                         return;
                       }
-                      const next = !playAsLive;
-                      setPlayAsLive(next);
-                      if (next) {
-                        replayRef.current?.reset(getReplayConfig());
-                        stepSimTo(playheadMs);
+                      if (playAsLive) {
+                        setPlayAsLive(false);
+                        video.current?.pause();
+                        return;
                       }
+                      startLive();
                     }}
                   >
-                    {t('repCounting.review.playAsLive', 'Play as live')}
+                    {playAsLive
+                      ? t('repCounting.review.stopLive', 'Stop live view')
+                      : t('repCounting.review.playAsLive', 'Play as live')}
                   </Button>
+                  <span className="text-muted-foreground">
+                    {t(
+                      'repCounting.review.playAsLiveDesc',
+                      'Replays your video with the live rep count and form checks'
+                    )}
+                  </span>
                   <label className="flex items-center gap-1.5">
                     <input
                       type="checkbox"
@@ -1126,12 +1275,7 @@ export default function MovementGuideDialog({
                     key={part.startMs}
                     size="sm"
                     variant={selectedPartIdx === idx ? 'default' : 'outline'}
-                    onClick={() => {
-                      setSelectedPartIdx(idx);
-                      setView(part.suggestedView);
-                      setEdited(null);
-                      seek(part.startMs);
-                    }}
+                    onClick={() => selectPart(idx)}
                   >
                     {t(
                       'repCounting.review.anglePart',
@@ -1421,6 +1565,43 @@ export default function MovementGuideDialog({
                     {t('common.cancel', 'Cancel')}
                   </Button>
                 </div>
+              </div>
+            )}
+            {savedFeedback && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs"
+                role="status"
+              >
+                <span className="font-medium">{savedFeedback.text}</span>
+                {(() => {
+                  const nextIdx = angleParts.findIndex(
+                    (part, idx) =>
+                      idx !== selectedPartIdx &&
+                      part.suggestedView !== savedFeedback.view &&
+                      !cameraGuides.some((g) => g.view === part.suggestedView)
+                  );
+                  if (nextIdx === -1) return null;
+                  const nextView = angleParts[nextIdx]?.suggestedView;
+                  if (!nextView) return null;
+                  return (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setSavedFeedback(null);
+                        selectPart(nextIdx);
+                      }}
+                    >
+                      {t(
+                        'repCounting.review.nowSaveView',
+                        'Now save {{view}}',
+                        {
+                          view: viewName[nextView],
+                        }
+                      )}
+                    </Button>
+                  );
+                })()}
               </div>
             )}
             <div className="flex flex-wrap justify-end gap-2">

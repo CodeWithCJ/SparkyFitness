@@ -1,6 +1,7 @@
 import { formatLocalizedNumber } from '../localization/i18n';
 import {
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -148,6 +149,11 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const [playAsLive, setPlayAsLive] = useState(false);
   const [safetyModalOpen, setSafetyModalOpen] = useState(false);
   const [selectedPartIdx, setSelectedPartIdx] = useState(0);
+  const [savedNote, setSavedNote] = useState<{
+    view: CameraView;
+    nextIdx: number;
+  } | null>(null);
+  const [savedViews, setSavedViews] = useState<CameraView[]>([]);
   const activePart =
     angleParts.length > 1
       ? (angleParts[selectedPartIdx] ?? angleParts[0])
@@ -272,27 +278,28 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     created.muted = true;
   });
 
+  // An effect event, so a new frame does not stop and restart the video.
+  const followVideo = useEffectEvent(() => {
+    const now = player.currentTime * 1000;
+    const clamped = now >= end ? start : now;
+    if (now >= end) {
+      seekVideo(player, start);
+      player.play();
+    }
+    setPlayhead(clamped);
+    if (playAsLive) stepSimTo(clamped, true);
+  });
+
   // With a video it keeps the time, so the dots and the graph follow it.
   useEffect(() => {
     if (!playing || !videoUri) return;
     playVideo(player, slow ? 0.5 : 1);
-    const timer = setInterval(() => {
-      const now = player.currentTime * 1000;
-      const clamped = now >= end ? start : now;
-      if (now >= end) {
-        seekVideo(player, start);
-        player.play();
-      }
-      setPlayhead(clamped);
-      if (playAsLive) {
-        stepSimTo(clamped, true);
-      }
-    }, TICK_MS);
+    const timer = setInterval(() => followVideo(), TICK_MS);
     return () => {
       clearInterval(timer);
       player.pause();
     };
-  });
+  }, [playing, slow, player, videoUri]);
 
   useEffect(() => () => stopFormSpeech(), []);
 
@@ -308,6 +315,13 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     setPlayhead(next);
     if (videoUri) seekVideo(player, next);
     if (playAsLive) stepSimTo(next, false);
+  };
+
+  const startLive = () => {
+    seek(start);
+    setPlayAsLive(true);
+    replayRef.current?.reset(getReplayConfig());
+    setPlaying(true);
   };
 
   const graphWidth = width - 32;
@@ -371,7 +385,20 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
           }),
         });
       }
-      navigation.goBack();
+      // A video with another angle not saved yet stays open, so the same
+      // video can save the next part without picking it again.
+      const doneViews = [...savedViews, view];
+      const nextIdx = angleParts.findIndex(
+        (part, idx) =>
+          idx !== selectedPartIdx && !doneViews.includes(part.suggestedView)
+      );
+      if (nextIdx === -1) {
+        navigation.goBack();
+        return;
+      }
+      setSavedViews(doneViews);
+      setSavedNote({ view, nextIdx });
+      if (recording) holdRecording({ ...recording, confirmedReps: null });
     } catch (error) {
       addLog(`Saving a movement guide failed: ${String(error)}`, 'ERROR');
       Toast.show({
@@ -381,6 +408,22 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
         }),
       });
     }
+  };
+
+  const partViewLabel = (v: CameraView) =>
+    v === 'diagonal'
+      ? t('repCounting.view.diagonal', { defaultValue: 'Diagonal' })
+      : getFormViewLabel(v, t);
+
+  const selectPart = (idx: number) => {
+    const part = angleParts[idx];
+    if (!part) return;
+    setSelectedPartIdx(idx);
+    setView(part.suggestedView);
+    setEdited(null);
+    setTrueCount(null);
+    setPlayhead(part.startMs);
+    if (videoUri) seekVideo(player, part.startMs);
   };
 
   const onSave = async () => {
@@ -399,9 +442,9 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
         type: 'error',
         text1:
           result.problem === 'too_few_reps'
-            ? t('repCounting.review.tooFew', {
-                count: MIN_GUIDE_REPS,
-                defaultValue: 'At least {{count}} clear reps are needed',
+            ? t('repCounting.review.tooFewReps', {
+                min: MIN_GUIDE_REPS,
+                defaultValue: 'At least {{min}} clear reps are needed',
               })
             : t('repCounting.review.tooSmall', {
                 defaultValue: 'That joint barely moved',
@@ -535,9 +578,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
         onAcknowledge={() => {
           setFormSafetyNoticeVersion(FORM_SAFETY_NOTICE_VERSION);
           setSafetyModalOpen(false);
-          setPlayAsLive(true);
-          replayRef.current?.reset(getReplayConfig());
-          stepSimTo(playhead, false);
+          startLive();
         }}
         onDecline={() => {
           setFormCuesEnabled(false);
@@ -604,11 +645,12 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
               </Button>
               {formExercise && (
                 <Button
-                  variant={playAsLive ? 'primary' : 'secondary'}
+                  variant="primary"
                   className="px-4 py-2"
                   onPress={() => {
                     if (playAsLive) {
                       setPlayAsLive(false);
+                      setPlaying(false);
                       stopFormSpeech();
                       return;
                     }
@@ -616,14 +658,16 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                       setSafetyModalOpen(true);
                       return;
                     }
-                    setPlayAsLive(true);
-                    replayRef.current?.reset(getReplayConfig());
-                    stepSimTo(playhead, false);
+                    startLive();
                   }}
                 >
-                  {t('repCounting.review.playAsLive', {
-                    defaultValue: 'Play as live',
-                  })}
+                  {playAsLive
+                    ? t('repCounting.review.stopLive', {
+                        defaultValue: 'Stop live view',
+                      })
+                    : t('repCounting.review.playAsLive', {
+                        defaultValue: 'Play as live',
+                      })}
                 </Button>
               )}
             </View>
@@ -700,13 +744,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
               {angleParts.map((part, idx) => (
                 <Pressable
                   key={part.startMs}
-                  onPress={() => {
-                    setSelectedPartIdx(idx);
-                    setView(part.suggestedView);
-                    setEdited(null);
-                    setPlayhead(part.startMs);
-                    if (videoUri) seekVideo(player, part.startMs);
-                  }}
+                  onPress={() => selectPart(idx)}
                   className={`px-3 py-1.5 rounded-full ${
                     selectedPartIdx === idx ? 'bg-accent-fill' : 'bg-background'
                   }`}
@@ -1069,6 +1107,33 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
           <Text className="text-text-secondary text-xs text-center">
             {safetyCopy.shortLine}
           </Text>
+        )}
+        {savedNote && (
+          <View className="bg-raised border border-border rounded-xl p-3 gap-2">
+            <Text className="text-text-success text-sm font-semibold">
+              {t('repCounting.review.savedView', {
+                defaultValue: 'Saved {{view}} guide.',
+                view: partViewLabel(savedNote.view),
+              })}
+            </Text>
+            {angleParts[savedNote.nextIdx] && (
+              <Button
+                variant="secondary"
+                onPress={() => {
+                  const idx = savedNote.nextIdx;
+                  setSavedNote(null);
+                  selectPart(idx);
+                }}
+              >
+                {t('repCounting.review.nowSaveView', {
+                  defaultValue: 'Now save {{view}}',
+                  view: partViewLabel(
+                    angleParts[savedNote.nextIdx]!.suggestedView
+                  ),
+                })}
+              </Button>
+            )}
+          </View>
         )}
         <Button
           variant="primary"

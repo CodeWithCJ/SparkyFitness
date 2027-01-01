@@ -16302,12 +16302,15 @@
       "tooLong": "Trim the video to 2 minutes.",
       "cannotOpen": "This browser can't open this video. Use the app or an MP4.",
       "failed": "That video could not be read in this browser.",
-      "choose": "{{count}} clear reps per angle are enough to start. 5 to 10 is better.",
+      "chooseReps": "{{min}} clear reps per angle are enough to start. 5 to 10 is better.",
+      "addAnother": "Add another video",
+      "whatItGivesForm": "Builds your rep-counting guide, plus live form checks and Play as live.",
+      "whatItGivesCount": "Builds your rep-counting guide.",
       "reading": "Reading video… {{percent}}%"
     },
     "counting": "reps",
     "review": {
-      "tooFew": "At least {{count}} clear reps are needed",
+      "tooFewReps": "At least {{min}} clear reps are needed",
       "tooSmall": "That joint barely moved",
       "saveFailed": "Could not save the guide",
       "position": "Position in the video",
@@ -16322,6 +16325,10 @@
       "counted": "We counted {{count}} reps. Is that right?",
       "adjust": "Adjust",
       "playAsLive": "Play as live",
+      "stopLive": "Stop live view",
+      "playAsLiveDesc": "Replays your video with the live rep count and form checks",
+      "savedView": "Saved {{view}} guide.",
+      "nowSaveView": "Now save {{view}}",
       "slowMotion": "Was this slow motion?",
       "twoAnglesTitle": "This video shows more than one camera angle. Pick one part to save:",
       "anglePart": "Part {{num}} ({{view}})"
@@ -16329,12 +16336,17 @@
     "guide": {
       "titleFor": "Movement guide for {{name}}",
       "privacyWeb": "Your video stays in this browser. It is not uploaded or kept. Only use videos you may use.",
-      "saved": "A saved guide is in use.",
+      "savedSection": "Saved movement",
+      "loading": "Loading saved movement…",
+      "loadError": "Could not load saved movement.",
+      "angleNotTaught": "{{view}}: not taught yet",
+      "noneYet": "Not taught yet",
+      "taughtMark": "Movement taught",
       "reset": "Reset to default",
       "title": "Movement guide",
       "summary": "Taught from {{count}} reps. Joint: {{joint}}. Filmed from: {{view}}.",
       "learned": "{{count}} reps",
-      "lowRepsHint": "Learned from only {{count}} reps. Add reps to make it more reliable.",
+      "lowRepsHint": "Learned from only {{reps}} reps. Add reps to make it more reliable.",
       "savedCountingOnly": "Saved for counting. Not enough clear reps for form checks.",
       "factDepth": "Depth: hips drop {{usual}}% of their standing height (varied by {{varied}}%)",
       "factPace": "Pace: {{lower}}s down, {{lift}}s up",
@@ -16419,7 +16431,8 @@
     "view": {
       "front": "Front",
       "diagonal": "Diagonal",
-      "side": "Side"
+      "side": "Side",
+      "wrist": "Watch"
     },
     "export": {
       "title": "Export recording"

@@ -1,6 +1,7 @@
 import { useState, useMemo, lazy, Suspense } from 'react';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
+import { useAllMovementGuides } from '@/hooks/Exercises/useMovementGuides';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -132,6 +133,25 @@ const ExerciseDatabaseManager = () => {
   const { isActingOnBehalf } = useActiveUser();
   // Guides describe the owner's body, so no one acting for them sees this.
   const canUseMovementGuides = !isActingOnBehalf && isEnabled('repCounting');
+  const { data: allMovementGuidesData } =
+    useAllMovementGuides(canUseMovementGuides);
+  const movementGuidesByExercise = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (!canUseMovementGuides) return map;
+    const viewLabels: Record<string, string> = {
+      front: t('repCounting.view.front', 'Front'),
+      side: t('repCounting.view.side', 'Side'),
+      diagonal: t('repCounting.view.diagonal', 'Diagonal'),
+      wrist: t('repCounting.view.wrist', 'Watch'),
+    };
+    for (const g of allMovementGuidesData?.guides ?? []) {
+      const list = map.get(g.exercise_id) ?? [];
+      const label = viewLabels[g.view] ?? g.view;
+      if (!list.includes(label)) list.push(label);
+      map.set(g.exercise_id, list);
+    }
+    return map;
+  }, [allMovementGuidesData?.guides, canUseMovementGuides, t]);
   const [guideExercise, setGuideExercise] = useState<{
     id: string;
     name: string;
@@ -277,6 +297,18 @@ const ExerciseDatabaseManager = () => {
               <div className="flex flex-col">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="font-semibold text-sm">{exercise.name}</span>
+                  {canUseMovementGuides &&
+                    (movementGuidesByExercise.get(exercise.id)?.length ?? 0) >
+                      0 && (
+                      <span
+                        title={movementGuidesByExercise
+                          .get(exercise.id)
+                          ?.join(', ')}
+                        className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300"
+                      >
+                        {t('repCounting.guide.taughtMark', 'Movement taught')}
+                      </span>
+                    )}
                   {exercise.tags
                     ?.filter(
                       (tag) =>
@@ -462,6 +494,7 @@ const ExerciseDatabaseManager = () => {
     ],
     [
       t,
+      movementGuidesByExercise,
       user?.id,
       energyUnit,
       convertEnergy,

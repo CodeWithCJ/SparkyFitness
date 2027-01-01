@@ -1,11 +1,12 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { PoseFrame, PoseLandmark } from '@workspace/shared';
 import MovementReviewScreen from '../../src/screens/MovementReviewScreen';
 import { holdRecording } from '../../src/services/repRecordingHolder';
 import { initializeI18n } from '../../src/localization/i18n';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
+import { FORM_SAFETY_NOTICE_VERSION } from '../../src/utils/formFeedbackCopy';
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
 const mockMutateAsync = jest.fn();
@@ -120,13 +121,16 @@ function makeTwoPartRecording(): PoseFrame[] {
 }
 
 type Props = RootStackScreenProps<'MovementReview'>;
-const renderReview = (params?: Partial<Props['route']['params']>) =>
+const renderReview = (
+  params?: Partial<Props['route']['params']>,
+  goBack = jest.fn()
+) =>
   render(
     <MovementReviewScreen
       navigation={
         {
           navigate: jest.fn(),
-          goBack: jest.fn(),
+          goBack,
         } as unknown as Props['navigation']
       }
       route={
@@ -226,4 +230,52 @@ it('starts Add reps on a Front card as Front and prompts to replace when joint d
     expect.any(Array)
   );
   expect(mockMutateAsync).not.toHaveBeenCalled();
+});
+
+it('plays the live view without stopping the video on every frame', () => {
+  jest.useFakeTimers();
+  try {
+    useAppPreferencesStore
+      .getState()
+      .setFormSafetyNoticeVersion(FORM_SAFETY_NOTICE_VERSION);
+    renderReview();
+    fireEvent.press(screen.getByText('Play as live'));
+    expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+
+    for (let tick = 1; tick <= 20; tick += 1) {
+      mockPlayer.currentTime = tick * 0.2;
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+    }
+    expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+    expect(mockPlayer.pause).not.toHaveBeenCalled();
+    // 4 seconds in, the first made-up rep is done.
+    expect(screen.getByText(/1 reps/)).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Stop live view'));
+    expect(mockPlayer.pause).toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('stays open to save the other angle, then leaves', async () => {
+  const goBack = jest.fn();
+  mockMutateAsync.mockResolvedValue({});
+  renderReview({}, goBack);
+
+  await act(async () => {
+    fireEvent.press(screen.getByText('Save as my guide'));
+  });
+  expect(mockMutateAsync).toHaveBeenCalledTimes(1);
+  expect(goBack).not.toHaveBeenCalled();
+
+  fireEvent.press(screen.getByText('Now save Side'));
+  await act(async () => {
+    fireEvent.press(screen.getByText('Save as my guide'));
+  });
+  expect(mockMutateAsync).toHaveBeenCalledTimes(2);
+  expect(mockMutateAsync.mock.calls[1][0].view).toBe('side');
+  expect(goBack).toHaveBeenCalledTimes(1);
 });

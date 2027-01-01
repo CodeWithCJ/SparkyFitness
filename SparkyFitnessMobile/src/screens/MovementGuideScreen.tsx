@@ -271,10 +271,10 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
                   defaultValue_other: '{{count}} angle guides saved',
                   count: cameraGuides.length,
                 })
-              : t('repCounting.guide.notTaught', {
-                  count: MIN_GUIDE_REPS,
+              : t('repCounting.guide.notTaughtYet', {
+                  min: MIN_GUIDE_REPS,
                   defaultValue:
-                    'Not taught yet. {{count}} clear reps per angle are enough to start. 5 to 10 is better.',
+                    'Not taught yet. {{min}} clear reps per angle are enough to start. 5 to 10 is better.',
                 })}
           </Text>
           {formGuideOutdatedBanner && (
@@ -439,9 +439,9 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
                 {entry.reps_taught < 5 && (
                   <Text className="text-text-secondary text-xs">
                     {t('repCounting.guide.lowRepsHint', {
-                      count: entry.reps_taught,
+                      reps: entry.reps_taught,
                       defaultValue:
-                        'Learned from only {{count}} reps. Add reps to make it more reliable.',
+                        'Learned from only {{reps}} reps. Add reps to make it more reliable.',
                     })}
                   </Text>
                 )}

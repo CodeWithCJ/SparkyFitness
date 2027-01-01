@@ -16584,7 +16584,7 @@
       "slowing": "last reps slower"
     },
     "review": {
-      "tooFew": "At least {{count}} clear reps are needed",
+      "tooFewReps": "At least {{min}} clear reps are needed",
       "tooSmall": "That joint barely moved",
       "saveFailed": "Could not save. Try again.",
       "title": "Review movement",
@@ -16614,6 +16614,9 @@
       "oldGuide": "Previous",
       "newGuide": "New",
       "savedAsNewAngle": "Saved as a new {{view}} guide",
+      "savedView": "Saved {{view}} guide.",
+      "stopLive": "Stop live view",
+      "nowSaveView": "Now save {{view}}",
       "jointDiffersTitle": "Different joint selected",
       "jointDiffersBody": "This recording watches a different joint than your saved guide. Replace the old guide instead?"
     },
@@ -16647,9 +16650,9 @@
       "camera": "Camera guide",
       "learned_one": "Learned from {{count}} rep",
       "learned_other": "Learned from {{count}} reps",
-      "lowRepsHint": "Learned from only {{count}} reps. Add reps to make it more reliable.",
+      "lowRepsHint": "Learned from only {{reps}} reps. Add reps to make it more reliable.",
       "savedCountingOnly": "Saved for counting. Not enough clear reps for form checks.",
-      "notTaught": "Not taught yet. {{count}} clear reps per angle are enough to start. 5 to 10 is better.",
+      "notTaughtYet": "Not taught yet. {{min}} clear reps per angle are enough to start. 5 to 10 is better.",
       "record": "Record",
       "pickVideo": "Pick video",
       "privacy": "Videos stay on this phone and are not kept by SparkyFitness. Only the movement guide is saved. Only use videos you may use.",
