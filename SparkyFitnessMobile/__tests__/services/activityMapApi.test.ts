@@ -34,6 +34,8 @@ describe('fetchActivityMap', () => {
   });
 
   it('sends every page to the server active at the start', async () => {
+    mockFetch.mockClear();
+    mockServer.mockClear();
     const first = { id: 'a', url: 'https://a.example' };
     mockServer
       .mockResolvedValueOnce(first)
