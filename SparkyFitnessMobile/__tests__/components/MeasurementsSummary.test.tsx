@@ -85,6 +85,66 @@ describe('MeasurementsSummary', () => {
     expect(toJSON()).toBeNull();
   });
 
+  test('renders a blood pressure tile from a reading, even with no other measurements', () => {
+    const { getByText } = render(
+      <MeasurementsSummary
+        measurements={undefined}
+        bloodPressureReadings={[{ systolic: 128, diastolic: 82 }]}
+      />
+    );
+    expect(getByText('Blood pressure')).toBeTruthy();
+    expect(getByText('128/82')).toBeTruthy();
+  });
+
+  test('renders a separate tile for each blood pressure reading, not an average', () => {
+    const { getByTestId, getAllByText } = render(
+      <MeasurementsSummary
+        measurements={undefined}
+        bloodPressureReadings={[
+          { systolic: 120, diastolic: 80 },
+          { systolic: 130, diastolic: 85 },
+        ]}
+      />
+    );
+    expect(getByTestId('measurement-tile-blood_pressure-0')).toBeTruthy();
+    expect(getByTestId('measurement-tile-blood_pressure-1')).toBeTruthy();
+    expect(getAllByText('Blood pressure')).toHaveLength(2);
+    expect(getAllByText('120/80')).toHaveLength(1);
+    expect(getAllByText('130/85')).toHaveLength(1);
+  });
+
+  test('pressing the blood pressure tile calls onPressBloodPressure, not the grid onPress', () => {
+    const onPress = jest.fn();
+    const onPressBloodPressure = jest.fn();
+    const { getByTestId, getByRole } = render(
+      <MeasurementsSummary
+        measurements={{ entry_date: '2024-06-15', weight: 75 }}
+        bloodPressureReadings={[{ systolic: 128, diastolic: 82 }]}
+        onPress={onPress}
+        onPressBloodPressure={onPressBloodPressure}
+      />
+    );
+    fireEvent.press(getByTestId('measurement-tile-blood_pressure-1'));
+    expect(onPressBloodPressure).toHaveBeenCalledTimes(1);
+    expect(onPress).not.toHaveBeenCalled();
+
+    fireEvent.press(getByRole('button', { name: 'Edit measurements' }));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  test('falls back to the grid onPress when onPressBloodPressure is not supplied', () => {
+    const onPress = jest.fn();
+    const { getByTestId } = render(
+      <MeasurementsSummary
+        measurements={undefined}
+        bloodPressureReadings={[{ systolic: 128, diastolic: 82 }]}
+        onPress={onPress}
+      />
+    );
+    fireEvent.press(getByTestId('measurement-tile-blood_pressure-0'));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
   test('renders built-in measurement rows', () => {
     const { getByText } = render(
       <MeasurementsSummary

@@ -18,6 +18,7 @@ import {
 } from '../../src/hooks';
 import { useMeasurements } from '../../src/hooks/useMeasurements';
 import { useCustomMeasurementsByDate } from '../../src/hooks/useCustomMeasurements';
+import { useBloodPressureRange } from '../../src/hooks/useBloodPressure';
 import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
 import { useSleepDay } from '../../src/hooks/useSleepDay';
 import { getTodayDate } from '../../src/utils/dateUtils';
@@ -108,6 +109,13 @@ jest.mock('../../src/hooks/useRoutines', () => ({
   })),
   useSetRoutineDone: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
   routinesQueryKeyRoot: ['routines'],
+}));
+
+jest.mock('../../src/hooks/useBloodPressure', () => ({
+  useBloodPressureRange: jest.fn(() => ({
+    readings: [],
+    refetch: jest.fn().mockResolvedValue(undefined),
+  })),
 }));
 
 // Keep the sleep read independent of the UI fixture. The real
@@ -332,10 +340,17 @@ jest.mock('../../src/components/ExerciseSummary', () => {
 });
 
 jest.mock('../../src/components/MeasurementsSummary', () => {
-  const { View } = require('react-native');
+  const { View, Pressable } = require('react-native');
   return {
     __esModule: true,
-    default: () => <View testID="measurements-summary" />,
+    default: (props: { onPressBloodPressure?: () => void }) => (
+      <View testID="measurements-summary">
+        <Pressable
+          testID="measurements-summary-blood-pressure"
+          onPress={props.onPressBloodPressure}
+        />
+      </View>
+    ),
   };
 });
 
@@ -380,6 +395,9 @@ const mockUseCustomMeasurementsByDate =
   useCustomMeasurementsByDate as jest.MockedFunction<
     typeof useCustomMeasurementsByDate
   >;
+const mockUseBloodPressureRange = useBloodPressureRange as jest.MockedFunction<
+  typeof useBloodPressureRange
+>;
 const mockUseNativeIOSTabsActive =
   useNativeIOSTabsActive as jest.MockedFunction<typeof useNativeIOSTabsActive>;
 const mockSetNativeHeaderDatePickerOptions =
@@ -431,6 +449,7 @@ const buildFoodEntry = (id: string): FoodEntry => ({
 const refetchSummary = jest.fn();
 const refetchMeasurements = jest.fn();
 const refetchCustomMeasurements = jest.fn();
+const refetchBloodPressure = jest.fn();
 const refetchCustomNutrients = jest.fn();
 const refetchNutrientPrefs = jest.fn();
 const refetchSleep = jest.fn();
@@ -489,6 +508,10 @@ const configureOnlineData = (
     data: [],
     refetch: refetchCustomMeasurements,
   } as ReturnType<typeof useCustomMeasurementsByDate>);
+  mockUseBloodPressureRange.mockReturnValue({
+    readings: [],
+    refetch: refetchBloodPressure,
+  } as unknown as ReturnType<typeof useBloodPressureRange>);
   mockUseCustomNutrients.mockReturnValue({
     customNutrients: [],
     refetch: refetchCustomNutrients,
@@ -703,6 +726,31 @@ describe('DiaryScreen manual copy of a raw data series', () => {
   });
 });
 
+describe('DiaryScreen blood pressure tile', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockHiddenCategories = new Set();
+    useDiaryDateStore.setState({
+      selectedDate: '2024-06-15',
+      lastKnownToday: getTodayDate(),
+    });
+    configureConnection(true);
+    mockUseNativeIOSTabsActive.mockReturnValue(false);
+    configureFamilyUsers([]);
+    configureOnlineData();
+    mockUseBloodPressureRange.mockReturnValue({
+      readings: [{ systolic: 128, diastolic: 82 }],
+      refetch: jest.fn().mockResolvedValue(undefined),
+    } as unknown as ReturnType<typeof useBloodPressureRange>);
+  });
+
+  test('tapping it navigates to the Blood pressure screen', () => {
+    const { getByTestId } = renderScreen();
+    fireEvent.press(getByTestId('measurements-summary-blood-pressure'));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('BloodPressure');
+  });
+});
+
 describe('DiaryScreen custom queries', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -772,6 +820,7 @@ describe('DiaryScreen custom queries', () => {
     expect(refetchSummary).toHaveBeenCalledTimes(1);
     expect(refetchMeasurements).toHaveBeenCalledTimes(1);
     expect(refetchCustomMeasurements).toHaveBeenCalledTimes(1);
+    expect(refetchBloodPressure).toHaveBeenCalledTimes(1);
     expect(refetchCustomNutrients).toHaveBeenCalledTimes(1);
     expect(refetchNutrientPrefs).toHaveBeenCalledTimes(1);
   });

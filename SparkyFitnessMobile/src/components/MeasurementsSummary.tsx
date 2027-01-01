@@ -15,7 +15,11 @@ import type { CustomMeasurementEntry } from '../types/customMeasurements';
 import { isManualSource } from '../utils/customMeasurementsForm';
 import { formatLocalizedNumber } from '../localization';
 import { formatEnergy } from '../utils/energyUnit';
-import { isRawSeriesCategory, type EnergyUnit } from '@workspace/shared';
+import {
+  isRawSeriesCategory,
+  type BloodPressureReading,
+  type EnergyUnit,
+} from '@workspace/shared';
 
 interface MeasurementsSummaryProps {
   measurements: CheckInMeasurement | undefined;
@@ -25,6 +29,8 @@ interface MeasurementsSummaryProps {
   heightMode?: 'cm' | 'inches' | 'ft_in';
   onPress?: () => void;
   customMeasurements?: CustomMeasurementEntry[];
+  bloodPressureReadings?: readonly BloodPressureReading[];
+  onPressBloodPressure?: () => void;
 }
 
 const ICON_SIZE = 56;
@@ -69,6 +75,8 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
   heightMode = 'cm',
   onPress,
   customMeasurements,
+  bloodPressureReadings,
+  onPressBloodPressure,
 }) => {
   const [accentPrimary, iconColor] = useCSSVariable([
     '--color-accent-primary',
@@ -79,7 +87,11 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
   const { width, fontScale } = useWindowDimensions();
   const [gridWidth, setGridWidth] = useState(0);
 
-  if (!measurements && (!customMeasurements || customMeasurements.length === 0))
+  if (
+    !measurements &&
+    (!customMeasurements || customMeasurements.length === 0) &&
+    (!bloodPressureReadings || bloodPressureReadings.length === 0)
+  )
     return null;
 
   const localizedMeasurement = (
@@ -122,6 +134,17 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
       label: localizedMeasurement('weight'),
       value: formatWeightDisplay(measurements.weight, weightMode, formatNumber),
     });
+  if (bloodPressureReadings) {
+    for (const reading of bloodPressureReadings) {
+      rows.push({
+        kind: 'blood_pressure',
+        label: t('measurements.fields.bloodPressure', {
+          defaultValue: 'Blood pressure',
+        }),
+        value: `${formatNumber(reading.systolic)}/${formatNumber(reading.diastolic)}`,
+      });
+    }
+  }
   if (measurements?.body_fat_percentage != null)
     rows.push({
       kind: 'body_fat_percentage',
@@ -240,13 +263,15 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
   const tiles = rows.map((row, idx) => {
     const IconComponent =
       row.kind !== 'custom' ? MeasurementIcons[row.kind] : null;
-    const key = row.kind === 'custom' ? `custom-${idx}` : row.kind;
-    return (
-      <View
-        key={key}
-        testID={`measurement-tile-${key}`}
-        className={`mb-2 bg-surface rounded-xl p-3 shadow-sm items-center gap-2 ${twoColumns ? 'w-[48%]' : 'w-full'} ${iconAbove ? 'flex-col' : 'flex-row'}`}
-      >
+    const key =
+      row.kind === 'custom' || row.kind === 'blood_pressure'
+        ? `${row.kind}-${idx}`
+        : row.kind;
+    const iconName =
+      row.kind === 'blood_pressure' ? 'blood-pressure' : 'chart-bar';
+    const tileClassName = `mb-2 bg-surface rounded-xl p-3 shadow-sm items-center gap-2 ${twoColumns ? 'w-[48%]' : 'w-full'} ${iconAbove ? 'flex-col' : 'flex-row'}`;
+    const tileContent = (
+      <>
         {IconComponent ? (
           <IconComponent
             size={iconSize}
@@ -254,7 +279,7 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
             accentColor={accentPrimary}
           />
         ) : (
-          <Icon name="chart-bar" size={32} color={accentPrimary} />
+          <Icon name={iconName} size={32} color={accentPrimary} />
         )}
         <View className={iconAbove ? 'w-full' : 'flex-1'}>
           <Text className="text-center text-lg font-bold text-text-primary">
@@ -264,6 +289,31 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
             {row.label}
           </Text>
         </View>
+      </>
+    );
+    if (row.kind === 'blood_pressure' && onPressBloodPressure) {
+      return (
+        <Pressable
+          key={key}
+          testID={`measurement-tile-${key}`}
+          accessibilityRole="button"
+          accessibilityLabel={t('measurements.openBloodPressure', {
+            defaultValue: 'Open blood pressure',
+          })}
+          onPress={onPressBloodPressure}
+          className={tileClassName}
+        >
+          {tileContent}
+        </Pressable>
+      );
+    }
+    return (
+      <View
+        key={key}
+        testID={`measurement-tile-${key}`}
+        className={tileClassName}
+      >
+        {tileContent}
       </View>
     );
   });
