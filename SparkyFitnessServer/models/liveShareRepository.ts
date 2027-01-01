@@ -33,6 +33,10 @@ export async function createLiveShare(
   }
 ): Promise<{ id: string; expires_at: Date }> {
   return withTransaction({ targetUserId: userId }, async (client) => {
+    // One create at a time per owner, so two requests cannot both keep a link.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `live_share:${userId}`,
+    ]);
     await client.query(
       `DELETE FROM live_shares
         WHERE user_id = $1 AND (ended_at IS NULL OR expires_at <= now())`,
