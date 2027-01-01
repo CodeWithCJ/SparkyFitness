@@ -8,6 +8,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { useRef, useState } from 'react';
+import { createChatDrafts } from '@workspace/shared';
+import { generateClientId } from '@/utils/generateClientId';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -19,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import SparkyChatInterface from './SparkyChatInterface';
+import SparkyChatInterface, { type ChatDraft } from './SparkyChatInterface';
 import { useChatbotVisibility } from '@/contexts/ChatbotVisibilityContext';
 import {
   useAIServices,
@@ -27,18 +30,35 @@ import {
   useUserAIPreferences,
   useUpdateUserAIPreferences,
 } from '@/hooks/AI/useAIServiceSettings';
-import { useState } from 'react';
-import { useClearChatHistoryMutation } from '@/hooks/AI/useSparkyChat';
-import { rotateChatConversationId } from '@/utils/chatConversationId';
+import {
+  useCreateSparkyChat,
+  useDeleteSparkyChat,
+  useRenameSparkyChat,
+  useSparkyChatsQuery,
+} from '@/hooks/AI/useSparkyChats';
+import {
+  chatConversationKey,
+  rotateChatConversationId,
+} from '@/utils/chatConversationId';
+import { coachName } from '@/utils/coachLabels';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useAuth } from '@/hooks/useAuth';
-import { useCoachesAvailable } from '@/hooks/Coaches/useCoaches';
+import {
+  useClearCoachThread,
+  useCoachesAvailable,
+  useCoachSettings,
+} from '@/hooks/Coaches/useCoaches';
+import { ChatList } from '@/components/ai/ChatList';
 import { CoachThreadPicker } from '@/components/ai/CoachThreadPicker';
 
 import { useTranslation } from 'react-i18next';
+
+/** null is the original chat, undefined a new one without messages. */
+type ChatId = string | null | undefined;
+
 const SparkyChat = () => {
   const { t } = useTranslation();
-  const { isChatOpen, closeChat } = useChatbotVisibility();
+  const { isChatOpen, closeChat, activeCoachId } = useChatbotVisibility();
   const { user } = useAuth();
   const { activeUserId, isActingOnBehalf } = useActiveUser();
   const coachesAvailable = useCoachesAvailable();
@@ -48,16 +68,159 @@ const SparkyChat = () => {
   const { mutate: updatePreferences } = useUpdateUserAIPreferences();
   const [resetKey, setResetKey] = useState(0);
   const [isMinimized, setIsMinimized] = useState(false);
-  const { mutate: clearHistory, isPending: isClearing } =
-    useClearChatHistoryMutation();
 
-  const [confirmClear, setConfirmClear] = useState(false);
-  const handleClearHistory = () => setConfirmClear(true);
-  const clearConfirmed = () => {
-    clearHistory('all', {
+  const profileId = activeUserId ?? '';
+  const coachId = coachesAvailable ? activeCoachId : null;
+  const { data: coachSettings } = useCoachSettings();
+  const coach = coachSettings?.coaches.find((c) => c.id === coachId);
+  const {
+    data: chats = [],
+    isFetching: areChatsLoading,
+    isFetched: areChatsLoaded,
+  } = useSparkyChatsQuery(profileId, isChatOpen && !!profileId);
+
+  // The chat on screen. When the panel opens, and after a profile switch, it is
+  // the one used last; the original when there is none, or the list did not
+  // load. `visit` tells two new chats in a row apart.
+  const [opened, setOpened] = useState<{
+    profileId: string;
+    chatId: ChatId;
+    visit: number;
+  } | null>(null);
+  // Chosen again on opening: by then another device may have used another chat.
+  const [wasOpen, setWasOpen] = useState(isChatOpen);
+  if (wasOpen !== isChatOpen) {
+    setWasOpen(isChatOpen);
+    if (isChatOpen) setOpened(null);
+  }
+  const current = opened?.profileId === profileId ? opened : null;
+  if (!current && areChatsLoaded && !areChatsLoading) {
+    setOpened({ profileId, chatId: chats[0]?.id ?? null, visit: 0 });
+  }
+  // Starts the chat on screen afresh: one being saved for its first message is
+  // then no longer the one on screen.
+  const startAfresh = () =>
+    setOpened((prev) => prev && { ...prev, visit: prev.visit + 1 });
+  // As a coach's thread in between does.
+  const [shownCoachId, setShownCoachId] = useState(coachId);
+  if (shownCoachId !== coachId) {
+    setShownCoachId(coachId);
+    startAfresh();
+  }
+  const visit = current?.visit ?? 0;
+  const open = (chatId: ChatId) =>
+    setOpened({ profileId, chatId, visit: visit + 1 });
+  // How often each coach's thread was cleared: one on screen starts afresh.
+  const [clearings, setClearings] = useState<Record<string, number>>({});
+  const threadKey = [
+    visit,
+    profileId,
+    coachId,
+    coachId && clearings[coachId],
+  ].join(':');
+  const reload = () => setResetKey((prev) => prev + 1);
+  // What was typed but not sent stays with its thread until the page closes.
+  const [drafts] = useState(() => createChatDrafts<ChatDraft>());
+  const draftKey = (thread: { coachId: string } | { chatId: ChatId }) =>
+    JSON.stringify([profileId, thread]);
+  const shownDraftKey = draftKey(
+    coachId ? { coachId } : { chatId: current?.chatId }
+  );
+  const isNewChat = !coachId && current?.chatId === undefined;
+  const { mutateAsync: createChat } = useCreateSparkyChat(profileId);
+  // What is typed after a new chat's first message belongs to that chat, also
+  // when it is left before it has an ID.
+  const saving = useRef<{ chat: typeof current; draftKey: string }>(null);
+  const openDraftKey = () =>
+    isNewChat && current && saving.current?.chat === current
+      ? saving.current.draftKey
+      : shownDraftKey;
+  const startChat = async () => {
+    const save = { chat: current, draftKey: generateClientId() };
+    saving.current = save;
+    const settle = (chatId?: string) => {
+      if (saving.current === save) saving.current = null;
+      drafts.move(save.draftKey, draftKey({ chatId }));
+    };
+    let id: string;
+    try {
+      ({ id } = await createChat());
+    } catch (error) {
+      settle();
+      throw error;
+    }
+    settle(id);
+    // Unless another chat was opened meanwhile.
+    setOpened((prev) =>
+      prev === current ? { profileId, chatId: id, visit } : prev
+    );
+    return id;
+  };
+
+  const { mutate: renameChat } = useRenameSparkyChat(profileId);
+  const { mutate: deleteChat, isPending: isDeleting } =
+    useDeleteSparkyChat(profileId);
+  const { mutate: clearCoach, isPending: isClearing } =
+    useClearCoachThread(profileId);
+
+  // What the confirmation is about. It keeps its words while it fades out.
+  const [target, setTarget] = useState<
+    { coachId: string; name: string } | { chatId: string | null; name: string }
+  >();
+  const [isConfirming, setIsConfirming] = useState(false);
+  // The chat it names is not in the profile that was switched to.
+  const [confirmingFor, setConfirmingFor] = useState(profileId);
+  if (confirmingFor !== profileId) {
+    setConfirmingFor(profileId);
+    setIsConfirming(false);
+  }
+  const askToDelete = (chat: { id: string | null; title: string | null }) => {
+    setTarget({
+      chatId: chat.id,
+      name: chat.title ?? t('chat.list.untitled'),
+    });
+    setIsConfirming(true);
+  };
+  const handleClearChat = () => {
+    if (coachId) {
+      setTarget({
+        coachId,
+        name: coach ? coachName(t, coach.builtin_key, coach.name) : '',
+      });
+      setIsConfirming(true);
+    } else if (current?.chatId !== undefined) {
+      const id = current.chatId;
+      askToDelete(chats.find((chat) => chat.id === id) ?? { id, title: null });
+    }
+  };
+  const handleConfirmed = () => {
+    // The button can still be pressed while the question fades out.
+    if (!target || !isConfirming) return;
+    if ('coachId' in target) {
+      clearCoach(target.coachId, {
+        onSuccess: async () => {
+          await rotateChatConversationId(
+            chatConversationKey(profileId, target.coachId)
+          );
+          setClearings((prev) => ({
+            ...prev,
+            [target.coachId]: (prev[target.coachId] ?? 0) + 1,
+          }));
+        },
+      });
+      return;
+    }
+    const { chatId } = target;
+    deleteChat(chatId, {
       onSuccess: async () => {
-        await rotateChatConversationId(activeUserId ?? '');
-        setResetKey((prev) => prev + 1);
+        drafts.drop(draftKey({ chatId }));
+        await rotateChatConversationId(chatConversationKey(profileId, chatId));
+        // Unless another chat was opened meanwhile.
+        setOpened((prev) =>
+          prev?.profileId === profileId && prev.chatId === chatId
+            ? { profileId, chatId: undefined, visit: prev.visit + 1 }
+            : prev
+        );
       },
     });
   };
@@ -81,7 +244,8 @@ const SparkyChat = () => {
       auto_clear_history: preferences?.auto_clear_history || 'never',
     });
     // Reset chat since we're switching providers
-    setResetKey((prev) => prev + 1);
+    reload();
+    startAfresh();
   };
 
   const currentServiceId =
@@ -90,32 +254,44 @@ const SparkyChat = () => {
   // account's preferences, which after a switch are the family member's.
   const showServicePicker = !isActingOnBehalf && usableServices.length > 1;
 
-  const handleOpenChange = (open: boolean) => {
-    if (!open) {
+  const isCoachTarget = !!target && 'coachId' in target;
+
+  const handleOpenChange = (isOpen: boolean) => {
+    if (!isOpen) {
       closeChat();
     }
   };
 
   return (
     <>
-      <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
+      <AlertDialog open={isConfirming} onOpenChange={setIsConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('chat.clearConfirm.title')}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {isCoachTarget
+                ? t('chat.clearCoach.title')
+                : t('chat.deleteChat.title')}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {t('chat.clearConfirm.body')}
+              {isCoachTarget
+                ? t('chat.clearCoach.body', { name: target.name })
+                : t('chat.deleteChat.body', { name: target?.name })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>
-              {t('chat.clearConfirm.cancel')}
+              {isCoachTarget
+                ? t('chat.clearCoach.cancel')
+                : t('chat.deleteChat.cancel')}
             </AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground"
-              disabled={isClearing}
-              onClick={clearConfirmed}
+              disabled={isClearing || isDeleting}
+              onClick={handleConfirmed}
             >
-              {t('chat.clearConfirm.clear')}
+              {isCoachTarget
+                ? t('chat.clearCoach.clear')
+                : t('chat.deleteChat.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -189,12 +365,13 @@ const SparkyChat = () => {
                       <Button
                         variant="ghost"
                         size="icon"
-                        onClick={handleClearHistory}
-                        disabled={isClearing}
-                        aria-label={t(
-                          'chat.sparkyChat.clearChatHistory',
-                          'Clear chat history'
-                        )}
+                        onClick={handleClearChat}
+                        disabled={isNewChat || isClearing || isDeleting}
+                        aria-label={
+                          coachId
+                            ? t('chat.sparkyChat.clearCoachChat')
+                            : t('chat.sparkyChat.deleteChat')
+                        }
                         className="shrink-0"
                       >
                         <Trash2 className="h-5 w-5" />
@@ -231,6 +408,20 @@ const SparkyChat = () => {
                   </div>
                 </div>
                 {!isMinimized && coachesAvailable && <CoachThreadPicker />}
+                {!isMinimized && !coachId && current && (
+                  <ChatList
+                    chats={chats}
+                    openChat={
+                      isNewChat
+                        ? undefined
+                        : chats.find((chat) => chat.id === current.chatId)
+                    }
+                    onOpen={({ id }) => id !== current.chatId && open(id)}
+                    onNew={() => !isNewChat && open(undefined)}
+                    onRename={({ id }, title) => renameChat({ id, title })}
+                    onDelete={askToDelete}
+                  />
+                )}
               </div>
 
               {/* Keep the interface mounted when minimized so the conversation
@@ -241,10 +432,24 @@ const SparkyChat = () => {
                   isMinimized && 'hidden'
                 )}
               >
-                <SparkyChatInterface
-                  onClearChat={handleClearHistory}
-                  key={resetKey}
-                />
+                {coachId || current ? (
+                  <SparkyChatInterface
+                    key={`${resetKey}:${threadKey}`}
+                    chatId={current?.chatId}
+                    onStartChat={startChat}
+                    onReload={reload}
+                    takeDraft={() => drafts.take(openDraftKey())}
+                    keepDraft={(draft) => drafts.keep(openDraftKey(), draft)}
+                    onClearChat={handleClearChat}
+                  />
+                ) : (
+                  <p
+                    role="status"
+                    className="p-8 text-center text-sm text-muted-foreground"
+                  >
+                    {t('common.loading', 'Loading...')}
+                  </p>
+                )}
               </div>
             </div>
           </DialogPrimitive.Content>

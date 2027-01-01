@@ -7,9 +7,33 @@ Ask for a food, a workout, a measurement or an opinion on your data in plain wor
 1. Press the chat button in the bottom right corner, on any page.
 2. Type the request, or press the microphone and speak it.
 3. Read the answer. New entries are saved right away; before anything is replaced or deleted, choose **Allow** or **Deny** on the card.
-4. Press the trash icon to clear the thread.
+4. Press **New** to start another chat. The name beside it shows your earlier ones.
 
 If the reply says no AI service is set, check **Settings → Developer & Integrations → AI Service** for an active provider; that is the one thing to check.
+
+### Your chats
+
+The website and the app show the same chats, and Sparky opens the one you used last. A chat is named after its first message until you rename it.
+
+| Control | What it does |
+| --- | --- |
+| The chat's name | Lists your chats, the one used last first |
+| **New** | Opens an empty chat. It is saved with its first message |
+| **⋯** on a chat | **Rename** or **Delete** |
+| **Rename** | Opens a box with the chat's name |
+| **Chat name** | The name to give the chat |
+| **Save** | Keeps the new name |
+| **Cancel** in the rename box | Keeps the old name |
+| **Delete** | Asks whether to delete the chat |
+| **Delete** in the question | Removes the chat and its messages for good |
+| **Cancel** in the question | Keeps the chat |
+| Trash icon | Asks whether to delete the open chat, or in a coach's thread whether to clear it |
+| **Clear** in a coach's thread | Deletes the messages with that coach. The coach and its settings stay |
+| **Cancel** in a coach's thread | Keeps the messages |
+
+You can open another chat, or close Sparky, while an answer is being written. Sparky finishes it, and it is there when you come back. The stop button ends the answer and keeps what was written so far.
+
+What you typed but did not send stays with its chat while you look at another one. Reloading the page, or leaving Sparky in the app, discards it.
 
 ### Core AI Features
 
@@ -28,7 +52,7 @@ If the reply says no AI service is set, check **Settings → Developer & Integra
 - **Image Upload**: Send photos for food analysis
 - **Meal description**: Describe a meal in words (or dictate it on mobile) and review the estimate card before logging. See [Food Search](/features/food/food-search#describe-a-meal)
 - **Text Input**: Natural language food descriptions, questions, and commands
-- **History**: Persistent chat conversation history with session grouping
+- **History**: Every chat is kept until you delete it. See [Your chats](#your-chats)
 - **Metadata Storage**: Stores structured data like food options, exercise suggestions within chat history
 - **Settings**: Direct access to AI service configuration
 - **Chatbot tools** (web): choose which kinds of tools the assistant may use. While Medications is turned off on the website (**Settings → Features**), its chip is left out, with one "Some features are turned off · Manage" line. Only the chip leaves: your selection stays as it was, and turning Medications off does not take the assistant's medication tools away

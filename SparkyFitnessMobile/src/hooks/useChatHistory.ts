@@ -3,12 +3,14 @@ import {
   loadChatHistory,
   mapHistoryToInitialMessages,
 } from '../services/api/chatApi';
-import { chatHistoryQueryKey } from './queryKeys';
+import { chatThreadQueryKey } from './queryKeys';
 
 interface UseChatHistoryOptions {
   enabled?: boolean;
   /** A coach's thread (#2013); omitted or null is the main Sparky chat. */
   coachId?: string | null;
+  /** Null is the original chat, undefined one that is not saved yet. */
+  chatId: string | null | undefined;
 }
 
 /**
@@ -29,13 +31,12 @@ interface UseChatHistoryOptions {
 export function useChatHistory({
   enabled = true,
   coachId = null,
-}: UseChatHistoryOptions = {}) {
+  chatId,
+}: UseChatHistoryOptions) {
   return useQuery({
-    // The main thread keeps the root key; a coach's thread sits under it.
-    queryKey: coachId
-      ? [...chatHistoryQueryKey, 'coach', coachId]
-      : chatHistoryQueryKey,
-    queryFn: ({ signal }) => loadChatHistory(undefined, signal, coachId),
+    queryKey: chatThreadQueryKey(coachId, chatId),
+    queryFn: ({ signal }) =>
+      loadChatHistory(undefined, signal, coachId, chatId ?? null),
     enabled,
     staleTime: 0,
     gcTime: 0,

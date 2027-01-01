@@ -37,12 +37,16 @@ type InitialMessages = NonNullable<
 export const loadChatHistory = (
   serverConfig?: ServerConfig,
   signal?: AbortSignal,
-  coachId?: string | null
+  coachId?: string | null,
+  /** Omitted or null is the original chat. */
+  chatId?: string | null
 ): Promise<ChatHistoryEntry[]> =>
   apiFetch<ChatHistoryEntry[]>({
     endpoint: coachId
       ? `/api/chat/sparky-chat-history?coachId=${encodeURIComponent(coachId)}`
-      : '/api/chat/sparky-chat-history',
+      : chatId
+        ? `/api/chat/sparky-chat-history?chatId=${encodeURIComponent(chatId)}`
+        : '/api/chat/sparky-chat-history',
     serviceName: 'Chat API',
     operation: 'load chat history',
     serverConfig,
@@ -62,7 +66,7 @@ export const stopChatTurn = (
   });
 
 /**
- * Clears all stored chat history for the user.
+ * Clears the one chat of a server without a list of them, coach threads too.
  * POST /api/chat/clear-all-history
  */
 export const clearAllChatHistory = (): Promise<void> =>

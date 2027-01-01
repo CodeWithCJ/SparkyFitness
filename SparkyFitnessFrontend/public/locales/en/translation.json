@@ -306,12 +306,19 @@
       "sparkyAICoach": "Sparky AI Coach",
       "yourPersonalAINutritionAnd": "Your personal AI nutrition and fitness coach.",
       "selectProvider": "Select provider",
-      "clearChatHistory": "Clear chat history",
+      "deleteChat": "Delete chat",
+      "clearCoachChat": "Clear chat",
       "expandChat": "Expand chat",
       "minimizeChat": "Minimize chat",
       "closeChat": "Close chat"
     },
     "sparkyChatInterface": {
+      "checkingArrival": "Something went wrong. Checking whether Sparky got your message…",
+      "attachmentUnreadable": "Could not read an attached file. Remove it, or attach it again.",
+      "messageLost": "Sparky did not get your last message. Please send it again.",
+      "messageUnsure": "Could not check whether Sparky got your last message. Look in its chat before you send it again.",
+      "stillAnswering": "Sparky is still working on this answer…",
+      "stopAnswer": "Stop",
       "chatError": "Chat Error",
       "failedToProcessMessagePlease": "Failed to process message. Please check your AI service settings."
     },
@@ -364,7 +371,7 @@
     "outsideSource": {
       "line": "Used <bold>{{servers}}</bold>. Something look wrong?",
       "delete": "Delete this message",
-      "clear": "Clear chat",
+      "clear": "Delete this conversation",
       "failed": "Could not delete this message. Please try again.",
       "deleteTitle": "Delete this reply?",
       "deleteBody": "This removes the reply from your chat. It does not undo anything Sparky already changed.",
@@ -390,11 +397,35 @@
       "unavailable": "{{server}} did not answer. Try again later.",
       "turnedOff": "{{server}} is turned off for you in AI settings."
     },
-    "clearConfirm": {
-      "title": "Clear chat?",
-      "body": "This permanently deletes your Sparky chat history. This cannot be undone.",
+    "clearCoach": {
+      "title": "Clear this chat?",
+      "body": "This permanently deletes your messages with {{name}}. The coach and its settings stay. This cannot be undone.",
       "cancel": "Cancel",
-      "clear": "Clear"
+      "clear": "Clear",
+      "failed": "Could not clear this chat."
+    },
+    "deleteChat": {
+      "title": "Delete this chat?",
+      "body": "This permanently deletes “{{name}}” and its messages. This cannot be undone.",
+      "cancel": "Cancel",
+      "delete": "Delete"
+    },
+    "list": {
+      "label": "Your chats",
+      "new": "New",
+      "newChat": "New chat",
+      "untitled": "Untitled chat",
+      "empty": "No chats yet. Send a message to start one.",
+      "options": "Options for {{name}}",
+      "rename": "Rename",
+      "delete": "Delete",
+      "renameTitle": "Rename chat",
+      "name": "Chat name",
+      "cancel": "Cancel",
+      "save": "Save",
+      "loadFailed": "Could not load your chats.",
+      "renameFailed": "Could not rename this chat.",
+      "deleteFailed": "Could not delete this chat."
     }
   },
   "runnerRoutines": {

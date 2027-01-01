@@ -1,4 +1,5 @@
 import { apiCall } from '@/api/api';
+import { forProfile } from '@/utils/forProfile';
 import type {
   CoachCheckInNowResponse,
   CoachNudgeState,
@@ -15,8 +16,10 @@ import type {
 
 const BASE = '/v2/coaches';
 
-export const getCoachSettings = (): Promise<CoachSettingsResponse> =>
-  apiCall(BASE, { method: 'GET' });
+export const getCoachSettings = (
+  profileId: string
+): Promise<CoachSettingsResponse> =>
+  apiCall(BASE, { method: 'GET', headers: forProfile(profileId) });
 
 export const updateCoachProfile = (
   body: UpdateCoachProfileBody
@@ -40,8 +43,14 @@ export const previewBuiltinCoach = (
     body: JSON.stringify({}),
   });
 
-export const getCoachUnread = (): Promise<CoachUnreadResponse> =>
-  apiCall(`${BASE}/unread`, { method: 'GET', suppressErrorToast: true });
+export const getCoachUnread = (
+  profileId: string
+): Promise<CoachUnreadResponse> =>
+  apiCall(`${BASE}/unread`, {
+    method: 'GET',
+    headers: forProfile(profileId),
+    suppressErrorToast: true,
+  });
 
 /** Marks a thread read up to the newest message it showed. */
 export const markCoachThreadRead = (
@@ -141,6 +150,15 @@ export const checkInNow = (): Promise<CoachCheckInNowResponse> =>
   apiCall(`${BASE}/check-in-now`, {
     method: 'POST',
     body: JSON.stringify({}),
+  });
+
+export const clearCoachThread = (
+  profileId: string,
+  coachId: string
+): Promise<void> =>
+  apiCall(`${BASE}/${coachId}/messages`, {
+    method: 'DELETE',
+    headers: forProfile(profileId),
   });
 
 export const resetTodayCheckin = (): Promise<{ cleared: number }> =>

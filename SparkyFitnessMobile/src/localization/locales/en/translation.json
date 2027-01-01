@@ -6608,6 +6608,10 @@
     "title": "Sparky",
     "error": "Chat error",
     "errorRetry": "Something went wrong. Tap retry to try again.",
+    "messageLost": "Sparky did not get your last message. Please send it again.",
+    "messageUnsure": "Could not check whether Sparky got your last message. Look in its chat before you send it again.",
+    "stillAnswering": "Sparky is still working on this answer…",
+    "stopAnswer": "Stop",
     "retry": "Retry",
     "placeholder": "Message Sparky…",
     "emptyPrompt": "Ask Sparky anything about your nutrition, exercise, or goals.",
@@ -6615,6 +6619,32 @@
     "clearMessage": "This permanently deletes your Sparky chat history. This cannot be undone.",
     "clearFailed": "Could not clear chat",
     "clearAccessibility": "Clear chat",
+    "list": {
+      "label": "Your chats",
+      "open": "{{name}}. Show your chats",
+      "new": "New",
+      "newChat": "New chat",
+      "untitled": "Untitled chat",
+      "empty": "No chats yet. Send a message to start one.",
+      "options": "Options for {{name}}",
+      "rename": "Rename",
+      "delete": "Delete",
+      "renameTitle": "Rename chat",
+      "name": "Chat name",
+      "loadFailed": "Could not load your chats.",
+      "renameFailed": "Could not rename this chat.",
+      "deleteFailed": "Could not delete this chat."
+    },
+    "deleteChat": {
+      "button": "Delete chat",
+      "title": "Delete this chat?",
+      "body": "This permanently deletes “{{name}}” and its messages. This cannot be undone."
+    },
+    "clearCoach": {
+      "title": "Clear this chat?",
+      "body": "This permanently deletes your messages with {{name}}. The coach and its settings stay. This cannot be undone.",
+      "unnamed": "this coach"
+    },
     "noServer": "No active server config. Set one up in Settings first.",
     "noProvider": "No active AI provider. Configure one in the web app first.",
     "copied": "Copied",
@@ -6717,7 +6747,7 @@
     "outsideSource": {
       "line": "Used {{servers}}. Something look wrong?",
       "delete": "Delete this message",
-      "clear": "Clear chat",
+      "clear": "Delete this conversation",
       "failed": "Could not delete this message. Please try again.",
       "deleteTitle": "Delete this reply?",
       "deleteBody": "This removes the reply from your chat. It does not undo anything Sparky already changed.",

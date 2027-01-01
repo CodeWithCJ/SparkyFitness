@@ -12,6 +12,7 @@ import chatRepository, {
   claimChatTurnPrompt,
   completeChatTurn,
   getChatTurnStatus,
+  saveStoppedAnswer,
   markChatTurnFailed,
   settleFailedApprovalTurn,
 } from '../models/chatRepository.js';
@@ -2308,6 +2309,35 @@ function settleChatApprovals<T extends { type: string }>(
   });
 }
 
+// What was written before Stop. A call that may have started says so; one that
+// was never sent, or still waits for an answer, belongs only to a whole reply.
+function stoppedAnswerParts(parts: UIMessage['parts']): UIMessage['parts'] {
+  return settleChatApprovals(parts).flatMap(
+    (part): UIMessage['parts'] | UIMessage['parts'][number] => {
+      if (part.type === 'text' || part.type === 'reasoning')
+        return { ...part, state: 'done' };
+      if (!('toolCallId' in part)) return part;
+      if (
+        part.state === 'input-streaming' ||
+        part.state === 'approval-requested'
+      )
+        return [];
+      if (part.state !== 'input-available') return part;
+      return {
+        ...part,
+        state: 'output-error',
+        errorText: INTERRUPTED_TOOL_WARNING,
+      } as UIMessage['parts'][number];
+    }
+  );
+}
+
+const textOf = (parts: UIMessage['parts']) =>
+  parts
+    .filter((part) => part.type === 'text')
+    .map((part) => part.text)
+    .join('');
+
 function failedApprovalParts(continuation: UIMessage, response: UIMessage) {
   // Keep the original reply and any tool effects, including tools from later
   // steps. New prose and pending cards belong only to a committed answer.
@@ -4441,6 +4471,15 @@ async function processChatMessageStream(
           {
             id: continuation.id,
             parts: failedApprovalParts(continuation, response),
+            // An answer that never started has nothing to add.
+            ...(response.parts.length > continuation.parts.length
+              ? {
+                  stopped: {
+                    content: textOf(response.parts).trim(),
+                    parts: stoppedAnswerParts(response.parts),
+                  },
+                }
+              : {}),
           }
         );
         durableTerminal = terminalForStatus(state);
@@ -4491,6 +4530,63 @@ async function processChatMessageStream(
             isCancelled,
           }) => {
             stopMonitoring();
+            // The answer as saved; undefined when there is nothing to show.
+            const answerFrom = (shown: UIMessage['parts']) => {
+              const estimate = foodPhotoEstimateSink.get();
+              const askPart = shown.find(
+                (part) => part.type === ASK_USER_PART_TYPE
+              );
+              const content = textOf(shown).trim();
+              if (
+                !content &&
+                !askPart &&
+                !estimate &&
+                !shown.some((part) => part.type.startsWith('tool-'))
+              )
+                return undefined;
+              const parts: unknown[] = [...shown];
+              if (estimate)
+                parts.push({
+                  type: FOOD_PHOTO_ESTIMATE_PART_TYPE,
+                  data: estimate,
+                });
+              return {
+                content:
+                  content ||
+                  (askPart
+                    ? askUserPartToText(askPart as ChatMessagePart)
+                    : '') ||
+                  '',
+                parts,
+                metadata: {
+                  ...(turnId ? { turnId } : {}),
+                  custom: {
+                    outsideSource: outsideSource(),
+                    savedMessageId: responseMessage.id,
+                  },
+                  ...accountHistoryMetadata(
+                    userId,
+                    authenticatedUserId,
+                    coachId
+                  ),
+                  ...(conversationId
+                    ? { chat_conversation_id: conversationId }
+                    : {}),
+                },
+              };
+            };
+            const endTurn = async (claimId: string, errorText?: string) => {
+              await endUncommittedTurn(claimId, responseMessage, errorText);
+              if (continuation || durableTerminal?.type !== 'abort') return;
+              const stopped = answerFrom(
+                stoppedAnswerParts(responseMessage.parts)
+              );
+              if (stopped)
+                await saveStoppedAnswer(claimId, authenticatedUserId, {
+                  ...stopped,
+                  id: responseMessage.id,
+                });
+            };
             if (
               rowId &&
               (providerError ||
@@ -4511,7 +4607,7 @@ async function processChatMessageStream(
                             ? outcome.error
                             : undefined
                         )));
-              await endUncommittedTurn(rowId, responseMessage, errorText);
+              await endTurn(rowId, errorText);
               return;
             }
             if (isAborted && !continuation) return;
@@ -4539,36 +4635,11 @@ async function processChatMessageStream(
                   : [{ type: 'text', text: String(lastUser?.content || '') }],
               });
             }
-            const parts: unknown[] = settleChatApprovals([
-              ...responseMessage.parts,
-            ]);
-            const estimate = foodPhotoEstimateSink.get();
-            if (estimate)
-              parts.push({
-                type: FOOD_PHOTO_ESTIMATE_PART_TYPE,
-                data: estimate,
-              });
-            const content = responseMessage.parts
-              .filter((part) => part.type === 'text')
-              .map((part) => part.text)
-              .join('');
-            const askPart = responseMessage.parts.find(
-              (part) => part.type === ASK_USER_PART_TYPE
+            const answer = answerFrom(
+              settleChatApprovals([...responseMessage.parts])
             );
-            if (
-              !content.trim() &&
-              !askPart &&
-              !estimate &&
-              !responseMessage.parts.some((part) =>
-                part.type.startsWith('tool-')
-              )
-            ) {
-              if (rowId)
-                await endUncommittedTurn(
-                  rowId,
-                  responseMessage,
-                  EMPTY_RESPONSE_ERROR_TEXT
-                );
+            if (!answer) {
+              if (rowId) await endTurn(rowId, EMPTY_RESPONSE_ERROR_TEXT);
               log(
                 'warn',
                 `Skipping empty assistant chat history for user ${userId}`
@@ -4578,25 +4649,8 @@ async function processChatMessageStream(
             const history = {
               user_id: authenticatedUserId,
               chat_id: chatId,
-              metadata: {
-                ...(turnId ? { turnId } : {}),
-                custom: {
-                  outsideSource: outsideSource(),
-                  savedMessageId: responseMessage.id,
-                },
-                ...accountHistoryMetadata(userId, authenticatedUserId, coachId),
-                ...(conversationId
-                  ? { chat_conversation_id: conversationId }
-                  : {}),
-              },
-              content:
-                content.trim() ||
-                (askPart
-                  ? askUserPartToText(askPart as ChatMessagePart)
-                  : '') ||
-                '',
               messageType: 'assistant' as const,
-              parts,
+              ...answer,
             };
             if (rowId) {
               let completed: boolean;
@@ -4617,7 +4671,8 @@ async function processChatMessageStream(
                 completed = false;
               }
               if (!completed) {
-                await endUncommittedTurn(rowId, responseMessage);
+                // Stop can win just as the answer ends.
+                await endTurn(rowId);
                 return;
               }
             } else if (continuation) {
