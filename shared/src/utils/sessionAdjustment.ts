@@ -673,9 +673,7 @@ export function withRecoveryCorrections<
       const label = isCanonicalMuscle(row.muscle)
         ? corrections[row.muscle]
         : undefined;
-      return label === undefined || label === row.label
-        ? row
-        : { ...row, label, cause: null };
+      return label === undefined ? row : { ...row, label, cause: null };
     }),
   };
 }

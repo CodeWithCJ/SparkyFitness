@@ -616,6 +616,13 @@ describe("today's corrections", () => {
     expect(correctionsForDay(stored, '2026-12-28')).toEqual({});
   });
 
+  it('clear the cause even when the label is the estimate', () => {
+    const same = withRecoveryCorrections(recovery({ calves: 'tired' }), {
+      calves: 'tired',
+    }).muscles.find((m) => m.muscle === 'calves');
+    expect(same).toMatchObject({ label: 'tired', cause: null });
+  });
+
   it('drops anything it does not know', () => {
     expect(correctionsForDay(stored, '2026-12-27')).toEqual({
       calves: 'fresh',

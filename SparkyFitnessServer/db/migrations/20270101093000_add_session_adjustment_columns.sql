@@ -12,7 +12,7 @@ ALTER TABLE exercise_entries
 
 ALTER TABLE exercise_entries
   ADD CONSTRAINT exercise_entries_planned_set_count_check
-  CHECK (planned_set_count IS NULL OR planned_set_count > 0);
+  CHECK (planned_set_count IS NULL OR planned_set_count > 0) NOT VALID;
 
 COMMENT ON COLUMN exercise_entries.planned_set_count IS
   'Working sets planned before the exercise was shortened on purpose; NULL when it was not.';

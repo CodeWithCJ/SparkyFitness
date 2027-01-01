@@ -1,3 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
+import { fetchWorkoutCoachingSettings } from '../services/api/workoutCoachingApi';
+import { workoutCoachingSettingsQueryKey } from '../hooks/queryKeys';
 import { useOnDeviceLabelScanStatus } from '../hooks/useOnDeviceLabelScanStatus';
 import { useCycleSettings } from '../hooks/useCycleSettings';
 import React from 'react';
@@ -42,6 +45,11 @@ const SettingsSearchResults: React.FC<SettingsSearchResultsProps> = ({
   const canRotate = useCanLockScreenOrientation();
   const { settings: cycleSettings } = useCycleSettings();
   const { status: onDeviceStatus } = useOnDeviceLabelScanStatus();
+  const { data: coachingSettings } = useQuery({
+    queryKey: workoutCoachingSettingsQueryKey,
+    queryFn: fetchWorkoutCoachingSettings,
+    enabled: availability.hasServer && availability.connected,
+  });
 
   const index = buildSettingsSearchIndex(t, {
     ...availability,
@@ -51,6 +59,7 @@ const SettingsSearchResults: React.FC<SettingsSearchResultsProps> = ({
     canRotate,
     cycleReady: !!cycleSettings?.onboarded_at,
     onDeviceScan: onDeviceStatus === 'available',
+    sessionAdjustments: coachingSettings?.session_adjustments !== undefined,
     liquidGlass: canUseLiquidGlass(),
     headphoneHeartRate: LiveHeartRateModule?.isAvailable() === true,
     isIOS: Platform.OS === 'ios',
