@@ -28,11 +28,15 @@ export const LiveShareMap = ({
 }) => {
   const { t } = useTranslation();
   // A gap starts a new line, so the hidden start area is never drawn across.
-  const lines = trail.reduce<[number, number][][]>((all, p) => {
-    if (p.gap || all.length === 0) all.push([]);
-    all[all.length - 1].push([p.lat, p.lon]);
-    return all;
-  }, []);
+  const lines: [number, number][][] = [];
+  for (const p of trail) {
+    let line = lines[lines.length - 1];
+    if (!line || p.gap) {
+      line = [];
+      lines.push(line);
+    }
+    line.push([p.lat, p.lon]);
+  }
   return (
     <div
       role="region"

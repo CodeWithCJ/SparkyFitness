@@ -121,9 +121,7 @@ describe('sharing your live location', () => {
   it('uses the live link address when one is set', async () => {
     vi.stubEnv('SPARKY_FITNESS_LIVE_SHARE_URL', 'https://live.example.com/');
     try {
-      const res = await request(app)
-        .post('/shares')
-        .send({ activity: 'run' });
+      const res = await request(app).post('/shares').send({ activity: 'run' });
       expect(res.body.url).toMatch(
         /^https:\/\/live\.example\.com\/live#[\w-]{43}$/
       );
