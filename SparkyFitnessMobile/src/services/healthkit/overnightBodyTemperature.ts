@@ -1,4 +1,10 @@
+import {
+  instantToDay,
+  instantToDayWithOffset,
+  isValidTimeZone,
+} from '@workspace/shared';
 import type { AggregatedSleepSession } from '../../types/healthRecords';
+import { toLocalDateString } from '../../utils/dateUtils';
 
 /** A plausible body or skin temperature in °C; anything else is a bad reading. */
 const MIN_CELSIUS = 20;
@@ -15,7 +21,7 @@ export interface BodyTemperatureReading {
 export interface OvernightBodyTemperature {
   /** Mean of the readings taken inside the night's sleep, in °C. */
   value: number;
-  /** The device-local wake day the night belongs to. */
+  /** The wake day the night belongs to (in its recorded timezone when known). */
   date: string;
   /** When the night ended, so the server dates and orders the reading. */
   timestamp: string;
@@ -46,6 +52,34 @@ const singleSourceReadings = (
 };
 
 /**
+ * Wake calendar day of a sleep session in the timezone it was recorded in
+ * (matching SleepingWristTemperature and the server's SleepSession date
+ * resolution), falling back to the device-local wake day when no valid
+ * timezone metadata was recorded.
+ */
+const wakeDayOfSession = (session: AggregatedSleepSession): string | null => {
+  const wakeMs = session.wake_time ? Date.parse(session.wake_time) : NaN;
+  if (Number.isFinite(wakeMs)) {
+    if (session.record_timezone && isValidTimeZone(session.record_timezone)) {
+      return instantToDay(session.wake_time, session.record_timezone);
+    }
+    if (
+      typeof session.record_utc_offset_minutes === 'number' &&
+      Number.isFinite(session.record_utc_offset_minutes)
+    ) {
+      return instantToDayWithOffset(
+        session.wake_time,
+        session.record_utc_offset_minutes
+      );
+    }
+  }
+  if (session.entry_date) {
+    return session.entry_date;
+  }
+  return Number.isFinite(wakeMs) ? toLocalDateString(session.wake_time) : null;
+};
+
+/**
  * One reading per wake day: the mean of the body temperature readings that fall
  * inside that day's longest sleep, for a ring or watch that writes Body
  * Temperature through the night. When more than one app or device wrote readings
@@ -72,18 +106,19 @@ export const overnightBodyTemperatures = (
   // Longest sleep per wake day, so a nap never replaces the night.
   const primaryByDay = new Map<string, AggregatedSleepSession>();
   for (const session of sessions) {
-    if (!session.entry_date) continue;
+    const wakeDay = wakeDayOfSession(session);
+    if (!wakeDay) continue;
     const asleep =
       session.time_asleep_in_seconds > 0
         ? session.time_asleep_in_seconds
         : session.duration_in_seconds;
-    const current = primaryByDay.get(session.entry_date);
+    const current = primaryByDay.get(wakeDay);
     const currentAsleep = current
       ? current.time_asleep_in_seconds > 0
         ? current.time_asleep_in_seconds
         : current.duration_in_seconds
       : -1;
-    if (asleep > currentAsleep) primaryByDay.set(session.entry_date, session);
+    if (asleep > currentAsleep) primaryByDay.set(wakeDay, session);
   }
 
   const nights: OvernightBodyTemperature[] = [];
