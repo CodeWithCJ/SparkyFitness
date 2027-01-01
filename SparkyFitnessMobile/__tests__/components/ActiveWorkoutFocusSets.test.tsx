@@ -1625,6 +1625,78 @@ describe('weight and reps wheels (#4825)', () => {
     });
     expect(callbacks.onCommitField).toHaveBeenCalledWith('101', { reps: 11 });
   });
+
+  it('opens the whole set from the effort cell and can clear the rating', () => {
+    useAppPreferencesStore.setState({ focusSetInput: 'wheels' });
+    const { callbacks } = renderSets({
+      metricColumn: 'rpe',
+      onSwitchUnit: jest.fn(),
+    });
+    fireEvent.press(screen.getByRole('button', { name: 'RPE for set 1' }));
+    for (const column of ['weight', 'unit', 'reps', 'effort']) {
+      expect(screen.getByTestId(`focus-wheel-${column}`)).toBeTruthy();
+    }
+    // Unrated opens on the dash, and logging it there rates nothing.
+    const efforts = options('focus-wheel-effort-list').map((o) => o.value);
+    expect(efforts).toEqual([
+      -1, 1, 2, 3, 4, 5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10,
+    ]);
+    spin('focus-wheel-effort-list', 'momentumScrollEnd', efforts.indexOf(8.5));
+    expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+      rpe: 8.5,
+    });
+    spin('focus-wheel-effort-list', 'momentumScrollEnd', 0);
+    expect(callbacks.onCommitField).toHaveBeenLastCalledWith('101', {
+      rpe: null,
+    });
+  });
+
+  it('logs an unrated set without rating it', () => {
+    useAppPreferencesStore.setState({ focusSetInput: 'wheels' });
+    const { callbacks } = renderSets({ metricColumn: 'rir' });
+    fireEvent.press(screen.getByRole('button', { name: 'Reps for set 1' }));
+    fireEvent.press(logButtons().at(-1)!);
+    expect(callbacks.onCompleteSet).toHaveBeenCalledWith('101');
+    expect(callbacks.onCommitField).not.toHaveBeenCalled();
+  });
+
+  it('leaves the effort and unit wheels out when the table has neither', () => {
+    useAppPreferencesStore.setState({ focusSetInput: 'wheels' });
+    renderSets({ metricColumn: 'volume' });
+    fireEvent.press(screen.getByRole('button', { name: 'Reps for set 1' }));
+    expect(screen.queryByTestId('focus-wheel-effort')).toBeNull();
+    expect(screen.queryByTestId('focus-wheel-unit')).toBeNull();
+  });
+
+  it('switches the unit once a spinning weight has landed, in the new steps', () => {
+    useAppPreferencesStore.setState({ focusSetInput: 'wheels' });
+    const onSwitchUnit = jest.fn();
+    const { callbacks, rerenderSets } = renderSets({ onSwitchUnit });
+    fireEvent.press(screen.getByRole('button', { name: 'Weight for set 1' }));
+    const kilos = options('focus-wheel-weight-list');
+    const target = kilos.findIndex((o) => o.value === 60) + 1;
+
+    spin('focus-wheel-weight-list', 'scrollBeginDrag');
+    spin('focus-wheel-unit-list', 'momentumScrollEnd', 1);
+    expect(onSwitchUnit).not.toHaveBeenCalled();
+    spin('focus-wheel-weight-list', 'momentumScrollEnd', target);
+    const picked = kilos[target].value;
+    expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
+      weight: picked,
+    });
+    expect(onSwitchUnit).toHaveBeenCalledTimes(1);
+    expect(onSwitchUnit).toHaveBeenCalledWith('weight');
+
+    rerenderSets({
+      onSwitchUnit,
+      weightUnit: 'lbs',
+      sets: [makeSet({ weight: picked })],
+    });
+    expect(
+      screen.getByTestId('focus-wheel-weight').props.accessibilityValue.text
+    ).toBe(String(Math.round(picked * 2.20462 * 10) / 10));
+    expect(options('focus-wheel-weight-list').length).not.toBe(kilos.length);
+  });
 });
 
 describe('deleting sets', () => {

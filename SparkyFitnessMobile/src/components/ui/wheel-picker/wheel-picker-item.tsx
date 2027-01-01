@@ -11,6 +11,7 @@ import { PickerOption } from './types';
 interface ItemProps {
   textStyle: StyleProp<TextStyle>;
   textClassName: string;
+  maxFontSizeMultiplier?: number;
   style: StyleProp<ViewStyle>;
   option: PickerOption | null;
   height: number;
@@ -25,6 +26,7 @@ interface ItemProps {
 const WheelPickerItem: React.FC<ItemProps> = ({
   textStyle,
   textClassName,
+  maxFontSizeMultiplier,
   style,
   height,
   option,
@@ -133,7 +135,11 @@ const WheelPickerItem: React.FC<ItemProps> = ({
         },
       ]}
     >
-      <Text style={textStyle} className={textClassName}>
+      <Text
+        style={textStyle}
+        className={textClassName}
+        maxFontSizeMultiplier={maxFontSizeMultiplier}
+      >
         {option?.text}
       </Text>
     </Animated.View>
@@ -146,6 +152,7 @@ const customComparator = (
 ) => {
   return (
     prevProps.textClassName === nextProps.textClassName &&
+    prevProps.maxFontSizeMultiplier === nextProps.maxFontSizeMultiplier &&
     JSON.stringify(prevProps.textStyle) === JSON.stringify(nextProps.textStyle)
   );
 };

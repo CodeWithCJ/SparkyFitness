@@ -94,6 +94,14 @@ export function machineStackStepper(
 /** How far the reps wheel reaches. */
 export const REPS_WHEEL_RANGE = { max: 100 };
 
+/** What the effort wheels offer, after the dash that leaves a set unrated. */
+export const EFFORT_WHEEL_RANGE = {
+  rpe: { min: 1, max: 10 },
+  rir: { min: 0, max: 10 },
+};
+/** The wheel stop that stands for no value; below every effort rating. */
+export const WHEEL_EMPTY = -1;
+
 /** Seconds a hold's -/+ tap (or a turn of its wheel) moves its length. */
 export const HOLD_STEP_SEC = 5;
 /** How far the hold wheel reaches; the shortest hold is one step. */

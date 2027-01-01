@@ -992,7 +992,9 @@
         "done": "Superset done"
       },
       "wheels": {
-        "type": "Type instead"
+        "type": "Type instead",
+        "unit": "Unit",
+        "weight": "Weight"
       },
       "hero": {
         "label": "Set {{setNumber}} of {{total}}",
