@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import ChartTouchOverlay, {
   CHART_TOUCH_LONG_PRESS_DELAY_MS,
+  TAP_MAX_DURATION_MS,
   buildChartTouchZones,
   type ChartTouchLayout,
 } from '../../src/components/ChartTouchOverlay';
@@ -139,6 +140,163 @@ describe('ChartTouchOverlay', () => {
 
     expect(onSelect).toHaveBeenNthCalledWith(1, 0);
     expect(onSelect).toHaveBeenNthCalledWith(2, 2);
+  });
+
+  it('calls onTap with the released zone when the touch releases before the long press delay', () => {
+    const onTap = jest.fn();
+    const screen = render(
+      <ChartTouchOverlay
+        layout={layout}
+        onSelect={jest.fn()}
+        onTap={onTap}
+        testIDPrefix="touch-overlay"
+      />
+    );
+
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchStart',
+      createTouchEvent(25, 20)
+    );
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchEnd',
+      createTouchEvent(25, 20)
+    );
+
+    expect(onTap).toHaveBeenCalledTimes(1);
+    expect(onTap).toHaveBeenCalledWith(1);
+  });
+
+  it('never publishes the tooltip for a quick release, even after the hold timer has fired', () => {
+    // A real tap -- including a mouse click in an emulator -- routinely takes longer than
+    // CHART_TOUCH_LONG_PRESS_DELAY_MS (100ms), so that activation timer has often already
+    // fired by the time of release. When a caller asks for onTap, the tooltip must stay
+    // suppressed through the whole tap-ambiguity window (TAP_MAX_DURATION_MS) so a release
+    // that turns out to be a tap never paints a flash of tooltip data the user is about to
+    // be navigated away from.
+    const onSelect = jest.fn();
+    const onTap = jest.fn();
+    const screen = render(
+      <ChartTouchOverlay
+        layout={layout}
+        onSelect={onSelect}
+        onTap={onTap}
+        testIDPrefix="touch-overlay"
+      />
+    );
+
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchStart',
+      createTouchEvent(25, 20)
+    );
+    act(() => {
+      jest.advanceTimersByTime(CHART_TOUCH_LONG_PRESS_DELAY_MS);
+    });
+
+    expect(onSelect).not.toHaveBeenCalled();
+
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchEnd',
+      createTouchEvent(25, 20)
+    );
+
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onTap).toHaveBeenCalledWith(1);
+  });
+
+  it('publishes the held selection once the tap window elapses without releasing', () => {
+    const onSelect = jest.fn();
+    const onTap = jest.fn();
+    const screen = render(
+      <ChartTouchOverlay
+        layout={layout}
+        onSelect={onSelect}
+        onTap={onTap}
+        testIDPrefix="touch-overlay"
+      />
+    );
+
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchStart',
+      createTouchEvent(25, 20)
+    );
+    act(() => {
+      jest.advanceTimersByTime(CHART_TOUCH_LONG_PRESS_DELAY_MS);
+    });
+    expect(onSelect).not.toHaveBeenCalled();
+
+    act(() => {
+      jest.advanceTimersByTime(
+        TAP_MAX_DURATION_MS - CHART_TOUCH_LONG_PRESS_DELAY_MS
+      );
+    });
+
+    expect(onSelect).toHaveBeenCalledWith(1);
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('does not call onTap for a genuine hold well past the tap window', () => {
+    const onSelect = jest.fn();
+    const onTap = jest.fn();
+    const screen = render(
+      <ChartTouchOverlay
+        layout={layout}
+        onSelect={onSelect}
+        onTap={onTap}
+        testIDPrefix="touch-overlay"
+      />
+    );
+
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchStart',
+      createTouchEvent(25, 20)
+    );
+    act(() => {
+      jest.advanceTimersByTime(TAP_MAX_DURATION_MS + 100);
+    });
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchEnd',
+      createTouchEvent(25, 20)
+    );
+
+    expect(onSelect).toHaveBeenCalledWith(1);
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('does not call onTap when the touch moved past the cancel threshold before releasing', () => {
+    const onTap = jest.fn();
+    const screen = render(
+      <ChartTouchOverlay
+        layout={layout}
+        onSelect={jest.fn()}
+        onTap={onTap}
+        testIDPrefix="touch-overlay"
+      />
+    );
+
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchStart',
+      createTouchEvent(25, 20)
+    );
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchMove',
+      createTouchEvent(25, 35)
+    );
+    fireEvent(
+      screen.getByTestId('touch-overlay'),
+      'touchEnd',
+      createTouchEvent(25, 35)
+    );
+
+    expect(onTap).not.toHaveBeenCalled();
   });
 
   it('reports the raw touch point via onPointMove on every update, even within the same zone', () => {
