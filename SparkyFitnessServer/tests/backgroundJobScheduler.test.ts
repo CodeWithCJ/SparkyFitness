@@ -205,7 +205,12 @@ describe('scheduleBackgroundJobs', () => {
         distributed: true,
       })
     );
-    expect(mocks.schedule).toHaveBeenCalledTimes(18);
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '*/5 * * * *',
+      expect.any(Function),
+      expect.objectContaining({ name: 'live-share-cleanup', distributed: true })
+    );
+    expect(mocks.schedule).toHaveBeenCalledTimes(19);
   });
 
   it('waits for Open Food Facts setup before starting the remaining jobs', async () => {
