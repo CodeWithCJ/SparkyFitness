@@ -10,6 +10,7 @@ import {
   updateBuiltinCoachBodySchema,
   updateCoachProfileBodySchema,
 } from '@workspace/shared';
+import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import coachService, {
   CoachAnswerError,
@@ -58,7 +59,9 @@ function enforceCoachEvaluationLimit(
  */
 const router = express.Router();
 
-router.use(requireSelfActor);
+// An app can name the profile its thread belongs to: after a switch in another
+// tab the session's own would be the wrong one.
+router.use(onBehalfOfMiddleware, requireSelfActor);
 
 const invalid = (error: { format: () => unknown }) => ({
   error: 'Invalid request body',

@@ -97,12 +97,15 @@ const SparkyChat = () => {
   if (!current && areChatsLoaded && !areChatsLoading) {
     setOpened({ profileId, chatId: chats[0]?.id ?? null, visit: 0 });
   }
-  // A coach's thread in between starts the chat afresh: one being saved for its
-  // first message is then no longer the one on screen.
+  // Starts the chat on screen afresh: one being saved for its first message is
+  // then no longer the one on screen.
+  const startAfresh = () =>
+    setOpened((prev) => prev && { ...prev, visit: prev.visit + 1 });
+  // As a coach's thread in between does.
   const [shownCoachId, setShownCoachId] = useState(coachId);
   if (shownCoachId !== coachId) {
     setShownCoachId(coachId);
-    setOpened((prev) => prev && { ...prev, visit: prev.visit + 1 });
+    startAfresh();
   }
   const visit = current?.visit ?? 0;
   const open = (chatId: ChatId) =>
@@ -157,7 +160,8 @@ const SparkyChat = () => {
   const { mutate: renameChat } = useRenameSparkyChat(profileId);
   const { mutate: deleteChat, isPending: isDeleting } =
     useDeleteSparkyChat(profileId);
-  const { mutate: clearCoach, isPending: isClearing } = useClearCoachThread();
+  const { mutate: clearCoach, isPending: isClearing } =
+    useClearCoachThread(profileId);
 
   // What the confirmation is about. It keeps its words while it fades out.
   const [target, setTarget] = useState<
@@ -240,7 +244,8 @@ const SparkyChat = () => {
       auto_clear_history: preferences?.auto_clear_history || 'never',
     });
     // Reset chat since we're switching providers
-    setResetKey((prev) => prev + 1);
+    reload();
+    startAfresh();
   };
 
   const currentServiceId =
@@ -427,7 +432,7 @@ const SparkyChat = () => {
                   isMinimized && 'hidden'
                 )}
               >
-                {(coachId || current) && (
+                {coachId || current ? (
                   <SparkyChatInterface
                     key={`${resetKey}:${threadKey}`}
                     chatId={current?.chatId}
@@ -437,6 +442,13 @@ const SparkyChat = () => {
                     keepDraft={(draft) => drafts.keep(openDraftKey(), draft)}
                     onClearChat={handleClearChat}
                   />
+                ) : (
+                  <p
+                    role="status"
+                    className="p-8 text-center text-sm text-muted-foreground"
+                  >
+                    {t('common.loading', 'Loading...')}
+                  </p>
                 )}
               </div>
             </div>

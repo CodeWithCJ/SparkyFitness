@@ -111,8 +111,9 @@ const errorOf = async (response: Response): Promise<string | undefined> => {
 export const turnStreamUrl = (turnId: string): string =>
   `/api/chat/turns/${encodeURIComponent(turnId)}/stream`;
 
-// The end of every whole answer.
-const DONE = '[DONE]';
+// The end of every whole answer. Text in an answer has its line breaks escaped,
+// so it cannot hold this line.
+const DONE = 'data: [DONE]\n';
 
 /** Passes an answer on; `onLost` runs in its place when it breaks off. */
 const untilLost = (

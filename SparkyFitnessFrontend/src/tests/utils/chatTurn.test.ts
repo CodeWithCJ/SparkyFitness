@@ -152,12 +152,13 @@ describe('createTurnFetch', () => {
       signal?: AbortSignal,
       end: () => Promise<object> = () =>
         Promise.reject(new TypeError('network error')),
-      value = part
+      value = part,
+      ...more: Uint8Array[]
     ) => {
-      const read = jest
-        .fn()
-        .mockResolvedValueOnce({ done: false, value })
-        .mockImplementationOnce(end);
+      const read = jest.fn().mockResolvedValueOnce({ done: false, value });
+      for (const next of more)
+        read.mockResolvedValueOnce({ done: false, value: next });
+      read.mockImplementationOnce(end);
       fetchMock.mockResolvedValue({
         ...reply(200),
         body: { getReader: () => ({ read, cancel: jest.fn() }) },
@@ -179,8 +180,10 @@ describe('createTurnFetch', () => {
         source.pull!(
           controller as unknown as ReadableStreamDefaultController<Uint8Array>
         );
-      await pull();
-      expect(controller.enqueue).toHaveBeenCalledWith(value);
+      for (const sent of [value, ...more]) {
+        await pull();
+        expect(controller.enqueue).toHaveBeenLastCalledWith(sent);
+      }
       return { controller, lost: pull() };
     };
 
@@ -196,19 +199,27 @@ describe('createTurnFetch', () => {
 
     it('takes only the end mark for a whole answer', async () => {
       const end = async () => ({ done: true });
-      const { controller, lost } = await stream(undefined, end);
+      const bytes = (text: string) =>
+        Uint8Array.from([...text].map((letter) => letter.charCodeAt(0)));
+      // An answer can speak of the mark, also as its last words.
+      const { controller, lost } = await stream(
+        undefined,
+        end,
+        bytes('data: {"type":"text-delta","delta":"data: [DONE]"}\n\n')
+      );
       await jest.advanceTimersByTimeAsync(2000);
       await lost;
       expect(reload.mock.calls).toEqual([[false]]);
       expect(controller.close).not.toHaveBeenCalled();
 
       reload.mockReset();
-      const done = Uint8Array.from(
-        [...'data: [DONE]\n\n'].map((letter) => letter.charCodeAt(0))
-      );
-      const whole = await stream(undefined, end, done);
-      await whole.lost;
-      expect(whole.controller.close).toHaveBeenCalledTimes(1);
+      // It can also arrive in two parts.
+      for (const mark of [['data: [DONE]\n\n'], ['data: [DO', 'NE]\n\n']]) {
+        const [first, ...more] = mark.map(bytes);
+        const whole = await stream(undefined, end, first, ...more);
+        await whole.lost;
+        expect(whole.controller.close).toHaveBeenCalledTimes(1);
+      }
       expect(reload).not.toHaveBeenCalled();
     });
 

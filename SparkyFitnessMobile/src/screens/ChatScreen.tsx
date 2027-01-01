@@ -2037,11 +2037,12 @@ export default function ChatScreen({
   if (opened?.startedIn !== undefined && opened.startedIn !== threadId) {
     setOpened({ chatId, visit });
   }
-  // A coach's thread in between starts the chat afresh: one being saved for its
-  // first message is then no longer the one on screen.
-  const [shownCoachId, setShownCoachId] = useState(coachId);
-  if (shownCoachId !== coachId) {
-    setShownCoachId(coachId);
+  // A coach's thread in between, or another provider, starts the chat afresh:
+  // one being saved for its first message is then no longer the one on screen.
+  const shownWith = JSON.stringify([coachId, coachId ? null : setting?.id]);
+  const [lastShownWith, setLastShownWith] = useState(shownWith);
+  if (lastShownWith !== shownWith) {
+    setLastShownWith(shownWith);
     setOpened((prev) => prev && { ...prev, visit: prev.visit + 1 });
   }
   // What is typed after a new chat's first message belongs to that chat, also
@@ -2159,6 +2160,19 @@ export default function ChatScreen({
     chatConversationServiceId,
     startChatConversation,
   ]);
+
+  // The thread closes when its provider goes away. It is loaded again, so that
+  // it does not come back without what was said since it was opened.
+  const hadProvider = useRef(false);
+  useEffect(() => {
+    const lostProvider = hadProvider.current && !serviceConfigId;
+    hadProvider.current = !!serviceConfigId;
+    if (lostProvider && !coachId && chatId !== undefined)
+      void queryClient.resetQueries({
+        queryKey: chatThreadQueryKey(null, chatId),
+        exact: true,
+      });
+  }, [queryClient, serviceConfigId, coachId, chatId]);
 
   const confirmDelete = (
     title: string,

@@ -20,9 +20,16 @@ The website and the app show the same chats, and Sparky opens the one you used l
 | The chat's name | Lists your chats, the one used last first |
 | **New** | Opens an empty chat. It is saved with its first message |
 | **⋯** on a chat | **Rename** or **Delete** |
-| **Rename** | Opens a box with the chat's name. **Save** keeps the new one, **Cancel** the old one |
-| **Delete** | Asks first. **Delete** removes the chat and its messages for good, **Cancel** keeps them |
-| Trash icon | Deletes the open chat, after asking. In a coach's thread, **Clear** deletes the messages with that coach; the coach and its settings stay |
+| **Rename** | Opens a box with the chat's name |
+| **Chat name** | The name to give the chat |
+| **Save** | Keeps the new name |
+| **Cancel** in the rename box | Keeps the old name |
+| **Delete** | Asks whether to delete the chat |
+| **Delete** in the question | Removes the chat and its messages for good |
+| **Cancel** in the question | Keeps the chat |
+| Trash icon | Asks whether to delete the open chat, or in a coach's thread whether to clear it |
+| **Clear** in a coach's thread | Deletes the messages with that coach. The coach and its settings stay |
+| **Cancel** in a coach's thread | Keeps the messages |
 
 You can open another chat, or close Sparky, while an answer is being written. Sparky finishes it, and it is there when you come back. The stop button ends the answer and keeps what was written so far.
 

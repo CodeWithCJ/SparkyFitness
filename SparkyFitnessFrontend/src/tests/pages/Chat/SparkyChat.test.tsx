@@ -75,8 +75,9 @@ jest.mock('@/utils/chatConversationId', () => ({
     `${userId}:${threadId}`,
   rotateChatConversationId: (key: string) => mockRotate(key),
 }));
-const mockClearCoach = jest.fn((_id: unknown, on: { onSuccess: () => void }) =>
-  on.onSuccess()
+const mockClearCoach = jest.fn(
+  (_profile: string, _id: string, on: { onSuccess: () => void }) =>
+    on.onSuccess()
 );
 jest.mock('@/hooks/Coaches/useCoaches', () => ({
   useCoachesAvailable: () => mockCoachId !== null,
@@ -87,7 +88,11 @@ jest.mock('@/hooks/Coaches/useCoaches', () => ({
       ],
     },
   }),
-  useClearCoachThread: () => ({ mutate: mockClearCoach, isPending: false }),
+  useClearCoachThread: (profileId: string) => ({
+    mutate: (id: string, on: { onSuccess: () => void }) =>
+      mockClearCoach(profileId, id, on),
+    isPending: false,
+  }),
 }));
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'me' } }),
@@ -159,10 +164,12 @@ describe('which chat is on screen', () => {
     mockChats = { data: undefined, isFetching: true, isFetched: false };
     const view = render(<SparkyChat />);
     expect(screen.queryByTestId('thread')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading...');
 
     mockChats = { data: chats, isFetching: false, isFetched: true };
     view.rerender(<SparkyChat />);
     expect(thread()).toBe('training');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
     mockChats = { ...mockChats, data: [...chats].reverse() };
     view.rerender(<SparkyChat />);
@@ -276,7 +283,11 @@ describe('the trash button', () => {
     await act(async () => {
       fireEvent.click(within(dialog).getByText('Clear'));
     });
-    expect(mockClearCoach).toHaveBeenCalledWith('coach-1', expect.anything());
+    expect(mockClearCoach).toHaveBeenCalledWith(
+      'me',
+      'coach-1',
+      expect.anything()
+    );
     expect(mockRotate).toHaveBeenCalledWith('me:coach-1');
     expect(mockDelete).not.toHaveBeenCalled();
   });
@@ -443,6 +454,33 @@ describe('a chat that is still being saved for its first message', () => {
     // This thread would save another chat with its next message.
     expect(thread()).toBe('undefined');
     expect(mockThread.chatId).toBeUndefined();
+  });
+
+  it('is not taken for the one that answers with another provider', async () => {
+    const { rerender, starting, finish } = await start();
+    mockUnsent = draft;
+    Element.prototype.scrollIntoView = jest.fn();
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('option', { name: 'Mine two' }));
+    await act(async () => {
+      finish.saved({ id: 'race' });
+      await starting;
+    });
+    expect(thread()).toBe('undefined');
+    expect(mockThread.chatId).toBeUndefined();
+    // What was typed after the first message went with its chat.
+    expect(mockThread.takeDraft()).toBeUndefined();
+    mockChats = {
+      ...mockChats,
+      data: [{ id: 'race', title: 'Race', last_message_at: ago(0) }, ...chats],
+    };
+    rerender(<SparkyChat />);
+    await press('New chat');
+    fireEvent.click(
+      within(screen.getAllByRole('listitem')[0]!).getAllByRole('button')[0]!
+    );
+    expect(mockThread.chatId).toBe('race');
+    expect(mockThread.takeDraft()).toEqual(draft);
   });
 });
 

@@ -3262,6 +3262,99 @@ describe('ChatScreen with several chats', () => {
     });
   });
 
+  it.each([
+    ['another provider', [{ ...ACTIVE_SETTING, id: 'other' }]],
+    ['a provider that was gone for a moment', [null, ACTIVE_SETTING]],
+  ])('saves another chat for a new one shown with %s', async (_, settings) => {
+    const composer = global as unknown as { __mockComposerText: string };
+    mockRuntimeMount.mockImplementation(() => {
+      composer.__mockComposerText = '';
+    });
+    const screen = renderScreen();
+    await screen.findByTestId('composer-send');
+    let saveFirst: (chat: { id: string }) => void = () => {};
+    mockCreateChat.mockReturnValueOnce(
+      new Promise((resolve) => (saveFirst = resolve))
+    );
+    fireEvent.press(screen.getByTestId('chat-list-new'));
+    const first = send();
+    composer.__mockComposerText = 'a follow-up';
+    for (const data of settings) {
+      mockUseActiveAiServiceSetting.mockReturnValue({
+        ...mockUseActiveAiServiceSetting(),
+        data,
+      });
+      screen.rerenderThread();
+    }
+    await screen.findByTestId('composer-send');
+    await act(async () => {
+      // The chat in the list stands for the one that was saved.
+      saveFirst({ id: 'c1' });
+      await first;
+    });
+    expect(historyFor()).toMatchObject({ enabled: false, chatId: undefined });
+    expect(composer.__mockComposerText).toBe('');
+    mockCreateChat.mockResolvedValueOnce({ id: 'c3' });
+    await act(async () => {
+      expect((await send()).body.chatId).toBe('c3');
+    });
+    fireEvent.press(screen.getByTestId('chat-row-c1'));
+    expect(composer.__mockComposerText).toBe('a follow-up');
+    mockRuntimeMount.mockReset();
+  });
+
+  it('loads a chat again when its provider was gone for a moment', async () => {
+    mockUseChatHistory.mockImplementation(
+      jest.requireActual('../../src/hooks/useChatHistory').useChatHistory
+    );
+    const entry = (id: string): chatApi.ChatHistoryEntry => ({
+      id,
+      message_type: 'user',
+      content: id,
+      created_at: '',
+    });
+    const load = jest
+      .spyOn(chatApi, 'loadChatHistory')
+      .mockResolvedValue([entry('first')]);
+    const shown = (...ids: string[]) =>
+      waitFor(() =>
+        expect(Reflect.get(globalThis, '__mockCapturedMessages')).toEqual(
+          chatApi.mapHistoryToInitialMessages(ids.map(entry))
+        )
+      );
+    const reset = jest.spyOn(QueryClient.prototype, 'resetQueries');
+    const provide = (data: typeof ACTIVE_SETTING | null) =>
+      mockUseActiveAiServiceSetting.mockReturnValue({
+        ...mockUseActiveAiServiceSetting(),
+        data,
+      });
+    try {
+      // Opened without one, it is loading already.
+      provide(null);
+      const screen = renderScreen();
+      await screen.findByText(/No active AI provider/);
+      fireEvent.press(screen.getByTestId('chat-row-original'));
+      provide(ACTIVE_SETTING);
+      screen.rerenderThread();
+      await shown('first');
+      expect(reset).not.toHaveBeenCalled();
+      // Said since the chat was opened.
+      load.mockResolvedValue([entry('first'), entry('since')]);
+      for (const data of [null, ACTIVE_SETTING]) {
+        provide(data);
+        screen.rerenderThread();
+      }
+      await shown('first', 'since');
+      // Every other thread's key starts with the original chat's.
+      expect(reset.mock.calls).toEqual([
+        [{ queryKey: ['chatHistory'], exact: true }],
+      ]);
+    } finally {
+      reset.mockRestore();
+      load.mockRestore();
+    }
+  });
+
   it('keeps what was typed while a new chat was being saved', async () => {
     const composer = global as unknown as { __mockComposerText: string };
     mockRuntimeMount.mockImplementation(() => {

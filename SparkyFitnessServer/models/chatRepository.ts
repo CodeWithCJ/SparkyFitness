@@ -447,6 +447,7 @@ const IN_CHAT = 'chat_id IS NOT DISTINCT FROM $3::uuid';
 // A coach's thread is the rows whose metadata.coach_id is that coach. The
 // server sets the marker; the main Sparky thread (coachId null) leaves them
 // out, so an older app that knows nothing about coaches never shows them.
+// The ID is asked for in lower case, but older rows can hold it in capitals.
 async function getChatHistoryByUserId(
   userId: string,
   accountUserId: string = userId,
@@ -466,7 +467,7 @@ async function getChatHistoryByUserId(
          SELECT * FROM sparky_chat_history WHERE user_id = $1 AND ${IN_ACCOUNT}
            AND ${IN_CHAT}
            AND metadata->>'turnHidden' IS DISTINCT FROM 'true'
-           AND COALESCE(metadata->>'coach_id', '') = $4
+           AND COALESCE(lower(metadata->>'coach_id'), '') = $4
          ORDER BY created_at DESC LIMIT 50
        ) m
        LEFT JOIN LATERAL (
@@ -710,7 +711,7 @@ export async function clearCoachThread(
   userId: string,
   coachId: string
 ): Promise<void> {
-  const thread = `user_id = $1 AND ${IN_ACCOUNT} AND metadata->>'coach_id' = $3`;
+  const thread = `user_id = $1 AND ${IN_ACCOUNT} AND lower(metadata->>'coach_id') = $3`;
   await withTransaction({ targetUserId: userId }, async (db) => {
     // Waits for an answer being saved, as lockForDelete does.
     await lockDeletes(db, userId);

@@ -359,6 +359,19 @@ describe.skipIf(!db)('sparky_chats', () => {
       const other = randomUUID();
       const chat = await createSparkyChat(DAN, DAN);
       await addMessage(DAN, null, 'cleared', { coach_id: coach });
+      // Saved before the routes put the ID in lower case.
+      await addMessage(DAN, null, 'cleared too', {
+        coach_id: coach.toUpperCase(),
+      });
+      const thread = await chatRepository.getChatHistoryByUserId(
+        DAN,
+        DAN,
+        coach
+      );
+      expect(thread.map((row: { content: string }) => row.content)).toEqual([
+        'cleared',
+        'cleared too',
+      ]);
       await addMessage(DAN, null, 'other coach', { coach_id: other });
       await addMessage(DAN, null, 'in the original');
       await addMessage(DAN, chat, 'in a chat');
@@ -368,6 +381,7 @@ describe.skipIf(!db)('sparky_chats', () => {
 
       const left = await messagesOf(DAN);
       expect(left).not.toContain('cleared');
+      expect(left).not.toContain('cleared too');
       expect(left).toEqual(
         expect.arrayContaining(['other coach', 'in the original', 'in a chat'])
       );
