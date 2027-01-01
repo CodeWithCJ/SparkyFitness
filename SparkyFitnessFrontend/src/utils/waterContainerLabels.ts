@@ -25,10 +25,11 @@ export function describeContainerPress(
     | 'linked_quantity'
     | 'linked_variant_serving_size'
     | 'linked_variant_serving_unit'
-  >,
-  options: { nonMlDecimals?: number } = {}
+  > &
+    Partial<Pick<WaterContainer, 'servings_per_container'>>,
+  options: { nonMlDecimals?: number; perServing?: boolean } = {}
 ): string {
-  const { nonMlDecimals = 2 } = options;
+  const { nonMlDecimals = 2, perServing = false } = options;
 
   if (container.linked_food_id) {
     const unit = container.linked_variant_serving_unit || '';
@@ -43,7 +44,15 @@ export function describeContainerPress(
     return container.linked_food_name || '';
   }
 
-  const volume = convertMlToSelectedUnit(container.volume, container.unit);
+  const servingsCount = Number(container.servings_per_container);
+  const servings =
+    perServing && Number.isFinite(servingsCount) && servingsCount > 0
+      ? servingsCount
+      : 1;
+  const volume = convertMlToSelectedUnit(
+    container.volume / servings,
+    container.unit
+  );
   return `${volume.toFixed(container.unit === 'ml' ? 0 : nonMlDecimals)} ${container.unit}`;
 }
 

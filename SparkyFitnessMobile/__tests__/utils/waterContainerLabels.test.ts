@@ -95,10 +95,86 @@ describe('formatContainerPressLabel', () => {
       })
     ).toBe('10.0 oz');
   });
+
+  it('uses per-serving volume only when perServing is enabled', () => {
+    const multiServing = {
+      volume: 1000,
+      unit: 'ml' as const,
+      servings_per_container: 4,
+      linked_food_id: null,
+      linked_food_name: null,
+      linked_quantity: 1,
+      linked_variant_serving_size: null,
+      linked_variant_serving_unit: null,
+    };
+    const noGroupFmt = (value: number, options?: Intl.NumberFormatOptions) =>
+      value.toLocaleString('en-US', { ...options, useGrouping: false });
+
+    expect(
+      formatContainerPressLabel(multiServing, { formatNumber: noGroupFmt })
+    ).toBe('1000 ml');
+    expect(
+      formatContainerPressLabel(multiServing, {
+        perServing: true,
+        formatNumber: noGroupFmt,
+      })
+    ).toBe('250 ml');
+  });
+
+  it('formats linked and unlinked numbers in the provided app locale', () => {
+    const deFmt = (value: number, options?: Intl.NumberFormatOptions) =>
+      value.toLocaleString('de-DE', options);
+
+    expect(
+      formatContainerPressLabel(
+        {
+          volume: 0,
+          unit: 'ml',
+          linked_food_id: 'food-1',
+          linked_food_name: 'Espresso',
+          linked_quantity: 1.5,
+          linked_variant_serving_size: 1,
+          linked_variant_serving_unit: 'shot',
+        },
+        { formatNumber: deFmt }
+      )
+    ).toBe('1,5 shot');
+
+    expect(
+      formatContainerPressLabel(
+        {
+          volume: 0,
+          unit: 'ml',
+          linked_food_id: 'food-1',
+          linked_food_name: 'Tea',
+          linked_quantity: 0,
+          linked_variant_serving_size: 240.5,
+          linked_variant_serving_unit: 'ml',
+        },
+        { formatNumber: deFmt }
+      )
+    ).toBe('240,5 ml');
+
+    expect(
+      formatContainerPressLabel(
+        {
+          volume: 1000,
+          unit: 'liter',
+          linked_food_id: null,
+          linked_food_name: null,
+          linked_quantity: 1,
+          linked_variant_serving_size: null,
+          linked_variant_serving_unit: null,
+        },
+        { formatNumber: deFmt }
+      )
+    ).toBe('1,00 L');
+  });
 });
 
 describe('buildQuickAddPresetOption', () => {
-  const fmt = (value: number) => String(Number(value.toFixed(2)));
+  const fmt = (value: number, options?: Intl.NumberFormatOptions) =>
+    value.toLocaleString('en-US', options);
 
   it('prefers the preset name over the linked food name', () => {
     expect(
@@ -173,6 +249,33 @@ describe('buildQuickAddPresetOption', () => {
       id: 14,
       name: 'Morning Shake',
       pressLabel: '1 serving',
+    });
+  });
+
+  it('shows per-serving volume pressLabel for unlinked multi-serving quick-add containers', () => {
+    expect(
+      buildQuickAddPresetOption(
+        {
+          id: 16,
+          name: 'Pitcher Cup',
+          volume: 1000,
+          unit: 'ml',
+          servings_per_container: 4,
+          linked_food_id: null,
+          linked_food_name: null,
+          linked_meal_id: null,
+          linked_meal_name: null,
+          linked_meal_serving_unit: null,
+          linked_quantity: 1,
+          linked_variant_serving_size: null,
+          linked_variant_serving_unit: null,
+        },
+        fmt
+      )
+    ).toEqual({
+      id: 16,
+      name: 'Pitcher Cup',
+      pressLabel: '250 ml',
     });
   });
 

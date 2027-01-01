@@ -1,5 +1,16 @@
+import { formatLocalizedNumber } from '../localization';
 import type { WaterContainer } from '../types/measurements';
 import { WATER_UNIT_LABELS, volumeFromMl } from './unitConversions';
+
+export type PressLabelNumberFormatter = (
+  value: number,
+  options?: Intl.NumberFormatOptions
+) => string;
+
+export interface FormatContainerPressLabelOptions {
+  perServing?: boolean;
+  formatNumber?: PressLabelNumberFormatter;
+}
 
 /**
  * What one press of a water container or quick-add drink preset logs.
@@ -8,6 +19,10 @@ import { WATER_UNIT_LABELS, volumeFromMl } from './unitConversions';
  * lives on the food, so displaying the raw volume showed every drink preset as
  * "0 ml". Linked containers are therefore described by the quantity they log
  * in the linked variant's own unit (mirroring web's `describeContainerPress`).
+ *
+ * For unlinked containers, pass `perServing: true` on one-tap quick-add
+ * surfaces so multi-serving containers display the single-press volume
+ * (`volume / servings_per_container`) instead of total container volume.
  */
 export function formatContainerPressLabel(
   container: Pick<
@@ -19,23 +34,38 @@ export function formatContainerPressLabel(
     | 'linked_quantity'
     | 'linked_variant_serving_size'
     | 'linked_variant_serving_unit'
-  >
+  > &
+    Partial<Pick<WaterContainer, 'servings_per_container'>>,
+  options: FormatContainerPressLabelOptions = {}
 ): string {
+  const { perServing = false, formatNumber = formatLocalizedNumber } = options;
+
   if (container.linked_food_id) {
     const unit = container.linked_variant_serving_unit || '';
     const quantity = Number(container.linked_quantity ?? 1);
     if (unit && Number.isFinite(quantity) && quantity > 0) {
-      return `${Number(quantity.toFixed(2))} ${unit}`;
+      return `${formatNumber(quantity, { maximumFractionDigits: 2 })} ${unit}`;
     }
     const servingSize = Number(container.linked_variant_serving_size);
     if (unit && Number.isFinite(servingSize) && servingSize > 0) {
-      return `${servingSize} ${unit}`;
+      return `${formatNumber(servingSize, { maximumFractionDigits: 2 })} ${unit}`;
     }
     return container.linked_food_name || '';
   }
 
-  const displayVolume = volumeFromMl(container.volume, container.unit).toFixed(
-    container.unit === 'liter' ? 2 : container.unit === 'oz' ? 1 : 0
+  const servingsCount = Number(container.servings_per_container);
+  const servings =
+    perServing && Number.isFinite(servingsCount) && servingsCount > 0
+      ? servingsCount
+      : 1;
+  const decimals =
+    container.unit === 'liter' ? 2 : container.unit === 'oz' ? 1 : 0;
+  const displayVolume = formatNumber(
+    volumeFromMl(container.volume / servings, container.unit),
+    {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    }
   );
   const unitLabel = WATER_UNIT_LABELS[container.unit] ?? container.unit;
   return `${displayVolume} ${unitLabel}`;
@@ -70,8 +100,9 @@ export function buildQuickAddPresetOption(
     | 'linked_quantity'
     | 'linked_variant_serving_size'
     | 'linked_variant_serving_unit'
-  >,
-  formatNumber: (value: number) => string
+  > &
+    Partial<Pick<WaterContainer, 'servings_per_container'>>,
+  formatNumber: PressLabelNumberFormatter = formatLocalizedNumber
 ): QuickAddPresetOption {
   const isLinked = Boolean(preset.linked_food_id || preset.linked_meal_id);
   const name =
@@ -84,7 +115,11 @@ export function buildQuickAddPresetOption(
     return {
       id: preset.id,
       name,
-      pressLabel: formatContainerPressLabel(preset) || undefined,
+      pressLabel:
+        formatContainerPressLabel(preset, {
+          perServing: true,
+          formatNumber,
+        }) || undefined,
     };
   }
 
@@ -98,7 +133,7 @@ export function buildQuickAddPresetOption(
     name,
     pressLabel:
       unit && Number.isFinite(quantity) && quantity > 0
-        ? `${formatNumber(quantity)} ${unit}`
+        ? `${formatNumber(quantity, { maximumFractionDigits: 2 })} ${unit}`
         : undefined,
   };
 }

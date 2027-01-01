@@ -616,7 +616,7 @@ const WaterContainerEditScreen: React.FC<WaterContainerEditScreenProps> = ({
         <Text className="text-xs text-text-muted mt-1">
           {t('waterContainerEdit.quickAddHint', {
             defaultValue:
-              'Shows as a one-tap drink button on the Dashboard and Quick Actions. Quick-add presets cannot be the primary water container.',
+              'Shows as a one-tap drink button on the Dashboard. Quick-add presets cannot be the primary water container.',
           })}
         </Text>
 

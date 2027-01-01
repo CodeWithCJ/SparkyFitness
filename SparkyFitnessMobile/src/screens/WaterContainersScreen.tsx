@@ -287,7 +287,9 @@ const WaterContainersScreen: React.FC<WaterContainersScreenProps> = ({
     item: WaterContainer;
     index: number;
   }) => {
-    const pressLabel = formatContainerPressLabel(item);
+    const pressLabel = formatContainerPressLabel(item, {
+      perServing: Boolean(item.is_quick_add),
+    });
     return (
       <View className="bg-surface rounded-xl px-4 py-4 mb-3 shadow-sm">
         <Pressable

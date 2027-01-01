@@ -549,4 +549,41 @@ describe('WaterContainerManager', () => {
       mockContainers.pop();
     }
   });
+
+  it('shows per-serving volume for unlinked multi-serving quick-add presets while keeping full volume for regular containers', () => {
+    mockContainers.push(
+      {
+        id: 4,
+        user_id: 'user-1',
+        name: 'Quick Pitcher',
+        volume: 1000,
+        unit: 'ml',
+        is_primary: false,
+        is_quick_add: true,
+        servings_per_container: 4,
+        hydration_factor: 1.0,
+      },
+      {
+        id: 5,
+        user_id: 'user-1',
+        name: 'Regular Pitcher',
+        volume: 1000,
+        unit: 'ml',
+        is_primary: false,
+        is_quick_add: false,
+        servings_per_container: 4,
+        hydration_factor: 1.0,
+      }
+    );
+    try {
+      renderWithClient(<WaterContainerManager />);
+      expect(screen.getByText('Quick Pitcher - 250 ml')).toBeInTheDocument();
+      expect(
+        screen.getByText('Regular Pitcher - 1000 ml (4 servings)')
+      ).toBeInTheDocument();
+    } finally {
+      mockContainers.pop();
+      mockContainers.pop();
+    }
+  });
 });

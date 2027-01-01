@@ -178,9 +178,7 @@ export function useDashboardCards({
   const quickAddOptions = useMemo(
     () =>
       waterQuickAddPresets.map((preset) =>
-        buildQuickAddPresetOption(preset, (value) =>
-          formatLocalizedNumber(value, { maximumFractionDigits: 2 })
-        )
+        buildQuickAddPresetOption(preset, formatLocalizedNumber)
       ),
     [waterQuickAddPresets]
   );

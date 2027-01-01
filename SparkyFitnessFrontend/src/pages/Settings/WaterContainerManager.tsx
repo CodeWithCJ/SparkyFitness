@@ -635,8 +635,8 @@ const WaterContainerManager: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold">
                         {c.name}
-                        {describeContainerPress(c)
-                          ? ` - ${describeContainerPress(c)}`
+                        {describeContainerPress(c, { perServing: true })
+                          ? ` - ${describeContainerPress(c, { perServing: true })}`
                           : ''}
                       </p>
                       <Badge
