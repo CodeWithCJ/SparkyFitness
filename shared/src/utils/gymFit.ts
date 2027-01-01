@@ -46,8 +46,11 @@ const PULL_UP_BAR_NAMES = new Set(['pull-up bar', 'pullup bar', 'pull up bar']);
 const ALWAYS_AVAILABLE = new Set(['gym mat', 'mat']);
 
 const BENCH_NAME = /\bbench\b/;
+/** The gap is bounded, so a very long name cannot make the match slow. */
 const ANGLED_LIFT_NAME =
-  /\b(incline|decline)\b.*\b(press|fly|flye|flyes|flies|curl|row|raise|extension)\b/;
+  /\b(incline|decline)\b.{0,60}\b(press|fly|flye|flyes|flies|curl|row|raise|extension)\b/;
+/** Longest name read for its wording; a longer one is cut first. */
+const NAME_READ_LIMIT = 200;
 const SQUAT_NAME = /\bsquats?\b/;
 const RACKLESS_SQUAT_NAME = /\b(zercher|hack|jefferson|overhead|landmine)\b/;
 const RACK_PULL_NAME = /\brack pulls?\b/;
@@ -77,7 +80,7 @@ function requirementsOf(exercise: GymFitExercise): {
     }
   }
 
-  const name = exercise.name.toLowerCase();
+  const name = exercise.name.slice(0, NAME_READ_LIMIT).toLowerCase();
   // A fixed machine brings its own seat and bar; a Smith machine does not
   // bring a bench.
   const fixedMachine = equipment.has('machine') && !name.includes('smith');
