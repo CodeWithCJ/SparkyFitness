@@ -255,4 +255,19 @@ describe('TrendBarChart', () => {
     const [yAxisConfig] = screen.getByTestId('cartesian-chart').props.yAxis;
     expect(yAxisConfig.tickValues).toEqual([0, 1000, 2000, 3000]);
   });
+
+  test('offers no See More link by default', () => {
+    renderChart();
+
+    expect(screen.queryByText('See More')).toBeNull();
+  });
+
+  test('calls onSeeMore when the See More link is pressed', () => {
+    const onSeeMore = jest.fn();
+    renderChart({ onSeeMore });
+
+    fireEvent.press(screen.getByText('See More'));
+
+    expect(onSeeMore).toHaveBeenCalledTimes(1);
+  });
 });

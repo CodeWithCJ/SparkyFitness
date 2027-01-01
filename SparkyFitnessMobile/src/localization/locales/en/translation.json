@@ -7266,6 +7266,7 @@
     "pickOrType": "Pick or type a unit"
   },
   "charts": {
+    "seeMore": "See More",
     "weight": {
       "title": "Weight",
       "loadFailed": "Failed to load weight data",

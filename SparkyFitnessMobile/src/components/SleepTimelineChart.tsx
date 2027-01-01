@@ -42,6 +42,7 @@ import {
   MINUTES_PER_DAY,
 } from './charts/sleepTimelineLayout';
 import { StatTile, type StatLabel } from './charts/StatTile';
+import ChartTitleRow from './charts/ChartTitleRow';
 
 type SleepTimelineAggregates = Omit<SleepTimelineSummary, 'days'>;
 
@@ -55,6 +56,8 @@ type SleepTimelineChartProps = SleepTimelineAggregates &
   HealthTrendSeries<SleepTimelineDay> & {
     range: HealthTrendDateRange;
     navigation: SleepTimelineChartNavigation;
+    /** Opens this chart's own detailed report. Omitted hides the link. */
+    onSeeMore?: () => void;
   };
 
 const PLOT_HEIGHT = 150;
@@ -220,6 +223,7 @@ const SleepTimelineChart: React.FC<SleepTimelineChartProps> = ({
   isError,
   range,
   navigation,
+  onSeeMore,
 }) => {
   const { t } = useTranslation();
   const axisFont = useChartFont(CHART_LABEL_FONT_SIZE);
@@ -351,9 +355,10 @@ const SleepTimelineChart: React.FC<SleepTimelineChartProps> = ({
 
   return (
     <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">
-      <Text className="text-text-primary text-lg font-semibold mb-2">
-        {t('charts.sleep.title', { defaultValue: 'Sleep' })}
-      </Text>
+      <ChartTitleRow
+        title={t('charts.sleep.title', { defaultValue: 'Sleep' })}
+        onSeeMore={onSeeMore}
+      />
 
       <View className="flex-row mb-1">
         <StatTile label={statLabels[0]} testID="sleep-stat-time-in-bed" />

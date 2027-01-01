@@ -96,13 +96,15 @@ const formatClock = (minutes: number | null): string => {
   ).toLocaleTimeString(getAppLocale(), { hour: 'numeric', minute: '2-digit' });
 };
 
-const SleepAnalyticsScreen: React.FC<SleepAnalyticsScreenProps> = () => {
+const SleepAnalyticsScreen: React.FC<SleepAnalyticsScreenProps> = ({
+  route,
+}) => {
   const { t } = useTranslation();
   const {
     window: reportWindow,
     rangeProps,
     isSectionShown,
-  } = useReportCustomization();
+  } = useReportCustomization(route?.params?.range);
   const { analytics, previousAnalytics, isLoading, isError } =
     useSleepAnalytics({ window: reportWindow });
   const {

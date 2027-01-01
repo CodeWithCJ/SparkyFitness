@@ -14,6 +14,7 @@ import {
   computeNiceYAxisScale,
 } from './charts/chartFormatting';
 import LineSeriesMark from './charts/LineSeriesMark';
+import ChartTitleRow from './charts/ChartTitleRow';
 import type {
   BloodPressureTrendPoint,
   HealthTrendDateRange,
@@ -30,6 +31,8 @@ type BloodPressureLineChartProps = {
   isLoading: boolean;
   isError: boolean;
   range: HealthTrendDateRange;
+  /** Opens this chart's own detailed report. Omitted hides the link. */
+  onSeeMore?: () => void;
 };
 
 const X_TICK_COUNT: Record<HealthTrendDateRange, number> = {
@@ -77,6 +80,7 @@ const BloodPressureLineChart: React.FC<BloodPressureLineChartProps> = ({
   isLoading,
   isError,
   range,
+  onSeeMore,
 }) => {
   const { t } = useTranslation();
   const font = useChartFont(CHART_LABEL_FONT_SIZE);
@@ -144,9 +148,12 @@ const BloodPressureLineChart: React.FC<BloodPressureLineChartProps> = ({
 
   return (
     <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">
-      <Text className="text-text-primary text-lg font-semibold mb-2">
-        {t('charts.bloodPressure.title', { defaultValue: 'Blood pressure' })}
-      </Text>
+      <ChartTitleRow
+        title={t('charts.bloodPressure.title', {
+          defaultValue: 'Blood pressure',
+        })}
+        onSeeMore={onSeeMore}
+      />
 
       <BloodPressureTooltip text={tooltipText} />
 
