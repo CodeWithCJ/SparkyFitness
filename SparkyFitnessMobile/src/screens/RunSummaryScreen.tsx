@@ -333,7 +333,7 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
           </Text>
         </View>
 
-        <View className="flex-row mb-3">
+        <View className="flex-row flex-wrap gap-y-2 mb-3">
           {summary.activity !== 'jumpRope' ? (
             <Stat
               label={t('recordActivity.distance', { defaultValue: 'Distance' })}
@@ -373,7 +373,7 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
           ) : null}
         </View>
         {summary.elevationGainMeters >= 1 || summary.avgHeartRate != null ? (
-          <View className="flex-row mb-3">
+          <View className="flex-row flex-wrap gap-y-2 mb-3">
             {summary.elevationGainMeters >= 1 ? (
               <Stat
                 label={t('recordActivity.elevationGain', {
@@ -400,7 +400,7 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
         ) : null}
 
         {summary.form ? (
-          <View className="flex-row mb-3">
+          <View className="flex-row flex-wrap gap-y-2 mb-3">
             <Stat
               label={t('exerciseStatistics.cardio.cadence', {
                 defaultValue: 'Avg cadence',

@@ -253,7 +253,10 @@ const WatchRunLiveScreen: React.FC<Props> = ({ navigation }) => {
             ) : null}
 
             {run.kind !== 'jumpRope' ? (
-              <View className="flex-row mb-3">
+              <View
+                testID="watch-run-distance-stats"
+                className="flex-row flex-wrap gap-y-2 mb-3"
+              >
                 <Stat
                   label={t('recordActivity.distance', {
                     defaultValue: 'Distance',
@@ -276,7 +279,10 @@ const WatchRunLiveScreen: React.FC<Props> = ({ navigation }) => {
                 />
               </View>
             ) : null}
-            <View className="flex-row mb-3">
+            <View
+              testID="watch-run-effort-stats"
+              className="flex-row flex-wrap gap-y-2 mb-3"
+            >
               {run.heartRate != null ? (
                 <Stat
                   label={t('runSummary.heartRate', {

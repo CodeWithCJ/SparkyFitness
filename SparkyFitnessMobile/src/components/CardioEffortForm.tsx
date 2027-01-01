@@ -11,7 +11,13 @@ import type { ExerciseUnitKind } from '../utils/exerciseUnits';
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View, type TextInputInstance } from 'react-native';
+import {
+  Pressable,
+  Text,
+  View,
+  useWindowDimensions,
+  type TextInputInstance,
+} from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import { TableCellInput } from './FocusSetCells';
 import CompletionCheck, { LogCircle } from './CompletionCheck';
@@ -335,22 +341,26 @@ export default function CardioEffortForm({
     return () => onRegisterAccessoryHandle(key, null);
   }, [mode, renderKey, setId, onRegisterAccessoryHandle]);
 
+  const { fontScale } = useWindowDimensions();
+  const fieldStyle = { flexBasis: 88 * fontScale };
+  const cellWidth = fontScale > 1.15 ? 'w-full' : 'w-16 max-w-full';
+
   if (mode === 'view') {
     return (
       <View
-        className="mt-2 px-1 pb-2 flex-row gap-3"
+        className="mt-2 px-1 pb-2 flex-row flex-wrap gap-3"
         accessibilityLabel={t('cardioEffort.effort', {
           defaultValue: '{{name}} effort',
           name: exerciseName,
         })}
       >
-        <View className="flex-1 items-center">
+        <View className="grow shrink items-center" style={fieldStyle}>
           <Text className="text-center text-xs font-semibold uppercase text-text-muted mb-1">
             {t('cardioEffort.durationClock', {
               defaultValue: 'Duration (m:ss)',
             })}
           </Text>
-          <View className="h-9 w-full items-center justify-center rounded-xl bg-raised">
+          <View className="min-h-9 w-full items-center justify-center rounded-xl bg-raised">
             <Text
               className="text-center text-[15px] font-semibold text-text-primary"
               style={{ fontVariant: ['tabular-nums'] }}
@@ -359,14 +369,14 @@ export default function CardioEffortForm({
             </Text>
           </View>
         </View>
-        <View className="flex-1 items-center">
+        <View className="grow shrink items-center" style={fieldStyle}>
           <Text className="text-center text-xs font-semibold uppercase text-text-muted mb-1">
             {t('cardioEffort.distance', {
               defaultValue: 'Distance ({{unit}})',
               unit: distanceLabel,
             })}
           </Text>
-          <View className="h-9 w-full items-center justify-center rounded-xl bg-raised">
+          <View className="min-h-9 w-full items-center justify-center rounded-xl bg-raised">
             <Text
               className="text-center text-[15px] font-semibold text-text-primary"
               style={{ fontVariant: ['tabular-nums'] }}
@@ -380,8 +390,8 @@ export default function CardioEffortForm({
   }
 
   return (
-    <View className="mt-2 px-1 pb-2 flex-row items-end gap-3">
-      <View className="flex-1 items-center">
+    <View className="mt-2 px-1 pb-2 flex-row flex-wrap items-end gap-3">
+      <View className="grow shrink items-center" style={fieldStyle}>
         <Text className="text-center text-xs font-semibold uppercase text-text-muted mb-1">
           {t('cardioEffort.durationClock', { defaultValue: 'Duration (m:ss)' })}
         </Text>
@@ -406,14 +416,14 @@ export default function CardioEffortForm({
             defaultValue: 'Duration in minutes and seconds for {{name}}',
             name: exerciseName,
           })}
-          className="w-16"
+          className={cellWidth}
           placeholder={assumedDurationText ?? '–'}
           flat
         />
       </View>
-      <View className="flex-1 items-center">
+      <View className="grow shrink items-center" style={fieldStyle}>
         {onSwitchUnit && distanceUnit !== 'm' ? (
-          <View className="mb-1 flex-row items-center justify-center gap-1">
+          <View className="mb-1 flex-row flex-wrap items-center justify-center gap-1">
             <Text className="text-center text-xs font-semibold uppercase text-text-muted">
               {t('cardioEffort.distanceLabel', { defaultValue: 'Distance' })}
             </Text>
@@ -456,7 +466,7 @@ export default function CardioEffortForm({
             unit: distanceLabel,
             name: exerciseName,
           })}
-          className="w-16"
+          className={cellWidth}
           placeholder={assumedDistanceText ?? '–'}
           flat
         />
@@ -508,7 +518,7 @@ function CardioCellInput({
 }: { live: boolean } & React.ComponentProps<typeof SetCellInput>) {
   if (live) {
     return (
-      <View className="h-[34px] w-full">
+      <View className="w-full">
         <TableCellInput
           inputRef={props.inputRef}
           value={props.value}

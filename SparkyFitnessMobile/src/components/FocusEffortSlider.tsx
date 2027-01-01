@@ -129,12 +129,12 @@ function FocusEffortSlider({
 
   return (
     <>
-      <View className="flex-row items-center justify-center gap-4">
+      <View className="flex-row flex-wrap items-center justify-center gap-4">
         {value != null && band != null ? (
           <>
             <EffortFace band={band} size={64} color={tones[band]} />
-            <View>
-              <View className="flex-row items-baseline gap-2">
+            <View className="max-w-full">
+              <View className="flex-row flex-wrap items-baseline gap-2">
                 <Text
                   testID={valueTestID}
                   accessibilityLabel={
@@ -219,7 +219,7 @@ function FocusEffortSlider({
           />
         )}
       </View>
-      <View className="flex-row justify-between">
+      <View className="flex-row flex-wrap justify-between gap-x-1">
         {(['easy', 'moderate', 'hard', 'max'] as const).map((b) => (
           <Text key={b} className="text-[13px] text-text-secondary">
             {bandLabel[b]}

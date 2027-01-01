@@ -212,7 +212,7 @@ interface FocusPageButtonProps {
   testID?: string;
 }
 
-/** A full-width 56 pt pill for a focus page's footer (Done, Save, Skip...). */
+/** A full-width pill at least 56 pt tall for a focus page's footer (Done, Save, Skip...). */
 export function FocusPageButton({
   label,
   onPress,
@@ -228,10 +228,10 @@ export function FocusPageButton({
       disabled={disabled}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
-      className={`h-14 items-center justify-center rounded-full active:opacity-80 ${primary ? 'bg-accent-fill' : 'bg-raised'} ${disabled ? 'opacity-50' : ''}`}
+      className={`min-h-14 py-2 items-center justify-center rounded-full active:opacity-80 ${primary ? 'bg-accent-fill' : 'bg-raised'} ${disabled ? 'opacity-50' : ''}`}
     >
       <Text
-        className={`text-[18px] font-bold ${primary ? 'text-white' : variant === 'danger' ? 'text-icon-danger' : 'text-text-primary'}`}
+        className={`text-center text-[18px] font-bold ${primary ? 'text-white' : variant === 'danger' ? 'text-icon-danger' : 'text-text-primary'}`}
       >
         {label}
       </Text>

@@ -57,6 +57,7 @@ import {
   previousSetFillPatch,
   quantizeSetWeightKg,
   setDistanceFromKm,
+  setDistanceUnitLabel,
   setDistanceToKm,
   setLoadKg,
   setTypeLetter,
@@ -211,6 +212,8 @@ interface ActiveWorkoutSetRowProps {
   displayNumber: number;
   state: SetRowState;
   metricColumn: ActiveWorkoutMetricColumn;
+  /** When the card no longer fits a table, label each value in the row. */
+  stackedMetricLabel?: string;
   weightUnit: 'kg' | 'lbs';
   /**
    * Hevy-style PREVIOUS column: this set's counterpart (warm-ups with warm-ups, working sets with working sets, each by position) in the
@@ -351,6 +354,7 @@ function ActiveWorkoutSetRow({
   displayNumber,
   state: stateProp,
   metricColumn,
+  stackedMetricLabel,
   weightUnit,
   previousSet,
   assumed: plannedAssumed,
@@ -431,6 +435,8 @@ function ActiveWorkoutSetRow({
     [rpeEasy, rpeModerate, rpeHard, rpeMax]
   );
 
+  const stacked = stackedMetricLabel != null;
+  const cellWidth = stacked ? 'w-full' : 'flex-1';
   const setId = String(set.id);
   const durationLike = isDurationModality(modality);
   // Loaded holds and carries: a weight cell plus a duration or distance cell
@@ -1083,7 +1089,9 @@ function ActiveWorkoutSetRow({
 
   const setIndicator = (
     <Text
-      className="text-sm text-text-muted"
+      className={
+        stacked ? 'text-sm text-text-secondary' : 'text-sm text-text-muted'
+      }
       style={[
         { fontVariant: ['tabular-nums'] },
         state === 'current'
@@ -1116,7 +1124,11 @@ function ActiveWorkoutSetRow({
       : undefined;
 
   const setNumberAnchor = (
-    <View ref={setNumberRef} collapsable={false} className="w-9 items-center">
+    <View
+      ref={setNumberRef}
+      collapsable={false}
+      className={stacked ? 'items-center' : 'w-9 items-center'}
+    >
       {onPressSetType ? (
         <Pressable
           onPress={openSetTypeMenu}
@@ -1137,11 +1149,12 @@ function ActiveWorkoutSetRow({
   // Duration tables spread their content columns equally (see the card's
   // header row); the anchor view stays w-9 so the set-type menu anchors to
   // the number itself, not the whole column.
-  const setNumberControl = durationLike ? (
-    <View className="flex-1 items-center">{setNumberAnchor}</View>
-  ) : (
-    setNumberAnchor
-  );
+  const setNumberControl =
+    durationLike && !stacked ? (
+      <View className="flex-1 items-center">{setNumberAnchor}</View>
+    ) : (
+      setNumberAnchor
+    );
 
   // The focus table's check cell: a 44 pt rounded chip, accent once logged
   // (like the stepper rows'), a muted tick while it still waits.
@@ -1288,7 +1301,7 @@ function ActiveWorkoutSetRow({
   const previousCell =
     previousSet !== undefined ? (
       <Pressable
-        className={`${durationLike ? 'flex-1' : 'w-20'} items-center py-1`}
+        className={`${stacked ? 'w-full' : durationLike ? 'flex-1' : 'flex-1 max-w-20'} items-center py-1`}
         onPress={handleFillFromPrevious}
         onLongPress={longPress}
         disabled={!canFillFromPrevious}
@@ -1303,9 +1316,6 @@ function ActiveWorkoutSetRow({
         }
       >
         <Text
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.75}
           className="text-center text-xs text-text-secondary"
           style={{ fontVariant: ['tabular-nums'] }}
         >
@@ -1332,55 +1342,12 @@ function ActiveWorkoutSetRow({
       : '–';
   const displayReps = set.reps != null ? String(set.reps) : '–';
 
-  // View cells: flat text.
-  const weightCellText = (
+  const reading = (value: string) => (
     <Text
-      className="flex-1 text-center text-sm text-text-primary"
+      className={`${stacked ? 'max-w-full' : 'flex-1'} text-center text-sm text-text-primary`}
       style={{ fontVariant: ['tabular-nums'] }}
     >
-      {displayWeight}
-    </Text>
-  );
-  const repsCellText = (
-    <Text
-      className="flex-1 text-center text-sm text-text-primary"
-      style={{ fontVariant: ['tabular-nums'] }}
-    >
-      {displayReps}
-    </Text>
-  );
-  const durationCellText = (
-    <Text
-      className="flex-1 text-center text-sm text-text-primary"
-      style={{ fontVariant: ['tabular-nums'] }}
-    >
-      {effectiveDurationSec != null ? String(effectiveDurationSec) : '–'}
-    </Text>
-  );
-  const distanceCellText = (
-    <Text
-      className="flex-1 text-center text-sm text-text-primary"
-      style={{ fontVariant: ['tabular-nums'] }}
-    >
-      {set.distance != null
-        ? formatLocalizedNumber(setDistanceFromKm(set.distance, distanceUnit), {
-            maximumFractionDigits: 2,
-          })
-        : '–'}
-    </Text>
-  );
-
-  const carryDistanceCellText = (
-    <Text
-      className="flex-1 text-center text-sm text-text-primary"
-      style={{ fontVariant: ['tabular-nums'] }}
-    >
-      {set.distance != null
-        ? formatLocalizedNumber(
-            setDistanceFromKm(set.distance, distanceUnit, modality),
-            { maximumFractionDigits: 1 }
-          )
-        : '–'}
+      {value}
     </Text>
   );
 
@@ -1401,7 +1368,7 @@ function ActiveWorkoutSetRow({
       ? 'numbers-and-punctuation'
       : 'numeric';
   const weightInputCell = (
-    <View className="flex-1 items-center">
+    <View className={stacked ? 'w-full items-center' : 'w-16 items-center'}>
       <CellInput
         inputRef={weightInputRef}
         value={isEdit ? editWeightText : weightDraft}
@@ -1416,14 +1383,14 @@ function ActiveWorkoutSetRow({
         accessibilityLabel={t('activeWorkout.setRow.weight', {
           defaultValue: 'Weight',
         })}
-        className="w-16"
+        className="w-full"
         placeholder={isEdit ? '–' : (assumedWeightText ?? '–')}
         flat
       />
     </View>
   );
   const repsInputCell = (
-    <View className="flex-1 items-center">
+    <View className={`${cellWidth} items-center`}>
       <CellInput
         inputRef={repsInputRef}
         value={isEdit ? editRepsText : repsDraft}
@@ -1438,7 +1405,7 @@ function ActiveWorkoutSetRow({
         accessibilityLabel={t('activeWorkout.setRow.reps', {
           defaultValue: 'Reps',
         })}
-        className="w-16"
+        className={stacked ? 'w-full' : 'w-16 max-w-full'}
         placeholder={
           isEdit ? '–' : assumed?.reps != null ? String(assumed.reps) : '–'
         }
@@ -1451,7 +1418,7 @@ function ActiveWorkoutSetRow({
       ? formatDistanceDraft(assumed.distance, distanceUnit, modality)
       : null;
   const distanceInputCell = (
-    <View className="flex-1 items-center">
+    <View className={`${cellWidth} items-center`}>
       <CellInput
         inputRef={distanceInputRef}
         value={isEdit ? editDistanceText : distanceDraft}
@@ -1466,7 +1433,7 @@ function ActiveWorkoutSetRow({
         accessibilityLabel={t('activeWorkout.setRow.distance', {
           defaultValue: 'Distance',
         })}
-        className="w-16"
+        className={stacked ? 'w-full' : 'w-16 max-w-full'}
         placeholder={isEdit ? '–' : (assumedDistanceText ?? '–')}
         flat
       />
@@ -1508,7 +1475,11 @@ function ActiveWorkoutSetRow({
 
   const durationInputCell = (
     <View
-      className="flex-1 flex-row items-center justify-center"
+      className={
+        stacked
+          ? 'w-full items-center'
+          : 'flex-1 flex-row flex-wrap items-center justify-center'
+      }
       style={{ gap: 4 }}
     >
       <CellInput
@@ -1538,7 +1509,7 @@ function ActiveWorkoutSetRow({
         accessibilityLabel={t('activeWorkout.setRow.duration', {
           defaultValue: 'Duration',
         })}
-        className="w-16"
+        className={stacked ? 'w-full' : 'w-16 max-w-full'}
         placeholder={
           isEdit
             ? effectiveDurationSec != null
@@ -1583,7 +1554,7 @@ function ActiveWorkoutSetRow({
   // value's effort tone carries into the input text so the tint survives the
   // cell being an input.
   const rpeInputCell = showRpeInput ? (
-    <View className="w-14 items-center">
+    <View className={stacked ? 'w-full items-center' : 'w-14 items-center'}>
       <CellInput
         inputRef={rpeInputRef}
         value={rpeDraft}
@@ -1596,12 +1567,33 @@ function ActiveWorkoutSetRow({
             ? t('activeWorkout.setRow.rir', { defaultValue: 'RIR' })
             : t('activeWorkout.setRow.rpe', { defaultValue: 'RPE' })
         }
-        className="w-11"
+        className={stacked ? 'w-full' : 'w-11'}
         flat
         textColor={metricValue.color}
       />
     </View>
   ) : null;
+
+  // Keep editable cells mounted across width and font changes so a draft
+  // retains focus. Read-only fields can pair the label and value on one line.
+  const field = (name: string | false | undefined, value: React.ReactNode) => {
+    const label = name && (
+      <Text className="max-w-full text-center text-xs font-semibold uppercase text-text-secondary">
+        {name}
+      </Text>
+    );
+    return readOnly && stacked ? (
+      <View className="w-full flex-row flex-wrap items-center justify-between gap-x-2">
+        {label}
+        {value}
+      </View>
+    ) : (
+      <>
+        {label}
+        {value}
+      </>
+    );
+  };
 
   // Read-only surfaces don't dim done rows: a finished workout is all done
   // rows, and dimming everything would read as disabled. The cursor row is a
@@ -1611,8 +1603,9 @@ function ActiveWorkoutSetRow({
   const row = (
     <Pressable
       testID="set-row"
+      accessible={readOnly}
       onLongPress={longPress}
-      className={`flex-row items-center ${focusLook ? 'py-1' : isLive ? 'py-2' : 'py-2.5'} px-1 ${isCursor && !focusLook ? 'rounded-xl' : focusLook ? '' : 'bg-background'}`}
+      className={`${stacked ? 'gap-2 border-b border-border-subtle' : 'flex-row items-center'} ${focusLook ? 'py-1' : isLive ? 'py-2' : 'py-2.5'} px-1 ${isCursor && !focusLook ? 'rounded-xl' : focusLook ? '' : 'bg-background'}`}
       style={
         isCursor && !focusLook
           ? { backgroundColor: withAlpha(accentPrimary, 0.12) }
@@ -1623,58 +1616,88 @@ function ActiveWorkoutSetRow({
           this wrapper so its green stays vivid and matches the card/rail badges. */}
       <View
         testID="set-row-content"
-        className="flex-1 flex-row items-center"
+        className={
+          stacked ? 'items-center gap-1' : 'flex-1 shrink flex-row items-center'
+        }
         style={doneDim ? { opacity: 0.62 } : undefined}
       >
-        {setNumberControl}
-        {previousCell}
-        {durationLike ? (
-          readOnly ? (
-            <>
-              {durationCellText}
-              {modality === 'duration_distance' && distanceCellText}
-            </>
-          ) : cardioDistance ? (
-            <>
-              {durationInputCell}
-              {distanceInputCell}
-            </>
-          ) : (
-            durationInputCell
-          )
-        ) : weightDuration ? (
-          <>
-            {readOnly ? weightCellText : weightInputCell}
-            {readOnly ? durationCellText : durationInputCell}
-          </>
-        ) : weightDistance ? (
-          <>
-            {readOnly ? weightCellText : weightInputCell}
-            {readOnly ? carryDistanceCellText : distanceInputCell}
-          </>
-        ) : (
-          <>
-            {modality !== 'reps_only' &&
-              (readOnly ? weightCellText : weightInputCell)}
-            {readOnly ? repsCellText : repsInputCell}
-          </>
+        {field(
+          stacked && t('workout.set', { defaultValue: 'Set' }),
+          setNumberControl
         )}
-        {!readOnly && rpeInputCell != null ? (
-          rpeInputCell
-        ) : (
-          <Text
-            className="w-14 text-center text-sm"
-            style={[
-              { fontVariant: ['tabular-nums'] },
-              { color: metricValue.color ?? textMuted },
-            ]}
-          >
-            {metricValue.text}
-          </Text>
+        {previousCell &&
+          field(
+            stacked && t('workout.prev', { defaultValue: 'Prev' }),
+            previousCell
+          )}
+        {!durationLike &&
+          modality !== 'reps_only' &&
+          field(
+            stacked &&
+              (weightUnit === 'kg'
+                ? t('workout.kg', { defaultValue: 'kg' })
+                : t('workout.lbs', { defaultValue: 'lb' })),
+            readOnly ? reading(displayWeight) : weightInputCell
+          )}
+        {(durationLike || weightDuration) &&
+          field(
+            stacked && t('workout.sec', { defaultValue: 'Sec' }),
+            readOnly ? reading(durationSeedText || '–') : durationInputCell
+          )}
+        {(weightDistance ||
+          cardioDistance ||
+          (readOnly && modality === 'duration_distance')) &&
+          field(
+            stacked && setDistanceUnitLabel(distanceUnit, modality),
+            readOnly
+              ? reading(
+                  set.distance != null
+                    ? formatLocalizedNumber(
+                        setDistanceFromKm(set.distance, distanceUnit, modality),
+                        {
+                          maximumFractionDigits: weightDistance ? 1 : 2,
+                        }
+                      )
+                    : '–'
+                )
+              : distanceInputCell
+          )}
+        {!durationLike &&
+          !weightDuration &&
+          !weightDistance &&
+          field(
+            stacked && t('workout.reps', { defaultValue: 'Reps' }),
+            readOnly ? reading(displayReps) : repsInputCell
+          )}
+        {field(
+          stackedMetricLabel,
+          !readOnly && rpeInputCell != null ? (
+            rpeInputCell
+          ) : (
+            <Text
+              className={
+                stacked
+                  ? 'max-w-full text-center text-sm'
+                  : 'w-14 text-center text-sm'
+              }
+              style={[
+                { fontVariant: ['tabular-nums'] },
+                { color: metricValue.color ?? textMuted },
+              ]}
+            >
+              {metricValue.text}
+            </Text>
+          )
         )}
       </View>
       <View
-        className={focusLook ? 'w-[34px] items-center' : 'w-10 items-center'}
+        className={
+          stacked
+            ? 'items-center'
+            : focusLook
+              ? 'w-[34px] items-center'
+              : 'w-10 items-center'
+        }
       >
         {isEdit ? editLastCell : checkControl}
       </View>

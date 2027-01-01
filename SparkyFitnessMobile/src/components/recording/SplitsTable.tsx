@@ -1,6 +1,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useWorkoutTableWidth } from '../../hooks/useWorkoutTableWidth';
 import { formatLocalizedNumber } from '../../localization';
 import {
   formatPace,
@@ -71,85 +72,149 @@ const SplitsTable: React.FC<Props> = ({
     return formatLocalizedNumber(rounded === 0 ? 0 : rounded);
   };
 
-  return (
-    <View testID="splits-table">
-      <View className="flex-row items-center pb-2 border-b border-border-subtle">
-        <Text className="w-12 text-text-muted text-xs">
-          {miles
-            ? t('recordActivity.splitsTable.mi', { defaultValue: 'Mi' })
-            : t('recordActivity.splitsTable.km', { defaultValue: 'Km' })}
-        </Text>
-        <Text className="w-14 text-text-muted text-xs">
-          {asSpeed
-            ? speedUnitLabel(t, unit)
-            : t('recordActivity.splitsTable.pace', { defaultValue: 'Pace' })}
-        </Text>
-        <View className="flex-1" />
-        {showElevation ? (
-          <Text className="w-12 text-right text-text-muted text-xs">
-            {t('recordActivity.splitsTable.elev', { defaultValue: 'Elev' })}
-          </Text>
-        ) : null}
-        {showHeartRate ? (
-          <Text className="w-12 text-right text-text-muted text-xs">
-            {t('recordActivity.splitsTable.hr', { defaultValue: 'HR' })}
-          </Text>
-        ) : null}
+  const { effectiveWidth, fontScale, onLayout } = useWorkoutTableWidth();
+  // Leave room for the pace bar after the optional columns. At larger
+  // sizes keep each label with its value and put the bar below the split.
+  const stacked =
+    effectiveWidth < 124 + (showElevation ? 48 : 0) + (showHeartRate ? 48 : 0);
+  const distanceLabel = miles
+    ? t('recordActivity.splitsTable.mi', { defaultValue: 'Mi' })
+    : t('recordActivity.splitsTable.km', { defaultValue: 'Km' });
+  const paceLabel = asSpeed
+    ? speedUnitLabel(t, unit)
+    : t('recordActivity.splitsTable.pace', { defaultValue: 'Pace' });
+  const elevationLabel = t('recordActivity.splitsTable.elev', {
+    defaultValue: 'Elev',
+  });
+  const heartRateLabel = t('recordActivity.splitsTable.hr', {
+    defaultValue: 'HR',
+  });
+  // Keep the bar visible on small phones without moving the data out of
+  // columns for the first text-size step.
+  const tight =
+    effectiveWidth < 152 + (showElevation ? 48 : 0) + (showHeartRate ? 48 : 0);
+  const column = { width: (tight ? 40 : 48) * fontScale };
+  const paceColumn = { width: 56 * fontScale };
+
+  const cell = (
+    label: string,
+    value: string,
+    size = column,
+    textClass = 'text-text-primary'
+  ) => {
+    const reading = (
+      <Text
+        className={`text-sm ${textClass}`}
+        style={[TABULAR, !stacked && size]}
+      >
+        {value}
+      </Text>
+    );
+    return stacked ? (
+      <View className="flex-row flex-wrap items-baseline justify-between gap-x-2">
+        <Text className="text-xs text-text-secondary">{label}</Text>
+        {reading}
       </View>
+    ) : (
+      reading
+    );
+  };
+  const endCell = stacked
+    ? 'text-text-primary'
+    : 'text-right text-text-primary';
+
+  return (
+    <View testID="splits-table" onLayout={onLayout}>
+      {!stacked && (
+        <View className="flex-row items-center pb-2 border-b border-border-subtle">
+          <Text style={column} className="text-text-secondary text-xs">
+            {distanceLabel}
+          </Text>
+          <Text style={paceColumn} className="text-text-secondary text-xs">
+            {paceLabel}
+          </Text>
+          <View className="flex-1" />
+          {showElevation && (
+            <Text
+              style={column}
+              className="text-right text-text-secondary text-xs"
+            >
+              {elevationLabel}
+            </Text>
+          )}
+          {showHeartRate && (
+            <Text
+              style={column}
+              className="text-right text-text-secondary text-xs"
+            >
+              {heartRateLabel}
+            </Text>
+          )}
+        </View>
+      )}
       {splits.map((split, i) => {
         const pace = paces[i];
         const bar = bars[i];
+        const paceBar = (
+          <View
+            className={
+              stacked ? 'mt-1' : tight ? 'flex-1 mr-1.5' : 'flex-1 mr-3'
+            }
+          >
+            <View
+              className="h-5 rounded-md bg-accent-primary"
+              style={{
+                width: `${Math.round(barWidth(pace) * 100)}%`,
+              }}
+            />
+          </View>
+        );
         return (
           <View
             key={split.index}
             testID={`split-row-${split.index}`}
-            className="flex-row items-center py-1.5"
+            className={
+              stacked
+                ? 'gap-1 py-2 border-b border-border-subtle'
+                : 'flex-row items-center py-1.5'
+            }
           >
-            <Text className="w-12 text-text-primary text-sm" style={TABULAR}>
-              {split.partial
+            {cell(
+              distanceLabel,
+              split.partial
                 ? formatLocalizedNumber(split.distanceMeters / unitMeters, {
                     maximumFractionDigits: 2,
                   })
-                : String(split.index)}
-            </Text>
-            <Text
-              className={`w-14 text-sm ${
-                bar.fastest
-                  ? 'text-accent-primary font-semibold'
-                  : 'text-text-primary'
-              }`}
-              style={TABULAR}
-            >
-              {asSpeed
+                : String(split.index)
+            )}
+            {cell(
+              paceLabel,
+              asSpeed
                 ? formatSpeedNumber(speedFromPace(pace))
-                : formatPace(pace)}
-            </Text>
-            <View className="flex-1 mr-3">
-              <View
-                className="h-5 rounded-md bg-accent-primary"
-                style={{
-                  width: `${Math.round(barWidth(pace) * 100)}%`,
-                }}
-              />
-            </View>
-            {showElevation ? (
-              <Text
-                className="w-12 text-right text-text-primary text-sm"
-                style={TABULAR}
-              >
-                {elevationText(split.elevationChangeMeters)}
-              </Text>
-            ) : null}
-            {showHeartRate ? (
-              <Text
-                className="w-12 text-right text-text-primary text-sm"
-                style={TABULAR}
-              >
-                {split.avgHeartRate != null
+                : formatPace(pace),
+              paceColumn,
+              bar.fastest
+                ? 'text-accent-primary font-semibold'
+                : 'text-text-primary'
+            )}
+            {!stacked && paceBar}
+            {showElevation &&
+              cell(
+                elevationLabel,
+                elevationText(split.elevationChangeMeters),
+                column,
+                endCell
+              )}
+            {showHeartRate &&
+              cell(
+                heartRateLabel,
+                split.avgHeartRate != null
                   ? formatLocalizedNumber(split.avgHeartRate)
-                  : '–'}
-              </Text>
-            ) : null}
+                  : '–',
+                column,
+                endCell
+              )}
+            {stacked && paceBar}
           </View>
         );
       })}
