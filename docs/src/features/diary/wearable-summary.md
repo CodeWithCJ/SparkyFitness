@@ -1,21 +1,22 @@
 # Wearable Health Summary
 
-No picture: the card is empty on our demo until the server runs **Reset sample data**.
+The **Wearable summary** card shows readings from your watch or ring for the selected day. The name beside the title identifies the source of all readings on the card.
 
-The card that shows what your watch or ring measured today. Its title is **Daily Wearable Health Summary**, with the provider's name beside it.
+![Wearable summary with daily Body Battery range, stress, heart rate and training readings](/screenshots/diary/cards/wearable-summary.png)
 
 ## The tiles
 
 | Tile | What it shows |
 | --- | --- |
-| Body Battery | The peak and the low, with the charge and drain of the day, and a bar |
-| Avg Stress | The average out of 100, and the day's maximum |
-| Resting HR | Beats per minute, and the one-minute recovery when the device reports it |
-| VO2 Max | ml/kg/min, and the fitness age when the device reports it |
-| Readiness | The score out of 100, and the recovery time left |
-| Training Load | The acute load, or the weekly load when that is all the device sends, with the acute:chronic ratio or the chronic load |
+| Body Battery | The low and peak for the day, with points charged and drained when available. The bar spans the daily range. |
+| Avg Stress | The average out of 100, with the day's maximum when available. If only the maximum is available, the tile is called **Max Stress**. |
+| Resting HR | Resting heart rate in beats per minute, with one-minute heart rate recovery when available. If only recovery is available, the tile is called **1-min HR recovery**. |
+| VO₂ Max | ml/kg/min, with fitness age when available. If only fitness age is available, it has its own tile. |
+| Readiness | The score out of 100, with recovery time when available. If only recovery time is available, it has its own tile. |
+| Training Load | The first available reading in order of acute load, weekly load, chronic load and acute-to-chronic ratio. Other available readings appear below it. |
+| Running fitness | Endurance, hill score or lactate threshold. Open **Running details** for additional readings. |
 
-Only the tiles your device reported appear. A watch without a body battery shows no body battery tile.
+Only reported readings appear. If your device provides estimated race times, look under **Race predictions** or **Running details**. On a day with only predictions, the times appear directly on the card.
 
 ## Body Battery & Stress
 
@@ -36,9 +37,11 @@ The card appears only on days your watch sent one of the two. In the app, go to 
 
 A connected service sends the day's numbers: Garmin, Oura, Fitbit, COROS, Polar, Apple Health or Health Connect. See [External Providers](/features/settings/external-providers).
 
+For VO₂ max, fitness age, endurance, hill score, lactate threshold and race predictions, a record for the selected day can use the latest earlier reading from the same provider when that day's value is missing.
+
 ## When there is nothing to show
 
-A day with no sync says **No wearable data synced for this day** and keeps its place in the layout. The card does not disappear, so the page does not jump between days.
+The web Diary shows the card only when it has a reading to display for the selected day.
 
 The three scores built from this data have their own page: [Daily Scores](/features/daily-scores).
 
@@ -46,11 +49,11 @@ The three scores built from this data have their own page: [Daily Scores](/featu
 
 1. Connect a watch or ring in **Settings → Developer & Integrations → Food & Exercise Data Providers**.
 2. Run a sync from the same card.
-3. Open the **Diary** and find **Daily Wearable Health Summary**.
+3. Open the **Diary** and find **Wearable summary**.
 
 You see one tile for each measure your device reported, such as Body Battery and Avg Stress.
 
-If it does not work, a day with no sync says **No wearable data synced for this day** and keeps its place. Check the provider card for a failed sync before you log the numbers by hand.
+If the card is missing on a day you expected readings, check the provider card for a failed sync.
 
 
 Next step: [Reports](/features/reports) to carry on from here.
