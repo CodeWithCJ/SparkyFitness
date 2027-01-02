@@ -28,6 +28,9 @@ interface HealthDataSyncProps {
   isAllMetricsEnabled: boolean;
   handleToggleAllMetrics: () => void;
   healthData?: Record<string, string>;
+  disabled?: boolean;
+  /** Turning off a phone selection never requires a verified account. */
+  canEnable: boolean;
   isLoadingHealthData?: boolean;
   /** Metric ids this server cannot store (e.g. medications on an old server). */
   unavailableMetricIds?: Set<string>;
@@ -55,6 +58,8 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
   isAllMetricsEnabled,
   handleToggleAllMetrics,
   healthData,
+  disabled,
+  canEnable,
   isLoadingHealthData,
   unavailableMetricIds,
   unavailableMetricHint,
@@ -73,11 +78,11 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
   const platformSummary = isIOS
     ? t('healthSync.appleSummary', {
         defaultValue:
-          'Reads selected data from Apple Health and syncs it to your self-hosted server.',
+          'Choose which Apple Health data to import on this phone. When you switch accounts or server addresses, confirm where to send it.',
       })
     : t('healthSync.connectSummary', {
         defaultValue:
-          'Reads selected data from Health Connect and syncs it to your self-hosted server.',
+          'Choose which Health Connect data to import on this phone. When you switch accounts or server addresses, confirm where to send it.',
       });
   const platformDetail = isIOS
     ? t('healthSync.appleDetail', {
@@ -123,9 +128,13 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
 
   const groupedMetrics = groupMetricsByCategory(HEALTH_METRICS);
 
+  const allDisabled = disabled || (!canEnable && !isAllMetricsEnabled);
   const renderMetricItem = (metric: HealthMetric) => {
     const metricLabel = getHealthMetricLabel(t, metric);
     const unavailable = unavailableMetricIds?.has(metric.id) === true;
+    const selected = healthMetricStates[metric.stateKey] === true;
+    const switchDisabled =
+      disabled || (!selected && (!canEnable || unavailable));
     const value = healthData?.[metric.id];
     const displayValue =
       value === NO_DATA_DISPLAY
@@ -175,8 +184,9 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
             onValueChange={(newValue) =>
               handleToggleHealthMetric(metric, newValue)
             }
-            disabled={unavailable}
-            value={unavailable ? false : healthMetricStates[metric.stateKey]}
+            disabled={switchDisabled}
+            accessibilityState={{ disabled: switchDisabled }}
+            value={selected}
           />
         </View>
         {unavailable && (
@@ -256,6 +266,8 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
           accessibilityHint={t('healthSync.enableAllHint', {
             defaultValue: 'Toggles synchronization for all health metrics.',
           })}
+          disabled={allDisabled}
+          accessibilityState={{ disabled: allDisabled }}
           onValueChange={handleToggleAllMetrics}
           value={isAllMetricsEnabled}
         />

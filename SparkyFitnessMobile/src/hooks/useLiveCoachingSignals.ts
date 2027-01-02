@@ -46,6 +46,8 @@ export function useLiveCoachingSignals(): void {
   });
 
   useEffect(() => {
-    if (data) captureCoachingSignals(missing, data.signals);
+    if (data) {
+      captureCoachingSignals(missing, data.signals, data.return_ease ?? null);
+    }
   }, [data, missing, captureCoachingSignals]);
 }

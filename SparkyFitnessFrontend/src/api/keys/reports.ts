@@ -6,6 +6,10 @@ import type {
 
 export const reportKeys = {
   all: ['reports'] as const,
+  allRaces: ['reports', 'races'] as const,
+  races: (userId?: string) => ['reports', 'races', 'log', userId] as const,
+  raceRuns: (date: string, userId?: string) =>
+    ['reports', 'races', 'runs', date, userId] as const,
   stress: {
     all: ['reports', 'stress'] as const,
     raw: (userId?: string) => ['reports', 'stress', 'raw', { userId }] as const,
@@ -103,6 +107,13 @@ export const reportKeys = {
       query.line ?? null,
       { userId },
     ] as const,
+  insights: (
+    routines: boolean,
+    mindfulness: boolean,
+    today: string,
+    userId?: string
+  ) =>
+    ['reports', 'insights', routines, mindfulness, today, { userId }] as const,
   trainingCalendars: ['reports', 'trainingCalendar'] as const,
   trainingCalendar: (start: string, end: string, userId?: string) =>
     ['reports', 'trainingCalendar', start, end, { userId }] as const,

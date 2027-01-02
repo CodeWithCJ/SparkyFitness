@@ -1,1 +1,9 @@
-{}
+{
+  "ios": {
+    "NSCameraUsageDescription": "SparkyFitness trenger tilgang til kameraet for å skanne strekkoder og næringsinnhold på matvarer.",
+    "NSHealthShareUsageDescription": "SparkyFitness leser helsedata (som aktivitet, treningsøkter og kroppsmål) for å vise dem i appen og synkronisere dem med din egenhostede SparkyFitness-server.",
+    "NSHealthUpdateUsageDescription": "SparkyFitness skriver det du logger i appen, som ernæring, væskeinntak og treningsøkter, til Apple Helse for å holde dem synkronisert.",
+    "NSLocalNetworkUsageDescription": "SparkyFitness kobler til egenhostede servere på det lokale nettverket ditt.",
+    "NSLocationWhenInUseUsageDescription": "SparkyFitness bruker posisjonen din til å registrere rute, distanse og tempo på gå-, løpe- og sykkelturer."
+  }
+}

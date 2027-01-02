@@ -42,6 +42,7 @@ import {
   isLoggedWorkoutSource,
   workoutWeightUnit,
   type LinkedWorkoutStats,
+  summarizeSavedSplits,
 } from '@workspace/shared';
 import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
@@ -54,8 +55,10 @@ import {
   createWorkoutPlaybackDraftFromSession,
   saveWorkoutPlaybackDraftToStorage,
 } from '@/utils/workoutPlayback';
+import SplitResult from '@/components/SplitResult';
 import WorkoutFeedbackPanel from './WorkoutFeedbackPanel';
-import { ShareToSocialButton } from '@/pages/Social/ShareToSocialButton';
+import { ShareButton } from '@/components/share/ShareButton';
+import { SessionShare } from '@/components/share/DiaryShares';
 
 /**
  * Derived lifecycle status of a session (#1995 phase 1), as a badge tone and
@@ -358,6 +361,18 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
     presetEntry.exercises && presetEntry.exercises.length > 0;
   const exerciseCount = presetEntry.exercises?.length ?? 0;
 
+  // Only a workout timed with the split clock carries the kind.
+  const splitScore = presetEntry.activity_details?.find(
+    (d) =>
+      d.detail_type === 'wod_score' &&
+      typeof d.detail_data === 'object' &&
+      d.detail_data !== null &&
+      'kind' in d.detail_data
+  )?.detail_data as { target_seconds?: number } | undefined;
+  const splitSummary = splitScore
+    ? summarizeSavedSplits(presetEntry.exercises ?? [])
+    : null;
+
   return (
     <Card className="overflow-hidden border-0 shadow-md bg-white dark:bg-gray-900 rounded-xl">
       {/* Accent bar + header */}
@@ -588,13 +603,14 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
-            <ShareToSocialButton
-              kind="session"
-              id={presetEntry.id}
-              label={presetEntry.name ?? ''}
+            <ShareButton
               className="flex-shrink-0 h-8 w-8"
               iconClassName="w-3.5 h-3.5"
-            />
+            >
+              {(close) => (
+                <SessionShare session={presetEntry} onClose={close} />
+              )}
+            </ShareButton>
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -689,6 +705,15 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
       {/* Expanded exercise list */}
       {isExpanded && (
         <CardContent className="px-4 pb-4 pt-0 space-y-2 border-t border-gray-100 dark:border-gray-800">
+          {splitSummary && (
+            <div className="pt-3">
+              <SplitResult
+                summary={splitSummary}
+                sessionId={presetEntry.id}
+                targetSeconds={splitScore?.target_seconds}
+              />
+            </div>
+          )}
           <div className="pt-3 space-y-2">
             {hasExercises ? (
               presetEntry.exercises!.map((exerciseEntry) => (

@@ -1,3 +1,4 @@
+import { ReportsShareMenu } from '@/components/share/ScreenShares';
 import { useNutritionAverages } from '@/hooks/Reports/useNutritionAverages';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -37,7 +38,9 @@ import ReportsTables, {
 } from '@/pages/Reports/ReportsTables';
 import ExerciseReportsDashboard from '@/pages/Reports/ExerciseReportsDashboard';
 import SleepReport from '@/pages/Reports/SleepReport';
+import { RacesCard } from '@/pages/Reports/Races/RacesCard';
 import BodyBatteryCard from '@/pages/Reports/BodyBatteryCard';
+import AppleHealthNightCard from '@/pages/Reports/AppleHealthNightCard';
 import { WeightPlateauCard } from '@/pages/Reports/WeightPlateauCard';
 import RespirationCard from '@/pages/Reports/RespirationCard';
 import HeartRateAnalyticsCard from '@/pages/Reports/HeartRateAnalyticsCard';
@@ -47,6 +50,7 @@ import { debug, info } from '@/utils/logging';
 
 import MoodChart from '@/pages/Reports/MoodChart';
 import OralCareReport from '@/pages/Reports/OralCareReport';
+import BowelReport from '@/pages/Reports/BowelReport';
 import { useCustomNutrients } from '@/hooks/Foods/useCustomNutrients';
 import { useMoodEntries } from '@/hooks/CheckIn/useMood';
 import {
@@ -234,8 +238,16 @@ const Reports = () => {
   // acting on the owner's behalf; their data is kept.
   const showSymptomData = !isExplicitlyOff('symptoms');
   const customCategories = useMemo(
-    () => withoutHiddenCategories(allCustomCategories, hiddenCustomCategories),
-    [allCustomCategories, hiddenCustomCategories]
+    () =>
+      withoutHiddenCategories(
+        allCustomCategories,
+        hiddenCustomCategories
+      ).filter(
+        (category) =>
+          !category.is_archived ||
+          customMeasurementsData.some((m) => m.category_id === category.id)
+      ),
+    [allCustomCategories, hiddenCustomCategories, customMeasurementsData]
   );
   // A table that is no longer listed falls back to all tables.
   const shownTable: TableFilterValue =
@@ -555,6 +567,15 @@ const Reports = () => {
                 measurementsData={customMeasurementsData}
               />
             </ChartErrorBoundary>
+            {!isActingOnBehalf && (
+              <ChartErrorBoundary>
+                <AppleHealthNightCard
+                  start={startDate}
+                  end={endDate}
+                  userId={activeUserId}
+                />
+              </ChartErrorBoundary>
+            )}
             <ChartErrorBoundary>
               <RespirationCard
                 categories={customCategories}
@@ -606,9 +627,22 @@ const Reports = () => {
             </div>
           </FeatureRoute>
         );
+      case 'bowel':
+        return (
+          <FeatureRoute feature="bowelTracking">
+            <ChartErrorBoundary>
+              <BowelReport startDate={startDate} endDate={endDate} />
+            </ChartErrorBoundary>
+          </FeatureRoute>
+        );
       case 'exercise-charts':
         return (
           <div className="space-y-6">
+            {!isActingOnBehalf && (
+              <ChartErrorBoundary>
+                <RacesCard />
+              </ChartErrorBoundary>
+            )}
             <ChartErrorBoundary>
               <ExerciseReportsDashboard
                 exerciseDashboardData={exerciseDashboardData}
@@ -802,6 +836,7 @@ const Reports = () => {
             <>
               <DoctorReportButton />
               <YearInReviewButton />
+              <ReportsShareMenu />
             </>
           }
           allTimeStart={

@@ -66,6 +66,7 @@ const androidPermissions = [
   'android.permission.health.READ_POWER',
   'android.permission.health.READ_RESPIRATORY_RATE',
   'android.permission.health.READ_RESTING_HEART_RATE',
+  'android.permission.health.READ_SKIN_TEMPERATURE',
   'android.permission.health.READ_SLEEP',
   'android.permission.health.READ_SPEED',
   'android.permission.health.READ_STEPS',
@@ -260,6 +261,10 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
     android: {
       package: isDev ? DEV_PACKAGE : PROD_PACKAGE,
       permissions: androidPermissions,
+      // expo-media-library declares it; saving a share card needs no read.
+      blockedPermissions: [
+        'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+      ],
       // Exclude the app's files from Android Auto Backup / adb backup. The
       // offline SQLite cache (src/offline) holds health data in cleartext, and
       // Keystore-backed SecureStore entries cannot be restored to another
@@ -293,6 +298,16 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
       ...(isDev ? devPlugins : []),
       ...(config.plugins ?? []),
       'expo-image',
+      [
+        // "Save to photos" on share cards: add-only. No media read
+        // permissions, which Google Play restricts.
+        'expo-media-library',
+        {
+          savePhotosPermission:
+            'SparkyFitness saves the share images you make to your photo library.',
+          granularPermissions: [],
+        },
+      ],
       // Local database behind offline workouts (src/offline/).
       'expo-sqlite',
       [

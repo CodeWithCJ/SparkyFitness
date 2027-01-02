@@ -588,6 +588,60 @@ describe('buildCustomOps - tombstone deletes', () => {
       ]);
     }
   });
+  it('attaches expectedUnit from draftUnits and omits blank units', () => {
+    const cat = { ...dailyCat('cat-mass'), measurement_type: 'lb' };
+    const blankCat = { ...dailyCat('cat-blank'), measurement_type: '' };
+    const form: CustomFormState = {
+      'cat-mass': {
+        rows: [
+          {
+            key: 'single-cat-mass',
+            entryId: null,
+            value: '60',
+            source: 'manual',
+          },
+        ],
+        deleted: [],
+      },
+      'cat-blank': {
+        rows: [
+          {
+            key: 'single-cat-blank',
+            entryId: null,
+            value: '5',
+            source: 'manual',
+          },
+        ],
+        deleted: [],
+      },
+    };
+    const result = buildCustomOps({
+      categories: [cat, blankCat],
+      form,
+      dirtyKeys: new Set(['single-cat-mass', 'single-cat-blank']),
+      draftUnits: new Map([['single-cat-mass', 'kg']]),
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.operations).toEqual([
+        {
+          kind: 'save',
+          categoryId: 'cat-mass',
+          value: 60,
+          source: 'manual',
+          expectedUnit: 'kg',
+          rowKey: 'single-cat-mass',
+        },
+        {
+          kind: 'save',
+          categoryId: 'cat-blank',
+          value: 5,
+          source: 'manual',
+          rowKey: 'single-cat-blank',
+        },
+      ]);
+    }
+  });
 });
 
 describe('emptyFormFor', () => {

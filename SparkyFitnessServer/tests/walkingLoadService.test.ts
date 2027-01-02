@@ -4,6 +4,7 @@ import { dayWalkingLoad, LIGHT_WALK_STEPS_PER_MINUTE } from '@workspace/shared';
 const m = vi.hoisted(() => ({
   getWalkingStepsByDay: vi.fn(),
   getWorkoutClocks: vi.fn(),
+  saveWalkingLoads: vi.fn(),
   log: vi.fn(),
 }));
 
@@ -14,7 +15,22 @@ vi.mock('../models/genericHealthRepository.js', () => ({
 vi.mock('../models/reportRepository.js', () => ({
   default: { getWorkoutClocks: m.getWorkoutClocks },
 }));
+vi.mock('../models/dailyWalkingLoadRepository.js', async () => {
+  const { daysInRange } = await import('@workspace/shared');
+  return {
+    // Every day has steps to look at and none is saved.
+    getStepRowVersions: async (_user: string, start: string, end: string) =>
+      new Map(daysInRange(start, end).map((day) => [day, ['garmin@1']])),
+    getStoredWalkingLoads: async () => [],
+    saveWalkingLoads: m.saveWalkingLoads,
+    deleteWalkingLoads: async () => {},
+  };
+});
 
+import {
+  clearWalkingLoadMemory,
+  WALKING_LOAD_VERSION,
+} from '../services/walkingLoadCache.js';
 import { getDailyWalkingLoads } from '../services/walkingLoadService.js';
 
 const at = (day: string, hour: number, minute: number) =>
@@ -31,6 +47,7 @@ const briskHalfHour = (day: string, hour: number) =>
 describe('getDailyWalkingLoads', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearWalkingLoadMemory();
     m.getWorkoutClocks.mockResolvedValue([]);
   });
 
@@ -118,6 +135,19 @@ describe('getDailyWalkingLoads', () => {
       'UTC'
     );
     expect(loads).toEqual([]);
+  });
+
+  // A failure here means saved loads would be wrong after an update: raise
+  // WALKING_LOAD_VERSION in walkingLoadCache.ts, then update these figures.
+  it('pins the formula the saved loads were worked out with', () => {
+    const steps = [
+      { t: at('2026-10-12', 9, 0), steps: 30, seconds: 60 },
+      { t: at('2026-10-12', 9, 1), steps: 70, seconds: 60 },
+      { t: at('2026-10-12', 9, 2), steps: 110, seconds: 60 },
+      { t: at('2026-10-12', 9, 3), steps: 1650, seconds: 900 },
+    ];
+    expect(WALKING_LOAD_VERSION).toBe(1);
+    expect(dayWalkingLoad(steps)).toBeCloseTo(32.7, 6);
   });
 
   it('reads as no walking when the steps cannot be read', async () => {

@@ -18,6 +18,7 @@ export const checkInMeasurementsSchema = z.object({
   muscle_mass_kg: z.number().nullable(),
   bone_mass_kg: z.number().nullable(),
   body_water_percentage: z.number().nullable(),
+  body_water_mass_kg: z.number().nullable(),
   bmr: z.number().nullable(),
   resting_heart_rate: z.number().nullable().optional(),
 });
@@ -40,6 +41,7 @@ export const checkInMeasurementsInitializerSchema = z.object({
   muscle_mass_kg: z.number().optional().nullable(),
   bone_mass_kg: z.number().optional().nullable(),
   body_water_percentage: z.number().optional().nullable(),
+  body_water_mass_kg: z.number().optional().nullable(),
   bmr: z.number().optional().nullable(),
   resting_heart_rate: z.number().optional().nullable(),
 });

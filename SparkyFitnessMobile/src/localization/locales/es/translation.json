@@ -2029,9 +2029,7 @@
   },
   "cardioEffort": {
     "effort": "Esfuerzo de {{name}}",
-    "duration": "Duración (min)",
     "distance": "Distancia ({{unit}})",
-    "durationHint": "Duración en minutos para {{name}}",
     "distanceHint": "Distancia en {{unit}} para {{name}}",
     "markIncomplete": "Marcar {{name}} como incompleto",
     "complete": "Completar {{name}}"
@@ -4136,26 +4134,6 @@
     "testAccuracy": "Las pruebas caseras suelen ser más precisas entre 12 y 14 días después de la ovulación.",
     "disclaimer": "Estimaciones a partir de tus datos registrados. No es consejo médico."
   },
-  "testQuickLog": {
-    "title": "Registrar una prueba",
-    "ovulation": "Ovulación (test OPK)",
-    "pregnancy": "Embarazo (test HPT)",
-    "recent": "Pruebas registradas recientes",
-    "testLogged": "Prueba registrada",
-    "logFailed": "No se pudo registrar la prueba",
-    "removeFailed": "No se pudo quitar la prueba",
-    "results": {
-      "negative": "Negativo",
-      "low": "Bajo",
-      "high": "Alto",
-      "peak": "Pico",
-      "faint": "Tenue",
-      "positive": "Positivo"
-    },
-    "ovulationShort": "Ovulación",
-    "pregnancyShort": "Embarazo",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "symptoms": {
     "saveFailed": "No se pudo guardar el síntoma",
     "removeFailed": "No se pudo quitar el síntoma",
@@ -5471,7 +5449,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Actividad",
-      "duration": "Duración (min)",
       "distance": "Distancia ({{unit}})",
       "avgHeartRate": "Frecuencia cardíaca media (ppm)",
       "notes": "Notas",
@@ -5493,7 +5470,6 @@
       "useToday": "Usar hoy",
       "editActivityName": "Editar el nombre de la actividad",
       "selectExercise": "Seleccionar ejercicio",
-      "duration": "Duración en minutos",
       "distance": "Distancia en {{unit}}",
       "calories": "Calorías",
       "avgHeartRate": "Frecuencia cardíaca media en pulsaciones por minuto",
@@ -7828,11 +7804,9 @@
         "hrv": "VFC"
       },
       "loadFailed": "No se pudo cargar tu estado de preparación.",
-      "outOf": "preparación sobre 100",
       "fitness": "Aptitud física",
       "fatigue": "Fatiga",
-      "formLabel": "Forma",
-      "title": "Preparación y Forma"
+      "formLabel": "Forma"
     }
   },
   "aiSettings": {
@@ -9662,11 +9636,7 @@
     "spike": "Gran incremento: baja el ritmo",
     "takeRest": "Tómate un día de descanso o haz una sesión suave.",
     "ready": "Estás descansado y listo para darlo todo.",
-    "explain": "Suma la duración y la exigencia de tus entrenamientos. Lo habitual es tu promedio de 4 semanas. Las barras muestran las últimas 4 semanas; el verde es esta semana.",
-    "readiness": "Nivel de preparación {{score}}",
-    "readinessHigh": "listo para una sesión exigente",
-    "readinessModerate": "apto para una sesión normal",
-    "readinessLow": "hoy entrena suave"
+    "explain": "Suma la duración y la exigencia de tus entrenamientos. Lo habitual es tu promedio de 4 semanas. Las barras muestran las últimas 4 semanas; el verde es esta semana."
   },
   "paceReference": {
     "title": "Tu ritmo de carrera",
@@ -12386,7 +12356,6 @@
     "importSkipped_other": "No se han podido utilizar las entradas {{count}}."
   },
   "diarySelection": {
-    "deleteFailed": "No se pudieron eliminar algunas entradas",
     "move": "Mover",
     "moveFailed": "No se pudieron mover las entradas",
     "moveMeal": "Mover comida",

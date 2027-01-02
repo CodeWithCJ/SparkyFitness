@@ -20,6 +20,7 @@ import {
   applyExerciseCalorieBurnDedup,
   deviceProjectionTotalOf,
   projectionExtraKcal,
+  weeklyBudgetShiftKcal,
   resolveBmrInputs,
   resolveDeviceProjectionSnapshot,
   sumFoodEntryCalories,
@@ -27,8 +28,10 @@ import {
 import type {
   CalorieCyclingDay,
   ExerciseSessionResponse,
+  WeeklyCalorieBudgetDay,
   LactationEnergy,
   MacroGrams,
+  WorkoutRefuelDay,
 } from '@workspace/shared';
 import {
   resolveSupplementTotals,
@@ -71,14 +74,14 @@ export async function getDailySummary({
   const [
     goals,
     adjustedGoals,
-    foodEntries,
+    diaryRows,
     exerciseSessions,
     waterResult,
     userProfile,
     userPreferences,
     calorieRuleHistory,
     measurements,
-    supplementTotals,
+    loggedSupplementTotals,
     deviceTotalRows,
   ] = await Promise.all([
     goalService.getUserGoals(targetUserId, date, undefined, false),
@@ -86,7 +89,9 @@ export async function getDailySummary({
       actorUserId,
       includeCheckin,
     }),
-    foodEntryService.getFoodEntriesByDate(actorUserId, targetUserId, date),
+    foodEntryService.getFoodEntriesByDate(actorUserId, targetUserId, date, {
+      includeStandaloneCaffeine: true,
+    }),
     getExerciseEntriesByDateV2(targetUserId, date),
     includeCheckin
       ? hydrationTotalsService
@@ -162,6 +167,33 @@ export async function getDailySummary({
       : [],
   ]);
 
+  // Standalone synced caffeine is intake, not food. Clients work out the day's
+  // total as `foodEntries` plus `supplementTotals`, so it travels in the latter.
+  // Both parts come from one read: two would let a sync in between count a row
+  // twice or not at all.
+  const foodEntries = [];
+  let standaloneCaffeineMg = 0;
+  for (const { is_standalone_caffeine, ...entry } of diaryRows) {
+    if (is_standalone_caffeine) {
+      // serving_size can be NULL; like the SQL totals, such a row adds nothing.
+      const servingSize = Number(entry.serving_size);
+      if (servingSize > 0) {
+        standaloneCaffeineMg +=
+          (Number(entry.caffeine_mg) * Number(entry.quantity)) / servingSize;
+      }
+    } else {
+      foodEntries.push(entry);
+    }
+  }
+  const supplementTotals =
+    standaloneCaffeineMg > 0
+      ? {
+          ...loggedSupplementTotals,
+          caffeine_mg:
+            loggedSupplementTotals.caffeine_mg + standaloneCaffeineMg,
+        }
+      : loggedSupplementTotals;
+
   // Split once and reuse: the step-calorie query needs `activitySteps` to work out which
   // steps a logged workout already charged for, and the balance needs all three sums.
   // Deriving them twice from the same session tree is how the two drift apart.
@@ -212,6 +244,7 @@ export async function getDailySummary({
     userPreferences: dayPreferences,
     measurements,
     extraGoalKcal: projectionExtraKcal(adjustedGoals),
+    weeklyBudgetShiftKcal: weeklyBudgetShiftKcal(adjustedGoals),
     adaptiveTdeeKcal: adaptiveTdeeForEstimateOf(adjustedGoals),
     includeExtraGoalKcalInEstimate: actorUserId === targetUserId,
     includeAdaptiveTdeeInEstimate:
@@ -241,6 +274,9 @@ export async function getDailySummary({
       Number(rawGoalData?.[nutrient] ?? 0)
   );
 
+  const weeklyBudget =
+    adjustedGoalData?.weekly_calorie_budget as WeeklyCalorieBudgetDay;
+
   const computedAdjustedGoals: {
     calories: number;
     protein: number;
@@ -261,7 +297,12 @@ export async function getDailySummary({
       : null;
 
   return {
-    goals,
+    // The day's step goal may be Garmin's. It goes in `goals`, where the apps
+    // and watches already read it.
+    goals:
+      rawGoalData && adjustedGoalData?.target_steps
+        ? { ...rawGoalData, target_steps: adjustedGoalData.target_steps }
+        : goals,
     foodEntries,
     exerciseSessions: exerciseBurn.sessions,
     waterIntake: parseFloat(String(waterResult?.water_ml)) || 0,
@@ -295,6 +336,17 @@ export async function getDailySummary({
           calorieCycling: adjustedGoalData.calorie_cycling as CalorieCyclingDay,
         }
       : {}),
+    // The weekly calorie budget on this day, when switched on for it. Its
+    // target is the day's goal in the balance, which Device Projection may
+    // have moved, so the card and the Diary show the same number.
+    ...(weeklyBudget
+      ? {
+          weeklyCalorieBudget: {
+            ...weeklyBudget,
+            target: calorieBalance.goal,
+          },
+        }
+      : {}),
     // Extra calories while breastfeeding (#1929); no birth date in it.
     ...(adjustedGoalData?.breastfeeding
       ? { breastfeeding: adjustedGoalData.breastfeeding as LactationEnergy }
@@ -305,6 +357,10 @@ export async function getDailySummary({
           exerciseMacroAdded:
             adjustedGoalData.exercise_macro_added as MacroGrams,
         }
+      : {}),
+    // What the day's workouts added to an adaptive goal (Workout refuel).
+    ...(adjustedGoalData?.workout_refuel
+      ? { workoutRefuel: adjustedGoalData.workout_refuel as WorkoutRefuelDay }
       : {}),
     // Exposed separately as well as folded into `calorieBalance.eaten`, so the Diary can
     // show what supplements contributed instead of leaving a gap between the headline

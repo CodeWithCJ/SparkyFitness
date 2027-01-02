@@ -18,6 +18,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   TextInput,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -51,11 +52,21 @@ import {
   type MessageRole,
 } from '@assistant-ui/react-native';
 import { useChatRuntime } from '@assistant-ui/react-ai-sdk';
-import { chatFetch, NativeChatTransport } from '../services/api/chatTransport';
 import {
+  chatFetch,
+  hasArrived,
+  NativeChatTransport,
+  sendUnwatched,
+} from '../services/api/chatTransport';
+import {
+  askedInConversation,
   chatApprovalResponsesReady,
+  chatCallApproval,
+  createChatDrafts,
   ASK_USER_TOOL_NAME,
   readChatCoachMessage,
+  readChatMessageCreatedAt,
+  type UnsentChatMessage,
 } from '@workspace/shared';
 import ApprovalCard from '../components/chat/ApprovalCard';
 import OutsideSourceLine from '../components/chat/OutsideSourceLine';
@@ -63,13 +74,28 @@ import {
   CoachMessageFooter,
   CoachMessageHeader,
 } from '../components/chat/CoachMessageExtras';
+import ChatList from '../components/chat/ChatList';
 import CoachThreadChips from '../components/chat/CoachThreadChips';
 import {
   useCoachesAvailable,
+  useCoachSettings,
   useMarkCoachThreadRead,
 } from '../hooks/useCoaches';
+import {
+  useDeleteSparkyChat,
+  useRenameSparkyChat,
+  useSparkyChats,
+} from '../hooks/useSparkyChats';
+import {
+  chatThreadQueryKey,
+  coachSettingsQueryKey,
+  coachUnreadQueryKey,
+  sparkyChatsQueryKey,
+} from '../hooks/queryKeys';
+import { coachName } from '../utils/coachLabels';
 import { useCoachTemplateText } from '../hooks/useCoachTemplateText';
 import Icon from '../components/Icon';
+import ServerGate from '../components/ServerGate';
 import ActionSheet, { type ActionSheetRef } from '../components/ActionSheet';
 import SafeImage from '../components/SafeImage';
 import ImageLightbox from '../components/ImageLightbox';
@@ -97,6 +123,8 @@ import {
 import { getAuthHeaders } from '../services/api/authService';
 import { normalizeUrl } from '../services/api/apiClient';
 import { clearAllChatHistory } from '../services/api/chatApi';
+import { clearCoachThread } from '../services/api/coachesApi';
+import { createSparkyChat } from '../services/api/sparkyChatsApi';
 import { addLog } from '../services/LogService';
 import {
   MAX_CHAT_ATTACHMENTS,
@@ -118,6 +146,10 @@ import {
   useChatTurnRecovery,
 } from '../hooks/useChatTurnRecovery';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useDeviceTimezone, useToday } from '../hooks/useDeviceClock';
+import { useAppLocale } from '../localization/i18n';
+import { formatChatMessageTimestamp } from '../utils/chatTimestamp';
+import type { EntryTimeFormat } from '../utils/entryTimeDisplay';
 import type { RootStackScreenProps } from '../types/navigation';
 import type { TranslateFn } from '../localization/translateFn';
 
@@ -182,6 +214,9 @@ function ChatKeyboardAvoidingView(
  * active AI provider — the server requires it to build the model.
  */
 
+/** null is the original chat, undefined a new one that is not saved yet. */
+type ChatId = string | null | undefined;
+
 /** Builds the assistant-ui runtime bound to our streaming endpoint. */
 function useSparkyChatRuntime({
   serverConfig,
@@ -190,15 +225,23 @@ function useSparkyChatRuntime({
   serviceConfigId,
   conversationId,
   coachId,
+  chatId,
+  hasChats,
+  onStartChat,
   initialMessages,
 }: {
   serverConfig: ServerConfig;
   onRecovered: (history: NonNullable<InitialMessages>, turnId: string) => void;
   settledTurnId?: string;
-  serviceConfigId: string;
-  conversationId: string;
+  serviceConfigId: string | null;
+  conversationId: string | null;
   /** The coach whose thread this is; null is the main Sparky chat. */
   coachId: string | null;
+  chatId: ChatId;
+  /** An older server may not know about turns, so it is not asked for one. */
+  hasChats: boolean;
+  /** Saves a new chat; it exists from its first message on. */
+  onStartChat: () => Promise<string>;
   initialMessages: InitialMessages;
 }) {
   const { t } = useTranslation();
@@ -217,19 +260,115 @@ function useSparkyChatRuntime({
     },
     [t]
   );
-  const { begin, finish, handleError, stop } = useChatTurnRecovery(
-    serverConfig,
-    initialMessages ?? [],
-    settledTurnId,
-    onRecovered,
-    reportError
-  );
+  // A coach's thread can open before the list of chats is known.
+  const knowsTurns = useRef(hasChats);
+  useLayoutEffect(() => {
+    knowsTurns.current = hasChats;
+  }, [hasChats]);
+  // A new chat gets its ID with the first message, while the thread stays.
+  const [savedChat] = useState(() => {
+    const reportUnsent = ({ isLost, reason }: UnsentChatMessage) =>
+      reportError(
+        new Error(
+          isLost
+            ? (reason ??
+                t('chat.messageLost', {
+                  defaultValue:
+                    'Sparky did not get your last message. Please send it again.',
+                }))
+            : t('chat.messageUnsure', {
+                defaultValue:
+                  'Could not check whether Sparky got your last message. Look in its chat before you send it again.',
+              })
+        )
+      );
+    let id = chatId;
+    let saving: Promise<void> | undefined;
+    let turnId: string | undefined;
+    let isLeft = false;
+    let hasLeft = false;
+    return {
+      setTurnId: (sent: string | undefined) => {
+        turnId = sent;
+      },
+      setLeft: (left: boolean) => {
+        isLeft = left;
+      },
+      // Stop cuts a message off too, also when the thread is left after it.
+      onAbort: () => {
+        hasLeft = isLeft;
+      },
+      fetch: (async (input, init) => {
+        // The thread was left while its new chat was being saved. The message
+        // still goes out, and the server answers it.
+        if (init?.signal?.aborted && hasLeft) {
+          const failure = await sendUnwatched(
+            String(input),
+            { ...init, signal: undefined },
+            turnId
+          );
+          if (failure) reportUnsent(failure);
+          throw init.signal.reason;
+        }
+        const sentTurnId = turnId;
+        try {
+          return await chatFetch(input, init);
+        } catch (error) {
+          // The thread was left before the server had confirmed the message. It
+          // is not sent again: its chat may be deleted by now, and would come
+          // back.
+          if (
+            knowsTurns.current &&
+            sentTurnId &&
+            init?.signal?.aborted &&
+            hasLeft
+          ) {
+            const arrived = await hasArrived(
+              String(input),
+              init.headers,
+              sentTurnId
+            );
+            if (!arrived) reportUnsent({ isLost: arrived === false });
+          }
+          throw error;
+        }
+      }) as typeof chatFetch,
+      getId: () => id ?? null,
+      isSaved: () => id !== undefined,
+      save: (create: () => Promise<string>) =>
+        (saving ??= create().then(
+          (saved) => {
+            id = saved;
+          },
+          (error) => {
+            saving = undefined;
+            throw error;
+          }
+        )),
+    };
+  });
+  // A layout effect: the runtime aborts before other effects are cleaned up.
+  useLayoutEffect(() => {
+    savedChat.setLeft(false);
+    return () => savedChat.setLeft(true);
+  }, [savedChat]);
+  const { begin, finish, handleError, stop, unseen, stopUnseen } =
+    useChatTurnRecovery(
+      serverConfig,
+      coachId,
+      savedChat.getId,
+      initialMessages ?? [],
+      settledTurnId,
+      onRecovered,
+      reportError
+    );
   const transport = useMemo(
     () =>
       new NativeChatTransport({
         api: `${normalizeUrl(serverConfig.url)}/api/chat/stream`,
         // expo/fetch exposes a real ReadableStream body; RN's global fetch does not.
-        fetch: chatFetch,
+        fetch: savedChat.fetch,
+        onAbort: savedChat.onAbort,
         // Resolved per request so auth/proxy headers stay current.
         headers: async () => {
           const config = await getActiveServerConfig();
@@ -248,21 +387,37 @@ function useSparkyChatRuntime({
           messageId,
           requestMetadata,
         }) => {
-          const turnId = begin(
-            messages.at(-1)?.role === 'user' ||
-              chatApprovalResponsesReady({ messages })
-          );
-          return {
-            body: {
-              ...body,
-              id,
-              messages,
-              trigger,
-              messageId,
-              metadata: requestMetadata,
-              ...(turnId && { turnId }),
-            },
+          const prepare = () => {
+            const turnId = begin(
+              messages.at(-1)?.role === 'user' ||
+                chatApprovalResponsesReady({ messages })
+            );
+            savedChat.setTurnId(turnId);
+            // A coach's thread is not a chat; the server refuses both together.
+            const savedId = coachId ? null : savedChat.getId();
+            const askedIn = askedInConversation(messages);
+            return {
+              body: {
+                ...body,
+                id,
+                messages,
+                trigger,
+                messageId,
+                metadata: requestMetadata,
+                // A message ends the approvals waiting under its conversation,
+                // so each chat has its own.
+                ...(savedId && {
+                  chatId: savedId,
+                  conversationId: `${conversationId}:${savedId}`,
+                }),
+                ...(askedIn && { conversationId: askedIn }),
+                ...(turnId && { turnId }),
+              },
+            };
           };
+          return coachId || savedChat.isSaved()
+            ? prepare()
+            : savedChat.save(onStartChat).then(prepare);
         },
         // Merged into the request body alongside `messages`; the server reads it.
         body: {
@@ -275,7 +430,16 @@ function useSparkyChatRuntime({
           ...(coachId ? { coachId } : {}),
         },
       }),
-    [serverConfig, serviceConfigId, conversationId, coachId, begin, t]
+    [
+      serverConfig,
+      serviceConfigId,
+      conversationId,
+      coachId,
+      savedChat,
+      onStartChat,
+      begin,
+      t,
+    ]
   );
 
   // Thread-level safety net: a per-message error box can't render if the stream
@@ -291,21 +455,32 @@ function useSparkyChatRuntime({
     onFinish: ({ isAbort, isDisconnect, isError }) =>
       finish(isAbort, isDisconnect, isError),
   });
-  return { runtime, stop };
+  return { runtime, stop, unseen, stopUnseen };
 }
 
 /** A single chat bubble. Rendered inside the message context. */
 function MessageBubble({
   role,
+  timeFormat,
   onOpenLightbox,
   onClearChat,
+  readOnly,
 }: {
   onClearChat: () => void;
+  readOnly: boolean;
   role: MessageRole;
+  timeFormat?: EntryTimeFormat | null;
   onOpenLightbox: (images: string[], index?: number) => void;
 }) {
   const { t } = useTranslation();
+  const locale = useAppLocale();
+  const today = useToday();
+  const deviceTimezone = useDeviceTimezone();
+  const chatTimestampsVisible = useAppPreferencesStore(
+    (s) => s.chatTimestampsVisible
+  );
   const isUser = role === 'user';
+  const messageId = useAuiState((s) => s.message.id);
   const [dangerBg, dangerIcon, dangerText, muted] = useCSSVariable([
     '--color-bg-danger-subtle',
     '--color-icon-danger',
@@ -348,6 +523,10 @@ function MessageBubble({
       s.message.role === 'assistant' &&
       readChatCoachMessage(s.message.metadata) !== null
   );
+  const createdAtMs = useAuiState((s) => {
+    const createdAt = readChatMessageCreatedAt(s.message);
+    return createdAt ? createdAt.getTime() : null;
+  });
 
   const messageImageUris = useMemo(() => {
     if (!isUser || !messageAttachments) return [];
@@ -358,6 +537,16 @@ function MessageBubble({
 
   const showBubble = !isUser || messageImageUris.length === 0 || hasText;
   const showUserCopy = messageImageUris.length === 0 || hasText;
+  const timestampLabel =
+    chatTimestampsVisible && createdAtMs !== null && !isThinking
+      ? formatChatMessageTimestamp(new Date(createdAtMs), {
+          today,
+          locale,
+          timeZone: deviceTimezone,
+          timeFormat,
+          t,
+        })
+      : null;
 
   return (
     <MessagePrimitive.Root
@@ -367,6 +556,15 @@ function MessageBubble({
         marginBottom: 12,
       }}
     >
+      {isUser && timestampLabel && (
+        <Text
+          testID="message-timestamp"
+          className="text-text-muted text-xs mb-1 mr-1 text-right"
+        >
+          {timestampLabel}
+        </Text>
+      )}
+
       {isUser && messageImageUris.length > 0 && (
         <View
           className={`flex-row flex-wrap justify-end gap-1.5 ${showBubble ? 'mb-1.5' : ''}`}
@@ -396,7 +594,19 @@ function MessageBubble({
         </View>
       )}
 
-      {!isUser && <CoachMessageHeader />}
+      {!isUser &&
+        (isCoachMessage ? (
+          <CoachMessageHeader timestampLabel={timestampLabel} />
+        ) : (
+          timestampLabel && (
+            <Text
+              testID="message-timestamp"
+              className="text-text-muted text-xs mb-1 ml-1"
+            >
+              {timestampLabel}
+            </Text>
+          )
+        ))}
 
       {showBubble && (
         <View
@@ -419,9 +629,17 @@ function MessageBubble({
                 )
               }
               renderToolCall={({ part }) => {
-                if (part.approval) return <ApprovalCard part={part} />;
+                const approval = chatCallApproval(messageId, part);
+                if (approval) {
+                  return (
+                    <ApprovalCard
+                      part={{ ...part, approval }}
+                      readOnly={readOnly}
+                    />
+                  );
+                }
                 if (part.toolName === ASK_USER_TOOL_NAME) {
-                  return <AskUserToolCard part={part} />;
+                  return <AskUserToolCard part={part} readOnly={readOnly} />;
                 }
                 const mealEstimate = readMealEstimateToolResult(part);
                 return mealEstimate ? (
@@ -461,10 +679,10 @@ function MessageBubble({
         {/* Actions appear under every settled (non-running) assistant message:
             Copy on all of them, Retry only on the latest non-coach reply (a
             coach message answers a check-in, so asking the model to redo it
-            makes no sense). */}
+            makes no sense), and only with a provider to answer it. */}
         <MessagePrimitive.If running={false}>
           <View className="flex-row gap-4 mt-1.5 ml-1">
-            {!isCoachMessage && (
+            {!isCoachMessage && !readOnly && (
               <MessagePrimitive.If last>
                 <ActionBarPrimitive.Reload>
                   <View className="flex-row items-center gap-1">
@@ -1124,18 +1342,25 @@ function ComposerPhotoPickerButton({
 }
 
 type ChatComposer = ReturnType<ReturnType<typeof useAui>['composer']>;
-type ConnectComposer = (composer: ChatComposer) => () => void;
+type ChatDraft = Pick<
+  ReturnType<ChatComposer['getState']>,
+  'text' | 'attachments'
+>;
+type DraftProps = {
+  /** Gives, once, what was not sent when this thread was last closed. */
+  takeDraft: () => ChatDraft | undefined;
+  /** Runs as the thread closes. */
+  keepDraft: (draft: ChatDraft) => void;
+};
 
 /** The bottom input row. Send/Cancel stay on assistant-ui actions. */
 function Composer({
-  connectComposer,
   onStop,
   autoFocusReady,
   voiceServiceConfigId,
   voiceInputEnabled,
   onOpenLightbox,
 }: {
-  connectComposer: ConnectComposer;
   onStop: () => void;
   autoFocusReady: boolean;
   voiceServiceConfigId?: string | null;
@@ -1143,11 +1368,6 @@ function Composer({
   onOpenLightbox: (images: string[], index?: number) => void;
 }) {
   const { t } = useTranslation();
-  const aui = useAui();
-  useLayoutEffect(
-    () => connectComposer(aui.composer()),
-    [aui, connectComposer]
-  );
   const [recording, setRecording] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [pickerBusy, setPickerBusy] = useState(false);
@@ -1321,7 +1541,6 @@ function RunningReporter({
   return null;
 }
 
-/** The live thread. Only mounted once baseUrl + serviceConfigId are known. */
 function getLocalizedSuggestionLabel(
   t: TranslateFn,
   labelKey: string,
@@ -1349,8 +1568,13 @@ function getLocalizedSuggestionLabel(
   }
 }
 
+/**
+ * The live thread. Only mounted once the server is known, and the AI provider
+ * too unless it is a coach's thread, which can be read without one.
+ */
 function ChatThread({
-  connectComposer,
+  takeDraft,
+  keepDraft,
   serverConfig,
   onRecovered,
   settledTurnId,
@@ -1359,36 +1583,73 @@ function ChatThread({
   voiceInputEnabled,
   conversationId,
   coachId,
+  chatId,
+  hasChats,
+  onStartChat,
+  readOnly,
+  timeFormat,
   initialMessages,
   onRunningChange,
   autoFocusReady,
   onClearChat,
-}: {
+}: DraftProps & {
   coachId: string | null;
-  connectComposer: ConnectComposer;
+  chatId: ChatId;
+  hasChats: boolean;
+  onStartChat: () => Promise<string>;
+  /** No AI provider: coach messages can be read but not answered. */
+  readOnly: boolean;
+  timeFormat?: EntryTimeFormat | null;
   onClearChat: () => void;
   serverConfig: ServerConfig;
   onRecovered: (history: NonNullable<InitialMessages>, turnId: string) => void;
   settledTurnId?: string;
-  serviceConfigId: string;
+  serviceConfigId: string | null;
   voiceServiceConfigId?: string | null;
   voiceInputEnabled: boolean;
-  conversationId: string;
+  conversationId: string | null;
   initialMessages: InitialMessages;
   onRunningChange: (running: boolean) => void;
   autoFocusReady: boolean;
 }) {
   const { t } = useTranslation();
   const { lightboxProps, openLightbox } = useImageLightbox();
-  const { runtime, stop } = useSparkyChatRuntime({
+  const { runtime, stop, unseen, stopUnseen } = useSparkyChatRuntime({
     serverConfig,
     onRecovered,
     settledTurnId,
     serviceConfigId,
     conversationId,
     coachId,
+    chatId,
+    hasChats,
+    onStartChat,
     initialMessages,
   });
+  // The latest, as the thread may have become a saved chat since it was opened.
+  const onClose = useRef(() => {});
+  useLayoutEffect(() => {
+    onClose.current = () => keepDraft(runtime.thread.composer.getState());
+  }, [runtime, keepDraft]);
+  // Here, not in the composer, which a voice setting can mount again.
+  useLayoutEffect(() => {
+    const { composer } = runtime.thread;
+    const draft = takeDraft();
+    if (draft?.text) composer.setText(draft.text);
+    for (const attachment of draft?.attachments ?? []) {
+      if (attachment.content)
+        void composer
+          .addAttachment({ ...attachment, content: attachment.content })
+          .catch((error: unknown) => {
+            addLog('Could not restore chat attachment', 'ERROR', [
+              String(error),
+            ]);
+          });
+    }
+    return () => onClose.current();
+    // Only when the thread opens and closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Keep the message list pinned to the bottom as content grows — but only
   // while the user is at the bottom: lands on the latest message on mount
@@ -1415,15 +1676,21 @@ function ChatThread({
   }, []);
 
   const scrollToBottom = useCallback(() => {
+    // Not the list's own scrollToEnd(): that keeps a height from the middle of
+    // the keyboard's animation, and then stops short of the end.
+    const scrollToEnd = () =>
+      messagesRef.current
+        ?.getNativeScrollRef()
+        ?.scrollToEnd({ animated: false });
     cancelScheduledScroll();
 
     scrollFrameRef.current = requestAnimationFrame(() => {
       scrollFrameRef.current = null;
-      messagesRef.current?.scrollToEnd({ animated: false });
+      scrollToEnd();
 
       scrollSettledFrameRef.current = requestAnimationFrame(() => {
         scrollSettledFrameRef.current = null;
-        messagesRef.current?.scrollToEnd({ animated: false });
+        scrollToEnd();
       });
     });
   }, [cancelScheduledScroll]);
@@ -1459,43 +1726,61 @@ function ChatThread({
     return cancelScheduledScroll;
   }, [cancelScheduledScroll, scrollToBottom]);
 
+  // iOS shrinks the list along with the opening keyboard, and it can be
+  // scrolled to its end only after that.
+  useEffect(() => {
+    const subscription = Keyboard.addListener(
+      'keyboardDidShow',
+      scrollToBottomIfPinned
+    );
+    return () => subscription.remove();
+  }, [scrollToBottomIfPinned]);
+
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <RunningReporter onRunningChange={handleRunningChange} />
       <ThreadPrimitive.Root style={{ flex: 1 }}>
         <View style={{ flex: 1 }}>
-          <ThreadPrimitive.Empty>
-            <View className="flex-1 items-center justify-center p-8">
-              <Text className="text-text-muted text-center text-base mb-6">
-                {t('chat.emptyPrompt', {
-                  defaultValue:
-                    'Ask Sparky anything about your nutrition, exercise, or goals.',
-                })}
-              </Text>
-              {/* ThreadPrimitive.Suggestion IS the Pressable, so its child must be a
-                  non-touchable styled View (nested pressables swallow touches). */}
-              <View className="w-full gap-2">
-                {CHAT_SUGGESTIONS.map((suggestion) => (
-                  <ThreadPrimitive.Suggestion
-                    key={suggestion.prompt}
-                    prompt={suggestion.prompt}
-                    send
-                    clearComposer
-                  >
-                    <View className="bg-surface border border-border-subtle rounded-2xl px-4 py-3">
-                      <Text className="text-text-primary text-sm text-center">
-                        {getLocalizedSuggestionLabel(
-                          t,
-                          suggestion.labelKey,
-                          suggestion.defaultLabel
-                        )}
-                      </Text>
-                    </View>
-                  </ThreadPrimitive.Suggestion>
-                ))}
-              </View>
-            </View>
-          </ThreadPrimitive.Empty>
+          {!readOnly && (
+            <ThreadPrimitive.Empty>
+              {/* Over the empty message list, which takes half the height. With
+                  the keyboard open there is less room than this needs. */}
+              <ScrollView
+                style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
+                contentContainerClassName="grow items-center justify-center px-8 py-4"
+                keyboardShouldPersistTaps="handled"
+              >
+                <Text className="text-text-muted text-center text-base mb-6">
+                  {t('chat.emptyPrompt', {
+                    defaultValue:
+                      'Ask Sparky anything about your nutrition, exercise, or goals.',
+                  })}
+                </Text>
+                {/* ThreadPrimitive.Suggestion IS the Pressable, so its child must be a
+                    non-touchable styled View (nested pressables swallow touches). */}
+                <View className="w-full gap-2">
+                  {CHAT_SUGGESTIONS.map((suggestion) => (
+                    <ThreadPrimitive.Suggestion
+                      key={suggestion.prompt}
+                      prompt={suggestion.prompt}
+                      send
+                      clearComposer
+                    >
+                      <View className="bg-surface border border-border-subtle rounded-2xl px-4 py-3">
+                        <Text className="text-text-primary text-sm text-center">
+                          {getLocalizedSuggestionLabel(
+                            t,
+                            suggestion.labelKey,
+                            suggestion.defaultLabel
+                          )}
+                        </Text>
+                      </View>
+                    </ThreadPrimitive.Suggestion>
+                  ))}
+                </View>
+              </ScrollView>
+            </ThreadPrimitive.Empty>
+          )}
 
           <ThreadMessages
             ref={messagesRef}
@@ -1509,22 +1794,58 @@ function ChatThread({
             {({ message }) => (
               <MessageBubble
                 role={message.role}
+                timeFormat={timeFormat}
                 onClearChat={onClearChat}
                 onOpenLightbox={openLightbox}
+                readOnly={readOnly}
               />
             )}
           </ThreadMessages>
         </View>
 
-        <Composer
-          connectComposer={connectComposer}
-          onStop={stop}
-          key={`${voiceInputEnabled}:${voiceServiceConfigId ?? 'system'}`}
-          autoFocusReady={autoFocusReady}
-          voiceServiceConfigId={voiceServiceConfigId}
-          voiceInputEnabled={voiceInputEnabled}
-          onOpenLightbox={openLightbox}
-        />
+        {unseen && (
+          // Otherwise it is on screen after all, with a Stop of its own.
+          <ThreadPrimitive.If running={false}>
+            <View className="flex-row items-center justify-center gap-3 px-4 py-2">
+              <Text
+                accessibilityLiveRegion="polite"
+                className="shrink text-sm text-text-secondary"
+              >
+                {t('chat.stillAnswering', {
+                  defaultValue: 'Sparky is still working on this answer…',
+                })}
+              </Text>
+              <Pressable
+                testID="chat-stop-unseen"
+                accessibilityRole="button"
+                disabled={unseen === 'stopping'}
+                onPress={() => void stopUnseen()}
+                className={`min-h-11 justify-center rounded-lg border border-border-subtle bg-surface px-4 active:opacity-70 ${unseen === 'stopping' ? 'opacity-50' : ''}`}
+              >
+                <Text className="text-sm font-semibold text-text-primary">
+                  {t('chat.stopAnswer', { defaultValue: 'Stop' })}
+                </Text>
+              </Pressable>
+            </View>
+          </ThreadPrimitive.If>
+        )}
+        {readOnly ? (
+          <Text className="text-text-secondary text-sm border-t border-border-subtle px-4 py-3">
+            {t('coaches.thread.readOnly', {
+              defaultValue:
+                'Add an AI provider in Settings to reply to your coaches.',
+            })}
+          </Text>
+        ) : (
+          <Composer
+            onStop={stop}
+            key={`${voiceInputEnabled}:${voiceServiceConfigId ?? 'system'}`}
+            autoFocusReady={autoFocusReady}
+            voiceServiceConfigId={voiceServiceConfigId}
+            voiceInputEnabled={voiceInputEnabled}
+            onOpenLightbox={openLightbox}
+          />
+        )}
       </ThreadPrimitive.Root>
       <ImageLightbox
         {...lightboxProps}
@@ -1539,6 +1860,24 @@ function Centered({ text }: { text: string }) {
   return (
     <View className="flex-1 items-center justify-center p-8">
       <Text className="text-text-muted text-center text-base">{text}</Text>
+    </View>
+  );
+}
+
+function LoadFailed({ text, onRetry }: { text: string; onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <View className="flex-1 items-center justify-center gap-4 p-8">
+      <Text className="text-text-muted text-center text-base">{text}</Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onRetry}
+        className="rounded-lg border border-border-subtle bg-surface px-4 py-2 active:opacity-70"
+      >
+        <Text className="text-text-primary text-sm font-semibold">
+          {t('chat.retry', { defaultValue: 'Retry' })}
+        </Text>
+      </Pressable>
     </View>
   );
 }
@@ -1567,50 +1906,54 @@ export default function ChatScreen({
   const baseUrl = serverConfig ? normalizeUrl(serverConfig.url) : null;
   const coachesAvailable = useCoachesAvailable();
   const coachId = coachesAvailable ? (route.params?.coachId ?? null) : null;
+  // The chat on screen: first the one used last, or the original when there is
+  // none. `visit` tells two new chats in a row apart.
+  const [opened, setOpened] = useState<{
+    chatId: ChatId;
+    visit: number;
+    /** The thread it was started in, whose messages are here already. */
+    startedIn?: string;
+  }>();
+  const chatId = opened?.chatId;
+  const visit = opened?.visit ?? 0;
   const [restoredHistory, setRestoredHistory] = useState<{
     messages: NonNullable<InitialMessages>;
     turnId: string;
     /** The thread it was recovered in; another thread starts afresh. */
     coachId: string | null;
+    visit: number;
   }>();
+  // Dropped when the thread changes: coming back loads the history again, and
+  // by then this one may lack what was said since.
+  if (
+    restoredHistory &&
+    (restoredHistory.coachId !== coachId || restoredHistory.visit !== visit)
+  ) {
+    setRestoredHistory(undefined);
+  }
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [running, setRunning] = useState(false);
   // Remounting ChatThread by key resets the in-memory runtime (it ignores
   // `messages` changes after mount), so bump this to clear the thread.
   const [threadKey, setThreadKey] = useState(0);
-  const activeComposer = useRef<ChatComposer | undefined>(undefined);
-  const recoveryDraft = useRef<
-    | Pick<ReturnType<ChatComposer['getState']>, 'text' | 'attachments'>
-    | undefined
-  >(undefined);
-  const connectComposer = useCallback<ConnectComposer>((composer) => {
-    activeComposer.current = composer;
-    const draft = recoveryDraft.current;
-    recoveryDraft.current = undefined;
-    if (draft) {
-      if (draft.text) composer.setText(draft.text);
-      for (const attachment of draft.attachments) {
-        if (attachment.content)
-          void composer
-            .addAttachment({ ...attachment, content: attachment.content })
-            .catch((error: unknown) => {
-              addLog('Could not restore chat attachment', 'ERROR', [
-                String(error),
-              ]);
-            });
-      }
-    }
-    return () => {
-      activeComposer.current = undefined;
-    };
-  }, []);
+  // What was typed but not sent stays with its thread until the screen closes.
+  const [drafts] = useState(() => createChatDrafts<ChatDraft>());
+  const draftKey = (thread: { coachId: string } | { chatId: ChatId }) =>
+    JSON.stringify(thread);
+  const shownDraftKey = draftKey(coachId ? { coachId } : { chatId });
+  const { mutate: markCoachRead } = useMarkCoachThreadRead();
   const onRecovered = useCallback(
     (messages: NonNullable<InitialMessages>, turnId: string) => {
-      recoveryDraft.current = activeComposer.current?.getState();
-      setRestoredHistory({ messages, turnId, coachId });
+      setRestoredHistory({ messages, turnId, coachId, visit });
       setThreadKey((k) => k + 1);
+      // The recovered history is on screen now, with any message that came in
+      // since the thread was opened.
+      const newestId = messages.at(-1)?.id;
+      if (coachId && newestId) {
+        markCoachRead({ coachId, upToMessageId: newestId });
+      }
     },
-    [coachId]
+    [coachId, visit, markCoachRead]
   );
   // Kept across reopening the chat so session-affine providers keep their
   // session; rotated when the history is cleared or the provider changes.
@@ -1623,8 +1966,18 @@ export default function ChatScreen({
   const startChatConversation = useAppPreferencesStore(
     (s) => s.startChatConversation
   );
-  const { data: setting, isLoading: loadingSetting } =
-    useActiveAiServiceSetting();
+  const threadConversationIds = useAppPreferencesStore(
+    (s) => s.chatThreadConversationIds
+  );
+  const restartChatThread = useAppPreferencesStore((s) => s.restartChatThread);
+  // A failed request must not read as "no provider": the server may just be out
+  // of reach.
+  const {
+    data: setting,
+    isLoading: loadingSetting,
+    isError: settingFailed,
+    refetch: refetchSetting,
+  } = useActiveAiServiceSetting({ throwOnFailure: true });
   const { preferences, refetch: refetchPreferences } = usePreferences({
     enabled: !!baseUrl,
   });
@@ -1664,24 +2017,125 @@ export default function ChatScreen({
     };
   }, []);
 
-  // Clearing needs only an authenticated server, not an active AI provider.
-  const { mutate: markCoachRead } = useMarkCoachThreadRead();
-  const { data: historyData, isLoading: loadingHistory } = useChatHistory({
-    enabled: !!baseUrl,
-    coachId,
-  });
+  // Reading and deleting need only an authenticated server, no AI provider.
+  const {
+    data: chats,
+    isPending: loadingChats,
+    refetch: refetchChats,
+  } = useSparkyChats(!!baseUrl);
+  // An older server has only the one chat and answers null. After any other
+  // failure it is the original, and deleting it leaves the rest alone.
+  const hasChats = chats !== null;
+  if (!opened && !!baseUrl && !loadingChats) {
+    setOpened({ chatId: chats?.[0]?.id ?? null, visit: 0 });
+  }
+  const openChat = (next: ChatId) =>
+    setOpened({ chatId: next, visit: visit + 1 });
+  const threadId = `${threadKey}:${visit}:${coachId ?? ''}:${chatConversationId ?? ''}`;
+  // A chat started on this screen has its messages here already. Loading them
+  // would replace the thread, so that waits until it is opened again.
+  if (opened?.startedIn !== undefined && opened.startedIn !== threadId) {
+    setOpened({ chatId, visit });
+  }
+  // A coach's thread in between, or another provider, starts the chat afresh:
+  // one being saved for its first message is then no longer the one on screen.
+  const shownWith = JSON.stringify([coachId, coachId ? null : setting?.id]);
+  const [lastShownWith, setLastShownWith] = useState(shownWith);
+  if (lastShownWith !== shownWith) {
+    setLastShownWith(shownWith);
+    setOpened((prev) => prev && { ...prev, visit: prev.visit + 1 });
+  }
+  // What is typed after a new chat's first message belongs to that chat, also
+  // when it is left before it has an ID.
+  const savingVisit = useRef<number>(undefined);
+  const openDraftKey = () =>
+    !coachId && chatId === undefined && savingVisit.current === visit
+      ? JSON.stringify({ visit })
+      : shownDraftKey;
+  const startChat = useCallback(async () => {
+    savingVisit.current = visit;
+    const settle = (id?: string) => {
+      if (savingVisit.current === visit) savingVisit.current = undefined;
+      drafts.move(JSON.stringify({ visit }), JSON.stringify({ chatId: id }));
+    };
+    let id: string;
+    try {
+      ({ id } = await createSparkyChat());
+    } catch (error) {
+      settle();
+      throw error;
+    }
+    settle(id);
+    // Unless another chat was opened meanwhile.
+    setOpened((prev) =>
+      prev?.visit === visit ? { chatId: id, visit, startedIn: threadId } : prev
+    );
+    return id;
+  }, [drafts, visit, threadId]);
+  const { mutate: renameChat } = useRenameSparkyChat();
+  const { mutate: deleteChat } = useDeleteSparkyChat();
+  const wasRunning = useRef(false);
+  const handleRunningChange = useCallback(
+    (next: boolean) => {
+      setRunning(next);
+      // An answer gives a new chat its name and moves the chat to the top.
+      if (wasRunning.current && !next)
+        void queryClient.invalidateQueries({ queryKey: sparkyChatsQueryKey });
+      wasRunning.current = next;
+    },
+    [queryClient]
+  );
 
-  // A coach's thread is read once it is opened, and a thread switch starts
-  // from that thread's own history, not a turn recovered in another one.
-  useEffect(() => {
-    if (coachId) markCoachRead(coachId);
-  }, [coachId, markCoachRead]);
-  // A turn recovered in another thread is not this one's history.
-  const restoredHere =
-    restoredHistory?.coachId === coachId ? restoredHistory : undefined;
-  const initialMessages = restoredHere?.messages ?? historyData ?? [];
+  const loadsHistory =
+    !!coachId || (chatId !== undefined && opened?.startedIn === undefined);
+  const {
+    data: loadedHistory,
+    isPending: isHistoryPending,
+    isLoading: isHistoryLoading,
+    isError: isHistoryError,
+    refetch: refetchHistory,
+  } = useChatHistory({ enabled: !!baseUrl && loadsHistory, coachId, chatId });
+  // Without loading, the query still answers with what an earlier visit cached.
+  const historyData = loadsHistory ? loadedHistory : undefined;
+  // Also pending for a moment, without loading, when a deleted message starts
+  // the load again.
+  const loadingHistory =
+    !!baseUrl && loadsHistory && (isHistoryLoading || isHistoryPending);
+  const historyFailed = loadsHistory && isHistoryError;
+
+  const initialMessages = restoredHistory?.messages ?? historyData ?? [];
 
   const serviceConfigId = setting?.id ?? null;
+  // Without a provider a coach's messages can still be read, not answered.
+  const readOnly = !!coachId && !serviceConfigId;
+  const conversationReady =
+    readOnly ||
+    (!!chatConversationId && chatConversationServiceId === serviceConfigId);
+
+  // A coach's thread is read once its messages are on screen, not while they
+  // load or after loading them failed.
+  const threadShown =
+    !loadingConfig &&
+    !loadingSetting &&
+    !loadingHistory &&
+    !!serverConfig &&
+    conversationReady &&
+    historyData !== undefined;
+  // Only up to the newest message the thread opened with: a later one is not on
+  // screen, even when a refetch brings it in.
+  const newestLoadedId = historyData?.at(-1)?.id;
+  const markedCoachId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!coachId || !threadShown) {
+      markedCoachId.current = null;
+      return;
+    }
+    if (markedCoachId.current === coachId) return;
+    markedCoachId.current = coachId;
+    if (newestLoadedId) {
+      markCoachRead({ coachId, upToMessageId: newestLoadedId });
+    }
+  }, [coachId, threadShown, newestLoadedId, markCoachRead]);
 
   useEffect(() => {
     if (!serviceConfigId) return;
@@ -1707,53 +2161,126 @@ export default function ChatScreen({
     startChatConversation,
   ]);
 
-  const handleClear = useCallback(() => {
-    Alert.alert(
-      t('chat.clearConfirm.title', {
-        defaultValue: 'Clear chat?',
-      }),
-      t('chat.clearMessage', {
-        defaultValue:
-          'This permanently deletes your Sparky chat history. This cannot be undone.',
-      }),
-      [
-        {
-          text: t('common.cancel', { defaultValue: 'Cancel' }),
-          style: 'cancel',
-        },
-        {
-          text: t('common.clear', { defaultValue: 'Clear' }),
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await clearAllChatHistory();
-              // Reset the raw (pre-select) cache so a remount seeds an empty thread.
-              queryClient.setQueryData(chatHistoryQueryKey, []);
-              recoveryDraft.current = undefined;
-              setRestoredHistory(undefined);
-              startChatConversation(serviceConfigId);
-              setThreadKey((k) => k + 1);
-            } catch (error) {
-              addLog('Failed to clear chat history', 'ERROR', [
-                error instanceof Error ? error.message : String(error),
-              ]);
-              Toast.show({
-                type: 'error',
-                text1: t('chat.clearFailed', {
-                  defaultValue: 'Could not clear chat',
-                }),
-                text2: t('common.tryAgain', {
-                  defaultValue: 'Please try again.',
-                }),
-              });
-            }
-          },
-        },
-      ]
-    );
-  }, [queryClient, serviceConfigId, startChatConversation, t]);
+  // The thread closes when its provider goes away. It is loaded again, so that
+  // it does not come back without what was said since it was opened.
+  const hadProvider = useRef(false);
+  useEffect(() => {
+    const lostProvider = hadProvider.current && !serviceConfigId;
+    hadProvider.current = !!serviceConfigId;
+    if (lostProvider && !coachId && chatId !== undefined)
+      void queryClient.resetQueries({
+        queryKey: chatThreadQueryKey(null, chatId),
+        exact: true,
+      });
+  }, [queryClient, serviceConfigId, coachId, chatId]);
 
-  // Clear chat is disabled while a stream runs so the server's in-flight
+  const confirmDelete = (
+    title: string,
+    message: string,
+    action: string,
+    onConfirm: () => void
+  ) =>
+    Alert.alert(title, message, [
+      {
+        text: t('common.cancel', { defaultValue: 'Cancel' }),
+        style: 'cancel',
+      },
+      { text: action, style: 'destructive', onPress: onConfirm },
+    ]);
+  const askToDelete = (chat: { id: string | null; title: string | null }) =>
+    confirmDelete(
+      t('chat.deleteChat.title', { defaultValue: 'Delete this chat?' }),
+      t('chat.deleteChat.body', {
+        defaultValue:
+          'This permanently deletes “{{name}}” and its messages. This cannot be undone.',
+        name:
+          chat.title ??
+          t('chat.list.untitled', { defaultValue: 'Untitled chat' }),
+      }),
+      t('chat.list.delete', { defaultValue: 'Delete' }),
+      () =>
+        deleteChat(chat.id, {
+          onSuccess: () => {
+            drafts.drop(draftKey({ chatId: chat.id }));
+            if (chat.id === null) restartChatThread('original');
+            // Unless another chat was opened meanwhile.
+            setOpened((prev) =>
+              prev && prev.chatId === chat.id
+                ? { chatId: undefined, visit: prev.visit + 1 }
+                : prev
+            );
+          },
+        })
+    );
+  const shownThreadId = useRef(threadId);
+  useEffect(() => {
+    shownThreadId.current = threadId;
+  }, [threadId]);
+  /** Empties the thread on screen once `clear` deleted its messages. */
+  const clearThread = async (clear: () => Promise<void>) => {
+    try {
+      await clear();
+      // Reset the raw (pre-select) cache so a remount seeds an empty thread.
+      queryClient.setQueryData(chatThreadQueryKey(coachId, null), []);
+      if (hasChats && coachId) {
+        restartChatThread(coachId);
+        void queryClient.invalidateQueries({ queryKey: coachUnreadQueryKey });
+        void queryClient.invalidateQueries({ queryKey: coachSettingsQueryKey });
+      }
+      // Another thread was opened meanwhile, and an older server clears all.
+      if (hasChats && shownThreadId.current !== threadId) return;
+      setRestoredHistory(undefined);
+      if (!hasChats) startChatConversation(serviceConfigId);
+      setThreadKey((k) => k + 1);
+    } catch (error) {
+      addLog('Failed to clear chat history', 'ERROR', [
+        error instanceof Error ? error.message : String(error),
+      ]);
+      Toast.show({
+        type: 'error',
+        text1: t('chat.clearFailed', { defaultValue: 'Could not clear chat' }),
+        text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
+      });
+    }
+  };
+  const { data: coachSettings } = useCoachSettings();
+  const handleClear = () => {
+    const clear = t('common.clear', { defaultValue: 'Clear' });
+    if (!hasChats) {
+      confirmDelete(
+        t('chat.clearConfirm.title', { defaultValue: 'Clear chat?' }),
+        t('chat.clearMessage', {
+          defaultValue:
+            'This permanently deletes your Sparky chat history. This cannot be undone.',
+        }),
+        clear,
+        () => void clearThread(clearAllChatHistory)
+      );
+    } else if (coachId) {
+      const coach = coachSettings?.coaches.find((c) => c.id === coachId);
+      confirmDelete(
+        t('chat.clearCoach.title', { defaultValue: 'Clear this chat?' }),
+        t('chat.clearCoach.body', {
+          defaultValue:
+            'This permanently deletes your messages with {{name}}. The coach and its settings stay. This cannot be undone.',
+          name: coach
+            ? coachName(t, coach.builtin_key, coach.name)
+            : t('chat.clearCoach.unnamed', { defaultValue: 'this coach' }),
+        }),
+        clear,
+        () => void clearThread(() => clearCoachThread(coachId))
+      );
+    } else if (chatId !== undefined) {
+      askToDelete(
+        chats?.find((chat) => chat.id === chatId) ?? {
+          id: chatId,
+          title: null,
+        }
+      );
+    }
+  };
+
+  // It is disabled while a stream runs so an older server's in-flight
   // onFinish save can't resurrect the exchange after the DELETE.
   const header = useScreenHeader({
     title: t('chat.title', { defaultValue: 'Sparky' }),
@@ -1764,11 +2291,12 @@ export default function ChatScreen({
           sfSymbol: 'trash',
           ionicon: 'trash-outline',
           role: 'secondary',
-          disabled: running,
+          disabled: running || (hasChats && !coachId && chatId === undefined),
           onPress: handleClear,
-          accessibilityLabel: t('chat.clearAccessibility', {
-            defaultValue: 'Clear chat',
-          }),
+          accessibilityLabel:
+            hasChats && !coachId
+              ? t('chat.deleteChat.button', { defaultValue: 'Delete chat' })
+              : t('chat.clearAccessibility', { defaultValue: 'Clear chat' }),
           identifier: 'chat-clear',
         }
       : null,
@@ -1789,6 +2317,19 @@ export default function ChatScreen({
           onSelect={(next) => navigation.setParams({ coachId: next })}
         />
       )}
+      {!!baseUrl && opened && hasChats && !coachId && (
+        <ChatList
+          chats={chats}
+          openChatId={chatId}
+          onShow={() => void refetchChats()}
+          onOpen={(chat) => {
+            if (chat.id !== chatId) openChat(chat.id);
+          }}
+          onNew={() => openChat(undefined)}
+          onRename={(chat, title) => renameChat({ id: chat.id, title })}
+          onDelete={askToDelete}
+        />
+      )}
 
       {/* Padding shrinks the message list by the keyboard height so the composer
           stays pinned just above the keyboard. On iOS, RN core's
@@ -1801,7 +2342,10 @@ export default function ChatScreen({
         behavior="padding"
         keyboardVerticalOffset={keyboardVerticalOffset}
       >
-        {loadingConfig || loadingSetting || loadingHistory ? (
+        {loadingConfig ||
+        loadingSetting ||
+        loadingHistory ||
+        (!!serverConfig && !coachId && !opened) ? (
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator color={accent} />
           </View>
@@ -1812,34 +2356,61 @@ export default function ChatScreen({
                 'No active server config. Set one up in Settings first.',
             })}
           />
-        ) : !serviceConfigId ? (
+        ) : settingFailed && setting === undefined && !readOnly ? (
+          <ServerGate>
+            <LoadFailed
+              text={t('aiSettings.server.error', {
+                defaultValue: 'Could not check the AI provider.',
+              })}
+              onRetry={() => void refetchSetting()}
+            />
+          </ServerGate>
+        ) : !serviceConfigId && !readOnly ? (
           <Centered
             text={t('chat.noProvider', {
               defaultValue:
                 'No active AI provider. Configure one in the web app first.',
             })}
           />
-        ) : !chatConversationId ||
-          chatConversationServiceId !== serviceConfigId ? (
+        ) : !conversationReady ? (
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator color={accent} />
           </View>
+        ) : historyData === undefined &&
+          !restoredHistory &&
+          (readOnly || (hasChats && historyFailed)) ? (
+          <LoadFailed
+            text={t('chat.errorRetry', {
+              defaultValue: 'Something went wrong. Tap retry to try again.',
+            })}
+            onRetry={() => void refetchHistory()}
+          />
         ) : (
           <ChatThread
-            connectComposer={connectComposer}
-            key={`${threadKey}:${coachId ?? ''}`}
+            takeDraft={() => drafts.take(openDraftKey())}
+            keepDraft={(draft) => drafts.keep(openDraftKey(), draft)}
+            key={`${threadKey}:${visit}:${coachId ?? ''}`}
             coachId={coachId}
+            chatId={chatId}
+            hasChats={hasChats}
+            onStartChat={startChat}
+            readOnly={readOnly}
+            timeFormat={preferences?.time_format}
             serverConfig={serverConfig}
             onRecovered={onRecovered}
-            settledTurnId={restoredHere?.turnId}
+            settledTurnId={restoredHistory?.turnId}
             serviceConfigId={serviceConfigId}
             voiceServiceConfigId={preferences?.active_voice_ai_service_id}
             voiceInputEnabled={
               !!preferences && preferences.voice_input_enabled !== false
             }
-            conversationId={chatConversationId}
+            conversationId={
+              (coachId || chatId === null
+                ? threadConversationIds[coachId ?? 'original']
+                : undefined) ?? chatConversationId
+            }
             initialMessages={initialMessages}
-            onRunningChange={setRunning}
+            onRunningChange={handleRunningChange}
             onClearChat={handleClear}
             autoFocusReady={transitionComplete}
           />

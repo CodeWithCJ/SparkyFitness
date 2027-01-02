@@ -115,6 +115,18 @@ describe('PlateBarDrawing', () => {
     ).toBeTruthy();
   });
 
+  it('reads a machine load out per horn', () => {
+    render(<PlateBarDrawing load={load([[45, 2]])} unit="lbs" machine />);
+    expect(screen.getByLabelText('Per horn: 45, 45 lb')).toBeTruthy();
+  });
+
+  it('labels an empty machine horn', () => {
+    render(<PlateBarDrawing load={load([])} unit="kg" machine />);
+    expect(
+      screen.getByLabelText('Per horn: no plates, starting weight only')
+    ).toBeTruthy();
+  });
+
   it('draws the strip small, without a sleeve', () => {
     const large = layoutBar(load([[25, 1]]), 'kg', 'large');
     const compact = layoutBar(load([[25, 1]]), 'kg', 'compact');

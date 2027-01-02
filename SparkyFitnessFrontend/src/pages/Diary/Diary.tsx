@@ -1,3 +1,4 @@
+import { DiaryShareMenu } from '@/components/share/ScreenShares';
 import { getMealTypeLabels } from '@/utils/mealTypeLabels';
 import { YesterdayChoiceDialog } from './CopyYesterdayButton';
 import { useCopyTime } from '@/hooks/Diary/useCopyTime';
@@ -19,9 +20,13 @@ import { useCustomReportList } from '@/hooks/Reports/useCustomReports';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useRoutinesForDay } from '@/hooks/CheckIn/useRoutines';
 import DailyScoresCard from './DailyScoresCard';
+import BodyBatteryStressCard from './BodyBatteryStressCard';
 import WeightWidgetCard from './WeightWidgetCard';
-import { hasVisibleScores } from './dailyScoresVisibility';
+import { hasRecoveryReadings, hasVisibleScores } from './dailyScoresVisibility';
 import { useDailyScores } from '@/hooks/Reports/useReports';
+import { useRecoveryV4 } from '@/hooks/Reports/useRecoveryV4';
+import { useBodyBatteryStress } from '@/hooks/Diary/useBodyBatteryStress';
+import AchievementsCard from './AchievementsCard';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
 import DiarySelectionActions from './DiarySelectionActions';
@@ -31,11 +36,17 @@ import {
 } from '@/hooks/Diary/useDiarySelectionActions';
 import ExerciseCard from './ExerciseCard';
 import DailyCompletenessBar from './DailyCompletenessBar';
+import InjuryCheckinCard from '@/pages/Injuries/InjuryCheckinCard';
+import { useInjuries } from '@/hooks/Injuries/useInjuries';
+import { isInjuryOpen } from '@workspace/shared';
+import { Bandage } from 'lucide-react';
 import DiaryWidgetGrid, { type DiaryWidget } from './DiaryWidgetGrid';
 import { YearInReviewCard } from '@/pages/Reports/YearInReview/YearInReviewCard';
 import { customReportWidgetKey, mealWidgetKey } from '@/utils/dashboardLayout';
 import {
+  Award,
   Activity,
+  BatteryCharging,
   Flame,
   Salad,
   Droplet,
@@ -99,6 +110,10 @@ import {
   useChallenges,
   useChallengesAvailable,
 } from '@/hooks/Challenges/useChallenges';
+import {
+  useAchievementsAvailable,
+  useAchievementsOverview,
+} from '@/hooks/Achievements/useAchievements';
 import { useNutrientGoalPreferences } from '@/hooks/Settings/useNutrientGoalPreferences';
 import { getCalorieBudget } from '@/utils/calorieBudget';
 
@@ -467,22 +482,53 @@ const Diary = () => {
   // single-provider by design -- it badges metrics.source_provider -- so this
   // selects one row rather than merging several, which would mislabel the badge.
   const todaysHealthMetrics = selectDisplayableHealthMetrics(healthMetricsData);
-  // The card is left out of the grid when none of the three scores has data
-  // (the card shares this query, so it costs no extra request).
+  // The morning endpoint can have data even when the daily scores endpoint is empty.
+  // Both queries are shared with the widget, so mounting it reuses the result.
   const { data: dailyScoresData } = useDailyScores(selectedDate, activeUserId);
-  const showDailyScores = hasVisibleScores(dailyScoresData);
+  const hasDayScores = hasVisibleScores(dailyScoresData);
+  const today = todayInZone(timezone);
+  const { data: recoveryOnlyData } = useRecoveryV4(
+    selectedDate,
+    7,
+    activeUserId,
+    Boolean(dailyScoresData) && !hasDayScores && selectedDate <= today,
+    { watchMorning: selectedDate === today }
+  );
+  const recoveryOnlyDay = recoveryOnlyData?.rows.find(
+    (day) => day.date === selectedDate
+  );
+  const recoveryOnlyPoint =
+    recoveryOnlyDay?.morning?.state === 'fixed'
+      ? recoveryOnlyDay.morning.point
+      : recoveryOnlyDay;
+  const showDailyScores =
+    hasDayScores ||
+    (recoveryOnlyDay?.morning?.state === 'fixed'
+      ? recoveryOnlyDay.morning.score != null
+      : recoveryOnlyDay?.score != null) ||
+    hasRecoveryReadings(recoveryOnlyPoint?.nightInputs);
+  // Null, so no card, on a day no watch reported either.
+  const bodyBatteryStress = useBodyBatteryStress(selectedDate);
 
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
   const { data: challengeList } = useChallenges(challengesAvailable);
-  const { isShown } = useWebFeatures();
+  // Achievements: owner-only, while the admin and feature switches are on.
+  const achievementsAvailable = useAchievementsAvailable();
+  const { data: achievements } = useAchievementsOverview(achievementsAvailable);
+  const shownAchievements = achievementsAvailable ? achievements : undefined;
+  const { isShown, isExplicitlyOn } = useWebFeatures();
   const routinesEnabled = isShown('routines');
   const { data: routinesData } = useRoutinesForDay(
     selectedDate,
     routinesEnabled
   );
-  const hasRoutines =
-    routinesEnabled && (routinesData?.routines.length ?? 0) > 0;
+  // With none yet, the widget's setup message shows only to someone who
+  // turned Routines on themselves.
+  const showRoutines =
+    routinesEnabled &&
+    routinesData !== undefined &&
+    (routinesData.routines.length > 0 || isExplicitlyOn('routines'));
   // The person's own; the hook asks for nothing while acting for someone else.
   const { data: customReports, isLoading: customReportsLoading } =
     useCustomReportList();
@@ -492,6 +538,21 @@ const Diary = () => {
         ? (challengeList ?? []).filter((c) => challengeStateNow(c) !== 'ended')
         : [],
     [challengesAvailable, challengeList]
+  );
+
+  // Injuries are owner-only and asked about only while one is open.
+  const injuriesEnabled = !isActingOnBehalf && isShown('injuries');
+  const { data: injuryData } = useInjuries(injuriesEnabled);
+  // Only from the day the injury started: an earlier day has nothing to rate.
+  const openInjuries = useMemo(
+    () =>
+      injuriesEnabled
+        ? (injuryData ?? []).filter(
+            (injury) =>
+              isInjuryOpen(injury) && injury.started_on <= selectedDate
+          )
+        : [],
+    [injuriesEnabled, injuryData, selectedDate]
   );
 
   // Build the ordered widget registry: energy, nutrition, water, one card per
@@ -541,23 +602,6 @@ const Diary = () => {
       },
     ];
 
-    if (todaysHealthMetrics) {
-      list.push({
-        key: 'healthMetrics',
-        title: t(
-          'diary.wearableHealthSummary',
-          'Daily Wearable Health Summary'
-        ),
-        icon: HeartPulse,
-        render: () => (
-          <DailyHealthMetricsCard
-            metrics={todaysHealthMetrics}
-            isLoading={loadingHealthMetrics}
-          />
-        ),
-      });
-    }
-
     if (showDailyScores) {
       list.push({
         key: 'dailyScores',
@@ -570,6 +614,29 @@ const Diary = () => {
         render: () => (
           <DailyScoresCard date={selectedDate} userId={activeUserId} />
         ),
+      });
+    }
+
+    if (todaysHealthMetrics) {
+      list.push({
+        key: 'healthMetrics',
+        title: t('dailyHealthMetrics.title', 'Wearable summary'),
+        icon: HeartPulse,
+        render: () => (
+          <DailyHealthMetricsCard
+            metrics={todaysHealthMetrics}
+            isLoading={loadingHealthMetrics}
+          />
+        ),
+      });
+    }
+
+    if (bodyBatteryStress) {
+      list.push({
+        key: 'bodyBatteryStress',
+        title: t('bodyBatteryStress.title', 'Body Battery & Stress'),
+        icon: BatteryCharging,
+        render: () => <BodyBatteryStressCard day={bodyBatteryStress} />,
       });
     }
 
@@ -661,8 +728,28 @@ const Diary = () => {
       });
     }
 
-    // Only while the Routines feature is on and the person has routines.
-    if (hasRoutines) {
+    if (shownAchievements) {
+      list.push({
+        key: 'achievements',
+        title: t('achievements.title', 'Achievements'),
+        icon: Award,
+        render: () => <AchievementsCard overview={shownAchievements} />,
+      });
+    }
+
+    if (openInjuries.length > 0) {
+      list.push({
+        key: 'injuries',
+        title: t('injuries.title', 'Injuries'),
+        icon: Bandage,
+        render: () => (
+          <InjuryCheckinCard injuries={openInjuries} date={selectedDate} />
+        ),
+      });
+    }
+
+    // Only while the Routines feature is on, and there is something to show.
+    if (showRoutines) {
       list.push({
         key: 'routines',
         title: t('routines.title', 'Routines'),
@@ -734,8 +821,11 @@ const Diary = () => {
     isActingOnBehalf,
     customReports,
     myChallenges,
+    shownAchievements,
     showDailyScores,
-    hasRoutines,
+    bodyBatteryStress,
+    showRoutines,
+    openInjuries,
     t,
   ]);
 
@@ -763,6 +853,7 @@ const Diary = () => {
             }}
             className="grid-cols-none flex mb-0 items-center gap-2"
           />
+          <DiaryShareMenu date={selectedDate} />
         </div>
       </div>
 

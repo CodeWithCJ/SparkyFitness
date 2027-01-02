@@ -105,6 +105,18 @@ def project_daily_calorie_metrics(summary_data, current_date, requested_metrics)
     }
 
 
+def extract_step_goal(summary_data):
+    """The day's step goal, or None. Garmin's auto goal changes it every day."""
+    for key in ("dailyStepGoal", "stepGoal"):
+        try:
+            goal = int(summary_data.get(key))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if goal > 0:
+            return goal
+    return None
+
+
 def _garmin_time(summary_data, key):
     """A Garmin summary timestamp ("2026-12-01T09:46:00.0") as a naive datetime."""
     raw = summary_data.get(key)

@@ -64,15 +64,26 @@ export const fetchCoachUnread = (): Promise<CoachUnreadResponse> =>
     operation: 'get unread coach messages',
   });
 
+/** Marks a thread read up to the newest message it showed. */
 export const markCoachThreadRead = (
-  coachId: string
+  coachId: string,
+  upToMessageId: string
 ): Promise<CoachUnreadResponse> =>
   apiFetch<CoachUnreadResponse>({
     endpoint: `${BASE}/read`,
     serviceName: SERVICE,
     operation: 'mark coach messages read',
     method: 'POST',
-    body: { coach_id: coachId },
+    body: { coach_id: coachId, up_to_message_id: upToMessageId },
+  });
+
+/** Deletes the thread's messages; the coach and its settings stay. */
+export const clearCoachThread = (coachId: string): Promise<void> =>
+  apiFetch<void>({
+    endpoint: `${BASE}/${encodeURIComponent(coachId)}/messages`,
+    serviceName: SERVICE,
+    operation: 'clear coach messages',
+    method: 'DELETE',
   });
 
 /** Unread messages with their text, newest first, for notifications. */

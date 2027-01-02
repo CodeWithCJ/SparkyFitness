@@ -393,6 +393,8 @@ Example Error Response:
         }
         ```
 
+*   **Long workouts behind a firewall**: a workout may carry `gps_points_packed`, `hr_samples_packed` and `laps_packed` in place of `gps_points`, `hr_samples` and `laps`, and `raw_data_packed` (the same data as JSON text) in place of `raw_data`. Each is one text value, so a firewall that limits the number of JSON values accepts the request. The format is `v1;<columns>;<row>;<row>`, with cells separated by commas, an empty cell for a missing value and times as epoch milliseconds, for example `v1;t,bpm;1785834000000,120;1785834005000,122`. Send these only when `GET /api/health-data/capabilities` lists `packedSeries` in `features`; older servers ignore them. A workout with a packed field that cannot be read is refused. The plain lists keep working.
+
 #### 1a. `/api/generic-health/samples`
 
 *   **Path**: `/api/generic-health/samples`
@@ -406,6 +408,7 @@ Example Error Response:
     *   `mode` (optional): `merge` (default) replaces only this source's stored samples inside `window`, on every day the window touches, and keeps the rest of those days, so sending the same window again replaces instead of duplicating; `replace` overwrites every day the samples touch.
     *   `window` (required for `merge`): `{ "start": ISO 8601, "end": ISO 8601 }`, at most 31 days. Every sample must lie inside it.
     *   `samples` (required, up to 50000; empty only in `merge` mode, which then clears this source's samples inside `window`, for a window with no readings left): `{ "t": ISO 8601 with offset, ... }` with the field of the metric: `bpm` (heart_rate), `percentage` (spo2), `level` (stress, body_battery), `brpm` (respiration), `rmssd_ms`/`sdnn_ms` (hrv), `celsius` (skin_temperature), `mmol_l` (blood_glucose), `steps` and `seconds` (steps: the steps counted in the interval that starts at `t` and lasts `seconds`). For `blood_glucose`, both `t` and `mmol_l` are required; `mmol_l` is a number greater than 0 and at most 100, always in mmol/L. `source_bundle_id` is optional. Convert mg/dL to mmol/L before uploading; account display units do not affect storage. Links to workouts or sleep (`ex`, `sl`) are not accepted.
+    *   `samples_packed` (optional, in place of `samples`; `heart_rate`, `steps` and `blood_glucose` only): the samples as one text value, in the format described under `/api/health-data`. Send it only when that endpoint's capabilities list `packedSeries`.
 *   **Example Request Body**:
     ```json
     {

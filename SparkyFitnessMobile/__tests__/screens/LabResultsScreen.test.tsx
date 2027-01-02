@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import LabResultsScreen from '../../src/screens/LabResultsScreen';
 import {
+  useAllLabResults,
   useDeleteLabImports,
   useLabMarkers,
 } from '../../src/hooks/useLabResults';
@@ -23,6 +24,7 @@ jest.mock('../../src/hooks/useRefetchOnFocus', () => ({
   useRefetchOnFocus: jest.fn(),
 }));
 jest.mock('../../src/hooks/useLabResults', () => ({
+  useAllLabResults: jest.fn(),
   useDeleteLabImports: jest.fn(),
   useLabMarkers: jest.fn(),
 }));
@@ -69,6 +71,29 @@ describe('LabResultsScreen', () => {
     jest.mocked(useDeleteLabImports).mockReturnValue({ mutate } as never);
   });
 
+  it('displays printed bounds without borrowing a missing unit from the marker', () => {
+    jest.mocked(useLabMarkers).mockReturnValue({
+      markers: [
+        {
+          ...marker,
+          latest: {
+            ...marker.latest,
+            unit: '',
+            ref_range_low: 3,
+            ref_range_high: 6,
+          },
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    } as never);
+    const { getByText, queryByText } = render(
+      <LabResultsScreen navigation={navigation} route={route} />
+    );
+    expect(getByText(/3 - 6$/)).toBeTruthy();
+    expect(queryByText(/3 - 6 %/)).toBeNull();
+  });
+
   it('offers to import a report when there are no results, and when there are', () => {
     const empty = render(
       <LabResultsScreen navigation={navigation} route={route} />
@@ -112,5 +137,44 @@ describe('LabResultsScreen', () => {
     const buttons = alert.mock.calls[0][2]!;
     buttons.find((b) => b.style === 'destructive')!.onPress!();
     expect(mutate).toHaveBeenCalled();
+  });
+
+  it('lists every result of a picked test day and opens its marker', () => {
+    jest.mocked(useLabMarkers).mockReturnValue({
+      markers: [marker],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as never);
+    jest.mocked(useAllLabResults).mockReturnValue({
+      data: [
+        { ...marker.latest, fasting: true },
+        {
+          ...marker.latest,
+          id: 'r2',
+          marker_key: 'ldl',
+          value_numeric: 120,
+          unit: 'mg/dL',
+        },
+        { ...marker.latest, id: 'r3', entry_date: '2025-01-02' },
+      ],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as never);
+    const screen = render(
+      <LabResultsScreen navigation={navigation} route={route} />
+    );
+    fireEvent.press(screen.getByText('By date'));
+
+    expect(screen.getByText('LDL Cholesterol')).toBeTruthy();
+    expect(screen.getByText(/5\.1 % · Fasting/)).toBeTruthy();
+    fireEvent.press(screen.getByText('LDL Cholesterol'));
+    expect(
+      (navigation as { navigate: jest.Mock }).navigate
+    ).toHaveBeenCalledWith('LabResultDetail', {
+      marker: 'builtin:ldl',
+      name: 'LDL Cholesterol',
+    });
   });
 });

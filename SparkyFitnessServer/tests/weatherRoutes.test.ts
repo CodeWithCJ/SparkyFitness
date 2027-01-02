@@ -110,6 +110,34 @@ describe('GET /api/v2/weather/conditions', () => {
     expect(body.hours[12].time).toBe('2026-07-16T02:00:00.000Z');
   });
 
+  it('adds wind, rain and weather code only when hours are asked for', async () => {
+    const res = await request(app).get(
+      '/api/v2/weather/conditions?lat=10&lon=10&hours=36'
+    );
+    const body = weatherConditionsResponseSchema.parse(res.body);
+    if (!body.configured) throw new Error('expected a provider');
+    expect(body.hours).toHaveLength(34);
+    // This provider left the three out: each is null, not missing.
+    expect(body.hours[0]).toMatchObject({
+      windSpeedMps: null,
+      precipitationProbability: null,
+      weatherCode: null,
+    });
+    expect(mockedGet.mock.calls[0][1]?.params).toMatchObject({
+      hourly:
+        'temperature_2m,relative_humidity_2m,dew_point_2m,wind_speed_10m,precipitation_probability,weather_code',
+      wind_speed_unit: 'ms',
+      end_date: '2026-07-17',
+    });
+  });
+
+  it('refuses more than 36 hours', async () => {
+    const res = await request(app).get(
+      '/api/v2/weather/conditions?lat=10&lon=10&hours=37'
+    );
+    expect(res.status).toBe(400);
+  });
+
   it('rounds the place to two decimals and asks the forecast for dew point', async () => {
     await request(app).get(
       '/api/v2/weather/conditions?lat=48.13715&lon=11.57549'

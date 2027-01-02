@@ -55,9 +55,10 @@ async function createFastingLog(
   startTime: string | Date,
   targetEndTime: string | Date | null,
   fastingType: string | null,
-  clientId: string | null = null
+  clientId: string | null = null,
+  dbClient?: PoolClient
 ): Promise<FastingLogRow> {
-  const client = await getClient(userId);
+  const client = dbClient ?? (await getClient(userId));
   try {
     const result = await client.query(
       `INSERT INTO fasting_logs (user_id, start_time, target_end_time, fasting_type, status, client_id)
@@ -67,7 +68,9 @@ async function createFastingLog(
     );
     return result.rows[0] as FastingLogRow;
   } finally {
-    client.release();
+    if (!dbClient) {
+      client.release();
+    }
   }
 }
 
@@ -204,12 +207,14 @@ async function createManualFast(
 /**
  * Whether a fast that was not cancelled shares any time with [start, end). An
  * active one counts as running on without end. Periods that only touch do not.
+ * `exceptId` leaves out the fast being edited.
  */
 async function hasOverlappingFast(
   userId: string,
   startTime: string | Date,
   endTime: string | Date,
-  dbClient?: PoolClient
+  dbClient?: PoolClient,
+  exceptId: string | null = null
 ): Promise<boolean> {
   const client = dbClient ?? (await getClient(userId));
   try {
@@ -219,8 +224,9 @@ async function hasOverlappingFast(
          AND status <> 'CANCELLED'
          AND start_time < $3::timestamptz
          AND COALESCE(end_time, 'infinity'::timestamptz) > $2::timestamptz
+         AND ($4::uuid IS NULL OR id <> $4::uuid)
        LIMIT 1`,
-      [userId, startTime, endTime]
+      [userId, startTime, endTime, exceptId]
     );
     return result.rows.length > 0;
   } finally {
@@ -363,6 +369,14 @@ async function getFastingById(id: any, userId: any, dbClient?: PoolClient) {
       client.release();
     }
   }
+}
+/** Reads a fast and keeps other writers off it until the transaction ends. */
+async function lockFast(id: string, userId: string, client: PoolClient) {
+  const result = await client.query(
+    'SELECT * FROM fasting_logs WHERE id = $1 AND user_id = $2 FOR UPDATE',
+    [id, userId]
+  );
+  return result.rows[0];
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function getCurrentFast(userId: any, dbClient?: PoolClient) {
@@ -589,7 +603,7 @@ async function withUserLock<T>(
 export { createManualFast, withUserLock };
 export { findFastNearStartTime, hasOverlappingFast };
 export { endFast };
-export { getFastingById };
+export { getFastingById, lockFast };
 export { getCurrentFast };
 export { getFastingHistory };
 export { updateFast };
@@ -609,6 +623,7 @@ export default {
   hasOverlappingFast,
   endFast,
   getFastingById,
+  lockFast,
   getCurrentFast,
   getFastingHistory,
   updateFast,

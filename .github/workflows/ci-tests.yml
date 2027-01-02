@@ -5,20 +5,28 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
       - "SparkyFitnessFrontend/**"
       - "SparkyFitnessMobile/**"
       - "SparkyFitnessServer/**"
       - "SparkyFitnessGarmin/**"
       - "shared/**"
+      - "awards/**"
       - ".github/workflows/ci-tests.yml"
   push:
     branches: [main]
     paths:
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
       - "SparkyFitnessFrontend/**"
       - "SparkyFitnessMobile/**"
       - "SparkyFitnessServer/**"
       - "SparkyFitnessGarmin/**"
       - "shared/**"
+      - "awards/**"
       - ".github/workflows/ci-tests.yml"
 
 permissions:
@@ -44,7 +52,7 @@ jobs:
       mobile: ${{ steps.filter.outputs.mobile }}
       server: ${{ steps.filter.outputs.server }}
       garmin: ${{ steps.filter.outputs.garmin }}
-      shared: ${{ steps.filter.outputs.shared }}
+      shared: ${{ steps.filter.outputs.shared == 'true' || steps.filter.outputs.awards == 'true' }}
       migrations: ${{ steps.filter.outputs.migrations }}
     steps:
       - name: Checkout code
@@ -57,23 +65,33 @@ jobs:
         id: filter
         with:
           filters: |
+            # A lockfile change can affect other apps even when only one
+            # package manifest changed. Check all consumers of the workspace.
+            shared: &shared
+              - 'shared/**'
+              - 'package.json'
+              - 'pnpm-workspace.yaml'
+              - 'pnpm-lock.yaml'
             frontend:
               - 'SparkyFitnessFrontend/**'
-              - 'shared/**'
+              - *shared
             mobile:
               - 'SparkyFitnessMobile/**'
-              - 'shared/**'
+              - *shared
             server:
               - 'SparkyFitnessServer/**'
-              - 'shared/**'
+              - *shared
             garmin:
               - 'SparkyFitnessGarmin/**'
-            shared:
-              - 'shared/**'
+            # awards:check compares these with the generated lists.
+            awards:
+              - 'awards/**'
             # Files whose change can break a fresh-install migration run.
             # Includes the jobs' own execution path (workflow + script) so a
             # change there can't break migration CI while the jobs gate out.
             migrations:
+              - 'pnpm-workspace.yaml'
+              - 'pnpm-lock.yaml'
               - 'SparkyFitnessServer/db/migrations/**'
               - 'SparkyFitnessServer/utils/mainSleepOrderSql.ts'
               - 'SparkyFitnessServer/tests/**/*.integration.test.ts'
@@ -81,6 +99,10 @@ jobs:
               # schemaParity compares these with the migrated tables.
               - 'shared/src/schemas/database/**'
               - 'shared/src/index.ts'
+              - 'SparkyFitnessServer/models/recoveryV4MorningRepository.ts'
+              - 'SparkyFitnessServer/models/recoveryV4Repository.ts'
+              - 'SparkyFitnessServer/models/syncedDataRepository.ts'
+              - 'SparkyFitnessServer/services/measurementService.ts'
               - 'SparkyFitnessServer/db/rls_policies.sql'
               - 'SparkyFitnessServer/db/grantPermissions.ts'
               - 'SparkyFitnessServer/utils/dbMigrations.ts'
@@ -92,6 +114,9 @@ jobs:
               - 'SparkyFitnessServer/services/exerciseCalorieLinkService.ts'
               - 'SparkyFitnessServer/models/activityDetailsRepository.ts'
               - 'SparkyFitnessServer/models/familyAccessRepository.ts'
+              - 'SparkyFitnessServer/services/mealShareService.ts'
+              - 'SparkyFitnessServer/services/mealShareImages.ts'
+              - 'SparkyFitnessServer/models/mealShareRepository.ts'
               - 'SparkyFitnessServer/models/workoutPresetRepository.ts'
               - 'SparkyFitnessServer/utils/manualFields.ts'
               - 'shared/src/utils/exerciseCalorieLink.ts'
@@ -111,6 +136,7 @@ jobs:
               - 'SparkyFitnessServer/models/symptomRepository.ts'
               - 'SparkyFitnessServer/services/symptomService.ts'
               - 'SparkyFitnessServer/models/userRepository.ts'
+              - 'SparkyFitnessServer/utils/standaloneCaffeineSql.ts'
               - 'SparkyFitnessServer/models/mealCopyRepository.ts'
               - 'SparkyFitnessServer/models/mealType.ts'
               - 'SparkyFitnessServer/services/mealCopyService.ts'
@@ -123,9 +149,12 @@ jobs:
               - 'SparkyFitnessServer/middleware/imageUpload.ts'
               - 'SparkyFitnessServer/models/foodMisc.ts'
               - 'SparkyFitnessServer/services/importedWorkoutHeartRate.ts'
+              - 'SparkyFitnessServer/services/zone2TrendService.ts'
               - 'SparkyFitnessServer/models/foodMerge.ts'
               - 'SparkyFitnessServer/models/exerciseMerge.ts'
               - 'SparkyFitnessServer/db/rls_policies.sql'
+              - 'SparkyFitnessServer/tests/labMarkerMerge.integration.test.ts'
+              - 'SparkyFitnessServer/models/labResultRepository.ts'
               - 'SparkyFitnessServer/models/food.ts'
               - 'SparkyFitnessServer/ai/tools/exerciseTools.ts'
               - 'SparkyFitnessServer/ai/tools/pagination.ts'
@@ -198,7 +227,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -226,7 +255,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -249,7 +278,7 @@ jobs:
           NODE_ENV: test
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: frontend-coverage
@@ -273,7 +302,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -296,7 +325,7 @@ jobs:
           NODE_ENV: test
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: mobile-coverage
@@ -319,7 +348,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -344,7 +373,7 @@ jobs:
           # like GitGuardian flag hardcoded keys on every push).
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: server-coverage
@@ -383,7 +412,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -427,6 +456,7 @@ jobs:
       - name: Run the database tests
         run: |
           pnpm run test:db
+          REQUIRE_RECOVERY_TEST_DB=1 pnpm run test:db tests/sleepImportFreshness.integration.test.ts
           # Initialization reapplies policies, so run it after the other database tests.
           RUN_DATABASE_INITIALIZATION_TEST=1 pnpm run test:db tests/initializeDatabase.integration.test.ts
         env:
@@ -485,7 +515,7 @@ jobs:
           fetch-depth: 0
 
       - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -576,7 +606,7 @@ jobs:
           fi
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: garmin-coverage

@@ -116,6 +116,12 @@ export interface AggregatedSleepSession extends RecordTimezoneMetadata {
   sleep_score?: number;
   avg_overnight_hrv?: number;
   resting_heart_rate?: number;
+  average_spo2_value?: number;
+  lowest_spo2_value?: number;
+  highest_spo2_value?: number;
+  average_respiration_value?: number;
+  lowest_respiration_value?: number;
+  highest_respiration_value?: number;
 }
 
 /** Exercise set within a session (matches server API spec) */
@@ -411,9 +417,26 @@ export interface TransformedDeletionEntry {
   source?: string;
 }
 
+/** Skin temperature night reading from Health Connect (absolute °C and/or deviation from baseline °C). */
+export interface TransformedSkinTemperatureRecord extends RecordTimezoneMetadata {
+  type: 'skin_temperature';
+  source: typeof HEALTH_CONNECT_SOURCE;
+  date: string;
+  unit: string;
+  timestamp?: string;
+  value?: number;
+  deviation?: number;
+  site?: SkinTemperatureSite;
+  source_id?: string;
+  remove?: boolean;
+  replaced_timestamp?: string;
+  replaced_date?: string;
+}
+
 /** Union type for all possible transform outputs */
 export type TransformOutput =
   | TransformedRecord
+  | TransformedSkinTemperatureRecord
   | AggregatedSleepSession
   | TransformedExerciseSession
   | TransformedNutritionEntry
@@ -443,6 +466,8 @@ export interface SyncError {
  * }
  */
 export interface SyncResult {
+  errorCode?: 'verification-failed' | 'sync-cancelled';
+  importScope?: string;
   success: boolean;
   apiResponse?: unknown;
   error?: string;

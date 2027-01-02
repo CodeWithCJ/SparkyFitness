@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import chatRoutes, { CHAT_STREAM_KEEP_ALIVE_MS } from '../routes/chatRoutes.js';
 import { getChatTurnStatus } from '../models/chatRepository.js';
 import chatService, { claimChatTurn } from '../services/chatService.js';
+import { log } from '../config/logging.js';
 
 // A chat turn can be silent for minutes while a slow tool runs (a meal
 // estimate makes its own AI call); proxies drop a silent stream, so every
@@ -93,6 +94,31 @@ describe('chat stream keep-alive', () => {
     expect(res.status).toBe(200);
     expect(pipeUIMessageStreamToResponse).toHaveBeenCalledWith(
       expect.objectContaining({ keepAliveMs: CHAT_STREAM_KEEP_ALIVE_MS })
+    );
+  });
+
+  // Unhandled, it stops the server: a chat can be deleted while it answers.
+  it('logs an answer that could not be saved', async () => {
+    const failed = new Error('chat deleted');
+    vi.mocked(chatService.processChatMessageStream).mockResolvedValue({
+      stream: new ReadableStream({
+        pull(controller) {
+          controller.error(failed);
+        },
+      }),
+    });
+    await request(app)
+      .post('/api/chat/stream')
+      .send({
+        service_config_id: 'svc',
+        messages: [{ role: 'user', content: 'half a chicken breast' }],
+      });
+    await vi.waitFor(() =>
+      expect(log).toHaveBeenCalledWith(
+        'error',
+        expect.any(String),
+        'chat deleted'
+      )
     );
   });
 

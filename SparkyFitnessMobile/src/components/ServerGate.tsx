@@ -15,14 +15,19 @@ import type { RootStackParamList } from '../types/navigation';
  * content use `ServerGate`; use this directly only where the screen needs its
  * own layout around the message (such as a header that hides while offline).
  */
-export function ServerStatusView() {
+export function ServerStatusView({
+  inline = false,
+}: {
+  /** Compact block for use inside a scrolling list. */
+  inline?: boolean;
+} = {}) {
   const { t } = useTranslation();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { status, isFetching, refetch } = useServerConnection();
 
   if (status === 'loading' || (status !== 'connected' && isFetching)) {
-    return <StatusView loading />;
+    return <StatusView loading inline={inline} />;
   }
   if (status === 'connected') return null;
 
@@ -34,6 +39,7 @@ export function ServerStatusView() {
   if (status === 'notConfigured') {
     return (
       <StatusView
+        inline={inline}
         icon="cloud-offline"
         iconTone="muted"
         iconSize={64}
@@ -50,6 +56,7 @@ export function ServerStatusView() {
 
   return (
     <StatusView
+      inline={inline}
       icon="cloud-offline"
       iconTone="muted"
       iconSize={64}

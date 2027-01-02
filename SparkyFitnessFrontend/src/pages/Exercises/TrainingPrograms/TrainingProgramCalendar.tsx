@@ -4,6 +4,7 @@ import { Watch } from 'lucide-react';
 import {
   catchUpFor,
   daysBetween,
+  isPausedDay,
   instantToDay,
   buildProgramTimeline,
   itemsByDay,
@@ -36,6 +37,7 @@ const PREVIEW_RUNS = 7;
 const COLOR_DONE = '#22c55e55';
 const COLOR_NEXT = '#3b82f655';
 const COLOR_UPCOMING = '#3b82f622';
+const COLOR_TIME_OFF = '#a855f733';
 
 interface TrainingProgramCalendarProps {
   program: RunProgramResponse;
@@ -76,8 +78,9 @@ const TrainingProgramCalendar = ({
       runDays: program.run_days,
       startDay: program.start_date,
       endDay: program.end_date,
+      pauses: program.pauses,
     }),
-    [program.run_days, program.start_date, program.end_date]
+    [program.run_days, program.start_date, program.end_date, program.pauses]
   );
   const doneToday = program.last_done_date === today;
   const base = { total: status.total, next: status.done, today, doneToday };
@@ -204,17 +207,29 @@ const TrainingProgramCalendar = ({
           </p>
         ) : schedule.runDays.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {t(
-              'trainingPrograms.calendar.noDays',
-              '{{count}} workouts left. Pick your run days to see when each one falls; until then the Diary offers the next one every day.',
-              {
-                count: left,
-                defaultValue_one:
-                  '{{count}} workout left. Pick your run days to see when each one falls; until then the Diary offers the next one every day.',
-                defaultValue_other:
+            {status.program.activity === 'ride'
+              ? t(
+                  'trainingPrograms.calendar.noDaysRide',
+                  '{{count}} workouts left. Pick your ride days to see when each one falls; until then the Diary offers the next one every day.',
+                  {
+                    count: left,
+                    defaultValue_one:
+                      '{{count}} workout left. Pick your ride days to see when each one falls; until then the Diary offers the next one every day.',
+                    defaultValue_other:
+                      '{{count}} workouts left. Pick your ride days to see when each one falls; until then the Diary offers the next one every day.',
+                  }
+                )
+              : t(
+                  'trainingPrograms.calendar.noDays',
                   '{{count}} workouts left. Pick your run days to see when each one falls; until then the Diary offers the next one every day.',
-              }
-            )}
+                  {
+                    count: left,
+                    defaultValue_one:
+                      '{{count}} workout left. Pick your run days to see when each one falls; until then the Diary offers the next one every day.',
+                    defaultValue_other:
+                      '{{count}} workouts left. Pick your run days to see when each one falls; until then the Diary offers the next one every day.',
+                  }
+                )}
           </p>
         ) : (
           <div className="space-y-1 text-sm">
@@ -277,17 +292,29 @@ const TrainingProgramCalendar = ({
                 className="text-muted-foreground"
                 data-testid="training-program-too-far"
               >
-                {t(
-                  'trainingPrograms.calendar.tooFar',
-                  'You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add run days or move your goal date.',
-                  {
-                    count: catchUp.late,
-                    defaultValue_one:
-                      'You are too far behind to catch up by skipping: {{count}} workout will not fit. Add run days or move your goal date.',
-                    defaultValue_other:
+                {status.program.activity === 'ride'
+                  ? t(
+                      'trainingPrograms.calendar.tooFarRide',
+                      'You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add ride days or move your goal date.',
+                      {
+                        count: catchUp.late,
+                        defaultValue_one:
+                          'You are too far behind to catch up by skipping: {{count}} workout will not fit. Add ride days or move your goal date.',
+                        defaultValue_other:
+                          'You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add ride days or move your goal date.',
+                      }
+                    )
+                  : t(
+                      'trainingPrograms.calendar.tooFar',
                       'You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add run days or move your goal date.',
-                  }
-                )}
+                      {
+                        count: catchUp.late,
+                        defaultValue_one:
+                          'You are too far behind to catch up by skipping: {{count}} workout will not fit. Add run days or move your goal date.',
+                        defaultValue_other:
+                          'You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add run days or move your goal date.',
+                      }
+                    )}
               </p>
             ) : null}
             <p className="text-xs text-muted-foreground">
@@ -296,7 +323,7 @@ const TrainingProgramCalendar = ({
                 'A workout you miss is not skipped: the dates after it move along.'
               )}
             </p>
-            {garminLinked ? (
+            {garminLinked && status.program.activity !== 'ride' ? (
               <div
                 className="flex flex-wrap items-center gap-2 pt-1"
                 data-testid="training-program-send-garmin"
@@ -365,10 +392,26 @@ const TrainingProgramCalendar = ({
               label: t('trainingPrograms.calendar.legendAhead', 'Planned'),
               color: COLOR_UPCOMING,
             },
+            ...(program.pauses?.length
+              ? [
+                  {
+                    label: t('timeOff.day', 'Time off'),
+                    color: COLOR_TIME_OFF,
+                  },
+                ]
+              : []),
           ]}
           renderDay={(day): DayCellRender | undefined => {
             const here = byDay.get(day);
-            if (!here || here.length === 0) return undefined;
+            if (!here || here.length === 0) {
+              if (!isPausedDay(day, program.pauses)) return undefined;
+              const label = t('timeOff.day', 'Time off');
+              return {
+                fill: COLOR_TIME_OFF,
+                title: label,
+                ariaLabel: `${dayText(day, 'long')}: ${label}`,
+              };
+            }
             const done = here.some((item) => item.state === 'done');
             const next = here.some((item) => item.state === 'next');
             return {

@@ -6,10 +6,9 @@ import type { CheckInMeasurementRange } from '../../types/measurements';
 // which check-in field each metric reads, the time the record carries, and when
 // another app's record already holds the same value.
 //
-// The check-in row stores one value per field per day with no time and no source,
-// so a value imported from another app cannot be told apart from one typed in.
-// Each metric is a separate opt-in switch, and a day is skipped when another app
-// already has a record with the same value on it.
+// The check-in has one value per field per day. A source label does not
+// identify an individual native record, so each opt-in metric skips the day
+// when another app already has a record with the same value on it.
 
 export type BodyWritebackMetricId =
   | 'weight'
@@ -29,6 +28,39 @@ export const BODY_CLIENT_RECORD_PREFIX = 'sparky-body-';
 /** Metadata key on every Apple Health sample body write-back saves (same reason). */
 export const BODY_WRITEBACK_METADATA_KEY = 'SparkyBodyWriteback';
 
+const bodyFields = {
+  weight: 'weight',
+  bodyFat: 'body_fat_percentage',
+  height: 'height',
+  waistCircumference: 'waist',
+  boneMass: 'bone_mass_kg',
+  bodyWaterMass: 'body_water_percentage',
+} as const;
+
+// A missing day or SQL NULL is known to be empty. A malformed value or
+// missing field in a partial response is not evidence of an empty slot.
+export const bodySlotEmpty = (
+  metric: BodyWritebackMetricId,
+  row: CheckInMeasurementRange | undefined
+) => {
+  if (!row) return true;
+  // A percentage with no paired mass is unknown. Only a clear of both
+  // fields permits deleting an export or remembering an empty day.
+  if (metric === 'bodyWaterMass' && 'body_water_mass_kg' in row)
+    return (
+      row.body_water_percentage === null && row.body_water_mass_kg === null
+    );
+  return (
+    row[bodyFields[metric]] === null ||
+    (metric === 'bodyWaterMass' && row.weight === null)
+  );
+};
+
+export function bodySignatureKey(metric: string, day: string) {
+  const name = metric[0].toUpperCase() + metric.slice(1);
+  return 'writebackBody' + name + 'Sig:' + day;
+}
+
 const positive = (value: unknown): number | null => {
   const n = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(n) && n > 0 ? n : null;
@@ -41,9 +73,8 @@ const percent = (value: unknown): number | null => {
 
 /**
  * The day's value for a metric, in the unit the check-in stores it in (kg, cm,
- * percent), except body water: Health Connect only has it as a mass, so it is
- * the stored percentage of that day's weight, and null without a weight. Null
- * when the day has no usable value.
+ * percent). Body water uses the saved mass, since a later weigh-in may
+ * have changed the weight on the daily row. Older servers omit the field.
  */
 export const bodyValueForDay = (
   metric: BodyWritebackMetricId,
@@ -62,9 +93,12 @@ export const bodyValueForDay = (
     case 'boneMass':
       return positive(row.bone_mass_kg);
     case 'bodyWaterMass': {
+      // An older server can clear the percentage while leaving a stale mass.
       const pct = percent(row.body_water_percentage);
+      if (pct === null) return null;
+      if ('body_water_mass_kg' in row) return positive(row.body_water_mass_kg);
       const weight = positive(row.weight);
-      return pct !== null && weight !== null ? (pct / 100) * weight : null;
+      return weight !== null ? (pct / 100) * weight : null;
     }
   }
 };
@@ -132,36 +166,4 @@ export const checkInRowsByDate = (
     if (!byDate.has(day)) byDate.set(day, row);
   }
   return byDate;
-};
-
-/**
- * Of these per-day tracking keys, the ones whose stored id or UUID list still
- * names records. Removal uses it for body types it could not delete (their write
- * permission was taken away): only a type that has records the app wrote needs
- * its lists kept and the removal reported as incomplete; one that was never
- * turned on has none and is a successful no-op. A key that cannot be read is
- * kept, since what it names is unknown; a value that was read but is not a list
- * names nothing that could be deleted.
- */
-export const keysNamingTrackedRecords = async (
-  keys: readonly string[],
-  readValue: (key: string) => Promise<string | null>
-): Promise<string[]> => {
-  const named: string[] = [];
-  for (const key of keys) {
-    let raw: string | null;
-    try {
-      raw = await readValue(key);
-    } catch {
-      named.push(key);
-      continue;
-    }
-    try {
-      const stored = JSON.parse(raw ?? '[]');
-      if (Array.isArray(stored) && stored.length > 0) named.push(key);
-    } catch {
-      // Unreadable content names nothing we can delete.
-    }
-  }
-  return named;
 };

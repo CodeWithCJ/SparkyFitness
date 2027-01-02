@@ -17,6 +17,12 @@ jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
 
+// Open the calendar in the month covered by the journal fixtures.
+jest.mock('@/components/journal/journalConfig', () => ({
+  ...jest.requireActual('@/components/journal/journalConfig'),
+  todayDayString: () => '2026-12-17',
+}));
+
 let mockIsActingOnBehalf = false;
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({
@@ -230,6 +236,9 @@ function setTimeline(entries: JournalEntryResponse[]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // The calendar opens on the current month and the entries below are from
+  // December 2026, so the clock must not move on with the calendar.
+  jest.useFakeTimers({ now: new Date(2026, 11, 16, 12), advanceTimers: true });
   mockIsActingOnBehalf = false;
   mockTimeline = {
     data: undefined,
@@ -255,6 +264,7 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
 describe('Journal page', () => {
@@ -429,7 +439,7 @@ describe('Journal page', () => {
       target: { value: 'A calm morning' },
     });
     fireEvent.change(within(dialog).getByLabelText('Date'), {
-      target: { value: '2026-12-16' },
+      target: { value: '2026-12-17' },
     });
     fireEvent.change(within(dialog).getByLabelText('Time'), {
       target: { value: '07:15' },
@@ -437,7 +447,7 @@ describe('Journal page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save Entry' }));
     expect(mockCreateMutate).toHaveBeenCalledWith(
       expect.objectContaining({
-        entry_date: '2026-12-16',
+        entry_date: '2026-12-17',
         entry_time: '07:15',
         category: 'reflection',
         title: 'A calm morning',

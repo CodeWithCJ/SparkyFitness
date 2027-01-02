@@ -1,3 +1,5 @@
+import type { HealthMetric } from '../HealthMetrics';
+
 export type SyncDuration =
   'today' | '24h' | '3d' | '7d' | '30d' | '90d' | '180d' | '365d';
 
@@ -31,9 +33,8 @@ export const ceilToLocalDayStart = (date: Date): Date => {
 };
 
 /**
- * The read windows for one sync run. Raw/session reads use the exact requested
- * window; day-aggregated reads (cumulative totals, min/max/avg day statistics) use
- * the day-aligned start so complete daily values are sent, never partial slices.
+ * The read windows for one sync run. Workouts and day-aggregated reads use the
+ * day-aligned start so complete days are sent, even for a rolling 24h sync.
  */
 export interface SyncWindows {
   sessionStart: Date;
@@ -47,6 +48,25 @@ export interface SyncWindows {
    */
   clampedFrom?: Date;
 }
+
+/** Use the same start for route consent and the subsequent timed workout read. */
+export const getRawReadStart = (
+  metric: Pick<HealthMetric, 'id' | 'rollingLookbackDays'>,
+  windows: SyncWindows
+): Date => {
+  // The server replaces a source's workouts for each day touched by an
+  // upload. A mid-day start would drop the morning's workouts.
+  let start = windows.sessionStart;
+  if (metric.id === 'exerciseSession' && windows.aggregatedStart < start) {
+    start = windows.aggregatedStart;
+  }
+  // Late entries (e.g. nutrition) can require an even wider window.
+  if (!metric.rollingLookbackDays) return start;
+  const lookback = alignToLocalDayStart(
+    addLocalDays(windows.end, -metric.rollingLookbackDays)
+  );
+  return lookback < start ? lookback : start;
+};
 
 export const buildForegroundWindows = (duration: SyncDuration): SyncWindows => {
   const sessionStart = getSyncStartDate(duration);

@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react';
 import UnitChip from './UnitChip';
+import { useWorkoutTableWidth } from '../hooks/useWorkoutTableWidth';
 import type { ExerciseUnitKind } from '../utils/exerciseUnits';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View, type ViewInstance } from 'react-native';
@@ -34,6 +35,7 @@ import type { SetInputField } from './SetRowChrome';
 import ActiveWorkoutSetDetail from './ActiveWorkoutSetDetail';
 import BodyweightBanner from './BodyweightBanner';
 import CardioEffortForm from './CardioEffortForm';
+import CardioSetTargets, { type CardioTargetPatch } from './CardioSetTargets';
 import ExerciseHeartRateChip from './ExerciseHeartRateChip';
 import WorkoutNotesField from './WorkoutNotesField';
 import { measureAnchoredMenuTrigger, type AnchorRect } from './AnchoredMenu';
@@ -78,7 +80,6 @@ import {
   doubleProgressionBottom,
   gymMachineTitle,
   isBodyweightModality,
-  usesBarbell,
   type GymMachineResponse,
   ownDistanceUnit,
 } from '@workspace/shared';
@@ -110,6 +111,7 @@ import type { ActiveWorkoutMetricColumn } from '../stores/appPreferencesStore';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useEnergyInputText } from '../hooks/useEnergyInputText';
+import { useUsesPlates } from '../hooks/usePlateInventory';
 
 interface ActiveWorkoutExerciseCardProps {
   exercise: WorkoutCardExercise;
@@ -139,6 +141,8 @@ interface ActiveWorkoutExerciseCardProps {
    * so no rows are hidden.
    */
   cardioFormEnabled?: boolean;
+  /** Preset form only: shows target pace and RPE fields on cardio sets. */
+  onCommitCardioTargets?: (setId: string, patch: CardioTargetPatch) => void;
   getImageSource: GetImageSource;
   /**
    * 'view' renders the read-only variant (workout detail): no logging,
@@ -372,6 +376,7 @@ function ActiveWorkoutExerciseCard({
   onSwitchUnit,
   unitSwitched,
   cardioFormEnabled = true,
+  onCommitCardioTargets,
   getImageSource,
   mode = 'live',
   excludePresetEntryId,
@@ -413,6 +418,11 @@ function ActiveWorkoutExerciseCard({
 }: ActiveWorkoutExerciseCardProps) {
   const { t } = useTranslation();
   const readOnly = mode === 'view';
+  const {
+    stackSets: stacked,
+    stackSummary,
+    onLayout: measureSets,
+  } = useWorkoutTableWidth(!readOnly);
   const isEdit = mode === 'edit';
   const isLive = mode === 'live';
   const [
@@ -716,8 +726,12 @@ function ActiveWorkoutExerciseCard({
   // The set the plates graphic shows: the active one, else the first working
   // set, using the weight it would log (typed or assumed).
   const plateEquipment = exercise.exercise_snapshot?.equipment ?? null;
-  const showPlates =
-    mode !== 'view' && !cardioForm && usesBarbell(plateEquipment);
+  const platesUsed = useUsesPlates(
+    plateEquipment,
+    machine,
+    exercise.exercise_id
+  );
+  const showPlates = mode !== 'view' && !cardioForm && platesUsed;
   const plateTargetKgValue = useMemo(
     () =>
       showPlates
@@ -941,11 +955,15 @@ function ActiveWorkoutExerciseCard({
               defaultValue: 'Expand {{name}}',
               name,
             })}
-            className="flex-1 self-stretch flex-row items-center gap-3"
+            className={
+              stackSummary
+                ? 'flex-1 self-stretch gap-1'
+                : 'flex-1 self-stretch flex-row items-center gap-3'
+            }
           >
-            <View className="flex-1">
+            <View className={stackSummary ? undefined : 'flex-1 shrink'}>
               <Text
-                numberOfLines={2}
+                numberOfLines={stackSummary ? undefined : 2}
                 className={`text-base ${isDone ? 'text-text-secondary' : 'text-text-primary'}`}
               >
                 {name}
@@ -956,13 +974,21 @@ function ActiveWorkoutExerciseCard({
                 showNotes={false}
               />
             </View>
-            <Text
-              className="text-sm text-text-muted"
-              style={{ fontVariant: ['tabular-nums'] }}
+            <View
+              className={
+                stackSummary
+                  ? 'flex-row items-center gap-2'
+                  : 'max-w-[60%] flex-row items-center gap-3'
+              }
             >
-              {subtitle}
-            </Text>
-            <Icon name="chevron-forward" size={16} color={textMuted} />
+              <Text
+                className="shrink text-sm text-text-muted"
+                style={{ fontVariant: ['tabular-nums'] }}
+              >
+                {subtitle}
+              </Text>
+              <Icon name="chevron-forward" size={16} color={textMuted} />
+            </View>
           </Pressable>
         </View>
       </View>
@@ -1026,7 +1052,7 @@ function ActiveWorkoutExerciseCard({
           })}
         >
           <Text
-            numberOfLines={2}
+            numberOfLines={stacked ? undefined : 2}
             className="text-base font-semibold text-text-primary"
           >
             {name}
@@ -1115,6 +1141,11 @@ function ActiveWorkoutExerciseCard({
                                   label: picked.label,
                                   brand: picked.brand,
                                   notes: picked.notes,
+                                  // The plate calculator loads a plate-loaded
+                                  // machine at once, as after a reload.
+                                  plate_loaded: picked.plate_loaded,
+                                  base_weight_kg: picked.base_weight_kg,
+                                  weight_horns: picked.weight_horns,
                                 }
                               : null,
                           });
@@ -1936,7 +1967,18 @@ function ActiveWorkoutExerciseCard({
                   weightUnit
                 )}
                 weightUnit={weightUnit}
+                // The account's unit when this exercise is switched, so the
+                // graphic loads the same plates as the calculator (#4049).
+                preferredWeightUnit={
+                  unitSwitched?.weight
+                    ? weightUnit === 'kg'
+                      ? 'lbs'
+                      : 'kg'
+                    : undefined
+                }
                 equipment={plateEquipment}
+                machine={machine}
+                exerciseId={exercise.exercise_id}
               />
             )}
             {bestDisplay != null && (
@@ -1995,6 +2037,17 @@ function ActiveWorkoutExerciseCard({
             onRegisterAccessoryHandle={onRegisterAccessoryHandle}
           />
         )}
+        {cardioForm && exercise.sets[0] != null && (
+          <CardioSetTargets
+            set={exercise.sets[0]}
+            mode={mode}
+            distanceUnit={distanceUnit}
+            accountDistanceUnit={workoutDistanceUnit}
+            exerciseName={name}
+            onCommitField={onCommitField}
+            onCommitTargets={onCommitCardioTargets}
+          />
+        )}
 
         {!cardioForm && isBodyweightModality(modality) && (
           <BodyweightBanner
@@ -2004,30 +2057,44 @@ function ActiveWorkoutExerciseCard({
         )}
 
         {!cardioForm && exercise.sets.length > 0 && (
-          <View className="flex-row items-center px-1 py-1.5">
-            <Text
-              className={`${durationLike ? 'flex-1' : 'w-9'} text-center text-xs font-semibold uppercase text-text-muted`}
-            >
-              {t('workout.set', { defaultValue: 'Set' })}
-            </Text>
-            {!readOnly && (
-              <Text
-                className={`${durationLike ? 'flex-1' : 'w-20'} text-center text-xs font-semibold uppercase text-text-muted`}
-              >
-                {t('workout.prev', { defaultValue: 'Prev' })}
-              </Text>
-            )}
-            {durationLike ? (
+          <View
+            testID="workout-set-header"
+            onLayout={measureSets}
+            className={
+              stacked
+                ? 'flex-row flex-wrap items-center justify-center gap-3 px-1 py-1.5'
+                : 'flex-row items-center px-1 py-1.5'
+            }
+          >
+            {!stacked && (
               <>
-                <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
-                  {t('workout.sec', { defaultValue: 'Sec' })}
+                <Text
+                  className={`${durationLike ? 'flex-1' : 'w-9'} text-center text-xs font-semibold uppercase text-text-muted`}
+                >
+                  {t('workout.set', { defaultValue: 'Set' })}
                 </Text>
-                {(readOnly || isLive) && modality === 'duration_distance' && (
-                  <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
-                    {setDistanceUnitLabel(distanceUnit)}
+                {!readOnly && (
+                  <Text
+                    className={`${durationLike ? 'flex-1' : 'flex-1 max-w-20'} text-center text-xs font-semibold uppercase text-text-muted`}
+                  >
+                    {t('workout.prev', { defaultValue: 'Prev' })}
                   </Text>
                 )}
               </>
+            )}
+            {durationLike ? (
+              !stacked && (
+                <>
+                  <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
+                    {t('workout.sec', { defaultValue: 'Sec' })}
+                  </Text>
+                  {(readOnly || isLive) && modality === 'duration_distance' && (
+                    <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
+                      {setDistanceUnitLabel(distanceUnit)}
+                    </Text>
+                  )}
+                </>
+              )
             ) : (
               <>
                 {modality !== 'reps_only' &&
@@ -2039,12 +2106,16 @@ function ActiveWorkoutExerciseCard({
                       carry={weightDistance}
                       switched={unitSwitched?.weight ?? false}
                       onPress={() => onSwitchUnit('weight')}
-                      className="flex-1"
+                      className={stacked ? undefined : 'w-16'}
                     />
                   ) : (
-                    <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
-                      {unitLabel}
-                    </Text>
+                    !stacked && (
+                      <Text
+                        className={`${readOnly ? 'flex-1' : 'w-16'} text-center text-xs font-semibold uppercase text-text-muted`}
+                      >
+                        {unitLabel}
+                      </Text>
+                    )
                   ))}
                 {weightDistance && onSwitchUnit && !readOnly ? (
                   <UnitChip
@@ -2054,23 +2125,27 @@ function ActiveWorkoutExerciseCard({
                     carry
                     switched={unitSwitched?.distance ?? false}
                     onPress={() => onSwitchUnit('distance')}
-                    className="flex-1"
+                    className={stacked ? undefined : 'flex-1'}
                   />
                 ) : (
-                  <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
-                    {weightDuration
-                      ? t('workout.sec', { defaultValue: 'Sec' })
-                      : weightDistance
-                        ? setDistanceUnitLabel(distanceUnit, modality)
-                        : t('workout.reps', { defaultValue: 'Reps' })}
-                  </Text>
+                  !stacked && (
+                    <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
+                      {weightDuration
+                        ? t('workout.sec', { defaultValue: 'Sec' })
+                        : weightDistance
+                          ? setDistanceUnitLabel(distanceUnit, modality)
+                          : t('workout.reps', { defaultValue: 'Reps' })}
+                    </Text>
+                  )
                 )}
               </>
             )}
             <View
               ref={metricAnchorRef}
               collapsable={false}
-              className="w-14 items-center"
+              className={
+                stacked ? 'max-w-full items-center' : 'w-14 items-center'
+              }
             >
               <Pressable
                 onPress={openMetricMenu}
@@ -2082,7 +2157,7 @@ function ActiveWorkoutExerciseCard({
                 className="flex-row items-center gap-0.5"
               >
                 <Text
-                  className="text-xs font-semibold uppercase"
+                  className="shrink text-xs font-semibold uppercase"
                   style={{ color: accentPrimary }}
                 >
                   {metricColumnLabel(effectiveColumn)}
@@ -2090,7 +2165,7 @@ function ActiveWorkoutExerciseCard({
                 <Icon name="chevron-down" size={10} color={accentPrimary} />
               </Pressable>
             </View>
-            <View className="w-10" />
+            {!stacked && <View className="w-10" />}
           </View>
         )}
 
@@ -2134,6 +2209,9 @@ function ActiveWorkoutExerciseCard({
                   displayNumber={workingSetNumbers[index]}
                   state={state}
                   metricColumn={effectiveColumn}
+                  stackedMetricLabel={
+                    stacked ? metricColumnLabel(effectiveColumn) : undefined
+                  }
                   weightUnit={weightUnit}
                   previousSet={
                     readOnly ? undefined : (alignedPreviousSets[index] ?? null)
@@ -2159,6 +2237,17 @@ function ActiveWorkoutExerciseCard({
                   onAddSet={onAddSet}
                   onRegisterAccessoryHandle={onRegisterAccessoryHandle}
                 />
+                {modality === 'duration_distance' && (
+                  <CardioSetTargets
+                    set={set}
+                    mode={mode}
+                    distanceUnit={distanceUnit}
+                    accountDistanceUnit={workoutDistanceUnit}
+                    exerciseName={name}
+                    setNumber={index + 1}
+                    onCommitTargets={onCommitCardioTargets}
+                  />
+                )}
                 {!readOnly &&
                   expandedSetKey === renderKey &&
                   onCommitField != null && (

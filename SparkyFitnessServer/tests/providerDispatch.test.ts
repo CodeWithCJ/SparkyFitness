@@ -840,7 +840,9 @@ describe('dispatchAiRequest — text-only structured request shapes', () => {
     );
     const { url, headers, body } = captured(m);
     expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
-    expect(headers['HTTP-Referer']).toBe('https://sparky-fitness.com');
+    expect(headers['HTTP-Referer']).toBe(
+      'https://github.com/CodeWithCJ/SparkyFitness'
+    );
     expect(headers['X-Title']).toBe('Sparky Fitness');
     expect((body.response_format as { type: string }).type).toBe('json_schema');
     expect(body.provider).toEqual({ require_parameters: true });
@@ -953,6 +955,61 @@ describe('dispatchAiRequest — text-only structured request shapes', () => {
     expect(gc.responseMimeType).toBe('application/json');
     expect(gc.responseSchema.additionalProperties).toBeUndefined();
     expect(gc.responseSchema.propertyOrdering).toEqual(['answer', 'nested']);
+  });
+
+  // Gemini answers 400 INVALID_ARGUMENT to a `type` array (#4779).
+  it('gemini rewrites nullable type arrays at every level as nullable: true', async () => {
+    const jsonSchema: JsonSchemaNode = {
+      type: 'object',
+      properties: {
+        name: { type: ['string', 'null'] },
+        tags: { type: 'array', items: { type: 'string' } },
+        steps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              text: { type: 'string' },
+              section: { type: ['string', 'null'] },
+            },
+            required: ['text', 'section'],
+          },
+        },
+      },
+      required: ['name', 'tags', 'steps'],
+    };
+    const original = structuredClone(jsonSchema);
+    const m = mockFetch(googleBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({ service_type: 'google', api_key: 'gem-key' }),
+        jsonSchema,
+      })
+    );
+    const gc = captured(m).body.generationConfig as {
+      responseSchema: JsonSchemaNode;
+    };
+    expect(gc.responseSchema).toEqual({
+      type: 'object',
+      properties: {
+        name: { type: 'string', nullable: true },
+        tags: { type: 'array', items: { type: 'string' } },
+        steps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              text: { type: 'string' },
+              section: { type: 'string', nullable: true },
+            },
+            required: ['text', 'section'],
+          },
+        },
+      },
+      required: ['name', 'tags', 'steps'],
+    });
+    // The caller's schema is shared with the other providers.
+    expect(jsonSchema).toEqual(original);
   });
 
   // Claude Opus 5.5, Sonnet 5.5 and Fable 5.1 reject a forced `tool_choice`

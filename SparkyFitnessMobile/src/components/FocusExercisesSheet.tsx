@@ -18,6 +18,7 @@ import { useCSSVariable } from 'uniwind';
 import type { PresetSessionResponse } from '@workspace/shared';
 
 import Icon from './Icon';
+import SafeImage from './SafeImage';
 import type { SupersetBorder } from './ActiveWorkoutRail';
 import { supersetRunSupports } from './FocusSupersetPage';
 import {
@@ -25,6 +26,8 @@ import {
   useReorderItemDrag,
   type ReorderDrag,
 } from './WorkoutReorderList';
+import type { GetImageSource } from '../hooks/useExerciseImageSource';
+import { CATEGORY_ICON_MAP } from '../utils/workoutSession';
 import type { CompletedSetMap } from '../stores/activeWorkoutStore';
 import { withAlpha } from '../utils/colors';
 import {
@@ -36,7 +39,8 @@ import { useSideInsets } from '../hooks/useVerticalBar';
 type Exercise = PresetSessionResponse['exercises'][number];
 
 /** Row heights and gaps; the drag math needs them exact. */
-export const EXERCISES_ROW_HEIGHT = 56;
+export const EXERCISES_ROW_HEIGHT = 64;
+const THUMB_SIZE = 44;
 const ROW_GAP = 8;
 const GROUP_HEADER_HEIGHT = 26;
 const GROUP_PADDING = 8;
@@ -71,6 +75,9 @@ interface Props {
   undo: FocusExercisesUndo | null;
   /** Per-superset colours, the same map the top strip draws with. */
   supersetBorders: Map<string, SupersetBorder>;
+  /** Each exercise's next set, "80 kg × 8", by entry id; none once it is done. */
+  targets: Map<string, string>;
+  getImageSource: GetImageSource;
   onSelectExercise: (entryId: string) => void;
   onMoveItem: (fromItemIndex: number, toItemIndex: number) => void;
   onAddExercise: () => void;
@@ -91,6 +98,9 @@ interface ItemProps {
   selectedId: string | null;
   supersetBorders: Map<string, SupersetBorder>;
   drag: ReorderDrag;
+  /** Each exercise's next set, "80 kg × 8", by entry id; none once it is done. */
+  targets: Map<string, string>;
+  getImageSource: GetImageSource;
   onSelectExercise: (entryId: string) => void;
   onMoveItem: (fromItemIndex: number, toItemIndex: number) => void;
 }
@@ -134,15 +144,19 @@ function ExercisesItem({
   selectedId,
   supersetBorders,
   drag,
+  targets,
+  getImageSource,
   onSelectExercise,
   onMoveItem,
 }: ItemProps) {
   const { t } = useTranslation();
-  const [accent, borderStrong, defaultGroupColor] = useCSSVariable([
-    '--color-accent-primary',
-    '--color-border-strong',
-    '--color-superset',
-  ]) as [string, string, string];
+  const [accent, borderStrong, defaultGroupColor, textSecondary] =
+    useCSSVariable([
+      '--color-accent-primary',
+      '--color-border-strong',
+      '--color-superset',
+      '--color-text-secondary',
+    ]) as [string, string, string, string];
   // Each superset keeps the colour the strip gives it.
   const groupColor =
     supersetBorders.get(item.entryIds[0])?.color ?? defaultGroupColor;
@@ -201,11 +215,17 @@ function ExercisesItem({
     ).length;
     const finished = total > 0 && done === total;
     const current = entryId === selectedId;
-    const progress = t('activeWorkout.focus.exercises.setsProgress', {
-      defaultValue: '{{done}}/{{total}} sets',
-      done,
-      total,
-    });
+    const progress = [
+      t('activeWorkout.focus.exercises.setsProgress', {
+        defaultValue: '{{done}}/{{total}} sets',
+        done,
+        total,
+      }),
+      targets.get(entryId),
+    ]
+      .filter((part) => part != null)
+      .join(' · ');
+    const image = exercise.exercise_snapshot?.images?.[0];
     const badge =
       isGroup && letter != null ? `${letter}${memberIndex + 1}` : null;
     const rowProps = groupOpensOnePage
@@ -247,6 +267,28 @@ function ExercisesItem({
               {exerciseNumber(entryId)}
             </Text>
           )}
+        </View>
+        <View className="overflow-hidden rounded-[10px] bg-surface">
+          <SafeImage
+            source={image ? getImageSource(image) : null}
+            style={{ width: THUMB_SIZE, height: THUMB_SIZE }}
+            fallback={
+              <View
+                className="items-center justify-center"
+                style={{ width: THUMB_SIZE, height: THUMB_SIZE }}
+              >
+                <Icon
+                  name={
+                    CATEGORY_ICON_MAP[
+                      exercise.exercise_snapshot?.category ?? ''
+                    ] ?? 'exercise-weights'
+                  }
+                  size={22}
+                  color={textSecondary}
+                />
+              </View>
+            }
+          />
         </View>
         <View className="min-w-0 flex-1">
           <Text
@@ -346,6 +388,8 @@ function FocusExercisesSheet({
   selectedId,
   undo,
   supersetBorders,
+  targets,
+  getImageSource,
   onSelectExercise,
   onMoveItem,
   onAddExercise,
@@ -481,6 +525,8 @@ function FocusExercisesSheet({
                 selectedId={selectedId}
                 supersetBorders={supersetBorders}
                 drag={drag}
+                targets={targets}
+                getImageSource={getImageSource}
                 onSelectExercise={handleSelect}
                 onMoveItem={onMoveItem}
               />

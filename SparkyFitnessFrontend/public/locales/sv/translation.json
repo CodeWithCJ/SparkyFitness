@@ -709,8 +709,6 @@
       "stepCount": "Steg {{currentInstructionIndex}} av {{totalInstructions}}"
     },
     "importFit": {
-      "title": "Importera FIT-filer",
-      "description": "Ladda upp FIT-aktivitetsfiler som exporterats från din enhet eller app (högst 10 åt gången). Varje fil blir en dagbokspost med puls, varv och annan rapportdata. Om du laddar upp en fil igen uppdateras dess post.",
       "importButton": "Importera {{count}} fil(er)",
       "importing": "Importerar...",
       "successTitle": "Importen är klar",
@@ -8525,10 +8523,6 @@
         "description": "Lägg till återanvändbara livsmedel (med portioner och näringsvärden) i ditt livsmedelsbibliotek.",
         "title": "Livsmedelsdatabas (CSV)"
       },
-      "garminFit": {
-        "description": "Importera träningspass och aktivitetsdata från binära .fit-filer.",
-        "title": "Träningsaktiviteter (FIT)"
-      },
       "clinical": {
         "launcherTitle": "C-CDA-journaler",
         "launcherDescription": "Importera vitalvärden och provpaneler från MyChart C-CDA XML eller Lucy .zip-paket.",
@@ -11009,7 +11003,6 @@
   },
   "routines": {
     "title": "Rutiner",
-    "empty2": "Inga rutiner än. Markera en ja/nej-kategori som rutin under <site>Inställningar → Egna kategorier</site>.",
     "noneDue": "Inga rutiner den här dagen.",
     "ungrouped": "Övriga rutiner",
     "notDueToday": "Inte i dag ({{count}})",
@@ -12623,24 +12616,14 @@
     }
   },
   "fitnessFatigue": {
-    "title": "Beredskap och form",
-    "subtitleRecovery": "Hur återhämtad du verkar i dag: HRV och vilopuls under de senaste 7 nätterna jämfört med ditt normala, och den senaste tidens sömn. Träningsformen visas nedan men ingår inte i poängen.",
     "loadFailed": "Det gick inte att läsa in beredskap och form.",
-    "outOf": "beredskap av 100",
     "fitness": "Kondition",
     "fatigue": "Trötthet",
     "form": "Form",
     "chartLabel": "Form de senaste fyra veckorna",
     "level": {
-      "high": "Redo för ett hårt pass.",
-      "moderate": "Okej för ett vanligt pass, men inte ditt hårdaste.",
-      "low": "Inte återhämtad. En lugn dag eller vila är bättre.",
       "noVitals": "Återhämtning kräver HRV eller vilopuls under natten från en klocka eller ring. Synka en för att se din poäng.",
       "learningUsual": "Lär sig ditt normala intervall. Fortsätt använda klockan eller ringen på natten. Poängen visas efter 14 nätter, varav minst 3 av de senaste 7."
-    },
-    "warning": {
-      "respiration": "Din andningsfrekvens i natt var klart högre än vanligt. Det begränsar dagens poäng men är ingen diagnos.",
-      "skinTemperature": "Din hudtemperatur har varit klart högre än vanligt två nätter i rad. Det begränsar dagens poäng men är ingen diagnos."
     },
     "overreaching": "HRV ligger över och vilopulsen under ditt normala medan träningen är tung. Det kan också vara ett tecken på överbelastning, så en hög poäng betyder inte att allt är grönt.",
     "learningShort": "Lär sig",
@@ -13461,28 +13444,21 @@
       "congratsTitle": "Grattis! 🎉",
       "dpo": "Dagar efter ägglossning (DPO)",
       "fertileWindowChart": "Chans till graviditet i det fertila fönstret",
-      "hptTestTitle": "Graviditetstest",
       "implantationDesc": "Ett befruktat ägg fäster vanligen 6–12 dagar efter ägglossningen. Under den tiden är det vanligt att inte ha några symtom alls, eller lätta kramper och småblödningar. De kan kännas precis som vanlig PMS.",
       "implantationTitle": "Fönster för implantation",
       "irregularCaveatDesc": "Prognoserna kan bli mindre säkra när cykeln varierar. Daglig basaltemperatur och ägglossningstest ger det mest exakta fertila fönstret.",
       "irregularCaveatTitle": "Oregelbunden cykel upptäckt",
       "logNegativeHpt": "Logga negativt graviditetstest",
       "logPositiveHpt": "Logga positivt graviditetstest",
-      "logTestError": "Det gick inte att logga testet. Försök igen.",
       "noOvulationEstimate": "Ingen uppskattning av ägglossningen än. Fortsätt logga för att få en prognos.",
-      "opkTestTitle": "Ägglossningstest (OPK/LH-topp)",
       "ovulationEstimateBasis": " baserat på ",
       "ovulationEstimateDetail": "Ägglossningen uppskattas till ",
       "pregnancyModeStubDesc": "Graviditetsläget kommer snart i fas 4! Då flyttas din statistik över.",
       "pregnancyModeStubTitle": "Graviditetsläge",
       "startPregnancyMode": "Starta graviditetsläge",
       "testCountdown": "Test är säkrast från 10 dagar efter ägglossningen (om {{n}} dagar). Försök att vänta för att slippa besvikelse eller svårtolkade svaga streck.",
-      "testDeleted": "Testet har tagits bort",
-      "testDeletedDesc": "Testposten har tagits bort.",
       "testLogged": "Testet har loggats",
       "testLoggedDesc": "Testresultatet har loggats.",
-      "testLoggingTitle": "Ägglossnings- och graviditetstest",
-      "testLogsHistory": "Testloggar för den här cykeln",
       "testReady": "Du är på dag {{dpo}} efter ägglossningen! Ett graviditetstest som görs nu är mycket säkert. Använd morgonurin för bäst koncentration.",
       "twoWeekWaitTitle": "Tvåveckorsväntan",
       "ovulationIsEstimatedOnBased": "Ägglossningen uppskattas till <strong>{{ovulationDate}}</strong> baserat på <span>{{basis}}</span>."
@@ -14080,18 +14056,6 @@
       "label": "Bristol T{{n}}"
     }
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "Ägglossningstest (LH)",
-      "pregnancyHPT": "Graviditetstest",
-      "negative": "Negativt",
-      "lowLH": "Lågt LH",
-      "highLH": "Högt LH",
-      "peakSurge": "LH-topp",
-      "faintLine": "Svagt streck",
-      "positive": "Positivt ✓"
-    }
-  },
   "immunizations": {
     "add": "Lägg till vaccination",
     "administeredBy": "Given av",
@@ -14118,7 +14082,6 @@
       "photoTooLarge": "Fotot är för stort för att läsas (högst 6 MB). Prova ett mindre foto eller en skärmbild.",
       "readFailed": "Det gick inte att öppna filen.",
       "reading": "Läser ditt intyg...",
-      "reviewHint": "Jämför vaccinerna med ditt intyg. De som redan finns på samma dag är avmarkerade från början.",
       "save_one": "Spara {{count}} vaccination",
       "save_other": "Spara {{count}} vaccinationer",
       "saveFailed": "Det gick inte att spara posterna. Inget sparades.",

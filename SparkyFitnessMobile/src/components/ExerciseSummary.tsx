@@ -33,6 +33,8 @@ interface ExerciseSummaryProps {
   onAddExercise?: () => void;
   /** A card shown with the workout-plan banners, e.g. today's training program. */
   programBanner?: React.ReactNode;
+  /** The day shown is time off, so no planned workout is offered. */
+  dayOff?: boolean;
   onPressPlanAssignment?: (
     plan: WorkoutPlanTemplate,
     assignment: WorkoutPlanAssignment
@@ -49,6 +51,7 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
   entryDate,
   onPressWorkout,
   onAddExercise,
+  dayOff = false,
   onPressPlanAssignment,
   programBanner,
   getImageSource,
@@ -104,7 +107,7 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
   };
 
   const planBannersOnly =
-    uncompletedActivePlans.length > 0 ? (
+    !dayOff && uncompletedActivePlans.length > 0 ? (
       <View className="mb-2">
         {uncompletedActivePlans.map((plan) => {
           const distinctSessions = getDistinctSessionsForPlan(plan);

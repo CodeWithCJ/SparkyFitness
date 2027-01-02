@@ -7,6 +7,11 @@ import type { WorkoutPlaybackAdaptiveInfo } from '@/utils/workoutPlayback';
 
 function adaptiveReasonText(t: TFunction, reason: AdaptiveReason): string {
   switch (reason) {
+    case 'time_off':
+      return t(
+        'adaptiveCoaching.reasons.timeOff',
+        'Lighter for now: you are coming back after time off.'
+      );
     case 'pain_reported':
       return t(
         'adaptiveCoaching.reasons.painReported',

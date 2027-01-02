@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   ScrollView,
+  type ScrollViewInstance,
   Text,
   TouchableOpacity,
   View,
@@ -16,6 +17,10 @@ import Icon from '../components/Icon';
 import LabHistoryChart from '../components/labs/LabHistoryChart';
 import LabRangeBar from '../components/labs/LabRangeBar';
 import LabStatusBadge from '../components/labs/LabStatusBadge';
+import LabMarkerMergePanel from '../components/labs/LabMarkerMergePanel';
+import LabMarkerRenamePanel from '../components/labs/LabMarkerRenamePanel';
+import LabResultMovePanel from '../components/labs/LabResultMovePanel';
+import SegmentedControl from '../components/SegmentedControl';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
@@ -25,21 +30,21 @@ import {
   useLabMarkers,
 } from '../hooks/useLabResults';
 import { formatDateLabel } from '../utils/dateUtils';
+import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
   effectiveLabRange,
   formatLabRange,
-  formatLabValue,
-  labHistoryPoints,
-  labPlottedResults,
+  labMarkerHistory,
   labMarkerQueryFromId,
+  labMergeDestinations,
   labResultStatus,
   labResultText,
+  type LabFastingFilter,
 } from '../utils/labResults';
+import type { LabResultResponse } from '@workspace/shared';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'LabResultDetail'>;
-
-const NO_RANGE = { ref_range_low: null, ref_range_high: null };
 
 /** One marker: its range, a chart over time, and every result with delete. */
 const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
@@ -47,13 +52,19 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
-  const { markers } = useLabMarkers();
+  const { markers, labels: namedLabels } = useLabMarkers();
+  const catalogLabels = useLabMarkerLabels();
+  const labels = namedLabels ?? catalogLabels;
   const marker = markers.find((m) => m.id === markerId);
   const history = useLabHistory(labMarkerQueryFromId(markerId));
   const deleteResult = useDeleteLabResult();
   const deleteMarker = useDeleteLabMarker();
   useRefetchOnFocus(() => void history.refetch(), true);
   const markerQuery = labMarkerQueryFromId(markerId);
+  const [tool, setTool] = useState<'rename' | 'merge' | null>(null);
+  const [moving, setMoving] = useState<LabResultResponse | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const [fastingFilter, setFastingFilter] = useState<LabFastingFilter>('all');
 
   const title =
     marker?.name ??
@@ -112,6 +123,33 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           defaultValue: 'More actions',
         }),
         items: [
+          ...(marker
+            ? [
+                {
+                  label: t('labs.rename.title', {
+                    defaultValue: 'Rename marker',
+                  }),
+                  sfSymbol: 'pencil',
+                  icon: 'pencil' as const,
+                  onPress: () => setTool('rename'),
+                },
+              ]
+            : []),
+          ...(marker
+            ? [
+                {
+                  label: t('labs.merge.withThis', {
+                    defaultValue: 'Merge this marker into another',
+                  }),
+                  sfSymbol: 'arrow.triangle.merge',
+                  icon: 'swap-horizontal' as const,
+                  onPress: () => {
+                    setTool('merge');
+                    scrollRef.current?.scrollTo({ y: 0, animated: true });
+                  },
+                },
+              ]
+            : []),
           {
             label: t('labs.deleteMarker', {
               defaultValue: 'Delete marker and all results',
@@ -126,26 +164,21 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     ],
   });
 
-  const results = useMemo(() => history.data ?? [], [history.data]);
+  const {
+    results,
+    hasFasting,
+    points,
+    notPlotted: otherUnitCount,
+    lastPlotted: newestPlotted,
+    range: chartBounds,
+    fallback,
+  } = useMemo(
+    () => labMarkerHistory(history.data ?? [], marker, fastingFilter),
+    [history.data, marker, fastingFilter]
+  );
   const latest = results[0] ?? null;
-  const fallback = marker ?? NO_RANGE;
-
-  // The latest result's own range wins, then the marker's.
-  const unit = latest?.unit || marker?.unit || '';
-  // The chart shares one scale, so it plots only results in the latest unit.
-  const points = labHistoryPoints(results, unit, marker?.ref_range_unit);
-  // The reference band belongs to the plotted unit: it comes from the newest
-  // plotted result, never from a latest result the chart left out (its bounds
-  // may be in a unit nobody recorded). With nothing plotted there is no band.
-  const plotted = labPlottedResults(results, unit, marker?.ref_range_unit);
-  const newestPlotted = plotted[plotted.length - 1] ?? null;
-  const chartBounds = newestPlotted
-    ? effectiveLabRange(newestPlotted, fallback)
-    : { low: null, high: null };
-  const otherUnitCount =
-    results.filter((r) => r.value_numeric !== null).length - points.length;
   const { low, high } = effectiveLabRange(latest, fallback);
-  const range = formatLabRange(low, high, unit);
+  const range = formatLabRange(low, high, latest?.unit ?? marker?.unit ?? '');
 
   const confirmDelete = (resultId: string) => {
     Alert.alert(
@@ -180,6 +213,7 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     <View className="flex-1 bg-background">
       {header}
       <ScrollView
+        ref={scrollRef}
         className="flex-1 bg-background"
         contentContainerStyle={{
           padding: 16,
@@ -202,6 +236,65 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
         ) : (
           <>
+            {moving && (
+              <LabResultMovePanel
+                result={moving}
+                markers={markers}
+                labels={labels}
+                onDone={() => setMoving(null)}
+              />
+            )}
+            {tool === 'rename' && marker && (
+              <LabMarkerRenamePanel
+                markerId={marker.markerId}
+                markerKey={marker.markerKey}
+                name={marker.name}
+                catalogName={
+                  marker.markerKey &&
+                  catalogLabels[marker.markerKey] &&
+                  catalogLabels[marker.markerKey] !== marker.name
+                    ? catalogLabels[marker.markerKey]
+                    : undefined
+                }
+                onDone={() => setTool(null)}
+                onMergeInstead={() => setTool('merge')}
+              />
+            )}
+            {tool === 'merge' && marker && (
+              <LabMarkerMergePanel
+                source={marker}
+                markers={labMergeDestinations(markers, labels)}
+                onCancel={() => setTool(null)}
+                onMerged={(target) =>
+                  navigation.replace('LabResultDetail', {
+                    marker: target.id,
+                    name: target.name,
+                  })
+                }
+              />
+            )}
+            {hasFasting && (
+              <SegmentedControl<LabFastingFilter>
+                segments={[
+                  {
+                    key: 'all',
+                    label: t('labs.fasting.all', { defaultValue: 'All' }),
+                  },
+                  {
+                    key: 'fasting',
+                    label: t('labs.fasting.yes', { defaultValue: 'Fasting' }),
+                  },
+                  {
+                    key: 'not_fasting',
+                    label: t('labs.fasting.no', {
+                      defaultValue: 'Not fasting',
+                    }),
+                  },
+                ]}
+                activeKey={fastingFilter}
+                onSelect={setFastingFilter}
+              />
+            )}
             <View className="bg-surface rounded-xl p-4 gap-3">
               <View className="flex-row items-end justify-between">
                 <View>
@@ -231,29 +324,29 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                   value={points[0].value}
                   low={chartBounds.low}
                   high={chartBounds.high}
-                  unit={unit}
+                  unit={newestPlotted?.unit ?? ''}
                   status={labRangeStatus(
                     points[0].value,
                     chartBounds.low,
                     chartBounds.high
                   )}
                 />
-              ) : (
+              ) : points.length > 0 ? (
                 <LabHistoryChart
                   points={points}
                   refRangeLow={chartBounds.low}
                   refRangeHigh={chartBounds.high}
                 />
-              )}
+              ) : null}
               {otherUnitCount > 0 && (
                 <Text className="text-text-muted text-xs">
                   {t('labs.chartOtherUnits', {
                     defaultValue_one:
-                      '{{count}} result in another unit is not plotted.',
+                      '{{count}} result with a missing or different unit is not plotted.',
                     defaultValue_other:
-                      '{{count}} results in other units are not plotted.',
+                      '{{count}} results with missing or different units are not plotted.',
                     defaultValue:
-                      '{{count}} results in other units are not plotted.',
+                      '{{count}} results with missing or different units are not plotted.',
                     count: otherUnitCount,
                   })}
                 </Text>
@@ -277,16 +370,16 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                     >
                       <View className="flex-1 mr-3">
                         <Text className="text-text-primary text-base font-semibold">
-                          {result.value_numeric !== null
-                            ? formatLabValue(
-                                result.value_numeric,
-                                result.unit || unit
-                              )
-                            : labResultText(result)}
+                          {labResultText(result)}
                         </Text>
                         <Text className="text-text-muted text-xs mt-0.5">
                           {formatDateLabel(result.entry_date, t, dateLocale)}
                           {resultRange ? ` · ${resultRange}` : ''}
+                          {result.fasting === true
+                            ? ` · ${t('labs.fasting.yes', { defaultValue: 'Fasting' })}`
+                            : result.fasting === false
+                              ? ` · ${t('labs.fasting.no', { defaultValue: 'Not fasting' })}`
+                              : ''}
                           {result.notes ? ` · ${result.notes}` : ''}
                         </Text>
                       </View>
@@ -295,6 +388,21 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                           status={labResultStatus(result, fallback)}
                         />
                       </View>
+                      <TouchableOpacity
+                        onPress={() => {
+                          setMoving(result);
+                          // The form opens at the top of the page.
+                          scrollRef.current?.scrollTo({ y: 0, animated: true });
+                        }}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        style={{ marginLeft: 4, marginRight: 8 }}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('labs.move.title', {
+                          defaultValue: 'Move result',
+                        })}
+                      >
+                        <Icon name="swap-horizontal" size={20} color="#999" />
+                      </TouchableOpacity>
                       <TouchableOpacity
                         onPress={() => confirmDelete(result.id)}
                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}

@@ -9,6 +9,7 @@ import {
   type CompareSinceResponse,
 } from '@workspace/shared';
 import compareService from '../services/compareService.js';
+import insightsService from '../services/insightsService.js';
 import reportRoutesV2 from '../routes/v2/reportRoutes.js';
 
 vi.mock('../middleware/onBehalfOfMiddleware.js', () => ({
@@ -32,6 +33,9 @@ vi.mock('../services/compareService.js', () => ({
     getCompareSince: vi.fn(),
     getCompareSinceMedication: vi.fn(),
   },
+}));
+vi.mock('../services/insightsService.js', () => ({
+  default: { getInsights: vi.fn() },
 }));
 vi.mock('../services/alcoholWeekService.js', () => ({ default: {} }));
 vi.mock('../services/hydrationNutritionRangeService.js', () => ({
@@ -195,6 +199,43 @@ describe('GET /api/v2/reports/compare', () => {
       );
       expect(res.statusCode).toBe(500);
     });
+  });
+});
+
+describe('GET /api/v2/reports/insights', () => {
+  const getInsights = vi.mocked(insightsService.getInsights);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getInsights.mockResolvedValue({
+      through: '2026-09-30',
+      tested: 0,
+      findings: [],
+      needed: [],
+    });
+  });
+
+  it('passes the platform through for the signed-in user', async () => {
+    const res = await request(app).get(
+      '/api/v2/reports/insights?platform=mobile'
+    );
+    expect(res.statusCode).toBe(200);
+    expect(getInsights).toHaveBeenCalledWith('user-1', 'mobile');
+  });
+
+  it('refuses someone acting for the owner', async () => {
+    const res = await request(app)
+      .get('/api/v2/reports/insights')
+      .set('x-test-delegated', '1');
+    expect(res.statusCode).toBe(403);
+    expect(getInsights).not.toHaveBeenCalled();
+  });
+
+  it('400 for an unknown platform', async () => {
+    const res = await request(app).get(
+      '/api/v2/reports/insights?platform=watch'
+    );
+    expect(res.statusCode).toBe(400);
   });
 });
 

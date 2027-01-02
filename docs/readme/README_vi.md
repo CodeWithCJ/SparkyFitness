@@ -106,7 +106,7 @@ SparkyFitness tích hợp với các nền tảng bên ngoài, thiết bị đeo
 
 ### Cơ sở dữ liệu thực phẩm và dinh dưỡng
 
-Ứng dụng có mười ba nhà cung cấp: các cơ sở dữ liệu bên dưới (trừ Nutritionix), cùng Mealie và Tandoor trong mục Trình quản lý công thức.
+Ứng dụng có mười sáu nhà cung cấp: các cơ sở dữ liệu bên dưới (trừ Nutritionix), cùng Mealie và Tandoor trong mục Trình quản lý công thức.
 
 - **Open Food Facts**
 - **USDA FoodData Central**
@@ -114,10 +114,13 @@ SparkyFitness tích hợp với các nền tảng bên ngoài, thiết bị đeo
 - **NutrientGraph** (cơ sở dữ liệu đồ thị đa ngôn ngữ với bộ dữ liệu USDA và CIQUAL của Pháp)
 - **food-info.org** (bảng thành phần thực phẩm)
 - **FatSecret**
-- **Nutritionix** (cũ; vẫn tìm kiếm được nếu đã cấu hình nhà cung cấp Nutritionix đang hoạt động, không tính trong 13)
+- **Nutritionix** (cũ; vẫn tìm kiếm được nếu đã cấu hình nhà cung cấp Nutritionix đang hoạt động, không tính trong 16)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
+- **German Nutrient Database (BLS)**
+- **Finnish Food Composition Database (Fineli)**
+- **Norwegian Food Composition Table (Matvaretabellen)**
 - **Norish**
 - **Yazio** (dùng API không chính thức)
 

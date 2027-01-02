@@ -10,22 +10,28 @@ export {
   parseLabValue,
   parseRangeBound,
   sameLabUnit,
-  dropStalePrefilledRange,
+  labRangeForUnit,
   effectiveLabRange,
   labResultStatus,
-  labPlottedResults,
+  labMarkerHistory,
   labHistoryPoints,
   labSexFromGender,
   buildLabMarkers,
   buildLabPickerOptions,
   labPresetDefaults,
+  labMarkerRef,
+  labMergeDestinations,
+  labResultMarkerId,
+  labResultsByDate,
+  matchesLabFastingFilter,
+  withLabMarkerNames,
 } from '@workspace/shared';
 export type {
   LabMarkerLabels,
   LabMarker,
-  LabFormPrefill,
   LabHistoryPoint,
   LabPickerOption,
+  LabFastingFilter,
 } from '@workspace/shared';
 
 /** Decimal places in a number's shortest round-trip form ("5.6" is 1, "4e-7" is 7). */

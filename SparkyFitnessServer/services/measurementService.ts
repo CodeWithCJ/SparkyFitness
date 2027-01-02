@@ -1,7 +1,9 @@
+import { reapplyActivityEdits } from './activityEditService.js';
 import { log } from '../config/logging.js';
 import { restoreRememberedCalorieLinks } from './exerciseCalorieLinkService.js';
 import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
-import { withTransaction } from '../db/clientScope.js';
+import { isValidNumericMeasurementValue } from '@workspace/shared';
+import { withTransaction, type TransactionClient } from '../db/clientScope.js';
 import measurementRepository, {
   WATER_ENTRY_CLIENT_ID_INDEX,
   type CreateCustomCategoryData,
@@ -29,8 +31,12 @@ import {
   createCustomCategoriesRequestSchema,
   updateCustomCategoriesRequestSchema,
   routineScheduleIssue,
+  type CustomCategoryDeleteMode,
   type DatabaseCustomCategoriesMutator,
   type DatabaseCheckInMeasurementsMutator,
+  OTHER_SOURCE_IDS_FIELD,
+  unpackSourceIds,
+  unpackWorkoutSeries,
 } from '@workspace/shared';
 import {
   recomputeSleepAggregatesFromStages,
@@ -88,6 +94,7 @@ import {
   invalidWorkoutReason,
 } from './healthDataHandlers.js';
 import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
+import { assertSleepStageCount } from '../utils/sleepStageLimits.js';
 import { isUserOriginatedSource } from '../models/syncedDataRepository.js';
 import type {
   HandleBatchFn,
@@ -283,6 +290,13 @@ async function preCleanEntriesBySourceAndDate(
       keep.add(entry.source_id);
       keepIdsBySource.set(source, keep);
     }
+    // The same for workouts sent in the other requests of a split upload.
+    const otherIds = unpackSourceIds(entry[OTHER_SOURCE_IDS_FIELD]);
+    if (otherIds.length > 0) {
+      const keep = keepIdsBySource.get(source) ?? new Set<string>();
+      for (const id of otherIds) keep.add(id);
+      keepIdsBySource.set(source, keep);
+    }
     // A rejected record never widens the span it would have replaced.
     if (isRejected(entry)) continue;
     const resolved = resolveHealthEntryDate(entry, fallbackTimezone);
@@ -325,6 +339,12 @@ async function processHealthData(
   actingUserId: any,
   options?: { legacyWorkoutSetMinutes?: boolean }
 ) {
+  // Before the pre-cleanup, which must see an unreadable workout as rejected.
+  healthDataArray = (healthDataArray as Record<string, unknown>[]).map((d) =>
+    d.type === 'ExerciseSession' || d.type === 'Workout'
+      ? unpackWorkoutSeries(d)
+      : d
+  );
   const tz = await loadUserTimezone(userId);
   const processedResults = [];
   const errors = [];
@@ -368,6 +388,12 @@ async function processHealthData(
     (entry) => invalidWorkoutReason(entry) !== null,
     ACTIVE_CALORIES_EXERCISE_NAME
   );
+  // Only the pre-cleanup reads it; it is not part of the workout.
+  healthDataArray = (healthDataArray as Record<string, unknown>[]).map((d) => {
+    if (d[OTHER_SOURCE_IDS_FIELD] === undefined) return d;
+    const { [OTHER_SOURCE_IDS_FIELD]: _otherIds, ...rest } = d;
+    return rest;
+  });
   // Request-scoped dependencies for the handlers: categories are fetched at
   // most once per request (see createCategoryResolver).
   const batchContext = {
@@ -430,6 +456,10 @@ async function processHealthData(
       'ExerciseSession',
       'Workout',
       'Nutrition',
+      // Skin temperature from Health Connect can carry deviation-only deltas
+      // when the tracker does not supply an absolute baseline temperature.
+      'skin_temperature',
+      'SkinTemperature',
       // Imported medications and doses carry their own fields, never a
       // scalar `value` (see healthDataHandlers' synced medication handlers).
       'Medication',
@@ -598,6 +628,15 @@ async function processHealthData(
   // Per-record error contract: the request succeeded even if individual
   // records did not, so per-record failures are reported in the body rather
   // than thrown. `errors` and `skipped` are always present (possibly empty).
+  // A sync writes whole recordings back, over any trim made on them.
+  if (
+    healthDataArray.some(
+      (d: { type?: string }) =>
+        d.type === 'ExerciseSession' || d.type === 'Workout'
+    )
+  ) {
+    await reapplyActivityEdits(userId, actingUserId);
+  }
   return {
     message:
       errors.length > 0
@@ -1583,8 +1622,59 @@ async function createCustomCategory(
       user_id: authenticatedUserId, // Ensure user_id is set from authenticated user
       created_by_user_id: actingUserId, // Use actingUserId for audit
     };
-    const { id, created } =
+    const { id, created, category } =
       await measurementRepository.createCustomCategory(toCreate);
+    if (!created && category?.is_archived) {
+      if (
+        (data.data_type ?? 'numeric') !== (category.data_type ?? 'numeric') ||
+        data.measurement_type !== category.measurement_type
+      ) {
+        throw new CustomCategoryExistsError(toCreate.name, true);
+      }
+      const isRoutine = data.is_routine ?? false;
+      try {
+        await updateCustomCategory(
+          authenticatedUserId,
+          category.id,
+          {
+            ...data,
+            display_name: data.display_name ?? null,
+            is_archived: false,
+            is_routine: isRoutine,
+            routine_group: isRoutine ? (data.routine_group ?? null) : null,
+            notes: isRoutine ? (data.notes ?? null) : null,
+            schedule_type: isRoutine ? (data.schedule_type ?? null) : null,
+            schedule_days_of_week: isRoutine
+              ? (data.schedule_days_of_week ?? null)
+              : null,
+            schedule_interval_days: isRoutine
+              ? (data.schedule_interval_days ?? null)
+              : null,
+            schedule_start_date: isRoutine
+              ? (data.schedule_start_date ?? null)
+              : null,
+            reminder_times: isRoutine ? (data.reminder_times ?? null) : null,
+          },
+          actingUserId,
+          { requireArchived: true }
+        );
+        return { id: category.id };
+      } catch (restoreError) {
+        const msg = restoreError instanceof Error ? restoreError.message : '';
+        if (
+          msg === 'Custom category not found.' ||
+          msg === 'Custom category not found or not authorized to update.'
+        ) {
+          const retry =
+            await measurementRepository.createCustomCategory(toCreate);
+          if (retry.created) {
+            return { id: retry.id };
+          }
+          throw new CustomCategoryExistsError(toCreate.name);
+        }
+        throw restoreError;
+      }
+    }
     if (!created) {
       throw new CustomCategoryExistsError(toCreate.name);
     }
@@ -1603,7 +1693,8 @@ async function updateCustomCategory(
   authenticatedUserId: string,
   id: string,
   updateData: UpdateCustomCategoryData,
-  actingUserId?: string
+  actingUserId?: string,
+  options?: { requireArchived?: boolean }
 ) {
   const actorUserId = actingUserId || authenticatedUserId;
   try {
@@ -1706,13 +1797,27 @@ async function updateCustomCategory(
       id,
       authenticatedUserId,
       actorUserId,
-      data
+      data,
+      ...(options?.requireArchived ? [{ requireArchived: true }] : [])
     );
     if (!updatedCategory) {
+      if (options?.requireArchived) {
+        const stillExists =
+          await measurementRepository.getCustomCategoryOwnerId(
+            id,
+            authenticatedUserId
+          );
+        if (stillExists) {
+          throw new CustomCategoryExistsError(
+            finalName ?? updateData.name ?? ''
+          );
+        }
+      }
       throw new Error('Custom category not found or not authorized to update.');
     }
     return updatedCategory;
   } catch (error) {
+    if (error instanceof CustomCategoryExistsError) throw error;
     log(
       'error',
       `Error updating custom category ${id} by ${authenticatedUserId}:`,
@@ -1768,11 +1873,11 @@ async function logRoutine(
   );
   return { id: routineId, date, done, routine: routineState };
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function deleteCustomCategory(
-  authenticatedUserId: any,
-  id: any,
-  actingUserId?: string
+  authenticatedUserId: string,
+  id: string,
+  actingUserId?: string,
+  mode: CustomCategoryDeleteMode = 'hide'
 ) {
   const actorUserId = actingUserId || authenticatedUserId;
   try {
@@ -1804,14 +1909,31 @@ async function deleteCustomCategory(
         );
       }
     }
+    if (mode !== 'delete_with_history') {
+      const hidden = await measurementRepository.archiveCustomCategory(
+        id,
+        authenticatedUserId,
+        actorUserId
+      );
+      if (!hidden) throw new Error('Custom category not found.');
+      return {
+        message:
+          'Custom category hidden. Your logged measurements are preserved.',
+        status: 'hidden',
+      };
+    }
     const success = await measurementRepository.deleteCustomCategory(
       id,
-      authenticatedUserId
+      authenticatedUserId,
+      actorUserId
     );
     if (!success) {
       throw new Error('Custom category not found.');
     }
-    return { message: 'Custom category deleted successfully.' };
+    return {
+      message: 'Custom category and its logged measurements deleted.',
+      status: 'deleted_with_history',
+    };
   } catch (error) {
     log(
       'error',
@@ -2032,14 +2154,16 @@ async function storeSleepAggregatesFromStages(
   userId: string,
   entryId: string,
   actingUserId: string,
-  stages: SleepStageEventInput[]
+  stages: SleepStageEventInput[],
+  db: TransactionClient
 ) {
   const aggregates = recomputeSleepAggregatesFromStages(stages);
   await sleepRepository.updateSleepEntryAggregates(
     userId,
     entryId,
     actingUserId,
-    aggregates
+    aggregates,
+    db
   );
   return aggregates;
 }
@@ -2058,6 +2182,7 @@ async function processSleepEntry(
   },
   options: SleepEntryUpsertOptions = {}
 ): Promise<{ id: string } & Record<string, unknown>> {
+  assertSleepStageCount(sleepEntryData.stage_events?.length ?? 0);
   log(
     'debug',
     `[processSleepEntry] Received sleepEntryData: ${JSON.stringify(sleepEntryData)}`
@@ -2131,106 +2256,108 @@ async function processSleepEntry(
       '[processSleepEntry] entryToUpsert before upsert:',
       entryToUpsert
     );
-    // Pass actingUserId to upsertSleepEntry
-    const { created, ...newSleepEntry } =
-      await sleepRepository.upsertSleepEntry(
-        userId,
-        actingUserId,
-        entryToUpsert,
-        // storeSleepAggregatesFromStages below rescores once, from the totals
-        // the stages settle on.
-        { ...options, rescore: false }
-      );
-    if (originalHadStages && stage_events && stage_events.length > 0) {
-      // Stages merge by natural key (entry_id, start_time, end_time) inside one
-      // repository transaction so partial-window cleanup and reinserts are atomic.
-      await sleepRepository.mergeSleepStageEvents(
-        userId,
-        newSleepEntry.id,
-        stage_events.map((stageEvent) => ({
-          ...stageEvent,
-          duration_in_seconds:
-            Math.round(Number(stageEvent.duration_in_seconds)) || 0,
-        })),
-        actingUserId
-      );
-    }
-    // Recompute sleep_entries aggregates from the stored stage rows so they reflect the
-    // durable merged state. For summary-only retries with no incoming stage data, preserve
-    // any previously stored detailed stages instead of layering a synthetic full-night
-    // fallback on top of them. If no stages exist at all, seed a single fallback stage.
-    let mergedStages = await sleepRepository.getSleepStageEventsByEntryId(
-      userId,
-      newSleepEntry.id
-    );
-    if (
-      !originalHadStages &&
-      mergedStages.length === 0 &&
-      stage_events.length > 0
-    ) {
-      await sleepRepository.mergeSleepStageEvents(
-        userId,
-        newSleepEntry.id,
-        stage_events.map((stageEvent) => ({
-          ...stageEvent,
-          duration_in_seconds:
-            Math.round(Number(stageEvent.duration_in_seconds)) || 0,
-        })),
-        actingUserId
-      );
-      mergedStages = await sleepRepository.getSleepStageEventsByEntryId(
-        userId,
-        newSleepEntry.id
-      );
-    } else if (!originalHadStages && mergedStages.length > 0) {
-      log(
-        'info',
-        `[processSleepEntry] Preserving ${mergedStages.length} existing stage events for entry ${newSleepEntry.id} because the payload had no authoritative stage data.`
-      );
-    }
-    const aggregates = await storeSleepAggregatesFromStages(
-      userId,
-      newSleepEntry.id,
-      actingUserId,
-      mergedStages
-    );
-    // A new session whose stages an earlier sync merged into another entry
-    // of this night (a nap stored inside the night before #3240): take them
-    // out of that entry so they are not stored twice.
-    if (created && originalHadStages) {
-      const siblingIds =
-        await sleepRepository.removeSessionStagesFromSiblingEntries(
+    // A fixed Recovery reading must only see a complete import. Hold the
+    // night lock through stage reconciliation, sibling repair and totals.
+    const rescoreIds: string[] = [];
+    const result = await withTransaction(
+      { targetUserId: userId },
+      async (db) => {
+        const { created, ...newSleepEntry } =
+          await sleepRepository.upsertSleepEntry(
+            userId,
+            actingUserId,
+            entryToUpsert,
+            // Rescore once after the merged totals commit.
+            { ...options, rescore: false, deferStageAggregates: true },
+            db
+          );
+        // A summary-only retry must never overwrite previously synced detail.
+        let mergedStages = originalHadStages
+          ? []
+          : await sleepRepository.getSleepStageEventsByEntryId(
+              userId,
+              newSleepEntry.id,
+              db
+            );
+        if (!mergedStages.length) {
+          await sleepRepository.mergeSleepStageEvents(
+            userId,
+            newSleepEntry.id,
+            stage_events.map((stage) => ({
+              ...stage,
+              duration_in_seconds:
+                Math.round(Number(stage.duration_in_seconds)) || 0,
+            })),
+            actingUserId,
+            db
+          );
+          mergedStages = await sleepRepository.getSleepStageEventsByEntryId(
+            userId,
+            newSleepEntry.id,
+            db
+          );
+        }
+        const aggregates = await storeSleepAggregatesFromStages(
           userId,
           newSleepEntry.id,
-          entry_date,
-          source,
-          bedtime,
-          wake_time
+          actingUserId,
+          mergedStages,
+          db
         );
-      for (const siblingId of siblingIds) {
-        const siblingStages =
-          await sleepRepository.getSleepStageEventsByEntryId(userId, siblingId);
-        if (siblingStages.length > 0) {
-          await storeSleepAggregatesFromStages(
-            userId,
-            siblingId,
-            actingUserId,
-            siblingStages
-          );
-        } else {
-          // Every stage it held was this session's, so it was a copy of the
-          // entry above. Recomputing would leave it with no bedtime, and an
-          // entry without times matches any later write of that night. Delete
-          // it only if it is still empty under a row lock, so a concurrent
-          // sync that added stages after the read above is not cascaded away.
-          await sleepRepository.deleteSleepEntryIfEmpty(userId, siblingId);
+        rescoreIds.push(newSleepEntry.id);
+        // A new session whose stages an earlier sync merged into another entry
+        // of this night (a nap stored inside the night before #3240): take them
+        // out of that entry so they are not stored twice.
+        if (created && originalHadStages) {
+          const siblingIds =
+            await sleepRepository.removeSessionStagesFromSiblingEntries(
+              userId,
+              newSleepEntry.id,
+              entry_date,
+              source,
+              bedtime,
+              wake_time,
+              db
+            );
+          for (const siblingId of siblingIds) {
+            const siblingStages =
+              await sleepRepository.getSleepStageEventsByEntryId(
+                userId,
+                siblingId,
+                db
+              );
+            if (siblingStages.length > 0) {
+              await storeSleepAggregatesFromStages(
+                userId,
+                siblingId,
+                actingUserId,
+                siblingStages,
+                db
+              );
+              rescoreIds.push(siblingId);
+            } else {
+              // Every stage it held was this session's, so it was a copy of the
+              // entry above. Recomputing would leave it with no bedtime, and an
+              // entry without times matches any later write of that night. Delete
+              // it only if it is still empty under a row lock, so a concurrent
+              // sync that added stages after the read above is not cascaded away.
+              await sleepRepository.deleteSleepEntryIfEmpty(
+                userId,
+                siblingId,
+                db
+              );
+            }
+          }
         }
+        return {
+          ...newSleepEntry,
+          ...aggregates,
+        };
       }
-    }
-    return {
-      ...newSleepEntry,
-      ...aggregates,
-    };
+    );
+    for (const id of rescoreIds)
+      await sleepRepository.rescoreSleepEntry(userId, id);
+    return result;
   } catch (error) {
     log('error', `Error in processSleepEntry for user ${userId}:`, error);
     throw error;
@@ -2256,6 +2383,7 @@ async function updateSleepEntry(
       entry_date,
       ...entryDetails
     } = updateData;
+    assertSleepStageCount(stage_events?.length ?? 0);
     // Web edit path: derive time asleep the same way as sync (excludes awake/in_bed/
     // unknown) so editing a synced entry never re-inflates it with the in-bed envelope.
     const timeAsleepInSeconds = sumAsleepSeconds(stage_events);
@@ -2266,37 +2394,16 @@ async function updateSleepEntry(
       wake_time: wake_time ? new Date(wake_time) : undefined,
       duration_in_seconds: duration_in_seconds,
       time_asleep_in_seconds: timeAsleepInSeconds, // Populate time_asleep_in_seconds
+      stage_events,
     };
-    log(
-      'debug',
-      '[updateSleepEntry] updatedEntryDetails before update:',
-      updatedEntryDetails
-    );
-    // Update the main sleep entry details
-    // Pass actingUserId provided in the arguments
-    const updatedEntry = await sleepRepository.updateSleepEntry(
+    // Replace stages and update the parent in one transaction. Scoring follows
+    // the committed update, and readers never see a partially edited entry.
+    return await sleepRepository.updateSleepEntry(
       userId,
       entryId,
       actingUserId,
       updatedEntryDetails
     );
-    // Handle stage events if provided
-    if (stage_events !== undefined) {
-      // First, delete all existing stage events for this sleep entry
-      await sleepRepository.deleteSleepStageEventsByEntryId(userId, entryId);
-      // Then, insert the new stage events
-      if (stage_events.length > 0) {
-        for (const stageEvent of stage_events) {
-          await sleepRepository.upsertSleepStageEvent(
-            userId,
-            entryId,
-            stageEvent,
-            actingUserId
-          );
-        }
-      }
-    }
-    return updatedEntry;
   } catch (error) {
     log(
       'error',
@@ -2315,6 +2422,7 @@ interface UpsertCustomMeasurementPayload {
   notes?: string | null;
   source?: string;
   timezone?: string | null;
+  expected_unit?: string;
 }
 
 async function upsertCustomMeasurementEntry(
@@ -2336,8 +2444,13 @@ async function upsertCustomMeasurementEntry(
     const categories =
       await measurementRepository.getCustomCategories(authenticatedUserId);
     const category = categories.find(
-      (cat: { id: string; frequency: string; name?: string }) =>
-        cat.id === category_id
+      (cat: {
+        id: string;
+        frequency: string;
+        name?: string;
+        measurement_type?: string;
+        data_type?: string;
+      }) => cat.id === category_id
     );
     if (!category) {
       throw new Error(`Custom category with ID ${category_id} not found.`);
@@ -2351,10 +2464,21 @@ async function upsertCustomMeasurementEntry(
         'Forbidden: You do not have permission to modify this custom category.'
       );
     }
+    if (
+      category.data_type === 'numeric' &&
+      String(value ?? '').trim() !== '' &&
+      !isValidNumericMeasurementValue(value)
+    ) {
+      throw new ValidationError(
+        'Value must be a valid number for a numeric category.'
+      );
+    }
     const userTimezone =
       payload.timezone && isValidTimeZone(payload.timezone)
         ? payload.timezone
         : await loadUserTimezone(authenticatedUserId);
+    const expectedCategoryUnit =
+      payload.expected_unit ?? category.measurement_type;
     const result = await measurementRepository.upsertCustomMeasurement(
       authenticatedUserId,
       actingUserId,
@@ -2366,7 +2490,9 @@ async function upsertCustomMeasurementEntry(
       notes,
       category.frequency, // Pass the frequency to the repository
       source, // Pass the source to the repository
-      userTimezone
+      userTimezone,
+      undefined,
+      expectedCategoryUnit
     );
     return result;
   } catch (error) {

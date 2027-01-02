@@ -32,9 +32,12 @@ export function pendingHistoryTurn(messages: readonly Message[]) {
   return last && checkpointId(last);
 }
 
+export const hasAnswerTo = (id: string, messages: readonly Message[]) =>
+  messages.some((m) => m.role === 'assistant' && turnIdOf(m) === id);
+
 // The server returns 503 while a running turn exceeds its replay buffer.
 // Leave the foreground reader cancellable during the documented two-second delay.
-function waitForHistory(signal: AbortSignal) {
+export function waitForHistory(signal: AbortSignal) {
   return new Promise<void>((resolve) => {
     function done() {
       clearTimeout(timer);
@@ -59,8 +62,7 @@ export async function recoverChatTurn<T extends Message>(
   while (!signal.aborted) {
     const history = await read();
     if (signal.aborted) return;
-    if (history.some((m) => m.role === 'assistant' && turnIdOf(m) === id))
-      return history;
+    if (hasAnswerTo(id, history)) return history;
     if (!history.some((m) => checkpointId(m) === id)) return;
     if (status === 'closed' || status === 'expired') {
       // The screen uses its localized error/retry message for an expired turn.

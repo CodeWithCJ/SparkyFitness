@@ -203,7 +203,12 @@ describe('Shoe Routes (v2)', () => {
 
   it('lists Garmin gear for a linked account', async () => {
     mockGetProvider.mockResolvedValue([
-      { id: 'p1', provider_name: 'garmin', user_id: 'test-user-id' },
+      {
+        id: 'p1',
+        provider_name: 'garmin',
+        provider_type: 'garmin',
+        user_id: 'test-user-id',
+      },
     ]);
     mockListGear.mockResolvedValue([
       { uuid: 'a-1', name: 'Trainer', type: 'Shoes', retired: false },
@@ -223,7 +228,12 @@ describe('Shoe Routes (v2)', () => {
 
   it('does not count a Garmin provider owned by another account', async () => {
     mockGetProvider.mockResolvedValue([
-      { id: 'p2', provider_name: 'garmin', user_id: 'someone-else' },
+      {
+        id: 'p2',
+        provider_name: 'garmin',
+        provider_type: 'garmin',
+        user_id: 'someone-else',
+      },
     ]);
     const res = await request(app).get('/api/v2/shoes/garmin-gear');
     expect(res.statusCode).toBe(400);

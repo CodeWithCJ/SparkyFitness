@@ -9,7 +9,9 @@ import moodRepository, {
   type LegacyMoodEntryRow,
   type MoodEntryRow,
 } from '../models/moodRepository.js';
-import fastingRepository from '../models/fastingRepository.js';
+import fastingRepository, {
+  type FastingLogRow,
+} from '../models/fastingRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
 import * as oralCareService from '../services/oralCareService.js';
 import {
@@ -17,6 +19,7 @@ import {
   listImmunizations,
 } from '../models/immunizationRepository.js';
 import * as bloodPressureService from '../services/bloodPressureService.js';
+import type { PoolClient } from 'pg';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 import { CustomCategoryExistsError } from '../utils/errors.js';
 
@@ -78,7 +81,15 @@ vi.mock('../models/moodRepository', async (importOriginal) => ({
 vi.mock('../models/fastingRepository', () => ({
   default: {
     createFastingLog: vi.fn(),
+    createManualFast: vi.fn(),
     updateFast: vi.fn(),
+    lockFast: vi.fn(),
+    hasOverlappingFast: vi.fn(async () => false),
+    withUserLock: vi.fn(
+      async (_userId: string, fn: (client: unknown) => unknown) => fn(LOCKED)
+    ),
+    getFastingHistory: vi.fn(),
+    deleteFastingLog: vi.fn(),
     getCurrentFast: vi.fn(),
     getFastingLogsOverlappingDay: vi.fn(),
   },
@@ -368,6 +379,25 @@ describe('log_biometrics', () => {
 });
 
 describe('log_custom_metric', () => {
+  it('does not log to a hidden category', async () => {
+    vi.mocked(measurementService.getCustomCategories).mockResolvedValue([
+      { id: 'c1', name: 'Waist', is_archived: true },
+    ]);
+    const result = await tools.sparky_manage_checkin.execute!(
+      {
+        action: 'log_custom_metric',
+        category_name: 'Waist',
+        value: 80,
+        entry_date: '2026-06-01',
+      },
+      opts
+    );
+    expect(result).toContain('Error [VALIDATION]');
+    expect(
+      measurementService.upsertCustomMeasurementEntry
+    ).not.toHaveBeenCalled();
+  });
+
   it('logs against a case-insensitively matched category', async () => {
     vi.mocked(measurementService.getCustomCategories).mockResolvedValue([
       {
@@ -467,6 +497,7 @@ describe('list_categories / create_category', () => {
   it('lists categories sorted by name', async () => {
     vi.mocked(measurementService.getCustomCategories).mockResolvedValue([
       { id: 'c2', name: 'Steps Goal', measurement_type: 'steps' },
+      { id: 'c3', name: 'Waist', measurement_type: 'cm', is_archived: true },
       { id: 'c1', name: 'Blood Pressure', measurement_type: 'mmHg' },
     ]);
 
@@ -888,6 +919,31 @@ describe('log_mood', () => {
   });
 });
 
+const FAST_ID = '11111111-1111-4111-8111-111111111111';
+
+function fastRow(overrides: Partial<FastingLogRow> = {}): FastingLogRow {
+  return {
+    id: 'f1',
+    user_id: 'user-1',
+    start_time: new Date('2026-06-01T20:00:00Z'),
+    end_time: new Date('2026-06-02T12:00:00Z'),
+    target_end_time: null,
+    duration_minutes: 960,
+    fasting_type: '16:8',
+    status: 'COMPLETED',
+    client_id: null,
+    created_at: null,
+    updated_at: null,
+    ...overrides,
+  };
+}
+
+const run = (input: Record<string, unknown>, tz = 'UTC') =>
+  buildCheckinTools('user-1', tz).sparky_manage_checkin.execute!(
+    input as never,
+    opts
+  );
+
 describe('log_fasting', () => {
   it('creates an active fast without a follow-up update', async () => {
     vi.mocked(fastingRepository.createFastingLog).mockResolvedValue({
@@ -912,51 +968,547 @@ describe('log_fasting', () => {
     expect(result).toBe('✅ Fasting window logged (ACTIVE).');
     expect(fastingRepository.createFastingLog).toHaveBeenCalledWith(
       'user-1',
-      '2026-06-01T20:00:00Z',
+      '2026-06-01T20:00:00.000Z',
       null,
       null
     );
     expect(fastingRepository.updateFast).not.toHaveBeenCalled();
   });
 
-  it('records a completed window via a follow-up update', async () => {
-    vi.mocked(fastingRepository.createFastingLog).mockResolvedValue({
-      id: 'f1',
-      user_id: 'user-1',
-      start_time: '2026-06-01T20:00:00Z',
-      end_time: null,
-      target_end_time: null,
-      duration_minutes: null,
-      fasting_type: null,
-      status: 'ACTIVE',
-      client_id: null,
-      created_at: null,
-      updated_at: null,
-    });
-    vi.mocked(fastingRepository.updateFast).mockResolvedValue({ id: 'f1' });
+  it('saves a completed window with its duration', async () => {
+    vi.mocked(fastingRepository.createManualFast).mockResolvedValue(fastRow());
 
-    const result = await tools.sparky_manage_checkin.execute!(
+    const result = await run({
+      action: 'log_fasting',
+      start_time: '2026-06-01T20:00:00-03:00',
+      end_time: '2026-06-02T12:30:00-03:00',
+      fasting_status: 'COMPLETED',
+      fasting_type: '16:8',
+    });
+
+    expect(result).toBe(
+      '✅ Fasting window logged (COMPLETED) — 16:8, 16h 30m.'
+    );
+    expect(fastingRepository.createManualFast).toHaveBeenCalledWith('user-1', {
+      startTime: '2026-06-01T23:00:00.000Z',
+      endTime: '2026-06-02T15:30:00.000Z',
+      targetEndTime: null,
+      durationMinutes: 990,
+      fastingType: '16:8',
+    });
+    expect(fastingRepository.createFastingLog).not.toHaveBeenCalled();
+  });
+
+  it("reads times without an offset in the user's timezone", async () => {
+    vi.mocked(fastingRepository.createManualFast).mockResolvedValue(fastRow());
+    await run(
       {
+        action: 'log_fasting',
+        start_time: '2026-06-01T20:00:00',
+        end_time: '2026-06-02T15:00:00Z',
+        fasting_status: 'COMPLETED',
+      },
+      'America/Argentina/Cordoba'
+    );
+    expect(fastingRepository.createManualFast).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        startTime: '2026-06-01T23:00:00.000Z',
+        durationMinutes: 960,
+      })
+    );
+  });
+
+  it('keeps seconds on offset-free local times to match the explicit offset', async () => {
+    vi.mocked(fastingRepository.createManualFast).mockResolvedValue(fastRow());
+    await run(
+      {
+        action: 'log_fasting',
+        start_time: '2026-06-01T20:00:59',
+        end_time: '2026-06-02T15:00:00Z',
+        fasting_status: 'COMPLETED',
+      },
+      'America/Argentina/Cordoba'
+    );
+    await run(
+      {
+        action: 'log_fasting',
+        start_time: '2026-06-01T20:00:59-03:00',
+        end_time: '2026-06-02T15:00:00Z',
+        fasting_status: 'COMPLETED',
+      },
+      'America/Argentina/Cordoba'
+    );
+    const [localCall, offsetCall] = vi.mocked(
+      fastingRepository.createManualFast
+    ).mock.calls;
+    expect(localCall![1]).toMatchObject({
+      startTime: '2026-06-01T23:00:59.000Z',
+      durationMinutes: 959,
+    });
+    expect(localCall![1]).toEqual(offsetCall![1]);
+  });
+
+  it('keeps fractional seconds and accepts +hhmm and space separators', async () => {
+    vi.mocked(fastingRepository.createManualFast).mockResolvedValue(fastRow());
+    await run(
+      {
+        action: 'log_fasting',
+        start_time: '2026-06-01 20:00:59.250',
+        end_time: '2026-06-02T12:00:00-0300',
+      },
+      'America/Argentina/Cordoba'
+    );
+    expect(fastingRepository.createManualFast).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        startTime: '2026-06-01T23:00:59.250Z',
+        endTime: '2026-06-02T15:00:00.000Z',
+        durationMinutes: 959,
+      })
+    );
+  });
+
+  it('treats end_time without fasting_status as COMPLETED', async () => {
+    vi.mocked(fastingRepository.createManualFast).mockResolvedValue(fastRow());
+    const result = await run({
+      action: 'log_fasting',
+      start_time: '2026-06-01T20:00:00Z',
+      end_time: '2026-06-02T12:00:00Z',
+    });
+    expect(result).toBe('✅ Fasting window logged (COMPLETED), 16h 0m.');
+    expect(fastingRepository.createManualFast).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        startTime: '2026-06-01T20:00:00.000Z',
+        endTime: '2026-06-02T12:00:00.000Z',
+        durationMinutes: 960,
+      })
+    );
+    expect(fastingRepository.createFastingLog).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      label: 'ACTIVE with end_time',
+      input: {
+        start_time: '2026-06-01T20:00:00Z',
+        end_time: '2026-06-02T12:00:00Z',
+        fasting_status: 'ACTIVE',
+      },
+    },
+    {
+      label: 'COMPLETED without end_time',
+      input: {
+        start_time: '2026-06-01T20:00:00Z',
+        fasting_status: 'COMPLETED',
+      },
+    },
+    {
+      label: 'COMPLETED with empty end_time',
+      input: {
+        start_time: '2026-06-01T20:00:00Z',
+        end_time: '',
+        fasting_status: 'COMPLETED',
+      },
+    },
+  ])('refuses $label without writing', async ({ input }) => {
+    expect(await run({ action: 'log_fasting', ...input })).toContain(
+      'VALIDATION'
+    );
+    expect(fastingRepository.createManualFast).not.toHaveBeenCalled();
+    expect(fastingRepository.createFastingLog).not.toHaveBeenCalled();
+  });
+
+  it('keeps the duration of a cancelled window', async () => {
+    vi.mocked(fastingRepository.createFastingLog).mockResolvedValue(fastRow());
+    await run({
+      action: 'log_fasting',
+      start_time: '2026-06-01T20:00:00Z',
+      end_time: '2026-06-01T22:00:00Z',
+      fasting_status: 'CANCELLED',
+    });
+    expect(fastingRepository.updateFast).toHaveBeenCalledWith(
+      'f1',
+      'user-1',
+      {
+        end_time: '2026-06-01T22:00:00.000Z',
+        duration_minutes: 120,
+        status: 'CANCELLED',
+      },
+      LOCKED
+    );
+  });
+
+  it('refuses a window that overlaps another fast', async () => {
+    vi.mocked(fastingRepository.createManualFast).mockResolvedValue(null);
+    expect(
+      await run({
         action: 'log_fasting',
         start_time: '2026-06-01T20:00:00Z',
         end_time: '2026-06-02T12:00:00Z',
         fasting_status: 'COMPLETED',
-        fasting_type: '16:8',
-      },
-      opts
-    );
+      })
+    ).toContain('overlaps another fast');
+  });
 
-    expect(result).toBe('✅ Fasting window logged (COMPLETED) — 16:8.');
-    expect(fastingRepository.createFastingLog).toHaveBeenCalledWith(
-      'user-1',
-      '2026-06-01T20:00:00Z',
-      null,
-      '16:8'
+  it.each([
+    ['nonsense', '2026-06-02T12:00:00Z', 'start_time must be'],
+    ['2026-06-01T20:00:00Z', 'nonsense', 'end_time must be an ISO'],
+    ['2026-02-30T10:00:00Z', '2026-06-02T12:00:00Z', 'start_time must be'],
+    ['2026-02-30T10:00:00', '2026-06-02T12:00:00Z', 'start_time must be'],
+    ['2026-06-01T29:75:00', '2026-06-02T12:00:00Z', 'start_time must be'],
+    ['2026-06-01', '2026-06-02T12:00:00Z', 'start_time must be'],
+    ['2026-06-01Txx:30:00', '2026-06-02T12:00:00Z', 'start_time must be'],
+    ['2026-06-01T20:00:00Z', '2026-02-30T12:00:00Z', 'end_time must be an ISO'],
+    ['2026-06-01T20:00:00Z', '2026-06-02T29:75:00', 'end_time must be an ISO'],
+    ['2026-06-01T20:00:00Z', '2026-06-02', 'end_time must be an ISO'],
+    ['2026-06-01T20:00:00Z', '2026-06-02Txx:30:00', 'end_time must be an ISO'],
+    ['2026-06-02T12:00:00Z', '2026-06-01T20:00:00Z', 'after start_time'],
+    ['2026-06-01T20:00:00Z', '2999-06-02T12:00:00Z', 'in the future'],
+  ])('writes nothing for %s to %s', async (start_time, end_time, message) => {
+    expect(
+      await run({
+        action: 'log_fasting',
+        start_time,
+        end_time,
+        fasting_status: 'COMPLETED',
+      })
+    ).toContain(message);
+    expect(fastingRepository.createManualFast).not.toHaveBeenCalled();
+    expect(fastingRepository.createFastingLog).not.toHaveBeenCalled();
+  });
+});
+
+describe('list_fasting', () => {
+  it('lists fasts with their IDs and says when more follow', async () => {
+    vi.mocked(fastingRepository.getFastingHistory).mockResolvedValue([
+      fastRow({ id: FAST_ID }),
+      fastRow({ id: 'f2' }),
+    ]);
+    expect(await run({ action: 'list_fasting', limit: 1 })).toBe(
+      `# Fasts\n\n- COMPLETED (16:8): 2026-06-01 20:00 → 2026-06-02 12:00, 16h 0m [id: ${FAST_ID}]\n\nMore fasts: call again with offset=1.`
     );
-    expect(fastingRepository.updateFast).toHaveBeenCalledWith('f1', 'user-1', {
+    expect(fastingRepository.getFastingHistory).toHaveBeenCalledWith(
+      'user-1',
+      2,
+      0
+    );
+  });
+
+  it('says when there are none', async () => {
+    vi.mocked(fastingRepository.getFastingHistory).mockResolvedValue([]);
+    expect(await run({ action: 'list_fasting' })).toBe('No fasts found.');
+  });
+});
+
+// Stands for the client that holds the lock.
+const LOCKED = {} as PoolClient;
+
+describe('update_fasting', () => {
+  it('recalculates the duration when a time changes', async () => {
+    vi.mocked(fastingRepository.lockFast).mockResolvedValue(fastRow());
+    vi.mocked(fastingRepository.updateFast).mockResolvedValue(
+      fastRow({
+        end_time: new Date('2026-06-02T10:00:00Z'),
+        duration_minutes: 840,
+      })
+    );
+    expect(
+      await run({
+        action: 'update_fasting',
+        fast_id: FAST_ID,
+        end_time: '2026-06-02T10:00:00Z',
+      })
+    ).toBe(
+      '✅ Fast updated: COMPLETED (16:8): 2026-06-01 20:00 → 2026-06-02 10:00, 14h 0m.'
+    );
+    expect(fastingRepository.updateFast).toHaveBeenCalledWith(
+      FAST_ID,
+      'user-1',
+      { end_time: '2026-06-02T10:00:00.000Z', duration_minutes: 840 },
+      LOCKED
+    );
+  });
+
+  it('completes an active fast when it gets an end time', async () => {
+    vi.mocked(fastingRepository.lockFast).mockResolvedValue(
+      fastRow({ status: 'ACTIVE', end_time: null, duration_minutes: null })
+    );
+    vi.mocked(fastingRepository.updateFast).mockResolvedValue(fastRow());
+    await run({
+      action: 'update_fasting',
+      fast_id: FAST_ID,
       end_time: '2026-06-02T12:00:00Z',
-      status: 'COMPLETED',
     });
+    expect(fastingRepository.updateFast).toHaveBeenCalledWith(
+      FAST_ID,
+      'user-1',
+      {
+        end_time: '2026-06-02T12:00:00.000Z',
+        duration_minutes: 960,
+        status: 'COMPLETED',
+      },
+      LOCKED
+    );
+  });
+
+  it.each([
+    [
+      { fasting_status: 'COMPLETED' },
+      { status: 'COMPLETED', duration_minutes: 960 },
+    ],
+    [{ fasting_type: '18:6' }, { fasting_type: '18:6', duration_minutes: 960 }],
+  ])(
+    'recalculates a missing duration on a %j edit',
+    async (fields, expected) => {
+      vi.mocked(fastingRepository.lockFast).mockResolvedValue(
+        fastRow({ duration_minutes: null })
+      );
+      vi.mocked(fastingRepository.updateFast).mockResolvedValue(fastRow());
+      await run({ action: 'update_fasting', fast_id: FAST_ID, ...fields });
+      expect(fastingRepository.updateFast).toHaveBeenCalledWith(
+        FAST_ID,
+        'user-1',
+        expected,
+        LOCKED
+      );
+    }
+  );
+
+  it.each([
+    {
+      label: 'end before start',
+      row: fastRow({
+        start_time: new Date('2026-06-02T12:00:00Z'),
+        end_time: new Date('2026-06-01T20:00:00Z'),
+        duration_minutes: null,
+      }),
+    },
+    {
+      label: 'end in the future',
+      row: fastRow({
+        end_time: new Date('2999-06-02T12:00:00Z'),
+        duration_minutes: null,
+      }),
+    },
+  ])(
+    'can cancel or rename, but not complete, a fast whose stored window has $label',
+    async ({ row }) => {
+      vi.mocked(fastingRepository.lockFast).mockResolvedValue(row);
+      vi.mocked(fastingRepository.updateFast).mockResolvedValue(row);
+      const statusResult = await run({
+        action: 'update_fasting',
+        fast_id: FAST_ID,
+        fasting_status: 'CANCELLED',
+      });
+      expect(statusResult).not.toContain('VALIDATION');
+      expect(fastingRepository.updateFast).toHaveBeenLastCalledWith(
+        FAST_ID,
+        'user-1',
+        { status: 'CANCELLED' },
+        LOCKED
+      );
+      const typeResult = await run({
+        action: 'update_fasting',
+        fast_id: FAST_ID,
+        fasting_type: '18:6',
+      });
+      expect(typeResult).not.toContain('VALIDATION');
+      expect(fastingRepository.updateFast).toHaveBeenLastCalledWith(
+        FAST_ID,
+        'user-1',
+        { fasting_type: '18:6' },
+        LOCKED
+      );
+      vi.mocked(fastingRepository.lockFast).mockResolvedValue({
+        ...row,
+        status: 'CANCELLED',
+      });
+      vi.mocked(fastingRepository.updateFast).mockClear();
+      expect(
+        await run({
+          action: 'update_fasting',
+          fast_id: FAST_ID,
+          fasting_status: 'COMPLETED',
+        })
+      ).toContain('VALIDATION');
+      expect(fastingRepository.updateFast).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps seconds on offset-free local start_time during edit', async () => {
+    vi.mocked(fastingRepository.lockFast).mockResolvedValue(
+      fastRow({
+        start_time: new Date('2026-06-01T23:00:00Z'),
+        end_time: new Date('2026-06-02T15:00:00Z'),
+      })
+    );
+    vi.mocked(fastingRepository.updateFast).mockResolvedValue(fastRow());
+    await run(
+      {
+        action: 'update_fasting',
+        fast_id: FAST_ID,
+        start_time: '2026-06-01T20:00:59',
+      },
+      'America/Argentina/Cordoba'
+    );
+    expect(fastingRepository.updateFast).toHaveBeenCalledWith(
+      FAST_ID,
+      'user-1',
+      {
+        start_time: '2026-06-01T23:00:59.000Z',
+        duration_minutes: 959,
+      },
+      LOCKED
+    );
+  });
+
+  it.each([
+    [{}, 'at least one of'],
+    [{ fasting_status: 'COMPLETED' }, 'needs an end_time'],
+    [{ end_time: '2026-06-01T10:00:00Z' }, 'after start_time'],
+    [{ start_time: '2026-02-30T10:00:00Z' }, 'start_time must be'],
+    [{ start_time: '2026-06-01T29:75:00' }, 'start_time must be'],
+    [{ start_time: '2026-06-01' }, 'start_time must be'],
+    [{ start_time: '2026-06-01Txx:30:00' }, 'start_time must be'],
+    [{ end_time: '2026-02-30T12:00:00Z' }, 'end_time must be an ISO'],
+    [{ end_time: '2026-06-02T29:75:00' }, 'end_time must be an ISO'],
+    [{ end_time: '2026-06-02' }, 'end_time must be an ISO'],
+    [{ end_time: '2026-06-02Txx:30:00' }, 'end_time must be an ISO'],
+  ])('refuses %j', async (fields, message) => {
+    vi.mocked(fastingRepository.lockFast).mockResolvedValue(
+      fastRow({ status: 'ACTIVE', end_time: null, duration_minutes: null })
+    );
+    expect(
+      await run({ action: 'update_fasting', fast_id: FAST_ID, ...fields })
+    ).toContain(message);
+    expect(fastingRepository.updateFast).not.toHaveBeenCalled();
+  });
+
+  it('refuses a blank fast_id on update_fasting', async () => {
+    expect(
+      await run({
+        action: 'update_fasting',
+        fast_id: '',
+        fasting_type: '16:8',
+      })
+    ).toContain('VALIDATION');
+    expect(fastingRepository.updateFast).not.toHaveBeenCalled();
+  });
+
+  it('refuses times that overlap another fast, leaving itself out', async () => {
+    vi.mocked(fastingRepository.lockFast).mockResolvedValue(fastRow());
+    vi.mocked(fastingRepository.hasOverlappingFast).mockResolvedValueOnce(true);
+    expect(
+      await run({
+        action: 'update_fasting',
+        fast_id: FAST_ID,
+        end_time: '2026-06-02T22:00:00Z',
+      })
+    ).toContain('overlap another fast');
+    expect(fastingRepository.hasOverlappingFast).toHaveBeenCalledWith(
+      'user-1',
+      new Date('2026-06-01T20:00:00Z'),
+      '2026-06-02T22:00:00.000Z',
+      LOCKED,
+      FAST_ID
+    );
+    expect(fastingRepository.updateFast).not.toHaveBeenCalled();
+  });
+
+  it('refuses to move the start of a running fast into the future', async () => {
+    vi.mocked(fastingRepository.lockFast).mockResolvedValue(
+      fastRow({ status: 'ACTIVE', end_time: null, duration_minutes: null })
+    );
+    expect(
+      await run({
+        action: 'update_fasting',
+        fast_id: FAST_ID,
+        start_time: '2999-06-01T20:00:00Z',
+      })
+    ).toContain('start_time cannot be in the future');
+    expect(fastingRepository.updateFast).not.toHaveBeenCalled();
+  });
+
+  it('returns an error message when the transaction fails', async () => {
+    vi.mocked(fastingRepository.withUserLock).mockRejectedValueOnce(
+      new Error('connection lost')
+    );
+    expect(
+      await run({
+        action: 'update_fasting',
+        fast_id: FAST_ID,
+        fasting_type: '18:6',
+      })
+    ).toContain('DB_ERROR');
+  });
+
+  it.each([
+    ['COMPLETED', { fasting_status: 'CANCELLED' }, false],
+    ['CANCELLED', { fasting_status: 'COMPLETED' }, true],
+    ['COMPLETED', { fasting_type: '18:6' }, false],
+  ])('on a %s fast, %j checks overlaps: %s', async (status, fields, checks) => {
+    vi.mocked(fastingRepository.lockFast).mockResolvedValue(
+      fastRow({ status })
+    );
+    vi.mocked(fastingRepository.updateFast).mockResolvedValue(fastRow());
+    await run({ action: 'update_fasting', fast_id: FAST_ID, ...fields });
+    expect(fastingRepository.hasOverlappingFast).toHaveBeenCalledTimes(
+      checks ? 1 : 0
+    );
+  });
+});
+
+describe('delete_fasting', () => {
+  it('deletes the fast and says which one it was', async () => {
+    vi.mocked(fastingRepository.deleteFastingLog).mockResolvedValue(fastRow());
+    expect(await run({ action: 'delete_fasting', fast_id: FAST_ID })).toBe(
+      '✅ Fast deleted: COMPLETED (16:8): 2026-06-01 20:00 → 2026-06-02 12:00, 16h 0m.'
+    );
+    expect(fastingRepository.deleteFastingLog).toHaveBeenCalledWith(
+      FAST_ID,
+      'user-1'
+    );
+  });
+
+  it('reports a fast that does not exist', async () => {
+    vi.mocked(fastingRepository.deleteFastingLog).mockResolvedValue(undefined);
+    expect(await run({ action: 'delete_fasting', fast_id: FAST_ID })).toContain(
+      'NOT_FOUND'
+    );
+  });
+
+  it('refuses an ID that is not a UUID', async () => {
+    expect(
+      await run({ action: 'delete_fasting', fast_id: 'last one' })
+    ).toContain('VALIDATION');
+    expect(fastingRepository.deleteFastingLog).not.toHaveBeenCalled();
+  });
+
+  it('refuses a blank fast_id', async () => {
+    expect(await run({ action: 'delete_fasting', fast_id: '' })).toContain(
+      'VALIDATION'
+    );
+    expect(fastingRepository.deleteFastingLog).not.toHaveBeenCalled();
+  });
+
+  it('ignores a blank fast_id on unrelated check-in actions', async () => {
+    vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
+      default_weight_unit: 'kg',
+      default_measurement_unit: 'cm',
+    } as never);
+    vi.mocked(measurementService.upsertCheckInMeasurements).mockResolvedValue(
+      {} as never
+    );
+    const result = await run({
+      action: 'log_biometrics',
+      entry_date: '2026-06-01',
+      weight: 80,
+      fast_id: '',
+    });
+    expect(result).toContain('Biometrics logged');
+    expect(measurementService.upsertCheckInMeasurements).toHaveBeenCalled();
   });
 });
 

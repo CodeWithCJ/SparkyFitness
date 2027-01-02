@@ -473,6 +473,21 @@ describe('dayFraction / tdee projection', () => {
     expect(projected(500)).toBe(projected(0) + 500);
   });
 
+  test('keeps the weekly budget change on the projected target', () => {
+    const projected = (weeklyBudgetShiftKcal: number) =>
+      computeCalorieBalance(
+        inputs({
+          adjustedGoalCalories: 2000 + weeklyBudgetShiftKcal,
+          deviceTotalCalories: 2400,
+          userPreferences: { ...tdeePrefs, goal_mode: 'maintain' },
+          dayFraction: 1,
+          weeklyBudgetShiftKcal,
+        })
+      ).goal;
+
+    expect(projected(-150)).toBe(projected(0) - 150);
+  });
+
   test('leaves the exercise macro credit unchanged with the extra', () => {
     const credit = (extraGoalKcal: number) =>
       computeExerciseMacroCredit(

@@ -7,7 +7,6 @@ import {
   buildProgramTimeline,
   planMinutes,
   runMinutes,
-  type IndividualSessionResponse,
 } from '@workspace/shared';
 import Button from '../components/ui/Button';
 import {
@@ -15,16 +14,16 @@ import {
   workoutTitle,
 } from '../components/recording/RunProgramCard';
 import { usePreferences } from '../hooks/usePreferences';
+import RideStepTarget from '../components/recording/RideStepTarget';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { fetchExerciseEntry } from '../services/api/exerciseStatsApi';
 import { addLog } from '../services/LogService';
+import { useOpenDiaryRun } from '../hooks/useOpenDiaryRun';
 import {
   setProgramPosition,
   useRunProgram,
 } from '../services/runProgramService';
 import { toLocalDateString } from '../utils/dateUtils';
 import { formatDayLabel } from '../utils/dayLabel';
-import { cardioSessionFromDiaryEntry } from '../utils/cardioSession';
 import { formatClock } from '../utils/gpsRecording';
 import { intervalStepName } from '../utils/recordingCues';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -44,7 +43,6 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
   const { index, programId } = route.params;
   const { program, status, schedule, doneDay, enabled } = useRunProgram();
   const { preferences } = usePreferences();
-  const [opening, setOpening] = useState(false);
   const [now] = useState(() => Date.now());
   const today = toLocalDateString(new Date(now));
 
@@ -65,6 +63,7 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
               runDays: schedule.days,
               startDay: schedule.startDay,
               endDay: schedule.endDay,
+              pauses: schedule.pauses,
             },
             today,
             doneToday: doneDay === today,
@@ -73,6 +72,10 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
         : undefined,
     [program, status, schedule, doneDay, today, index]
   );
+  const distanceUnit =
+    preferences?.default_distance_unit === 'miles' ? 'miles' : 'km';
+  const { openRun, opening } = useOpenDiaryRun(navigation, distanceUnit);
+
   // The index means nothing in another program, so a row opened for a program
   // that is no longer the active one is treated as not found.
   const sameProgram = status?.program.id === programId;
@@ -92,46 +95,6 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
       </View>
     );
   }
-
-  const distanceUnit =
-    preferences?.default_distance_unit === 'miles' ? 'miles' : 'km';
-
-  const openRun = async (entryId: string) => {
-    setOpening(true);
-    try {
-      const entry = await fetchExerciseEntry(entryId);
-      const session = {
-        ...entry,
-        type: 'individual',
-        name: entry.exercise_snapshot?.name ?? null,
-      } as IndividualSessionResponse;
-      const cardio = cardioSessionFromDiaryEntry(session, distanceUnit, {
-        allowInApp: true,
-      });
-      if (cardio) {
-        navigation.navigate('CardioSession', {
-          session: cardio,
-          distanceUnit,
-          diaryEntry: session,
-        });
-      } else {
-        navigation.navigate('ActivityDetail', { session });
-      }
-    } catch (error) {
-      addLog(`[Run Program] Could not open the run: ${error}`, 'WARNING');
-      Toast.show({
-        type: 'error',
-        text1: t('runPrograms.detail.openFailed', {
-          defaultValue: 'Could not open that run',
-        }),
-        text2: t('runPrograms.detail.openFailedHint', {
-          defaultValue: 'It may have been deleted from your diary.',
-        }),
-      });
-    } finally {
-      setOpening(false);
-    }
-  };
 
   const moveTo = (confirmKey: 'repeat' | 'jump') => {
     const repeat = confirmKey === 'repeat';
@@ -254,21 +217,26 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
               })}
             </Text>
           </View>
-          <View className="flex-1 bg-surface rounded-xl p-3">
-            <Text className="text-text-muted text-xs">
-              {status.program.activity === 'walk'
-                ? t('runPrograms.detail.briskTime', {
-                    defaultValue: 'Brisk walking',
-                  })
-                : t('runPrograms.detail.runTime', { defaultValue: 'Running' })}
-            </Text>
-            <Text className="text-text-primary text-lg font-bold">
-              {t('runPrograms.calendarScreen.minutes', {
-                minutes: runMinutes(workout.plan),
-                defaultValue: '{{minutes}} min',
-              })}
-            </Text>
-          </View>
+          {/* A ride is all riding, so the total says it. */}
+          {status.program.activity !== 'ride' ? (
+            <View className="flex-1 bg-surface rounded-xl p-3">
+              <Text className="text-text-muted text-xs">
+                {status.program.activity === 'walk'
+                  ? t('runPrograms.detail.briskTime', {
+                      defaultValue: 'Brisk walking',
+                    })
+                  : t('runPrograms.detail.runTime', {
+                      defaultValue: 'Running',
+                    })}
+              </Text>
+              <Text className="text-text-primary text-lg font-bold">
+                {t('runPrograms.calendarScreen.minutes', {
+                  minutes: runMinutes(workout.plan),
+                  defaultValue: '{{minutes}} min',
+                })}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         {item.rating != null ? (
@@ -299,14 +267,19 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
               key={`${stepIndex}-${step.kind}`}
               className="flex-row justify-between py-1.5 border-b border-border-subtle"
             >
-              <Text className="text-text-primary text-sm">
-                {intervalStepName(
-                  t,
-                  step.kind,
-                  workout.plan.style,
-                  step.effort
-                )}
-              </Text>
+              <View className="flex-1 mr-3">
+                <Text className="text-text-primary text-sm">
+                  {intervalStepName(
+                    t,
+                    step.kind,
+                    workout.plan.style,
+                    step.effort
+                  )}
+                </Text>
+                {status.program.activity === 'ride' ? (
+                  <RideStepTarget step={step} />
+                ) : null}
+              </View>
               <Text className="text-text-secondary text-sm">
                 {formatClock(step.seconds)}
               </Text>

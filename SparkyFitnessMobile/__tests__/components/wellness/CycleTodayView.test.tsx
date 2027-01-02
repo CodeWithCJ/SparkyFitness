@@ -80,6 +80,41 @@ jest.mock('../../../src/components/wellness/CycleSymptomPicker', () => {
   };
 });
 
+// Stand-ins that report a positive test and start pregnancy tracking.
+let mockBeforeStartResult: boolean | null = null;
+jest.mock('../../../src/components/wellness/ttc/CycleTestsSection', () => {
+  const { Text, TouchableOpacity } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({
+      date,
+      onPositivePregnancyTest,
+    }: {
+      date: string;
+      onPositivePregnancyTest: (testDay: string) => void;
+    }) => (
+      <TouchableOpacity onPress={() => onPositivePregnancyTest(date)}>
+        <Text>log-positive</Text>
+      </TouchableOpacity>
+    ),
+  };
+});
+jest.mock('../../../src/components/wellness/ttc/PositiveTestPrompt', () => {
+  const { Text, TouchableOpacity } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ onBeforeStart }: { onBeforeStart: () => Promise<boolean> }) => (
+      <TouchableOpacity
+        onPress={async () => {
+          mockBeforeStartResult = await onBeforeStart();
+        }}
+      >
+        <Text>start-pregnancy</Text>
+      </TouchableOpacity>
+    ),
+  };
+});
+
 jest.mock('../../../src/hooks/useSymptoms', () => ({
   useSymptomEntries: () => ({ entries: mockSymptomEntries, isLoading: false }),
   useSymptomMutations: () => ({
@@ -181,6 +216,43 @@ describe('CycleTodayView optional pickers', () => {
     expect(mockUpsertLogAsync.mock.calls[0][0].body).toMatchObject({
       cervical_mucus: 'watery',
     });
+  });
+});
+
+describe('CycleTodayView starting pregnancy from a positive test', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMode = 'ttc';
+    mockBeforeStartResult = null;
+  });
+
+  const startFromPositiveTest = async (onSaveSuccess: () => void) => {
+    const screen = render(
+      <CycleTodayView date="2026-08-01" onSaveSuccess={onSaveSuccess} />
+    );
+    fireEvent.press(screen.getByText('log-positive'));
+    fireEvent.press(screen.getByText('start-pregnancy'));
+    await waitFor(() => expect(mockBeforeStartResult).not.toBeNull());
+  };
+
+  it('saves the unsaved log first and stays on the screen', async () => {
+    const onSaveSuccess = jest.fn();
+
+    await startFromPositiveTest(onSaveSuccess);
+
+    expect(mockUpsertLogAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '2026-08-01' })
+    );
+    expect(mockBeforeStartResult).toBe(true);
+    expect(onSaveSuccess).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed save so setup does not start', async () => {
+    mockUpsertLogAsync.mockRejectedValueOnce(new Error('offline'));
+
+    await startFromPositiveTest(jest.fn());
+
+    expect(mockBeforeStartResult).toBe(false);
   });
 });
 

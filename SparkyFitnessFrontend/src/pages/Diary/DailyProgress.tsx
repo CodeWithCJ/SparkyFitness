@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { WeeklyCalorieBudgetSummary } from './WeeklyCalorieBudgetSummary';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -349,6 +350,21 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
           amount: cyclingAmount,
         });
 
+  // "+222 kcal from your workouts" when Workout refuel raised this day's goal.
+  const workoutRefuel = summaryData?.workoutRefuel;
+  const refuelLabel = workoutRefuel
+    ? t(
+        'diary.workoutRefuel.added',
+        '+{{amount}} {{unit}} from your workouts',
+        {
+          amount: Math.round(
+            convertEnergy(workoutRefuel.addedKcal, 'kcal', energyUnit)
+          ),
+          unit: getEnergyUnitString(energyUnit),
+        }
+      )
+    : null;
+
   // "+500 kcal breastfeeding" when the day has the extra (#1929).
   const breastfeeding = summaryData?.breastfeeding;
   const breastfeedingLabel =
@@ -582,6 +598,14 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                   {cyclingLabel}
                 </Badge>
               )}
+              {refuelLabel && (
+                <div
+                  className="text-[10px] dark:text-slate-500 text-gray-400"
+                  data-testid="workout-refuel-badge"
+                >
+                  {refuelLabel}
+                </div>
+              )}
               {breastfeedingLabel && (
                 <div
                   className="text-[10px] dark:text-slate-500 text-gray-400"
@@ -592,6 +616,13 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
               )}
             </div>
           </div>
+
+          {summaryData?.weeklyCalorieBudget && (
+            <WeeklyCalorieBudgetSummary
+              budget={summaryData.weeklyCalorieBudget}
+              eatenToday={eatenCalories}
+            />
+          )}
 
           {/* Detailed Burned Breakdown (Visible if data present) */}
           {!!(exerciseSource !== 'none' || bmr) && (
@@ -993,7 +1024,9 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
               activityMultiplier={activityMultiplier}
               bmrSource={bmrSource}
               calorieCycling={summaryData?.calorieCycling}
+              weeklyBudget={summaryData?.weeklyCalorieBudget}
               breastfeeding={summaryData?.breastfeeding}
+              workoutRefuel={workoutRefuel}
             />
           </div>
         </div>

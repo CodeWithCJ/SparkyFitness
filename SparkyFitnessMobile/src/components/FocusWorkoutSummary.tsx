@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { HEART_RATE_ZONE_COLORS } from '@workspace/shared';
 import { useCSSVariable } from 'uniwind';
 
+import { useWorkoutTableWidth } from '../hooks/useWorkoutTableWidth';
 import FocusEffortSlider from './FocusEffortSlider';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useHeartRateZoneColor } from '../hooks/useHeartRateZoneColor';
@@ -45,26 +46,28 @@ function Tile({
   value,
   label,
   color,
+  width,
+  fitValue,
 }: {
   value: string;
   label: string;
   color?: string;
+  width: string;
+  fitValue: boolean;
 }) {
   return (
-    <View className="flex-1 items-center rounded-[14px] bg-raised px-1 py-2.5">
+    <View
+      className={`${width} items-center justify-between rounded-[14px] bg-raised px-1 py-2.5`}
+    >
       <Text
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        maxFontSizeMultiplier={1.1}
-        className="text-[22px] font-bold text-text-primary"
+        numberOfLines={fitValue ? 1 : undefined}
+        adjustsFontSizeToFit={fitValue}
+        className="text-center text-[22px] font-bold text-text-primary"
         style={{ fontVariant: ['tabular-nums'], ...(color ? { color } : null) }}
       >
         {value}
       </Text>
-      <Text
-        maxFontSizeMultiplier={1.1}
-        className="text-[11px] font-bold uppercase tracking-wide text-text-secondary"
-      >
+      <Text className="text-center text-[11px] font-bold uppercase tracking-wide text-text-secondary">
         {label}
       </Text>
     </View>
@@ -92,6 +95,17 @@ function FocusWorkoutSummary({
 }: Props) {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
+  const { effectiveWidth, fontScale, onLayout } = useWorkoutTableWidth();
+  const fourColumns = effectiveWidth >= (fontScale <= 1.15 ? 250 : 400);
+  const tileLayout = {
+    width: fourColumns
+      ? 'w-[22%] grow'
+      : effectiveWidth >= 200
+        ? 'w-[48%]'
+        : 'w-full',
+    // Fit long values such as "12,450 lbs" on phones without undoing large text.
+    fitValue: fourColumns && fontScale <= 1.15,
+  };
   const avgBpm = heartRate != null ? Math.round(heartRate.avgBpm) : null;
   const zoneColor = useHeartRateZoneColor(avgBpm);
   const [heartRateColor] = useCSSVariable(['--color-heart-rate']) as string[];
@@ -116,10 +130,7 @@ function FocusWorkoutSummary({
     <View className="gap-3.5">
       <View className="items-center">
         <View className="max-w-full rounded-full bg-raised px-5 py-2.5">
-          <Text
-            numberOfLines={1}
-            className="text-[17px] font-bold text-text-primary"
-          >
+          <Text className="text-center text-[17px] font-bold text-text-primary">
             {sessionName}
           </Text>
         </View>
@@ -140,16 +151,23 @@ function FocusWorkoutSummary({
         </Text>
       </View>
 
-      <View className="flex-row gap-2">
+      <View
+        testID="focus-summary-grid"
+        onLayout={onLayout}
+        className="flex-row flex-wrap justify-between gap-2"
+      >
         <Tile
+          {...tileLayout}
           label={t('workoutComplete.focus.time', { defaultValue: 'Time' })}
           value={durationMinutes > 0 ? formatDuration(durationMinutes) : '—'}
         />
         <Tile
+          {...tileLayout}
           label={t('workoutComplete.stats.volume', { defaultValue: 'Volume' })}
           value={volumeText}
         />
         <Tile
+          {...tileLayout}
           label={energyUnitLabel(energyUnit, t).toUpperCase()}
           value={
             caloriesKcal != null && caloriesKcal > 0
@@ -158,6 +176,7 @@ function FocusWorkoutSummary({
           }
         />
         <Tile
+          {...tileLayout}
           label={t('workoutComplete.focus.avgBpm', { defaultValue: 'Avg bpm' })}
           value={avgBpm != null ? formatLocalizedNumber(avgBpm) : '—'}
           color={avgBpm != null ? (zoneColor ?? heartRateColor) : undefined}
@@ -177,11 +196,7 @@ function FocusWorkoutSummary({
               />
             ))}
           </View>
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            className="flex-1 text-[12px] text-text-secondary"
-          >
+          <Text className="flex-1 text-[12px] text-text-secondary">
             {t('workoutComplete.focus.zoneLegend', {
               defaultValue: 'Heart rate takes its zone colour (Zone 1–5)',
             })}
@@ -218,15 +233,15 @@ function FocusWorkoutSummary({
               {presetOffer.changes.join(' ')}
             </Text>
           )}
-          <View className="flex-row gap-3">
+          <View className="flex-row flex-wrap gap-3">
             <Pressable
               testID="focus-summary-update-preset"
               onPress={presetOffer.onUpdate}
               disabled={presetOffer.updating}
               accessibilityRole="button"
-              className={`h-12 flex-1 items-center justify-center rounded-full bg-accent-fill active:opacity-80 ${presetOffer.updating ? 'opacity-60' : ''}`}
+              className={`min-h-12 grow shrink basis-auto items-center justify-center rounded-full px-3 py-2 bg-accent-fill active:opacity-80 ${presetOffer.updating ? 'opacity-60' : ''}`}
             >
-              <Text className="text-[17px] font-bold text-white">
+              <Text className="text-center text-[17px] font-bold text-white">
                 {t('workoutComplete.actions.update', {
                   defaultValue: 'Update',
                 })}
@@ -237,9 +252,9 @@ function FocusWorkoutSummary({
               onPress={presetOffer.onKeep}
               disabled={presetOffer.updating}
               accessibilityRole="button"
-              className="h-12 flex-1 items-center justify-center rounded-full bg-raised active:opacity-70"
+              className="min-h-12 grow shrink basis-auto items-center justify-center rounded-full px-3 py-2 bg-raised active:opacity-70"
             >
-              <Text className="text-[17px] font-bold text-text-primary">
+              <Text className="text-center text-[17px] font-bold text-text-primary">
                 {t('workoutComplete.focus.keepOriginal', {
                   defaultValue: 'Keep original',
                 })}

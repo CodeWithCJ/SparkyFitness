@@ -3,7 +3,7 @@ import {
   getChatMcpServers,
   updateChatMcpServers,
 } from '../services/chatMcpService.js';
-import express from 'express';
+import express, { type Request } from 'express';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 // @ts-expect-error multer does not ship TypeScript declarations in this package.
 import multer from 'multer';
@@ -15,7 +15,10 @@ import { pipeUIMessageStreamToResponse } from 'ai';
 // comment every 15 s keeps the connection busy; clients skip comment lines.
 export const CHAT_STREAM_KEEP_ALIVE_MS = 15_000;
 import { authenticate } from '../middleware/authMiddleware.js';
+import onBehalfOfMiddleware from '../middleware/onBehalfOfMiddleware.js';
 import { getClientIp } from '../utils/clientIp.js';
+import { describeError } from '../utils/errors.js';
+import { log } from '../config/logging.js';
 import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
 import {
@@ -25,6 +28,7 @@ import {
 import {
   cancelChatTurn,
   getChatTurnStatus,
+  isOwnChat,
   markChatTurnFailed,
 } from '../models/chatRepository.js';
 import chatService, {
@@ -150,6 +154,20 @@ const writeModeRateLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
 });
+
+// An app that waits for an answer asks every second or two, and a household may
+// share one address. Sending has its own limit, so that this never uses it up.
+const conversationLimit = {
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => ipKeyGenerator(getClientIp(req)),
+  // The apps show `error` to the person.
+  message: { error: 'Too many requests. Please try again later.' },
+};
+const readRateLimiter = rateLimit(conversationLimit);
+const sendRateLimiter = rateLimit(conversationLimit);
 
 /**
  * @swagger
@@ -366,6 +384,10 @@ router.post(
  *               service_config_id:
  *                 type: string
  *                 format: uuid
+ *               chatId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: The chat to save to; leave out for the original chat.
  *               action:
  *                 type: string
  *                 enum: [save_ai_service_settings]
@@ -481,6 +503,8 @@ router.post('/', authenticate, async (req, res, next) => {
       );
       return res.status(200).json(result);
     }
+    const chat = await chatIdFor(req, res, req.body?.chatId, coachId.data);
+    if (!chat) return;
     const isAdmin = await resolveIsAdmin(req.user, req.authenticatedUserId);
     const {
       content,
@@ -496,7 +520,8 @@ router.post('/', authenticate, async (req, res, next) => {
       typeof req.body?.conversationId === 'string'
         ? req.body.conversationId
         : undefined,
-      coachId.data
+      coachId.data,
+      chat.chatId
     );
     return res.status(200).json({ content, action: actionType, executedTools });
   } catch (error) {
@@ -551,8 +576,34 @@ router.post('/', authenticate, async (req, res, next) => {
   }
 });
 // The coach whose thread a request is about; absent for the main Sparky chat.
-const coachIdSchema = z.uuid().optional();
+// Messages hold the ID as text, in lower case.
+const coachIdSchema = z.uuid().toLowerCase().optional();
 const coachIdFrom = (value: unknown) => coachIdSchema.safeParse(value);
+
+// The chat a request names; absent for the original chat. Answers the request
+// itself and returns null when the chat cannot be used.
+const chatIdSchema = z.uuid().toLowerCase().optional();
+async function chatIdFor(
+  req: express.Request,
+  res: express.Response,
+  value: unknown,
+  coachId?: string
+): Promise<{ chatId?: string } | null> {
+  const parsed = chatIdSchema.safeParse(value);
+  if (!parsed.success || (parsed.data && coachId)) {
+    res.status(400).json({ error: 'Invalid chat.' });
+    return null;
+  }
+  const chatId = parsed.data;
+  if (
+    chatId &&
+    !(await isOwnChat(chatId, req.authenticatedUserId, req.userId))
+  ) {
+    res.status(404).json({ error: 'Chat not found.' });
+    return null;
+  }
+  return { chatId };
+}
 
 const chatTurns = new ChatTurnStreams();
 const turnParams = z.object({ turnId: z.uuid() });
@@ -656,136 +707,244 @@ async function sendChatTurn(
   if (status && typeof status === 'object' && 'error' in status) {
     return res.status(422).json({ error: status.error });
   }
-  if (status === 'pending') return res.set('Retry-After', '2').sendStatus(503);
+  if (status === 'pending') {
+    // The second header tells this from the 503 of a proxy or a maintenance page.
+    return res
+      .set({ 'Retry-After': '2', 'X-Turn-State': 'pending' })
+      .sendStatus(503);
+  }
   if (status === 'gone') return res.sendStatus(410);
   return res.sendStatus(404);
 }
 
-router.get('/turns/:turnId/stream', authenticate, async (req, res) => {
-  const parsed = turnParams.safeParse(req.params);
-  if (!parsed.success) return res.sendStatus(400);
-  const { turnId } = parsed.data;
-  const key = turnRowId(req.authenticatedUserId, req.userId, turnId);
-  const replay = await chatTurns.open(key, req.authenticatedUserId);
-  return sendChatTurn(res, key, req.authenticatedUserId, replay);
-});
-
-router.post('/turns/:turnId/stop', authenticate, async (req, res) => {
-  const parsed = turnParams.safeParse(req.params);
-  if (!parsed.success) return res.sendStatus(400);
-  const actor = req.authenticatedUserId;
-  const { turnId } = parsed.data;
-  const key = turnRowId(actor, req.userId, turnId);
-  await cancelChatTurn(key, actor, req.userId, turnId);
-  chatTurns.stop(key);
-  return res.sendStatus(204);
-});
-
-router.post('/stream', authenticate, async (req, res, next) => {
-  const { messages, service_config_id, turnId } = req.body;
-  const toolCategories = normalizeChatToolCategories(req.body?.toolCategories);
-  const capability = chatApprovalCapabilitySchema.safeParse(req.body);
-  if (!capability.success)
-    return res.status(400).json({ error: 'Invalid approval capability.' });
-  const coachId = coachIdFrom(req.body?.coachId);
-  if (!coachId.success) {
-    return res.status(400).json({ error: 'Invalid coach.' });
+// These take the profile the thread belongs to from the app, if it names one:
+// after a switch in another tab the session's own would be the wrong one.
+router.get(
+  '/turns/:turnId/stream',
+  readRateLimiter,
+  authenticate,
+  onBehalfOfMiddleware,
+  async (req, res) => {
+    const parsed = turnParams.safeParse(req.params);
+    if (!parsed.success) return res.sendStatus(400);
+    const { turnId } = parsed.data;
+    const key = turnRowId(req.authenticatedUserId, req.userId, turnId);
+    const replay = await chatTurns.open(key, req.authenticatedUserId);
+    return sendChatTurn(res, key, req.authenticatedUserId, replay);
   }
-  const conversationId =
-    typeof req.body.conversationId === 'string'
-      ? req.body.conversationId
-      : undefined;
-  if (turnId !== undefined && !turnRequest.safeParse(req.body).success) {
-    return res.status(400).json({
-      error:
-        'A resumable turn requires a UUID, a prompt or approval response, and a service configuration.',
-    });
+);
+
+router.post(
+  '/turns/:turnId/stop',
+  sendRateLimiter,
+  authenticate,
+  onBehalfOfMiddleware,
+  async (req, res) => {
+    const parsed = turnParams.safeParse(req.params);
+    if (!parsed.success) return res.sendStatus(400);
+    const actor = req.authenticatedUserId;
+    const { turnId } = parsed.data;
+    const key = turnRowId(actor, req.userId, turnId);
+    await cancelChatTurn(key, actor, req.userId, turnId);
+    chatTurns.stop(key);
+    return res.sendStatus(204);
   }
-  try {
-    // Refuse a coach that is not the person's before a turn is claimed.
-    if (coachId.data) {
-      await getCoachChatContext(
-        req.userId,
-        req.authenticatedUserId,
-        coachId.data
-      );
+);
+
+/**
+ * @swagger
+ * /chat/stream:
+ *   post:
+ *     summary: Send a chat message and stream the answer
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [messages, service_config_id]
+ *             properties:
+ *               messages:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *               service_config_id:
+ *                 type: string
+ *                 format: uuid
+ *               chatId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: The chat to save to; leave out for the original chat. Not with coachId.
+ *               coachId:
+ *                 type: string
+ *                 format: uuid
+ *               conversationId:
+ *                 type: string
+ *               turnId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Lets the answer be picked up again after a dropped connection. The last message must then be the prompt or an answered approval.
+ *               approvals:
+ *                 type: boolean
+ *                 description: Whether the app can show approval cards.
+ *               toolCategories:
+ *                 type: array
+ *                 description: Limits the tools to these categories; leave out to let the server choose.
+ *                 items:
+ *                   type: string
+ *                   enum: [food, exercise, checkin, goals, reports, coaching, vision, profile, medications]
+ *     responses:
+ *       200:
+ *         description: The answer, as an event stream.
+ *         content:
+ *           text/event-stream:
+ *             schema:
+ *               type: string
+ *       400:
+ *         description: Invalid chat, coach, approval setting or turn.
+ *       404:
+ *         description: Chat or turn not found.
+ *       410:
+ *         description: The turn was stopped, or its answer is already saved.
+ *       422:
+ *         description: The turn failed.
+ *       429:
+ *         description: Too many active turns; try again after Retry-After.
+ *       500:
+ *         description: Server error.
+ *       503:
+ *         description: With X-Turn-State pending, the turn is still running; try again after Retry-After.
+ */
+router.post(
+  '/stream',
+  sendRateLimiter,
+  authenticate,
+  onBehalfOfMiddleware,
+  async (req, res, next) => {
+    const { messages, service_config_id, turnId } = req.body;
+    const toolCategories = normalizeChatToolCategories(
+      req.body?.toolCategories
+    );
+    const capability = chatApprovalCapabilitySchema.safeParse(req.body);
+    if (!capability.success)
+      return res.status(400).json({ error: 'Invalid approval capability.' });
+    const coachId = coachIdFrom(req.body?.coachId);
+    if (!coachId.success) {
+      return res.status(400).json({ error: 'Invalid coach.' });
     }
-    const isAdmin = await resolveIsAdmin(req.user, req.authenticatedUserId);
-    const generate = (signal?: AbortSignal, key?: string) =>
-      chatService.processChatMessageStream(
-        messages,
-        service_config_id,
-        req.userId,
-        req.authenticatedUserId,
-        isAdmin,
-        toolCategories,
-        conversationId,
-        capability.data.approvals,
-        turnId,
-        signal,
-        key,
-        coachId.data
-      );
-    if (turnId) {
-      const key = turnRowId(req.authenticatedUserId, req.userId, turnId);
-      let claimed = false;
-      const fail = async (message: string) => {
-        if (!claimed) return;
-        if (await markChatTurnFailed(key, req.authenticatedUserId, message))
-          return { error: message };
-        // A guarded write can lose to Stop or to the approval settlement.
-        const state = await getChatTurnStatus(
-          key,
-          req.authenticatedUserId,
-          CHAT_REQUEST_TIMEOUT_MS
-        );
-        return state === 'cancelled' || typeof state === 'object'
-          ? state
-          : undefined;
-      };
-      const replay = await chatTurns.open(key, req.authenticatedUserId, {
-        timeoutMs: CHAT_REQUEST_TIMEOUT_MS,
-        fail,
-        start: async (signal, deadline) => {
-          claimed = await claimChatTurn(
-            key,
-            turnId,
-            messages.at(-1),
-            req.authenticatedUserId,
-            req.userId,
-            conversationId,
-            deadline,
-            coachId.data
-          );
-          if (!claimed) return null;
-          if (signal.aborted) {
-            // A slow database claim may return after the deadline.
-            await fail(chatTurnFailure(signal));
-            return null;
-          }
-          const { stream } = await generate(signal, key);
-          if (signal.aborted) {
-            await stream.cancel(signal.reason);
-            return null;
-          }
-          return stream;
-        },
+    const conversationId =
+      typeof req.body.conversationId === 'string'
+        ? req.body.conversationId
+        : undefined;
+    if (turnId !== undefined && !turnRequest.safeParse(req.body).success) {
+      return res.status(400).json({
+        error:
+          'A resumable turn requires a UUID, a prompt or approval response, and a service configuration.',
       });
-      return sendChatTurn(res, key, req.authenticatedUserId, replay);
     }
-    const { stream } = await generate();
-    pipeUIMessageStreamToResponse({
-      response: res,
-      stream,
-      keepAliveMs: CHAT_STREAM_KEEP_ALIVE_MS,
-    });
-  } catch (error) {
-    if (error instanceof CoachChatError) {
-      return res.status(400).json({ error: error.message });
+    try {
+      // Refuse a chat or coach that is not the person's before a turn is claimed.
+      const chat = await chatIdFor(req, res, req.body.chatId, coachId.data);
+      if (!chat) return;
+      if (coachId.data) {
+        await getCoachChatContext(
+          req.userId,
+          req.authenticatedUserId,
+          coachId.data
+        );
+      }
+      const isAdmin = await resolveIsAdmin(req.user, req.authenticatedUserId);
+      const generate = (signal?: AbortSignal, key?: string) =>
+        chatService.processChatMessageStream(
+          messages,
+          service_config_id,
+          req.userId,
+          req.authenticatedUserId,
+          isAdmin,
+          toolCategories,
+          conversationId,
+          capability.data.approvals,
+          turnId,
+          signal,
+          key,
+          coachId.data,
+          chat.chatId
+        );
+      if (turnId) {
+        const key = turnRowId(req.authenticatedUserId, req.userId, turnId);
+        let claimed = false;
+        const fail = async (message: string) => {
+          if (!claimed) return;
+          if (await markChatTurnFailed(key, req.authenticatedUserId, message))
+            return { error: message };
+          // A guarded write can lose to Stop or to the approval settlement.
+          const state = await getChatTurnStatus(
+            key,
+            req.authenticatedUserId,
+            CHAT_REQUEST_TIMEOUT_MS
+          );
+          return state === 'cancelled' || typeof state === 'object'
+            ? state
+            : undefined;
+        };
+        const replay = await chatTurns.open(key, req.authenticatedUserId, {
+          timeoutMs: CHAT_REQUEST_TIMEOUT_MS,
+          fail,
+          start: async (signal, deadline) => {
+            claimed = await claimChatTurn(
+              key,
+              turnId,
+              messages.at(-1),
+              req.authenticatedUserId,
+              req.userId,
+              conversationId,
+              deadline,
+              coachId.data,
+              chat.chatId
+            );
+            if (!claimed) return null;
+            if (signal.aborted) {
+              // A slow database claim may return after the deadline.
+              await fail(chatTurnFailure(signal));
+              return null;
+            }
+            const { stream } = await generate(signal, key);
+            if (signal.aborted) {
+              await stream.cancel(signal.reason);
+              return null;
+            }
+            return stream;
+          },
+        });
+        return sendChatTurn(res, key, req.authenticatedUserId, replay);
+      }
+      const { stream } = await generate();
+      // Unhandled, a failed save (the chat was deleted) would stop the server.
+      pipeUIMessageStreamToResponse({
+        response: res,
+        stream,
+        keepAliveMs: CHAT_STREAM_KEEP_ALIVE_MS,
+      }).catch((error: unknown) =>
+        log('error', 'Could not finish a chat answer:', describeError(error))
+      );
+    } catch (error) {
+      if (error instanceof CoachChatError) {
+        return res.status(400).json({ error: error.message });
+      }
+      // The chat was deleted after chatIdFor checked it.
+      if (
+        (error as { constraint?: unknown } | null)?.constraint ===
+        'sparky_chat_history_chat_fkey'
+      ) {
+        return res.status(404).json({ error: 'Chat not found.' });
+      }
+      next(error);
     }
-    next(error);
   }
-});
+);
 /**
  * @swagger
  * /chat/clear-old-history:
@@ -1119,41 +1278,61 @@ router.delete(
  *     tags: [AI & Insights]
  *     security:
  *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: chatId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: The chat to read; leave out for the original chat.
  *     responses:
  *       200:
  *         description: Chat history.
+ *       400:
+ *         description: Invalid chat or coach.
  *       403:
  *         description: Forbidden.
+ *       404:
+ *         description: Chat not found.
  *       500:
  *         description: Server error.
  */
-router.get('/sparky-chat-history', authenticate, async (req, res, next) => {
-  try {
-    // The signed-in person's conversation in the account they are working in.
-    const coachId = coachIdFrom(req.query.coachId);
-    if (!coachId.success) {
-      return res.status(400).json({ error: 'Invalid coach.' });
-    }
-    if (coachId.data && req.userId !== req.authenticatedUserId) {
-      return res
-        .status(403)
-        .json({ error: 'Coaches are only for the account owner.' });
-    }
-    const history = await chatService.getSparkyChatHistory(
-      req.authenticatedUserId,
-      req.userId,
-      coachId.data ?? null
-    );
-    res.status(200).json(history);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
+router.get(
+  '/sparky-chat-history',
+  readRateLimiter,
+  authenticate,
+  onBehalfOfMiddleware,
+  async (req, res, next) => {
+    try {
+      // The signed-in person's conversation in the account they are working in.
+      const coachId = coachIdFrom(req.query.coachId);
+      if (!coachId.success) {
+        return res.status(400).json({ error: 'Invalid coach.' });
+      }
+      if (coachId.data && req.userId !== req.authenticatedUserId) {
+        return res
+          .status(403)
+          .json({ error: 'Coaches are only for the account owner.' });
+      }
+      const chat = await chatIdFor(req, res, req.query.chatId, coachId.data);
+      if (!chat) return;
+      const history = await chatService.getSparkyChatHistory(
+        req.authenticatedUserId,
+        req.userId,
+        coachId.data ?? null,
+        chat.chatId
+      );
+      res.status(200).json(history);
+    } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
+      if (error.message.startsWith('Forbidden')) {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(403).json({ error: error.message });
+      }
+      next(error);
     }
-    next(error);
   }
-});
+);
 /**
  * @swagger
  * /chat/sparky-chat-history/entry/{id}:

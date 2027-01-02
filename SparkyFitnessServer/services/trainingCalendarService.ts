@@ -5,6 +5,7 @@ import {
   loadPlannedTraining,
 } from './plannedTrainingService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { getRecordedTimeOffDays } from './trainingBreakService.js';
 import { log } from '../config/logging.js';
 import {
   addDays,
@@ -58,7 +59,13 @@ async function getTrainingCalendar(
         timezone
       ),
     ]);
-    const { matched, floors } = training;
+    const { matched, floors, pauses } = training;
+    // Someone viewing for the owner gets the dates as recorded, not the
+    // extension of a sick break that would show its reason.
+    const shownPauses =
+      authenticatedUserId === targetUserId
+        ? pauses
+        : await getRecordedTimeOffDays(targetUserId, today);
     const conflicts = detectTrainingConflicts(training.slots, {
       today,
       firstDayOfWeek,
@@ -79,6 +86,11 @@ async function getTrainingCalendar(
       start,
       end,
       today,
+      timeOff: shownPauses.filter(
+        (pause) =>
+          compareDays(pause.start, end) <= 0 &&
+          (pause.end === null || compareDays(pause.end, start) >= 0)
+      ),
       planned,
       completed,
       conflicts,

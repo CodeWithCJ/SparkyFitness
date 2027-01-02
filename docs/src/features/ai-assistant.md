@@ -7,9 +7,33 @@ Ask for a food, a workout, a measurement or an opinion on your data in plain wor
 1. Press the chat button in the bottom right corner, on any page.
 2. Type the request, or press the microphone and speak it.
 3. Read the answer. New entries are saved right away; before anything is replaced or deleted, choose **Allow** or **Deny** on the card.
-4. Press the trash icon to clear the thread.
+4. Press **New** to start another chat. The name beside it shows your earlier ones.
 
 If the reply says no AI service is set, check **Settings → Developer & Integrations → AI Service** for an active provider; that is the one thing to check.
+
+### Your chats
+
+The website and the app show the same chats, and Sparky opens the one you used last. A chat is named after its first message until you rename it.
+
+| Control | What it does |
+| --- | --- |
+| The chat's name | Lists your chats, the one used last first |
+| **New** | Opens an empty chat. It is saved with its first message |
+| **⋯** on a chat | **Rename** or **Delete** |
+| **Rename** | Opens a box with the chat's name |
+| **Chat name** | The name to give the chat |
+| **Save** | Keeps the new name |
+| **Cancel** in the rename box | Keeps the old name |
+| **Delete** | Asks whether to delete the chat |
+| **Delete** in the question | Removes the chat and its messages for good |
+| **Cancel** in the question | Keeps the chat |
+| Trash icon | Asks whether to delete the open chat, or in a coach's thread whether to clear it |
+| **Clear** in a coach's thread | Deletes the messages with that coach. The coach and its settings stay |
+| **Cancel** in a coach's thread | Keeps the messages |
+
+You can open another chat, or close Sparky, while an answer is being written. Sparky finishes it, and it is there when you come back. The stop button ends the answer and keeps what was written so far.
+
+What you typed but did not send stays with its chat while you look at another one. Reloading the page, or leaving Sparky in the app, discards it.
 
 ### Core AI Features
 
@@ -28,12 +52,13 @@ If the reply says no AI service is set, check **Settings → Developer & Integra
 - **Image Upload**: Send photos for food analysis
 - **Meal description**: Describe a meal in words (or dictate it on mobile) and review the estimate card before logging. See [Food Search](/features/food/food-search#describe-a-meal)
 - **Text Input**: Natural language food descriptions, questions, and commands
-- **History**: Persistent chat conversation history with session grouping
+- **History**: Every chat is kept until you delete it. See [Your chats](#your-chats)
 - **Metadata Storage**: Stores structured data like food options, exercise suggestions within chat history
 - **Settings**: Direct access to AI service configuration
 - **Chatbot tools** (web): choose which kinds of tools the assistant may use. While Medications is turned off on the website (**Settings → Features**), its chip is left out, with one "Some features are turned off · Manage" line. Only the chip leaves: your selection stays as it was, and turning Medications off does not take the assistant's medication tools away
 
 - **AI Coaches** (web): coaches that check your data at your chosen times and leave a short message in their own thread of this chat (website and app). See [AI Coaches](/features/ai-coaches). While Coaches are on, what you saved in **About me** (diet, foods to avoid, tone) is also shared with normal Sparky chat.
+- **Message timestamps**: shows the date and time on Sparky chat and coach messages (on by default). Turn **Show message timestamps** off per device in **Settings → Developer & Integrations → AI Service** on the web or **Settings → AI** in the mobile app.
 
 ### Choosing and adding AI services
 
@@ -220,8 +245,8 @@ Small local models (roughly 3B–8B, e.g. an 8 GB Mac) can drive the chatbot's t
 1. **Raise Ollama's context window.** Ollama defaults to a 4096-token context and **silently truncates** anything longer — which chops the tool definitions and system prompt mid-way and produces wrong or malformed tool calls. Raise it before anything else:
    - Set `OLLAMA_CONTEXT_LENGTH=16384` on the Ollama server (e.g. `launchctl setenv OLLAMA_CONTEXT_LENGTH 16384` on macOS, then restart Ollama), **or**
    - Bake `PARAMETER num_ctx 16384` into a Modelfile (`ollama create my-model -f Modelfile`) and point the service at that model.
-   - On an 8 GB machine, start at `8192` — context uses VRAM — and only go higher if responses stay fast.
-2. **Use the `core` tool profile.** When you add an Ollama service, SparkyFitness now preselects the **core** tool profile (in the service's settings). Core exposes the everyday logging tools plus goals (~20 tools) instead of the full ~35, which small models select from far more reliably and which fits a smaller context window. Pick **full** only on a strong local machine with a raised context window.
+   - On an 8 GB machine, start at `12288` — context uses VRAM — and only go higher if responses stay fast. At `8192` there is little room left for the conversation.
+2. **Use the `core` tool profile.** When you add an Ollama service, SparkyFitness now preselects the **core** tool profile (in the service's settings). Core exposes the everyday logging tools plus goals (~20 tools) instead of the full ~35, which small models select from far more reliably and which fits a smaller context window. It also gives the model shorter versions of the food and exercise tools. A request to log food or a workout is about 5,000 to 6,500 tokens before any conversation, so use a context window of 16384, or at least 12288; with the default 4096 it is still cut off. Renaming, merging or editing saved foods, exercises, meals and workout presets is not offered in core: do it in the app, or use **full**. A food created in core chat has no barcode, vitamins, minerals or other detailed label values either. Let chat choose its tools itself (**Clear all** under **Chatbot tools**), because picking categories by hand sends every tool in them. Pick **full** only on a strong local machine with a raised context window.
 
 The server logs a warning when an Ollama service runs the `full` profile, since that combination most often overflows the default context. Also prefer models trained for tool calling (e.g. `qwen2.5:7b-instruct`, `llama3.1:8b`) — plain small chat models make unreliable tool calls.
 

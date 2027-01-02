@@ -13,6 +13,8 @@ import {
   useUpdateExerciseEntriesSnapshotMutation,
 } from '@/hooks/Exercises/useExercises';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useExerciseEquipmentLinkChoice } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
+import { useSubmitGuard } from '@/hooks/useSubmitGuard';
 import { useAuth } from '@/hooks/useAuth';
 import {
   isExerciseDistanceUnit,
@@ -32,6 +34,8 @@ export function useEditExerciseForm() {
   const { mutateAsync: createExercise } = useCreateExerciseMutation();
   const { mutateAsync: updateExerciseEntriesSnapshot } =
     useUpdateExerciseEntriesSnapshotMutation();
+  // The bar or plate-loaded machine the plate calculator loads for it.
+  const equipmentLink = useExerciseEquipmentLinkChoice();
 
   // Dialog open state. 'duplicate' reuses the edit form, seeded from an
   // existing exercise, but saves a new custom exercise instead of updating.
@@ -90,6 +94,7 @@ export function useEditExerciseForm() {
   const openEditDialog = (exercise: ExerciseInterface) => {
     setDialogMode('edit');
     setSelectedExercise(exercise);
+    equipmentLink.edit(exercise.id);
     setEditExerciseName(exercise.name);
     setEditExerciseCategory(exercise.category || 'general');
     // Edit seeds a concrete modality so a later category change cannot
@@ -160,7 +165,11 @@ export function useEditExerciseForm() {
     setEditExerciseName(`${exercise.name} ${copySuffix}`.trim());
   };
 
-  const handleEditExercise = async () => {
+  const { isSubmitting, run: runSubmit } = useSubmitGuard();
+
+  const handleEditExercise = () => runSubmit(editExercise);
+
+  const editExercise = async () => {
     if (!selectedExercise) return;
     try {
       const formData = new FormData();
@@ -208,7 +217,8 @@ export function useEditExerciseForm() {
         newExerciseImageFiles.forEach((file) =>
           formData.append('images', file)
         );
-        await createExercise(formData);
+        const copy = await createExercise(formData);
+        if (copy?.id) await equipmentLink.copyTo(copy.id);
         setIsEditDialogOpen(false);
         setSelectedExercise(null);
         setNewExerciseImageFiles([]);
@@ -220,6 +230,7 @@ export function useEditExerciseForm() {
       newExerciseImageFiles.forEach((file) => formData.append('images', file));
 
       await updateExercise({ id: selectedExercise.id, payload: formData });
+      await equipmentLink.save(selectedExercise.id);
 
       if (user?.id === selectedExercise.user_id) {
         setSyncExerciseId(selectedExercise.id);
@@ -300,6 +311,7 @@ export function useEditExerciseForm() {
     dialogMode,
     openEditDialog,
     openDuplicateDialog,
+    equipmentLink,
     showSyncConfirmation,
     setShowSyncConfirmation,
     handleSyncConfirmation,
@@ -340,6 +352,7 @@ export function useEditExerciseForm() {
     draggedImageIndex,
     setDraggedImageIndex,
     handleEditExercise,
+    isSubmitting,
     handleDrop,
     handleImageFileChange,
     removeExistingImage,

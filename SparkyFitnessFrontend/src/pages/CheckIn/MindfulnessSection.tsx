@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Card,
@@ -55,6 +55,9 @@ import {
   useUpdateMindfulnessSessionMutation,
   useDeleteMindfulnessSessionMutation,
 } from '@/hooks/CheckIn/useMindfulness';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
+import { BreathingPacer } from './BreathingPacer';
+import { sessionBreathPatternLabel } from './breathingPatternLabels';
 import type {
   CreateMindfulnessSessionBody,
   MindfulnessSessionResponse,
@@ -64,34 +67,11 @@ interface MindfulnessSectionProps {
   selectedDate: string;
 }
 
-const BREATHING_PATTERNS = {
-  box: {
-    inhale: 4,
-    hold1: 4,
-    exhale: 4,
-    hold2: 4,
-  },
-  relax: {
-    inhale: 4,
-    hold1: 7,
-    exhale: 8,
-    hold2: 0,
-  },
-  coherence: {
-    inhale: 5,
-    hold1: 0,
-    exhale: 5,
-    hold2: 0,
-  },
-};
-
-type BreathingPatternKey = keyof typeof BREATHING_PATTERNS;
-type BreathPhase = 'Inhale' | 'Hold' | 'Exhale' | 'Rest';
-
 export const MindfulnessSection: React.FC<MindfulnessSectionProps> = ({
   selectedDate,
 }) => {
   const { t } = useTranslation();
+  const { activeUserId } = useActiveUser();
   const { data: summary, isLoading } = useMindfulnessDaySummary(selectedDate);
   const { mutateAsync: createSession, isPending: isCreating } =
     useCreateMindfulnessSessionMutation();
@@ -119,105 +99,10 @@ export const MindfulnessSection: React.FC<MindfulnessSectionProps> = ({
   const [formHrEnd, setFormHrEnd] = useState('');
   const [formHrv, setFormHrv] = useState('');
 
-  // Breathing Pacer State
-  const [patternKey, setPatternKey] = useState<BreathingPatternKey>('box');
-  const [isBreathingActive, setIsBreathingActive] = useState(false);
-  const [breathPhase, setBreathPhase] = useState<BreathPhase>('Inhale');
-  const [phaseSecondsLeft, setPhaseSecondsLeft] = useState(4);
-  const [breathElapsed, setBreathElapsed] = useState(0);
-  const breathPhaseRef = useRef<BreathPhase>('Inhale');
-  useEffect(() => {
-    breathPhaseRef.current = breathPhase;
-  });
-
   // Meditation Timer State
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [timerTargetSeconds, setTimerTargetSeconds] = useState(600); // 10 min default
   const [timerElapsed, setTimerElapsed] = useState(0);
-
-  const getPatternName = (key: BreathingPatternKey) => {
-    switch (key) {
-      case 'box':
-        return t('mindfulness.pacer.boxName', 'Box Breathing');
-      case 'relax':
-        return t('mindfulness.pacer.relaxName', '4-7-8 Relaxation');
-      case 'coherence':
-        return t('mindfulness.pacer.coherenceName', 'Coherent Resonance');
-    }
-  };
-
-  const getPatternDesc = (key: BreathingPatternKey) => {
-    switch (key) {
-      case 'box':
-        return t('mindfulness.pacer.boxDesc', 'Focus & Stress Relief');
-      case 'relax':
-        return t('mindfulness.pacer.relaxDesc', 'Deep Calm & Sleep Prep');
-      case 'coherence':
-        return t('mindfulness.pacer.coherenceDesc', 'HRV Maximization');
-    }
-  };
-
-  const getPhaseName = (phase: BreathPhase) => {
-    switch (phase) {
-      case 'Inhale':
-        return t('mindfulness.pacer.inhale', 'Inhale');
-      case 'Hold':
-        return t('mindfulness.pacer.hold', 'Hold');
-      case 'Exhale':
-        return t('mindfulness.pacer.exhale', 'Exhale');
-      case 'Rest':
-        return t('mindfulness.pacer.rest', 'Rest');
-    }
-  };
-
-  // Breathing interval loop (ref-based phase tracking avoids drift and interval teardown churn)
-  useEffect(() => {
-    if (!isBreathingActive) return;
-
-    const pattern = BREATHING_PATTERNS[patternKey];
-    const timer = setInterval(() => {
-      setBreathElapsed((prev) => prev + 1);
-
-      setPhaseSecondsLeft((prev) => {
-        if (prev <= 1) {
-          const currentPhase = breathPhaseRef.current;
-          let nextPhase: BreathPhase;
-          let nextDuration: number;
-
-          if (currentPhase === 'Inhale') {
-            if (pattern.hold1 > 0) {
-              nextPhase = 'Hold';
-              nextDuration = pattern.hold1;
-            } else {
-              nextPhase = 'Exhale';
-              nextDuration = pattern.exhale;
-            }
-          } else if (currentPhase === 'Hold') {
-            nextPhase = 'Exhale';
-            nextDuration = pattern.exhale;
-          } else if (currentPhase === 'Exhale') {
-            if (pattern.hold2 > 0) {
-              nextPhase = 'Rest';
-              nextDuration = pattern.hold2;
-            } else {
-              nextPhase = 'Inhale';
-              nextDuration = pattern.inhale;
-            }
-          } else {
-            nextPhase = 'Inhale';
-            nextDuration = pattern.inhale;
-          }
-
-          breathPhaseRef.current = nextPhase;
-          setBreathPhase(nextPhase);
-          return nextDuration;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [isBreathingActive, patternKey]);
 
   // Meditation Timer interval loop
   useEffect(() => {
@@ -235,29 +120,6 @@ export const MindfulnessSection: React.FC<MindfulnessSectionProps> = ({
 
     return () => clearInterval(interval);
   }, [isTimerRunning, timerTargetSeconds]);
-
-  const handleStartBreathing = () => {
-    const pattern = BREATHING_PATTERNS[patternKey];
-    breathPhaseRef.current = 'Inhale';
-    setBreathPhase('Inhale');
-    setPhaseSecondsLeft(pattern.inhale);
-    setBreathElapsed(0);
-    setIsBreathingActive(true);
-  };
-
-  const handleStopBreathing = async () => {
-    setIsBreathingActive(false);
-    if (breathElapsed > 0) {
-      await createSession({
-        entry_date: selectedDate,
-        duration_seconds: breathElapsed,
-        session_type: 'breathwork',
-        provider: 'manual',
-        notes: `${getPatternName(patternKey)} session`,
-      });
-      setBreathElapsed(0);
-    }
-  };
 
   const handleStopTimer = async () => {
     setIsTimerRunning(false);
@@ -443,94 +305,13 @@ export const MindfulnessSection: React.FC<MindfulnessSectionProps> = ({
         </Card>
       </div>
 
-      {/* Interactive Tool: Breathwork Pacer */}
-      {activeTool === 'breathe' && (
-        <Card className="border-blue-500/30 bg-blue-950/20 shadow-lg">
-          <CardHeader>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <CardTitle className="text-xl flex items-center gap-2">
-                  <Wind className="w-5 h-5 text-blue-400" />
-                  {getPatternName(patternKey)}
-                </CardTitle>
-                <CardDescription>{getPatternDesc(patternKey)}</CardDescription>
-              </div>
-
-              {!isBreathingActive && (
-                <div className="flex gap-2">
-                  {(
-                    Object.keys(
-                      BREATHING_PATTERNS
-                    ) as (keyof typeof BREATHING_PATTERNS)[]
-                  ).map((key) => (
-                    <Button
-                      key={key}
-                      size="sm"
-                      variant={patternKey === key ? 'secondary' : 'ghost'}
-                      onClick={() => setPatternKey(key)}
-                      className="text-xs"
-                    >
-                      {getPatternName(key).split(' ')[0]}
-                    </Button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </CardHeader>
-          <CardContent className="flex flex-col items-center justify-center py-8">
-            <div className="relative flex items-center justify-center w-52 h-52 mb-6">
-              <div
-                className={`absolute rounded-full border-2 border-blue-400/40 transition-all duration-1000 ease-in-out ${
-                  isBreathingActive && breathPhase === 'Inhale'
-                    ? 'w-48 h-48 bg-blue-500/20 scale-100'
-                    : isBreathingActive && breathPhase === 'Hold'
-                      ? 'w-48 h-48 bg-indigo-500/30 scale-100'
-                      : isBreathingActive && breathPhase === 'Exhale'
-                        ? 'w-24 h-24 bg-blue-500/10 scale-75'
-                        : 'w-32 h-32 bg-blue-500/10 scale-90'
-                }`}
-              />
-              <div className="z-10 text-center">
-                <p className="text-2xl font-bold tracking-wide text-foreground">
-                  {isBreathingActive
-                    ? getPhaseName(breathPhase)
-                    : t('mindfulness.pacer.ready', 'Ready')}
-                </p>
-                {isBreathingActive && (
-                  <p className="text-4xl font-extrabold text-blue-400 mt-1 font-mono">
-                    {phaseSecondsLeft}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4">
-              {!isBreathingActive ? (
-                <Button
-                  onClick={handleStartBreathing}
-                  className="bg-blue-600 hover:bg-blue-500 text-white px-8"
-                >
-                  <Play className="w-4 h-4 mr-2" />
-                  {t('mindfulness.pacer.begin', 'Begin Breathing')}
-                </Button>
-              ) : (
-                <Button
-                  onClick={handleStopBreathing}
-                  variant="destructive"
-                  className="px-8"
-                >
-                  <Pause className="w-4 h-4 mr-2" />
-                  {t(
-                    'mindfulness.pacer.complete2',
-                    'Complete ({{breathElapsed}})',
-                    { breathElapsed: formatSeconds(breathElapsed) }
-                  )}
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      {/* Stays mounted while hidden, so a run goes on behind Hide Pacer */}
+      {/* Keyed on the profile, so a draft or a run never carries over to another */}
+      <BreathingPacer
+        key={activeUserId}
+        selectedDate={selectedDate}
+        visible={activeTool === 'breathe'}
+      />
 
       {/* Interactive Tool: Meditation Timer */}
       {activeTool === 'timer' && (
@@ -686,6 +467,17 @@ export const MindfulnessSection: React.FC<MindfulnessSectionProps> = ({
                       <span className="font-medium text-foreground">
                         {formatDurationDisplay(session.duration_seconds)}
                       </span>
+
+                      {session.session_type === 'breathwork' &&
+                        session.breath_pattern && (
+                          <span className="flex items-center gap-1 text-blue-400 font-medium">
+                            <Wind className="w-3 h-3" />
+                            {sessionBreathPatternLabel(
+                              t,
+                              session.breath_pattern
+                            )}
+                          </span>
+                        )}
 
                       {session.heart_rate_avg != null && (
                         <span className="flex items-center gap-1 text-rose-500 font-medium">

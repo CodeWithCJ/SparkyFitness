@@ -1,9 +1,9 @@
 import {
   bodyRecordTime,
+  bodySlotEmpty,
   bodyValueForDay,
   bodyWriteSignature,
   checkInRowsByDate,
-  keysNamingTrackedRecords,
   matchesOtherAppValue,
 } from '../../../src/services/shared/bodyWriteback';
 import type { CheckInMeasurementRange } from '../../../src/types/measurements';
@@ -34,7 +34,48 @@ describe('bodyValueForDay', () => {
     expect(bodyValueForDay('boneMass', day)).toBe(3.1);
   });
 
-  it('turns body water into a mass using the same day weight', () => {
+  it('uses the mass paired with the original reading even after the daily weight changes', () => {
+    const day = row({
+      weight: 82,
+      body_water_percentage: 50,
+      body_water_mass_kg: 40,
+    });
+    expect(bodyValueForDay('bodyWaterMass', day)).toBe(40);
+    expect(
+      bodyValueForDay('bodyWaterMass', { ...day, body_water_mass_kg: null })
+    ).toBeNull();
+  });
+
+  it('needs no daily weight for a paired mass and requires a clear of both fields to delete it', () => {
+    const paired = row({
+      weight: null,
+      body_water_percentage: 50,
+      body_water_mass_kg: 40,
+    });
+    expect(bodyValueForDay('bodyWaterMass', paired)).toBe(40);
+    expect(bodySlotEmpty('bodyWaterMass', paired)).toBe(false);
+    for (const incomplete of [
+      { body_water_percentage: 50, body_water_mass_kg: null },
+      { body_water_percentage: null, body_water_mass_kg: 40 },
+      { body_water_mass_kg: null },
+      { body_water_mass_kg: 40 },
+    ]) {
+      const day = row(incomplete);
+      expect(bodyValueForDay('bodyWaterMass', day)).toBeNull();
+      expect(bodySlotEmpty('bodyWaterMass', day)).toBe(false);
+    }
+    expect(
+      bodySlotEmpty(
+        'bodyWaterMass',
+        row({
+          body_water_percentage: null,
+          body_water_mass_kg: null,
+        })
+      )
+    ).toBe(true);
+  });
+
+  it('falls back to the daily weight for older servers without a mass field', () => {
     expect(
       bodyValueForDay(
         'bodyWaterMass',
@@ -109,29 +150,5 @@ describe('checkInRowsByDate', () => {
     ]);
     expect(map.get('2026-06-01')?.weight).toBe(80);
     expect(map.get('2026-06-02')?.weight).toBe(79);
-  });
-});
-
-describe('keysNamingTrackedRecords', () => {
-  const values: Record<string, string | null> = {
-    full: JSON.stringify(['a']),
-    empty: JSON.stringify([]),
-    missing: null,
-    garbled: '{not json',
-  };
-  const read = (key: string) => Promise.resolve(values[key] ?? null);
-
-  it('keeps only lists that still name records', async () => {
-    await expect(
-      keysNamingTrackedRecords(['full', 'empty', 'missing', 'garbled'], read)
-    ).resolves.toEqual(['full']);
-  });
-
-  it('keeps a key it could not read, since what it names is unknown', async () => {
-    await expect(
-      keysNamingTrackedRecords(['empty', 'broken'], (key) =>
-        key === 'broken' ? Promise.reject(new Error('io')) : read(key)
-      )
-    ).resolves.toEqual(['broken']);
   });
 });

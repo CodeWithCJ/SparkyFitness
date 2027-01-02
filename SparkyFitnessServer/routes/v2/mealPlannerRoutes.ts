@@ -174,7 +174,9 @@ router.delete('/entries/:id', async (req, res, next) => {
  *       400:
  *         description: A note (code NOTE_NOT_LOGGABLE).
  *       409:
- *         description: Already logged (code ALREADY_LOGGED).
+ *         description: >
+ *           Already logged (code ALREADY_LOGGED), or the line was changed while
+ *           it was being logged (code PLAN_CHANGED). Nothing was written.
  */
 router.post('/entries/:id/log', async (req, res, next) => {
   try {

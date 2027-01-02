@@ -66,7 +66,7 @@ Monitor your weight, sleep, mood, and daily habits.
 | **Daily Wizard**   | `sparky_daily_checkin_wizard` | "I'm ready for my daily check-in."              |
 | **Weight & Body**  | `log_biometrics`              | "My weight is 185 lbs today."                   |
 | **Sleep & Mood**   | `log_sleep`, `log_mood`       | "I slept 7 hours and feel like an 8/10."        |
-| **Fasting Status** | `get_fasting_status`          | "Am I still in my fasting window?"              |
+| **Fasting**        | `log_fasting`, `get_fasting_status`, `list_fasting`, `update_fasting`, `delete_fasting` | "Delete the fast I logged by mistake yesterday." |
 | **Weight History** | `get_biometrics_history`      | "Show me my weight trend for the last 30 days." |
 | **Custom Metrics** | `log_custom_metric`           | "Log 7 glasses of tea as a custom metric today." |
 | **Oral Care**      | `get_oral_care_summary`       | "Did I brush twice a day this week?"            |
@@ -85,6 +85,7 @@ Set targets and get consolidated performance reviews.
 - **Your Goals** (`sparky_get_goal_snapshot`): "What are my goals for today?"
 - **Today at a Glance** (`sparky_get_day_status`): "How many calories do I have left, and how many steps have I taken?"
 - **Weekly Reports** (`sparky_get_report`): "Give me a weekly performance summary."
+- **Achievements** (`sparky_get_achievements`): "What level am I, and what are my quests this week?"
 - **Profile Settings** (`sparky_manage_profile`): "Change my energy unit to kJ."
 
 ---
@@ -93,7 +94,7 @@ Set targets and get consolidated performance reviews.
 
 Because the AI has access to all these tools, it can do things a standard app cannot:
 
-- **Correlation Detection**: "I noticed your sleep quality is 20% better on days you finish your last meal before 7 PM."
+- **Correlation Detection**: "On days you stretched in the evening, you slept 24 minutes longer." It reports only the tested findings shown under **What affects me**, and says nothing when none is strong enough.
 - **Smart Planning**: "Based on your current weight trend and yesterday's activity, I recommend increasing your protein by 20g today."
 - **Inventory Logic**: "You've logged Greek Yogurt 5 times this week. Should I add it to your high-protein shopping list?"
 

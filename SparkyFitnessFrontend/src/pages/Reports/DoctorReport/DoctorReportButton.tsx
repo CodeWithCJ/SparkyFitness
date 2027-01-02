@@ -6,14 +6,19 @@ import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { DoctorReportDialog } from './DoctorReportDialog';
 
-/** Opens the printable report. Owner only, and not with both of its features turned off. */
+/** Opens the printable report. Owner only, and not with all of its features turned off. */
 export function DoctorReportButton() {
   const { t } = useTranslation();
   const { isActingOnBehalf } = useActiveUser();
   const { isShown } = useWebFeatures();
   const [open, setOpen] = useState(false);
   if (isActingOnBehalf) return null;
-  if (!isShown('bloodPressure') && !isShown('medications')) return null;
+  if (
+    !isShown('bloodPressure') &&
+    !isShown('medications') &&
+    !isShown('bowelTracking')
+  )
+    return null;
   return (
     <>
       <Button

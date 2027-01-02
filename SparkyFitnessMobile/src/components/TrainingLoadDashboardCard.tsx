@@ -2,25 +2,21 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { LoadStatus } from '@workspace/shared';
+import type {
+  FitnessFatigueResponse,
+  LoadStatus,
+  TrainingLoad,
+} from '@workspace/shared';
 
 import Icon from './Icon';
 import { formatLocalizedNumber } from '../localization';
 import { useTrainingLoad } from '../hooks/useTrainingLoad';
 import { useFitnessFatigue } from '../hooks/useFitnessFatigue';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import type { RootStackParamList, TabParamList } from '../types/navigation';
-
-type TrainingLoadDashboardCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
+import type { DashboardNavigation } from './dashboard/cards/defineDashboardCard';
+import { weeklyRecoveryLevel } from '../utils/dailyScoreCopy';
 
 interface TrainingLoadDashboardCardProps {
-  navigation: TrainingLoadDashboardCardNavigation;
+  navigation: DashboardNavigation;
 }
 
 const BAR_AREA_HEIGHT = 32;
@@ -44,10 +40,8 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
   navigation,
 }) => {
   const { t } = useTranslation();
-  const accentPrimary = useCSSVariable('--color-accent-primary') as string;
-  const visible = useAppPreferencesStore((s) => s.trainingLoadCardVisible);
-  const { load, isError } = useTrainingLoad(visible);
-  const { data: fitness } = useFitnessFatigue(visible);
+  const { load, isError } = useTrainingLoad(true);
+  const { data: fitness } = useFitnessFatigue(true);
   const readiness = fitness?.readiness;
 
   // A failed first request leaves no data, and the card would simply vanish.
@@ -71,6 +65,28 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
   }
   if (!load || load.status === 'noData') return null;
 
+  return (
+    <TrainingLoadDashboardView
+      load={load}
+      readiness={readiness}
+      onPress={() => navigation.navigate('ExerciseStatistics')}
+    />
+  );
+};
+
+export function TrainingLoadDashboardView({
+  load,
+  readiness,
+  onPress,
+}: {
+  load: TrainingLoad;
+  readiness?: FitnessFatigueResponse['readiness'];
+  onPress?: () => void;
+}) {
+  const { t } = useTranslation();
+  const accentPrimary = useCSSVariable('--color-accent-primary') as string;
+  const weeklyRecoveryLabel =
+    readiness && weeklyRecoveryLevel(t, readiness.level);
   const verdict = (() => {
     switch (load.status) {
       case 'learning':
@@ -100,7 +116,7 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
   return (
     <TouchableOpacity
       testID="training-load-dashboard-card"
-      onPress={() => navigation.navigate('ExerciseStatistics')}
+      onPress={onPress}
       activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={t('trainingLoadCard.openA11y', {
@@ -153,27 +169,16 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
               })}
             </Text>
           ) : null}
-          {readiness && readiness.score !== null ? (
+          {readiness?.score != null && weeklyRecoveryLabel ? (
             <Text
               testID="training-load-dashboard-readiness"
               className="text-text-primary text-sm mt-1"
             >
-              {t('trainingLoadCard.readiness', {
+              {t('trainingLoadCard.weeklyRecovery', {
                 score: formatLocalizedNumber(readiness.score),
-                defaultValue: 'Readiness {{score}}',
+                label: weeklyRecoveryLabel,
+                defaultValue: '{{score}} · {{label}}',
               })}
-              {' · '}
-              {readiness.level === 'high'
-                ? t('trainingLoadCard.readinessHigh', {
-                    defaultValue: 'ready for a hard session',
-                  })
-                : readiness.level === 'moderate'
-                  ? t('trainingLoadCard.readinessModerate', {
-                      defaultValue: 'fine for a normal session',
-                    })
-                  : t('trainingLoadCard.readinessLow', {
-                      defaultValue: 'go easy today',
-                    })}
             </Text>
           ) : null}
           <Text className="text-text-muted text-xs mt-2">
@@ -208,6 +213,6 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
       </View>
     </TouchableOpacity>
   );
-};
+}
 
 export default TrainingLoadDashboardCard;

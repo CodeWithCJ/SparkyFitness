@@ -20,7 +20,9 @@ When calories are a target range, the ring shows the range and how much is left 
 
 When exercise calories are earned back, the goal shows the base plus the credit, with a line under it such as `2200 + 874 burned`.
 
-A day moved by calorie cycling carries a badge: **High day +210** or **Low day −180**.
+With [Workout refuel](/features/settings/calculation-settings#workout-refuel) on, a line such as **+200 kcal from your workouts** shows what the day's workouts added to the goal.
+
+A day moved by calorie cycling carries a badge: **High day +210** or **Low day −180**. With the [weekly calorie budget](/features/settings/calculation-settings#weekly-calorie-budget) on, a **Weekly budget** box shows what the week has used and why today's target moved, and the target steps below include it.
 
 ## Energy Burned Breakdown
 

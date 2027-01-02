@@ -1,3 +1,4 @@
+import { writebackAccount } from '../services/shared/writebackAccount';
 import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from 'react-native';
@@ -9,11 +10,9 @@ import { promptForActiveWorkoutConflict } from './useStartLiveWorkout';
 import { startGuidedCheckIn } from './useGuidedCheckIn';
 import { loadTimeRange } from '../services/storage';
 import type { TimeRange } from '../services/storage';
-import {
-  initHealthConnect,
-  loadHealthPreference,
-} from '../services/healthConnectService';
-import { HEALTH_METRICS } from '../HealthMetrics';
+import { initHealthConnect } from '../services/healthConnectService';
+import { loadSyncMetricStates } from '../services/shared/importMetricStates';
+
 import { isSyncClaimed } from '../services/autoSyncCoordinator';
 import { loadActiveDraft, clearDraft } from '../services/workoutDraftService';
 import { navigationRef as rootNavigationRef } from '../components/ActiveWorkoutBar';
@@ -358,6 +357,24 @@ export function useAddSheetActions({
     navigateFromSheet('OralCareLog', { date });
   }, [getActiveDiaryDate, navigateFromSheet]);
 
+  const handleAddBowel = useCallback(() => {
+    const date =
+      getActiveDiaryDate() ?? useDiaryDateStore.getState().selectedDate;
+    navigateFromSheet('BowelLog', { date });
+  }, [getActiveDiaryDate, navigateFromSheet]);
+
+  const handleAddBloodPressure = useCallback(() => {
+    navigateFromSheet('BloodPressureAdd', {});
+  }, [navigateFromSheet]);
+
+  const handleAddLabResult = useCallback(() => {
+    navigateFromSheet('LabResultAdd', {});
+  }, [navigateFromSheet]);
+
+  const handleImportLabResult = useCallback(() => {
+    navigateFromSheet('LabReportImport');
+  }, [navigateFromSheet]);
+
   // Target-oriented copy: bring yesterday's meals into the day the sheet is
   // open over. The date is fixed here (like the other date rows) so the sheet
   // copies into the day the user is looking at, not a fallback.
@@ -418,12 +435,51 @@ export function useAddSheetActions({
     const loadedTimeRange = await loadTimeRange();
     const timeRange: TimeRange = loadedTimeRange ?? '3d';
 
-    const healthMetricStates: Record<string, boolean> = {};
-    for (const metric of HEALTH_METRICS) {
-      const enabled = await loadHealthPreference<boolean>(metric.preferenceKey);
-      healthMetricStates[metric.stateKey] = enabled === true;
+    const owner = await writebackAccount();
+    const report = (message: string) =>
+      Alert.alert(
+        t('syncHealth.error', { defaultValue: 'Sync Error' }),
+        message
+      );
+    if (!owner) {
+      report(
+        t('syncHealth.verifyAccount', {
+          defaultValue:
+            'Couldn’t verify the active account. Check your connection and try again.',
+        })
+      );
+      return;
     }
-
+    let healthMetricStates: Record<string, boolean> | null;
+    try {
+      healthMetricStates = await loadSyncMetricStates(owner);
+    } catch {
+      report(
+        t('syncHealth.readSettings', {
+          defaultValue: 'Couldn’t load your sync settings. Please try again.',
+        })
+      );
+      return;
+    }
+    if (!owner.current()) {
+      report(
+        t('syncHealth.cancelled', {
+          defaultValue:
+            'Sync stopped because the account or sync settings changed. Start sync again.',
+        })
+      );
+      return;
+    }
+    if (!healthMetricStates) {
+      Alert.alert(
+        t('syncHealth.inactive', { defaultValue: 'Health sync is off' }),
+        t('syncHealth.enable', {
+          defaultValue:
+            'Enable imports or exports in Sync settings to sync health data.',
+        })
+      );
+      return;
+    }
     syncMutation.mutate({ timeRange, healthMetricStates });
   }, [syncMutation, t]);
 
@@ -473,6 +529,10 @@ export function useAddSheetActions({
     handleStartCheckIn,
     handleAddMindfulness,
     handleAddOralCare,
+    handleAddBowel,
+    handleAddBloodPressure,
+    handleAddLabResult,
+    handleImportLabResult,
     handleCopyFromYesterday,
     handleRecordActivity,
     handleAskSparky,

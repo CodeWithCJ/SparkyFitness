@@ -247,9 +247,11 @@ const RunProgramEditScreen: React.FC<Props> = ({ navigation, route }) => {
     if (id) return null;
     // A built-in program opened to be customised starts as a copy of it.
     const source = fromProgramId ? findProgram(fromProgramId) : undefined;
-    if (source) {
+    // Own plans are runs or walks, so a ride program is not copied.
+    const activity = source?.activity;
+    if (source && activity && activity !== 'ride') {
       return draftFromBuiltIn(
-        source,
+        { ...source, activity },
         t('runPrograms.custom.copyName', {
           name: programName(t, source.id),
           defaultValue: '{{name}} (my copy)',

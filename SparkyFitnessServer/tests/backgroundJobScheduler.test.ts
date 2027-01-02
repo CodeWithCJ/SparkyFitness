@@ -12,6 +12,13 @@ const mocks = vi.hoisted(() => ({
   log: vi.fn(),
 }));
 
+vi.mock('../services/awardEventService.js', () => ({
+  refreshAwardEvents: vi.fn(),
+}));
+vi.mock('../services/achievementService.js', () => ({
+  processXpQueue: vi.fn(),
+  queueRecentDays: vi.fn(),
+}));
 vi.mock('node-cron', () => ({ default: { schedule: mocks.schedule } }));
 vi.mock('../config/logging.js', () => ({ log: mocks.log }));
 vi.mock('../auth.js', () => ({ cleanupSessions: mocks.cleanupSessions }));
@@ -35,6 +42,9 @@ vi.mock('../services/demoSeedService.js', () => ({
 }));
 vi.mock('../models/sleepScoreRepository.js', () => ({
   backfillSleepScores: vi.fn(async () => 0),
+}));
+vi.mock('../services/activityMapService.js', () => ({
+  backfillActivityMapLines: vi.fn(async () => 0),
 }));
 vi.mock('../integrations/garminconnect/garminWeightPush.js', () => ({
   runNightlyWeightPush: vi.fn(),
@@ -124,6 +134,23 @@ describe('scheduleBackgroundJobs', () => {
     expect(mocks.schedule).toHaveBeenCalledWith(
       '* * * * *',
       expect.any(Function),
+      expect.objectContaining({
+        name: 'achievement-score-queue',
+        distributed: true,
+        noOverlap: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '50 2 * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'achievement-catch-up',
+        distributed: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '* * * * *',
+      expect.any(Function),
       expect.objectContaining({ name: 'ai-coach-checkins', distributed: true })
     );
     expect(mocks.schedule).toHaveBeenCalledWith(
@@ -131,6 +158,15 @@ describe('scheduleBackgroundJobs', () => {
       expect.any(Function),
       expect.objectContaining({
         name: 'sleep-score-backfill',
+        distributed: true,
+        noOverlap: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '5-59/10 * * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'activity-map-backfill',
         distributed: true,
         noOverlap: true,
       })
@@ -152,7 +188,24 @@ describe('scheduleBackgroundJobs', () => {
         distributed: true,
       })
     );
-    expect(mocks.schedule).toHaveBeenCalledTimes(13);
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '*/5 * * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'recovery-v4-morning',
+        distributed: true,
+        noOverlap: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '50 3 * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'meal-share-cleanup',
+        distributed: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledTimes(18);
   });
 
   it('waits for Open Food Facts setup before starting the remaining jobs', async () => {

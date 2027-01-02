@@ -8,7 +8,15 @@ import { getOrCreateGarminExercise } from '../services/garminService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import exercisePresetEntryRepository from '../models/exercisePresetEntryRepository.js';
-import { importFitFiles } from '../services/fitImportService.js';
+import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
+import {
+  getWorkoutsBetween,
+  hasImportedWorkout,
+} from '../models/importedWorkoutRepository.js';
+import {
+  importFitBuffer,
+  importFitFiles,
+} from '../services/fitImportService.js';
 
 vi.mock('../db/poolManager.js', () => ({
   getClient: vi.fn(),
@@ -37,7 +45,7 @@ vi.mock('../models/exercisePresetEntryRepository.js', () => ({
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   _bulkInsertExerciseEntryLapsWithClient: vi.fn(),
   _bulkInsertExerciseEntryGpsPointsWithClient: vi.fn(),
-  _bulkInsertExerciseEntryHrZonesWithClient: vi.fn(),
+  _replaceExerciseEntryHrZonesWithClient: vi.fn(),
   bulkInsertExerciseEntryLaps: vi.fn(),
   bulkInsertExerciseEntryGpsPoints: vi.fn(),
   bulkInsertExerciseEntryHrZones: vi.fn(),
@@ -50,6 +58,21 @@ vi.mock('../models/activityDetailsRepository.js', () => ({
 }));
 vi.mock('../services/garminService.js', () => ({
   getOrCreateGarminExercise: vi.fn(),
+}));
+vi.mock('../models/importedWorkoutRepository.js', () => ({
+  getWorkoutsBetween: vi.fn(),
+  hasImportedWorkout: vi.fn(),
+}));
+vi.mock('../services/CalorieCalculationService.js', () => ({
+  default: { estimateCaloriesBurnedPerHour: vi.fn().mockResolvedValue(600) },
+}));
+vi.mock('../services/heartRateZoneService.js', () => ({
+  default: {
+    resolveZonesForUser: vi.fn().mockResolvedValue({
+      floors: [95, 114, 133, 152, 171],
+      effectiveMethod: 'percent_max',
+    }),
+  },
 }));
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn(),
@@ -183,6 +206,8 @@ beforeEach(() => {
   } as never);
   vi.mocked(getOrCreateGarminExercise).mockResolvedValue({ id: 'exercise-1' });
   vi.mocked(loadUserTimezone).mockResolvedValue('America/New_York');
+  vi.mocked(hasImportedWorkout).mockResolvedValue(false);
+  vi.mocked(getWorkoutsBetween).mockResolvedValue([]);
 });
 
 function fixtureFile(name = 'tennis.fit') {
@@ -258,11 +283,11 @@ describe('importFitFiles', () => {
     ]);
 
     expect(response).toMatchObject({ created: 1, updated: 0, failed: 3 });
-    expect(response.message).toBe('Imported 1 of 4 FIT file(s).');
+    expect(response.message).toBe('Imported 1 of 4 file(s).');
     const [txt, corrupt, multi, good] = response.results;
     expect(txt).toMatchObject({
       status: 'failed',
-      reason: 'Only .fit files are supported.',
+      reason: 'Only .fit, .gpx and .tcx files are supported.',
     });
     expect(corrupt).toMatchObject({
       status: 'failed',
@@ -401,5 +426,153 @@ describe('importFitFiles', () => {
         exercise_preset_entry_id: 'preset-entry-1',
       })
     );
+  });
+});
+
+const START_MS = Date.UTC(2026, 0, 15, 2, 0, 0);
+
+/** A ten-minute run, one point every ten seconds. */
+function gpxFile(name = 'run.gpx', withTimes = true) {
+  const points = Array.from({ length: 61 }, (_, i) => {
+    const time = withTimes
+      ? `<time>${new Date(START_MS + i * 10_000).toISOString()}</time>`
+      : '';
+    return `<trkpt lat="${40 + i * 0.00027}" lon="-74"><ele>10</ele>${time}<extensions><ns3:TrackPointExtension><ns3:hr>140</ns3:hr></ns3:TrackPointExtension></extensions></trkpt>`;
+  }).join('');
+  return {
+    originalname: name,
+    buffer: Buffer.from(
+      `<?xml version="1.0"?><gpx><trk><name>Evening Run</name><type>running</type><trkseg>${points}</trkseg></trk></gpx>`
+    ),
+  };
+}
+
+const sameRunFromGarmin = {
+  id: 'garmin-entry',
+  exercise_name: 'Running',
+  preset_name: null,
+  exercise_preset_entry_id: null,
+  entry_date: '2026-01-14',
+  entry_time: '21:00:00',
+  record_timezone: 'America/New_York',
+  duration_minutes: 10,
+  elapsed_time_seconds: null,
+  source: 'garmin',
+  lap_start: null,
+  track_start: null,
+};
+
+describe('importFitFiles with GPX and TCX', () => {
+  it('stores a GPX on the local day and time with estimated calories and own zones', async () => {
+    const response = await importFitFiles('user-1', 'actor-1', [
+      gpxFile('RUN.GPX'),
+    ]);
+
+    expect(response.results[0]).toMatchObject({
+      status: 'created',
+      entryDate: '2026-01-14',
+      activityName: 'Evening Run',
+      sport: 'running',
+    });
+    expect(response.results[0].warning).toMatch(/estimated/);
+    expect(
+      exerciseEntryRepository._createExerciseEntryWithClient
+    ).toHaveBeenCalledWith(
+      mockClient,
+      'user-1',
+      expect.objectContaining({
+        entry_date: '2026-01-14',
+        entry_time: '21:00',
+        calories_burned: 100,
+        avg_heart_rate: 140,
+        source_id: `gpx_${START_MS / 1000}`,
+      }),
+      'actor-1',
+      'workout_file'
+    );
+    const zones = vi.mocked(
+      workoutTelemetryRepo._replaceExerciseEntryHrZonesWithClient
+    ).mock.calls[0]![3];
+    expect(zones.length).toBeGreaterThan(0);
+    expect(zones[0]).toMatchObject({ zone_method: 'percent_max' });
+    expect(
+      workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient
+    ).toHaveBeenCalled();
+  });
+
+  it('clears the old zones when an imported file has no heart rate', async () => {
+    const file = gpxFile();
+    const buffer = Buffer.from(
+      file.buffer.toString().replace(/<extensions>.*?<\/extensions>/g, '')
+    );
+    await importFitFiles('user-1', 'actor-1', [{ ...file, buffer }]);
+    expect(
+      workoutTelemetryRepo._replaceExerciseEntryHrZonesWithClient
+    ).toHaveBeenCalledWith(mockClient, 'user-1', 'entry-1', []);
+  });
+
+  it('says why a GPX with no times is not a workout', async () => {
+    const response = await importFitFiles('user-1', 'actor-1', [
+      gpxFile('route.gpx', false),
+    ]);
+    expect(response).toMatchObject({ created: 0, failed: 1 });
+    expect(response.results[0].reason).toMatch(/route and not a workout/);
+  });
+
+  it('fails a broken XML file without stopping the batch', async () => {
+    const response = await importFitFiles('user-1', 'actor-1', [
+      { originalname: 'broken.tcx', buffer: Buffer.from('<gpx><trk>') },
+      gpxFile(),
+    ]);
+    expect(response.results.map((r) => r.status)).toEqual([
+      'failed',
+      'created',
+    ]);
+  });
+
+  it('skips a workout already in the diary and writes nothing', async () => {
+    vi.mocked(getWorkoutsBetween).mockResolvedValue([sameRunFromGarmin]);
+    const response = await importFitFiles('user-1', 'actor-1', [gpxFile()]);
+
+    expect(response).toMatchObject({ created: 0, skipped: 1, failed: 0 });
+    expect(response.results[0]).toMatchObject({
+      status: 'skipped',
+      duplicateOf: { exerciseEntryId: 'garmin-entry', source: 'garmin' },
+    });
+    expect(
+      exerciseEntryRepository._createExerciseEntryWithClient
+    ).not.toHaveBeenCalled();
+    expect(getOrCreateGarminExercise).not.toHaveBeenCalled();
+  });
+
+  it('imports it anyway when asked', async () => {
+    vi.mocked(getWorkoutsBetween).mockResolvedValue([sameRunFromGarmin]);
+    const response = await importFitFiles('user-1', 'actor-1', [gpxFile()], {
+      allowDuplicates: true,
+    });
+    expect(response).toMatchObject({ created: 1, skipped: 0 });
+  });
+
+  it('updates a file imported before instead of skipping it', async () => {
+    vi.mocked(hasImportedWorkout).mockResolvedValue(true);
+    vi.mocked(getWorkoutsBetween).mockResolvedValue([sameRunFromGarmin]);
+    const response = await importFitFiles('user-1', 'actor-1', [gpxFile()]);
+    expect(response.skipped).toBe(0);
+  });
+
+  it('checks uploaded FIT files too, but not the ones a sync brings in', async () => {
+    const tennis = {
+      ...sameRunFromGarmin,
+      exercise_name: 'Tennis',
+    };
+    vi.mocked(getWorkoutsBetween).mockResolvedValue([tennis]);
+    const buffer = encodeMinimalFit(1);
+    const uploaded = await importFitFiles('user-1', 'actor-1', [
+      { originalname: 'tennis.fit', buffer },
+    ]);
+    expect(uploaded.results[0].status).toBe('skipped');
+
+    const synced = await importFitBuffer('user-1', 'actor-1', buffer, 'x.fit');
+    expect(synced.status).toBe('created');
   });
 });

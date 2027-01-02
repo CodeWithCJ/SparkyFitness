@@ -28,6 +28,7 @@ export interface DayData {
   carbs: number;
   fat: number;
   dietary_fiber: number;
+  sodium?: number;
 }
 
 export interface MealTypeDefinition {

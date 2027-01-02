@@ -406,6 +406,7 @@ export async function processGarminHealthAndWellnessData(
             totalSteps !== null && totalSteps !== undefined
               ? Number(totalSteps)
               : null,
+          step_goal: summaryItem.step_goal ?? null,
           total_distance_meters:
             distKm !== null && distKm !== undefined
               ? Math.round(Number(distKm) * 1000)
@@ -1004,6 +1005,7 @@ export async function processGarminHealthAndWellnessData(
         timestamp: Date;
         systolic_mmhg: number | null;
         diastolic_mmhg: number | null;
+        pulse_bpm: number | null;
         source_provider: string;
         device_name: string;
       }> = [];
@@ -1026,6 +1028,7 @@ export async function processGarminHealthAndWellnessData(
           timestamp,
           systolic_mmhg: reading.systolic,
           diastolic_mmhg: reading.diastolic,
+          pulse_bpm: reading.pulse,
           source_provider: 'garmin',
           device_name: 'Garmin Device',
         });

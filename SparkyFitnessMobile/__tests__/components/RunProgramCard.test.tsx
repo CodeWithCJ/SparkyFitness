@@ -385,4 +385,35 @@ describe('choosing a program', () => {
     expect(screen.getByText('Marathon')).toBeTruthy();
     expect(screen.getByText('Week 2, run 2')).toBeTruthy();
   });
+
+  it('does not call for a workout today while time off is on', () => {
+    const now = new Date(2026, 9, 14, 12).getTime();
+    const card = (pauses: { start: string; end: string | null }[]) => (
+      <RunProgramCard
+        {...handlers()}
+        now={now}
+        schedule={{ days: [], startDay: '2026-09-01', endDay: null, pauses }}
+        status={active(4)}
+        loaded
+        selected={false}
+        enabled
+        prominent
+        startLabel="Start today's workout"
+      />
+    );
+    const { rerender } = render(
+      card([{ start: '2026-10-12', end: '2026-10-16' }])
+    );
+    expect(
+      screen.getByText('Your next workout waits until your time off ends.')
+    ).toBeTruthy();
+    expect(screen.queryByText(/scheduled from today/)).toBeNull();
+    expect(screen.queryByText("Start today's workout")).toBeNull();
+    expect(screen.getByText('Do this workout')).toBeTruthy();
+
+    // Time off that is over changes nothing.
+    rerender(card([{ start: '2026-10-05', end: '2026-10-13' }]));
+    expect(screen.getByText(/scheduled from today/)).toBeTruthy();
+    expect(screen.getByText("Start today's workout")).toBeTruthy();
+  });
 });

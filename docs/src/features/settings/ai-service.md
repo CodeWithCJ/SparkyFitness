@@ -22,6 +22,7 @@ The provider then appears in the list, marked as the one the chat uses.
 | Voice input | **Recognition** is **System (default)** or **AI transcription**. **Voice model** picks the model for transcription |
 | AI Assisted Unit Conversions | Converts a cross-category unit, such as cup to g, with AI inside the unit picker. Shown only when a provider is enabled |
 | Show token usage | Prints the token count under each message in chat |
+| Show message timestamps | Prints the date and time on each chat and coach message. On by default |
 
 **Auto Clear Chat History** sets how long the chat keeps its context: **Never clear**, **Clear each session**, **Clear after 7 days** or **Clear all history**. **Save Chat Preferences** writes it.
 

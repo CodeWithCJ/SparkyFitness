@@ -52,6 +52,8 @@ export const mindfulnessKeys = {
     [...mindfulnessKeys.all, 'entries', date] as const,
   range: (startDate: string, endDate: string) =>
     [...mindfulnessKeys.all, 'range', startDate, endDate] as const,
+  // Beside, not under, `mindfulness`: logging a session changes no pattern.
+  breathingPatterns: () => ['breathingPatterns'] as const,
 };
 
 export const oralCareKeys = {
@@ -60,6 +62,17 @@ export const oralCareKeys = {
     [...oralCareKeys.all, 'daySummary', date] as const,
   history: (startDate: string, endDate: string) =>
     [...oralCareKeys.all, 'history', startDate, endDate] as const,
+};
+
+export const bowelTrackingKeys = {
+  all: ['bowelTracking'] as const,
+  daySummary: (date: string) =>
+    [...bowelTrackingKeys.all, 'daySummary', date] as const,
+  history: (startDate: string, endDate: string) =>
+    [...bowelTrackingKeys.all, 'history', startDate, endDate] as const,
+  context: (ids: string[]) =>
+    [...bowelTrackingKeys.all, 'context', ...ids] as const,
+  importPreview: () => [...bowelTrackingKeys.all, 'importPreview'] as const,
 };
 
 export const bloodPressureKeys = {

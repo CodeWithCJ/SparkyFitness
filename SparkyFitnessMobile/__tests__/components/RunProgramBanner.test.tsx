@@ -1,6 +1,10 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { programStatus, type ExerciseSessionResponse } from '@workspace/shared';
+import {
+  programStatus,
+  type ExerciseSessionResponse,
+  type RunProgramResponse,
+} from '@workspace/shared';
 import RunProgramBanner from '../../src/components/recording/RunProgramBanner';
 import {
   adjustProgramRunning,
@@ -499,4 +503,52 @@ test('hides the Garmin buttons once the whole program was sent', () => {
   ).toBeNull();
   expect(screen.queryByTestId('run-program-send-week-to-garmin')).toBeNull();
   expect(screen.getByTestId('run-program-already-sent')).toBeTruthy();
+});
+
+test('keeps every other offer to ease quiet during time off and the way back', () => {
+  const longGap = {
+    doneDay: addDays(today, -15),
+    status: programStatus({ programId: 'beginner5k', next: 8 })!,
+  };
+  mockedProgram.mockReturnValue(program(longGap));
+  const banner = (
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  const { rerender } = render(banner);
+  expect(screen.getByText('Ease back in')).toBeTruthy();
+
+  mockedProgram.mockReturnValue(
+    program({
+      ...longGap,
+      program: { time_off_quiet: true } as RunProgramResponse,
+    })
+  );
+  jest.mocked(useTrainingLoad).mockReturnValue({
+    load: { status: 'high' },
+    isLoading: false,
+    isError: false,
+  } as unknown as ReturnType<typeof useTrainingLoad>);
+  rerender(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={() => {}} />
+  );
+  expect(screen.queryByText('Ease back in')).toBeNull();
+  // The workout itself is still there on the way back.
+  expect(screen.getByText('Start')).toBeTruthy();
+});
+
+test('offers no workout on a day off', () => {
+  mockedProgram.mockReturnValue(
+    program({
+      schedule: {
+        days: [],
+        startDay: null,
+        endDay: null,
+        pauses: [{ start: today, end: null }],
+      },
+    })
+  );
+  render(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  expect(screen.queryByTestId('run-program-banner')).toBeNull();
 });

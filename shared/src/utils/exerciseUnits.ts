@@ -5,7 +5,9 @@ import {
   type ExerciseDistanceUnit,
 } from '../constants/exercise.ts';
 import {
+  convertPlateWeight,
   presetInventory,
+  type ExerciseEquipmentLinkRef,
   type PlateInventoryConfig,
 } from './plateCalculator.ts';
 
@@ -183,4 +185,55 @@ export function inventoryForExerciseUnit(
   return exerciseUnit !== preferredUnit && inventory.unit !== exerciseUnit
     ? presetInventory(exerciseUnit)
     : inventory;
+}
+
+/**
+ * The plate inventory the plate calculator loads a switched exercise from:
+ * `inventoryForExerciseUnit`, plus the bar the person remembered for the
+ * exercise when it is in the saved inventory, its weight converted to the
+ * exercise's unit (the plates are never converted). It replaces a standard
+ * bar with the same id, so the warm-ups and the calculator load one bar.
+ */
+export function calculatorInventoryForExerciseUnit(
+  inventory: PlateInventoryConfig,
+  exerciseUnit: ExerciseWeightUnit,
+  preferredUnit: ExerciseWeightUnit,
+  link: ExerciseEquipmentLinkRef | null | undefined
+): PlateInventoryConfig {
+  const shown = inventoryForExerciseUnit(
+    inventory,
+    exerciseUnit,
+    preferredUnit
+  );
+  if (shown === inventory) return inventory;
+  const remembered = link?.bar_id
+    ? inventory.bars.find((bar) => bar.id === link.bar_id)
+    : undefined;
+  if (!remembered) return shown;
+  const bar = {
+    ...remembered,
+    weight: convertPlateWeight(remembered.weight, inventory.unit, shown.unit),
+  };
+  return {
+    ...shown,
+    bars: [bar, ...shown.bars.filter((other) => other.id !== bar.id)],
+  };
+}
+
+/**
+ * The plate inventory a switched exercise's warm-ups take their empty bar
+ * from: the saved one when the person remembered one of its bars for the
+ * exercise (its weight is converted from the saved unit), else
+ * `inventoryForExerciseUnit`.
+ */
+export function warmupInventoryForExerciseUnit(
+  inventory: PlateInventoryConfig,
+  exerciseUnit: ExerciseWeightUnit,
+  preferredUnit: ExerciseWeightUnit,
+  link: ExerciseEquipmentLinkRef | null | undefined
+): PlateInventoryConfig {
+  const barId = link?.bar_id;
+  return barId && inventory.bars.some((bar) => bar.id === barId)
+    ? inventory
+    : inventoryForExerciseUnit(inventory, exerciseUnit, preferredUnit);
 }

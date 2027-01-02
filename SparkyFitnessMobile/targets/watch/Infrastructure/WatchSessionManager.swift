@@ -342,6 +342,12 @@ final class WatchSessionManager: NSObject, ObservableObject {
     }
 
     /// Tells the phone how hard a finished run felt. Queued, like the run.
+    func sendBowelLog(bristolType: Int) {
+        transfer(OutboundPayloads.bowelLog(
+            bristolType: bristolType, clientId: UUID().uuidString, at: Date()
+        ))
+    }
+
     func sendRunEffort(clientId: String, rating: Int) {
         transfer(OutboundPayloads.runEffort(clientId: clientId, rating: rating))
     }
@@ -1314,7 +1320,8 @@ final class WatchSessionManager: NSObject, ObservableObject {
                 completedSetIds: update.completedSetIds,
                 phoneRest: update.rest,
                 setTimers: ContextPayloadMapper.setTimers(from: payload),
-                prSetIds: update.prSetIds
+                prSetIds: update.prSetIds,
+                partStartedAt: ContextPayloadMapper.partStartedAt(from: payload)
             )
             return
         }

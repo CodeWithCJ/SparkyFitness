@@ -35,6 +35,7 @@ export function nextProgramLine(
       runDays: stored.run_days,
       startDay: stored.start_date,
       endDay: stored.end_date,
+      pauses: stored.pauses,
     },
   });
   if (!next) {

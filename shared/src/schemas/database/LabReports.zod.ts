@@ -2,9 +2,14 @@ import { z } from 'zod';
 
 export const labReportsIdSchema = z.string();
 
+export const labReportOriginSchema = z.enum(['imported', 'manual', 'csv']);
+
 export const labReportsSchema = z.object({
   id: labReportsIdSchema,
   user_id: z.string(),
+  origin: labReportOriginSchema,
+  collected_time: z.string().nullable(),
+  revision: z.number().int().positive(),
   lab_name: z.string().nullable(),
   collected_on: z.string().nullable(),
   client_request_id: z.string().nullable(),
@@ -17,6 +22,9 @@ export const labReportsSchema = z.object({
 export const labReportsInitializerSchema = z.object({
   id: labReportsIdSchema.optional(),
   user_id: z.string(),
+  origin: labReportOriginSchema.optional(),
+  collected_time: z.string().nullable().optional(),
+  revision: z.number().int().positive().optional(),
   lab_name: z.string().optional().nullable(),
   collected_on: z.string().optional().nullable(),
   client_request_id: z.string().optional().nullable(),

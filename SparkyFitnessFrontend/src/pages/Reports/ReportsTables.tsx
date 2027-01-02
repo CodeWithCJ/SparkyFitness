@@ -43,6 +43,7 @@ import {
   healthMetricLabel,
   healthMetricUnitLabel,
 } from '@/utils/healthMetricLabels';
+import { isListedFood } from '@/utils/standaloneCaffeine';
 import {
   CheckInMeasurementsResponse,
   CustomMeasurementsResponse,
@@ -51,6 +52,8 @@ import {
   bodyWeightOnDay,
   entryCaloriesCounted,
   isBodyweightModality,
+  isMetricStoredLengthUnit,
+  isMetricStoredWeightUnit,
   isRawSeriesCategory,
   measuredRestSeconds,
   resolveExerciseModality,
@@ -256,8 +259,14 @@ const ReportsTables = ({
     .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())
     .forEach((date) => {
       const entries = groupedFoodData[date];
-      if (entries) foodDataWithTotals.push(...entries);
-      if (entries) {
+      const listed = entries?.filter(isListedFood) ?? [];
+      foodDataWithTotals.push(...listed);
+      // A day holding only synced caffeine gets a bare total row, and none at
+      // all when the caffeine column is hidden: it would be entirely blank.
+      if (
+        entries &&
+        (listed.length > 0 || visibleNutrients.includes('caffeine_mg'))
+      ) {
         // Calculate totals for the day directly from the already calculated values
         const dailyTotals = entries.reduce(
           (acc, entry) => {
@@ -1081,12 +1090,12 @@ const ReportsTables = ({
                         {holdsRawSeries
                           ? t('reportsTables.rawSeriesValue', 'Value')
                           : t('reportsTables.value', 'Value ({{value}})', {
-                              value: ['kg', 'lbs', 'st_lbs'].includes(
-                                category.measurement_type.toLowerCase()
+                              value: isMetricStoredWeightUnit(
+                                category.measurement_type
                               )
                                 ? weightUnit
-                                : ['cm', 'inches', 'ft_in'].includes(
-                                      category.measurement_type.toLowerCase()
+                                : isMetricStoredLengthUnit(
+                                      category.measurement_type
                                     )
                                   ? measurementUnit
                                   : healthMetricUnitLabel(
@@ -1112,11 +1121,11 @@ const ReportsTables = ({
                           formattedHour = `${hour.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
                         }
 
-                        const isWeight = ['kg', 'lbs', 'st_lbs'].includes(
-                          category.measurement_type.toLowerCase()
+                        const isWeight = isMetricStoredWeightUnit(
+                          category.measurement_type
                         );
-                        const isHeight = ['cm', 'inches', 'ft_in'].includes(
-                          category.measurement_type.toLowerCase()
+                        const isHeight = isMetricStoredLengthUnit(
+                          category.measurement_type
                         );
 
                         const numericValue = parseFloat(measurement.value);

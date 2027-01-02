@@ -41,6 +41,7 @@ type NutritionReportScreenProps = RootStackScreenProps<'NutritionReport'>;
 
 const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
   navigation,
+  route,
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
@@ -48,7 +49,7 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
     window: reportWindow,
     rangeProps,
     isSectionShown,
-  } = useReportCustomization();
+  } = useReportCustomization(route?.params?.range);
   const { report, isLoading, isError } = useNutritionReport({
     window: reportWindow,
   });

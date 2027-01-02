@@ -39,6 +39,8 @@ export interface LocalSessionInput {
   entryDate: string;
   workoutPresetId: number | null;
   workoutPlanAssignmentId: number | null;
+  /** The preset's description; a race template is marked by it. */
+  description?: string | null;
   /** When the workout was finished, for one rebuilt from a queued upload. */
   finishedAt?: string | null;
   exercises: readonly PresetSessionExerciseRequest[];
@@ -93,6 +95,7 @@ export function buildLocalSession(
         rpe: set.rpe ?? null,
         rir: set.rir ?? null,
         distance: set.distance ?? null,
+        ...(set.planned ? { planned: set.planned } : {}),
         completed_at: set.completed_at ?? null,
         is_pr: set.is_pr ?? false,
       })),
@@ -105,7 +108,7 @@ export function buildLocalSession(
     workout_preset_id: input.workoutPresetId,
     workout_plan_assignment_id: input.workoutPlanAssignmentId,
     name: input.name,
-    description: null,
+    description: input.description ?? null,
     notes: null,
     location: null,
     source: 'sparky',

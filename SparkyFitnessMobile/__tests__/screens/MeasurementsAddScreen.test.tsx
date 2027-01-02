@@ -1309,6 +1309,17 @@ describe('MeasurementsAddScreen — custom measurements', () => {
     );
   });
 
+  test('omits hidden daily fields even when a reading is already logged', () => {
+    setCustomCategories([
+      customCategory({ is_archived: true }),
+      customCategory({ id: 'active', name: 'My Daily' }),
+    ]);
+    setCustomEntries([customEntry()]);
+    const screen = renderScreen();
+    expect(screen.queryByTestId('custom-input-cat-1')).toBeNull();
+    expect(screen.getByTestId('custom-input-active')).toBeTruthy();
+  });
+
   test('health-sync Daily categories with no manual entry collapse under More; Hourly/All/Unlimited stay absent', () => {
     setCustomCategories([
       customCategory({ id: 'manual-1', name: 'My Daily', frequency: 'Daily' }),
@@ -1605,16 +1616,37 @@ describe('MeasurementsAddScreen — custom measurements', () => {
       'Fat Free Mass',
       'Fat Mass Weight',
       'Blood Pressure',
+      'Temperature',
       'Body Temperature',
       'Blood Oxygen (SpO2)',
       'Skin Temperature',
       'Pulse Wave Velocity',
       'Heart Health',
+      'Atrial Fibrillation Result',
+      'Atrial Fibrillation PPG',
+      'ECG Atrial Fibrillation Result',
       'ECG Metrics',
+      'QRS Interval Duration',
+      'PR Interval Duration',
+      'QT Interval Duration',
+      'Corrected QT Interval Duration',
       'Body Water Breakdown',
+      'Extracellular Water',
+      'Intracellular Water',
       'Nerve Health',
+      'Nerve Health Score',
+      'Electrochemical Skin Conductance',
       'Segmental Body Comp',
+      'Fat Free Mass Segments',
+      'Fat Mass Segments',
+      'Muscle Mass Segments',
+      'Basal Metabolic Rate',
+      'Metabolic Age',
+      'Total Calories',
       'Sleep Metrics',
+      'Total Sleep Duration',
+      'Wake Up Count',
+      'Sleep Score',
       'Stress Metrics',
       'Visceral Fat',
       'Floors',

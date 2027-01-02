@@ -43,6 +43,8 @@ const renderPage = () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  api.listLabMarkerAliases.mockResolvedValue([]);
+  api.listLabMarkerNames.mockResolvedValue([]);
   api.listLabMarkers.mockResolvedValue([customMarker()]);
   api.listLatestLabResults.mockResolvedValue([
     result(),
@@ -99,6 +101,84 @@ describe('Labs page', () => {
     ).toBeInTheDocument();
     expect(screen.getByTestId('lab-marker-chart')).toBeInTheDocument();
     expect(screen.getByText('2026-03-01')).toBeInTheDocument();
+  });
+
+  it('charts a unitless custom marker against its own range without a missing-unit warning', async () => {
+    const marker = customMarker({
+      name: 'pH',
+      unit: '',
+      ref_range_low: 6,
+      ref_range_high: 8,
+    });
+    const ph = result({
+      marker_key: null,
+      custom_marker_id: marker.id,
+      unit: '',
+      value_numeric: 7,
+      ref_range_low: null,
+      ref_range_high: null,
+    });
+    api.listLabMarkers.mockResolvedValue([marker]);
+    api.listLatestLabResults.mockResolvedValue([ph]);
+    api.listLabResults.mockResolvedValue([
+      ph,
+      { ...ph, id: 'r0', entry_date: '2026-03-01', value_numeric: 6.5 },
+    ]);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /pH/ }));
+    expect(
+      await screen.findByText('Reference range: 6 - 8')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('lab-marker-chart')).toBeInTheDocument();
+    expect(screen.queryByText('Unit missing')).toBeNull();
+    expect(screen.queryByText(/not plotted/)).toBeNull();
+  });
+
+  it('uses a known historical unit when the latest unit is missing', async () => {
+    const missing = result({
+      unit: '',
+      ref_range_low: null,
+      ref_range_high: null,
+    });
+    api.listLatestLabResults.mockResolvedValue([missing]);
+    api.listLabResults.mockResolvedValue([
+      missing,
+      result({
+        id: 'r0',
+        entry_date: '2026-03-01',
+        value_numeric: 34,
+        unit: 'mmol/mol',
+        ref_range_low: 20,
+        ref_range_high: 42,
+      }),
+    ]);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+    expect(
+      await screen.findByText(/1 result with a missing or different unit/)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/20 - 42 mmol\/mol/)).toBeInTheDocument();
+    expect(screen.queryByText(/4 - 5.6 %/)).toBeNull();
+  });
+
+  it('leaves unqualified results in history without copying their range to another result', async () => {
+    const missing = result({ unit: '', ref_range_low: 1, ref_range_high: 9 });
+    api.listLatestLabResults.mockResolvedValue([missing]);
+    api.listLabResults.mockResolvedValue([missing]);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+    expect(
+      await screen.findByText(/1 result with a missing or different unit/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Reference range:/)).toBeNull();
+    expect(screen.getByText('Unit missing')).toBeInTheDocument();
+    expect(screen.queryByText('No results yet')).toBeNull();
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Add lab result' }).at(-1)!
+    );
+    expect(screen.getByLabelText('Unit')).toHaveValue('');
+    expect(screen.getByLabelText('Low')).toHaveValue('');
+    expect(screen.getByLabelText('High')).toHaveValue('');
   });
 
   it('deletes a result after confirming', async () => {
@@ -278,6 +358,194 @@ describe('Labs page', () => {
     }
   });
 
+  it('warns across a blank unit without prefilling a unit or bounds', async () => {
+    api.listLatestLabResults.mockResolvedValue([
+      result({ unit: '', latest_numeric_unit: 'mmol/mol' }),
+    ]);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+    const buttons = await screen.findAllByRole('button', {
+      name: 'Add lab result',
+    });
+    fireEvent.click(buttons[buttons.length - 1] as HTMLElement);
+    expect(screen.getByLabelText('Unit')).toHaveValue('');
+    expect(screen.getByLabelText('Low')).toHaveValue('');
+    expect(screen.getByLabelText('High')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Unit'), { target: { value: '%' } });
+    expect(screen.getByText(/Previous unit: mmol\/mol.*%/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Unit'), {
+      target: { value: 'mmol/mol' },
+    });
+    expect(screen.queryByText(/Previous unit:/)).toBeNull();
+  });
+
+  it('drops preset bounds when the merged destination distinguishes the units', async () => {
+    const customId = customMarker().id;
+    api.listLabMarkerAliases.mockResolvedValue([
+      {
+        id: 'alias',
+        alias_name: null,
+        alias_marker_key: 'sodium',
+        marker_key: null,
+        custom_marker_id: customId,
+        created_at: '2026-06-12T00:00:00Z',
+      },
+    ]);
+    api.listLatestLabResults.mockResolvedValue([
+      result({ marker_key: null, custom_marker_id: customId, unit: 'mmol/L' }),
+    ]);
+    api.createLabResult.mockResolvedValue(result());
+    renderPage();
+    fireEvent.click(
+      first(await screen.findAllByRole('button', { name: 'Add lab result' }))
+    );
+    fireEvent.change(screen.getByLabelText('Search markers'), {
+      target: { value: 'Sodium' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sodium' }));
+    expect(screen.getByLabelText('Low')).toHaveValue('135');
+    fireEvent.change(screen.getByLabelText('Unit'), {
+      target: { value: 'mEq/L' },
+    });
+    expect(
+      await screen.findByText(/Previous unit: mmol\/L.*mEq\/L/)
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Low')).toHaveValue('');
+    expect(screen.getByLabelText('High')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Result', { exact: true }), {
+      target: { value: '140' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.createLabResult).toHaveBeenCalledTimes(1));
+    expect(first(api.createLabResult.mock.calls)[0]).toMatchObject({
+      unit: 'mEq/L',
+      ref_range_low: null,
+      ref_range_high: null,
+    });
+  });
+
+  it.each(['pending', 'failed', 'unmerged'])(
+    'uses marker-specific unit equivalence only after resolving aliases (%s)',
+    async (state) => {
+      api.listLatestLabResults.mockResolvedValue([
+        result({
+          marker_key: 'sodium',
+          unit: 'mmol/L',
+          ref_range_low: 135,
+          ref_range_high: 145,
+        }),
+      ]);
+      if (state === 'pending') {
+        api.listLabMarkerAliases.mockReturnValue(new Promise(() => {}));
+      } else if (state === 'failed') {
+        api.listLabMarkerAliases.mockRejectedValue(new Error('offline'));
+      }
+      api.createLabResult.mockResolvedValue(result());
+      renderPage();
+      fireEvent.click(
+        first(await screen.findAllByRole('button', { name: 'Add lab result' }))
+      );
+      fireEvent.change(screen.getByLabelText('Search markers'), {
+        target: { value: 'Sodium' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Sodium' }));
+      fireEvent.change(screen.getByLabelText('Unit'), {
+        target: { value: 'mEq/L' },
+      });
+      const resolved = state === 'unmerged';
+      await waitFor(() =>
+        expect(screen.getByLabelText('Low')).toHaveValue(resolved ? '135' : '')
+      );
+      const warning = /Previous unit: mmol\/L.*mEq\/L/;
+      if (resolved) expect(screen.queryByText(warning)).toBeNull();
+      else expect(await screen.findByText(warning)).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Result', { exact: true }), {
+        target: { value: '140' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(api.createLabResult).toHaveBeenCalledTimes(1));
+      expect(first(api.createLabResult.mock.calls)[0]).toMatchObject({
+        unit: 'mEq/L',
+        ref_range_low: resolved ? 135 : null,
+        ref_range_high: resolved ? 145 : null,
+      });
+    }
+  );
+
+  it('warns against the destination history when a preset was merged', async () => {
+    api.listLatestLabResults.mockResolvedValue([
+      result({ marker_key: 'glucose', unit: 'mmol/L' }),
+    ]);
+    api.listLabMarkerAliases.mockResolvedValue([
+      {
+        id: 'alias',
+        alias_name: null,
+        alias_marker_key: 'fasting_glucose',
+        marker_key: 'glucose',
+        custom_marker_id: null,
+        created_at: '2026-06-12T00:00:00Z',
+      },
+    ]);
+    renderPage();
+    fireEvent.click(
+      first(await screen.findAllByRole('button', { name: 'Add lab result' }))
+    );
+    fireEvent.change(screen.getByLabelText('Search markers'), {
+      target: { value: 'fasting glucose' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Fasting Glucose' }));
+    expect(
+      await screen.findByText(/Previous unit: mmol\/L.*mg\/dL/)
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Unit'), {
+      target: { value: 'mmol/L' },
+    });
+    expect(screen.queryByText(/Previous unit:/)).toBeNull();
+  });
+
+  it.each([false, true])(
+    'binds saved bounds on the first completed unit (switch again: %s)',
+    async (changeAgain) => {
+      const missing = result({
+        unit: '',
+        ref_range_low: 20,
+        ref_range_high: 42,
+        value_numeric: 34,
+      });
+      api.listLabResults.mockResolvedValue([missing]);
+      api.listLatestLabResults.mockResolvedValue([missing]);
+      api.updateLabResult.mockResolvedValue(missing);
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+      fireEvent.click(
+        first(await screen.findAllByRole('button', { name: 'Edit' }))
+      );
+      fireEvent.change(screen.getByLabelText('Unit'), {
+        target: { value: 'm' },
+      });
+      fireEvent.change(screen.getByLabelText('Unit'), {
+        target: { value: 'mmol/mol' },
+      });
+      expect(screen.getByLabelText('Low')).toHaveValue('20');
+      expect(screen.getByLabelText('High')).toHaveValue('42');
+      fireEvent.blur(screen.getByLabelText('Unit'));
+      if (changeAgain) {
+        fireEvent.change(screen.getByLabelText('Unit'), {
+          target: { value: '%' },
+        });
+        expect(screen.getByLabelText('Low')).toHaveValue('');
+        expect(screen.getByLabelText('High')).toHaveValue('');
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+      expect(first(api.updateLabResult.mock.calls)[1]).toMatchObject({
+        unit: changeAgain ? '%' : 'mmol/mol',
+        ref_range_low: changeAgain ? null : 20,
+        ref_range_high: changeAgain ? null : 42,
+      });
+    }
+  );
+
   it('drops the saved range when only the unit of a saved result is changed', async () => {
     api.updateLabResult.mockResolvedValue(result());
     renderPage();
@@ -289,6 +557,9 @@ describe('Labs page', () => {
     fireEvent.change(screen.getByLabelText('Unit'), {
       target: { value: 'mmol/mol' },
     });
+    expect(screen.getByLabelText('Low')).toHaveValue('');
+    expect(screen.getByLabelText('High')).toHaveValue('');
+    expect(screen.getByText(/Previous unit: %.*mmol\/mol/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));

@@ -1,3 +1,4 @@
+import type { ExerciseDistanceUnit } from '@workspace/shared';
 import type { WorkoutPresetSet } from './workoutPresets';
 
 export type WorkoutPlanScheduleType = 'weekly' | 'sequential';
@@ -18,6 +19,8 @@ export interface WorkoutPlanAssignment {
   updated_at?: string;
   category?: string | null;
   modality?: string | null;
+  /** The exercise's own distance unit; null follows the account. */
+  distance_unit?: ExerciseDistanceUnit | null;
 }
 
 export interface WorkoutPlanTemplate {
@@ -63,12 +66,13 @@ export interface WorkoutPlanDraftAssignment {
   session_index: number | null;
   workout_preset_id: string | null;
   workout_preset_name: string | null;
-  /**
-   * A single-exercise assignment made elsewhere (the web app). Kept as it is
-   * and sent back unchanged, since this form only adds saved workouts.
-   */
+  /** Set for a single-exercise assignment, which has its own sets. */
   exercise_id: string | null;
   exercise_name: string | null;
+  /** The exercise's, to choose which fields its sets show. Never saved. */
+  category?: string | null;
+  modality?: string | null;
+  distance_unit?: ExerciseDistanceUnit | null;
   sets: WorkoutPresetSet[];
 }
 

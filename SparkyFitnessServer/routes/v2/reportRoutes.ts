@@ -6,19 +6,23 @@ import alcoholWeekService from '../../services/alcoholWeekService.js';
 import hydrationNutritionRangeService from '../../services/hydrationNutritionRangeService.js';
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import compareService from '../../services/compareService.js';
+import insightsService from '../../services/insightsService.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import yearInReviewService from '../../services/yearInReviewService.js';
+import loggingStreakService from '../../services/loggingStreakService.js';
 import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
 import {
   CompareModeError,
   compareQuerySchema,
   compareSinceMedicationQuerySchema,
   compareSinceQuerySchema,
+  insightsQuerySchema,
   isDayString,
   yearInReviewQuerySchema,
   type CompareResponse,
   type CompareSinceMedicationResponse,
   type CompareSinceResponse,
+  type InsightsResponse,
   type WorkoutDaysResponse,
 } from '@workspace/shared';
 
@@ -353,6 +357,52 @@ const getCompareHandler: RequestHandler = async (req, res, next) => {
 
 router.get('/compare', requireSelfActor, getCompareHandler);
 
+/**
+ * @swagger
+ * /v2/reports/insights:
+ *   get:
+ *     summary: Get what seems to go with better or worse sleep, HRV, mood and energy
+ *     description: Tests the last 90 days of the person's own logs, one fixed timing per pair, and returns at most 5 findings that pass Compare's test, a Benjamini-Hochberg correction across every tested pair, the weekend and direction checks and a minimum difference. Ids and numbers only. These are associations, not causes. Nothing is stored. Only available for your own account.
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: platform
+ *         schema:
+ *           type: string
+ *           enum: [web, mobile]
+ *         description: Whose feature switches apply. Without it, a feature on in either app is included.
+ *     responses:
+ *       200:
+ *         description: The findings, how many pairs were tested, and what the closest untested things still need.
+ *       400:
+ *         description: Unknown platform.
+ *       403:
+ *         description: Called on behalf of another account.
+ */
+const getInsightsHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const query = insightsQuerySchema.safeParse(req.query);
+    if (!query.success) {
+      res.status(400).json({
+        error: 'Validation error',
+        details: query.error.flatten().fieldErrors,
+      });
+      return;
+    }
+    const body: InsightsResponse = await insightsService.getInsights(
+      req.userId,
+      query.data.platform
+    );
+    res.status(200).json(body);
+  } catch (error: unknown) {
+    next(error);
+  }
+};
+
+router.get('/insights', requireSelfActor, getInsightsHandler);
+
 const yearInReviewRateLimiter = createUserRateLimiter(30, 60_000);
 
 /**
@@ -413,5 +463,46 @@ const getYearInReviewHandler: RequestHandler = async (req, res, next) => {
 // codeql[js/missing-rate-limiting] yearInReviewRateLimiter above is this repo's
 // in-house limiter, which CodeQL does not recognize.
 router.get('/year-in-review', requireSelfActor, getYearInReviewHandler);
+
+const loggingStreakRateLimiter = createUserRateLimiter(60, 60_000);
+
+/**
+ * @swagger
+ * /v2/reports/logging-streak:
+ *   get:
+ *     summary: Get the current and longest logging streak
+ *     description: Consecutive days with any food, exercise or check-in entry. Only available for your own account.
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: The current and longest streak in days.
+ *       403:
+ *         description: Called on behalf of another account.
+ *       429:
+ *         description: Too many requests.
+ */
+const getLoggingStreakHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const retryAfter = loggingStreakRateLimiter.hit(req.userId);
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      res
+        .status(429)
+        .json({ error: 'Too many requests. Please try again later.' });
+      return;
+    }
+    res
+      .status(200)
+      .json(await loggingStreakService.getLoggingStreak(req.userId));
+  } catch (error: unknown) {
+    next(error);
+  }
+};
+
+// codeql[js/missing-rate-limiting] loggingStreakRateLimiter above is this
+// repo's in-house limiter, which CodeQL does not recognize.
+router.get('/logging-streak', requireSelfActor, getLoggingStreakHandler);
 
 export default router;

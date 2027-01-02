@@ -762,6 +762,38 @@ describe('workoutSession', () => {
 
   describe('buildSessionSubtitle', () => {
     describe('volume counting', () => {
+      it('counts warm-ups as logged sets but excludes them from preset volume', () => {
+        const session = makePreset({
+          exercises: [
+            {
+              exercise_id: 'ex-1',
+              exercise_snapshot: { modality: 'weight_reps' },
+              sets: [
+                { weight: 20, reps: 10, set_type: 'Warm-up Set' },
+                { weight: 60, reps: 5, set_type: 'Working Set' },
+              ],
+            } as PresetSession['exercises'][number],
+          ],
+        });
+        expect(buildSessionSubtitle(session, 0, 0)).toBe(
+          '1 exercise · 2 sets · 300 kg'
+        );
+      });
+
+      it('omits volume for an individual session with only warm-ups', () => {
+        const session = makeIndividual({
+          exercise_snapshot: {
+            modality: 'weight_reps',
+          } as IndividualSession['exercise_snapshot'],
+          sets: [
+            { weight: 20, reps: 10, set_type: 'Warmup' },
+          ] as IndividualSession['sets'],
+        });
+        expect(buildSessionSubtitle(session, 10, 50)).toBe(
+          '1 set · 10 min · 50 kcal'
+        );
+      });
+
       it('counts a preset exercise by its load convention and each set side', () => {
         const session = makePreset({
           exercises: [
@@ -2043,6 +2075,25 @@ describe('workoutSession', () => {
       ]);
     });
 
+    it('sends target pace and RPE for cardio, and leaves them out when never set (#4344)', () => {
+      const set = { clientId: 's1', weight: '', reps: '', duration: 720 };
+      const payload = buildPresetExercisesPayload(
+        [
+          makeDraftExercise({
+            exerciseModality: 'duration_distance',
+            sets: [{ ...set, targetPace: 298.258, targetRpe: null }, set],
+          }),
+        ],
+        'kg'
+      );
+      expect(payload[0].sets[0]).toMatchObject({
+        target_pace: 298.258,
+        target_rpe: null,
+      });
+      expect(payload[0].sets[1]).not.toHaveProperty('target_pace');
+      expect(payload[0].sets[1]).not.toHaveProperty('target_rpe');
+    });
+
     it('sends the double progression range and rep step', () => {
       const payload = buildPresetExercisesPayload(
         [
@@ -2456,6 +2507,8 @@ describe('workoutSession', () => {
           notes: null,
           duration: 60,
           distance: null,
+          target_pace: null,
+          target_rpe: null,
         });
       });
 
@@ -7626,6 +7679,115 @@ describe('workoutSession', () => {
         allCompleted(session)
       );
       expect(payload!.map((e) => e.exercise_id)).toEqual([EX_B, EX_A]);
+    });
+
+    it('keeps the target pace and RPE of a cardio set (#4344)', () => {
+      const run = { name: 'Run', modality: 'duration_distance' as const };
+      const session = makePreset({
+        exercises: [
+          makeSessionExercise({
+            exercise_snapshot: { ...strengthSnapshot, ...run },
+            sets: [
+              makeSessionSet({
+                reps: null,
+                weight: null,
+                duration: 700,
+                rest_time: 0,
+                planned: {
+                  duration: 720,
+                  distance: null,
+                  pace: 298.258,
+                  rpe: 8,
+                },
+              }),
+            ],
+          }),
+        ],
+      });
+      const presetWith = (duration: number) =>
+        makeTargetPreset({
+          exercises: [
+            makeTargetPresetExercise({
+              modality: 'duration_distance',
+              sets: [
+                makeTargetPresetSet({
+                  reps: null,
+                  weight: null,
+                  duration,
+                  rest_time: 0,
+                  target_pace: 298.258,
+                  target_rpe: 8,
+                }),
+              ],
+            }),
+          ],
+        });
+
+      const payload = buildPresetUpdateExercises(
+        session,
+        presetWith(720),
+        allCompleted(session)
+      );
+      expect(payload![0].sets[0]).toMatchObject({
+        duration: 700,
+        target_pace: 298.258,
+        target_rpe: 8,
+      });
+      // The targets alone never count as a change.
+      expect(
+        buildPresetUpdateExercises(
+          session,
+          presetWith(700),
+          allCompleted(session)
+        )
+      ).toBeNull();
+    });
+
+    it('gives a set added during the workout no targets (#4344)', () => {
+      const run = { name: 'Run', modality: 'duration_distance' as const };
+      const session = makePreset({
+        exercises: [
+          makeSessionExercise({
+            exercise_snapshot: { ...strengthSnapshot, ...run },
+            sets: [
+              makeSessionSet({
+                reps: null,
+                weight: null,
+                duration: 700,
+                rest_time: 0,
+                planned: null,
+              }),
+            ],
+          }),
+        ],
+      });
+      const preset = makeTargetPreset({
+        exercises: [
+          makeTargetPresetExercise({
+            modality: 'duration_distance',
+            sets: [
+              makeTargetPresetSet({
+                reps: null,
+                weight: null,
+                duration: 720,
+                rest_time: 0,
+                target_pace: 298.258,
+                target_rpe: 8,
+              }),
+            ],
+          }),
+        ],
+      });
+      const payload = buildPresetUpdateExercises(
+        session,
+        preset,
+        allCompleted(session)
+      );
+      expect(payload![0].sets[0]).toMatchObject({
+        duration: 700,
+        target_pace: null,
+        target_rpe: null,
+      });
     });
 
     it('flags a superset regrouping', () => {

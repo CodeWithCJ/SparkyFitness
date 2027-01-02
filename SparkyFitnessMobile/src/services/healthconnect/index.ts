@@ -1,3 +1,4 @@
+import { loadSleepBiometricPreferences } from '../shared/sleepBiometricPreferences';
 import {
   initialize,
   requestPermission,
@@ -17,10 +18,10 @@ import {
   type HCZoneOffset,
   type ReadResult,
 } from '../../types/healthRecords';
+import { canDeriveActiveCalories } from '../../utils/healthPermissionGrants';
 import { toLocalDateString } from '../../utils/dateUtils';
 import {
   getOwnPackageName,
-  isOwnWrittenExerciseRecord,
   mapHealthConnectSleepStage,
 } from './dataTransformation';
 import { EXERCISE_FILTER_OWN_PREF } from './exerciseWriteback';
@@ -30,16 +31,8 @@ import {
   isQuotaExceededError,
   isRetryableHealthReadError,
 } from '../shared/quotaError';
-import {
-  createGraceWindowClaimLimiter,
-  type TelemetryRunContext,
-} from '../shared/telemetryBudget';
-import {
-  enrichedSessionOrder,
-  hasEnrichedSession,
-  isWithinTelemetryGracePeriod,
-  shouldCacheEnrichedSession,
-} from '../shared/enrichedSessionCache';
+import type { TelemetryRunContext } from '../shared/telemetryBudget';
+import { shouldCacheEnrichedSession } from '../shared/enrichedSessionCache';
 import {
   createConcurrencyLimiter,
   runTasksInBatches,
@@ -50,6 +43,7 @@ import { loadHealthPreference } from './preferences';
 import {
   collectSessionTelemetry,
   embeddedRouteDistanceMeters,
+  selectTelemetrySessions,
   sessionCacheKey,
 } from './workoutTelemetry';
 import {
@@ -143,17 +137,24 @@ export const requestGrantedHealthPermissions = async (
   // Android has no medication record type, so the flag is unused here.
   _options?: { requireMedicationGrant?: boolean }
 ): Promise<PermissionRequest[]> => {
-  const uniquePermissions = uniquePermissionRequests(permissionsToRequest);
+  // Native grants belong to the app. Preserve previously granted reads and
+  // writes without enabling uploads for any other profile.
+  const existing = await getGrantedHealthPermissions();
+  const uniquePermissions = uniquePermissionRequests([
+    ...permissionsToRequest,
+    ...existing,
+  ]);
   // Cast to library's Permission type - our PermissionRequest interface is compatible
   const grantedPermissions = (await requestPermission(
     uniquePermissions as Parameters<typeof requestPermission>[0]
   )) as GrantedPermission[];
-  return uniquePermissions.filter((requestedPerm) =>
-    grantedPermissions.some(
-      (grantedPerm) =>
-        grantedPerm.recordType === requestedPerm.recordType &&
-        grantedPerm.accessType === requestedPerm.accessType
-    )
+  return uniquePermissionRequests(permissionsToRequest).filter(
+    (requestedPerm) =>
+      grantedPermissions.some(
+        (grantedPerm) =>
+          grantedPerm.recordType === requestedPerm.recordType &&
+          grantedPerm.accessType === requestedPerm.accessType
+      )
   );
 };
 
@@ -196,9 +197,9 @@ export const requestHealthPermissions = async (
   }
 };
 
-// Health Connect's history read permission ("Allow access to all past data"). The
-// runtime grant is required to read records older than 30 days; without it reads
-// silently cap at the 30-day window, which the history-import probes then reflect.
+// Without history access, other apps' data is visible starting 30 days
+// before the first health permission grant. Losing every grant can reset
+// that boundary, and a range read can silently omit earlier records.
 const HISTORY_READ_PERMISSION = {
   accessType: 'read',
   recordType: 'ReadHealthDataHistory',
@@ -214,7 +215,7 @@ const isHistoryReadGrant = (permission: {
 /**
  * Ensures the history read permission is granted, requesting it if not. Returns
  * whether it is granted; callers treat a decline as informational (probes then
- * naturally cap the reachable floor at ~30 days), never as a hard failure.
+ * reflect the earliest readable record), never as a hard failure.
  */
 export const ensureHistoryReadPermission = async (): Promise<boolean> => {
   try {
@@ -239,10 +240,17 @@ const MAX_PAGES = 100;
 
 /**
  * Enrichment runs inside the SleepSession metric's own timeout; each optional
- * HRV/RHR read gets its own shorter limit, so a slow read cannot fail the sleep
- * sync or discard the other metric's result.
+ * biometric read gets its own shorter limit, so a slow read cannot fail the
+ * sleep sync or discard another metric's result.
  */
 const SLEEP_BIOMETRICS_TIMEOUT_MS = 15_000;
+/**
+ * Tolerance around a sleep session when no overnight HRV, SpO2, or respiratory
+ * rate record falls strictly inside [bedtime, wake_time] (e.g., trackers that
+ * stamp the night's summary at midnight before a late bedtime or shortly after
+ * waking). Strictly in-window readings always take priority.
+ */
+const SLEEP_BIOMETRICS_PADDING_MS = 3 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_DAY_WINDOW_MS = DAY_MS;
 const FALLBACK_HOUR_WINDOW_MS = 60 * 60 * 1000;
@@ -307,6 +315,26 @@ const buildFallbackWindows = (
   return windows;
 };
 
+// Splitting a read cannot grant a missing permission. Match record access
+// specifically so a restriction on older history can still yield recent data.
+const isReadPermissionDenied = (error: unknown, message: string): boolean => {
+  if (
+    /READ_HEALTH_DATA_HISTORY|history|older than|before the permitted/i.test(
+      message
+    )
+  )
+    return false;
+  return (
+    (typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'PERMISSION_ERROR') ||
+    /android\.permission\.health\.READ_|permission denied|permission not granted|missing (?:read )?permission|does not hold .*permission/i.test(
+      message
+    )
+  );
+};
+
 const readHealthRecordsOnce = async (
   recordType: string,
   startDate: Date,
@@ -314,7 +342,7 @@ const readHealthRecordsOnce = async (
 ): Promise<
   HealthConnectReadResult & {
     failedOnFirstPage: boolean;
-    quotaExceeded?: boolean;
+    stopSplitting?: boolean;
     clientUnavailable?: boolean;
   }
 > => {
@@ -370,7 +398,6 @@ const readHealthRecordsOnce = async (
     return { records: allRecords, failedOnFirstPage: false };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const quotaExceeded = isQuotaExceededError(error);
     const clientUnavailable = isClientUnavailableError(error);
     addLog(
       `[HealthConnectService] Failed reading ${recordType} on page ${page}: ${message}. Returning ${allRecords.length} records collected so far.`,
@@ -380,7 +407,10 @@ const readHealthRecordsOnce = async (
       records: allRecords,
       error: message,
       failedOnFirstPage: page <= 1 && allRecords.length === 0,
-      quotaExceeded,
+      stopSplitting:
+        clientUnavailable ||
+        isQuotaExceededError(error) ||
+        isReadPermissionDenied(error, message),
       clientUnavailable,
     };
   }
@@ -410,6 +440,12 @@ const readHealthRecordsFallback = async (
       dayWindow.start,
       dayWindow.end
     );
+    if (dayResult.stopSplitting) {
+      return {
+        records: [...records, ...dayResult.records],
+        error: dayResult.error,
+      };
+    }
     if (!dayResult.error) {
       records.push(...dayResult.records);
       continue;
@@ -429,6 +465,8 @@ const readHealthRecordsFallback = async (
           hourWindow.end
         );
         records.push(...hourResult.records);
+        if (hourResult.stopSplitting)
+          return { records, error: hourResult.error };
         if (hourResult.error) {
           errors.push(
             `${formatDateForLog(hourWindow.start)}-${formatDateForLog(hourWindow.end)}: ${hourResult.error}`
@@ -699,30 +737,10 @@ const readHealthRecordsDetailedInner = async (
     }
   }
 
-  if (!result.error || !result.failedOnFirstPage) {
-    return { records: result.records, error: result.error };
-  }
-
-  // Splitting into smaller windows would multiply the call rate and keep us
-  // pinned against the quota. Surface the original error instead.
-  if (result.quotaExceeded) {
-    addLog(
-      `[HealthConnectService] Skipping fallback split for ${recordType}: Health Connect quota exceeded.`,
-      'WARNING'
-    );
-    return { records: result.records, error: result.error };
-  }
-
-  // Still dead after the reconnect above. Splitting would turn one error into
-  // one per window per metric — hundreds of identical log lines and the
-  // AsyncStorage churn that comes with them, for no recovered records (#2191).
-  // The error reaches syncErrors, which holds the cursor so the window is
-  // retried next cycle.
-  if (result.clientUnavailable) {
-    addLog(
-      `[HealthConnectService] Skipping fallback split for ${recordType}: Health Connect client is unavailable.`,
-      'WARNING'
-    );
+  // A smaller range cannot fix a missing grant, exhausted quota or dead
+  // client. Surface the error so the sync cursor stays put, even if we
+  // encountered it partway through a fallback read.
+  if (!result.error || !result.failedOnFirstPage || result.stopSplitting) {
     return { records: result.records, error: result.error };
   }
 
@@ -824,6 +842,7 @@ export type CumulativeMetricRecordType =
 
 export interface CumulativeMetricSpec {
   recordType: CumulativeMetricRecordType;
+  previewGrants?: ReadonlySet<string>;
   /** Pulls the scalar total out of HC's aggregateRecord result envelope. */
   extractValue: (result: unknown) => number;
   /** Value emitted as AggregatedHealthRecord.type. */
@@ -1178,10 +1197,11 @@ const EXERCISE_WRITTEN_DAILY_TYPES: ReadonlySet<string> = new Set([
  * records, so the records there are read to find them.
  */
 const aggregateWithoutOwnWrites = async <B extends { result: unknown }>(
-  recordType: string,
+  spec: CumulativeMetricSpec,
   range: { startTime: string; endTime: string },
   run: (dataOriginFilter?: string[]) => Promise<B[]>
 ): Promise<B[]> => {
+  const { recordType } = spec;
   const buckets = await run();
   if (!EXERCISE_WRITTEN_DAILY_TYPES.has(recordType)) return buckets;
   const own = getOwnPackageName();
@@ -1202,7 +1222,7 @@ const aggregateWithoutOwnWrites = async <B extends { result: unknown }>(
     }
   }
   if (!origins.has(own)) return buckets;
-  for (const origin of await originsUnderOwnWrites(recordType, range, own)) {
+  for (const origin of await originsUnderOwnWrites(spec, range, own)) {
     origins.add(origin);
   }
   origins.delete(own);
@@ -1262,19 +1282,23 @@ const readAllPages = async (
  * fails and the sync retries, instead of reporting a day without them.
  */
 const originsUnderOwnWrites = async (
-  recordType: string,
+  { recordType, previewGrants }: CumulativeMetricSpec,
   range: { startTime: string; endTime: string },
   own: string
 ): Promise<Set<string>> => {
   const found = new Set<string>();
-  const ownRecords = await readAllPages(
-    OWN_WRITTEN_TYPE[recordType] ?? recordType,
-    {
-      timeRangeFilter: { operator: 'between', ...range },
-      dataOriginFilter: [own],
-    }
-  );
-  for (const record of ownRecords) {
+  const writtenType = OWN_WRITTEN_TYPE[recordType] ?? recordType;
+  // Sparky writes active calories, but the preview may only be allowed to
+  // read totals. Look for hidden sources over the whole permitted range
+  // when we cannot narrow it to our own workout windows.
+  const windows =
+    previewGrants && !previewGrants.has(writtenType)
+      ? [range]
+      : await readAllPages(writtenType, {
+          timeRangeFilter: { operator: 'between', ...range },
+          dataOriginFilter: [own],
+        });
+  for (const record of windows) {
     if (!record.startTime || !record.endTime) continue;
     const others = await readAllPages(recordType, {
       timeRangeFilter: {
@@ -1305,7 +1329,7 @@ const aggregateByDeviceZone = async (
   let buckets: PeriodBucket[];
   try {
     buckets = await aggregateWithoutOwnWrites(
-      spec.recordType,
+      spec,
       { startTime: startDate.toISOString(), endTime: endDate.toISOString() },
       async (dataOriginFilter) =>
         (await withClientRecovery(() =>
@@ -1378,7 +1402,7 @@ const aggregateByRecordOffsets = async (
     let buckets: DurationBucket[];
     try {
       buckets = await aggregateWithoutOwnWrites(
-        spec.recordType,
+        spec,
         {
           startTime: new Date(segment.startMs).toISOString(),
           endTime: new Date(segment.endMs).toISOString(),
@@ -1643,11 +1667,19 @@ const getAggregatedBasalCaloriesByDateDetailed = (
 /** Prefer reported active energy per day; derive total minus basal only for missing days. */
 export const getAggregatedActiveCaloriesByDateDetailed = async (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  previewGrants?: ReadonlySet<string>
 ): Promise<HealthConnectAggregateResult> => {
+  // Sync omits grants and still needs native failures to hold its cursor.
+  const active: Promise<HealthConnectAggregateResult> =
+    previewGrants && !previewGrants.has('ActiveCaloriesBurned')
+      ? Promise.resolve({ records: [] })
+      : getNativeActiveCaloriesByDateDetailed(startDate, endDate);
+  if (previewGrants && !canDeriveActiveCalories(previewGrants)) return active;
+
   const [activeResult, totalResult] = await Promise.all([
-    getNativeActiveCaloriesByDateDetailed(startDate, endDate),
-    getAggregatedTotalCaloriesByDateDetailed(startDate, endDate),
+    active,
+    getAggregatedTotalCaloriesByDateDetailed(startDate, endDate, previewGrants),
   ]);
 
   const activeDates = new Set(
@@ -1706,21 +1738,29 @@ export const getAggregatedActiveCaloriesByDateDetailed = async (
   return { records, ...(error ? { error } : {}) };
 };
 
-export const getAggregatedActiveCaloriesByDate = (
+export const getAggregatedActiveCaloriesByDate = async (
   startDate: Date,
-  endDate: Date
-): Promise<AggregatedHealthRecord[]> =>
-  getAggregatedActiveCaloriesByDateDetailed(startDate, endDate).then(
-    (result) => result.records
-  );
+  endDate: Date,
+  readable?: ReadonlySet<string>
+): Promise<AggregatedHealthRecord[]> => {
+  return (
+    await getAggregatedActiveCaloriesByDateDetailed(
+      startDate,
+      endDate,
+      readable
+    )
+  ).records;
+};
 
 export const getAggregatedTotalCaloriesByDateDetailed = (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  previewGrants?: ReadonlySet<string>
 ): Promise<HealthConnectAggregateResult> =>
   aggregateCumulativeMetricByDayDetailed(
     {
       recordType: 'TotalCaloriesBurned',
+      previewGrants,
       outputType: 'total_calories',
       extractValue: (r) =>
         (r as { ENERGY_TOTAL?: { inKilocalories?: number } }).ENERGY_TOTAL
@@ -1733,9 +1773,10 @@ export const getAggregatedTotalCaloriesByDateDetailed = (
 
 export const getAggregatedTotalCaloriesByDate = (
   startDate: Date,
-  endDate: Date
+  endDate: Date,
+  readable?: ReadonlySet<string>
 ): Promise<AggregatedHealthRecord[]> =>
-  getAggregatedTotalCaloriesByDateDetailed(startDate, endDate).then(
+  getAggregatedTotalCaloriesByDateDetailed(startDate, endDate, readable).then(
     (result) => result.records
   );
 
@@ -2118,25 +2159,51 @@ const readOptionalSleepBiometric = async (
   return result.records;
 };
 
-const isSleepBiometricSyncEnabled = async (
-  preferenceKey: string
-): Promise<boolean> => {
-  try {
-    return (await loadHealthPreference<boolean>(preferenceKey)) === true;
-  } catch {
-    return false;
+const selectSleepWindowReadings = (
+  readings: readonly { ms: number; value: number }[],
+  primary: SleepEnrichmentWindow
+): { ms: number; value: number }[] => {
+  const inWindow = readings.filter(
+    (r) => r.ms >= primary.startMs && r.ms <= primary.endMs
+  );
+  if (inWindow.length > 0) return inWindow;
+  return readings.filter(
+    (r) =>
+      r.ms >= primary.startMs - SLEEP_BIOMETRICS_PADDING_MS &&
+      r.ms <= primary.endMs + SLEEP_BIOMETRICS_PADDING_MS
+  );
+};
+
+const extractOxygenPercent = (rec: Record<string, unknown>): number | null => {
+  const pct = rec.percentage as number | { inPercent?: unknown } | undefined;
+  const raw =
+    typeof pct === 'object' && pct !== null && typeof pct.inPercent === 'number'
+      ? pct.inPercent
+      : typeof pct === 'number'
+        ? pct
+        : typeof rec.value === 'number'
+          ? rec.value
+          : typeof rec.oxygenSaturation === 'number'
+            ? rec.oxygenSaturation
+            : typeof rec.spo2 === 'number'
+              ? rec.spo2
+              : null;
+  if (raw === null || !Number.isFinite(raw) || raw <= 0 || raw > 100) {
+    return null;
   }
+  return raw <= 1 ? raw * 100 : raw;
 };
 
 /**
- * Attaches overnight HRV (RMSSD mean inside the wake day's longest sleep
- * session, 1 decimal) and the wake day's latest resting heart rate to every
+ * Attaches overnight HRV (RMSSD mean), wake-day latest resting heart rate,
+ * overnight respiratory rate, and overnight blood oxygen saturation to every
  * sleep session of that wake day. Failed, empty or unpermitted reads leave the
  * fields unset and never fail the sync.
  */
 export const enrichSleepSessions = async (
   records: unknown[],
-  telemetry: TelemetryRunContext
+  telemetry: TelemetryRunContext,
+  importScope?: string
 ): Promise<unknown[]> => {
   void telemetry;
   if (records.length === 0) return records;
@@ -2156,6 +2223,8 @@ export const enrichSleepSessions = async (
 
     const minStartMs = Math.min(...valid.map((w) => w.startMs));
     const maxEndMs = Math.max(...valid.map((w) => w.endMs));
+    const paddedStart = new Date(minStartMs - SLEEP_BIOMETRICS_PADDING_MS);
+    const paddedEnd = new Date(maxEndMs + SLEEP_BIOMETRICS_PADDING_MS);
     const days = [...primaryByDay.keys()].sort();
     const firstDay = days[0].split('-').map(Number);
     const lastDay = days[days.length - 1].split('-').map(Number);
@@ -2169,17 +2238,18 @@ export const enrichSleepSessions = async (
       );
     } catch (error) {
       addLog(
-        `[HealthConnectService] Sleep HRV/RHR enrichment skipped, permissions unavailable: ${getErrorMessage(error)}`,
+        `[HealthConnectService] Sleep vitals enrichment skipped, permissions unavailable: ${getErrorMessage(error)}`,
         'DEBUG'
       );
     }
 
     // A metric switched off in the app keeps its Health Connect permission, so
     // both the permission and the in-app sync toggle must be on.
-    const [hrvEnabled, rhrEnabled] = await Promise.all([
-      isSleepBiometricSyncEnabled('syncHeartRateVariabilityEnabled'),
-      isSleepBiometricSyncEnabled('syncRestingHeartRateEnabled'),
-    ]);
+    const [hrvEnabled, rhrEnabled, respEnabled, spo2Enabled] =
+      await loadSleepBiometricPreferences(loadHealthPreference, importScope, [
+        'syncRespiratoryRateEnabled',
+        'syncBloodOxygenSaturationEnabled',
+      ]);
     const enabled = new Set<string>();
     if (hrvEnabled && granted.has('HeartRateVariabilityRmssd')) {
       enabled.add('HeartRateVariabilityRmssd');
@@ -2187,24 +2257,43 @@ export const enrichSleepSessions = async (
     if (rhrEnabled && granted.has('RestingHeartRate')) {
       enabled.add('RestingHeartRate');
     }
+    if (respEnabled && granted.has('RespiratoryRate')) {
+      enabled.add('RespiratoryRate');
+    }
+    if (spo2Enabled && granted.has('OxygenSaturation')) {
+      enabled.add('OxygenSaturation');
+    }
 
     // Each read carries its own time limit, so one slow metric only drops itself.
-    const [hrvRecords, rhrRecords] = await Promise.all([
-      readOptionalSleepBiometric(
-        'HeartRateVariabilityRmssd',
-        enabled,
-        new Date(minStartMs),
-        new Date(maxEndMs)
-      ),
-      readOptionalSleepBiometric(
-        'RestingHeartRate',
-        enabled,
-        // One extra day each side: wake days are dated at the record's offset,
-        // which can sit a day away from the device's local midnights.
-        new Date(firstDay[0], firstDay[1] - 1, firstDay[2] - 1, 0, 0, 0, 0),
-        new Date(lastDay[0], lastDay[1] - 1, lastDay[2] + 1, 23, 59, 59, 999)
-      ),
-    ]);
+    const [hrvRecords, rhrRecords, respRecords, spo2Records] =
+      await Promise.all([
+        readOptionalSleepBiometric(
+          'HeartRateVariabilityRmssd',
+          enabled,
+          paddedStart,
+          paddedEnd
+        ),
+        readOptionalSleepBiometric(
+          'RestingHeartRate',
+          enabled,
+          // One extra day each side: wake days are dated at the record's offset,
+          // which can sit a day away from the device's local midnights.
+          new Date(firstDay[0], firstDay[1] - 1, firstDay[2] - 1, 0, 0, 0, 0),
+          new Date(lastDay[0], lastDay[1] - 1, lastDay[2] + 1, 23, 59, 59, 999)
+        ),
+        readOptionalSleepBiometric(
+          'RespiratoryRate',
+          enabled,
+          paddedStart,
+          paddedEnd
+        ),
+        readOptionalSleepBiometric(
+          'OxygenSaturation',
+          enabled,
+          paddedStart,
+          paddedEnd
+        ),
+      ]);
 
     const hrvReadings = hrvRecords.flatMap((r) => {
       const rec = r as { time?: unknown; heartRateVariabilityMillis?: unknown };
@@ -2216,6 +2305,38 @@ export const enrichSleepSessions = async (
         value > 0
         ? [{ ms, value }]
         : [];
+    });
+
+    const respReadings = respRecords.flatMap((r) => {
+      const rec = r as { time?: unknown; startTime?: unknown; rate?: unknown };
+      const rawTime =
+        typeof rec.time === 'string'
+          ? rec.time
+          : typeof rec.startTime === 'string'
+            ? rec.startTime
+            : null;
+      const ms = rawTime ? Date.parse(rawTime) : NaN;
+      const value = rec.rate;
+      return Number.isFinite(ms) &&
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        value >= 1 &&
+        value <= 120
+        ? [{ ms, value }]
+        : [];
+    });
+
+    const spo2Readings = spo2Records.flatMap((r) => {
+      const rec = r as Record<string, unknown>;
+      const rawTime =
+        typeof rec.time === 'string'
+          ? rec.time
+          : typeof rec.startTime === 'string'
+            ? rec.startTime
+            : null;
+      const ms = rawTime ? Date.parse(rawTime) : NaN;
+      const value = extractOxygenPercent(rec);
+      return Number.isFinite(ms) && value !== null ? [{ ms, value }] : [];
     });
 
     const latestRhrByDay = new Map<string, { ms: number; value: number }>();
@@ -2240,25 +2361,65 @@ export const enrichSleepSessions = async (
       if (!current || ms > current.ms) latestRhrByDay.set(day, { ms, value });
     }
 
+    const round1 = (value: number) => Math.round(value * 10) / 10;
+
     const biometricsByDay = new Map<
       string,
-      { avg_overnight_hrv?: number; resting_heart_rate?: number }
+      {
+        avg_overnight_hrv?: number;
+        resting_heart_rate?: number;
+        average_respiration_value?: number;
+        lowest_respiration_value?: number;
+        highest_respiration_value?: number;
+        average_spo2_value?: number;
+        lowest_spo2_value?: number;
+        highest_spo2_value?: number;
+      }
     >();
     for (const [day, primary] of primaryByDay) {
-      const inWindow = hrvReadings.filter(
-        (h) => h.ms >= primary.startMs && h.ms <= primary.endMs
-      );
       const biometrics: {
         avg_overnight_hrv?: number;
         resting_heart_rate?: number;
+        average_respiration_value?: number;
+        lowest_respiration_value?: number;
+        highest_respiration_value?: number;
+        average_spo2_value?: number;
+        lowest_spo2_value?: number;
+        highest_spo2_value?: number;
       } = {};
-      if (inWindow.length > 0) {
+
+      const selectedHrv = selectSleepWindowReadings(hrvReadings, primary);
+      if (selectedHrv.length > 0) {
         const mean =
-          inWindow.reduce((sum, h) => sum + h.value, 0) / inWindow.length;
-        biometrics.avg_overnight_hrv = Math.round(mean * 10) / 10;
+          selectedHrv.reduce((sum, h) => sum + h.value, 0) / selectedHrv.length;
+        biometrics.avg_overnight_hrv = round1(mean);
       }
+
       const rhr = latestRhrByDay.get(day);
       if (rhr) biometrics.resting_heart_rate = rhr.value;
+
+      const selectedResp = selectSleepWindowReadings(respReadings, primary);
+      if (selectedResp.length > 0) {
+        const values = selectedResp.map((r) => r.value);
+        const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+        biometrics.average_respiration_value = round1(mean);
+        if (values.length > 1) {
+          biometrics.lowest_respiration_value = round1(Math.min(...values));
+          biometrics.highest_respiration_value = round1(Math.max(...values));
+        }
+      }
+
+      const selectedSpo2 = selectSleepWindowReadings(spo2Readings, primary);
+      if (selectedSpo2.length > 0) {
+        const values = selectedSpo2.map((r) => r.value);
+        const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+        biometrics.average_spo2_value = round1(mean);
+        if (values.length > 1) {
+          biometrics.lowest_spo2_value = round1(Math.min(...values));
+          biometrics.highest_spo2_value = round1(Math.max(...values));
+        }
+      }
+
       biometricsByDay.set(day, biometrics);
     }
 
@@ -2271,11 +2432,266 @@ export const enrichSleepSessions = async (
     });
   } catch (error) {
     addLog(
-      `[HealthConnectService] Sleep HRV/RHR enrichment skipped: ${getErrorMessage(error)}`,
+      `[HealthConnectService] Sleep vitals enrichment skipped: ${getErrorMessage(error)}`,
       'DEBUG'
     );
     return records;
   }
+};
+
+/**
+ * Clips Health Connect `SkinTemperature` records with deltas to the
+ * overlapping sleep night cluster so daytime deltas never contaminate an
+ * overnight temperature deviation. Records with deltas are skipped when
+ * `SleepSession` read permission is not granted or no sleep session overlaps
+ * them; transient `SleepSession` read failures propagate so the sync engine
+ * holds its checkpoint and retries instead of silently dropping records.
+ * Baseline-only records without deltas pass through unchanged.
+ */
+export const clipSkinTemperatureToSleep = async (
+  records: unknown[],
+  telemetry: TelemetryRunContext
+): Promise<unknown[]> => {
+  void telemetry;
+  if (records.length === 0) return records;
+
+  const hasRecordDeltas = (record: unknown): boolean => {
+    const rec = record as { deltas?: unknown };
+    return Array.isArray(rec?.deltas) && rec.deltas.length > 0;
+  };
+  const parsed = records.map((record) => {
+    const rec = record as {
+      startTime?: unknown;
+      endTime?: unknown;
+    };
+    const startMs =
+      typeof rec.startTime === 'string' ? Date.parse(rec.startTime) : NaN;
+    const endMs =
+      typeof rec.endTime === 'string' ? Date.parse(rec.endTime) : NaN;
+    return Number.isFinite(startMs) &&
+      Number.isFinite(endMs) &&
+      endMs > startMs &&
+      hasRecordDeltas(record)
+      ? { startMs, endMs }
+      : null;
+  });
+  const withoutDeltas = () => records.filter((r) => !hasRecordDeltas(r));
+
+  const valid = parsed.filter(
+    (p): p is { startMs: number; endMs: number } => p !== null
+  );
+  if (valid.length === 0) return records;
+
+  const granted = new Set(
+    (await getGrantedPermissions())
+      .filter((p) => p.accessType === 'read')
+      .map((p) => p.recordType)
+  );
+  if (!granted.has('SleepSession')) return withoutDeltas();
+
+  const minStartMs = Math.min(...valid.map((v) => v.startMs));
+  const maxEndMs = Math.max(...valid.map((v) => v.endMs));
+  const padMs = 12 * 60 * 60 * 1000;
+  const sleepResult = await withTimeout(
+    readHealthRecordsOnce(
+      'SleepSession',
+      new Date(minStartMs - padMs),
+      new Date(maxEndMs + padMs)
+    ),
+    SLEEP_BIOMETRICS_TIMEOUT_MS,
+    'SkinTemperature sleep-window read'
+  );
+  if (sleepResult.error) {
+    throw new Error(
+      `SkinTemperature sleep-window read failed: ${sleepResult.error}`
+    );
+  }
+  const sleepRecords = sleepResult.records;
+  const validOffset = (
+    o: HCZoneOffset | undefined
+  ): HCZoneOffset | undefined =>
+    typeof o?.totalSeconds === 'number' && Number.isFinite(o.totalSeconds)
+      ? o
+      : undefined;
+
+  interface SleepClipBlock extends SleepEnrichmentWindow {
+    endTime: string;
+    endZoneOffset?: HCZoneOffset;
+    startZoneOffset?: HCZoneOffset;
+  }
+  interface SleepNightCluster {
+    startMs: number;
+    endMs: number;
+    endTime: string;
+    endZoneOffset?: HCZoneOffset;
+    startZoneOffset?: HCZoneOffset;
+    asleepMs: number;
+    blocks: { startMs: number; endMs: number }[];
+  }
+
+  const rawSleepBlocks: SleepClipBlock[] = sleepRecords.flatMap((s) => {
+    const w = sleepEnrichmentWindow(s);
+    const rec = s as {
+      endTime?: unknown;
+      endZoneOffset?: HCZoneOffset;
+      startZoneOffset?: HCZoneOffset;
+    };
+    return w && typeof rec.endTime === 'string'
+      ? [
+          {
+            ...w,
+            endTime: rec.endTime,
+            endZoneOffset: validOffset(rec.endZoneOffset),
+            startZoneOffset: validOffset(rec.startZoneOffset),
+          },
+        ]
+      : [];
+  });
+  const toReconcileRemoval = (record: unknown) => ({
+    ...(record as Record<string, unknown>),
+    _reconcileRemoval: true,
+  });
+  if (rawSleepBlocks.length === 0) {
+    return records.map((record, i) =>
+      parsed[i] !== null ? toReconcileRemoval(record) : record
+    );
+  }
+
+  // Group sleep blocks belonging to the same night (same wake day with
+  // gaps <= 2h, matching Recovery V4's mainNight clustering) while keeping
+  // different nights and daytime naps separate.
+  const twoHoursMs = 2 * 60 * 60 * 1000;
+  const blocksByWakeDay = new Map<string, SleepClipBlock[]>();
+  for (const block of rawSleepBlocks) {
+    const list = blocksByWakeDay.get(block.wakeDay);
+    if (list) list.push(block);
+    else blocksByWakeDay.set(block.wakeDay, [block]);
+  }
+  const sleepClusters: SleepNightCluster[] = [];
+  for (const dayBlocks of blocksByWakeDay.values()) {
+    dayBlocks.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+    let current: SleepNightCluster | null = null;
+    for (const block of dayBlocks) {
+      if (!current || block.startMs > current.endMs + twoHoursMs) {
+        current = {
+          startMs: block.startMs,
+          endMs: block.endMs,
+          endTime: block.endTime,
+          endZoneOffset: block.endZoneOffset,
+          startZoneOffset: block.startZoneOffset,
+          asleepMs: block.asleepMs,
+          blocks: [{ startMs: block.startMs, endMs: block.endMs }],
+        };
+        sleepClusters.push(current);
+      } else {
+        const last = current.blocks[current.blocks.length - 1];
+        if (block.startMs <= last.endMs) {
+          last.endMs = Math.max(last.endMs, block.endMs);
+        } else {
+          current.blocks.push({ startMs: block.startMs, endMs: block.endMs });
+        }
+        current.asleepMs += block.asleepMs;
+        if (block.endMs > current.endMs) {
+          current.endMs = block.endMs;
+          current.endTime = block.endTime;
+          current.endZoneOffset = block.endZoneOffset;
+          current.startZoneOffset = block.startZoneOffset;
+        } else if (block.endMs === current.endMs) {
+          current.endZoneOffset ??= block.endZoneOffset;
+          current.startZoneOffset ??= block.startZoneOffset;
+        }
+      }
+    }
+  }
+
+  return records.flatMap((record, i) => {
+    const span = parsed[i];
+    if (!span) return [record];
+    const overlapping = sleepClusters
+      .map((cluster) => ({
+        cluster,
+        overlapMs: cluster.blocks.reduce(
+          (sum, b) =>
+            sum +
+            Math.max(
+              0,
+              Math.min(b.endMs, span.endMs) - Math.max(b.startMs, span.startMs)
+            ),
+          0
+        ),
+      }))
+      .filter((entry) => entry.overlapMs > 0)
+      .sort(
+        (a, b) =>
+          b.overlapMs - a.overlapMs || b.cluster.asleepMs - a.cluster.asleepMs
+      );
+    const rec = record as Record<string, unknown> & {
+      endTime?: string;
+      time?: string;
+      zoneOffset?: HCZoneOffset;
+      endZoneOffset?: HCZoneOffset;
+      startZoneOffset?: HCZoneOffset;
+      deltas: { time?: unknown; delta?: unknown }[];
+    };
+    const overlappingWithDeltas = overlapping.map(({ cluster }) => ({
+      sleep: cluster,
+      inSleepDeltas: rec.deltas.filter((d) => {
+        const ms = typeof d?.time === 'string' ? Date.parse(d.time) : NaN;
+        return (
+          Number.isFinite(ms) &&
+          cluster.blocks.some((b) => ms >= b.startMs && ms <= b.endMs)
+        );
+      }),
+    }));
+    const matched =
+      overlappingWithDeltas.find((entry) => entry.inSleepDeltas.length > 0) ??
+      overlappingWithDeltas[0];
+    if (!matched) return [toReconcileRemoval(rec)];
+    const { sleep, inSleepDeltas } = matched;
+    if (inSleepDeltas.length === 0) {
+      // Delta-bearing records whose deltas all fall outside sleep blocks
+      // (daytime or awake gaps) emit a deletion-only reconciliation record
+      // so any previously uploaded sample for this record is cleaned up.
+      return [toReconcileRemoval(rec)];
+    }
+    const extendsOutsideSleep =
+      span.startMs < sleep.startMs - twoHoursMs ||
+      span.endMs > sleep.endMs + twoHoursMs;
+    if (!extendsOutsideSleep) {
+      return [{ ...rec, deltas: inSleepDeltas }];
+    }
+    const clipped: Record<string, unknown> = {
+      ...rec,
+      deltas: inSleepDeltas,
+      endTime: sleep.endTime,
+    };
+    const origOffset =
+      (typeof rec.time === 'string'
+        ? validOffset(rec.zoneOffset)
+        : undefined) ??
+      validOffset(rec.endZoneOffset) ??
+      validOffset(rec.startZoneOffset);
+    const sleepOffset = sleep.endZoneOffset ?? sleep.startZoneOffset;
+    const origDate =
+      typeof rec.endTime === 'string'
+        ? dayAtRecordOffset(rec.endTime, origOffset)
+        : undefined;
+    const newDate = dayAtRecordOffset(sleep.endTime, sleepOffset);
+    if (
+      typeof rec.endTime === 'string' &&
+      (span.endMs !== sleep.endMs || (origDate && origDate !== newDate))
+    ) {
+      clipped.replaced_timestamp = new Date(span.endMs).toISOString();
+      if (origDate) clipped.replaced_date = origDate;
+    }
+    delete clipped.endZoneOffset;
+    delete clipped.startZoneOffset;
+    delete clipped.zoneOffset;
+    if (sleepOffset) {
+      clipped.endZoneOffset = sleepOffset;
+    }
+    return [clipped];
+  });
 };
 
 /**
@@ -2287,101 +2703,18 @@ export const enrichSleepSessions = async (
  * #1296, #2295).
  */
 export const enrichExerciseSessions = async (
-  records: unknown[],
-  telemetry: TelemetryRunContext
+  input: unknown[],
+  ctx: TelemetryRunContext
 ): Promise<unknown[]> => {
-  // Sessions exercise write-back saved from the diary (#1750) are already in
-  // Sparky; drop them before they claim telemetry-budget slots.
-  records = records.filter((r) => !isOwnWrittenExerciseRecord(r));
+  const startedAtMs = Date.now();
+  const { records, telemetryAllowed, skippedInvalid, skippedAlreadyCollected } =
+    await selectTelemetrySessions(input, ctx);
   if (records.length === 0) return records;
 
   addLog(
     `[HealthConnectService] Enriching ${records.length} exercise session(s) with calories/distance`,
     'DEBUG'
   );
-
-  const ctx = telemetry;
-
-  // Budget slots are assigned newest-first before any read starts. Claiming
-  // inside the concurrent map below would award them in Promise completion
-  // order instead — whichever session's aggregate reads happen to resolve
-  // first — so a capped background run could spend its budget on old sessions
-  // while the newest go unenriched.
-  const telemetryAllowed = new Set<unknown>();
-  const byNewest = [...records].sort((a, b) => {
-    const aStart = (a as { startTime?: string }).startTime ?? '';
-    const bStart = (b as { startTime?: string }).startTime ?? '';
-    return bStart.localeCompare(aStart);
-  });
-  const startedAtMs = Date.now();
-  let skippedInvalid = 0;
-  let skippedAlreadyCollected = 0;
-  const allowGraceWindowClaim = createGraceWindowClaimLimiter(ctx.budget);
-  const deferredGraceSessions: unknown[] = [];
-  // A forced run re-reads cached sessions, so the cache no longer thins the
-  // candidates and the budget alone decides. Taken newest-first that would
-  // pick the same few every run and never reach the rest of the range, so
-  // order by how long ago each was collected: never-collected first, then
-  // least recently collected. Re-read sessions are re-committed to the back
-  // of the cache, so the next forced run continues where this one stopped.
-  const selectionOrder = ctx.force ? await enrichedSessionOrder() : null;
-  const collectionRank = (record: unknown): number => {
-    const key = sessionCacheKey(record);
-    if (!key || !selectionOrder) return -1;
-    return selectionOrder.get(key) ?? -1;
-  };
-  const candidates = selectionOrder
-    ? [...byNewest].sort((a, b) => collectionRank(a) - collectionRank(b))
-    : byNewest;
-  for (const record of candidates) {
-    const rec = record as Record<string, unknown>;
-    if (typeof rec.startTime !== 'string' || typeof rec.endTime !== 'string') {
-      skippedInvalid++;
-      continue;
-    }
-    // Claimed slots are never refunded, so a record the enrichment loop below
-    // would reject for an invalid window must not consume one.
-    const startMs = Date.parse(rec.startTime);
-    const endMs = Date.parse(rec.endTime);
-    if (
-      !Number.isFinite(startMs) ||
-      !Number.isFinite(endMs) ||
-      endMs <= startMs
-    ) {
-      skippedInvalid++;
-      continue;
-    }
-    // Already-collected sessions neither consume a slot nor get re-read, so a
-    // bounded budget works through the backlog across syncs instead of
-    // re-picking the same newest few every run (#2191). A forced run re-reads
-    // them anyway — that is the user asking for exactly this window again.
-    if (!ctx.force && (await hasEnrichedSession(sessionCacheKey(record)))) {
-      skippedAlreadyCollected++;
-      continue;
-    }
-    // Sessions inside the grace window come back every sync until their heart
-    // rate lands (#2300), and this loop runs newest-first — so they are capped
-    // at a share of the budget rather than allowed to take all of it, or the
-    // older backlog behind them would never advance (#2191). Deferred, not
-    // dropped: the second pass below returns the reservation if the backlog it
-    // was held for turned out to be empty.
-    if (!allowGraceWindowClaim(isWithinTelemetryGracePeriod(rec.endTime))) {
-      deferredGraceSessions.push(record);
-      continue;
-    }
-    if (!ctx.claim()) break;
-    telemetryAllowed.add(record);
-  }
-
-  // The reservation is a floor for the backlog, not a ceiling on the run. Once
-  // the walk above has offered every backlog session a slot, anything still
-  // unspent goes back to the sessions the cap deferred — otherwise a user with
-  // a drained backlog would collect fewer per run than before the cap existed.
-  // Still newest-first, since that is the order they were deferred in.
-  for (const record of deferredGraceSessions) {
-    if (!ctx.claim()) break;
-    telemetryAllowed.add(record);
-  }
 
   // Bounded fan-out. An unbounded Promise.all over a busy window issued well
   // over a hundred concurrent native calls, whose results are deserialized and
@@ -2604,9 +2937,7 @@ export const enrichExerciseSessions = async (
       // foreground range) and upserted in place server-side.
       if (telemetryAllowed.has(record)) {
         const bundle = await limitTelemetry(() =>
-          collectSessionTelemetry(rec, {
-            interactive: ctx.interactive,
-          })
+          collectSessionTelemetry(rec, ctx)
         );
         if (bundle.gps_points) enrichedFields.gps_points = bundle.gps_points;
         if (bundle.hr_samples) enrichedFields.hr_samples = bundle.hr_samples;

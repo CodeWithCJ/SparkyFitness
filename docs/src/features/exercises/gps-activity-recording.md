@@ -21,7 +21,7 @@ If you leave the screen mid-recording, it doesn't disappear. A bar appears above
 
 The saved activity is an ordinary diary entry with its route, distance, elevation gain and loss, and splits. It appears in Exercise Statistics and opens in the same cardio session view as activities imported from Garmin, Apple Health or Health Connect.
 
-Distance, pace and splits follow your distance unit (kilometres or miles).
+Distance, pace and splits follow your distance unit (kilometres or miles). On the phone a ride shows speed (km/h or mph) wherever a walk or run shows pace: while you record, in the voice cues, in the splits and laps, on the summary and in the saved activity's chart.
 
 ---
 
@@ -95,8 +95,6 @@ If you follow a [training program](#training-programs) and rate your workouts, t
 
 **Plan a race.** Tap **Plan a race** on the training programs screen, pick a distance (5K, 10K, half marathon or marathon), your level, the race date, and the days you can run. With a [fitness test](/features/exercises/fitness-tests), **Plan from my latest test** takes your level and the race-day pace from it instead. The app builds a week-by-week plan that ends on race day: easy runs, a tempo run and intervals, a weekly long run, a taper in the last weeks and a race-day workout at an easy pace. It is saved as one of your own plans and scheduled on your chosen days, so you can edit it like any other plan. If you already follow a program, you are asked before it is replaced. Plans use timed steps, and the length of each run is an estimate from your level. If you fall behind and the plan would no longer end by your goal date or race day, the program screen offers to skip the fewest of the next workouts (up to three) so it still does; the last workout is never skipped. For more than that, or for a fuller rebuild, use **Realign your plan** (below).
 
-
-
 **Your race pace.** If you have a [fitness test](/features/exercises/fitness-tests), the suggested ranges come from your latest test instead and the card says which test; the race time below is used when you have none. Under **Training programs → Your race pace** you can enter a recent 5K, 10K, half marathon or marathon time (kept on your device). The Record screen then works the suggested pace ranges out from it instead of from your recent runs: easy runs, intervals (about 5K pace), tempo, marathon pace and strides each get their own range, and the card says which race it used. A stride, tempo or marathon-pace stretch in a plan is held to its own range, and hill repeats get none because pace means little uphill. The ranges come from Riegel's formula with typical training ratios, so treat them as estimates: heat, hills or a tired week change them, and effort wins when the two disagree. On an iPhone with an Apple Watch, **Also use on my Apple Watch** puts the same ranges on the program workout offered in the watch's plan list, so the watch alerts you the way the phone does (runs only).
 
 **Coaching.** With voice cues on, the phone also coaches a plan workout: ten seconds before a step of 30 seconds or more ends it says what comes next ("Ten seconds. Next, Fast."), then counts you in with "Three. Two. One." for the last three seconds, and it calls halfway and the last minute of a workout that is long enough. Outdoors it also marks 5K, 10K, a half marathon and a marathon when you pass them, in the same breath as a split if one lands at the same moment. **Spoken updates** (off, or every 5, 10 or 15 minutes) read out your time, distance and average pace, or only the time indoors; you can change it while recording. For a training-program workout the phone also introduces it ("Week 2, run 3. 25 minutes.", with "Eased for today." when you eased it) and, once you have run every step for its full length, closes it with your progress and what is next ("Workout 4 of 27 done. Next up, Week 2, run 4."). Each split also says how much faster or slower it was than the one before. Runs recorded on the watch speak the same coaching, in English, through the watch or your headphones; the spoken-updates choice is sent to the watch when you start (or, for a run begun on the wrist, the last one you chose).
@@ -131,24 +129,24 @@ With an Apple Watch connected to a phone recording, the watch shows the current 
 
 Training programs are optional and off by default. Open **Library → Training programs**, read the programs and tap **Start program** on the one you want:
 
-| Program | For | Length |
-| --- | --- | --- |
-| **Walk for fitness** | Not running yet. Brisk walks alternating with easy ones, building to 30 minutes of brisk walking. Recorded as a walk. | 8 weeks, 3 walks a week |
-| **Brisk walk 10K** | You walk regularly and want a bigger goal. Brisk walks and a long walk building to about 1¾ hours (a 10K walk). Recorded as a walk. | 10 weeks, 3 walks a week |
-| **Return to running** | Coming back after a break. One-minute runs building to about 20 minutes of running. Leave a day or two between runs and keep the pace easy; if you are returning from an injury, check with a physio or doctor first. | 4 weeks, 3 runs a week |
-| **Gentle 5K** | Starting to run, slowly. Very short runs between long walks, building to 30 minutes of running. | 12 weeks, 3 runs a week |
-| **Beginner 5K** | Starting to run. Alternating running and walking, building to 30 minutes of running. | 9 weeks, 3 runs a week |
-| **5K to 10K** | You can run 30 minutes. Steady runs and a long run building to 65 minutes, with an easier week every fourth. | 8 weeks, 3 runs a week |
-| **Zone 2 base** | You can run 30 minutes and want easy aerobic volume. Easy runs held to your [Zone 2 heart rate](/features/exercises/zone-2-program) (or the talk test), a long run building to 70 minutes and a zone check every few weeks. | 10 weeks, 3 or 4 runs a week (your choice) |
-| **Faster 5K** | You already run 5K. Interval sessions, easy runs and tempo runs. | 6 weeks, 3 runs a week |
-| **Beginner 10K** | Starting from walking. Run/walk building to continuous running, then runs of up to an hour. | 12 weeks, 3 runs a week |
-| **Faster 10K** | You already run 10K. Interval sessions, easy runs and tempo runs of up to 30 minutes. | 8 weeks, 3 runs a week |
-| **10K to half marathon** | You can run 10K. Long runs building from 65 to 115 minutes, with easier weeks and a taper. | 10 weeks, 3 or 4 runs a week (your choice) |
-| **Half marathon** | You run 30 minutes comfortably. Long runs building to about 2 hours, with a taper. | 12 weeks, 3 or 4 runs a week (your choice) |
-| **Faster half marathon** | You have run a half marathon. Interval sessions, tempo runs and long runs building to 110 minutes, with a taper. | 10 weeks, 3 or 4 runs a week (your choice) |
-| **Beginner marathon** | You can run 10K. Long runs building to 2½ hours, an easier week every fourth and a three-week taper. | 18 weeks, 3 or 4 runs a week (your choice) |
-| **Marathon** | You already run regularly. Long runs building to about 2¾ hours, an easier week every fourth and a taper. | 16 weeks, 3 to 4 runs a week |
-| **Advanced marathon** | You run five days a week. Speed or tempo work, middle runs and long runs building to 3 hours, with a taper. | 16 weeks, 3 to 5 runs a week |
+| Program                  | For                                                                                                                                                                                                                         | Length                                     |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| **Walk for fitness**     | Not running yet. Brisk walks alternating with easy ones, building to 30 minutes of brisk walking. Recorded as a walk.                                                                                                       | 8 weeks, 3 walks a week                    |
+| **Brisk walk 10K**       | You walk regularly and want a bigger goal. Brisk walks and a long walk building to about 1¾ hours (a 10K walk). Recorded as a walk.                                                                                         | 10 weeks, 3 walks a week                   |
+| **Return to running**    | Coming back after a break. One-minute runs building to about 20 minutes of running. Leave a day or two between runs and keep the pace easy; if you are returning from an injury, check with a physio or doctor first.       | 4 weeks, 3 runs a week                     |
+| **Gentle 5K**            | Starting to run, slowly. Very short runs between long walks, building to 30 minutes of running.                                                                                                                             | 12 weeks, 3 runs a week                    |
+| **Beginner 5K**          | Starting to run. Alternating running and walking, building to 30 minutes of running.                                                                                                                                        | 9 weeks, 3 runs a week                     |
+| **5K to 10K**            | You can run 30 minutes. Steady runs and a long run building to 65 minutes, with an easier week every fourth.                                                                                                                | 8 weeks, 3 runs a week                     |
+| **Zone 2 base**          | You can run 30 minutes and want easy aerobic volume. Easy runs held to your [Zone 2 heart rate](/features/exercises/zone-2-program) (or the talk test), a long run building to 70 minutes and a zone check every few weeks. | 10 weeks, 3 or 4 runs a week (your choice) |
+| **Faster 5K**            | You already run 5K. Interval sessions, easy runs and tempo runs.                                                                                                                                                            | 6 weeks, 3 runs a week                     |
+| **Beginner 10K**         | Starting from walking. Run/walk building to continuous running, then runs of up to an hour.                                                                                                                                 | 12 weeks, 3 runs a week                    |
+| **Faster 10K**           | You already run 10K. Interval sessions, easy runs and tempo runs of up to 30 minutes.                                                                                                                                       | 8 weeks, 3 runs a week                     |
+| **10K to half marathon** | You can run 10K. Long runs building from 65 to 115 minutes, with easier weeks and a taper.                                                                                                                                  | 10 weeks, 3 or 4 runs a week (your choice) |
+| **Half marathon**        | You run 30 minutes comfortably. Long runs building to about 2 hours, with a taper.                                                                                                                                          | 12 weeks, 3 or 4 runs a week (your choice) |
+| **Faster half marathon** | You have run a half marathon. Interval sessions, tempo runs and long runs building to 110 minutes, with a taper.                                                                                                            | 10 weeks, 3 or 4 runs a week (your choice) |
+| **Beginner marathon**    | You can run 10K. Long runs building to 2½ hours, an easier week every fourth and a three-week taper.                                                                                                                        | 18 weeks, 3 or 4 runs a week (your choice) |
+| **Marathon**             | You already run regularly. Long runs building to about 2¾ hours, an easier week every fourth and a taper.                                                                                                                   | 16 weeks, 3 to 4 runs a week               |
+| **Advanced marathon**    | You run five days a week. Speed or tempo work, middle runs and long runs building to 3 hours, with a taper.                                                                                                                 | 16 weeks, 3 to 5 runs a week               |
 
 For the Zone 2 base, half marathon, 10K to half marathon, faster half marathon and beginner marathon programs you can choose **3 runs a week** or **4 runs a week** before you start. The four-run version adds a short easy run, so the long run is a smaller share of your week.
 
@@ -169,7 +167,7 @@ With a program on, **Start today's workout** on the Training programs screen ope
 
 A workout is ticked off when you get through to its last step and save the activity. If you stop early, the same workout comes up again next time. **Choose a different workout** opens the whole program, week by week, with finished runs ticked: use it to start further in if you already run, to repeat a week, or to go back. **Skip** moves past a workout you cannot do, and **Start over** goes back to week 1. When you finish week 9 the card says so and offers to start again.
 
-On the program card you choose when the workouts show up in your Diary. **Days in your Diary** are the weekdays you plan to run. The workouts are laid out in order on those days, one a day, starting today, so the Diary shows "Scheduled Today" on a run day and "Scheduled" with the workout on the days still to come. With no days picked the Diary shows the next workout every day as "Up next", so you can run whenever you like. **First workout** sets the first day it shows: it starts today unless you pick a date on the calendar. Tapping **Start program** asks the same thing, **Start today** or **Pick a date**, so you can set it up before your first run.  A run you miss is not skipped: the same workout stays due, and the dates after it move along. Everything is saved with your program on the SparkyFitness server, like a workout plan's schedule, so it follows you between devices.
+On the program card you choose when the workouts show up in your Diary. **Days in your Diary** are the weekdays you plan to run. The workouts are laid out in order on those days, one a day, starting today, so the Diary shows "Scheduled Today" on a run day and "Scheduled" with the workout on the days still to come. With no days picked the Diary shows the next workout every day as "Up next", so you can run whenever you like. **First workout** sets the first day it shows: it starts today unless you pick a date on the calendar. Tapping **Start program** asks the same thing, **Start today** or **Pick a date**, so you can set it up before your first run. A run you miss is not skipped: the same workout stays due, and the dates after it move along. Everything is saved with your program on the SparkyFitness server, like a workout plan's schedule, so it follows you between devices.
 
 **Schedule and goal date.** Under the program card a **Schedule** list shows the date of each remaining workout, the day you finish, and, if you set a **Goal date** (for example a race day), whether the program fits before it. If it does not, add a run day or move the date. Nothing is scheduled after the goal date. The Diary card stops when you switch the program off or finish it.
 
@@ -204,7 +202,7 @@ This is a common beginner structure, not medical advice: if you are unsure about
 At the top of **Library → Training programs** the **Running goals** card holds two optional goals. They are separate from the training program, so you can set either, both, or use them without a program.
 
 - **Weekly distance.** Type the distance you want to run each week, in kilometers or miles to match your distance setting. The card shows how far you have run this week, a progress bar, and how much a day the rest of the week needs to reach the goal (or that you have reached it). The week starts on the day set in your preferences. Only runs count: walks, rides, gym cardio and entries with no distance are left out. A run is recognized by its activity name, the same way personal records do it, so a run logged as "Morning workout" will not count until it is named as a run.
-- **Race.** Give a race a day, and optionally a name and a distance. The card counts down the days ("31 days to go", "Race day is today") and, once the day has passed, says how long ago it was. Choosing **Remove race** clears the name, distance and day together.
+- **Race.** Give a race a day, and optionally a name and a distance. The card counts down the days ("31 days to go", "Race day is today") and, once the day has passed, says how long ago it was. Choosing **Remove race** clears the countdown. Every race you add, coming or past, is kept in your [race log](/features/exercises/races).
 
 Goals belong to your account and sync between devices. They are private: they are not shared with family or friends you delegate access to. Sparky's AI assistant does not read or change them yet.
 
@@ -281,9 +279,26 @@ It is off until a weather provider is available to you. In **Settings → Develo
 
 Once you have a provider, the server looks the weather up after the route is saved. It sends the time the activity started and its start place, rounded to two decimals (about 1 km), to that server. Nothing is sent from your phone, and the server needs outbound internet access. Activities from the last 7 days are looked up on the forecast service, older ones on the archive. Saving the activity never waits on the lookup, and if there is no provider, the address is not allowed, or the lookup fails, the activity has no weather. As for other providers, a non-admin cannot point it at a private or internal address unless the operator allows it. Indoor sessions have no route, so they get none.
 
+### Best time to run
+
+On a day your [training program](#training-programs) has a run, the app says when the weather is best: for example **Best at 6:00 PM to 7:00 PM: 61°F, dry**. It shows in the Diary under the program card and on the Record screen before an outdoor run. Tap it for the hours. After 6 PM, the Diary shows tomorrow morning when tomorrow has a run. It needs a weather provider (above); without one, or without a place, nothing shows.
+
+Heat counts most (temperature and dew point, the same chart that eases pace targets), then rain, wind and cold. Hours with thunderstorms, freezing rain, heavy snow or gales are never offered. It is a convenience, not a safety forecast: check official warnings.
+
+Set it up in **Settings → Workout Settings → Best time to run**:
+
+| Control            | What it does                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Earliest I can run | No hour before this is offered (default 5 AM).                                                                      |
+| Done running by    | A run is over by this time (default 9 PM).                                                                          |
+| Avoid the dark     | Offers daylight hours when there are any. Off by default.                                                           |
+| My area, Save area | A town, postcode or "latitude, longitude", used when the phone has no last known place. Save it empty to remove it. |
+
+The phone uses its last known place only if you already gave the app location access; it never asks for background location. The place is rounded to about 1 km and sent through your server to your weather provider. A town or postcode you type is looked up by your phone's own geocoder (Apple or Google). The answer is kept for an hour. The times are per phone. The web app has no run screen, so it does not show this.
+
 ## VO2 max trend
 
-If your Apple Watch or Health Connect source records **VO2 max**, turn on VO2 max sync and a **VO2 max** graph joins the Dashboard's Health Trends (7, 30 or 90 days, one reading per day). Garmin and other providers that store VO2 max with your daily metrics show up too. It is a good way to see whether your training is working. The graph only appears once a reading has synced; hide it or move it in Dashboard Settings → Health Trends.
+If your Apple Watch or Health Connect source records **VO2 max**, turn on VO2 max sync and a **VO2 max** graph joins the Dashboard's Health Trends (7, 30 or 90 days, one reading per day). Garmin and other providers that store VO2 max with your daily metrics show up too. It is a good way to see whether your training is working. If you have no readings, the graph can show a run-based estimate. See [VO2 max](/features/vo2-max#where-to-see-it) for how to find or hide the graph.
 
 If you have no readings, SparkyFitness can estimate VO2 max from your runs instead (pace, heart rate and climb, from at least two runs in the last six weeks). It is a model, not a measurement. To keep one run out of it, such as a race, a trail run or a run with a bad heart rate reading, open the run and turn off **Use in VO₂ max estimate**. The run still counts as a run everywhere else.
 
@@ -319,6 +334,31 @@ A chart of power over the run sits under the figures.
 
 On the web, each reading has its own chart over the run. The mobile dynamics card charts ground contact time.
 
+## Cycling power
+
+A ride with at least a minute of power adds a **Cycling Power** section on the cardio session screen (mobile) and the activity report (web). The power comes from a bike computer or watch sync; the app does not connect to a power meter itself.
+
+| Shown                           | What it means                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Average, Max                    | Power in watts. Zeros while coasting count toward the average.                                          |
+| Normalized                      | The same surge-weighted average as for a run.                                                           |
+| Intensity                       | Normalized power divided by your threshold power. 1.00 is riding at threshold.                          |
+| Average W/kg                    | Average power divided by your weight on the ride's day. Hidden with no weight logged.                   |
+| Power zones                     | Time in seven zones: under 56% of threshold, 56-75%, 76-90%, 91-105%, 106-120%, 121-150% and over 150%. |
+| Set / Change my threshold power | Whole watts from 50 to 600. **Use the estimate** clears it.                                             |
+
+**Threshold power (FTP)** is your own value when you have set it. Otherwise it is estimated as 95% of your best 20 minutes on rides in the last 90 days, and the card says which day that ride was. With neither, no zones or intensity are shown. The zones and intensity on an older ride use your threshold as it is today. Cycling threshold power and running critical power are separate settings; neither is ever used for the other.
+
+### 20-minute test
+
+Under the ride's figures, **20-minute test** reads your threshold power from one hard effort. The app cannot read a power meter itself, so record the ride on a watch or bike computer that does, then sync it.
+
+| Control                | What it does                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------- |
+| Result line            | Shown on any ride with 20 unbroken minutes of power: the best 20 minutes and 95% of it.         |
+| **Use … W**            | Saves that figure as your threshold power. Nothing changes unless you tap it.                   |
+| **How to do the test** | The steps: warm up 15 to 20 minutes, ride 20 minutes as hard as you can hold evenly, cool down. |
+
 ## Cadence and stride length
 
 For a run, the app also works out your **cadence** (steps per minute while you were moving) and **stride length** (distance divided by steps) from your phone's step count, so you can check your form. They show on the activity in your diary and on the summary screen after you save, in steps per minute (spm) and metres, or feet with the miles setting. Treadmill runs count as well as outdoor ones.
@@ -344,6 +384,20 @@ When a run you saved a moment ago set one or more records, or became your Best E
 ## Correcting a treadmill distance
 
 A run recorded on the watch indoors has no route, so its distance is the watch's estimate from your arm and step motion, which can be off. On the summary screen (tap the "Run from your watch saved" message) a **Treadmill distance** card lets you enter what the machine showed. The distance, pace, lap distances and stride length update, and heart rate and calories are kept. Runs with a GPS route get their distance from the route and cannot be changed this way. If your treadmill display reads long or short, set a [treadmill correction](/features/exercises/treadmill-runs) once and the figure you enter is corrected before it is saved.
+
+## Trimming a recording
+
+Forgot to stop before driving home? Trim the start or end off any activity that has a route. On the web, open the activity in **Reports → Exercise Progress**; in the app, open the activity from the diary or the workout list.
+
+| Control         | What it does                                                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Trim**        | Opens the map, the speed chart and the **Start** and **End** handles. Distance, time and pace update as you move them.                           |
+| Suggestion note | If the end is faster than you can run, or stays in one place for 5 minutes or more, the end handle starts there. Nothing changes until you save. |
+| **Save**        | Removes the shaded parts. Distance, time, pace, laps, heart rate zones, calories and records follow.                                             |
+| **Trimmed**     | Marks an activity you have trimmed.                                                                                                              |
+| **Undo**        | Puts the recording back as it was, at any time.                                                                                                  |
+
+Each handle also has **-10s** and **+10s** buttons on the phone for fine adjustment, and **Cancel** in the web dialog closes it without cutting anything. A trim is kept when the same activity syncs again. Calories and training load are reduced in proportion to the time removed, so they are estimates. Values a device works out from the whole recording (training effect, VO2 max, recovery heart rate, normalized power) are blank while trimmed. The copy in Garmin, Strava, Apple Health or Health Connect is not changed. An activity with only totals cannot be trimmed.
 
 ## Following a watch run on the phone
 

@@ -8,6 +8,7 @@ import {
   suggestedExercisesQueryKey,
   bikesQueryKey,
   dailySummaryQueryKey,
+  dailySummaryRootQueryKey,
   dailySummaryRangeRootQueryKey,
   workoutSessionQueryKeyRoot,
   workoutLocationsQueryKey,
@@ -18,7 +19,10 @@ import {
   dailyScoresRootQueryKey,
   mobilitySessionsRootQueryKey,
   powerCurveRootQueryKey,
+  zone2TrendRootQueryKey,
   fitnessTestsQueryKey,
+  hybridRaceLastAttemptQueryKeyRoot,
+  injuriesQueryKey,
 } from './queryKeys';
 
 export function invalidateExerciseCache(
@@ -48,6 +52,14 @@ export function invalidateExerciseCache(
   });
   void queryClient.invalidateQueries({
     queryKey: [...strengthVolumeRootQueryKey],
+  });
+  // Credited exercise counts toward a finished day's allowance, so the weekly
+  // budget shown on later days' summaries changes too. Marked stale only: the
+  // day and range reads below already refetch, so a screen on one of them does
+  // not fetch twice.
+  void queryClient.invalidateQueries({
+    queryKey: dailySummaryRootQueryKey,
+    refetchType: 'none',
   });
   void queryClient.invalidateQueries({
     queryKey: dailySummaryQueryKey(entryDate),
@@ -79,12 +91,19 @@ export function invalidateExerciseCache(
   void queryClient.invalidateQueries({
     queryKey: mobilitySessionsRootQueryKey,
   });
+  // The attempt a hybrid race is compared with is read from saved workouts.
+  void queryClient.invalidateQueries({
+    queryKey: [...hybridRaceLastAttemptQueryKeyRoot],
+  });
   void queryClient.invalidateQueries({
     queryKey: ['activeWorkoutPlan'],
   });
   void queryClient.invalidateQueries({
     queryKey: ['workoutPlanTemplates'],
   });
+  // An injury's training totals (running distance, lifting sets) come from the
+  // diary's workouts, and every injury read starts with this prefix.
+  void queryClient.invalidateQueries({ queryKey: [...injuriesQueryKey] });
   // Load, readiness and the plan calendar are all worked out from the diary's
   // workouts, so a saved, edited or deleted workout changes every one of them.
   for (const queryKey of [
@@ -93,6 +112,7 @@ export function invalidateExerciseCache(
     dailyScoresRootQueryKey,
     trainingCalendarRootQueryKey,
     powerCurveRootQueryKey,
+    zone2TrendRootQueryKey,
   ]) {
     void queryClient.invalidateQueries({ queryKey: [...queryKey] });
   }

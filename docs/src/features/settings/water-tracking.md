@@ -23,7 +23,12 @@ The water card on the Diary, and the containers beside it, then show the new uni
 
 ## Quick-add drinks
 
-The **Quick-Add Drink Presets** card holds the drinks the Diary shows as one-press buttons. Press **Add from Catalog** and filter with **All**, **Caffeine** or **Alcohol**. Each entry shows its volume, its caffeine in mg or its strength as **% ABV**, and its share of water. Press **Add Preset**, and the entry says **Added**.
+The **Quick-Add Drink Presets** card holds the drinks the Diary shows as one-press buttons.
+
+- Press **Add from Catalog** and filter with **All**, **Caffeine** or **Alcohol**. Each entry shows its volume, its caffeine in mg or its strength as **% ABV**, and its share of water. Press **Add Preset**, and the entry says **Added**.
+- Press **Add Custom Preset** to create your own quick-add drink. It opens the **Drink (linked food or meal)** form with **Show in Quick-Add Drinks** turned on. You can also toggle **Show in Quick-Add Drinks** when creating or editing any container.
+
+A quick-add drink cannot be the primary water container. Turning **Show in Quick-Add Drinks** on clears **Primary**.
 
 A saved drink carries a **Quick-Add** badge, its **Hydration** share and, for a linked drink, its food or meal. **Edit** changes it and **Delete** removes it.
 
@@ -41,6 +46,7 @@ A saved drink carries a **Quick-Add** badge, its **Hydration** share and, for a 
 | **Servings per Container** | For a plain container only |
 | **Hydration Factor** | Scales the water credit only: 1 for water, about 0.9 for coffee or tea, 0 for a drink that should count as no water. Calories, caffeine and alcohol always count in full |
 | **Link to food or meal** | What one press logs. **Change quantity/unit** sets the amount, **Meal Category** puts it in a meal, and **Unlink** removes it |
+| **Show in Quick-Add Drinks** | Shows the container as a one-press drink button on the Dashboard and Diary. A quick-add drink cannot be the primary water container |
 | **Glass volume** (meal) | A meal-linked drink needs the size of the glass, and that is the water it counts (times the hydration factor). The meal's ingredients are not counted again as food water |
 | Deleted meal | If the saved meal is deleted, the link clears and the drink keeps logging water |
 

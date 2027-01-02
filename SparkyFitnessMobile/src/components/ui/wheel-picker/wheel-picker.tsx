@@ -31,9 +31,13 @@ interface Props {
   value: number | string;
   options: PickerOption[];
   onChange: (index: number | string) => void;
+  /** True from the start of a drag until the wheel has settled and reported. */
+  onMovingChange?: (moving: boolean) => void;
   selectedIndicatorStyle?: StyleProp<ViewStyle>;
   itemTextStyle?: TextStyle;
   itemTextClassName?: string;
+  /** Caps how far the system text size grows the rows, whose height is fixed. */
+  itemMaxFontSizeMultiplier?: number;
   itemStyle?: ViewStyle;
   selectedIndicatorClassName?: string;
   itemHeight?: number;
@@ -54,12 +58,14 @@ const WheelPicker: React.FC<Props> = ({
   value,
   options,
   onChange,
+  onMovingChange,
   selectedIndicatorStyle = {},
   containerStyle = {},
   itemStyle = {},
   itemTextStyle = {},
   selectedIndicatorClassName = '',
   itemTextClassName = '',
+  itemMaxFontSizeMultiplier,
   itemHeight = 40,
   scaleFunction = (x: number) => 1.0 ** x,
   rotationFunction = (x: number) => 1 - Math.pow(1 / 2, x),
@@ -100,9 +106,17 @@ const WheelPicker: React.FC<Props> = ({
     [visibleRest, scrollY, itemHeight]
   );
 
+  // The slow-drag timer below finishes a scroll later, so it reads the latest
+  // props through this ref, not the ones of the render that started it.
+  const latest = useRef({ options, selectedIndex, onChange, onMovingChange });
+  useEffect(() => {
+    latest.current = { options, selectedIndex, onChange, onMovingChange };
+  });
+
   const handleScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const current = latest.current;
     const offsetY = Math.min(
-      itemHeight * (options.length - 1),
+      itemHeight * (current.options.length - 1),
       Math.max(event.nativeEvent.contentOffset.y, 0)
     );
 
@@ -112,12 +126,16 @@ const WheelPicker: React.FC<Props> = ({
       index++;
     }
 
-    const nextValue = options[index]?.value ?? 0;
-    if (index !== selectedIndex && nextValue !== lastEmittedValueRef.current) {
+    const nextValue = current.options[index]?.value ?? 0;
+    if (
+      index !== current.selectedIndex &&
+      nextValue !== lastEmittedValueRef.current
+    ) {
       lastEmittedValueRef.current = nextValue;
       lastUserScrollIndex.current = index;
-      onChange(nextValue);
+      current.onChange(nextValue);
     }
+    current.onMovingChange?.(false);
   };
 
   const handleMomentumScrollBegin = () => {
@@ -248,6 +266,15 @@ const WheelPicker: React.FC<Props> = ({
             [{ nativeEvent: { contentOffset: { y: scrollY } } }],
             { useNativeDriver: true }
           )}
+          onScrollBeginDrag={() => {
+            // The last drag's pending end check must not fire, and report the
+            // wheel as stopped, while this drag is still under a finger.
+            if (scrollEndDragTimeoutRef.current != null) {
+              clearTimeout(scrollEndDragTimeoutRef.current);
+              scrollEndDragTimeoutRef.current = null;
+            }
+            onMovingChange?.(true);
+          }}
           onScrollEndDrag={handleScrollEndDrag}
           onMomentumScrollBegin={handleMomentumScrollBegin}
           onMomentumScrollEnd={handleMomentumScrollEnd}
@@ -271,6 +298,7 @@ const WheelPicker: React.FC<Props> = ({
               style={itemStyle}
               textStyle={itemTextStyle}
               textClassName={itemTextClassName}
+              maxFontSizeMultiplier={itemMaxFontSizeMultiplier}
               height={itemHeight}
               currentScrollIndex={currentScrollIndex}
               scaleFunction={scaleFunction}

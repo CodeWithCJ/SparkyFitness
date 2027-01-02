@@ -8,6 +8,7 @@ import {
   projectRuns,
   projectedFinishDay,
   type ProgramStatus,
+  type TimeOffDays,
 } from '@workspace/shared';
 import { formatDayLabel } from '../../utils/dayLabel';
 import {
@@ -42,6 +43,7 @@ const RunProgramCalendar: React.FC<{
     days: number[];
     startDay: string | null;
     endDay: string | null;
+    pauses?: readonly TimeOffDays[];
   };
   doneDay: string | null;
   /** Today, YYYY-MM-DD. */
@@ -69,6 +71,7 @@ const RunProgramCalendar: React.FC<{
     runDays: schedule.days,
     startDay: schedule.startDay,
     endDay: schedule.endDay,
+    pauses: schedule.pauses,
   };
   const runs = projectRuns({ ...base, schedule: plan });
   const finish = projectedFinishDay({ ...base, schedule: plan });
@@ -232,7 +235,10 @@ const RunProgramCalendar: React.FC<{
                 'A workout you miss is not skipped: the dates after it move along.',
             })}
           </Text>
-          {garminLinked && enabled && schedule.days.length > 0 ? (
+          {garminLinked &&
+          enabled &&
+          schedule.days.length > 0 &&
+          status.program.activity !== 'ride' ? (
             <View className="mt-3">
               {sentThrough ? (
                 <Text
@@ -283,7 +289,8 @@ const RunProgramCalendar: React.FC<{
               const title = workoutTitle(t, status.program, workout);
               const focus = workoutFocusLabel(
                 t,
-                workoutFocus(workout.plan).focus
+                workoutFocus(workout.plan).focus,
+                status.program.activity
               );
               const date =
                 run.day === today

@@ -74,19 +74,24 @@ describe('backfillCheckpoint', () => {
     await expect(loadBackfillCheckpoint('server-1')).resolves.toBeNull();
   });
 
-  test('clear swallows storage failures instead of rejecting', async () => {
+  test('clear reports failure and the saved progress remains available for retry', async () => {
+    const saved = checkpoint();
+    await saveBackfillCheckpoint('server-1', saved);
     jest
       .spyOn(AsyncStorage, 'removeItem')
       .mockRejectedValueOnce(new Error('disk full'));
 
-    await expect(clearBackfillCheckpoint('server-1')).resolves.toBeUndefined();
+    await expect(clearBackfillCheckpoint('server-1')).resolves.toBe(false);
+    await expect(loadBackfillCheckpoint('server-1')).resolves.toEqual(saved);
+    await expect(clearBackfillCheckpoint('server-1')).resolves.toBe(true);
+    await expect(loadBackfillCheckpoint('server-1')).resolves.toBeNull();
   });
 
   test('clear removes only the given config checkpoint', async () => {
     await saveBackfillCheckpoint('server-1', checkpoint());
     await saveBackfillCheckpoint('server-2', checkpoint());
 
-    await clearBackfillCheckpoint('server-1');
+    await expect(clearBackfillCheckpoint('server-1')).resolves.toBe(true);
 
     await expect(loadBackfillCheckpoint('server-1')).resolves.toBeNull();
     await expect(loadBackfillCheckpoint('server-2')).resolves.not.toBeNull();

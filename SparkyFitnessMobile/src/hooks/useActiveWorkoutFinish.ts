@@ -27,6 +27,7 @@ import { queueActiveWorkoutForUpload } from '../offline/workoutHandOver';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
 import { normalizeDate } from '../utils/dateUtils';
 import { formatDuration, summarizeWorkoutSpan } from '../utils/workoutSession';
+import { isSplitClockOn } from '../utils/splitClock';
 import { buildWorkoutCelebration } from '../utils/workoutCelebration';
 import type { RootStackParamList } from '../types/navigation';
 
@@ -519,10 +520,11 @@ export function useActiveWorkoutFinish({
   ]);
 
   const maybeAdjustDurationThenFinish = useCallback(() => {
-    const { completedSetIds: completed, startedAt } =
-      useActiveWorkoutStore.getState();
-    const span = summarizeWorkoutSpan(completed, startedAt);
-    if (span == null || !span.hasLongGap) {
+    const state = useActiveWorkoutStore.getState();
+    const span = summarizeWorkoutSpan(state.completedSetIds, state.startedAt);
+    // A split-clock race is timed by its own clock, which a duration
+    // correction would not move.
+    if (isSplitClockOn(state) || span == null || !span.hasLongGap) {
       void handleFinish();
       return;
     }

@@ -6,6 +6,7 @@ import {
   isCardioModality,
   resolveExerciseModality,
 } from '../constants/exercise.ts';
+import { countPausedDays, type DayPause } from './dayPauses.ts';
 import { addDays, dayOfWeek } from './timezone.ts';
 import {
   calculateMuscleGroupSets,
@@ -68,6 +69,9 @@ export function filterEntriesByModality<T extends TrainingConsistencyEntry>(
   });
 }
 
+/** Days off from which a week without a workout is a week off. */
+export const FROZEN_WEEK_DAYS = 4;
+
 /** How many weeks of history the consistency view looks at. */
 export const TRAINING_CONSISTENCY_WEEKS = 26;
 
@@ -88,12 +92,17 @@ function dayOnly(value: string): string {
  * previous week. `entries` are logged exercise entries; any with a date counts
  * as a workout day, the way the exercise dashboard's own streak does. Entries
  * outside the window are ignored.
+ *
+ * A week mostly marked as time off (`FROZEN_WEEK_DAYS` or more) without a
+ * workout freezes the streak: it neither breaks it nor adds to it, and is
+ * counted apart so the streak can say so.
  */
 export function buildTrainingConsistency(
   entries: readonly TrainingConsistencyEntry[],
   today: string,
   weekCount: number = TRAINING_CONSISTENCY_WEEKS,
-  firstDayOfWeek: number = 1
+  firstDayOfWeek: number = 1,
+  pauses: readonly DayPause[] = []
 ): TrainingConsistency {
   const currentWeekStart = weekStartOf(today, firstDayOfWeek);
   const firstWeekStart = addDays(currentWeekStart, -7 * (weekCount - 1));
@@ -118,29 +127,60 @@ export function buildTrainingConsistency(
     else if (weekStart === lastWeekStart) lastWeekEntries.push(entry);
   }
 
-  const weeks = [...daysByWeek.entries()].map(([weekStart, days]) => ({
-    weekStart,
-    workoutDays: days.size,
-  }));
+  const weeks = [...daysByWeek.entries()].map(([weekStart, days]) => {
+    const off =
+      days.size === 0 &&
+      countPausedDays(weekStart, addDays(weekStart, 6), pauses) >=
+        FROZEN_WEEK_DAYS;
+    return { weekStart, workoutDays: days.size, ...(off && { off }) };
+  });
   const trainingDays = [...daysByWeek.values()]
     .flatMap((days) => [...days])
     .sort();
 
   let longest = 0;
+  let longestWeeksOff = 0;
   let run = 0;
+  let runOff = 0;
+  // Weeks off since the last training week: part of the streak only once
+  // training goes on after them.
+  let pending = 0;
   for (const week of weeks) {
-    run = week.workoutDays > 0 ? run + 1 : 0;
-    longest = Math.max(longest, run);
+    if (week.workoutDays > 0) {
+      runOff = run > 0 ? runOff + pending : 0;
+      run += 1;
+      pending = 0;
+      if (run > longest) {
+        longest = run;
+        longestWeeksOff = runOff;
+      }
+    } else if (week.off) {
+      pending += 1;
+    } else {
+      run = 0;
+      runOff = 0;
+      pending = 0;
+    }
   }
 
   // Count back from the current week, or from last week while this one is
   // still empty.
   let index = weeks.length - 1;
-  if (weeks[index]!.workoutDays === 0) index -= 1;
+  if (weeks[index]!.workoutDays === 0 && !weeks[index]!.off) index -= 1;
   let current = 0;
-  while (index >= 0 && weeks[index]!.workoutDays > 0) {
-    current += 1;
-    index -= 1;
+  let currentWeeksOff = 0;
+  let skipped = 0;
+  for (; index >= 0; index -= 1) {
+    const week = weeks[index]!;
+    if (week.workoutDays > 0) {
+      current += 1;
+      currentWeeksOff += skipped;
+      skipped = 0;
+    } else if (week.off) {
+      skipped += 1;
+    } else {
+      break;
+    }
   }
 
   return {
@@ -148,7 +188,11 @@ export function buildTrainingConsistency(
     firstDayOfWeek,
     weeks,
     trainingDays,
-    weeklyStreak: { current, longest },
+    weeklyStreak: {
+      current,
+      longest,
+      ...(pauses.length > 0 && { currentWeeksOff, longestWeeksOff }),
+    },
     muscleSets: {
       thisWeek: calculateMuscleGroupSets(thisWeekEntries),
       lastWeek: calculateMuscleGroupSets(lastWeekEntries),

@@ -5,7 +5,7 @@
  * sparky_get_nutrition_summary, a device's daily "Active Calories" row is not a
  * workout, and the daily steps total comes back as a number.
  *
- * The trailing windows behind sparky_analyze_trends and sparky_detect_patterns
+ * The trailing windows behind sparky_analyze_trends
  * cover exactly `days` days ending on the caller's today, so planned
  * (future-dated) food and weight do not count.
  *
@@ -14,6 +14,8 @@
  *
  * Two "did not help" on different questions that overlap both mute theirs, and
  * the direction a question last reported goes by send time, not local day.
+ *
+ * Marking a coach's thread read up to a message leaves later ones unread.
  *
  * Skipped unless a test database is reachable.
  */
@@ -395,15 +397,6 @@ describe.runIf(RUN)('coach trailing windows end on today', () => {
     expect(weights).toHaveLength(1);
     expect(Number(weights[0].weight)).toBe(80);
   });
-
-  it('keeps the pattern detection rows to the last 7 days, without future-dated food', async () => {
-    const rows = await coachRepository.getDailyCorrelationRows(
-      userId,
-      7,
-      today
-    );
-    expect(dates(rows)).toEqual(['2026-06-04', '2026-06-09', today]);
-  });
 });
 
 describe.runIf(RUN)('coach signals for steps, mood and symptoms', () => {
@@ -594,5 +587,74 @@ describe.runIf(RUN)('Patterns coach feedback and history', () => {
       '2026-09-01'
     );
     expect(signs).toEqual(new Map([['sleep_mood', 'negative']]));
+  });
+});
+
+describe.runIf(RUN)('marking a coach thread read', () => {
+  const userId = randomUUID();
+  let db: pg.Client;
+  let coachId: string;
+
+  beforeAll(async () => {
+    db = ownerClient();
+    await db.connect();
+    await db.query(
+      'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+      [userId, `coach-read-${userId}@example.test`]
+    );
+    coachId = (
+      await db.query(
+        `INSERT INTO public.user_coaches (user_id, builtin_key, enabled)
+         VALUES ($1, 'hydration', true) RETURNING id`,
+        [userId]
+      )
+    ).rows[0].id as string;
+  });
+
+  afterAll(async () => {
+    try {
+      await db.query('DELETE FROM public."user" WHERE id = $1', [userId]);
+    } finally {
+      await db.end();
+      await endPool();
+    }
+  });
+
+  const addMessage = async (ruleKey: string, minutesAgo: number) => {
+    const messageId = randomUUID();
+    await db.query(
+      `INSERT INTO public.sparky_chat_history
+         (id, user_id, content, message_type, metadata, created_at)
+       VALUES ($1, $2, $3, 'assistant', jsonb_build_object('coach_id', $4::text),
+               date_trunc('minute', now()) - make_interval(mins => $5))`,
+      [messageId, userId, ruleKey, coachId, minutesAgo]
+    );
+    await db.query(
+      `INSERT INTO public.coach_nudges
+         (user_id, coach_id, local_day, checkin_slot, rule_key, source,
+          chat_message_id, created_at)
+       SELECT $1, $2, CURRENT_DATE, '08:00', $3, 'template', id, created_at
+       FROM public.sparky_chat_history WHERE id = $4`,
+      [userId, coachId, ruleKey, messageId]
+    );
+    return messageId;
+  };
+  const unread = async () =>
+    (await aiCoachRepository.getUnreadCounts(userId))[0]?.count ?? 0;
+
+  it('keeps a message unread that arrived after the newest one shown', async () => {
+    await addMessage('first', 30);
+    const shown = await addMessage('second', 20);
+    await addMessage('later', 10);
+    expect(await unread()).toBe(3);
+
+    await aiCoachRepository.markRead(userId, coachId, randomUUID());
+    expect(await unread()).toBe(3);
+
+    await aiCoachRepository.markRead(userId, coachId, shown);
+    expect(await unread()).toBe(1);
+
+    await aiCoachRepository.markRead(userId, coachId);
+    expect(await unread()).toBe(0);
   });
 });

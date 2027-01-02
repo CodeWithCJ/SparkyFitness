@@ -35,20 +35,19 @@ import {
   glucoseSamplesQueryKeyRoot,
   glucoseContextQueryKeyRoot,
   dailyScoresRootQueryKey,
+  zone2TrendRootQueryKey,
 } from '../../hooks/queryKeys';
 import {
   syncAllDayHeartRate,
   syncAllDayGlucose,
   syncAllDaySteps,
 } from './heartRateSamplesSync';
+import { getActiveServerConfigId } from '../storage';
+import { healthImportAccount } from './writebackAccount';
+import { filterConsentedMetrics } from './importConsent';
 import {
-  getActiveServerConfig,
-  getActiveServerConfigId,
-  type ServerConfig,
-} from '../storage';
-import {
-  alignToLocalDayStart,
   buildForegroundWindows,
+  getRawReadStart,
   type SyncDuration,
   type SyncWindows,
 } from '../../utils/syncUtils';
@@ -109,7 +108,8 @@ export interface HealthReadProvider {
   postProcessRaw(
     metric: HealthMetric,
     records: unknown[],
-    telemetry: TelemetryRunContext
+    telemetry: TelemetryRunContext,
+    importScope?: string
   ): Promise<unknown[]>;
   /** Interactive-run preparation with no deadline, run before the timed metric
    *  reads. Android resolves per-session route-consent dialogs here — a dialog
@@ -202,7 +202,8 @@ const collectMetric = async (
   windows: SyncWindows,
   waterFallbackToSum: boolean,
   telemetry: TelemetryRunContext,
-  runId?: number
+  runId?: number,
+  importScope?: string
 ): Promise<CollectedMetric> => {
   const readKind = metricReadKind(metric);
 
@@ -245,43 +246,17 @@ const collectMetric = async (
     // null = no verified native spec → raw sample path with the ORIGINAL window.
   }
 
-  // Raw path. Metrics logged after the fact (Nutrition) widen to a day-aligned
-  // rolling lookback, unless the requested window already reaches further back.
-  const rawStart = metric.rollingLookbackDays
-    ? new Date(
-        Math.min(
-          windows.sessionStart.getTime(),
-          alignToLocalDayStart(
-            new Date(
-              windows.end.getTime() -
-                metric.rollingLookbackDays * 24 * 60 * 60 * 1000
-            )
-          ).getTime()
-        )
-      )
-    : windows.sessionStart;
-
   // Day-aggregated payloads (aggregationStrategy metrics and the water day-sum
   // fallback) land as full-day SETs on the receiving server, so their reads
   // must cover complete local days: the background sessionStart
   // (lastSynced − 6h) can fall mid-day, and aggregating that slice would
   // replace the server's real full-day values with partial-window ones
   // (e.g. heart_rate_min losing the overnight low).
-  //
-  // Workouts need the same: the server replaces a source's workouts for every
-  // day an upload touches, keeping only the ones re-sent. A window that starts
-  // mid-day would send just the newer workouts of that day and the server would
-  // delete the earlier ones (a morning workout vanished after an afternoon
-  // background sync).
   const readStart =
     metric.aggregationStrategy != null ||
     (waterFallbackToSum && metric.type === 'water')
       ? windows.aggregatedStart
-      : metric.id === 'exerciseSession'
-        ? new Date(
-            Math.min(windows.aggregatedStart.getTime(), rawStart.getTime())
-          )
-        : rawStart;
+      : getRawReadStart(metric, windows);
 
   const result =
     runId !== undefined
@@ -307,7 +282,8 @@ const collectMetric = async (
   const processed = await provider.postProcessRaw(
     metric,
     rawRecords,
-    telemetry
+    telemetry,
+    importScope
   );
   return finishTransform(
     provider,
@@ -337,8 +313,10 @@ export const collectHealthData = async (
     timeoutLabelPrefix: string;
     timeoutMs?: number;
     telemetry: TelemetryRunContext;
+    /** Verified import key prefix shared by water cursors and sleep preferences. */
     configId?: string | null;
     runId?: number;
+    current?: () => boolean;
   }
 ): Promise<MetricSyncOutcome[]> => {
   // Required, not defaulted: an omitted context used to fall back to the
@@ -379,19 +357,23 @@ export const collectHealthData = async (
   const results = await runTasksWithConcurrency(
     runMetrics,
     METRIC_FETCH_CONCURRENCY,
-    (metric) =>
-      withTimeout(
+    (metric) => {
+      if (opts.current && !opts.current())
+        return Promise.reject(new Error('Health sync cancelled'));
+      return withTimeout(
         collectMetric(
           provider,
           metric,
           windows,
           waterFallbackToSum,
           telemetry,
-          runId
+          runId,
+          opts.configId ?? undefined
         ),
         opts.timeoutMs ?? METRIC_TIMEOUT_MS,
         `${opts.timeoutLabelPrefix} for ${metric.recordType}`
-      ),
+      );
+    },
     {
       stopOnError: (error) => error instanceof TimeoutError,
     }
@@ -541,6 +523,14 @@ export const runForegroundSync = async (
   healthMetricStates: HealthMetricStates,
   opts: ForegroundSyncOptions
 ): Promise<SyncResult> => {
+  const verified = await healthImportAccount();
+  if (!verified)
+    return {
+      success: false,
+      errorCode: 'verification-failed',
+      syncErrors: [],
+    };
+  const owner = verified;
   const initialConfigId =
     (await getActiveServerConfigId().catch(() => null)) ?? null;
 
@@ -548,15 +538,25 @@ export const runForegroundSync = async (
     healthMetricStates && typeof healthMetricStates === 'object'
       ? healthMetricStates
       : {};
-  const metricsToSync = HEALTH_METRICS.filter(
-    (metric) => enabledMetricStates[metric.stateKey]
+  // UI state can be stale after switching profiles or disabling a metric.
+  // Require both the phone's selection and approval for this destination.
+  const metricsToSync = await filterConsentedMetrics(
+    owner,
+    HEALTH_METRICS.filter((metric) => enabledMetricStates[metric.stateKey])
   );
+  if (!owner.current())
+    return {
+      success: false,
+      errorCode: 'sync-cancelled',
+      syncErrors: [],
+    };
   const windows = buildForegroundWindows(syncDuration);
 
   // Interactive (a user is present to answer a route-consent dialog) but still
   // bounded: this window is the user's full configured sync range, so an
   // unbounded budget scales the per-run cost with their whole history.
   const telemetry = createTelemetryRunContext({
+    importScope: owner.importKey(''),
     budget: FOREGROUND_TELEMETRY_BUDGET,
     interactive: true,
     force: opts.forceTelemetry ?? false,
@@ -571,10 +571,10 @@ export const runForegroundSync = async (
   return runSerializedSync(async () => {
     const configId =
       (await getActiveServerConfigId().catch(() => null)) ?? null;
-    if (configId !== initialConfigId) {
+    if (!owner.current() || configId !== initialConfigId) {
       return {
         success: false,
-        error: 'Active account changed while queued; aborted.',
+        errorCode: 'sync-cancelled',
         syncErrors: [],
       };
     }
@@ -582,13 +582,11 @@ export const runForegroundSync = async (
     // The account this sync is for, verified upon entering the queue. The
     // detached all-day heart rate phase uploads only to it, so an account change
     // during the sync can never send this sync's readings to the next account.
-    const account: ServerConfig | null = await getActiveServerConfig().catch(
-      () => null
-    );
+    const account = { ...owner.serverConfig, current: owner.current };
 
     const runId =
       typeof provider.beginRun === 'function'
-        ? (provider.beginRun(configId) ?? undefined)
+        ? (provider.beginRun(owner.importKey('')) ?? undefined)
         : undefined;
 
     const allTransformedData: HealthDataPayload = [];
@@ -603,7 +601,8 @@ export const runForegroundSync = async (
         {
           timeoutLabelPrefix: opts.timeoutLabelPrefix,
           telemetry,
-          configId,
+          current: owner.current,
+          configId: owner.importKey(''),
           runId,
         }
       );
@@ -641,6 +640,13 @@ export const runForegroundSync = async (
         }
       }
 
+      if (!owner.current())
+        return {
+          success: false,
+          errorCode: 'sync-cancelled',
+          syncErrors,
+        };
+
       // Outbound phase: SparkyFitness diary → OS health store. Runs before the inbound
       // result is returned, in its own try/catch so a writeback failure never affects
       // the inbound sync outcome.
@@ -652,11 +658,19 @@ export const runForegroundSync = async (
       }
 
       const result = await uploadInbound();
+      if (!owner.current())
+        return {
+          success: false,
+          errorCode: 'sync-cancelled',
+          syncErrors,
+        };
       // Started after the main upload and not awaited: this best-effort phase
       // (several window reads, each with its own timeout) must neither delay the
       // upload nor keep the sync pending past the sync-on-open watchdog.
       startAllDaySamplesPhase();
-      return result;
+      return result.success && metricsToSync.length > 0
+        ? { ...result, importScope: owner.importKey('') }
+        : result;
     } finally {
       if (runId != null) {
         provider.cancelWaterDeletionRun?.(runId);
@@ -665,18 +679,21 @@ export const runForegroundSync = async (
 
     async function uploadInbound(): Promise<SyncResult> {
       const currentConfigId = await getActiveServerConfigId();
-      if (currentConfigId !== configId) {
+      if (!owner.current() || currentConfigId !== configId) {
         provider.cancelWaterDeletionRun?.(runId);
         return {
           success: false,
-          error: 'Active account changed during sync; aborted.',
+          errorCode: 'sync-cancelled',
           syncErrors,
         };
       }
 
       if (allTransformedData.length > 0) {
         try {
-          const apiResponse = await api.syncHealthData(allTransformedData);
+          const apiResponse = await api.syncHealthData(
+            allTransformedData,
+            owner
+          );
 
           // Commit the telemetry reuse cache only on a fully accepted upload; see
           // the invariant on markEnrichedSessions. Per-record rejections carry no
@@ -687,7 +704,10 @@ export const runForegroundSync = async (
           // but the alternative silently strips telemetry from the rejected one.
           if ((apiResponse?.recordErrors?.length ?? 0) === 0) {
             if (telemetryUsable) {
-              await markEnrichedSessions(telemetry.drainCollected());
+              await markEnrichedSessions(
+                telemetry.importScope,
+                telemetry.drainCollected()
+              );
             }
             await provider.commitRun?.(runId);
           }
@@ -713,7 +733,10 @@ export const runForegroundSync = async (
       // behind when it was the only metric with data, and those staged keys belong
       // to sessions the server never saw.
       if (telemetryUsable) {
-        await markEnrichedSessions(telemetry.drainCollected());
+        await markEnrichedSessions(
+          telemetry.importScope,
+          telemetry.drainCollected()
+        );
       }
       await provider.commitRun?.(runId);
       return { success: true, message: opts.emptyMessage, syncErrors };
@@ -737,7 +760,7 @@ export const runForegroundSync = async (
       if (!heartRateEnabled && !glucoseEnabled && !stepsEnabled) {
         return;
       }
-      if (!account) return;
+      if (!owner.current()) return;
       if (allDayHeartRateInFlight) {
         addLog(
           `${opts.logTag} All-day readings queued behind the last sync's upload`,
@@ -746,6 +769,7 @@ export const runForegroundSync = async (
       }
       runAllDayHeartRatePhase(async () => {
         try {
+          if (!owner.current()) return;
           const heartRate = heartRateEnabled
             ? await syncAllDayHeartRate(
                 provider,
@@ -776,6 +800,13 @@ export const runForegroundSync = async (
               });
             }
           }
+          // This phase finishes after the main sync's cache refresh, and the
+          // Zone 2 trend reads these readings for runs without a track. An
+          // emptied window clears stored ones with no samples sent, so refresh
+          // whatever the upload count says.
+          void queryClient.invalidateQueries({
+            queryKey: zone2TrendRootQueryKey,
+          });
           if (heartRate.samplesUploaded > 0) {
             addLog(
               `${opts.logTag} Uploaded ${heartRate.samplesUploaded} all-day heart rate readings`,
