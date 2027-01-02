@@ -108,6 +108,15 @@ describe('FixedWeightFormScreen', () => {
     await waitFor(() => expect(mockGoBack).toHaveBeenCalledTimes(1));
   });
 
+  it('saves once when Save is tapped twice before it renders as busy', async () => {
+    renderScreen('rack-1');
+    const save = screen.getByText('Save');
+    fireEvent.press(save);
+    fireEvent.press(save);
+    await waitFor(() => expect(mockGoBack).toHaveBeenCalledTimes(1));
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+  });
+
   it('edits a saved set without changing its kind', async () => {
     renderScreen('rack-1');
     fireEvent.changeText(screen.getByLabelText('Name'), 'Rack 2');

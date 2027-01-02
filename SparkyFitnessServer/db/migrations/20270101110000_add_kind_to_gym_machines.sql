@@ -11,3 +11,11 @@ ALTER TABLE public.gym_machines
 ALTER TABLE public.gym_machines
     ADD CONSTRAINT gym_machines_kind_check
     CHECK (kind IN ('machine', 'fixed_weight'));
+
+-- Fixed weights are nothing without the weights they come in. Checked here,
+-- as an update that clears the stack does not know the stored kind.
+ALTER TABLE public.gym_machines
+    DROP CONSTRAINT IF EXISTS gym_machines_fixed_weight_stack_check;
+ALTER TABLE public.gym_machines
+    ADD CONSTRAINT gym_machines_fixed_weight_stack_check
+    CHECK (kind <> 'fixed_weight' OR weight_stack IS NOT NULL);

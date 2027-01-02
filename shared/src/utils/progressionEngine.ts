@@ -17,6 +17,7 @@ import {
 } from './adaptiveCoaching.ts';
 import { isWarmupOrDropSetType } from './dropSetCalculator.ts';
 import {
+  clampToMachineStackKg,
   nearestOnMachineStackKg,
   progressOnMachineStackKg,
   reduceOnMachineStackKg,
@@ -126,7 +127,13 @@ function increasedWeight(
     unitToKg(raised, unit),
     unitToKg(baseWeight, unit)
   );
-  return onStack == null ? raised : kgToUnit(onStack, unit);
+  if (onStack == null) return raised;
+  return kgToUnit(
+    config.fixedWeights
+      ? clampToMachineStackKg(config.machineStack, onStack)
+      : onStack,
+    unit
+  );
 }
 
 /**
@@ -295,7 +302,8 @@ const COMPUTED_WEIGHT_STATUSES: ReadonlySet<string> = new Set([
  * The next session's suggestion from the last one. On a machine with a
  * weight stack (#3990) the suggested weight is always one the machine has: an
  * increase goes up to it, a deload comes down to it, and a weight kept as it
- * was goes to the nearest one (`nearestOnMachineStackKg`).
+ * was goes to the nearest one (`nearestOnMachineStackKg`). With fixed
+ * weights it also stays between the lightest and the heaviest of the set.
  */
 export function evaluateProgression(
   config: ExerciseProgressionConfig,
@@ -314,9 +322,11 @@ export function evaluateProgression(
     config.machineStack,
     unitToKg(result.suggestedWeight, unit)
   );
-  return onStack == null
-    ? result
-    : { ...result, suggestedWeight: kgToUnit(onStack, unit) };
+  if (onStack == null) return result;
+  const suggestedKg = config.fixedWeights
+    ? clampToMachineStackKg(config.machineStack, onStack)
+    : onStack;
+  return { ...result, suggestedWeight: kgToUnit(suggestedKg, unit) };
 }
 
 function evaluateProgressionOnPlates(

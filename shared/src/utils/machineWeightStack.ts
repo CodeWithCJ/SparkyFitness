@@ -323,6 +323,24 @@ export function nearestOnMachineStackKg(
 }
 
 /**
+ * A kg weight brought between the lightest and heaviest weight of the stack.
+ * For fixed weights only: a machine can take extra plates above its stack,
+ * but nothing is heavier than the heaviest dumbbell of a set (20 kg from
+ * another rack is 10 on a 1 to 10 kg set). Unchanged without a stack.
+ */
+export function clampToMachineStackKg(
+  stack: MachineWeightStack | null | undefined,
+  weightKg: number
+): number {
+  const weights = machineStackWeightsKg(stack);
+  if (weights.length === 0) return weightKg;
+  return Math.min(
+    Math.max(weightKg, weights[0]!),
+    weights[weights.length - 1]!
+  );
+}
+
+/**
  * A set's weight taken over as it is, put on the stack: a working set goes to
  * the nearest position ({@link nearestOnMachineStackKg}), while a warm-up or
  * drop set (`lighterSet`) only ever goes down, so it never rounds up onto the

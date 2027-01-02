@@ -303,6 +303,67 @@ describe('getSuggestedSetTargets', () => {
     expect(result.exercises[0]!.sets[0]!.weight_kg).toBe(45);
   });
 
+  describe('fixed weights', () => {
+    const dumbbells = (from: number, step: number, to: number) => ({
+      machine: {
+        id: 'rack-1',
+        kind: 'fixed_weight',
+        name: 'Dumbbells rack 1',
+        label: null,
+        brand: null,
+        notes: null,
+        weight_stack: { unit: 'kg', ranges: [{ from, step, to }], add_ons: [] },
+      },
+    });
+    const suggestedFor = async (
+      extra: Record<string, unknown>,
+      lastKg: number
+    ) => {
+      mockPreset([
+        presetExercise(1, LEG_EXTENSION, [presetSet(11, 1, 20, 12)], extra),
+      ]);
+      mockHistory({ [LEG_EXTENSION]: [session([[lastKg, 15]])] });
+      const result = await getSuggestedSetTargets(
+        'owner-1',
+        'owner-1',
+        7,
+        null
+      );
+      return result.exercises[0]!.sets[0]!.weight_kg;
+    };
+
+    it('suggests nothing heavier than the heaviest of the set', async () => {
+      // Last time 20 kg from another rack; this one ends at 10.
+      const rack = dumbbells(1, 1, 10);
+      expect(await suggestedFor({ ...fixed15, ...rack }, 20)).toBe(10);
+      expect(
+        await suggestedFor({ progression_mode: 'manual', ...rack }, 20)
+      ).toBe(10);
+    });
+
+    it('suggests nothing lighter than the lightest of the set', async () => {
+      expect(
+        await suggestedFor(
+          { progression_mode: 'manual', ...dumbbells(7.5, 2.5, 50) },
+          5
+        )
+      ).toBe(7.5);
+    });
+
+    it('leaves a machine loaded above its stack as it was', async () => {
+      const { machine } = dumbbells(1, 1, 10);
+      expect(
+        await suggestedFor(
+          {
+            progression_mode: 'manual',
+            machine: { ...machine, kind: 'machine' },
+          },
+          20
+        )
+      ).toBe(20);
+    });
+  });
+
   it('applies an adaptive signal to its own exercise only', async () => {
     mockPreset([
       presetExercise(1, LEG_EXTENSION, [presetSet(11, 1, 35, 12)]),

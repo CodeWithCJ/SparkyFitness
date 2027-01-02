@@ -4,6 +4,7 @@ import {
   applyDeloadFactorKg,
   calculateRampedWeightKg,
   calculateWarmupSets,
+  clampToMachineStackKg,
   evaluateProgression,
   hasMachineStack,
   isMachineStackRangeAligned,
@@ -189,6 +190,37 @@ describe('progressOnMachineStackKg', () => {
 
   it('is null without a stack', () => {
     expect(progressOnMachineStackKg(null, 46.5, 44)).toBeNull();
+  });
+});
+
+describe('fixed weights stay inside the set', () => {
+  it('clamps to the lightest and heaviest weight', () => {
+    expect(clampToMachineStackKg(latPulldown, 120)).toBe(109);
+    expect(clampToMachineStackKg(latPulldown, 2)).toBe(4);
+    expect(clampToMachineStackKg(latPulldown, 46.5)).toBe(46.5);
+    expect(clampToMachineStackKg(null, 120)).toBe(120);
+  });
+
+  it('does not restart double progression when it only gets lighter', () => {
+    const result = evaluateProgression(
+      {
+        progressionMode: 'double_progression',
+        targetSets: 1,
+        repGoal: 12,
+        repRangeMin: 8,
+        incrementType: 'weight',
+        incrementValue: 2.5,
+        weightUnit: 'kg',
+        machineStack: latPulldown,
+        fixedWeights: true,
+      },
+      { baseWeight: 120, sets: [{ setNumber: 1, reps: 12, weight: 120 }] }
+    );
+    expect(result).toMatchObject({
+      status: 'MAINTAIN_TARGET',
+      suggestedWeight: 109,
+      suggestedRepGoal: 12,
+    });
   });
 });
 

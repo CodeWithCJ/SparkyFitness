@@ -24,6 +24,7 @@ import {
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { addLog } from '../services/LogService';
+import { createInFlightGuard } from '../utils/duplicatePress';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'FixedWeightForm'>;
@@ -62,6 +63,8 @@ const FixedWeightForm: React.FC<{
   };
   const { stack, issue, rangeEnd, rangeOverlap } = machineStackFromDraft(draft);
 
+  // Blocks a second tap that lands before the pending state renders.
+  const saveGuard = useRef(createInFlightGuard()).current;
   const isSaving = createMutation.isPending || updateMutation.isPending;
   const isBusy = isSaving || deleteMutation.isPending;
   const cannotSave = name.trim() === '' || stack == null;
@@ -78,7 +81,7 @@ const FixedWeightForm: React.FC<{
   };
 
   const handleSave = async () => {
-    if (cannotSave || isBusy) return;
+    if (cannotSave || isBusy || !saveGuard.tryEnter()) return;
     const data = { name: name.trim(), weight_stack: stack };
     try {
       if (item) {
@@ -89,6 +92,8 @@ const FixedWeightForm: React.FC<{
     } catch (error) {
       handleError(error);
       return;
+    } finally {
+      saveGuard.leave();
     }
     if (mountedRef.current) onDone();
   };

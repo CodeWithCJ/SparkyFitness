@@ -26,6 +26,7 @@ import {
 import { exerciseWeightUnit, type ExerciseUnits } from './exerciseUnits.ts';
 import { isWarmupOrDropSetType, isWarmupSetType } from './dropSetCalculator.ts';
 import {
+  clampToMachineStackKg,
   keptWeightOnMachineStackKg,
   progressOnMachineStackKg,
   type MachineWeightStack,
@@ -37,6 +38,7 @@ import {
   doubleProgressionRestartReps,
   evaluateProgression,
 } from './progressionEngine.ts';
+import { isFixedWeight } from './plateCalculator.ts';
 import { scaleSavedWarmupKg, type WarmupOptions } from './warmupSets.ts';
 import {
   calculateRampedWeightKg,
@@ -169,6 +171,8 @@ export interface AssumedSetOverrides {
    * last time's) goes to the nearest one.
    */
   machineStack?: MachineWeightStack | null;
+  /** The stack is a set of fixed weights: nothing outside it is suggested. */
+  fixedWeights?: boolean;
 }
 
 /**
@@ -395,6 +399,9 @@ export function resolveAssumedSetValues(
           weight,
           isWarmupOrDropSetType(set.set_type)
         ) ?? weight;
+      if (overrides?.fixedWeights) {
+        weight = clampToMachineStackKg(overrides.machineStack, weight);
+      }
     }
     const rampStep = rampSteps?.[index] ?? null;
     if (rampStep === 0) {
@@ -612,6 +619,7 @@ export function evaluateExerciseProgression(
       amrapBonusMultiplier: config.amrap_bonus_multiplier ?? null,
       weightUnit,
       machineStack: config.machine?.weight_stack ?? null,
+      fixedWeights: isFixedWeight(config.machine),
     },
     workingPreviousSets.length > 0
       ? {
@@ -838,6 +846,7 @@ export function resolveLiveSetTargets(
       },
       progressionLoadFactor,
       machineStack: config?.machine?.weight_stack ?? null,
+      fixedWeights: isFixedWeight(config?.machine),
     }
   );
   return {

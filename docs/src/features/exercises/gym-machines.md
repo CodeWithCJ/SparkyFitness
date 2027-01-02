@@ -72,7 +72,7 @@ Add one entry per set your gym has, for example _Dumbbells rack 1_, _Rubber dumb
 - **Name** is yours to choose.
 - **Weights** are ranges, as for a [weight stack](#weight-stack), each weight as printed on one dumbbell, kettlebell or barbell: _7.5, 2.5, 50_ is every 2.5 kg from 7.5 to 50. In a workout, log the weight of one dumbbell too: 20 for a pair of 20 kg dumbbells, not 40.
 
-Pick the set for an exercise in a workout preset like a machine. Suggestions, warm-ups and **−** / **+** then follow the same rules as with a weight stack and use only the weights of that set, never those of another one. An exercise with fixed weights gets no plate calculator, even with a Barbell tag.
+Pick the set for an exercise in a workout preset like a machine. Suggestions, warm-ups and **−** / **+** then follow the same rules as with a weight stack and use only the weights of that set, never those of another one. At the heaviest weight the suggestion stays there, and a weight from before you switched sets is brought into the new one: 20 kg last time becomes 10 on a set from 1 to 10. An exercise with fixed weights gets no plate calculator, even with a Barbell tag.
 
 ## Picking the equipment of an exercise
 
