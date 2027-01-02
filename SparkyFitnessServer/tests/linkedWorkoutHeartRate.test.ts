@@ -151,6 +151,7 @@ describe('attachHeartRateToLinkedWorkouts', () => {
     // The synced ride keeps a copy, or its own chart would lose the readings.
     expect(call[11]).toEqual({
       onlyIfSessionHasNoHeartRate: true,
+      requireHeartRateSeries: true,
       alsoStoreSeriesFor: [{ exerciseEntryId: SYNCED, hrSamples: call[3] }],
       onlyIfConfirmed: expect.any(Function),
     });

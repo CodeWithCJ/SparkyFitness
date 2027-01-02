@@ -147,6 +147,8 @@ async function attachOne(
     undefined,
     {
       onlyIfSessionHasNoHeartRate: true,
+      // A workout with an average but no series would never be tried again.
+      requireHeartRateSeries: true,
       alsoStoreSeriesFor,
       // The link can be cleared or replaced after the readings were picked,
       // and a filled workout is never filled again.
