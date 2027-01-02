@@ -2395,7 +2395,16 @@ describe('ActiveWorkoutFocusView at a gym', () => {
 
   it('marks a previewed exercise', () => {
     atHome();
-    render(viewElement('a', { activeSetId: 'a-0' }));
+    // A preview shows while a hold runs on another exercise.
+    const hold = {
+      ...IDLE_HOLD,
+      phase: 'running' as const,
+      entryId: 'a',
+      setId: 'a-0',
+      targetSec: 13,
+      startedAt: 0,
+    };
+    render(viewElement('a', { activeSetId: 'a-0', hold }));
     fireEvent.press(screen.getByTestId('focus-chip-c'));
     const preview = screen.getByTestId('focus-exercise-preview');
     expect(within(preview).getByText(/^Not at /)).toBeTruthy();
