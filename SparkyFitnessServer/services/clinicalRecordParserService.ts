@@ -602,12 +602,22 @@ function parseImmunizationActivity(
 // Keep raw identifiers out of the preview and database. A qualified C-CDA
 // observation ID can follow the same observation across different exports.
 function sourceIdentifier(node: XmlNode) {
-  const id = findChildrenByLocalName(node, 'id').find(
-    ({ attributes }) => !attributes.nullFlavor && attributes.root?.trim()
-  );
-  return id
-    ? [id.attributes.root.trim(), id.attributes.extension?.trim() ?? '']
-    : undefined;
+  // IDs can arrive in any order. Choose the smallest (root, extension)
+  // pair using code unit order so the host's locale makes no difference.
+  let selected: [string, string] | undefined;
+  for (const { attributes } of findChildrenByLocalName(node, 'id')) {
+    const root = attributes.root?.trim();
+    if (!root || attributes.nullFlavor) continue;
+    const extension = attributes.extension?.trim() ?? '';
+    if (
+      !selected ||
+      root < selected[0] ||
+      (root === selected[0] && extension < selected[1])
+    ) {
+      selected = [root, extension];
+    }
+  }
+  return selected;
 }
 
 /**
@@ -1045,7 +1055,15 @@ export function parseClinicalRecordBuffer(
   // Deduplicate labs
   const seenLabs = new Set<string>();
   pkg.labs = pkg.labs.filter((l) => {
-    const key = `${l.markerName}_${l.entryDate}_${l.valueNumeric ?? ''}_${l.valueText ?? ''}_${l.unit ?? ''}_${l.recordedAt}`;
+    const key = JSON.stringify([
+      l.markerName,
+      l.loinc,
+      l.entryDate,
+      l.valueNumeric,
+      l.valueText,
+      l.unit,
+      l.sourceObservationKey ?? l.recordedAt,
+    ]);
     if (seenLabs.has(key)) return false;
     seenLabs.add(key);
     return true;

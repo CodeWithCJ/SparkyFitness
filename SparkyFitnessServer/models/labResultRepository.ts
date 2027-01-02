@@ -361,6 +361,28 @@ export async function listLabResults(
   query: LabResultListQuery,
   authenticatedUserId?: string
 ): Promise<LabResultResponse[]> {
+  return queryLabResults(userId, query, authenticatedUserId, mapRowToResult);
+}
+
+// Only the importer needs to distinguish legacy rows. Keep source keys
+// and their presence out of public result payloads.
+export function listClinicalImportCandidates(
+  userId: string,
+  query: LabResultListQuery,
+  authenticatedUserId: string
+) {
+  return queryLabResults(userId, query, authenticatedUserId, (row) => ({
+    ...mapRowToResult(row),
+    hasClinicalSource: typeof row.clinical_source_key === 'string',
+  }));
+}
+
+async function queryLabResults<T>(
+  userId: string,
+  query: LabResultListQuery,
+  authenticatedUserId: string | undefined,
+  mapRow: (row: Record<string, unknown>) => T
+): Promise<T[]> {
   const client = await getClient(userId, authenticatedUserId);
   try {
     const conditions = ['r.user_id = $1'];
@@ -381,7 +403,7 @@ export async function listLabResults(
        LIMIT $${params.length}`,
       params
     );
-    return result.rows.map(mapRowToResult);
+    return result.rows.map(mapRow);
   } finally {
     client.release();
   }
@@ -820,6 +842,7 @@ export async function existingClinicalRequestIds(
 type ClinicalBatch = Omit<CreateLabReportBody, 'results'> & {
   results: (CreateLabReportBody['results'][number] & {
     clinicalSourceKey: string;
+    timestampSourceKey?: string;
   })[];
 };
 
@@ -833,13 +856,25 @@ export function importClinicalLabBatch(
   return withLabWrite(userId, authenticatedUserId, async (client, actor) => {
     let results = data.results;
     if (results.length) {
+      // A preview made by an older client may already have saved the
+      // timestamp-only key. Check it without merging two identified
+      // observations that happen to share the same timestamp.
+      const keys = results.map((row) => row.clinicalSourceKey);
+      for (const row of results) {
+        if (row.timestampSourceKey) keys.push(row.timestampSourceKey);
+      }
       const existing = await client.query<{ clinical_source_key: string }>(
         `SELECT clinical_source_key FROM lab_results
          WHERE user_id=$1 AND clinical_source_key=ANY($2::uuid[])`,
-        [userId, results.map((row) => row.clinicalSourceKey)]
+        [userId, keys]
       );
       const seen = new Set(existing.rows.map((row) => row.clinical_source_key));
-      results = results.filter((row) => !seen.has(row.clinicalSourceKey));
+      results = results.filter(({ clinicalSourceKey, timestampSourceKey }) => {
+        if (seen.has(clinicalSourceKey)) return false;
+        if (timestampSourceKey && seen.has(timestampSourceKey)) return false;
+        seen.add(clinicalSourceKey);
+        return true;
+      });
     }
     if (!results.length) {
       // Even a no-op succeeded. Retrying it after deletion must not create

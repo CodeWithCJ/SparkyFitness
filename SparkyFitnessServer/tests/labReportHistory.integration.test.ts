@@ -539,17 +539,182 @@ describe.runIf(hasTestDatabase())('lab report history', () => {
     valueNumeric: 62,
   };
 
-  const clinicalXml = (stamp: string, observationId = '', documentId = '') =>
-    Buffer.from(`<ClinicalDocument xmlns="urn:hl7-org:v3">
-      ${documentId ? `<id root="1.2.4" extension="${documentId}"/>` : ''}
-      <component><structuredBody><component><section><code code="30954-2"/>
-      <entry><observation classCode="OBS" moodCode="EVN">
-        ${observationId ? `<id root="1.2.3" extension="${observationId}"/>` : ''}
+  const glucoseEntry = (stamp: string, ids = '') =>
+    `<entry><observation classCode="OBS" moodCode="EVN">
+        ${ids}
         <code code="2345-7"/><statusCode code="completed"/>
         <effectiveTime value="${stamp}"/><value value="92" unit="mg/dL"/>
-      </observation></entry>
+      </observation></entry>`;
+
+  const clinicalDocument = (entries: string, ids = '') =>
+    Buffer.from(`<ClinicalDocument xmlns="urn:hl7-org:v3">
+      ${ids}
+      <component><structuredBody><component><section><code code="30954-2"/>
+      ${entries}
       </section></component></structuredBody></component>
     </ClinicalDocument>`);
+
+  const clinicalXml = (stamp: string, observationId = '', documentId = '') =>
+    clinicalDocument(
+      glucoseEntry(
+        stamp,
+        observationId ? `<id root="1.2.3" extension="${observationId}"/>` : ''
+      ),
+      documentId ? `<id root="1.2.4" extension="${documentId}"/>` : ''
+    );
+
+  const idA = '<id root="1.2.3" extension="A"/>';
+  const idB = '<id root="1.2.3" extension="B"/>';
+  const idC = '<id root="1.2.4" extension="C"/>';
+  const unknownId = '<id nullFlavor="UNK" root="1.1"/>';
+  it.each([
+    { reverse: false, corrected: true, stamp: '20261127180000' },
+    { reverse: true, corrected: true, stamp: '20261127180000' },
+    { reverse: false, corrected: false, stamp: '20261127070000' },
+    { reverse: true, corrected: false, stamp: '20261127070000' },
+  ])(
+    'keeps a distinct same-day glucose sample (reverse $reverse, corrected $corrected)',
+    async ({ reverse, corrected, stamp }) => {
+      const { executeClinicalImport, previewClinicalRecord } =
+        await import('../services/clinicalRecordIngestionService.js');
+      const user = await owner();
+      const a = glucoseEntry('20261127070000', idA);
+      const b = glucoseEntry(stamp, idB);
+      const submit = (entries: string) =>
+        executeClinicalImport(
+          user,
+          clinicalImportExecuteRequestSchema.parse({
+            labs: previewClinicalRecord(
+              clinicalDocument(entries),
+              'glucose.xml',
+              'UTC'
+            ).labs,
+            clientRequestId: randomUUID(),
+            labFileId: randomUUID(),
+          })
+        );
+      const first = await submit(a);
+      if (corrected) {
+        const stored = await getLabReport(user, first.labReportId!);
+        await updateLabResult(user, stored!.results[0]!.id, {
+          value_numeric: 98,
+        });
+      }
+      const next = await submit(reverse ? b + a + b : a + b + b);
+      expect(next).toMatchObject({
+        labsImported: 1,
+        labsDuplicateSkipped: 1,
+        errors: [],
+      });
+      expect(
+        (await listLabResults(user, { limit: 10 }))
+          .map((r) => r.value_numeric)
+          .sort()
+      ).toEqual([92, corrected ? 98 : 92]);
+      await deleteLabReport(user, first.labReportId!, corrected ? 2 : 1);
+      // Only A was released. Check B was really saved, even for identical values.
+      expect(await submit(b)).toMatchObject({
+        labsImported: 0,
+        labsDuplicateSkipped: 1,
+        errors: [],
+      });
+      expect(await submit(a)).toMatchObject({ labsImported: 1, errors: [] });
+    }
+  );
+
+  it.each([true, false])(
+    'does not double-save a preview across client versions (older first %s)',
+    async (olderFirst) => {
+      const { executeClinicalImport, previewClinicalRecord } =
+        await import('../services/clinicalRecordIngestionService.js');
+      const user = await owner();
+      const [sample] = previewClinicalRecord(
+        clinicalXml('20261127070000', 'A'),
+        'glucose.xml',
+        'UTC'
+      ).labs;
+      const older = { ...sample!, sourceObservationKey: undefined };
+      const submit = (old: boolean) =>
+        executeClinicalImport(user, {
+          labs: [old ? older : sample!],
+          clientRequestId: randomUUID(),
+        });
+      expect(await submit(olderFirst)).toMatchObject({
+        labsImported: 1,
+        errors: [],
+      });
+      expect(await submit(!olderFirst)).toMatchObject({
+        labsImported: 0,
+        labsDuplicateSkipped: 1,
+        errors: [],
+      });
+      expect(await listLabResults(user, { limit: 10 })).toHaveLength(1);
+    }
+  );
+
+  it.each([true, false])(
+    'prefers the identified sample across the batch boundary (older first %s)',
+    async (olderFirst) => {
+      const { executeClinicalImport } =
+        await import('../services/clinicalRecordIngestionService.js');
+      const user = await owner();
+      const identified = {
+        ...clinicalLab,
+        sourceObservationKey: 'a'.repeat(64),
+      };
+      const filler = Array.from({ length: 199 }, (_, i) => ({
+        ...secondLab,
+        valueNumeric: i + 1,
+      }));
+      const result = await executeClinicalImport(user, {
+        labs: [
+          olderFirst ? clinicalLab : identified,
+          ...filler,
+          olderFirst ? identified : clinicalLab,
+        ],
+        clientRequestId: randomUUID(),
+      });
+      expect(result).toMatchObject({
+        labsImported: 200,
+        labsDuplicateSkipped: 1,
+        errors: [],
+      });
+      // A timezone change on a later preview must still find the identified row.
+      expect(
+        await executeClinicalImport(user, {
+          labs: [{ ...identified, recordedAt: '2026-06-12T07:40:00-07:00' }],
+          clientRequestId: randomUUID(),
+        })
+      ).toMatchObject({ labsImported: 0, labsDuplicateSkipped: 1, errors: [] });
+    }
+  );
+
+  it('distinguishes same-time observations without a client request or file ID', async () => {
+    const { executeClinicalImport, previewClinicalRecord } =
+      await import('../services/clinicalRecordIngestionService.js');
+    const user = await owner();
+    const submit = (id: string) =>
+      executeClinicalImport(user, {
+        labs: previewClinicalRecord(
+          clinicalXml('20261127070000', id),
+          'glucose.xml',
+          'UTC'
+        ).labs,
+      });
+    const first = await submit('A');
+    expect(first).toMatchObject({ labsImported: 1, errors: [] });
+    expect(await submit('B')).toMatchObject({ labsImported: 1, errors: [] });
+    expect(await submit('A')).toMatchObject({
+      labsImported: 0,
+      labsDuplicateSkipped: 1,
+      errors: [],
+    });
+    await deleteLabReport(user, first.labReportId!, 1);
+    const retry = await submit('A');
+    expect(retry.labsImported).toBe(0);
+    expect(retry.errors).toHaveLength(1);
+    expect(await listLabResults(user, { limit: 10 })).toHaveLength(1);
+  });
 
   it.each([
     {
@@ -618,6 +783,20 @@ describe.runIf(hasTestDatabase())('lab report history', () => {
       first: clinicalXml('20261127', 'A', 'doc1'),
       equivalent: clinicalXml('20261127', 'A', 'doc2'),
       other: clinicalXml('20261127', 'B', 'doc2'),
+    },
+    {
+      difference: 'observation ID after reordering equivalent identifiers',
+      first: clinicalDocument(glucoseEntry('20261127', idA + idB)),
+      equivalent: clinicalDocument(
+        glucoseEntry('20261127', unknownId + idB + idA + idB)
+      ),
+      other: clinicalDocument(glucoseEntry('20261127', idB)),
+    },
+    {
+      difference: 'document ID after reordering fallback identifiers',
+      first: clinicalDocument(glucoseEntry('20261127'), idC + idA),
+      equivalent: clinicalDocument(glucoseEntry('20261127'), idA + idC),
+      other: clinicalDocument(glucoseEntry('20261127'), idC),
     },
     {
       difference: 'time precision',

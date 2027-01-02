@@ -45,7 +45,7 @@ vi.mock('../models/labResultRepository.js', () => ({
   listLabMarkers: vi.fn().mockResolvedValue([]),
   listLabMarkerAliases: vi.fn().mockResolvedValue([]),
   listLabMarkerNames: vi.fn().mockResolvedValue([]),
-  listLabResults: vi.fn().mockResolvedValue([]),
+  listClinicalImportCandidates: vi.fn().mockResolvedValue([]),
   importClinicalLabBatch: vi.fn().mockImplementation((_user, { results }) => ({
     imported: results.length,
     reportId: results.length ? 'report-abc-123' : undefined,
@@ -233,8 +233,9 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
   it('POST /import treats an older fasting_glucose result as the same glucose', async () => {
     const labRepo = await import('../models/labResultRepository.js');
     vi.mocked(labRepo.importClinicalLabBatch).mockClear();
-    vi.mocked(labRepo.listLabResults).mockResolvedValueOnce([
+    vi.mocked(labRepo.listClinicalImportCandidates).mockResolvedValueOnce([
       {
+        hasClinicalSource: false,
         id: 'existing-res-2',
         user_id: 'test-user-123',
         marker_key: 'fasting_glucose',
@@ -280,8 +281,9 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
   it('POST /import skips already-existing lab results and maps LOINC codes to built-in presets', async () => {
     const labRepo = await import('../models/labResultRepository.js');
     vi.mocked(labRepo.importClinicalLabBatch).mockClear();
-    vi.mocked(labRepo.listLabResults).mockResolvedValueOnce([
+    vi.mocked(labRepo.listClinicalImportCandidates).mockResolvedValueOnce([
       {
+        hasClinicalSource: false,
         id: 'existing-res-1',
         user_id: 'test-user-123',
         marker_key: 'glucose',

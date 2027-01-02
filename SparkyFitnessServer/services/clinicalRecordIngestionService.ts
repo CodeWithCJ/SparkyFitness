@@ -41,18 +41,41 @@ const CLINICAL_IMPORT_UUID_NAMESPACE = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
 // A browser's optional file hash only identifies legacy imports. New
 // previews carry the original observation identity across timezone changes.
 // For older payloads retain the timestamp and any explicit offset.
-function clinicalSourceKey(lab: ParsedLab): string {
+function clinicalSourceKey(
+  lab: ParsedLab,
+  source = lab.sourceObservationKey ?? lab.recordedAt
+): string {
   return uuidv5(
     JSON.stringify([
       lab.markerName,
       lab.loinc,
       lab.entryDate,
-      lab.sourceObservationKey ?? lab.recordedAt,
+      source,
       lab.valueNumeric,
       lab.unit ?? '',
     ]),
     CLINICAL_IMPORT_UUID_NAMESPACE
   );
+}
+
+// If an API client submits both versions, prefer the identified copy
+// across the entire request, even when the two land in different batches.
+function preferIdentifiedLabs(pending: Set<ParsedLab>) {
+  const timestampKeys = new Map<ParsedLab, string>();
+  for (const lab of pending) {
+    if (lab.sourceObservationKey) {
+      timestampKeys.set(lab, clinicalSourceKey(lab, lab.recordedAt));
+    }
+  }
+  if (timestampKeys.size && timestampKeys.size < pending.size) {
+    const identified = new Set(timestampKeys.values());
+    for (const lab of pending) {
+      if (!lab.sourceObservationKey && identified.has(clinicalSourceKey(lab))) {
+        pending.delete(lab);
+      }
+    }
+  }
+  return timestampKeys;
 }
 
 // Keep the original fingerprint for legacy lookups and request retries.
@@ -66,6 +89,21 @@ function deriveLabsFingerprintRequestId(labs: ParsedLab[]): string {
     .join('\n');
   const hash = crypto.createHash('sha256').update(canonical).digest('hex');
   return uuidv5(hash, CLINICAL_IMPORT_UUID_NAMESPACE);
+}
+
+// Without a client or file ID, distinguish two otherwise identical
+// submissions by observation. Keep the old fallback for older clients.
+function clinicalRequestId(labs: ParsedLab[]): string {
+  if (!labs.some((lab) => lab.sourceObservationKey)) {
+    return deriveLabsFingerprintRequestId(labs);
+  }
+  return uuidv5(
+    labs
+      .map((lab) => clinicalSourceKey(lab))
+      .sort()
+      .join('\n'),
+    CLINICAL_IMPORT_UUID_NAMESPACE
+  );
 }
 
 function parseIsoOffsetMinutes(isoTimestamp: string): number | null {
@@ -108,15 +146,15 @@ function* labBatches(labs: ParsedLab[]) {
 
 // Reproduce the old filter-then-split ordering so a correction to a
 // pre-upgrade report does not make its source values look new.
-async function pendingClinicalLabs(
+async function excludeLegacyClinicalLabs(
   userId: string,
   actor: string,
   original: ParsedLab[],
   filtered: ParsedLab[],
+  pending: Set<ParsedLab>,
   fileId?: string
 ) {
-  const pending = new Set(filtered);
-  if (!filtered.length) return pending;
+  if (!pending.size) return;
   // An unchanged sibling may have been filtered out now, but was part
   // of the original save. Also retain the old overlapping-file lookup.
   const legacy = new Map<string, ParsedLab[]>();
@@ -143,7 +181,6 @@ async function pendingClinicalLabs(
   for (const key of existing) {
     for (const lab of legacy.get(key) ?? []) pending.delete(lab);
   }
-  return pending;
 }
 
 /**
@@ -285,13 +322,14 @@ export async function executeClinicalImport(
         return `${markerToken}|${lab.entryDate}|${Number(lab.valueNumeric)}|${normUnit(lab.unit)}`;
       };
 
-      const seenLabSignatures = new Set<string>();
+      const savedSignatures = new Set<string>();
+      const unkeyedSignatures = new Set<string>();
       const sortedDates = numericLabs
         .map((l) => l.entryDate)
         .sort((a, b) => a.localeCompare(b));
       const [existingMarkers, existingResults] = await Promise.all([
         labResultRepository.listLabMarkers(userId, actor),
-        labResultRepository.listLabResults(
+        labResultRepository.listClinicalImportCandidates(
           userId,
           {
             startDate: sortedDates[0],
@@ -326,25 +364,36 @@ export async function executeClinicalImport(
             ? `name:${customNameById.get(r.custom_marker_id)}`
             : null;
         if (markerToken) {
-          seenLabSignatures.add(
-            `${markerToken}|${r.entry_date}|${Number(r.value_numeric)}|${normUnit(r.unit)}`
-          );
+          const sig = `${markerToken}|${r.entry_date}|${Number(r.value_numeric)}|${normUnit(r.unit)}`;
+          savedSignatures.add(sig);
+          if (!r.hasClinicalSource) unkeyedSignatures.add(sig);
         }
       }
 
-      const filtered = numericLabs.filter((lab) => {
+      // Reconstruct the old day-level filter only for legacy batch keys.
+      // Distinct observations can share the same date, value and unit.
+      // When both sides have source keys the locked write checks identity.
+      const legacySeen = new Set(savedSignatures);
+      const pending = new Set<ParsedLab>();
+      const legacyFiltered = numericLabs.filter((lab) => {
         const sig = labSignature(lab);
-        if (seenLabSignatures.has(sig)) return false;
-        seenLabSignatures.add(sig);
+        const saved = lab.sourceObservationKey
+          ? unkeyedSignatures
+          : savedSignatures;
+        if (!saved.has(sig)) pending.add(lab);
+        if (legacySeen.has(sig)) return false;
+        legacySeen.add(sig);
         return true;
       });
-      const pending = await pendingClinicalLabs(
+      await excludeLegacyClinicalLabs(
         userId,
         actor,
         numericLabs,
-        filtered,
+        legacyFiltered,
+        pending,
         data.labFileId ?? data.clientRequestId
       );
+      const timestampKeys = preferIdentifiedLabs(pending);
       labsDuplicateSkipped = numericLabs.length - pending.size;
       labsSkipped += labsDuplicateSkipped;
 
@@ -353,7 +402,7 @@ export async function executeClinicalImport(
       const baseRequestId =
         data.clientRequestId ??
         data.labFileId ??
-        deriveLabsFingerprintRequestId(numericLabs);
+        clinicalRequestId(numericLabs);
       for (const {
         batch,
         groupKey,
@@ -378,6 +427,7 @@ export async function executeClinicalImport(
               marker_key: preset?.key ?? null,
               custom_marker_name: preset ? null : l.markerName,
               clinicalSourceKey: clinicalSourceKey(l),
+              timestampSourceKey: timestampKeys.get(l),
               value_numeric: l.valueNumeric!,
               unit: l.unit ?? '',
               ref_range_low: l.refRangeLow ?? null,
