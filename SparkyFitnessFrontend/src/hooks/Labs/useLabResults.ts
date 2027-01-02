@@ -134,9 +134,11 @@ export const useMoveLabResult = () => {
   });
 };
 
-/** Whether a rename failed because the user has a marker with that name. */
-export const labMarkerNameTaken = (error: unknown): boolean =>
+export const isLabConflict = (error: unknown): boolean =>
   error instanceof HttpApiError && error.status === 409;
+
+/** Whether a rename failed because the user has a marker with that name. */
+export const labMarkerNameTaken = isLabConflict;
 
 /** Renames one of the user's own markers. A taken name is a 409. */
 export const useRenameLabMarker = () => {
@@ -182,6 +184,11 @@ export const useSaveLabResult = () => {
         ? labApi.updateLabResult(id, body as UpdateLabResultBody)
         : labApi.createLabResult(body as CreateLabResultBody),
     onSuccess: () => invalidateLabs(queryClient),
+    onError: (error, { id }) => {
+      if (id && isLabConflict(error)) {
+        return invalidateLabs(queryClient);
+      }
+    },
     meta: {
       errorMessage: i18n.t('labs.saveFailed', 'Could not save the lab result'),
     },

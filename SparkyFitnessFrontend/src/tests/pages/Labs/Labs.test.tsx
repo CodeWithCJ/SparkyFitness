@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as labApi from '@/api/Labs/labResultsApi';
+import { HttpApiError } from '@/api/api';
 import Labs from '@/pages/Labs/Labs';
 import { customMarker, first, result, wrapper } from './labsTestKit';
 
@@ -64,6 +65,151 @@ beforeEach(() => {
 });
 
 describe('Labs page', () => {
+  it('explains the shared collection fields on a manual report and omits them on save', async () => {
+    const linked = result({
+      report_id: 'report',
+      report_revision: 3,
+      report_origin: 'manual',
+      source: 'report',
+      lab_name: 'Lab A',
+    });
+    api.listLabResults.mockResolvedValue([linked]);
+    api.listLatestLabResults.mockResolvedValue([linked]);
+    api.updateLabResult.mockResolvedValue(linked);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+    fireEvent.click(
+      first(await screen.findAllByRole('button', { name: 'Edit' }))
+    );
+    expect(screen.getByLabelText('Date of test')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Lab')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Lab')).toHaveAccessibleDescription(
+      /shared by all measurements/
+    );
+    fireEvent.change(screen.getByLabelText('Result', { exact: true }), {
+      target: { value: '5.6' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+    const body = first(api.updateLabResult.mock.calls)[1];
+    expect(body.value_numeric).toBe(5.6);
+    expect(body.report_revision).toBe(3);
+    expect(body).not.toHaveProperty('entry_date');
+    expect(body).not.toHaveProperty('lab_name');
+  });
+
+  it.each(['imported', 'csv', undefined] as const)(
+    'can correct the date and lab of an imported result (origin %s)',
+    async (report_origin) => {
+      const linked = result({
+        report_id: 'report',
+        report_origin,
+        report_revision: report_origin ? 3 : undefined,
+        source: 'report',
+        lab_name: 'Original',
+      });
+      api.listLabResults.mockResolvedValue([linked]);
+      api.listLatestLabResults.mockResolvedValue([linked]);
+      api.updateLabResult.mockResolvedValue(linked);
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+      fireEvent.click(
+        first(await screen.findAllByRole('button', { name: 'Edit' }))
+      );
+      const date = screen.getByLabelText('Date of test');
+      const lab = screen.getByLabelText('Lab');
+      expect(date).not.toHaveAttribute('readonly');
+      expect(lab).not.toHaveAttribute('readonly');
+      fireEvent.change(date, { target: { value: '2999-06-10' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(
+        await screen.findByText('The test date cannot be in the future.')
+      ).toBeInTheDocument();
+      expect(api.updateLabResult).not.toHaveBeenCalled();
+      fireEvent.change(date, { target: { value: '2026-06-10' } });
+      fireEvent.change(lab, { target: { value: 'Corrected' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+      const body = first(api.updateLabResult.mock.calls)[1];
+      expect(body).toMatchObject({
+        entry_date: '2026-06-10',
+        lab_name: 'Corrected',
+      });
+      if (report_origin) expect(body.report_revision).toBe(3);
+      else expect(body).not.toHaveProperty('report_revision');
+    }
+  );
+
+  it('clears only the imported lab without resubmitting a future date or qualifier', async () => {
+    const linked = result({
+      report_id: 'report',
+      report_origin: 'imported',
+      report_revision: 4,
+      source: 'report',
+      entry_date: '2999-06-10',
+      value_numeric: 2,
+      value_text: '<2',
+      lab_name: 'Original',
+    });
+    api.listLabResults.mockResolvedValue([linked]);
+    api.listLatestLabResults.mockResolvedValue([linked]);
+    api.updateLabResult.mockResolvedValue(linked);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+    fireEvent.click(
+      first(await screen.findAllByRole('button', { name: 'Edit' }))
+    );
+    fireEvent.change(screen.getByLabelText('Lab'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+    const body = first(api.updateLabResult.mock.calls)[1];
+    expect(body).toMatchObject({ lab_name: null, report_revision: 4 });
+    expect(body).not.toHaveProperty('entry_date');
+    expect(body).not.toHaveProperty('value_text');
+  });
+
+  it('keeps a stale edit open and refreshes the linked result before reopening', async () => {
+    const linked = result({ report_id: 'report', report_revision: 1 });
+    const corrected = { ...linked, report_revision: 2, value_numeric: 5.8 };
+    api.listLabResults.mockResolvedValue([linked]);
+    api.listLatestLabResults.mockResolvedValue([linked]);
+    api.updateLabResult.mockRejectedValueOnce(
+      new HttpApiError('Report changed', 409)
+    );
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+    const edit = async () =>
+      fireEvent.click(
+        first(await screen.findAllByRole('button', { name: 'Edit' }))
+      );
+    await edit();
+    api.listLabResults.mockResolvedValue([corrected]);
+    api.listLatestLabResults.mockResolvedValue([corrected]);
+    fireEvent.change(screen.getByLabelText('Notes'), {
+      target: { value: 'My edit' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This report changed'
+    );
+    expect(screen.getByLabelText('Notes')).toHaveValue('My edit');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(first(api.updateLabResult.mock.calls)[1]).toMatchObject({
+      report_revision: 1,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await edit();
+    expect(screen.getByLabelText('Result', { exact: true })).toHaveValue('5.8');
+    api.updateLabResult.mockResolvedValueOnce(corrected);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.updateLabResult).toHaveBeenLastCalledWith(
+        linked.id,
+        expect.objectContaining({ report_revision: 2, value_numeric: 5.8 })
+      )
+    );
+  });
+
   it('lists the markers with their latest result and range status', async () => {
     renderPage();
 
@@ -670,6 +816,66 @@ describe('Labs page', () => {
     );
     expect(api.createLabResult).not.toHaveBeenCalled();
   });
+
+  it('preserves a numeric result’s text qualifier on a notes-only edit', async () => {
+    const linked = result({
+      report_id: 'report',
+      value_numeric: 2,
+      value_text: '<',
+    });
+    api.listLabResults.mockResolvedValue([linked]);
+    api.listLatestLabResults.mockResolvedValue([linked]);
+    api.updateLabResult.mockResolvedValue(linked);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+    fireEvent.click(
+      first(await screen.findAllByRole('button', { name: 'Edit' }))
+    );
+    fireEvent.change(screen.getByLabelText('Notes'), {
+      target: { value: 'Repeat draw' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+    const body = first(api.updateLabResult.mock.calls)[1];
+    expect(body).toMatchObject({ value_numeric: 2, notes: 'Repeat draw' });
+    expect(body).not.toHaveProperty('value_text');
+    expect(body).not.toHaveProperty('report_revision');
+  });
+
+  it.each([
+    { final: '5', clear: true },
+    { final: '2', clear: false },
+  ])(
+    'updates a qualified number from 2 to 5 and finishes at $final',
+    async ({ final, clear }) => {
+      const linked = result({
+        report_id: 'report',
+        report_revision: 3,
+        value_numeric: 2,
+        value_text: '<',
+      });
+      api.listLabResults.mockResolvedValue([linked]);
+      api.listLatestLabResults.mockResolvedValue([linked]);
+      api.updateLabResult.mockResolvedValue(linked);
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+      fireEvent.click(
+        first(await screen.findAllByRole('button', { name: 'Edit' }))
+      );
+      const field = screen.getByLabelText('Result', { exact: true });
+      fireEvent.change(field, { target: { value: '5' } });
+      fireEvent.change(field, { target: { value: final } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+      const body = first(api.updateLabResult.mock.calls)[1];
+      expect(body).toMatchObject({
+        value_numeric: Number(final),
+        report_revision: 3,
+      });
+      if (clear) expect(body).toHaveProperty('value_text', null);
+      else expect(body).not.toHaveProperty('value_text');
+    }
+  );
 
   it('edits the notes of a text-only result and keeps its text', async () => {
     api.listLabResults.mockResolvedValue([

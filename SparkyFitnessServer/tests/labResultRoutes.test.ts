@@ -6,7 +6,15 @@ import { v4 as uuidv4 } from 'uuid';
 import { UnknownLabMarkerError } from '../utils/errors.js';
 import errorHandler from '../middleware/errorHandler.js';
 import labResultRoutes from '../routes/v2/labResultRoutes.js';
+import * as reports from '../models/labReportRepository.js';
 import * as labRepo from '../models/labResultRepository.js';
+
+vi.mock('../models/labReportRepository.js', () => ({
+  listLabReports: vi.fn(),
+  getLabReport: vi.fn(),
+  deleteLabReport: vi.fn(),
+  updateLabReport: vi.fn(),
+}));
 
 vi.mock('../models/labResultRepository.js', () => ({
   listLabMarkers: vi.fn(),
@@ -417,6 +425,28 @@ describe('Lab result routes (v2)', () => {
       expect(res.statusCode).toBe(400);
     });
 
+    it('validates and forwards a linked result revision and reports a stale edit', async () => {
+      const url = `/api/v2/lab-results/entries/${ID}`;
+      for (const report_revision of [0, null, 1.5, '2']) {
+        await request(app)
+          .put(url)
+          .send({ report_revision, notes: 'New note' })
+          .expect(400);
+      }
+      expect(labRepo.updateLabResult).not.toHaveBeenCalled();
+      const edit = { report_revision: 2, notes: 'New note' };
+      vi.mocked(labRepo.updateLabResult).mockRejectedValueOnce(
+        Object.assign(new Error('Report changed'), { status: 409 })
+      );
+      await request(app).put(url).send(edit).expect(409);
+      expect(labRepo.updateLabResult).toHaveBeenCalledWith(
+        'test-user-id',
+        ID,
+        edit,
+        'test-user-id'
+      );
+    });
+
     it('updates a result and 404s when it is missing', async () => {
       vi.mocked(labRepo.updateLabResult).mockResolvedValueOnce(result);
       expect(
@@ -653,5 +683,82 @@ describe('POST /api/v2/lab-results/reports', () => {
       })
       .expect(400);
     expect(res.body.details.results[1].value_numeric._errors).toHaveLength(1);
+  });
+});
+
+describe('report history', () => {
+  const base = '/api/v2/lab-results/reports';
+  const path = base + '/' + ID;
+  const row = { id: uuidv4(), marker_key: 'hdl', value_numeric: 45 };
+  const body = { revision: 1, results: [row] };
+  it('validates pagination and scopes the request to the acting user', async () => {
+    vi.mocked(reports.listLabReports).mockResolvedValueOnce([]);
+    await request(app)
+      .get(base + '?limit=10&offset=5')
+      .expect(200, []);
+    expect(reports.listLabReports).toHaveBeenCalledWith(
+      'test-user-id',
+      { limit: 10, offset: 5 },
+      'test-user-id'
+    );
+    await request(app)
+      .get(base + '?limit=5000')
+      .expect(400);
+    await request(app)
+      .get(base + '?offset=-2')
+      .expect(400);
+  });
+  it('returns 404 for malformed and inaccessible reports', async () => {
+    await request(app)
+      .get(base + '/bad')
+      .expect(404);
+    vi.mocked(reports.getLabReport).mockResolvedValueOnce(null);
+    await request(app).get(path).expect(404);
+    vi.mocked(reports.updateLabReport).mockResolvedValueOnce(null);
+    await request(app).put(path).send(body).expect(404);
+    vi.mocked(reports.deleteLabReport).mockResolvedValueOnce(false);
+    await request(app).delete(path).send({ revision: 1 }).expect(404);
+  });
+  it('requires a revision and a nonempty unique set of measurements, and rejects origin changes', async () => {
+    for (const invalid of [
+      { revision: 0 },
+      { revision: undefined },
+      { origin: 'manual' },
+      { results: [] },
+      { results: [row, row] },
+      { results: [{ ...row, id: undefined, value_text: 'other' }] },
+    ]) {
+      await request(app)
+        .put(path)
+        .send({ ...body, ...invalid })
+        .expect(400);
+    }
+    await request(app).delete(path).send({}).expect(400);
+  });
+  it('can retain legacy numeric and text values and returns a stale edit conflict', async () => {
+    const edit = {
+      revision: 2,
+      results: [{ ...row, value_text: 'qualified' }],
+    };
+    vi.mocked(reports.updateLabReport).mockRejectedValueOnce(
+      Object.assign(new Error('Conflict'), { status: 409 })
+    );
+    await request(app).put(path).send(edit).expect(409);
+    expect(reports.updateLabReport).toHaveBeenCalledWith(
+      'test-user-id',
+      ID,
+      edit,
+      'test-user-id'
+    );
+  });
+  it('deletes the requested revision only', async () => {
+    vi.mocked(reports.deleteLabReport).mockResolvedValueOnce(true);
+    await request(app).delete(path).send({ revision: 2 }).expect(204);
+    expect(reports.deleteLabReport).toHaveBeenCalledWith(
+      'test-user-id',
+      ID,
+      2,
+      'test-user-id'
+    );
   });
 });

@@ -30,6 +30,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   useLabMarkerAliases,
   useLabMarkerNames,
+  isLabConflict,
   useSaveLabResult,
 } from '@/hooks/Labs/useLabResults';
 import { exactLabValue, exactRangeBound, labNumber } from './labFormat';
@@ -139,6 +140,9 @@ const LabResultDialog = ({
     return { pick, seed: !result && pick ? seedSource(pick) : null };
   });
   const [picked, setPicked] = useState<Picked | null>(initial.pick);
+  // Older servers return the result source but omit the parent origin.
+  const sharedCollection =
+    !!result?.report_id && (result.report_origin ?? result.source) === 'manual';
   const [date, setDate] = useState(result?.entry_date ?? todayInZone(timezone));
   const [value, setValue] = useState(text(result?.value_numeric));
   const [unit, setUnit] = useState(result?.unit ?? initial.seed?.unit ?? '');
@@ -238,7 +242,10 @@ const LabResultDialog = ({
       setError(t('labs.dateInvalid', 'Enter the date of the test.'));
       return;
     }
-    if (date > todayInZone(timezone)) {
+    if (
+      (!result?.report_id || date !== result.entry_date) &&
+      date > todayInZone(timezone)
+    ) {
       setError(t('labs.dateFuture', 'The test date cannot be in the future.'));
       return;
     }
@@ -247,8 +254,13 @@ const LabResultDialog = ({
       entry_date: date,
       // Left out for a text-only result, so its text is kept.
       ...(textOnly ? {} : { value_numeric: numeric }),
-      // A number typed for a result saved as text replaces that text.
-      ...(!textOnly && result?.value_text != null ? { value_text: null } : {}),
+      // A qualifier belongs to the original number. Keep it for an
+      // unchanged value, including when a numeric edit was undone.
+      ...(numeric !== null &&
+      result?.value_text != null &&
+      numeric !== result.value_numeric
+        ? { value_text: null }
+        : {}),
       unit: unit.trim(),
       ref_range_low: lowBound.value,
       ref_range_high: highBound.value,
@@ -259,7 +271,25 @@ const LabResultDialog = ({
 
     try {
       if (result) {
-        await saveResult.mutateAsync({ id: result.id, body: common });
+        // Submit only actual collection corrections on imported rows.
+        const { entry_date, lab_name, ...measurement } = common;
+        await saveResult.mutateAsync({
+          id: result.id,
+          body: result.report_id
+            ? {
+                ...measurement,
+                ...(!sharedCollection && entry_date !== result.entry_date
+                  ? { entry_date }
+                  : {}),
+                ...(!sharedCollection && labName !== (result.lab_name ?? '')
+                  ? { lab_name }
+                  : {}),
+                ...(result.report_revision !== undefined
+                  ? { report_revision: result.report_revision }
+                  : {}),
+              }
+            : common,
+        });
       } else if (picked) {
         let body: CreateLabResultBody;
         if (picked.kind === 'builtin') {
@@ -291,6 +321,8 @@ const LabResultDialog = ({
     }
   };
 
+  const stale =
+    result?.report_revision !== undefined && isLabConflict(saveResult.error);
   const busy = saveResult.isPending;
 
   return (
@@ -333,6 +365,10 @@ const LabResultDialog = ({
                   </Label>
                   <Input
                     id="lab-date"
+                    readOnly={sharedCollection}
+                    aria-describedby={
+                      sharedCollection ? 'lab-shared-collection' : undefined
+                    }
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
@@ -367,11 +403,26 @@ const LabResultDialog = ({
                   <Label htmlFor="lab-lab">{t('labs.labName', 'Lab')}</Label>
                   <Input
                     id="lab-lab"
+                    readOnly={sharedCollection}
+                    aria-describedby={
+                      sharedCollection ? 'lab-shared-collection' : undefined
+                    }
                     value={labName}
                     onChange={(e) => setLabName(e.target.value)}
                   />
                 </div>
               </div>
+              {sharedCollection && (
+                <p
+                  id="lab-shared-collection"
+                  className="text-sm text-muted-foreground"
+                >
+                  {t(
+                    'labs.sharedCollection',
+                    'The date and lab are shared by all measurements in this manual report. You can’t change them here.'
+                  )}
+                </p>
+              )}
               <LabUnitNotice
                 marker={picked}
                 markers={markers}
@@ -431,9 +482,14 @@ const LabResultDialog = ({
               />
             </>
           )}
-          {error && (
+          {(error || stale) && (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {stale
+                ? t(
+                    'labs.reportChanged',
+                    'This report changed. Close and reopen the result to review the latest values.'
+                  )
+                : error}
             </p>
           )}
         </div>
@@ -442,7 +498,10 @@ const LabResultDialog = ({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {t('common.cancel', 'Cancel')}
           </Button>
-          <Button onClick={submit} disabled={busy || (!picked && !result)}>
+          <Button
+            onClick={submit}
+            disabled={busy || stale || (!picked && !result)}
+          >
             {busy ? t('common.saving', 'Saving...') : t('common.save', 'Save')}
           </Button>
         </DialogFooter>

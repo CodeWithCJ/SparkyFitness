@@ -33,6 +33,12 @@ export const parsedLabSchema = z
     loinc: z.string().trim().max(50).optional(),
     entryDate: dateStringSchema,
     recordedAt: z.string().datetime({ offset: true }),
+    // Opaque source and timestamp fingerprint from preview. Older clients
+    // can still submit a parsed lab without it.
+    sourceObservationKey: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     valueNumeric: z.number().finite().optional(),
     valueText: z.string().trim().max(200).optional(),
     unit: unitSchema.optional(),
@@ -95,6 +101,8 @@ export const clinicalImportExecuteRequestSchema = z.object({
   labs: z.array(parsedLabSchema).max(50000).optional(),
   immunizations: z.array(parsedImmunizationSchema).max(5000).optional(),
   clientRequestId: z.string().uuid().optional(),
+  // Older web clients used this file ID as their retry ID.
+  labFileId: z.string().uuid().optional(),
 });
 export type ClinicalImportExecuteRequest = z.infer<
   typeof clinicalImportExecuteRequestSchema

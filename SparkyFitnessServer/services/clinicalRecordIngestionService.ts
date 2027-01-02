@@ -38,6 +38,47 @@ export type {
 
 const CLINICAL_IMPORT_UUID_NAMESPACE = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
 
+// A browser's optional file hash only identifies legacy imports. New
+// previews carry the original observation identity across timezone changes.
+// For older payloads retain the timestamp and any explicit offset.
+function clinicalSourceKey(
+  lab: ParsedLab,
+  source = lab.sourceObservationKey ?? lab.recordedAt
+): string {
+  return uuidv5(
+    JSON.stringify([
+      lab.markerName,
+      lab.loinc,
+      lab.entryDate,
+      source,
+      lab.valueNumeric,
+      lab.unit ?? '',
+    ]),
+    CLINICAL_IMPORT_UUID_NAMESPACE
+  );
+}
+
+// If an API client submits both versions, prefer the identified copy
+// across the entire request, even when the two land in different batches.
+function preferIdentifiedLabs(pending: Set<ParsedLab>) {
+  const timestampKeys = new Map<ParsedLab, string>();
+  for (const lab of pending) {
+    if (lab.sourceObservationKey) {
+      timestampKeys.set(lab, clinicalSourceKey(lab, lab.recordedAt));
+    }
+  }
+  if (timestampKeys.size && timestampKeys.size < pending.size) {
+    const identified = new Set(timestampKeys.values());
+    for (const lab of pending) {
+      if (!lab.sourceObservationKey && identified.has(clinicalSourceKey(lab))) {
+        pending.delete(lab);
+      }
+    }
+  }
+  return timestampKeys;
+}
+
+// Keep the original fingerprint for legacy lookups and request retries.
 function deriveLabsFingerprintRequestId(labs: ParsedLab[]): string {
   const canonical = labs
     .map(
@@ -48,6 +89,21 @@ function deriveLabsFingerprintRequestId(labs: ParsedLab[]): string {
     .join('\n');
   const hash = crypto.createHash('sha256').update(canonical).digest('hex');
   return uuidv5(hash, CLINICAL_IMPORT_UUID_NAMESPACE);
+}
+
+// Without a client or file ID, distinguish two otherwise identical
+// submissions by observation. Keep the old fallback for older clients.
+function clinicalRequestId(labs: ParsedLab[]): string {
+  if (!labs.some((lab) => lab.sourceObservationKey)) {
+    return deriveLabsFingerprintRequestId(labs);
+  }
+  return uuidv5(
+    labs
+      .map((lab) => clinicalSourceKey(lab))
+      .sort()
+      .join('\n'),
+    CLINICAL_IMPORT_UUID_NAMESPACE
+  );
 }
 
 function parseIsoOffsetMinutes(isoTimestamp: string): number | null {
@@ -67,6 +123,64 @@ function buildDateGroupRequestId(
     `${baseRequestId}_${entryDate}_${chunkFingerprint}`,
     CLINICAL_IMPORT_UUID_NAMESPACE
   );
+}
+
+function* labBatches(labs: ParsedLab[]) {
+  const byDate = new Map<string, ParsedLab[]>();
+  for (const lab of labs) {
+    const group = byDate.get(lab.entryDate) ?? [];
+    group.push(lab);
+    byDate.set(lab.entryDate, group);
+  }
+  const limit = 200;
+  for (const [entryDate, group] of byDate) {
+    const totalChunks = Math.ceil(group.length / limit);
+    for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
+      const batch = group.slice(chunkIdx * limit, (chunkIdx + 1) * limit);
+      const groupKey =
+        totalChunks === 1 ? entryDate : `${entryDate}_part_${chunkIdx + 1}`;
+      yield { batch, entryDate, groupKey, totalChunks, chunkIdx };
+    }
+  }
+}
+
+// Reproduce the old filter-then-split ordering so a correction to a
+// pre-upgrade report does not make its source values look new.
+async function excludeLegacyClinicalLabs(
+  userId: string,
+  actor: string,
+  original: ParsedLab[],
+  filtered: ParsedLab[],
+  pending: Set<ParsedLab>,
+  fileId?: string
+) {
+  if (!pending.size) return;
+  // An unchanged sibling may have been filtered out now, but was part
+  // of the original save. Also retain the old overlapping-file lookup.
+  const legacy = new Map<string, ParsedLab[]>();
+  const candidates =
+    original.length === filtered.length ? [filtered] : [original, filtered];
+  for (const labs of candidates) {
+    const sourceId = fileId ?? deriveLabsFingerprintRequestId(labs);
+    for (const { batch, groupKey } of labBatches(labs)) {
+      legacy.set(
+        buildDateGroupRequestId(
+          sourceId,
+          groupKey,
+          deriveLabsFingerprintRequestId(batch)
+        ),
+        batch
+      );
+    }
+  }
+  const existing = await labResultRepository.existingClinicalRequestIds(
+    userId,
+    [...legacy.keys()],
+    actor
+  );
+  for (const key of existing) {
+    for (const lab of legacy.get(key) ?? []) pending.delete(lab);
+  }
 }
 
 /**
@@ -162,7 +276,7 @@ export async function executeClinicalImport(
     }
   }
 
-  // 2. Ingest labs through labResultRepository.importLabReport
+  // 2. Ingest labs through labResultRepository.importClinicalLabBatch
   if (data.labs && data.labs.length > 0) {
     // Only ingest labs with a valid entryDate and finite numeric value
     const validDateLabs = data.labs.filter((l) => Boolean(l.entryDate));
@@ -192,7 +306,7 @@ export async function executeClinicalImport(
       const labSignature = (lab: ParsedLab) => {
         const preset = resolvePreset(lab);
         // Where the result will land: through the user's merges and names, as
-        // importLabReport resolves it.
+        // importClinicalLabBatch resolves it.
         const alias = resolveLabMarkerAlias(
           aliasLookups,
           lab.markerName,
@@ -208,13 +322,14 @@ export async function executeClinicalImport(
         return `${markerToken}|${lab.entryDate}|${Number(lab.valueNumeric)}|${normUnit(lab.unit)}`;
       };
 
-      const seenLabSignatures = new Set<string>();
+      const savedSignatures = new Set<string>();
+      const unkeyedSignatures = new Set<string>();
       const sortedDates = numericLabs
         .map((l) => l.entryDate)
         .sort((a, b) => a.localeCompare(b));
       const [existingMarkers, existingResults] = await Promise.all([
         labResultRepository.listLabMarkers(userId, actor),
-        labResultRepository.listLabResults(
+        labResultRepository.listClinicalImportCandidates(
           userId,
           {
             startDate: sortedDates[0],
@@ -249,98 +364,97 @@ export async function executeClinicalImport(
             ? `name:${customNameById.get(r.custom_marker_id)}`
             : null;
         if (markerToken) {
-          seenLabSignatures.add(
-            `${markerToken}|${r.entry_date}|${Number(r.value_numeric)}|${normUnit(r.unit)}`
-          );
+          const sig = `${markerToken}|${r.entry_date}|${Number(r.value_numeric)}|${normUnit(r.unit)}`;
+          savedSignatures.add(sig);
+          if (!r.hasClinicalSource) unkeyedSignatures.add(sig);
         }
       }
 
-      const dedupedLabs: ParsedLab[] = [];
-      for (const lab of numericLabs) {
+      // Reconstruct the old day-level filter only for legacy batch keys.
+      // Distinct observations can share the same date, value and unit.
+      // When both sides have source keys the locked write checks identity.
+      const legacySeen = new Set(savedSignatures);
+      const pending = new Set<ParsedLab>();
+      const legacyFiltered = numericLabs.filter((lab) => {
         const sig = labSignature(lab);
-        if (seenLabSignatures.has(sig)) {
-          labsSkipped += 1;
-          labsDuplicateSkipped += 1;
-          continue;
-        }
-        seenLabSignatures.add(sig);
-        dedupedLabs.push(lab);
-      }
+        const saved = lab.sourceObservationKey
+          ? unkeyedSignatures
+          : savedSignatures;
+        if (!saved.has(sig)) pending.add(lab);
+        if (legacySeen.has(sig)) return false;
+        legacySeen.add(sig);
+        return true;
+      });
+      await excludeLegacyClinicalLabs(
+        userId,
+        actor,
+        numericLabs,
+        legacyFiltered,
+        pending,
+        data.labFileId ?? data.clientRequestId
+      );
+      const timestampKeys = preferIdentifiedLabs(pending);
+      labsDuplicateSkipped = numericLabs.length - pending.size;
+      labsSkipped += labsDuplicateSkipped;
 
-      if (dedupedLabs.length > 0) {
-        // Generate or use deterministic clientRequestId for idempotency
-        const baseRequestId =
-          data.clientRequestId || deriveLabsFingerprintRequestId(dedupedLabs);
-
-        // Group labs by entryDate to preserve each lab's historical date
-        const labsByDate = new Map<string, ParsedLab[]>();
-        for (const lab of dedupedLabs) {
-          const dateKey = lab.entryDate;
-          const group = labsByDate.get(dateKey) || [];
-          group.push(lab);
-          labsByDate.set(dateKey, group);
-        }
-
-        for (const [entryDate, group] of labsByDate.entries()) {
-          const MAX_RESULTS_PER_REPORT = 200;
-          const totalChunks = Math.ceil(group.length / MAX_RESULTS_PER_REPORT);
-
-          for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
-            const chunk = group.slice(
-              chunkIdx * MAX_RESULTS_PER_REPORT,
-              (chunkIdx + 1) * MAX_RESULTS_PER_REPORT
-            );
-            const chunkFingerprint = deriveLabsFingerprintRequestId(chunk);
-            const chunkRequestId =
-              totalChunks === 1
-                ? buildDateGroupRequestId(
-                    baseRequestId,
-                    entryDate,
-                    chunkFingerprint
-                  )
-                : buildDateGroupRequestId(
-                    baseRequestId,
-                    `${entryDate}_part_${chunkIdx + 1}`,
-                    chunkFingerprint
-                  );
-
-            const reportPayload = {
-              client_request_id: chunkRequestId,
-              lab_name: 'Clinical Health Record Import',
-              entry_date: entryDate,
-              results: chunk.map((l) => {
-                const preset = resolvePreset(l);
-                return {
-                  marker_key: preset?.key ?? null,
-                  marker_name: preset ? null : l.markerName,
-                  value_numeric: l.valueNumeric!,
-                  unit: l.unit ?? '',
-                  ref_range_low: l.refRangeLow ?? null,
-                  ref_range_high: l.refRangeHigh ?? null,
-                };
-              }),
+      // New attempts split the original input first. Skipping existing rows
+      // must not renumber retries or let them recreate a deleted report.
+      const baseRequestId =
+        data.clientRequestId ??
+        data.labFileId ??
+        clinicalRequestId(numericLabs);
+      for (const {
+        batch,
+        groupKey,
+        entryDate,
+        totalChunks,
+        chunkIdx,
+      } of labBatches(numericLabs)) {
+        const chunk = batch.filter((lab) => pending.delete(lab));
+        const chunkFingerprint = deriveLabsFingerprintRequestId(batch);
+        const chunkRequestId = buildDateGroupRequestId(
+          baseRequestId,
+          groupKey,
+          chunkFingerprint
+        );
+        const reportPayload = {
+          client_request_id: chunkRequestId,
+          lab_name: 'Clinical Health Record Import',
+          entry_date: entryDate,
+          results: chunk.map((l) => {
+            const preset = resolvePreset(l);
+            return {
+              marker_key: preset?.key ?? null,
+              custom_marker_name: preset ? null : l.markerName,
+              clinicalSourceKey: clinicalSourceKey(l),
+              timestampSourceKey: timestampKeys.get(l),
+              value_numeric: l.valueNumeric!,
+              unit: l.unit ?? '',
+              ref_range_low: l.refRangeLow ?? null,
+              ref_range_high: l.refRangeHigh ?? null,
             };
+          }),
+        };
 
-            try {
-              const reportRes = await labResultRepository.importLabReport(
-                userId,
-                reportPayload,
-                actor
-              );
-              if (reportRes && reportRes.report) {
-                labReportId = reportRes.report.id;
-                labsImported += (reportRes.results || []).length;
-              }
-            } catch (err) {
-              log(
-                'error',
-                `Error importing lab report during clinical record import: ${describeError(err)}`
-              );
-              errors.push(
-                `Failed to import lab report for ${entryDate}${totalChunks > 1 ? ` (part ${chunkIdx + 1})` : ''}: ${publicErrorMessage(err)}`
-              );
-            }
-          }
+        try {
+          const { imported, reportId } =
+            await labResultRepository.importClinicalLabBatch(
+              userId,
+              reportPayload,
+              actor
+            );
+          if (reportId) labReportId = reportId;
+          labsImported += imported;
+          labsSkipped += chunk.length - imported;
+          labsDuplicateSkipped += chunk.length - imported;
+        } catch (err) {
+          log(
+            'error',
+            `Error importing lab report during clinical record import: ${describeError(err)}`
+          );
+          errors.push(
+            `Failed to import lab report for ${entryDate}${totalChunks > 1 ? ` (part ${chunkIdx + 1})` : ''}: ${publicErrorMessage(err)}`
+          );
         }
       }
     }

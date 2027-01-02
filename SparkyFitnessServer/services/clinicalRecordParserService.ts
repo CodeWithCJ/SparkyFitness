@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { parseZipArchive } from '../utils/zipUtils.js';
 import {
   parseXml,
@@ -598,6 +599,27 @@ function parseImmunizationActivity(
   };
 }
 
+// Keep raw identifiers out of the preview and database. A qualified C-CDA
+// observation ID can follow the same observation across different exports.
+function sourceIdentifier(node: XmlNode) {
+  // IDs can arrive in any order. Choose the smallest (root, extension)
+  // pair using code unit order so the host's locale makes no difference.
+  let selected: [string, string] | undefined;
+  for (const { attributes } of findChildrenByLocalName(node, 'id')) {
+    const root = attributes.root?.trim();
+    if (!root || attributes.nullFlavor) continue;
+    const extension = attributes.extension?.trim() ?? '';
+    if (
+      !selected ||
+      root < selected[0] ||
+      (root === selected[0] && extension < selected[1])
+    ) {
+      selected = [root, extension];
+    }
+  }
+  return selected;
+}
+
 /**
  * Extracts vitals, labs and immunizations from a single C-CDA XML document.
  */
@@ -611,6 +633,26 @@ export function extractCcdaXml(
   immunizations: ParsedImmunization[];
 } {
   const root = parseXml(xmlContent, elementBudget);
+  let documentKey: string | undefined;
+  function observationKey(observation: XmlNode, timestamp: string) {
+    const id = sourceIdentifier(observation);
+    if (!id && !documentKey) {
+      const documentId = sourceIdentifier(root);
+      documentKey = createHash('sha256')
+        .update(documentId ? JSON.stringify(documentId) : xmlContent)
+        .digest('hex');
+    }
+    // Use the original HL7 time, before inferring any timezone or defaulting
+    // a date-only sample to midnight. The document fallback is computed once.
+    const sourceTime = timestamp
+      .trim()
+      .replace(/([+-]\d{2}):(\d{2})$/, '$1$2')
+      .replace(/Z$/i, '+0000');
+    return createHash('sha256')
+      .update(JSON.stringify([id ?? documentKey, sourceTime]))
+      .digest('hex');
+  }
+
   const vitals: ParsedVital[] = [];
   const labs: ParsedLab[] = [];
   const immunizations: ParsedImmunization[] = [];
@@ -856,6 +898,7 @@ export function extractCcdaXml(
           loinc: code || undefined,
           entryDate: parsedTime.isoDate,
           recordedAt: parsedTime.recordedAt,
+          sourceObservationKey: observationKey(obs, timeVal),
           valueNumeric,
           valueText,
           unit,
@@ -1012,7 +1055,15 @@ export function parseClinicalRecordBuffer(
   // Deduplicate labs
   const seenLabs = new Set<string>();
   pkg.labs = pkg.labs.filter((l) => {
-    const key = `${l.markerName}_${l.entryDate}_${l.valueNumeric ?? ''}_${l.valueText ?? ''}_${l.unit ?? ''}_${l.recordedAt}`;
+    const key = JSON.stringify([
+      l.markerName,
+      l.loinc,
+      l.entryDate,
+      l.valueNumeric,
+      l.valueText,
+      l.unit,
+      l.sourceObservationKey ?? l.recordedAt,
+    ]);
     if (seenLabs.has(key)) return false;
     seenLabs.add(key);
     return true;

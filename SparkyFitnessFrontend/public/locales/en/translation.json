@@ -14003,6 +14003,8 @@
     "rangeOptional": "Reference range (optional)",
     "referenceRange": "Reference range: {{range}}",
     "saveFailed": "Could not save the lab result",
+    "sharedCollection": "The date and lab are shared by all measurements in this manual report. You can’t change them here.",
+    "reportChanged": "This report changed. Close and reopen the result to review the latest values.",
     "searchPlaceholder": "Search markers (HbA1c, LDL, ...)",
     "status": {
       "high": "High",

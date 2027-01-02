@@ -15,6 +15,10 @@ import {
   MAX_CALORIE_SAFETY_FLOOR,
   MIN_CALORIE_SAFETY_FLOOR,
   NUTRI_SCORE_CATEGORIES,
+  labReportSummarySchema,
+  updateLabReportBodySchema,
+  deleteLabReportBodySchema,
+  labReportDetailSchema,
   recipeImportSaveRequestSchema,
   recipeImportSuggestionRequestSchema,
   mergeLabMarkersBodySchema,
@@ -327,6 +331,22 @@ const options = {
             ref_range_high: { type: 'number', nullable: true },
           },
         },
+        LabReportSummary: z.toJSONSchema(labReportSummarySchema, {
+          target: 'openapi-3.0',
+          io: 'output',
+        }),
+        UpdateLabReport: z.toJSONSchema(updateLabReportBodySchema, {
+          target: 'openapi-3.0',
+          io: 'input',
+        }),
+        DeleteLabReport: z.toJSONSchema(deleteLabReportBodySchema, {
+          target: 'openapi-3.0',
+          io: 'input',
+        }),
+        LabReportDetail: z.toJSONSchema(labReportDetailSchema, {
+          target: 'openapi-3.0',
+          io: 'output',
+        }),
         LabResult: {
           type: 'object',
           additionalProperties: false,
@@ -344,6 +364,23 @@ const options = {
               nullable: true,
             },
             report_id: { type: 'string', format: 'uuid', nullable: true },
+            report_origin: {
+              type: 'string',
+              enum: ['manual', 'imported', 'csv'],
+              description:
+                'Origin of the parent report. Omitted for standalone results.',
+            },
+            report_revision: {
+              type: 'integer',
+              minimum: 1,
+              description:
+                'Current revision of the linked report. Omitted for standalone results.',
+            },
+            report_created_at: {
+              type: 'string',
+              format: 'date-time',
+              nullable: true,
+            },
             report_position: { type: 'integer', minimum: 0, nullable: true },
             collected_time: {
               type: 'string',
@@ -669,6 +706,12 @@ const options = {
           description:
             'Send marker_key or custom_marker_id (not both) to move the result to another marker.',
           properties: {
+            report_revision: {
+              type: 'integer',
+              minimum: 1,
+              description:
+                'Send the revision from the linked result to reject a stale edit with 409.',
+            },
             marker_key: { type: 'string' },
             custom_marker_id: { type: 'string', format: 'uuid' },
             entry_date: { type: 'string', format: 'date' },

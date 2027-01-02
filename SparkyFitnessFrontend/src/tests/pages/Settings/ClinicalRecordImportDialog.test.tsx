@@ -1,4 +1,4 @@
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { renderWithClient } from '@/tests/test-utils';
 import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDialog';
@@ -63,6 +63,117 @@ describe('ClinicalRecordImportDialog', () => {
       <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
     );
     expect(screen.getByText(/Choose File/i)).toBeInTheDocument();
+  });
+
+  it('does not read a file into memory when preview rejects it', async () => {
+    api.previewClinicalRecords.mockRejectedValueOnce(new Error('413'));
+    renderWithQueryClient(
+      <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
+    );
+    const read = jest.fn().mockResolvedValue(new ArrayBuffer(0));
+    const file = new File([], 'large.zip');
+    Object.defineProperties(file, {
+      size: { value: 21 * 1024 * 1024 },
+      arrayBuffer: { value: read },
+    });
+    fireEvent.change(document.querySelector('input[type="file"]')!, {
+      target: { files: [file] },
+    });
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: '413' })
+      )
+    );
+    expect(read).not.toHaveBeenCalled();
+    expect(screen.getByText(/Choose File/i)).toBeEnabled();
+  });
+
+  it('discards a late file read after another file replaces it', async () => {
+    api.previewClinicalRecords
+      .mockResolvedValueOnce(previewData)
+      .mockResolvedValueOnce({
+        ...previewData,
+        labs: [],
+        labsCount: 0,
+      });
+    renderWithQueryClient(
+      <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
+    );
+    let finish!: (buffer: ArrayBuffer) => void;
+    const pending = new Promise<ArrayBuffer>((resolve) => {
+      finish = resolve;
+    });
+    const read = jest.fn(() => pending);
+    const file = new File([], 'first.xml');
+    Object.defineProperty(file, 'arrayBuffer', { value: read });
+    const input = document.querySelector('input[type="file"]')!;
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: /Processing/ })).toBeDisabled();
+    fireEvent.change(input, {
+      target: { files: [new File([], 'second.xml')] },
+    });
+    expect(await screen.findByText(/Import 1 Record/i)).toBeInTheDocument();
+    await act(async () => {
+      finish(new ArrayBuffer(1));
+    });
+    expect(screen.getByText(/Import 1 Record/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Import 2 Records/i)).not.toBeInTheDocument();
+  });
+
+  it('reuses the import key on retry and gives a fresh preview of the same file a new key', async () => {
+    api.previewClinicalRecords.mockResolvedValue(previewData);
+    api.executeClinicalImport.mockRejectedValue(new Error('Response lost'));
+    const screenForFile = () =>
+      renderWithQueryClient(
+        <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
+      );
+    const file = new File(['<xml></xml>'], 'DOC0001.XML', { type: 'text/xml' });
+    // Exercise the secure-context path, where hashing the file used to
+    // produce the same retry key every time.
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: async () => new ArrayBuffer(3),
+    });
+    const original = Object.getOwnPropertyDescriptor(crypto, 'subtle');
+    Object.defineProperty(crypto, 'subtle', {
+      configurable: true,
+      value: { digest: async () => new ArrayBuffer(32) },
+    });
+    try {
+      const choose = async () => {
+        fireEvent.change(document.querySelector('input[type="file"]')!, {
+          target: { files: [file] },
+        });
+        return screen.findByText(/Import 2 Records/i);
+      };
+      const submit = async (button: HTMLElement, attempt: number) => {
+        fireEvent.click(button);
+        await waitFor(() =>
+          expect(api.executeClinicalImport).toHaveBeenCalledTimes(attempt)
+        );
+        await waitFor(() => expect(button).toBeEnabled());
+        return api.executeClinicalImport.mock.calls[attempt - 1]?.[0]
+          .clientRequestId;
+      };
+      const first = screenForFile();
+      const button = await choose();
+      const key = await submit(button, 1);
+      expect(key).toMatch(/^[a-f0-9-]{36}$/i);
+      expect(await submit(button, 2)).toBe(key);
+      first.unmount();
+      screenForFile();
+      const fresh = await submit(await choose(), 3);
+      expect(fresh).toMatch(/^[a-f0-9-]{36}$/i);
+      expect(fresh).not.toBe(key);
+      for (const [payload] of api.executeClinicalImport.mock.calls) {
+        expect(payload.labFileId).toBe('00000000-0000-4000-8000-000000000000');
+      }
+    } finally {
+      if (original) Object.defineProperty(crypto, 'subtle', original);
+      else Reflect.deleteProperty(crypto, 'subtle');
+      api.executeClinicalImport.mockReset();
+      api.previewClinicalRecords.mockReset();
+    }
   });
 
   it('previews vitals and labs upon file selection', async () => {

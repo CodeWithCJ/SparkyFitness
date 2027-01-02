@@ -126,16 +126,36 @@ export const createLabResultBodySchema = resultFields
 export type CreateLabResultBody = z.infer<typeof createLabResultBodySchema>;
 
 const collectionTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-const groupedLabResultSchema = resultFields
+const groupedLabResultFields = resultFields
   .extend({ explicit_marker: z.boolean().optional() })
   .omit({ entry_date: true, lab_name: true, source: true })
+  .extend({ unit: unitSchema.optional() })
   .strict()
   .refine(hasOneMarker, markerIssue)
+  .refine(refRangeOrdered, refRangeOrderedIssue);
+const groupedLabResultSchema = groupedLabResultFields
+  .safeExtend({ unit: resultFields.shape.unit })
   .refine((row) => (row.value_numeric != null) !== (row.value_text != null), {
     path: ['value_numeric'],
     message: 'Provide exactly one numeric or text value',
+  });
+
+// Older entry clients could store a numeric value with a text qualifier.
+// A report correction can retain both. New rows still require exactly one.
+const editedLabResultSchema = groupedLabResultFields
+  .safeExtend({
+    id: z.string().uuid().optional(),
   })
-  .refine(refRangeOrdered, refRangeOrderedIssue);
+  .refine(
+    (row) =>
+      row.id
+        ? row.value_numeric != null || row.value_text != null
+        : (row.value_numeric != null) !== (row.value_text != null),
+    {
+      path: ['value_numeric'],
+      message: 'Provide a result value. New rows accept only one value.',
+    }
+  );
 
 export const createLabReportBodySchema = z.strictObject({
   client_request_id: z.string().uuid(),
@@ -146,6 +166,8 @@ export const createLabReportBodySchema = z.strictObject({
 });
 export type CreateLabReportBody = z.infer<typeof createLabReportBodySchema>;
 
+const reportRevision = z.number().int().positive();
+
 /**
  * A result's values, and optionally the marker it belongs to: send
  * `marker_key` or `custom_marker_id` (not both) to move one misfiled result to
@@ -153,6 +175,8 @@ export type CreateLabReportBody = z.infer<typeof createLabReportBodySchema>;
  */
 export const updateLabResultBodySchema = z
   .object({
+    /** When editing a linked result, reject a stale report snapshot. */
+    report_revision: reportRevision.optional(),
     marker_key: z
       .string()
       .refine((key) => BUILT_IN_MARKER_KEYS.has(key), 'unknown marker_key')
@@ -181,6 +205,11 @@ export type UpdateLabResultBody = z.infer<typeof updateLabResultBodySchema>;
 
 export const labResultResponseSchema = z.object({
   report_id: z.string().uuid().nullable().optional(),
+  /** Only manual reports share a locked date and lab across their results. */
+  report_origin: labReportOriginSchema.optional(),
+  /** Optional on older servers, absent on standalone results. */
+  report_revision: reportRevision.optional(),
+  report_created_at: z.string().nullable().optional(),
   report_position: z.number().int().nonnegative().nullable().optional(),
   collected_time: collectionTime.nullable().optional(),
   id: z.string(),
@@ -262,7 +291,7 @@ export const importLabReportBodySchema = z.object({
   /**
    * A key the client makes once per reviewed report and sends again when it
    * retries the same save. A key already used by this user returns the report
-   * it saved instead of saving the results a second time.
+   * it saved. A retired key or a different report origin returns 409.
    */
   client_request_id: z.string().uuid().nullable().optional(),
   lab_name: labText.trim().max(200).nullable().optional(),
@@ -312,6 +341,49 @@ export type DeleteMarkerResultsResponse = z.infer<
   typeof deleteMarkerResultsResponseSchema
 >;
 
+export const labReportListQuerySchema = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  offset: z.coerce.number().int().min(0).max(2147483647).default(0),
+});
+export type LabReportListQuery = z.infer<typeof labReportListQuerySchema>;
+
+export const savedLabReportSchema = labReportResponseSchema.required({
+  origin: true,
+  revision: true,
+  collected_time: true,
+});
+export const labReportSummarySchema = savedLabReportSchema.extend({
+  result_count: z.number().int().positive(),
+  marker_ids: z.array(z.string()).max(3),
+});
+export type LabReportSummary = z.infer<typeof labReportSummarySchema>;
+export const labReportDetailSchema = importLabReportResponseSchema.extend({
+  report: savedLabReportSchema,
+});
+export type LabReportDetail = z.infer<typeof labReportDetailSchema>;
+
+export const deleteLabReportBodySchema = z.strictObject({
+  revision: reportRevision,
+});
+/** The complete ordered result set. Retain a row with its ID, omit it to remove it. */
+export const updateLabReportBodySchema = z
+  .strictObject({
+    revision: reportRevision,
+    entry_date: dateStringSchema.optional(),
+    lab_name: resultFields.shape.lab_name,
+    collected_time: collectionTime.nullable().optional(),
+    results: z.array(editedLabResultSchema).min(1).max(200),
+  })
+  .refine(
+    ({ results }) => {
+      const ids = results.flatMap((row) =>
+        row.id ? [row.id.toLowerCase()] : []
+      );
+      return new Set(ids).size === ids.length;
+    },
+    { path: ['results'], message: 'A saved result may appear only once' }
+  );
+export type UpdateLabReportBody = z.infer<typeof updateLabReportBodySchema>;
 const builtInMarkerKeySchema = z
   .string()
   .refine((key) => BUILT_IN_MARKER_KEYS.has(key), 'unknown marker_key');
