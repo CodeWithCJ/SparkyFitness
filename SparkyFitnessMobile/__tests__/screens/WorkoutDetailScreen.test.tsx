@@ -381,7 +381,7 @@ describe('WorkoutDetailScreen', () => {
     expect(screen.getByText('Avg 130 bpm')).toBeTruthy();
     expect(screen.getByText('Max 150 bpm')).toBeTruthy();
     expect(mockFetchHeartRateSamples).toHaveBeenCalledWith(
-      '2026-07-01',
+      '2026-06-30',
       '2026-07-02'
     );
   });

@@ -104,7 +104,7 @@ describe('useCardioSessionDetail', () => {
     await waitFor(() => expect(result.current.heartRate).toHaveLength(1));
     expect(result.current.heartRate[0]?.bpm).toBe(140);
     expect(result.current.route).toHaveLength(0);
-    expect(mockSamples).toHaveBeenCalledWith('2026-09-20', '2026-09-21');
+    expect(mockSamples).toHaveBeenCalledWith('2026-09-19', '2026-09-21');
   });
 
   test('an indoor session with no route reads its distance series', async () => {

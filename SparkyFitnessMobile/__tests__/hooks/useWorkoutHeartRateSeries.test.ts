@@ -22,7 +22,10 @@ const mockSamples = fetchHeartRateSamples as jest.MockedFunction<
 
 const DAY = '2026-12-13';
 
-const exercise = (id: string, avgHeartRate: number | null) => ({
+const exercise = (
+  id: string,
+  avgHeartRate: number | null
+): Parameters<typeof useWorkoutHeartRateSeries>[0][number] => ({
   id,
   avg_heart_rate: avgHeartRate,
   entry_date: DAY,
@@ -72,7 +75,33 @@ describe('useWorkoutHeartRateSeries', () => {
       [12, 150],
     ]);
     expect(mockSamples).toHaveBeenCalledTimes(1);
-    expect(mockSamples).toHaveBeenCalledWith(DAY, '2026-12-14');
+    expect(mockSamples).toHaveBeenCalledWith('2026-12-12', '2026-12-14');
+  });
+
+  test('finds readings stored under the day before the workout', async () => {
+    // 00:15 on the 13th in Tokyo is still the 12th in the account's timezone.
+    mockSamples.mockImplementation(async (start) =>
+      start <= '2026-12-12'
+        ? [
+            bucket([
+              { t: '2026-12-12T15:15:00Z', bpm: 110 },
+              { t: '2026-12-12T15:20:00Z', bpm: 130 },
+              // After the workout.
+              { t: '2026-12-12T16:00:00Z', bpm: 80 },
+            ]),
+          ]
+        : []
+    );
+    const { result } = renderSeries([
+      {
+        ...exercise('ride', 120),
+        entry_time: '00:15:00',
+        record_timezone: 'Asia/Tokyo',
+      },
+    ]);
+
+    await waitFor(() => expect(result.current).toHaveLength(2));
+    expect(result.current.map((p) => p.bpm)).toEqual([110, 130]);
   });
 
   test('asks for nothing when no exercise has heart rate', () => {

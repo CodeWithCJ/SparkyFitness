@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  addDays,
   buildWorkoutHeartRateSeries,
   pointsWithCoordinates,
   type ExerciseEntryLaps,
@@ -9,16 +8,13 @@ import {
 import {
   fetchExerciseEntry,
   fetchExerciseEntryDistanceSeries,
-  fetchHeartRateSamples,
   fetchWorkoutGpsPoints,
   fetchWorkoutHrZones,
   fetchWorkoutLaps,
 } from '../services/api/exerciseStatsApi';
-import {
-  cardioSessionDetailQueryKey,
-  heartRateSamplesQueryKey,
-} from './queryKeys';
+import { cardioSessionDetailQueryKey } from './queryKeys';
 import { usePreferences } from './usePreferences';
+import { useWorkoutDayHeartRateSamples } from './useWorkoutHeartRateSeries';
 import { getDeviceTimezone } from '../utils/dateUtils';
 import { gpsHeartRateSeries, heartRateZoneRows } from '../utils/cardioSession';
 
@@ -88,12 +84,7 @@ export function useCardioSessionDetail(
     queryFn: () => fetchExerciseEntry(exerciseEntryId),
     enabled: needsSamples,
   });
-  const sampleEnd = addDays(entryDate, 1);
-  const samplesQuery = useQuery({
-    queryKey: heartRateSamplesQueryKey(entryDate, sampleEnd),
-    queryFn: () => fetchHeartRateSamples(entryDate, sampleEnd),
-    enabled: needsSamples,
-  });
+  const samplesQuery = useWorkoutDayHeartRateSamples(entryDate, needsSamples);
 
   const heartRate = useMemo(() => {
     if (trackHeartRate.length > 0) return trackHeartRate;

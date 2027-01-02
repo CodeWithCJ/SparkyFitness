@@ -22,12 +22,31 @@ type SeriesExercise = Pick<
 >;
 
 /**
+ * The stored heart rate readings around a workout's day. Readings are kept by
+ * day in the account's timezone and a workout by its day where it was recorded,
+ * so after travel its readings can be stored under the day before or after.
+ */
+export function useWorkoutDayHeartRateSamples(
+  entryDate: string,
+  enabled: boolean
+) {
+  const active = enabled && entryDate !== '';
+  const start = active ? addDays(entryDate, -1) : '';
+  const end = active ? addDays(entryDate, 1) : '';
+  return useQuery({
+    queryKey: heartRateSamplesQueryKey(start, end),
+    queryFn: () => fetchHeartRateSamples(start, end),
+    enabled: active,
+  });
+}
+
+/**
  * Heart rate over a whole workout, joined from the readings of its exercise
  * entries (they are stored per exercise).
  *
  * The day's readings are only fetched when an exercise carries an average
- * heart rate, so a workout logged without a watch costs no request. The query
- * key is the cardio session screen's, so both share one download. Empty while
+ * heart rate, so a workout logged without a watch costs no request. The cardio
+ * session screen uses the same query, so both share one download. Empty while
  * loading, after a failure, or when only the average was stored.
  */
 export function useWorkoutHeartRateSeries(
@@ -36,15 +55,10 @@ export function useWorkoutHeartRateSeries(
 ): WorkoutHeartRatePoint[] {
   const { preferences } = usePreferences();
   const timezone = preferences?.timezone || getDeviceTimezone();
-  const enabled =
-    entryDate !== '' &&
-    exercises.some((exercise) => (exercise.avg_heart_rate ?? 0) > 0);
-  const sampleEnd = enabled ? addDays(entryDate, 1) : '';
-  const { data: samples } = useQuery({
-    queryKey: heartRateSamplesQueryKey(entryDate, sampleEnd),
-    queryFn: () => fetchHeartRateSamples(entryDate, sampleEnd),
-    enabled,
-  });
+  const enabled = exercises.some(
+    (exercise) => (exercise.avg_heart_rate ?? 0) > 0
+  );
+  const { data: samples } = useWorkoutDayHeartRateSamples(entryDate, enabled);
 
   return useMemo(() => {
     if (!enabled || !samples) return [];
