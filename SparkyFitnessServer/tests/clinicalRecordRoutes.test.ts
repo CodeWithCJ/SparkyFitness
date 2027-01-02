@@ -46,10 +46,10 @@ vi.mock('../models/labResultRepository.js', () => ({
   listLabMarkerAliases: vi.fn().mockResolvedValue([]),
   listLabMarkerNames: vi.fn().mockResolvedValue([]),
   listLabResults: vi.fn().mockResolvedValue([]),
-  importLabReport: vi.fn().mockResolvedValue({
-    report: { id: 'report-abc-123' },
-    results: [{ id: 'res-1' }, { id: 'res-2' }],
-  }),
+  importClinicalLabBatch: vi.fn().mockImplementation((_user, { results }) => ({
+    imported: results.length,
+    reportId: results.length ? 'report-abc-123' : undefined,
+  })),
 }));
 
 vi.mock('../models/immunizationRepository.js', () => ({
@@ -125,13 +125,13 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.vitalsImported).toBe(2); // mocked measurementService
-    expect(res.body.labsImported).toBe(2); // mocked labResultRepository
+    expect(res.body.labsImported).toBe(1);
     expect(res.body.labReportId).toBe('report-abc-123');
   });
 
-  it('POST /import filters out qualitative or non-numeric labs before calling importLabReport', async () => {
+  it('POST /import filters out qualitative or non-numeric labs before calling importClinicalLabBatch', async () => {
     const labRepo = await import('../models/labResultRepository.js');
-    vi.mocked(labRepo.importLabReport).mockClear();
+    vi.mocked(labRepo.importClinicalLabBatch).mockClear();
 
     const res = await request(app)
       .post('/api/v2/clinical-records/import')
@@ -156,15 +156,16 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.labsSkipped).toBe(1);
-    expect(labRepo.importLabReport).toHaveBeenCalledTimes(1);
-    const payload = vi.mocked(labRepo.importLabReport).mock.calls[0][1];
+    expect(labRepo.importClinicalLabBatch).toHaveBeenCalledTimes(1);
+    const payload = vi.mocked(labRepo.importClinicalLabBatch).mock.calls[0][1];
     expect(payload.client_request_id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
     );
     expect(payload.results).toHaveLength(1);
     expect(payload.results[0]).toEqual({
+      clinicalSourceKey: expect.any(String),
       marker_key: 'glucose',
-      marker_name: null,
+      custom_marker_name: null,
       value_numeric: 95,
       unit: 'mg/dL',
       ref_range_low: null,
@@ -174,7 +175,7 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
 
   it('POST /import preserves numeric 0 values and does not skip them', async () => {
     const labRepo = await import('../models/labResultRepository.js');
-    vi.mocked(labRepo.importLabReport).mockClear();
+    vi.mocked(labRepo.importClinicalLabBatch).mockClear();
 
     const res = await request(app)
       .post('/api/v2/clinical-records/import')
@@ -192,15 +193,15 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.labsSkipped).toBe(0);
-    expect(labRepo.importLabReport).toHaveBeenCalledTimes(1);
-    const payload = vi.mocked(labRepo.importLabReport).mock.calls[0][1];
+    expect(labRepo.importClinicalLabBatch).toHaveBeenCalledTimes(1);
+    const payload = vi.mocked(labRepo.importClinicalLabBatch).mock.calls[0][1];
     expect(payload.results).toHaveLength(1);
     expect(payload.results[0].value_numeric).toBe(0);
   });
 
-  it('POST /import does not invoke importLabReport when all labs are qualitative', async () => {
+  it('POST /import does not invoke importClinicalLabBatch when all labs are qualitative', async () => {
     const labRepo = await import('../models/labResultRepository.js');
-    vi.mocked(labRepo.importLabReport).mockClear();
+    vi.mocked(labRepo.importClinicalLabBatch).mockClear();
 
     const res = await request(app)
       .post('/api/v2/clinical-records/import')
@@ -226,12 +227,12 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
     expect(res.status).toBe(201);
     expect(res.body.labsSkipped).toBe(2);
     expect(res.body.labsImported).toBe(0);
-    expect(labRepo.importLabReport).not.toHaveBeenCalled();
+    expect(labRepo.importClinicalLabBatch).not.toHaveBeenCalled();
   });
 
   it('POST /import treats an older fasting_glucose result as the same glucose', async () => {
     const labRepo = await import('../models/labResultRepository.js');
-    vi.mocked(labRepo.importLabReport).mockClear();
+    vi.mocked(labRepo.importClinicalLabBatch).mockClear();
     vi.mocked(labRepo.listLabResults).mockResolvedValueOnce([
       {
         id: 'existing-res-2',
@@ -269,12 +270,16 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.labsSkipped).toBe(1);
-    expect(labRepo.importLabReport).not.toHaveBeenCalled();
+    // The skipped batch still needs a retry receipt.
+    expect(labRepo.importClinicalLabBatch).toHaveBeenCalledTimes(1);
+    expect(
+      vi.mocked(labRepo.importClinicalLabBatch).mock.calls[0][1].results
+    ).toEqual([]);
   });
 
   it('POST /import skips already-existing lab results and maps LOINC codes to built-in presets', async () => {
     const labRepo = await import('../models/labResultRepository.js');
-    vi.mocked(labRepo.importLabReport).mockClear();
+    vi.mocked(labRepo.importClinicalLabBatch).mockClear();
     vi.mocked(labRepo.listLabResults).mockResolvedValueOnce([
       {
         id: 'existing-res-1',
@@ -320,12 +325,12 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.labsSkipped).toBe(1);
-    expect(labRepo.importLabReport).toHaveBeenCalledTimes(1);
-    const payload = vi.mocked(labRepo.importLabReport).mock.calls[0][1];
+    expect(labRepo.importClinicalLabBatch).toHaveBeenCalledTimes(1);
+    const payload = vi.mocked(labRepo.importClinicalLabBatch).mock.calls[0][1];
     expect(payload.results).toHaveLength(1);
     expect(payload.results[0]).toMatchObject({
       marker_key: 'ldl',
-      marker_name: null,
+      custom_marker_name: null,
       value_numeric: 110,
     });
   });

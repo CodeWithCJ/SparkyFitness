@@ -1,4 +1,4 @@
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { renderWithClient } from '@/tests/test-utils';
 import ClinicalRecordImportDialog from '@/pages/Settings/ClinicalRecordImportDialog';
@@ -63,6 +63,62 @@ describe('ClinicalRecordImportDialog', () => {
       <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
     );
     expect(screen.getByText(/Choose File/i)).toBeInTheDocument();
+  });
+
+  it('does not read a file into memory when preview rejects it', async () => {
+    api.previewClinicalRecords.mockRejectedValueOnce(new Error('413'));
+    renderWithQueryClient(
+      <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
+    );
+    const read = jest.fn().mockResolvedValue(new ArrayBuffer(0));
+    const file = new File([], 'large.zip');
+    Object.defineProperties(file, {
+      size: { value: 21 * 1024 * 1024 },
+      arrayBuffer: { value: read },
+    });
+    fireEvent.change(document.querySelector('input[type="file"]')!, {
+      target: { files: [file] },
+    });
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: '413' })
+      )
+    );
+    expect(read).not.toHaveBeenCalled();
+    expect(screen.getByText(/Choose File/i)).toBeEnabled();
+  });
+
+  it('discards a late file read after another file replaces it', async () => {
+    api.previewClinicalRecords
+      .mockResolvedValueOnce(previewData)
+      .mockResolvedValueOnce({
+        ...previewData,
+        labs: [],
+        labsCount: 0,
+      });
+    renderWithQueryClient(
+      <ClinicalRecordImportDialog open={true} onOpenChange={jest.fn()} />
+    );
+    let finish!: (buffer: ArrayBuffer) => void;
+    const pending = new Promise<ArrayBuffer>((resolve) => {
+      finish = resolve;
+    });
+    const read = jest.fn(() => pending);
+    const file = new File([], 'first.xml');
+    Object.defineProperty(file, 'arrayBuffer', { value: read });
+    const input = document.querySelector('input[type="file"]')!;
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: /Processing/ })).toBeDisabled();
+    fireEvent.change(input, {
+      target: { files: [new File([], 'second.xml')] },
+    });
+    expect(await screen.findByText(/Import 1 Record/i)).toBeInTheDocument();
+    await act(async () => {
+      finish(new ArrayBuffer(1));
+    });
+    expect(screen.getByText(/Import 1 Record/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Import 2 Records/i)).not.toBeInTheDocument();
   });
 
   it('reuses the import key on retry and gives a fresh preview of the same file a new key', async () => {

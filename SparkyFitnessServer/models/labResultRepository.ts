@@ -1,7 +1,11 @@
 import type { PoolClient } from 'pg';
 import { labReportOriginSchema } from '@workspace/shared';
 import { UnknownLabMarkerError } from '../utils/errors.js';
-import { withTransaction, type TransactionClient } from '../db/clientScope.js';
+import {
+  withClient,
+  withTransaction,
+  type TransactionClient,
+} from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 import {
   LAB_MARKER_PRESETS,
@@ -496,6 +500,7 @@ export async function insertResult(
     time: string | null;
     createdAt: string;
     revision: number;
+    clinicalSourceKey?: string;
   },
   aliases?: readonly LabMarkerAliasLookup[]
 ): Promise<LabResultResponse | null> {
@@ -543,11 +548,11 @@ export async function insertResult(
     `INSERT INTO lab_results (
         user_id, marker_key, custom_marker_id, entry_date, value_numeric,
         value_text, unit, ref_range_low, ref_range_high, lab_name, notes,
-        source, created_by_user_id, updated_by_user_id, report_id, report_position, fasting
+        source, created_by_user_id, updated_by_user_id, report_id, report_position, fasting, clinical_source_key
       ) VALUES (
         $1, $2, $3, $4, $5,
         $6, $7, $8, $9, $10, $11,
-        $12, $13, $13, $14, $15, $16
+        $12, $13, $13, $14, $15, $16, $17
       )
       RETURNING *`,
     [
@@ -567,6 +572,7 @@ export async function insertResult(
       group?.id ?? null,
       group?.position ?? null,
       data.fasting ?? null,
+      group?.clinicalSourceKey ?? null,
     ]
   );
 
@@ -795,26 +801,75 @@ export async function existingClinicalRequestIds(
   keys: string[],
   authenticatedUserId?: string
 ): Promise<Set<string>> {
-  const client: PoolClient = await getClient(userId, authenticatedUserId);
-  try {
-    const { rows } = await client.query<{ client_request_id: string }>(
-      `SELECT client_request_id FROM lab_reports
-     WHERE user_id=$1 AND origin='imported' AND NOT retired
-       AND clinical_import_key IS NULL AND client_request_id=ANY($2::uuid[])`,
-      [userId, keys]
+  return withClient(
+    { targetUserId: userId, actorUserId: authenticatedUserId },
+    async (client) => {
+      const { rows } = await client.query<{ client_request_id: string }>(
+        `SELECT p.client_request_id FROM lab_reports p
+       WHERE p.user_id=$1 AND p.origin='imported' AND NOT p.retired
+         AND p.client_request_id=ANY($2::uuid[])
+         AND NOT EXISTS (SELECT 1 FROM lab_results r WHERE r.user_id=$1
+           AND r.report_id=p.id AND r.clinical_source_key IS NOT NULL)`,
+        [userId, keys]
+      );
+      return new Set(rows.map((row) => row.client_request_id));
+    }
+  );
+}
+
+type ClinicalBatch = Omit<CreateLabReportBody, 'results'> & {
+  results: (CreateLabReportBody['results'][number] & {
+    clinicalSourceKey: string;
+  })[];
+};
+
+// The same owner lock protects the source lookup, any new rows and the
+// request receipt. A second preview may have saved some rows since parsing.
+export function importClinicalLabBatch(
+  userId: string,
+  data: ClinicalBatch,
+  authenticatedUserId?: string
+): Promise<{ imported: number; reportId?: string }> {
+  return withLabWrite(userId, authenticatedUserId, async (client, actor) => {
+    let results = data.results;
+    if (results.length) {
+      const existing = await client.query<{ clinical_source_key: string }>(
+        `SELECT clinical_source_key FROM lab_results
+         WHERE user_id=$1 AND clinical_source_key=ANY($2::uuid[])`,
+        [userId, results.map((row) => row.clinicalSourceKey)]
+      );
+      const seen = new Set(existing.rows.map((row) => row.clinical_source_key));
+      results = results.filter((row) => !seen.has(row.clinicalSourceKey));
+    }
+    if (!results.length) {
+      // Even a no-op succeeded. Retrying it after deletion must not create
+      // a new report. The winning request may already own this key.
+      await client.query(
+        `INSERT INTO lab_reports (user_id, origin, client_request_id, retired)
+         VALUES ($1, 'imported', $2, true)
+         ON CONFLICT (user_id, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING`,
+        [userId, data.client_request_id]
+      );
+      return { imported: 0 };
+    }
+    const saved = await writeReport(
+      client,
+      userId,
+      actor,
+      { ...data, results },
+      'imported'
     );
-    return new Set(rows.map((row) => row.client_request_id));
-  } finally {
-    client.release();
-  }
+    return saved.replayed
+      ? { imported: 0 }
+      : { imported: saved.results.length, reportId: saved.report.id };
+  });
 }
 
 export async function importLabReport(
   userId: string,
   data: ImportLabReportBody,
-  authenticatedUserId?: string,
-  clinicalImportKey?: string
-): Promise<ImportLabReportResponse & { replayed?: boolean }> {
+  authenticatedUserId?: string
+): Promise<ImportLabReportResponse> {
   const grouped = {
     ...data,
     results: data.results.map(({ marker_name, ...row }) => ({
@@ -827,12 +882,9 @@ export async function importLabReport(
     userId,
     grouped,
     'imported',
-    authenticatedUserId,
-    clinicalImportKey
+    authenticatedUserId
   );
-  return clinicalImportKey
-    ? saved
-    : { report: saved.report, results: saved.results };
+  return { report: saved.report, results: saved.results };
 }
 
 export function createLabReport(
@@ -847,74 +899,87 @@ async function saveReport(
   userId: string,
   data: ReportInput,
   origin: 'manual' | 'imported',
-  authenticatedUserId?: string,
-  clinicalImportKey?: string
+  authenticatedUserId?: string
+) {
+  return withLabWrite(userId, authenticatedUserId, (client, actor) =>
+    writeReport(client, userId, actor, data, origin)
+  );
+}
+
+async function writeReport(
+  client: TransactionClient,
+  userId: string,
+  actor: string,
+  data: Omit<ReportInput, 'results'> & {
+    results: (ReportInput['results'][number] & {
+      clinicalSourceKey?: string;
+    })[];
+  },
+  origin: 'manual' | 'imported'
 ): Promise<ImportLabReportResponse & { replayed: boolean }> {
-  return withLabWrite(userId, authenticatedUserId, async (client, actor) => {
-    const inserted = await client.query(
-      `INSERT INTO lab_reports (user_id,lab_name,collected_on,client_request_id,created_by_user_id,updated_by_user_id,origin,collected_time,clinical_import_key)
-  VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8)
+  const inserted = await client.query(
+    `INSERT INTO lab_reports (user_id,lab_name,collected_on,client_request_id,created_by_user_id,updated_by_user_id,origin,collected_time)
+  VALUES ($1,$2,$3,$4,$5,$5,$6,$7)
   ON CONFLICT DO NOTHING
   RETURNING *`,
-      [
-        userId,
-        data.lab_name ?? null,
-        data.entry_date,
-        data.client_request_id ?? null,
-        actor,
-        origin,
-        data.collected_time ?? null,
-        clinicalImportKey ?? null,
-      ]
-    );
-    if (!inserted.rows[0]) {
-      // A key belongs to one operation. Never replay another origin's results.
-      const existing = await client.query(
-        `SELECT * FROM lab_reports p WHERE p.user_id=$1 AND p.origin=$3 AND NOT p.retired
-           AND (p.client_request_id=$2 OR p.clinical_import_key=$4)
+    [
+      userId,
+      data.lab_name ?? null,
+      data.entry_date,
+      data.client_request_id ?? null,
+      actor,
+      origin,
+      data.collected_time ?? null,
+    ]
+  );
+  if (!inserted.rows[0]) {
+    // A key belongs to one operation. Never replay another origin's results.
+    const existing = await client.query(
+      `SELECT * FROM lab_reports p WHERE p.user_id=$1 AND p.origin=$3 AND NOT p.retired
+           AND p.client_request_id=$2
            AND EXISTS (SELECT 1 FROM lab_results r WHERE r.user_id=$1 AND r.report_id=p.id)
          FOR SHARE`,
-        [userId, data.client_request_id, origin, clinicalImportKey ?? null]
-      );
-      if (!existing.rows[0])
-        throw Object.assign(new Error('Report request key unavailable'), {
-          status: 409,
-        });
-      const report = mapRowToReport(existing.rows[0]);
-      return {
-        report,
-        results: await reportResults(client, userId, report.id),
-        replayed: true,
-      };
-    }
-    const report = mapRowToReport(inserted.rows[0]);
-    const results: LabResultResponse[] = [];
-    const aliases = await loadAliasLookups(client, userId);
-    for (const { row, position } of orderedRows(data.results)) {
-      const saved = await insertResult(
-        client,
-        userId,
-        actor,
-        {
-          ...row,
-          entry_date: data.entry_date,
-          lab_name: data.lab_name,
-          source: origin === 'manual' ? 'manual' : 'report',
-        },
-        {
-          id: report.id,
-          position,
-          time: data.collected_time ?? null,
-          createdAt: report.created_at,
-          revision: report.revision,
-        },
-        aliases
-      );
-      if (!saved) throw new UnknownLabMarkerError(position);
-      results[position] = saved;
-    }
-    return { report, results, replayed: false };
-  });
+      [userId, data.client_request_id, origin]
+    );
+    if (!existing.rows[0])
+      throw Object.assign(new Error('Report request key unavailable'), {
+        status: 409,
+      });
+    const report = mapRowToReport(existing.rows[0]);
+    return {
+      report,
+      results: await reportResults(client, userId, report.id),
+      replayed: true,
+    };
+  }
+  const report = mapRowToReport(inserted.rows[0]);
+  const results: LabResultResponse[] = [];
+  const aliases = await loadAliasLookups(client, userId);
+  for (const { row, position } of orderedRows(data.results)) {
+    const saved = await insertResult(
+      client,
+      userId,
+      actor,
+      {
+        ...row,
+        entry_date: data.entry_date,
+        lab_name: data.lab_name,
+        source: origin === 'manual' ? 'manual' : 'report',
+      },
+      {
+        id: report.id,
+        position,
+        time: data.collected_time ?? null,
+        createdAt: report.created_at,
+        revision: report.revision,
+        clinicalSourceKey: row.clinicalSourceKey,
+      },
+      aliases
+    );
+    if (!saved) throw new UnknownLabMarkerError(position);
+    results[position] = saved;
+  }
+  return { report, results, replayed: false };
 }
 
 // Call only with locked report IDs, after removing the results. A keyed
@@ -926,7 +991,7 @@ export async function retireLabReports(
 ) {
   const params = [userId, ids];
   const retired = await client.query(
-    `UPDATE lab_reports SET retired=true,clinical_import_key=NULL,lab_name=NULL,collected_on=NULL,collected_time=NULL,
+    `UPDATE lab_reports SET retired=true,lab_name=NULL,collected_on=NULL,collected_time=NULL,
        created_by_user_id=NULL,updated_by_user_id=NULL,updated_at=NOW()
      WHERE user_id=$1 AND id=ANY($2::uuid[]) AND NOT retired AND client_request_id IS NOT NULL`,
     params

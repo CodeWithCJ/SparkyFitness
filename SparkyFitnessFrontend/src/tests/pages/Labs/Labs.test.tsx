@@ -767,6 +767,41 @@ describe('Labs page', () => {
     expect(body).not.toHaveProperty('report_revision');
   });
 
+  it.each([
+    { final: '5', clear: true },
+    { final: '2', clear: false },
+  ])(
+    'updates a qualified number from 2 to 5 and finishes at $final',
+    async ({ final, clear }) => {
+      const linked = result({
+        report_id: 'report',
+        report_revision: 3,
+        value_numeric: 2,
+        value_text: '<',
+      });
+      api.listLabResults.mockResolvedValue([linked]);
+      api.listLatestLabResults.mockResolvedValue([linked]);
+      api.updateLabResult.mockResolvedValue(linked);
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+      fireEvent.click(
+        first(await screen.findAllByRole('button', { name: 'Edit' }))
+      );
+      const field = screen.getByLabelText('Result', { exact: true });
+      fireEvent.change(field, { target: { value: '5' } });
+      fireEvent.change(field, { target: { value: final } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+      const body = first(api.updateLabResult.mock.calls)[1];
+      expect(body).toMatchObject({
+        value_numeric: Number(final),
+        report_revision: 3,
+      });
+      if (clear) expect(body).toHaveProperty('value_text', null);
+      else expect(body).not.toHaveProperty('value_text');
+    }
+  );
+
   it('edits the notes of a text-only result and keeps its text', async () => {
     api.listLabResults.mockResolvedValue([
       result({ value_numeric: null, value_text: 'Negative', unit: '' }),

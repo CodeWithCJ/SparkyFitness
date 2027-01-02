@@ -93,22 +93,29 @@ function* labBatches(labs: ParsedLab[]) {
 async function pendingClinicalLabs(
   userId: string,
   actor: string,
+  original: ParsedLab[],
   filtered: ParsedLab[],
   fileId?: string
 ) {
   const pending = new Set(filtered);
   if (!filtered.length) return pending;
-  const sourceId = fileId ?? deriveLabsFingerprintRequestId(filtered);
+  // An unchanged sibling may have been filtered out now, but was part
+  // of the original save. Also retain the old overlapping-file lookup.
   const legacy = new Map<string, ParsedLab[]>();
-  for (const { batch, groupKey } of labBatches(filtered)) {
-    legacy.set(
-      buildDateGroupRequestId(
-        sourceId,
-        groupKey,
-        deriveLabsFingerprintRequestId(batch)
-      ),
-      batch
-    );
+  const candidates =
+    original.length === filtered.length ? [filtered] : [original, filtered];
+  for (const labs of candidates) {
+    const sourceId = fileId ?? deriveLabsFingerprintRequestId(labs);
+    for (const { batch, groupKey } of labBatches(labs)) {
+      legacy.set(
+        buildDateGroupRequestId(
+          sourceId,
+          groupKey,
+          deriveLabsFingerprintRequestId(batch)
+        ),
+        batch
+      );
+    }
   }
   const existing = await labResultRepository.existingClinicalRequestIds(
     userId,
@@ -214,7 +221,7 @@ export async function executeClinicalImport(
     }
   }
 
-  // 2. Ingest labs through labResultRepository.importLabReport
+  // 2. Ingest labs through labResultRepository.importClinicalLabBatch
   if (data.labs && data.labs.length > 0) {
     // Only ingest labs with a valid entryDate and finite numeric value
     const validDateLabs = data.labs.filter((l) => Boolean(l.entryDate));
@@ -244,7 +251,7 @@ export async function executeClinicalImport(
       const labSignature = (lab: ParsedLab) => {
         const preset = resolvePreset(lab);
         // Where the result will land: through the user's merges and names, as
-        // importLabReport resolves it.
+        // importClinicalLabBatch resolves it.
         const alias = resolveLabMarkerAlias(
           aliasLookups,
           lab.markerName,
@@ -316,6 +323,7 @@ export async function executeClinicalImport(
       const pending = await pendingClinicalLabs(
         userId,
         actor,
+        numericLabs,
         filtered,
         data.labFileId ?? data.clientRequestId
       );
@@ -335,23 +343,12 @@ export async function executeClinicalImport(
         chunkIdx,
       } of labBatches(numericLabs)) {
         const chunk = batch.filter((lab) => pending.delete(lab));
-        if (!chunk.length) continue;
         const chunkFingerprint = deriveLabsFingerprintRequestId(batch);
         const chunkRequestId = buildDateGroupRequestId(
           baseRequestId,
           groupKey,
           chunkFingerprint
         );
-        // Only reserve the rows this report actually saved. An overlapping
-        // file may supply a different missing subset next time.
-        const clinicalKey = buildDateGroupRequestId(
-          sourceId,
-          groupKey,
-          chunk.length === batch.length
-            ? chunkFingerprint
-            : deriveLabsFingerprintRequestId(chunk)
-        );
-
         const reportPayload = {
           client_request_id: chunkRequestId,
           lab_name: 'Clinical Health Record Import',
@@ -360,7 +357,20 @@ export async function executeClinicalImport(
             const preset = resolvePreset(l);
             return {
               marker_key: preset?.key ?? null,
-              marker_name: preset ? null : l.markerName,
+              custom_marker_name: preset ? null : l.markerName,
+              // Keep the identity independent of batch position, marker
+              // aliases and any later edits to the stored result.
+              clinicalSourceKey: uuidv5(
+                JSON.stringify([
+                  l.markerName,
+                  l.loinc,
+                  l.entryDate,
+                  l.recordedAt,
+                  l.valueNumeric,
+                  l.unit,
+                ]),
+                sourceId
+              ),
               value_numeric: l.valueNumeric!,
               unit: l.unit ?? '',
               ref_range_low: l.refRangeLow ?? null,
@@ -370,19 +380,16 @@ export async function executeClinicalImport(
         };
 
         try {
-          const reportRes = await labResultRepository.importLabReport(
-            userId,
-            reportPayload,
-            actor,
-            clinicalKey
-          );
-          if (reportRes?.replayed) {
-            labsSkipped += chunk.length;
-            labsDuplicateSkipped += chunk.length;
-          } else if (reportRes?.report) {
-            labReportId = reportRes.report.id;
-            labsImported += (reportRes.results || []).length;
-          }
+          const { imported, reportId } =
+            await labResultRepository.importClinicalLabBatch(
+              userId,
+              reportPayload,
+              actor
+            );
+          if (reportId) labReportId = reportId;
+          labsImported += imported;
+          labsSkipped += chunk.length - imported;
+          labsDuplicateSkipped += chunk.length - imported;
         } catch (err) {
           log(
             'error',

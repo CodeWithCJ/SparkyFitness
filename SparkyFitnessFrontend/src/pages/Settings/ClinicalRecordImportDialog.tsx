@@ -80,7 +80,7 @@ const ClinicalRecordImportDialog = ({
   const previewMutation = usePreviewClinicalRecords();
   const importMutation = useExecuteClinicalImport();
 
-  const loading = previewMutation.isPending;
+  const [loading, setLoading] = useState(false);
   const importing = importMutation.isPending;
 
   const effectiveIncludeLabs = showLabs && includeLabs;
@@ -91,6 +91,7 @@ const ClinicalRecordImportDialog = ({
 
   const reset = () => {
     previewGenRef.current++;
+    setLoading(false);
     importGenRef.current++;
     setPreview(null);
     setIncludeVitals(true);
@@ -109,12 +110,15 @@ const ClinicalRecordImportDialog = ({
 
   const processFile = async (file: File) => {
     const currentGen = ++previewGenRef.current;
+    setLoading(true);
     try {
-      const [data, fileId] = await Promise.all([
-        previewMutation.mutateAsync(file),
-        labFileIdFor(file),
-      ]);
+      const data = await previewMutation.mutateAsync(file);
       if (currentGen !== previewGenRef.current) return;
+      // Only read files accepted by the server. A new drop can supersede
+      // this preview while the file is being hashed.
+      const fileId = await labFileIdFor(file);
+      if (currentGen !== previewGenRef.current) return;
+      setLoading(false);
       setPreview(data);
       setIncludeVitals(data.vitals.length > 0);
       setIncludeLabs(showLabs && data.labs.length > 0);

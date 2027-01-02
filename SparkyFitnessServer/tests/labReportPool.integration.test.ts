@@ -5,7 +5,10 @@ import {
   hasTestDatabase,
   useSingleClientPool,
 } from './helpers/singleClientPool.js';
-import { createLabReport } from '../models/labResultRepository.js';
+import {
+  createLabReport,
+  existingClinicalRequestIds,
+} from '../models/labResultRepository.js';
 import {
   getLabReport,
   listLabReports,
@@ -49,6 +52,17 @@ describe.runIf(hasTestDatabase())(
         });
         const id = saved.report.id;
         const { pid } = await identity(user, user);
+        expect(
+          await existingClinicalRequestIds(user, [randomUUID()], delegate)
+        ).toEqual(new Set());
+        await expect(
+          existingClinicalRequestIds(user, ['invalid-uuid'], delegate)
+        ).rejects.toMatchObject({ code: '22P02' });
+        expect(await identity(user, user)).toEqual({
+          pid,
+          target: user,
+          actor: user,
+        });
         expect(
           await listLabReports(user, { offset: 0, limit: 5 }, delegate)
         ).toHaveLength(1);

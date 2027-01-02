@@ -559,7 +559,7 @@ describe.runIf(hasTestDatabase())('lab report history', () => {
         clientRequestId: labFileId,
       });
       await db.query(
-        'UPDATE lab_reports SET clinical_import_key=NULL WHERE id=$1',
+        'UPDATE lab_results SET clinical_source_key=NULL WHERE report_id=$1',
         [first.labReportId]
       );
       const stored = await getLabReport(user, first.labReportId!);
@@ -574,6 +574,97 @@ describe.runIf(hasTestDatabase())('lab report history', () => {
         })
       ).toMatchObject({ labsImported: 0, labsDuplicateSkipped: count + 1 });
       expect(await listLabReports(user, list)).toHaveLength(2);
+    }
+  );
+
+  it('rolls back clinical keys with a failed batch and scopes retries to the owner', async () => {
+    const user = await owner();
+    const other = await owner();
+    const batch = {
+      ...body(),
+      results: [hdl, ldl].map((row) => ({
+        ...row,
+        clinicalSourceKey: randomUUID(),
+      })),
+    };
+    await expect(
+      labResults.importClinicalLabBatch(user, {
+        ...batch,
+        results: [
+          batch.results[0]!,
+          {
+            ...batch.results[1]!,
+            marker_key: null,
+            custom_marker_id: randomUUID(),
+          },
+        ],
+      })
+    ).rejects.toMatchObject({ position: 1 });
+    expect(await listLabReports(user, list)).toHaveLength(0);
+    expect(await labResults.importClinicalLabBatch(user, batch)).toMatchObject({
+      imported: 2,
+    });
+    const duplicate = { ...batch, client_request_id: randomUUID() };
+    expect(await labResults.importClinicalLabBatch(user, duplicate)).toEqual({
+      imported: 0,
+    });
+    expect(
+      await labResults.importClinicalLabBatch(other, duplicate)
+    ).toMatchObject({ imported: 2 });
+  });
+
+  it.each([false, true])(
+    'keeps a corrected row when an unchanged sibling is filtered (legacy %s)',
+    async (legacy) => {
+      const { executeClinicalImport } =
+        await import('../services/clinicalRecordIngestionService.js');
+      const user = await owner();
+      const labs = [clinicalLab, secondLab];
+      const labFileId = randomUUID();
+      const first = await executeClinicalImport(user, {
+        labs,
+        labFileId,
+        clientRequestId: legacy ? labFileId : randomUUID(),
+      });
+      const id = first.labReportId!;
+      if (legacy) {
+        await db.query(
+          'UPDATE lab_results SET clinical_source_key=NULL WHERE report_id=$1',
+          [id]
+        );
+      }
+      const saved = await getLabReport(user, id);
+      await updateLabResult(user, saved!.results[0]!.id, { value_numeric: 98 });
+      const preview = () =>
+        executeClinicalImport(user, {
+          labs,
+          labFileId,
+          clientRequestId: randomUUID(),
+        });
+      expect(await preview()).toMatchObject({
+        labsImported: 0,
+        labsDuplicateSkipped: 2,
+        errors: [],
+      });
+      expect(await listLabReports(user, list)).toHaveLength(1);
+      expect(
+        (await getLabReport(user, id))?.results.map((r) => r.value_numeric)
+      ).toEqual([98, 62]);
+      if (!legacy) {
+        // Drop just HDL. Its source is available again while the correction
+        // remains protected, even though both original values now look new.
+        await deleteLabResult(user, saved!.results[1]!.id);
+        expect(await preview()).toMatchObject({
+          labsImported: 1,
+          labsDuplicateSkipped: 1,
+          errors: [],
+        });
+        expect(
+          (await listLabResults(user, { limit: 10 }))
+            .map((r) => r.value_numeric)
+            .sort()
+        ).toEqual([62, 98]);
+      }
     }
   );
 
@@ -594,6 +685,8 @@ describe.runIf(hasTestDatabase())('lab report history', () => {
       });
     const saved = await preview();
     expect(saved).toMatchObject({ labsImported: 1, labsDuplicateSkipped: 1 });
+    const stored = await getLabReport(user, saved.labReportId!);
+    await updateLabResult(user, stored!.results[0]!.id, { value_numeric: 68 });
     await deleteLabReport(user, first.labReportId!, 1);
     expect(await preview()).toMatchObject({
       labsImported: 1,
@@ -601,30 +694,48 @@ describe.runIf(hasTestDatabase())('lab report history', () => {
       errors: [],
     });
     expect(await listLabReports(user, list)).toHaveLength(2);
-    expect(await getLabReport(user, saved.labReportId!)).not.toBeNull();
+    expect(
+      (await listLabResults(user, { limit: 10 }))
+        .map((r) => r.value_numeric)
+        .sort()
+    ).toEqual([68, 92]);
   });
 
   it('keeps one live report across concurrent previews and corrections', async () => {
     const { executeClinicalImport } =
       await import('../services/clinicalRecordIngestionService.js');
     const user = await owner();
-    const preview = () =>
-      executeClinicalImport(user, {
-        labs: [clinicalLab],
-        clientRequestId: randomUUID(),
-      });
-    const both = await Promise.all([preview(), preview()]);
+    const attempts = [randomUUID(), randomUUID()].map((clientRequestId) => ({
+      labs: [clinicalLab],
+      clientRequestId,
+    }));
+    const both = await Promise.all(
+      attempts.map((attempt) => executeClinicalImport(user, attempt))
+    );
     expect(both.map((x) => x.labsImported).sort()).toEqual([0, 1]);
     expect(both.map((x) => x.labsDuplicateSkipped).sort()).toEqual([0, 1]);
     const [report] = await listLabReports(user, list);
     const saved = await getLabReport(user, report!.id);
     await updateLabResult(user, saved!.results[0]!.id, { value_numeric: 99 });
-    expect(await preview()).toMatchObject({
+    const correctedPreview = {
+      labs: [clinicalLab],
+      clientRequestId: randomUUID(),
+    };
+    expect(await executeClinicalImport(user, correctedPreview)).toMatchObject({
       labsImported: 0,
       labsDuplicateSkipped: 1,
       errors: [],
     });
     expect(await listLabReports(user, list)).toHaveLength(1);
+    await deleteLabReport(user, report!.id, 2);
+    // Both the racing preview and the later source-key match must leave
+    // receipts even though neither inserted a result.
+    for (const attempt of [...attempts, correctedPreview]) {
+      const retry = await executeClinicalImport(user, attempt);
+      expect(retry.labsImported).toBe(0);
+      expect(retry.errors).toHaveLength(1);
+    }
+    expect(await listLabReports(user, list)).toHaveLength(0);
   });
 
   it('preserves clinical batch boundaries across a partially deleted import', async () => {
@@ -664,22 +775,30 @@ describe.runIf(hasTestDatabase())('lab report history', () => {
       await import('../services/clinicalRecordIngestionService.js');
     const user = await owner();
     const labs = [clinicalLab];
-    const attempt = { labs, clientRequestId: randomUUID() };
+    const attempt = {
+      labs,
+      labFileId: randomUUID(),
+      clientRequestId: randomUUID(),
+    };
+    const duplicate = { ...attempt, clientRequestId: randomUUID() };
     const first = await executeClinicalImport(user, attempt);
     expect(first).toMatchObject({ labsImported: 1, errors: [] });
-    expect(
-      await executeClinicalImport(user, { labs, clientRequestId: randomUUID() })
-    ).toMatchObject({ labsImported: 0, labsDuplicateSkipped: 1 });
+    expect(await executeClinicalImport(user, duplicate)).toMatchObject({
+      labsImported: 0,
+      labsDuplicateSkipped: 1,
+    });
     expect(await labResults.deleteLabReports(user, null)).toMatchObject({
       reports: 1,
       results: 1,
     });
-    const retry = await executeClinicalImport(user, attempt);
-    expect(retry.labsImported).toBe(0);
-    expect(retry.errors).toHaveLength(1);
-    expect(await listLabReports(user, list)).toHaveLength(0);
+    for (const request of [attempt, duplicate]) {
+      const retry = await executeClinicalImport(user, request);
+      expect(retry.labsImported).toBe(0);
+      expect(retry.errors).toHaveLength(1);
+      expect(await listLabReports(user, list)).toHaveLength(0);
+    }
     const fresh = await executeClinicalImport(user, {
-      labs,
+      ...attempt,
       clientRequestId: randomUUID(),
     });
     expect(fresh).toMatchObject({ labsImported: 1, errors: [] });

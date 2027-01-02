@@ -248,10 +248,11 @@ const LabResultDialog = ({
       entry_date: date,
       // Left out for a text-only result, so its text is kept.
       ...(textOnly ? {} : { value_numeric: numeric }),
-      // A number typed for a result saved as text replaces that text.
-      ...(!textOnly &&
-      result?.value_numeric === null &&
-      result.value_text != null
+      // A qualifier belongs to the original number. Keep it for an
+      // unchanged value, including when a numeric edit was undone.
+      ...(numeric !== null &&
+      result?.value_text != null &&
+      numeric !== result.value_numeric
         ? { value_text: null }
         : {}),
       unit: unit.trim(),
