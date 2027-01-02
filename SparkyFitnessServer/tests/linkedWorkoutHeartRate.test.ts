@@ -1,9 +1,11 @@
+import type { PoolClient } from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HealthMetricSamples } from '@workspace/shared';
 import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExistingExerciseEntryIds,
   getLinkedEntriesWithoutHeartRate,
+  getLinkedEntryIdsWithClient,
   type LinkedEntryWithoutHeartRate,
 } from '../models/workoutTelemetryRepository.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
@@ -16,6 +18,7 @@ vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../db/poolManager.js');
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   getLinkedEntriesWithoutHeartRate: vi.fn(),
+  getLinkedEntryIdsWithClient: vi.fn(),
   getExistingExerciseEntryIds: vi.fn(),
   getImportedSessionsWithoutHeartRate: vi.fn(),
 }));
@@ -149,7 +152,27 @@ describe('attachHeartRateToLinkedWorkouts', () => {
     expect(call[11]).toEqual({
       onlyIfSessionHasNoHeartRate: true,
       alsoStoreSeriesFor: [{ exerciseEntryId: SYNCED, hrSamples: call[3] }],
+      onlyIfConfirmed: expect.any(Function),
     });
+  });
+
+  it.each([
+    ['still stands', [SYNCED], true],
+    ['was cleared', [], false],
+    ['was replaced', [OTHER], false],
+    ['gained another entry', [SYNCED, OTHER], false],
+  ])('checks under the lock whether the link %s', async (_, ids, expected) => {
+    await link();
+    const client = {} as PoolClient;
+    vi.mocked(getLinkedEntryIdsWithClient).mockResolvedValue(new Set(ids));
+    expect(await attach.mock.calls[0]![11]!.onlyIfConfirmed!(client)).toBe(
+      expected
+    );
+    expect(getLinkedEntryIdsWithClient).toHaveBeenCalledWith(
+      client,
+      USER,
+      'ride-1'
+    );
   });
 
   it('uses readings tagged with the linked workout, not with another one', async () => {

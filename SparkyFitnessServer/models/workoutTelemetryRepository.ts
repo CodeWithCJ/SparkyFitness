@@ -1348,6 +1348,28 @@ export async function getLinkedEntriesWithoutHeartRate(
   }
 }
 
+/**
+ * The entries on the other side of this entry's link right now, read on the
+ * caller's client so the answer holds under its locks. Empty when unlinked.
+ */
+export async function getLinkedEntryIdsWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  entryId: string
+): Promise<Set<string>> {
+  const res = (await client.query(
+    `SELECT s.id
+     FROM exercise_entries e
+     JOIN exercise_entries s
+       ON s.user_id = e.user_id
+      AND s.calorie_link_id = e.calorie_link_id
+      AND s.id <> e.id
+     WHERE e.user_id = $1 AND e.id = $2::uuid`,
+    [userId, entryId]
+  )) as { rows: { id: string }[] };
+  return new Set(res.rows.map((row) => row.id));
+}
+
 // 4. Entry headers, for choosing which activity's telemetry to read.
 export interface ExerciseEntryHeader {
   id: string;

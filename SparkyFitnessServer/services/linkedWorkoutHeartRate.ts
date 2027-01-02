@@ -11,7 +11,9 @@ import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExistingExerciseEntryIds,
   getLinkedEntriesWithoutHeartRate,
+  getLinkedEntryIdsWithClient,
   type LinkedEntryWithoutHeartRate,
+  type TelemetryDbClient,
 } from '../models/workoutTelemetryRepository.js';
 import { describeError } from '../utils/errors.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -143,7 +145,23 @@ async function attachOne(
     undefined,
     source.provider,
     undefined,
-    { onlyIfSessionHasNoHeartRate: true, alsoStoreSeriesFor }
+    {
+      onlyIfSessionHasNoHeartRate: true,
+      alsoStoreSeriesFor,
+      // The link can be cleared or replaced after the readings were picked,
+      // and a filled workout is never filled again.
+      onlyIfConfirmed: async (client) => {
+        const linkedIds = await getLinkedEntryIdsWithClient(
+          client as unknown as TelemetryDbClient,
+          userId,
+          rows[0]!.id
+        );
+        return (
+          linkedIds.size === rows.length &&
+          rows.every((row) => linkedIds.has(row.synced_id))
+        );
+      },
+    }
   );
 }
 
