@@ -10325,7 +10325,8 @@
     "deleteDescription": "Workout presets that use them stay as they are; their exercises just no longer have equipment picked.",
     "loadFailed": "Could not load your fixed weights.",
     "notFound": "Fixed weights not found.",
-    "saveFailed": "Failed to save the fixed weights"
+    "saveFailed": "Failed to save the fixed weights",
+    "deleteFailed": "Failed to delete the fixed weights"
   },
   "presetEquipment": {
     "label": "Equipment",

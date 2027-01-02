@@ -80,6 +80,17 @@ const FixedWeightForm: React.FC<{
     });
   };
 
+  const handleDeleteError = (error: unknown) => {
+    addLog('Failed to delete fixed weights', 'ERROR', [String(error)]);
+    Toast.show({
+      type: 'error',
+      text1: t('fixedWeights.deleteFailed', {
+        defaultValue: 'Failed to delete the fixed weights',
+      }),
+      text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
+    });
+  };
+
   const handleSave = async () => {
     if (cannotSave || isBusy || !saveGuard.tryEnter()) return;
     const data = { name: name.trim(), weight_stack: stack };
@@ -119,7 +130,7 @@ const FixedWeightForm: React.FC<{
           onPress: () =>
             deleteMutation.mutate(item.id, {
               onSuccess: onDone,
-              onError: handleError,
+              onError: handleDeleteError,
             }),
         },
       ]

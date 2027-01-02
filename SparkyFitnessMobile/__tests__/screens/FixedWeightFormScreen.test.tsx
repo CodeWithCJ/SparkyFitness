@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react-native';
+import Toast from 'react-native-toast-message';
 import type { GymMachineResponse } from '@workspace/shared';
 import FixedWeightFormScreen from '../../src/screens/FixedWeightFormScreen';
 import { useGymMachines } from '../../src/hooks/useGymMachines';
@@ -135,6 +136,13 @@ describe('FixedWeightFormScreen', () => {
     fireEvent.press(screen.getByText('Delete'));
     expect(alert).toHaveBeenCalled();
     expect(mockDelete).not.toHaveBeenCalled();
+
+    // A failed delete says so, not that saving failed.
+    alert.mock.calls[0]?.[2]?.[1]?.onPress?.();
+    mockDelete.mock.calls[0]?.[1].onError(new Error('offline'));
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ text1: 'Failed to delete the fixed weights' })
+    );
     alert.mockRestore();
   });
 });
