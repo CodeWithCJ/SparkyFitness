@@ -12,6 +12,7 @@ import TandoorService from '../integrations/tandoor/tandoorService.js';
 import NorishService from '../integrations/norish/norishService.js';
 import { foodProviderPolicyFor } from '../utils/foodProviderPolicy.js';
 import { toProviderImagePath } from '../utils/foodProviderImagePath.js';
+import { ProviderNotConfiguredError } from '../utils/errors.js';
 
 /**
  * Points a recipe's pictures at the server route (#4031) when they sit on the
@@ -301,7 +302,9 @@ async function searchMealieFoods(
   page = 1
 ) {
   if (!baseUrl || !apiKey)
-    throw new Error('Mealie server URL and API key are required.');
+    throw new ProviderNotConfiguredError(
+      'Mealie server URL and API key are required.'
+    );
   log(
     'debug',
     `searchMealieFoods: query: ${query}, baseUrl: ${baseUrl}, apiKey: ${apiKey ? '***' : 'none'}, userId: ${userId}, providerId: ${providerId}, page: ${page}`
@@ -344,7 +347,9 @@ async function getMealieFoodDetails(
   signal?: AbortSignal
 ) {
   if (!baseUrl || !apiKey)
-    throw new Error('Mealie server URL and API key are required.');
+    throw new ProviderNotConfiguredError(
+      'Mealie server URL and API key are required.'
+    );
   log(
     'debug',
     `getMealieFoodDetails: slug: ${slug}, baseUrl: ${baseUrl}, apiKey: ${apiKey ? '***' : 'none'}, userId: ${userId}, providerId: ${providerId}`

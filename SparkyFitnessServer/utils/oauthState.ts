@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { log } from '../config/logging.js';
+import { ProviderNotConfiguredError } from './errors.js';
 
 /**
  * Server-issued, single-use OAuth `state` nonces for external provider linking.
@@ -176,12 +177,12 @@ export async function persistOAuthState(
 
   const row = result.rows[0] as Omit<IssuedOAuthState, 'state'> | undefined;
   if (!row) {
-    throw new Error(
+    throw new ProviderNotConfiguredError(
       `${params.providerType} client credentials not found for user.`
     );
   }
   if (!row.encrypted_app_id || !row.app_id_iv || !row.app_id_tag) {
-    throw new Error(
+    throw new ProviderNotConfiguredError(
       `${params.providerType} client credentials are not configured for user.`
     );
   }

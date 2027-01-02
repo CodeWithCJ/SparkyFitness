@@ -5,6 +5,7 @@ import {
 } from '../../utils/outboundUrlPolicy.js';
 import { toStoredTotalCarbs } from '@workspace/shared';
 import { mapStandardNutrientsByCode } from '../../utils/standardNutrientCodes.js';
+import { ValidationError } from '../../utils/errors.js';
 
 const guardedFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
 
@@ -303,7 +304,9 @@ export async function getLivsmedelsverketFoodDetails(
 ): Promise<LivsmedelsverketMappedFood> {
   const nummer = parseInt(externalId, 10);
   if (!Number.isFinite(nummer)) {
-    throw new Error(`Invalid Livsmedelsverket food nummer: ${externalId}`);
+    throw new ValidationError(
+      `Invalid Livsmedelsverket food nummer: ${externalId}`
+    );
   }
 
   const sprakCode = resolveSprakCode(language);
@@ -334,8 +337,11 @@ export async function getLivsmedelsverketFoodDetails(
   ]);
 
   if (!foodRes.ok) {
-    throw new Error(
-      `Failed to fetch Livsmedelsverket food ${nummer}: HTTP ${foodRes.status}`
+    throw Object.assign(
+      new Error(
+        `Failed to fetch Livsmedelsverket food ${nummer}: HTTP ${foodRes.status}`
+      ),
+      { status: foodRes.status === 404 ? 404 : 502 }
     );
   }
 
@@ -343,8 +349,11 @@ export async function getLivsmedelsverketFoodDetails(
 
   if (!nutrientsRes.ok) {
     const errorBody = await nutrientsRes.text().catch(() => '');
-    throw new Error(
-      `Failed to fetch nutrients for Livsmedelsverket food ${nummer}: HTTP ${nutrientsRes.status}: ${errorBody.slice(0, 200)}`
+    throw Object.assign(
+      new Error(
+        `Failed to fetch nutrients for Livsmedelsverket food ${nummer}: HTTP ${nutrientsRes.status}: ${errorBody.slice(0, 200)}`
+      ),
+      { status: 502 }
     );
   }
 

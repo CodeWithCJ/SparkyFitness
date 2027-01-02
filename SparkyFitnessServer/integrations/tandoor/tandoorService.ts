@@ -3,6 +3,7 @@ import {
   type AiNetworkPolicy,
   createGuardedFetch,
 } from '../../utils/outboundUrlPolicy.js';
+import { ProviderNotConfiguredError } from '../../utils/errors.js';
 
 // Admins (allowPrivateNetwork) keep plain fetch — identical to the prior
 // behavior. Non-admins get the guarded fetch (private-address lookup guard +
@@ -216,7 +217,7 @@ class TandoorService {
     networkPolicy?: AiNetworkPolicy
   ) {
     if (!baseUrl) {
-      throw new Error('Tandoor baseUrl not provided.');
+      throw new ProviderNotConfiguredError('Tandoor baseUrl not provided.');
     }
     if (!baseUrl.startsWith('http://') && !baseUrl.startsWith('https://')) {
       this.baseUrl = `https://${baseUrl}`;

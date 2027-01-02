@@ -14,7 +14,7 @@ import {
   syncClaimTarget,
   startProviderSync,
 } from '../services/providerSyncClaim.js';
-import { publicErrorMessage } from '../utils/errors.js';
+import { authorizeErrorStatus, publicErrorMessage } from '../utils/errors.js';
 const router = express.Router();
 
 // A sync can cover a year. The limit stops one account from repeating that
@@ -86,7 +86,7 @@ router.get(
     } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       log('error', `Error initiating Polar authorization: ${error.message}`);
-      res.status(500).json({
+      res.status(authorizeErrorStatus(error)).json({
         message: 'Error initiating Polar authorization',
         error: publicErrorMessage(error),
       });

@@ -16,7 +16,7 @@ import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
 } from '../services/providerSyncClaim.js';
-import { publicErrorMessage } from '../utils/errors.js';
+import { authorizeErrorStatus, publicErrorMessage } from '../utils/errors.js';
 import { validateSyncDateRange } from '../utils/syncDateRange.js';
 import { OAuthStateError } from '../utils/oauthState.js';
 const router = express.Router();
@@ -106,7 +106,7 @@ router.get(
         'error',
         `Error initiating Huawei Health authorization: ${(error as Error).message}`
       );
-      res.status(500).json({
+      res.status(authorizeErrorStatus(error)).json({
         message: 'Error initiating Huawei Health authorization',
         error: publicErrorMessage(error),
       });

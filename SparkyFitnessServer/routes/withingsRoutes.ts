@@ -7,7 +7,7 @@ import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.j
 import withingsServiceCentral from '../services/withingsService.js';
 import requireSelfActor from '../middleware/requireSelfMiddleware.js';
 import { OAuthStateError } from '../utils/oauthState.js';
-import { describeError } from '../utils/errors.js';
+import { authorizeErrorStatus, describeError } from '../utils/errors.js';
 import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
@@ -49,7 +49,7 @@ router.get(
         'error',
         `Error initiating Withings authorization: ${describeError(error)}`
       );
-      res.status(500).json({
+      res.status(authorizeErrorStatus(error)).json({
         message: 'Error initiating Withings authorization',
       });
     }

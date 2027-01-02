@@ -2970,7 +2970,9 @@ async function getMostRecentMeasurement(
 ) {
   // SECURITY: Whitelist allowed measurement columns to prevent SQL injection via dynamic column names
   if (!ALLOWED_CHECK_IN_COLUMNS.includes(measurementType)) {
-    throw new Error(`Invalid measurement type requested: ${measurementType}`);
+    throw new ValidationError(
+      `Invalid measurement type requested: ${measurementType}`
+    );
   }
   const client = await getClient(userId); // User-specific operation
   try {
