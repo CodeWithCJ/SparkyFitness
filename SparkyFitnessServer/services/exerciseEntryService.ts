@@ -473,6 +473,15 @@ async function attachWatchTelemetryToExerciseEntry(
     onlyIfConfirmed?: (client: PoolClient) => Promise<boolean>;
     /** Fail the whole write when the series cannot be stored. */
     requireHeartRateSeries?: boolean;
+    /**
+     * Other entries of the same workout (the synced copy of a linked one) that
+     * keep a tagged copy of the series. Storing it for this entry replaces the
+     * untagged readings their own charts are drawn from.
+     */
+    alsoStoreSeriesFor?: readonly {
+      exerciseEntryId: string;
+      hrSamples: HeartRateSampleRequest[];
+    }[];
   } = {}
 ): Promise<boolean> {
   // Fail closed: family/delegate diary *read* can SELECT another user's
@@ -572,17 +581,23 @@ async function attachWatchTelemetryToExerciseEntry(
     hrSamples && hrSamples.length > 0 ? await loadUserTimezone(userId) : 'UTC';
   const onHrAccepted =
     hrSamples && hrSamples.length > 0
-      ? (client: PoolClient) =>
-          storeHeartRateSeries(
-            client,
-            timezone,
-            userId,
-            actingUserId,
-            exerciseEntryId,
-            hrSamples,
-            seriesSource,
-            options.requireHeartRateSeries === true
-          )
+      ? async (client: PoolClient) => {
+          for (const series of [
+            { exerciseEntryId, hrSamples },
+            ...(options.alsoStoreSeriesFor ?? []),
+          ]) {
+            await storeHeartRateSeries(
+              client,
+              timezone,
+              userId,
+              actingUserId,
+              series.exerciseEntryId,
+              series.hrSamples,
+              seriesSource,
+              options.requireHeartRateSeries === true
+            );
+          }
+        }
       : undefined;
   const lockedChecks: [
     boolean?,

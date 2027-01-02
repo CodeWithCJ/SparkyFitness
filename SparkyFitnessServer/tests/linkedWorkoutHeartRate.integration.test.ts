@@ -160,14 +160,29 @@ describe.runIf(RUN)('linked workout heart rate (PostgreSQL)', () => {
 
   it('fills a ride with no start time, once', async () => {
     const ride = await insertEntry('sparky', null, await insertSession());
+    const synced = await insertGoogleRide();
     await setCalorieLink(userId, userId, ride, {
-      synced_entry_id: await insertGoogleRide(),
+      synced_entry_id: synced,
       resolution: 'sparkyfitness',
     });
 
     const range = { startDate: DAY, endDate: DAY };
     expect(await attachHeartRateToLinkedWorkouts(userId, range)).toBe(1);
     expect(await averages([ride])).toEqual([120]);
+    // Both copies can draw their chart: 12:16 to 12:29, a reading a minute.
+    const tagged = await db.query(
+      `SELECT s ->> 'ex' AS ex, count(*)::int AS readings
+       FROM public.health_metric_samples, jsonb_array_elements(samples) s
+       WHERE user_id = $1 AND s ->> 'ex' IS NOT NULL
+       GROUP BY 1`,
+      [userId]
+    );
+    expect(new Map(tagged.rows.map((row) => [row.ex, row.readings]))).toEqual(
+      new Map([
+        [ride, 14],
+        [synced, 14],
+      ])
+    );
     expect(await attachHeartRateToLinkedWorkouts(userId, range)).toBe(0);
   });
 });

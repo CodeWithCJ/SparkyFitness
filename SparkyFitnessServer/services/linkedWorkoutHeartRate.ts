@@ -80,9 +80,11 @@ async function attachOne(
   timezone: string,
   rows: readonly LinkedEntryWithoutHeartRate[]
 ): Promise<boolean> {
-  const windows = rows.flatMap(
-    (row) => syncedWorkoutWindow(row, timezone) ?? []
-  );
+  const synced = rows.flatMap((row) => {
+    const span = syncedWorkoutWindow(row, timezone);
+    return span ? [{ id: row.synced_id, span }] : [];
+  });
+  const windows = synced.map((each) => each.span);
   if (windows.length === 0) return false;
   // A synced session of several entries counts as one stretch of time.
   const window = {
@@ -118,6 +120,17 @@ async function attachOne(
     window
   );
   if (!source) return false;
+  // Tagging the readings for the logged workout takes them from the synced one
+  // when its own chart uses them untagged, so that one gets a tagged copy too.
+  const alsoStoreSeriesFor = synced
+    .filter(({ id }) => !taggedIds.has(id.toLowerCase()))
+    .map(({ id, span }) => ({
+      exerciseEntryId: id,
+      hrSamples: source.during.filter(({ t }) => {
+        const ms = Date.parse(t);
+        return ms >= span.startMs && ms <= span.endMs;
+      }),
+    }));
   return exerciseEntryService.attachWatchTelemetryToExerciseEntry(
     userId,
     actingUserId,
@@ -130,7 +143,7 @@ async function attachOne(
     undefined,
     source.provider,
     undefined,
-    { onlyIfSessionHasNoHeartRate: true }
+    { onlyIfSessionHasNoHeartRate: true, alsoStoreSeriesFor }
   );
 }
 

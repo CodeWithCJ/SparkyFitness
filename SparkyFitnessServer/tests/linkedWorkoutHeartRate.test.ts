@@ -145,13 +145,19 @@ describe('attachHeartRateToLinkedWorkouts', () => {
     expect(call[3]).toHaveLength(29);
     expect(call[3]![0]!.t).toBe('2026-12-13T02:00:00.000Z');
     expect(call[9]).toBe('Google Health');
-    expect(call[11]).toEqual({ onlyIfSessionHasNoHeartRate: true });
+    // The synced ride keeps a copy, or its own chart would lose the readings.
+    expect(call[11]).toEqual({
+      onlyIfSessionHasNoHeartRate: true,
+      alsoStoreSeriesFor: [{ exerciseEntryId: SYNCED, hrSamples: call[3] }],
+    });
   });
 
   it('uses readings tagged with the linked workout, not with another one', async () => {
     vi.mocked(getHealthMetricSamples).mockResolvedValue(readings(SYNCED));
     vi.mocked(getExistingExerciseEntryIds).mockResolvedValue(new Set([SYNCED]));
     expect(await link()).toBe(1);
+    // It already has its own tagged readings.
+    expect(attach.mock.calls[0]![11]).toMatchObject({ alsoStoreSeriesFor: [] });
 
     vi.mocked(getHealthMetricSamples).mockResolvedValue(readings(OTHER));
     vi.mocked(getExistingExerciseEntryIds).mockResolvedValue(new Set([OTHER]));
