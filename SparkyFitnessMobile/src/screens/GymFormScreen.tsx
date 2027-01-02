@@ -90,7 +90,12 @@ const GymForm: React.FC<{ gym: GymResponse | null; onDone: () => void }> = ({
       ? ''
       : formatLocalizedNumber(
           Math.round(weightFromKg(gym.max_dumbbell_kg, unit) * 10) / 10,
-          { useGrouping: false, maximumFractionDigits: 1 }
+          {
+            useGrouping: false,
+            maximumFractionDigits: 1,
+            // Latin digits, so the text can be edited and parsed again.
+            numberingSystem: 'latn',
+          }
         );
   const limitText = typedLimit ?? savedLimit;
   // Stops a second press that lands before the first save has shown as busy.
