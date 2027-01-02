@@ -1287,10 +1287,11 @@ export interface LinkedEntryWithoutHeartRate {
  */
 export async function getLinkedEntriesWithoutHeartRate(
   userId: string,
+  actingUserId: string,
   scope: { entryId: string } | { startDate: string; endDate: string }
 ): Promise<LinkedEntryWithoutHeartRate[]> {
   const byEntry = 'entryId' in scope;
-  const client = await getClient(userId);
+  const client = await getClient(actingUserId);
   try {
     const res = (await client.query(
       `SELECT e.id,

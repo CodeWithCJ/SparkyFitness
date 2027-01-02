@@ -146,7 +146,7 @@ export async function attachHeartRateToLinkedWorkouts(
 ): Promise<number> {
   try {
     const linked = (
-      await getLinkedEntriesWithoutHeartRate(userId, scope)
+      await getLinkedEntriesWithoutHeartRate(userId, actingUserId, scope)
     ).filter(
       (row) =>
         isAppLoggedWorkoutSource(row.source) &&

@@ -132,6 +132,11 @@ describe('attachHeartRateToLinkedWorkouts', () => {
 
   it('gives the logged workout the readings during the synced one', async () => {
     expect(await link()).toBe(1);
+    expect(getLinkedEntriesWithoutHeartRate).toHaveBeenCalledWith(
+      USER,
+      'actor-1',
+      { entryId: 'ride-1' }
+    );
     const call = attach.mock.calls[0]!;
     expect(call.slice(0, 3)).toEqual([USER, 'actor-1', 'ride-1']);
     expect(call[3]).toHaveLength(29);
