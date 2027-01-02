@@ -40,7 +40,7 @@ _Press the dumbbell on the Exercise card, search for an exercise, press **Select
 
 The row buttons appear only when they apply: Play needs instructions, Gear needs an exercise of your own, Link needs a copy that could match, and **Add exercises** shows on a synced workout that is not linked. The picture on a row opens a larger view.
 
-Linking a workout you logged yourself, such as a ride or a row, also gives it the heart rate your tracker stored during the synced workout: average, maximum and time in zone. It works for workouts of one exercise that have no heart rate yet. If the readings have not arrived, the next Google Health sync covering that day fills them in. Unlinking keeps the heart rate.
+Linking a workout you logged yourself, such as a ride or a row, also gives it the heart rate your tracker stored during the synced workout: average, maximum and time in zone. It works for workouts of one exercise that have no heart rate yet. If nothing is filled in yet, a later Google Health sync covering that day does it, once your tracker has sent readings up to the end of the workout and at least two from during it. Unlinking keeps the heart rate.
 
 In the mobile app, opening a logged workout that has stored heart rate readings shows them as a graph, with the lowest, average and highest value, above the time in each zone.
 
