@@ -8,6 +8,7 @@ import { authenticate } from '../middleware/authMiddleware.js';
 import workoutPresetService from '../services/workoutPresetService.js';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import { getClientIp } from '../utils/clientIp.js';
+import { textQueryParam } from '../utils/queryParams.js';
 const router = express.Router();
 // Per-IP cap ahead of authentication so static analysis sees the limiter
 // before authorization; authenticated callers also get a per-user write cap.
@@ -198,7 +199,7 @@ router.get('/', authenticate, async (req, res, next) => {
  */
 router.get('/search', authenticate, async (req, res, next) => {
   try {
-    const { searchTerm } = req.query;
+    const searchTerm = textQueryParam(req.query, 'searchTerm');
     // @ts-expect-error TS(2345): Argument of type 'string | ParsedQs | (string | Pa... Remove this comment to see the full error message
     const limit = req.query.limit ? parseInt(req.query.limit, 10) : null;
     const presets = await workoutPresetService.searchWorkoutPresets(

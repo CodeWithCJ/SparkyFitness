@@ -29,6 +29,7 @@ import { canAccessUserData } from '../utils/permissionUtils.js';
 import { clearUserTdeeCache } from '../services/AdaptiveTdeeService.js';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { getClientIp } from '../utils/clientIp.js';
+import { textQueryParam } from '../utils/queryParams.js';
 const router = express.Router();
 // Keep unauthenticated bursts off the routine check-in endpoints.
 const routinesRateLimiter = rateLimit({
@@ -1680,12 +1681,12 @@ router.get(
   authenticate,
   checkPermissionMiddleware('checkin'),
   async (req, res, next) => {
-    const { limit, orderBy, filter, category_id } = req.query; // Extract category_id
+    const { limit, filter, category_id } = req.query; // Extract category_id
     try {
       const entries = await measurementService.getCustomMeasurementEntries(
         req.userId,
         limit,
-        orderBy,
+        textQueryParam(req.query, 'orderBy'),
         // @ts-expect-error TS(2698): Spread types may only be created from object types... Remove this comment to see the full error message
         { ...filter, category_id },
         req.authenticatedUserId ?? req.userId

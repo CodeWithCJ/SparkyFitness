@@ -3,6 +3,7 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { getClientIp } from '../utils/clientIp.js';
+import { ValidationError } from '../utils/errors.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import exerciseStatsService from '../services/exerciseStatsService.js';
 import zone2TrendService from '../services/zone2TrendService.js';
@@ -57,6 +58,21 @@ async function resolveAuthorizedTargetUserId(
   return targetUserId;
 }
 
+/** Parses request input, refusing invalid values with a readable 400. */
+function parseRequest<T extends z.ZodType>(
+  schema: T,
+  input: unknown
+): z.output<T> {
+  const result = schema.safeParse(input);
+  if (result.success) return result.data;
+  throw new ValidationError(
+    result.error.issues
+      .map((issue) => [issue.path.join('.'), issue.message])
+      .map((parts) => parts.filter(Boolean).join(': '))
+      .join(', ')
+  );
+}
+
 const UNIT_SYSTEMS = ['metric', 'imperial'] as const;
 type UnitSystem = (typeof UNIT_SYSTEMS)[number];
 
@@ -100,7 +116,10 @@ router.get('/summary', authenticate, async (req, res, next) => {
     );
     if (!targetUserId) return;
 
-    const parsedQuery = exerciseStatsSummaryQuerySchema.parse(queryParams);
+    const parsedQuery = parseRequest(
+      exerciseStatsSummaryQuerySchema,
+      queryParams
+    );
     const summary = await exerciseStatsService.getExerciseStatsSummary(
       targetUserId,
       parsedQuery
@@ -131,7 +150,10 @@ router.post('/query', authenticate, async (req, res, next) => {
     );
     if (!targetUserId) return;
 
-    const parsedBody = exerciseActivityQueryRequestSchema.parse(req.body);
+    const parsedBody = parseRequest(
+      exerciseActivityQueryRequestSchema,
+      req.body
+    );
     const queryResults = await exerciseStatsService.queryExerciseActivities(
       targetUserId,
       parsedBody
@@ -164,7 +186,7 @@ router.get('/query', authenticate, async (req, res, next) => {
     );
     if (!targetUserId) return;
 
-    const parsedQuery = exerciseActivityQueryRequestSchema.parse({
+    const parsedQuery = parseRequest(exerciseActivityQueryRequestSchema, {
       ...otherQuery,
       page: page ? parseInt(page as string, 10) : 1,
       pageSize: pageSize ? parseInt(pageSize as string, 10) : 20,
