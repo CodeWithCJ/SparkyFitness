@@ -9,6 +9,12 @@ ALTER TABLE public.lab_results ADD COLUMN IF NOT EXISTS clinical_source_key UUID
 CREATE UNIQUE INDEX IF NOT EXISTS lab_results_clinical_source_key_idx
   ON public.lab_results (user_id, clinical_source_key) WHERE clinical_source_key IS NOT NULL;
 
+-- Older clients can send only the timestamp-based identity. Two distinct
+-- observations can share it, so this lookup must not enforce uniqueness.
+ALTER TABLE public.lab_results ADD COLUMN IF NOT EXISTS clinical_timestamp_key UUID;
+CREATE INDEX IF NOT EXISTS lab_results_clinical_timestamp_key_idx
+  ON public.lab_results (user_id, clinical_timestamp_key) WHERE clinical_timestamp_key IS NOT NULL;
+
 -- Older clients could delete the last result without removing the header.
 -- With no retry reservation, remove the header only if no row references it.
 DELETE FROM public.lab_reports p

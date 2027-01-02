@@ -523,6 +523,7 @@ export async function insertResult(
     createdAt: string;
     revision: number;
     clinicalSourceKey?: string;
+    timestampSourceKey?: string;
   },
   aliases?: readonly LabMarkerAliasLookup[]
 ): Promise<LabResultResponse | null> {
@@ -570,11 +571,11 @@ export async function insertResult(
     `INSERT INTO lab_results (
         user_id, marker_key, custom_marker_id, entry_date, value_numeric,
         value_text, unit, ref_range_low, ref_range_high, lab_name, notes,
-        source, created_by_user_id, updated_by_user_id, report_id, report_position, fasting, clinical_source_key
+        source, created_by_user_id, updated_by_user_id, report_id, report_position, fasting, clinical_source_key, clinical_timestamp_key
       ) VALUES (
         $1, $2, $3, $4, $5,
         $6, $7, $8, $9, $10, $11,
-        $12, $13, $13, $14, $15, $16, $17
+        $12, $13, $13, $14, $15, $16, $17, $18
       )
       RETURNING *`,
     [
@@ -595,6 +596,7 @@ export async function insertResult(
       group?.position ?? null,
       data.fasting ?? null,
       group?.clinicalSourceKey ?? null,
+      group?.timestampSourceKey ?? null,
     ]
   );
 
@@ -856,22 +858,35 @@ export function importClinicalLabBatch(
   return withLabWrite(userId, authenticatedUserId, async (client, actor) => {
     let results = data.results;
     if (results.length) {
-      // A preview made by an older client may already have saved the
-      // timestamp-only key. Check it without merging two identified
-      // observations that happen to share the same timestamp.
+      // Older clients send a timestamp-only key. Check it against both
+      // stored forms, but never match two identified rows by timestamp.
       const keys = results.map((row) => row.clinicalSourceKey);
+      const timestampOnly: string[] = [];
       for (const row of results) {
         if (row.timestampSourceKey) keys.push(row.timestampSourceKey);
+        else timestampOnly.push(row.clinicalSourceKey);
       }
-      const existing = await client.query<{ clinical_source_key: string }>(
-        `SELECT clinical_source_key FROM lab_results
-         WHERE user_id=$1 AND clinical_source_key=ANY($2::uuid[])`,
-        [userId, keys]
+      const existing = await client.query<{
+        clinical_source_key: string;
+        clinical_timestamp_key: string | null;
+      }>(
+        `SELECT clinical_source_key, clinical_timestamp_key FROM lab_results
+         WHERE user_id=$1 AND (clinical_source_key=ANY($2::uuid[])
+           OR clinical_timestamp_key=ANY($3::uuid[]))`,
+        [userId, keys, timestampOnly]
       );
       const seen = new Set(existing.rows.map((row) => row.clinical_source_key));
+      const timestamps = new Set(
+        existing.rows.map((row) => row.clinical_timestamp_key)
+      );
       results = results.filter(({ clinicalSourceKey, timestampSourceKey }) => {
         if (seen.has(clinicalSourceKey)) return false;
-        if (timestampSourceKey && seen.has(timestampSourceKey)) return false;
+        if (
+          timestampSourceKey
+            ? seen.has(timestampSourceKey)
+            : timestamps.has(clinicalSourceKey)
+        )
+          return false;
         seen.add(clinicalSourceKey);
         return true;
       });
@@ -948,6 +963,7 @@ async function writeReport(
   data: Omit<ReportInput, 'results'> & {
     results: (ReportInput['results'][number] & {
       clinicalSourceKey?: string;
+      timestampSourceKey?: string;
     })[];
   },
   origin: 'manual' | 'imported'
@@ -1008,6 +1024,7 @@ async function writeReport(
         createdAt: report.created_at,
         revision: report.revision,
         clinicalSourceKey: row.clinicalSourceKey,
+        timestampSourceKey: row.timestampSourceKey,
       },
       aliases
     );

@@ -652,6 +652,65 @@ describe.runIf(hasTestDatabase())('lab report history', () => {
     }
   );
 
+  it('matches timestamp-only retries after correction until the last same-time observation is deleted', async () => {
+    const { executeClinicalImport, previewClinicalRecord } =
+      await import('../services/clinicalRecordIngestionService.js');
+    const user = await owner();
+    const other = await owner();
+    const sample = (id: string) =>
+      previewClinicalRecord(
+        clinicalXml('20261127070000', id),
+        'glucose.xml',
+        'UTC'
+      ).labs[0]!;
+    const older = { ...sample('A'), sourceObservationKey: undefined };
+    const file = randomUUID();
+    const submit = (id: string) =>
+      executeClinicalImport(user, {
+        labs: [sample(id)],
+        labFileId: file,
+        clientRequestId: randomUUID(),
+      });
+    const oldClient = (target: string, key = randomUUID()) =>
+      executeClinicalImport(
+        target,
+        clinicalImportExecuteRequestSchema.parse({
+          labs: [older],
+          clientRequestId: key,
+        })
+      );
+    const correct = async (id: string) => {
+      const saved = await submit(id);
+      expect(saved).toMatchObject({ labsImported: 1, errors: [] });
+      const report = await getLabReport(user, saved.labReportId!);
+      const row = report!.results[0]!;
+      expect(row).not.toHaveProperty('clinical_timestamp_key');
+      await updateLabResult(user, row.id, { value_numeric: 98 });
+      return saved.labReportId!;
+    };
+    const skipped = { labsImported: 0, labsDuplicateSkipped: 1, errors: [] };
+    const first = await correct('A');
+    expect(await oldClient(user, file)).toMatchObject(skipped);
+    expect(
+      (await listLabResults(user, { limit: 10 })).map((r) => r.value_numeric)
+    ).toEqual([98]);
+    expect(await oldClient(other, file)).toMatchObject({
+      labsImported: 1,
+      errors: [],
+    });
+    const second = await correct('B');
+    await deleteLabReport(user, first, 2);
+    expect(await oldClient(user)).toMatchObject(skipped);
+    await deleteLabReport(user, second, 2);
+    const delayed = await oldClient(user, file);
+    expect(delayed.labsImported).toBe(0);
+    expect(delayed.errors).toHaveLength(1);
+    expect(await oldClient(user)).toMatchObject({
+      labsImported: 1,
+      errors: [],
+    });
+  });
+
   it.each([true, false])(
     'prefers the identified sample across the batch boundary (older first %s)',
     async (olderFirst) => {
