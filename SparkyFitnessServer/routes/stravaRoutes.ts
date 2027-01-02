@@ -10,7 +10,7 @@ import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
 } from '../services/providerSyncClaim.js';
-import { publicErrorMessage } from '../utils/errors.js';
+import { authorizeErrorStatus, publicErrorMessage } from '../utils/errors.js';
 import { OAuthStateError } from '../utils/oauthState.js';
 import { validateSyncDateRange } from '../utils/syncDateRange.js';
 const router = express.Router();
@@ -42,7 +42,9 @@ router.get('/authorize', requireSelfActor, async (req, res) => {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       `[stravaRoutes] Error getting authorization URL: ${error.message}`
     );
-    res.status(500).json({ error: publicErrorMessage(error) });
+    res
+      .status(authorizeErrorStatus(error))
+      .json({ error: publicErrorMessage(error) });
   }
 });
 /**

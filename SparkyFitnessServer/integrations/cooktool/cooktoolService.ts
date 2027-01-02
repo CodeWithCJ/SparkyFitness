@@ -19,6 +19,7 @@ import type {
   MappedProviderFood,
   StandardNutrientField,
 } from '../foodProviders/per100gMapper.js';
+import { ValidationError } from '../../utils/errors.js';
 
 export const COOKTOOL_DEFAULT_BASE_URL = 'https://api.cooktool.org/api/v1';
 
@@ -295,7 +296,9 @@ export async function getCookToolDetails(
     return mapped;
   }
 
-  throw new Error(`Unsupported CookTool external ID format: ${externalId}`);
+  throw new ValidationError(
+    `Unsupported CookTool external ID format: ${externalId}`
+  );
 }
 
 export const cooktoolAdapter: FoodProviderAdapter = {

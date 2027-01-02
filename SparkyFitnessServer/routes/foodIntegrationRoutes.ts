@@ -22,6 +22,7 @@ import {
   getUsdaFoodDetails,
   searchUsdaFoodsByBarcode,
 } from '../integrations/usda/usdaService.js';
+import { searchFatSecretByBarcode } from '../integrations/fatsecret/fatsecretService.js';
 import {
   startCnfImport,
   getCnfImportStatus,
@@ -92,6 +93,7 @@ import {
   deleteCiqualCatalog,
 } from '../services/ciqualBulkImportService.js';
 import { registerCatalogAdminRoutes } from './foodCatalogAdminRoutes.js';
+import { ProviderNotConfiguredError } from '../utils/errors.js';
 
 const cnfUpload = multer({
   storage: multer.memoryStorage(),
@@ -157,11 +159,12 @@ router.use('/fatsecret', authenticate, async (req, res, next) => {
     );
     if (
       !providerDetails ||
+      providerDetails.provider_type !== 'fatsecret' ||
       !providerDetails.app_id ||
       !providerDetails.app_key
     ) {
       return next(
-        new Error(
+        new ProviderNotConfiguredError(
           'Failed to retrieve FatSecret API keys. Please check provider configuration.'
         )
       );
@@ -195,11 +198,12 @@ router.use('/mealie', authenticate, async (req, res, next) => {
     );
     if (
       !providerDetails ||
+      providerDetails.provider_type !== 'mealie' ||
       !providerDetails.base_url ||
       !providerDetails.app_key
     ) {
       return next(
-        new Error(
+        new ProviderNotConfiguredError(
           'Failed to retrieve Mealie API keys or base URL. Please check provider configuration.'
         )
       );
@@ -237,11 +241,12 @@ router.use('/tandoor', authenticate, async (req, res, next) => {
     );
     if (
       !providerDetails ||
+      providerDetails.provider_type !== 'tandoor' ||
       !providerDetails.base_url ||
       !providerDetails.app_key
     ) {
       return next(
-        new Error(
+        new ProviderNotConfiguredError(
           'Failed to retrieve Tandoor API keys or base URL. Please check provider configuration.'
         )
       );
@@ -258,7 +263,7 @@ router.use('/tandoor', authenticate, async (req, res, next) => {
         maybeKey.includes('/api/'))
     ) {
       return next(
-        new Error(
+        new ProviderNotConfiguredError(
           'Tandoor provider configuration appears to have a URL in the app_key field. Please set the actual Tandoor API token (e.g. tda_...) as the provider app_key.'
         )
       );
@@ -294,9 +299,13 @@ router.use('/norish', authenticate, async (req, res, next) => {
       // @ts-expect-error TS(2339): Property 'providerId' does not exist on type 'Requ... Remove this comment to see the full error message
       req.providerId
     );
-    if (!providerDetails || !providerDetails.app_key) {
+    if (
+      !providerDetails ||
+      providerDetails.provider_type !== 'norish' ||
+      !providerDetails.app_key
+    ) {
       return next(
-        new Error(
+        new ProviderNotConfiguredError(
           'Failed to retrieve Norish API keys. Please check provider configuration.'
         )
       );
@@ -325,9 +334,13 @@ router.use('/usda', authenticate, async (req, res, next) => {
       req.authenticatedUserId,
       providerId
     );
-    if (!providerDetails || !providerDetails.app_key) {
+    if (
+      !providerDetails ||
+      providerDetails.provider_type !== 'usda' ||
+      !providerDetails.app_key
+    ) {
       return next(
-        new Error(
+        new ProviderNotConfiguredError(
           'Failed to retrieve USDA API key. Please check provider configuration.'
         )
       );
@@ -477,8 +490,7 @@ router.get(
       return res.status(400).json({ error: 'Missing barcode' });
     }
     try {
-      // @ts-expect-error TS(2339): Property 'searchFatSecretByBarcode' does not exist... Remove this comment to see the full error message
-      const data = await foodService.searchFatSecretByBarcode(
+      const data = await searchFatSecretByBarcode(
         barcode,
         clientId,
         clientSecret

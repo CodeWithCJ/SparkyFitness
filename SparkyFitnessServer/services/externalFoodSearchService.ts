@@ -29,6 +29,7 @@ export {
   VALID_PROVIDER_TYPES,
   isValidProviderType,
 } from '../constants/foodProviders.js';
+import { ProviderNotConfiguredError } from '../utils/errors.js';
 export type { ProviderType } from '../constants/foodProviders.js';
 
 export interface ProviderCredentials {
@@ -122,6 +123,12 @@ export async function resolveProviderCredentials(
     throw Object.assign(new Error('Provider not found or is inactive'), {
       status: 400,
     });
+  }
+
+  if (details.provider_type !== providerType) {
+    throw new ProviderNotConfiguredError(
+      `The selected provider is not a ${providerType} provider.`
+    );
   }
 
   // Guard against Tandoor misconfiguration where app_key contains a URL

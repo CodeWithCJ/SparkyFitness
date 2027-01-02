@@ -11,6 +11,16 @@ export class UnknownLabMarkerError extends ValidationError {
   }
 }
 
+/** The stored provider cannot serve the request until its settings are fixed. */
+export class ProviderNotConfiguredError extends Error {
+  readonly status = 400;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProviderNotConfiguredError';
+  }
+}
+
 export class DiarySelectionChangedError extends Error {
   readonly statusCode = 409;
 
@@ -111,6 +121,14 @@ export function publicErrorMessage(
   if (isInternalError(error)) return fallback;
   const message = (error as { message?: unknown } | null | undefined)?.message;
   return typeof message === 'string' && message ? message : fallback;
+}
+
+/**
+ * The status for a failed authorize request. Only our own configuration error
+ * sets it: an upstream error's 401 must not read as an expired session.
+ */
+export function authorizeErrorStatus(error: unknown): number {
+  return error instanceof ProviderNotConfiguredError ? error.status : 500;
 }
 
 // A thrown value only has to be renderable, not an Error, and `error.message`

@@ -21,7 +21,7 @@ import {
   syncClaimTarget,
   startProviderSync,
 } from '../services/providerSyncClaim.js';
-import { publicErrorMessage } from '../utils/errors.js';
+import { authorizeErrorStatus, publicErrorMessage } from '../utils/errors.js';
 import { validateSyncDateRange } from '../utils/syncDateRange.js';
 
 const router = express.Router();
@@ -84,7 +84,7 @@ router.get(
       }
       const message = error instanceof Error ? error.message : String(error);
       log('error', `Error initiating COROS authorization: ${message}`);
-      res.status(500).json({
+      res.status(authorizeErrorStatus(error)).json({
         message: 'Error initiating COROS authorization',
         error: publicErrorMessage(error),
       });

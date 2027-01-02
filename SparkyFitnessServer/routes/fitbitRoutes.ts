@@ -10,7 +10,7 @@ import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
 } from '../services/providerSyncClaim.js';
-import { publicErrorMessage } from '../utils/errors.js';
+import { authorizeErrorStatus, publicErrorMessage } from '../utils/errors.js';
 import { validateSyncDateRange } from '../utils/syncDateRange.js';
 import { OAuthStateError } from '../utils/oauthState.js';
 const router = express.Router();
@@ -44,7 +44,7 @@ router.get(
     } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       log('error', `Error initiating Fitbit authorization: ${error.message}`);
-      res.status(500).json({
+      res.status(authorizeErrorStatus(error)).json({
         message: 'Error initiating Fitbit authorization',
         error: publicErrorMessage(error),
       });

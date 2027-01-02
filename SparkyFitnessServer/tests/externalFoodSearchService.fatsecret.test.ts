@@ -336,6 +336,7 @@ describe('searchProviderFoods FatSecret ranking', () => {
   it('enriches the results that rank first, not the first five FatSecret returned', async () => {
     mockGetProviderDetails.mockResolvedValue({
       is_active: true,
+      provider_type: 'fatsecret',
       app_id: 'app_id',
       app_key: 'app_key',
     } as never);

@@ -270,8 +270,9 @@ export async function getSwissFoodDetails(
     });
 
     if (!response.ok) {
-      throw new Error(
-        `Swiss Food Details API returned status ${response.status}`
+      throw Object.assign(
+        new Error(`Swiss Food Details API returned status ${response.status}`),
+        { status: response.status === 404 ? 404 : 502 }
       );
     }
 

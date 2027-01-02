@@ -15,6 +15,7 @@ import {
   parseMultipartBody,
   removeOrphanedImages,
 } from '../middleware/imageUpload.js';
+import { textQueryParam } from '../utils/queryParams.js';
 const router = express.Router();
 const mealUpdateRateLimiter = createUserRateLimiter(60, 60_000);
 const mealCreateRateLimiter = createUserRateLimiter(60, 60_000);
@@ -472,9 +473,11 @@ router.post(
  */
 router.get('/', authenticate, async (req, res, next) => {
   try {
-    const { filter, search } = req.query;
-    // @ts-expect-error TS(2339): Property 'userId' does not exist on type 'Request<... Remove this comment to see the full error message
-    const meals = await mealService.getMeals(req.userId, filter, search);
+    const meals = await mealService.getMeals(
+      req.userId,
+      textQueryParam(req.query, 'filter'),
+      textQueryParam(req.query, 'search')
+    );
     res.status(200).json(meals);
   } catch (error) {
     log('error', 'Error getting meals:', error);
@@ -567,7 +570,7 @@ router.get('/top', authenticate, async (req, res, next) => {
  */
 router.get('/search', authenticate, async (req, res, next) => {
   try {
-    const { searchTerm } = req.query;
+    const searchTerm = textQueryParam(req.query, 'searchTerm');
     if (!searchTerm) {
       return res.status(400).json({ error: 'Search term is required.' });
     }

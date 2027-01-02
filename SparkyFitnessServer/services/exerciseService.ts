@@ -1395,7 +1395,7 @@ async function searchExternalExercises(
         ),
       }));
     } else {
-      throw new Error(
+      throw new ValidationError(
         `Unsupported external exercise provider: ${providerType}`
       );
     }

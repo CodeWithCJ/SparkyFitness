@@ -5,6 +5,7 @@ import {
   normalizeServingUnit,
 } from '../../utils/foodUtils.js';
 import { detailCache } from '../foodProviders/detailCache.js';
+import { ValidationError } from '../../utils/errors.js';
 // Scale a per-100g map of provider nutrient values to a variant's serving and
 // round to keep small micronutrient values (e.g. 18 mg magnesium) meaningful.
 function scaleProviderNutrients(
@@ -297,7 +298,7 @@ async function getUsdaFoodDetails(
       !Number.isSafeInteger(numericFdcId) ||
       String(numericFdcId) !== rawFdcId
     ) {
-      throw new Error(`Invalid USDA FDC ID: ${String(fdcId)}`);
+      throw new ValidationError(`Invalid USDA FDC ID: ${String(fdcId)}`);
     }
     const detailsUrl = new URL(`food/${numericFdcId}`, `${USDA_API_BASE_URL}/`);
     if (apiKey) detailsUrl.searchParams.set('api_key', apiKey);

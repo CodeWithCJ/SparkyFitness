@@ -18,6 +18,7 @@ import { log } from '../config/logging.js';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import { createResponseAbortSignal } from '../utils/responseAbortSignal.js';
 import { ValidationError } from '../utils/errors.js';
+import { listQueryParam, textQueryParam } from '../utils/queryParams.js';
 import {
   imageFileFilter,
   verifyUploadedImageFile,
@@ -352,36 +353,19 @@ async function cleanupUploadedFiles(files: any): Promise<void> {
  *         description: Server error.
  */
 router.get('/', authenticate, async (req, res, next) => {
-  const {
-    searchTerm,
-    categoryFilter,
-    ownershipFilter,
-    equipmentFilter,
-    muscleGroupFilter,
-    currentPage,
-    itemsPerPage,
-  } = req.query;
-  const equipmentFilterArray = equipmentFilter
-    ? // @ts-expect-error TS(2339): Property 'split' does not exist on type 'string | ... Remove this comment to see the full error message
-      equipmentFilter.split(',')
-    : [];
-  const muscleGroupFilterArray = muscleGroupFilter
-    ? // @ts-expect-error TS(2339): Property 'split' does not exist on type 'string | ... Remove this comment to see the full error message
-      muscleGroupFilter.split(',')
-    : [];
   try {
     const { exercises, totalCount } =
       await exerciseService.getExercisesWithPagination(
         req.userId,
 
         req.userId,
-        queryString(searchTerm),
-        queryString(categoryFilter),
-        queryString(ownershipFilter),
-        equipmentFilterArray,
-        muscleGroupFilterArray,
-        queryString(currentPage),
-        queryString(itemsPerPage)
+        textQueryParam(req.query, 'searchTerm'),
+        textQueryParam(req.query, 'categoryFilter'),
+        textQueryParam(req.query, 'ownershipFilter'),
+        listQueryParam(req.query, 'equipmentFilter'),
+        listQueryParam(req.query, 'muscleGroupFilter'),
+        queryString(req.query.currentPage),
+        queryString(req.query.itemsPerPage)
       );
     res.status(200).json({ exercises, totalCount });
   } catch (error) {
@@ -574,24 +558,15 @@ router.get('/top', authenticate, async (req, res, next) => {
  *         description: Server error.
  */
 router.get('/search', authenticate, async (req, res, next) => {
-  const { searchTerm, equipmentFilter, muscleGroupFilter } = req.query;
-  const equipmentFilterArray = equipmentFilter
-    ? // @ts-expect-error TS(2339): Property 'split' does not exist on type 'string | ... Remove this comment to see the full error message
-      equipmentFilter.split(',')
-    : [];
-  const muscleGroupFilterArray = muscleGroupFilter
-    ? // @ts-expect-error TS(2339): Property 'split' does not exist on type 'string | ... Remove this comment to see the full error message
-      muscleGroupFilter.split(',')
-    : [];
   // Allow broad search for internal exercises even if searchTerm and filters are empty
   try {
     const exercises = await exerciseService.searchExercises(
       req.userId,
-      queryString(searchTerm),
+      textQueryParam(req.query, 'searchTerm'),
 
       req.userId,
-      equipmentFilterArray,
-      muscleGroupFilterArray
+      listQueryParam(req.query, 'equipmentFilter'),
+      listQueryParam(req.query, 'muscleGroupFilter')
     );
     res.status(200).json(exercises);
   } catch (error) {
@@ -1844,10 +1819,10 @@ router.get(
     }
     try {
       const garminDetails =
-        // @ts-expect-error TS(2339): Property 'getGarminActivityDetailsByExerciseEntryI... Remove this comment to see the full error message
-        await exerciseService.getGarminActivityDetailsByExerciseEntryId(
+        await exerciseService.getActivityDetailsByExerciseEntryIdAndProvider(
           req.userId,
-          exerciseEntryId
+          exerciseEntryId,
+          'garmin'
         );
       if (!garminDetails) {
         return res.status(404).json({

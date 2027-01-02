@@ -3,6 +3,7 @@ import {
   createGuardedFetch,
   PUBLIC_ONLY_AI_NETWORK_POLICY,
 } from '../../utils/outboundUrlPolicy.js';
+import { ValidationError } from '../../utils/errors.js';
 
 const guardedFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -422,7 +423,7 @@ export async function getCanadianNutrientFoodDetails(
 ): Promise<CnfFoodDetail> {
   const foodCode = parseInt(externalId, 10);
   if (!Number.isFinite(foodCode)) {
-    throw new Error(`Invalid foodCode: ${externalId}`);
+    throw new ValidationError(`Invalid foodCode: ${externalId}`);
   }
 
   const queryLang = resolveLanguage(language);

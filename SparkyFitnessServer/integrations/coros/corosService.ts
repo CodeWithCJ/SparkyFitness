@@ -15,6 +15,7 @@ import {
   corosIssuerFromMcpUrl,
 } from './corosConstants.js';
 import type { CorosToolCallResult } from './corosMcpText.js';
+import { ProviderNotConfiguredError } from '../../utils/errors.js';
 
 export class CorosRedirectUriError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -157,7 +158,9 @@ export async function getAuthorizationUrl(
       | { id: string; base_url: string | null; provider_type: string }
       | undefined;
     if (!row) {
-      throw new Error('COROS provider record not found for user');
+      throw new ProviderNotConfiguredError(
+        'COROS provider record not found for user'
+      );
     }
 
     const mcpUrl = resolveCorosMcpUrl(row.base_url);
