@@ -1,3 +1,4 @@
+import '@testing-library/jest-dom';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import type { GymMachineResponse, ShoeResponse } from '@workspace/shared';
 import { renderWithClient } from '../test-utils';
@@ -349,6 +350,76 @@ describe('Shoes page', () => {
       expect(
         screen.queryAllByRole('button', { name: /open menu/i })
       ).toHaveLength(0);
+    });
+
+    describe('fixed weights', () => {
+      const rack = (overrides: Partial<GymMachineResponse> = {}) =>
+        machine({
+          id: 'rack-1',
+          kind: 'fixed_weight',
+          name: 'Dumbbells rack 1',
+          label: null,
+          weight_stack: {
+            unit: 'kg',
+            ranges: [{ from: 7.5, step: 2.5, to: 50 }],
+            add_ons: [],
+          },
+          ...overrides,
+        });
+
+      it('lists them in their own section, not among the machines', () => {
+        mockMachines = [rack()];
+        renderWithClient(<EquipmentManager />);
+        expect(screen.getByText('Dumbbells rack 1')).toBeTruthy();
+        expect(screen.getByText('7.5–50 kg')).toBeTruthy();
+        expect(screen.getByText(/No machines yet/)).toBeTruthy();
+      });
+
+      it('saves a new set only once it has a name and weights', async () => {
+        mockCreateMachine.mockResolvedValue({ id: 'rack-new' });
+        renderWithClient(<EquipmentManager />);
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Add fixed weights' })
+        );
+        fireEvent.change(screen.getByLabelText('Name'), {
+          target: { value: ' Kettlebells ' },
+        });
+        const save = screen.getByRole('button', { name: 'Save' });
+        expect(save).toBeDisabled();
+        for (const [field, value] of [
+          ['From', '8'],
+          ['Step', '4'],
+          ['To', '32'],
+        ]) {
+          fireEvent.change(screen.getByLabelText(`Range 1: ${field}`), {
+            target: { value },
+          });
+        }
+        expect(screen.queryByText('Add-on weights')).toBeNull();
+        fireEvent.click(save);
+        await waitFor(() =>
+          expect(mockCreateMachine).toHaveBeenCalledWith({
+            kind: 'fixed_weight',
+            name: 'Kettlebells',
+            weight_stack: {
+              unit: 'kg',
+              ranges: [{ from: 8, step: 4, to: 32 }],
+              add_ons: [],
+            },
+          })
+        );
+      });
+
+      it('asks before deleting a set', () => {
+        mockMachines = [rack()];
+        renderWithClient(<EquipmentManager />);
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Delete Dumbbells rack 1' })
+        );
+        expect(mockDeleteMachine).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+        expect(mockDeleteMachine).toHaveBeenCalledWith('rack-1');
+      });
     });
 
     describe('machine photo', () => {

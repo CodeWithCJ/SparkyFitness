@@ -161,7 +161,7 @@ const WorkoutPlaybackExercisesList = ({
                   <h3 className="truncate text-sm font-medium">
                     {exercise.exercise_name}
                   </h3>
-                  {machine && (
+                  {machine ? (
                     <div className="flex items-center gap-2">
                       {machinePhoto && (
                         <button
@@ -200,7 +200,14 @@ const WorkoutPlaybackExercisesList = ({
                         {machine.notes ? ` · ${machine.notes}` : ''}
                       </p>
                     </div>
-                  )}
+                  ) : exercise.equipment_brand ? (
+                    <p
+                      className="truncate text-xs text-muted-foreground"
+                      data-testid="playback-exercise-equipment"
+                    >
+                      {exercise.equipment_brand}
+                    </p>
+                  ) : null}
                   <p className="text-[11px] text-muted-foreground">
                     {t(
                       'exercise.workoutPlaybackPage.sets',

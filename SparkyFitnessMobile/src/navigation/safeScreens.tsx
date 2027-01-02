@@ -120,6 +120,8 @@ import MovementGuideScreen from '../screens/MovementGuideScreen';
 import MovementReviewScreen from '../screens/MovementReviewScreen';
 import MachinesScreen from '../screens/MachinesScreen';
 import MachineFormScreen from '../screens/MachineFormScreen';
+import FixedWeightsScreen from '../screens/FixedWeightsScreen';
+import FixedWeightFormScreen from '../screens/FixedWeightFormScreen';
 import AiSettingsScreen from '../screens/AiSettingsScreen';
 import AiServiceFormScreen from '../screens/AiServiceFormScreen';
 import FoodSettingsScreen from '../screens/FoodSettingsScreen';
@@ -361,6 +363,8 @@ export const SafeMovementReview = withErrorBoundary(MovementReviewScreen, 'Movem
 export const SafePlateInventory = withErrorBoundary(PlateInventoryScreen, 'PlateInventory', { canGoBack: true });
 export const SafeMachines = withErrorBoundary(MachinesScreen, 'Machines', { canGoBack: true });
 export const SafeMachineForm = withErrorBoundary(MachineFormScreen, 'MachineForm', { canGoBack: true });
+export const SafeFixedWeights = withErrorBoundary(FixedWeightsScreen, 'FixedWeights', { canGoBack: true });
+export const SafeFixedWeightForm = withErrorBoundary(FixedWeightFormScreen, 'FixedWeightForm', { canGoBack: true });
 export const SafeAiSettings = withErrorBoundary(AiSettingsScreen, 'AiSettings', { canGoBack: true });
 export const SafeAiServiceForm = withErrorBoundary(AiServiceFormScreen, 'AiServiceForm', { canGoBack: true });
 export const SafeFoodSettings = withErrorBoundary(FoodSettingsScreen, 'FoodSettings', { canGoBack: true });

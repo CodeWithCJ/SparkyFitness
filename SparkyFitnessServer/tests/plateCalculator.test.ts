@@ -521,6 +521,18 @@ describe('bars linked to an exercise', () => {
   });
 });
 
+describe('fixed weights', () => {
+  it('never get the plate calculator, even for a barbell or a linked bar', () => {
+    const fixed = { name: 'Fixed barbells', kind: 'fixed_weight' };
+    const link = { bar_id: 'ssb', gym_machine_id: null };
+    expect(usesPlates(['barbell'], fixed, null, [])).toBe(false);
+    expect(usesPlates(['barbell'], fixed, link, [])).toBe(false);
+    expect(
+      usesPlates(['barbell'], { name: 'Rack', kind: 'machine' }, null, [])
+    ).toBe(true);
+  });
+});
+
 describe('reserved bar ids', () => {
   it('keeps each preset id for the standard bar of its kind', () => {
     expect(presetBarId('ez')).toBe('preset-ez');

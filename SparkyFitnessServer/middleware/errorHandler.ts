@@ -14,6 +14,8 @@ const checkConstraintMessages: Record<string, string> = {
   lab_results_value_check: 'Provide value_numeric or value_text',
   immunizations_due_after_given_check:
     'next_due_on must not be before administered_on',
+  gym_machines_fixed_weight_stack_check:
+    'Fixed weights need the weights they come in',
   food_variants_amounts_finite_nonnegative: amountsMessage,
   food_entries_amounts_finite_nonnegative: amountsMessage,
   meal_foods_amounts_finite_nonnegative: amountsMessage,

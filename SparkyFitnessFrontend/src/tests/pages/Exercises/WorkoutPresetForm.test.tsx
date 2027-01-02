@@ -1,4 +1,10 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { GymMachineListResponse } from '@workspace/shared';
@@ -91,14 +97,18 @@ const deferred = <T,>() => {
 const createTestQueryClient = () =>
   new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-const renderForm = (queryClient: QueryClient) =>
+const renderForm = (
+  queryClient: QueryClient,
+  preset: WorkoutPreset = presetWithMachine,
+  onSave = jest.fn()
+) =>
   render(
     <QueryClientProvider client={queryClient}>
       <WorkoutPresetForm
         isOpen
         onClose={jest.fn()}
-        onSave={jest.fn()}
-        initialPreset={presetWithMachine}
+        onSave={onSave}
+        initialPreset={preset}
       />
     </QueryClientProvider>
   );
@@ -146,8 +156,8 @@ describe('WorkoutPresetForm machine list confirmation (#3990)', () => {
       freshRead.resolve([machine]);
     });
 
-    const picker = await screen.findByLabelText('Machine');
-    await waitFor(() => expect(picker).toHaveValue(MACHINE_ID));
+    const picker = await screen.findByLabelText('Equipment');
+    await waitFor(() => expect(picker).toHaveTextContent('Leg Press'));
     expect(mockFetchGymMachines).toHaveBeenCalledTimes(2);
   });
 
@@ -156,7 +166,48 @@ describe('WorkoutPresetForm machine list confirmation (#3990)', () => {
 
     renderForm(queryClient);
 
-    const picker = await screen.findByLabelText('Machine');
-    await waitFor(() => expect(picker).toHaveValue('none'));
+    const picker = await screen.findByLabelText('Equipment');
+    await waitFor(() => expect(picker).toHaveTextContent('No equipment'));
+  });
+});
+
+describe('WorkoutPresetForm equipment', () => {
+  it('saves the entry picked and drops the text it replaces', async () => {
+    mockFetchGymMachines.mockReset();
+    mockFetchGymMachines.mockResolvedValue([
+      { ...machine, kind: 'fixed_weight', name: 'Dumbbells rack 1' },
+    ]);
+    const queryClient = createTestQueryClient();
+    const onSave = jest.fn();
+    renderForm(
+      queryClient,
+      {
+        ...presetWithMachine,
+        exercises: [
+          {
+            ...presetWithMachine.exercises[0]!,
+            machine_id: null,
+            machine: null,
+            equipment_brand: 'Red band',
+          },
+        ],
+      },
+      onSave
+    );
+
+    const picker = await screen.findByLabelText('Equipment');
+    expect(picker).toHaveTextContent('Red band');
+    fireEvent.click(picker);
+    fireEvent.click(
+      await screen.findByRole('option', { name: 'Dumbbells rack 1' })
+    );
+    expect(picker).toHaveTextContent('Dumbbells rack 1');
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    expect(onSave.mock.calls[0]?.[0].exercises[0]).toMatchObject({
+      machine_id: MACHINE_ID,
+      equipment_brand: null,
+    });
+    queryClient.clear();
   });
 });

@@ -197,6 +197,11 @@ export const exerciseProgressionConfigSchema = z.object({
    * down to one. Null or absent: plate steps as before.
    */
   machineStack: machineWeightStackSchema.nullable().optional(),
+  /**
+   * The stack is a set of fixed weights (dumbbells, kettlebells), so no
+   * suggestion goes under its lightest or over its heaviest weight.
+   */
+  fixedWeights: z.boolean().optional(),
 });
 
 export type ExerciseProgressionConfig = z.infer<

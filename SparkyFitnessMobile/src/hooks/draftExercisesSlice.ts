@@ -316,9 +316,10 @@ export function draftExercisesReducer(
           bodyweightPercentage: action.exercise.bodyweight_percentage ?? null,
           exerciseEquipment: action.exercise.equipment ?? null,
           images: action.exercise.images ?? [],
-          // The machine belonged to the replaced exercise (#3990).
+          // The equipment belonged to the replaced exercise (#3990).
           machineId: null,
           machine: null,
+          equipmentBrand: null,
           sets,
         };
       });

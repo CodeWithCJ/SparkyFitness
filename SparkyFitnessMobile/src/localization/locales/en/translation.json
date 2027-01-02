@@ -717,8 +717,6 @@
       "targetRepsTotal": "Target Reps (Total)",
       "incrementReps": "Increment (Reps)",
       "incrementWeight": "Increment ({{unit}})",
-      "equipmentBrand": "Equipment / Machine Brand",
-      "equipmentBrandPlaceholder": "e.g. Hammer Strength, Cable Stack",
       "rampTitle": "Add per set (this workout)",
       "rampUp": "Up",
       "rampDown": "Down",
@@ -10247,12 +10245,11 @@
     "shoesSubtitle": "Running shoes and their mileage",
     "bikesSubtitle": "Bikes, their distance and component wear",
     "platesSubtitle": "The bars and plates you own, for the plate calculator",
-    "machinesSubtitle": "Gym machines and your settings"
+    "machinesSubtitle": "Gym machines and your settings",
+    "fixedWeightsSubtitle": "Dumbbells, kettlebells and fixed barbells"
   },
   "machines": {
     "title": "Machines",
-    "machine": "Machine",
-    "noMachine": "No machine",
     "add": "Add",
     "addMachine": "Add machine",
     "editMachine": "Edit machine",
@@ -10312,6 +10309,31 @@
       "preview_one": "{{weights}} {{unit}} · {{count}} weight",
       "preview_other": "{{weights}} {{unit}} · {{count}} weights"
     }
+  },
+  "fixedWeights": {
+    "title": "Fixed weights",
+    "add": "Add fixed weights",
+    "edit": "Edit fixed weights",
+    "description": "Dumbbells, kettlebells and barbells whose weight never changes. Bars you load with plates belong under Plates & bars.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Dumbbells rack 1",
+    "weights": "Weights",
+    "weightsHint": "The weights in this set, each as printed on one dumbbell, kettlebell or barbell. Suggestions then use only these weights.",
+    "span": "{{lightest}}–{{heaviest}} {{unit}}",
+    "empty": "No fixed weights yet",
+    "deleteTitle": "Delete these fixed weights?",
+    "deleteDescription": "Workout presets that use them stay as they are; their exercises just no longer have equipment picked.",
+    "loadFailed": "Could not load your fixed weights.",
+    "notFound": "Fixed weights not found.",
+    "saveFailed": "Failed to save the fixed weights",
+    "deleteFailed": "Failed to delete the fixed weights"
+  },
+  "presetEquipment": {
+    "label": "Equipment",
+    "none": "No equipment",
+    "ownText": "Own text",
+    "search": "Search or type your own",
+    "useTyped": "Use \"{{text}}\""
   },
   "workoutNotes": {
     "title": "Notes",

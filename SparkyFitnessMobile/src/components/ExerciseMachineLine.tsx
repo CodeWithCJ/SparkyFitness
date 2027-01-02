@@ -1,7 +1,11 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
-import { gymMachineTitle, type PresetExerciseMachine } from '@workspace/shared';
+import {
+  gymMachineTitle,
+  isFixedWeight,
+  type PresetExerciseMachine,
+} from '@workspace/shared';
 import FoodThumbnail from './FoodThumbnail';
 import { useFoodImageSourceContext } from './FoodImageSourceProvider';
 import { useOpenLightbox } from './LightboxProvider';
@@ -13,7 +17,7 @@ interface Props {
   equipmentBrand?: string | null;
   /** Also show the machine's settings (seat, pads, grip) and its photo. */
   showNotes?: boolean;
-  /** Shows an "Edit settings" link that calls this with the machine. */
+  /** Shows an "Edit settings" link, for a machine only (fixed weights have none). */
   onEditSettings?: (machine: PresetExerciseMachine) => void;
   testID?: string;
 }
@@ -60,7 +64,7 @@ const ExerciseMachineLine: React.FC<Props> = ({
               {machine.notes}
             </Text>
           ) : null}
-          {showNotes && onEditSettings ? (
+          {showNotes && onEditSettings && !isFixedWeight(machine) ? (
             <Pressable
               onPress={() => onEditSettings(machine)}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}

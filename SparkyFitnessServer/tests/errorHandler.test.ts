@@ -285,6 +285,23 @@ describe('errorHandler', () => {
     expect(res.body.error).toBe('ref_range_low must not exceed ref_range_high');
   });
 
+  it('maps fixed weights left without weights to 400', async () => {
+    const res = await request(
+      appThrowing(
+        withFields(
+          'new row for relation "gym_machines" violates check constraint "gym_machines_fixed_weight_stack_check"',
+          {
+            code: '23514',
+            constraint: 'gym_machines_fixed_weight_stack_check',
+          }
+        )
+      )
+    ).get('/boom');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Fixed weights need the weights they come in');
+  });
+
   it('maps a non-finite or negative nutrient amount to 400', async () => {
     const res = await request(
       appThrowing(

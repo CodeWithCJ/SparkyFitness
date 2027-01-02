@@ -181,6 +181,7 @@ router.get('/:id', async (req, res, next) => {
  *             type: object
  *             required: [name]
  *             properties:
+ *               kind: {type: string, enum: [machine, fixed_weight], default: machine, description: 'fixed_weight for dumbbells, kettlebells or fixed barbells, which need a weight_stack. Cannot be changed later.'}
  *               name: {type: string, minLength: 1, maxLength: 120}
  *               label: {type: string, nullable: true, maxLength: 30, description: 'Number or code on the machine, e.g. R04'}
  *               brand: {type: string, nullable: true, maxLength: 120}

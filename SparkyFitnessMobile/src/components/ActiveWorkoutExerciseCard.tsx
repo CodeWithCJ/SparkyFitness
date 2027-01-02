@@ -20,6 +20,7 @@ import Animated, {
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
 import ExerciseMachineLine from './ExerciseMachineLine';
+import PresetEquipmentPicker from './PresetEquipmentPicker';
 import { useMachineSettingsEditor } from '../hooks/useMachineSettingsEditor';
 import SafeImage from './SafeImage';
 import ImageLightbox from './ImageLightbox';
@@ -78,9 +79,9 @@ import {
   boundedDoubleProgressionTop,
   boundedRepRangeMin,
   doubleProgressionBottom,
-  gymMachineTitle,
   isBodyweightModality,
   type GymMachineResponse,
+  type PresetEquipment,
   ownDistanceUnit,
 } from '@workspace/shared';
 import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
@@ -277,7 +278,7 @@ interface ActiveWorkoutExerciseCardProps {
   ) => void;
   /**
    * Preset edit only: the person's gym machines (#3990). With
-   * onUpdateProgression, renders a machine picker.
+   * onUpdateProgression, they are listed in the equipment picker.
    */
   machines?: readonly GymMachineResponse[];
   /**
@@ -564,9 +565,6 @@ function ActiveWorkoutExerciseCard({
   const [editIncrementType, setEditIncrementType] = useState<'weight' | 'reps'>(
     exercise.increment_type ?? 'weight'
   );
-  const [editEquipmentBrand, setEditEquipmentBrand] = useState<string>(
-    exercise.equipment_brand ?? ''
-  );
   // Failure handling and AMRAP bonus (#3834): empty = off / default.
   const [editFailuresAllowed, setEditFailuresAllowed] = useState<string>(() =>
     optionalText(exercise.failures_allowed)
@@ -601,10 +599,10 @@ function ActiveWorkoutExerciseCard({
   const machineSettingsEditor = useMachineSettingsEditor();
   const equipmentBrand =
     exercise.equipment_brand ?? liveConfig?.equipment_brand ?? null;
+  // Also while the list is still loading, so the linked one shows by name.
   const linkedMachineMissing =
-    machines != null &&
     exercise.machine_id != null &&
-    !machines.some((m) => m.id === exercise.machine_id);
+    !machines?.some((m) => m.id === exercise.machine_id);
   // Only a fresh list proves a deletion: clear that link so the save isn't
   // rejected. Until then a cached list may just not know the machine yet.
   const linkedMachineDeleted = machinesConfirmed && linkedMachineMissing;
@@ -627,6 +625,29 @@ function ActiveWorkoutExerciseCard({
     },
     [exercise.id, onUpdateProgression]
   );
+  const handleEquipmentChange = (choice: PresetEquipment) => {
+    const picked = machineOptions.find((m) => m.id === choice.machineId);
+    handleCommitProgression({
+      equipmentBrand: choice.text,
+      machineId: choice.machineId,
+      // What the calculator, warm-ups and suggestions read, at once and as
+      // after a reload.
+      machine: picked
+        ? {
+            id: picked.id,
+            kind: picked.kind,
+            name: picked.name,
+            label: picked.label,
+            brand: picked.brand,
+            notes: picked.notes,
+            plate_loaded: picked.plate_loaded,
+            base_weight_kg: picked.base_weight_kg,
+            weight_horns: picked.weight_horns,
+            weight_stack: picked.weight_stack,
+          }
+        : null,
+    });
+  };
   // A typed increment means kg-in-your-unit for weight and a count for reps;
   // re-stored whenever the mode changes what it means.
   const commitIncrementValue = useCallback(
@@ -1102,79 +1123,19 @@ function ActiveWorkoutExerciseCard({
         {/* Apple-Style Modern Progression Configuration (Preset Edit Mode) */}
         {isEdit && onUpdateProgression != null && (
           <View className="mt-2 mb-1 px-1">
-            {machines != null && (
-              <View className="mb-2" testID="exercise-machine-picker">
-                <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
-                  {t('machines.machine', { defaultValue: 'Machine' })}
-                </Text>
-                <View className="flex-row flex-wrap gap-1.5">
-                  {[
-                    {
-                      id: null,
-                      title: t('machines.noMachine', {
-                        defaultValue: 'No machine',
-                      }),
-                    },
-                    ...machineOptions.map((option) => ({
-                      id: option.id,
-                      title: gymMachineTitle(option),
-                    })),
-                  ].map((option) => {
-                    const selected =
-                      (exercise.machine_id ?? null) === option.id;
-                    return (
-                      <Pressable
-                        key={option.id ?? 'none'}
-                        onPress={() => {
-                          const picked =
-                            option.id == null
-                              ? null
-                              : (machineOptions.find(
-                                  (m) => m.id === option.id
-                                ) ?? null);
-                          handleCommitProgression({
-                            machineId: option.id,
-                            machine: picked
-                              ? {
-                                  id: picked.id,
-                                  name: picked.name,
-                                  label: picked.label,
-                                  brand: picked.brand,
-                                  notes: picked.notes,
-                                  // The plate calculator loads a plate-loaded
-                                  // machine at once, as after a reload.
-                                  plate_loaded: picked.plate_loaded,
-                                  base_weight_kg: picked.base_weight_kg,
-                                  weight_horns: picked.weight_horns,
-                                }
-                              : null,
-                          });
-                        }}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}
-                        accessibilityLabel={option.title}
-                        className={`px-2.5 py-1.5 rounded-lg border ${
-                          selected
-                            ? 'bg-accent-primary/15 border-accent-primary'
-                            : 'bg-raised border-border-subtle'
-                        }`}
-                      >
-                        <Text
-                          numberOfLines={1}
-                          className={`text-xs ${
-                            selected
-                              ? 'font-semibold text-text-primary'
-                              : 'text-text-secondary'
-                          }`}
-                        >
-                          {option.title}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            )}
+            <View className="mb-2" testID="exercise-equipment-picker">
+              <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
+                {t('presetEquipment.label', { defaultValue: 'Equipment' })}
+              </Text>
+              <PresetEquipmentPicker
+                options={machineOptions}
+                value={{
+                  machineId: exercise.machine_id ?? null,
+                  text: exercise.equipment_brand ?? null,
+                }}
+                onChange={handleEquipmentChange}
+              />
+            </View>
             <Pressable
               onPress={() => setProgressionEditorOpen((prev) => !prev)}
               accessibilityRole="button"
@@ -1762,29 +1723,6 @@ function ActiveWorkoutExerciseCard({
                     </Text>
                   </View>
                 )}
-
-                <View>
-                  <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
-                    {t('activeWorkout.progression.equipmentBrand', {
-                      defaultValue: 'Equipment / Machine Brand',
-                    })}
-                  </Text>
-                  <FormInput
-                    value={editEquipmentBrand}
-                    onChangeText={(val) => {
-                      setEditEquipmentBrand(val);
-                      handleCommitProgression({
-                        equipmentBrand: val.trim() || null,
-                      });
-                    }}
-                    autoCapitalize="words"
-                    placeholder={t(
-                      'activeWorkout.progression.equipmentBrandPlaceholder',
-                      { defaultValue: 'e.g. Hammer Strength, Cable Stack' }
-                    )}
-                    style={{ height: 38, fontSize: 14, paddingHorizontal: 10 }}
-                  />
-                </View>
               </View>
             )}
           </View>

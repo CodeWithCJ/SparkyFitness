@@ -704,6 +704,8 @@ export type RootStackParamList = {
   MovementReview: { exerciseId?: string; exerciseName: string };
   Machines: undefined;
   MachineForm: { machineId?: string };
+  FixedWeights: undefined;
+  FixedWeightForm: { itemId?: string };
   FoodSettings: SettingsTargetParams;
   CustomNutrients: undefined;
   CustomNutrientForm: { nutrientId?: string } | undefined;

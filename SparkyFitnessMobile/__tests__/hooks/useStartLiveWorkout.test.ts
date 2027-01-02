@@ -1821,6 +1821,49 @@ describe('useStartLiveWorkout', () => {
     appQueryClient.removeQueries({ queryKey: ['exerciseEquipmentLinks'] });
   });
 
+  it('sends no plates for a barbell exercise done with fixed weights', () => {
+    const base = makeSession().exercises[0];
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(
+        {
+          ...makeSession(),
+          exercises: [
+            {
+              ...base,
+              id: 'curl',
+              exercise_snapshot: {
+                ...base.exercise_snapshot,
+                equipment: ['barbell'],
+              },
+            } as typeof base,
+          ],
+        },
+        {
+          exerciseConfigs: [
+            {
+              machine: {
+                id: 'rack-1',
+                kind: 'fixed_weight',
+                name: 'Fixed barbells',
+                label: null,
+                brand: null,
+                notes: null,
+              },
+            },
+          ],
+        }
+      );
+    });
+
+    armWatchForActiveSession(
+      ((key: string, options?: { defaultValue?: string }) =>
+        options?.defaultValue ?? key) as never
+    );
+
+    const [curl] = mockStartWorkout.mock.calls[0][0].exercises;
+    expect(curl.plates).toBeUndefined();
+  });
+
   it('sends no plates for a linked machine before the machines are read', () => {
     const base = makeSession().exercises[0];
     appQueryClient.removeQueries({ queryKey: ['gymMachines'] });

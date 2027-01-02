@@ -45,4 +45,16 @@ describe('EquipmentScreen', () => {
 
     expect(navigate).toHaveBeenCalledWith('Machines');
   });
+
+  it('opens the fixed weights from their own row', () => {
+    const navigate = jest.fn();
+    const props = {
+      navigation: { navigate },
+    } as unknown as RootStackScreenProps<'Equipment'>;
+    render(<EquipmentScreen {...props} />);
+
+    fireEvent.press(screen.getByTestId('equipment-fixed-weights'));
+
+    expect(navigate).toHaveBeenCalledWith('FixedWeights');
+  });
 });

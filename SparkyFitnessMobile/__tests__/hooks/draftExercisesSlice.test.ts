@@ -254,10 +254,11 @@ describe('draftExercisesReducer ADD_WARMUP_SETS', () => {
 });
 
 describe('draftExercisesReducer REPLACE_EXERCISE machine (#3990)', () => {
-  it('clears the replaced exercise machine', () => {
+  it('clears the replaced exercise machine and own text', () => {
     const exercises = [
       {
         ...buildWeightRepsExercise(),
+        equipmentBrand: 'Red band',
         machineId: 'machine-1',
         machine: {
           id: 'machine-1',
@@ -284,6 +285,7 @@ describe('draftExercisesReducer REPLACE_EXERCISE machine (#3990)', () => {
 
     expect(next[0].machineId).toBeNull();
     expect(next[0].machine).toBeNull();
+    expect(next[0].equipmentBrand).toBeNull();
   });
 });
 

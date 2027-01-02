@@ -82,6 +82,31 @@ describe('Gym machine routes (v2)', () => {
     vi.clearAllMocks();
   });
 
+  it('creates fixed weights with their weights and refuses them without', async () => {
+    vi.mocked(machineRepo.createGymMachine).mockResolvedValue({
+      id: MACHINE_ID,
+    } as Machine);
+    const body = { kind: 'fixed_weight', name: 'Kettlebells' };
+    const refused = await request(app).post('/api/v2/gym-machines').send(body);
+    expect(refused.status).toBe(400);
+    expect(machineRepo.createGymMachine).not.toHaveBeenCalled();
+
+    const weight_stack = {
+      unit: 'kg',
+      ranges: [{ from: 8, step: 4, to: 32 }],
+      add_ons: [],
+    };
+    const created = await request(app)
+      .post('/api/v2/gym-machines')
+      .send({ ...body, weight_stack });
+    expect(created.status).toBe(201);
+    expect(machineRepo.createGymMachine).toHaveBeenCalledWith(
+      'test-user-id',
+      expect.objectContaining({ kind: 'fixed_weight', weight_stack }),
+      'test-user-id'
+    );
+  });
+
   it('is guarded by the diary permission', () => {
     expect(permissionGuardCalls).toContainEqual(['diary']);
   });
