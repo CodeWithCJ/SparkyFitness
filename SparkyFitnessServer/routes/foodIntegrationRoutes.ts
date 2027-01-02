@@ -22,6 +22,7 @@ import {
   getUsdaFoodDetails,
   searchUsdaFoodsByBarcode,
 } from '../integrations/usda/usdaService.js';
+import { searchFatSecretByBarcode } from '../integrations/fatsecret/fatsecretService.js';
 import {
   startCnfImport,
   getCnfImportStatus,
@@ -477,8 +478,7 @@ router.get(
       return res.status(400).json({ error: 'Missing barcode' });
     }
     try {
-      // @ts-expect-error TS(2339): Property 'searchFatSecretByBarcode' does not exist... Remove this comment to see the full error message
-      const data = await foodService.searchFatSecretByBarcode(
+      const data = await searchFatSecretByBarcode(
         barcode,
         clientId,
         clientSecret

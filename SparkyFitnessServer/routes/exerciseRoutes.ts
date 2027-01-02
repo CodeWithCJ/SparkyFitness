@@ -1844,10 +1844,10 @@ router.get(
     }
     try {
       const garminDetails =
-        // @ts-expect-error TS(2339): Property 'getGarminActivityDetailsByExerciseEntryI... Remove this comment to see the full error message
-        await exerciseService.getGarminActivityDetailsByExerciseEntryId(
+        await exerciseService.getActivityDetailsByExerciseEntryIdAndProvider(
           req.userId,
-          exerciseEntryId
+          exerciseEntryId,
+          'garmin'
         );
       if (!garminDetails) {
         return res.status(404).json({
