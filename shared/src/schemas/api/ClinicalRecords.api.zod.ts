@@ -33,6 +33,12 @@ export const parsedLabSchema = z
     loinc: z.string().trim().max(50).optional(),
     entryDate: dateStringSchema,
     recordedAt: z.string().datetime({ offset: true }),
+    // Opaque source and timestamp fingerprint from preview. Older clients
+    // can still submit a parsed lab without it.
+    sourceObservationKey: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     valueNumeric: z.number().finite().optional(),
     valueText: z.string().trim().max(200).optional(),
     unit: unitSchema.optional(),

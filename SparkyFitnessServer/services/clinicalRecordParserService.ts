@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { parseZipArchive } from '../utils/zipUtils.js';
 import {
   parseXml,
@@ -598,6 +599,17 @@ function parseImmunizationActivity(
   };
 }
 
+// Keep raw identifiers out of the preview and database. A qualified C-CDA
+// observation ID can follow the same observation across different exports.
+function sourceIdentifier(node: XmlNode) {
+  const id = findChildrenByLocalName(node, 'id').find(
+    ({ attributes }) => !attributes.nullFlavor && attributes.root?.trim()
+  );
+  return id
+    ? [id.attributes.root.trim(), id.attributes.extension?.trim() ?? '']
+    : undefined;
+}
+
 /**
  * Extracts vitals, labs and immunizations from a single C-CDA XML document.
  */
@@ -611,6 +623,26 @@ export function extractCcdaXml(
   immunizations: ParsedImmunization[];
 } {
   const root = parseXml(xmlContent, elementBudget);
+  let documentKey: string | undefined;
+  function observationKey(observation: XmlNode, timestamp: string) {
+    const id = sourceIdentifier(observation);
+    if (!id && !documentKey) {
+      const documentId = sourceIdentifier(root);
+      documentKey = createHash('sha256')
+        .update(documentId ? JSON.stringify(documentId) : xmlContent)
+        .digest('hex');
+    }
+    // Use the original HL7 time, before inferring any timezone or defaulting
+    // a date-only sample to midnight. The document fallback is computed once.
+    const sourceTime = timestamp
+      .trim()
+      .replace(/([+-]\d{2}):(\d{2})$/, '$1$2')
+      .replace(/Z$/i, '+0000');
+    return createHash('sha256')
+      .update(JSON.stringify([id ?? documentKey, sourceTime]))
+      .digest('hex');
+  }
+
   const vitals: ParsedVital[] = [];
   const labs: ParsedLab[] = [];
   const immunizations: ParsedImmunization[] = [];
@@ -856,6 +888,7 @@ export function extractCcdaXml(
           loinc: code || undefined,
           entryDate: parsedTime.isoDate,
           recordedAt: parsedTime.recordedAt,
+          sourceObservationKey: observationKey(obs, timeVal),
           valueNumeric,
           valueText,
           unit,

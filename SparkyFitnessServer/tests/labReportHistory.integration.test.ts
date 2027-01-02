@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
 import * as labResults from '../models/labResultRepository.js';
 import {
+  clinicalImportExecuteRequestSchema,
+  clinicalImportPreviewResponseSchema,
   labPlottedResults,
   updateLabReportBodySchema,
   labReportSummarySchema,
@@ -536,6 +538,141 @@ describe.runIf(hasTestDatabase())('lab report history', () => {
     markerName: 'HDL Cholesterol',
     valueNumeric: 62,
   };
+
+  const clinicalXml = (stamp: string, observationId = '', documentId = '') =>
+    Buffer.from(`<ClinicalDocument xmlns="urn:hl7-org:v3">
+      ${documentId ? `<id root="1.2.4" extension="${documentId}"/>` : ''}
+      <component><structuredBody><component><section><code code="30954-2"/>
+      <entry><observation classCode="OBS" moodCode="EVN">
+        ${observationId ? `<id root="1.2.3" extension="${observationId}"/>` : ''}
+        <code code="2345-7"/><statusCode code="completed"/>
+        <effectiveTime value="${stamp}"/><value value="92" unit="mg/dL"/>
+      </observation></entry>
+      </section></component></structuredBody></component>
+    </ClinicalDocument>`);
+
+  it.each([
+    {
+      change: 'file hash missing',
+      firstHash: true,
+      nextHash: false,
+      zone: 'UTC',
+    },
+    {
+      change: 'file hash available',
+      firstHash: false,
+      nextHash: true,
+      zone: 'UTC',
+    },
+    {
+      change: 'inferred offset',
+      firstHash: true,
+      nextHash: true,
+      zone: 'America/Los_Angeles',
+    },
+  ])(
+    'preserves a correction across previews with a changed $change',
+    async ({ firstHash, nextHash, zone }) => {
+      const { executeClinicalImport, previewClinicalRecord } =
+        await import('../services/clinicalRecordIngestionService.js');
+      const user = await owner();
+      const fileId = randomUUID();
+      const xml = clinicalXml('20261127100000');
+      const preview = (timezone: string, withHash: boolean) => {
+        const { labs } = clinicalImportPreviewResponseSchema.parse(
+          previewClinicalRecord(xml, 'glucose.xml', timezone)
+        );
+        return clinicalImportExecuteRequestSchema.parse({
+          labs,
+          clientRequestId: randomUUID(),
+          labFileId: withHash ? fileId : undefined,
+        });
+      };
+      const initial = preview('UTC', firstHash);
+      const repeat = preview(zone, nextHash);
+      expect(repeat.labs?.[0]?.sourceObservationKey).toBeDefined();
+      if (zone !== 'UTC') {
+        expect(repeat.labs?.[0]?.recordedAt).not.toBe(
+          initial.labs?.[0]?.recordedAt
+        );
+      }
+      const first = await executeClinicalImport(user, initial);
+      const stored = await getLabReport(user, first.labReportId!);
+      await updateLabResult(user, stored!.results[0]!.id, {
+        value_numeric: 98,
+      });
+      expect(await executeClinicalImport(user, repeat)).toMatchObject({
+        labsImported: 0,
+        labsDuplicateSkipped: 1,
+        errors: [],
+      });
+      expect(await listLabResults(user, { limit: 10 })).toMatchObject([
+        { value_numeric: 98 },
+      ]);
+    }
+  );
+
+  it.each([
+    {
+      difference: 'observation ID',
+      first: clinicalXml('20261127', 'A', 'doc1'),
+      equivalent: clinicalXml('20261127', 'A', 'doc2'),
+      other: clinicalXml('20261127', 'B', 'doc2'),
+    },
+    {
+      difference: 'time precision',
+      first: clinicalXml('20261127', 'A'),
+      other: clinicalXml('20261127000000', 'A'),
+    },
+    {
+      difference: 'explicit offset',
+      first: clinicalXml('20261101013000-0700', 'A'),
+      equivalent: clinicalXml('20261101013000-07:00', 'A'),
+      other: clinicalXml('20261101013000-0800', 'A'),
+    },
+    {
+      difference: 'explicit UTC versus an inferred offset',
+      first: clinicalXml('20261127100000Z', 'A'),
+      equivalent: clinicalXml('20261127100000+0000', 'A'),
+      other: clinicalXml('20261127100000', 'A'),
+    },
+    {
+      difference: 'document ID without an observation ID',
+      first: clinicalXml('20261127', '', 'doc1'),
+      other: clinicalXml('20261127', '', 'doc2'),
+    },
+  ])(
+    'distinguishes another source by $difference after a correction',
+    async ({ first, equivalent, other }) => {
+      const { executeClinicalImport, previewClinicalRecord } =
+        await import('../services/clinicalRecordIngestionService.js');
+      const user = await owner();
+      const submit = (xml: Buffer) =>
+        executeClinicalImport(
+          user,
+          clinicalImportExecuteRequestSchema.parse({
+            labs: previewClinicalRecord(xml, 'glucose.xml', 'UTC').labs,
+            clientRequestId: randomUUID(),
+            labFileId: randomUUID(),
+          })
+        );
+      const original = await submit(first);
+      const stored = await getLabReport(user, original.labReportId!);
+      await updateLabResult(user, stored!.results[0]!.id, {
+        value_numeric: 98,
+      });
+      expect(await submit(equivalent ?? first)).toMatchObject({
+        labsImported: 0,
+        labsDuplicateSkipped: 1,
+        errors: [],
+      });
+      expect(await submit(other)).toMatchObject({
+        labsImported: 1,
+        labsDuplicateSkipped: 0,
+        errors: [],
+      });
+    }
+  );
 
   it.each([1, 200])(
     'recognizes an edited legacy clinical report after filtering %i overlapping rows',

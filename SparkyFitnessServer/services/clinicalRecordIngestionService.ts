@@ -38,6 +38,24 @@ export type {
 
 const CLINICAL_IMPORT_UUID_NAMESPACE = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
 
+// A browser's optional file hash only identifies legacy imports. New
+// previews carry the original observation identity across timezone changes.
+// For older payloads retain the timestamp and any explicit offset.
+function clinicalSourceKey(lab: ParsedLab): string {
+  return uuidv5(
+    JSON.stringify([
+      lab.markerName,
+      lab.loinc,
+      lab.entryDate,
+      lab.sourceObservationKey ?? lab.recordedAt,
+      lab.valueNumeric,
+      lab.unit ?? '',
+    ]),
+    CLINICAL_IMPORT_UUID_NAMESPACE
+  );
+}
+
+// Keep the original fingerprint for legacy lookups and request retries.
 function deriveLabsFingerprintRequestId(labs: ParsedLab[]): string {
   const canonical = labs
     .map(
@@ -332,9 +350,10 @@ export async function executeClinicalImport(
 
       // New attempts split the original input first. Skipping existing rows
       // must not renumber retries or let them recreate a deleted report.
-      const sourceId =
-        data.labFileId ?? deriveLabsFingerprintRequestId(numericLabs);
-      const baseRequestId = data.clientRequestId ?? sourceId;
+      const baseRequestId =
+        data.clientRequestId ??
+        data.labFileId ??
+        deriveLabsFingerprintRequestId(numericLabs);
       for (const {
         batch,
         groupKey,
@@ -358,19 +377,7 @@ export async function executeClinicalImport(
             return {
               marker_key: preset?.key ?? null,
               custom_marker_name: preset ? null : l.markerName,
-              // Keep the identity independent of batch position, marker
-              // aliases and any later edits to the stored result.
-              clinicalSourceKey: uuidv5(
-                JSON.stringify([
-                  l.markerName,
-                  l.loinc,
-                  l.entryDate,
-                  l.recordedAt,
-                  l.valueNumeric,
-                  l.unit,
-                ]),
-                sourceId
-              ),
+              clinicalSourceKey: clinicalSourceKey(l),
               value_numeric: l.valueNumeric!,
               unit: l.unit ?? '',
               ref_range_low: l.refRangeLow ?? null,
