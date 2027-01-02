@@ -93,7 +93,7 @@ async function attachOne(
 
   const buckets = await getHealthMetricSamples(
     userId,
-    userId,
+    actingUserId,
     'heart_rate',
     addDays(
       instantToDay(new Date(window.startMs), timezone),

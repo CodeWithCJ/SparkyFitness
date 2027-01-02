@@ -137,6 +137,9 @@ describe('attachHeartRateToLinkedWorkouts', () => {
       'actor-1',
       { entryId: 'ride-1' }
     );
+    expect(
+      vi.mocked(getHealthMetricSamples).mock.calls[0]!.slice(0, 3)
+    ).toEqual([USER, 'actor-1', 'heart_rate']);
     const call = attach.mock.calls[0]!;
     expect(call.slice(0, 3)).toEqual([USER, 'actor-1', 'ride-1']);
     expect(call[3]).toHaveLength(29);
