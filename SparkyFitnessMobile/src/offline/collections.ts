@@ -26,6 +26,8 @@ export const CACHE_COLLECTIONS = {
   /** Single documents: the account's preferences, plate inventory. */
   preferences: 'preferences',
   plateInventory: 'plate_inventory',
+  /** The places the person trains (one document). */
+  gyms: 'gyms',
   /** The bar or machine each exercise uses (one document). */
   exerciseEquipmentLinks: 'exercise_equipment_links',
   /** Rep counting movement guides (one document). */

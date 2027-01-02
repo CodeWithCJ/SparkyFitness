@@ -346,6 +346,8 @@ export const createPresetSessionRequestSchema = z
     description: z.string().nullable().optional(),
     notes: z.string().nullable().optional(),
     location: workoutLocationRequestSchema,
+    /** A saved gym; its name fills a blank `location`. */
+    gym_id: z.string().uuid().nullable().optional(),
     source: z.string().default('manual'),
     exercises: z
       .array(presetSessionExerciseRequestSchema)
@@ -442,6 +444,7 @@ export const updatePresetSessionRequestSchema = z
     description: z.string().nullable().optional(),
     notes: z.string().nullable().optional(),
     location: workoutLocationRequestSchema,
+    gym_id: z.string().uuid().nullable().optional(),
     entry_date: dateStringSchema.optional(),
     exercises: z
       .array(presetSessionExerciseRequestSchema)
@@ -482,6 +485,7 @@ export const updatePresetSessionRequestSchema = z
       data.description !== undefined ||
       data.notes !== undefined ||
       data.location !== undefined ||
+      data.gym_id !== undefined ||
       data.entry_date !== undefined ||
       data.exercises !== undefined ||
       data.activity_details !== undefined ||
@@ -884,6 +888,8 @@ export const presetSessionResponseSchema = z.object({
   description: z.string().nullable(),
   notes: z.string().nullable(),
   location: z.string().nullable().optional(),
+  // Optional: servers from before saved gyms omit it.
+  gym_id: z.string().nullable().optional(),
   source: z.string(),
   created_at: z.string().nullable().optional(),
   // The workout row itself was changed after it was made.

@@ -784,6 +784,7 @@ export function updatePayloadMatchesAttemptAtInputPrecision(
   if (
     (liveBody.name ?? null) !== (attemptBody.name ?? null) ||
     (liveBody.location ?? null) !== (attemptBody.location ?? null) ||
+    (liveBody.gym_id ?? null) !== (attemptBody.gym_id ?? null) ||
     (livePriorMeta.notes ?? null) !== (attemptPriorMeta.notes ?? null) ||
     (livePriorMeta.description ?? null) !==
       (attemptPriorMeta.description ?? null) ||
@@ -941,6 +942,7 @@ export function serverSessionStrictlyMatchesPayload(
     !serverSessionMatchesSent(serverCopy, sentExercises, {
       name: body.name,
       location: body.location,
+      gym_id: body.gym_id,
       notes: priorMeta.notes,
       description: priorMeta.description,
       entry_date: priorMeta.entry_date,

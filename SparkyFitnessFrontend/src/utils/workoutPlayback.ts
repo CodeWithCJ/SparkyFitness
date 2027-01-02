@@ -131,6 +131,8 @@ export interface WorkoutPlaybackExerciseDraft {
   adaptive?: WorkoutPlaybackAdaptiveInfo | null;
   /** Done in most recent sessions; suggest a variation (#1560). */
   suggest_variation?: boolean;
+  /** "Keep it" on an exercise the chosen gym cannot do. */
+  gym_fit_kept?: boolean;
 }
 
 /** One version of an exercise's prescribed sets (usual or adapted). */
@@ -192,6 +194,11 @@ export interface WorkoutPlaybackDraft {
   entry_date: string;
   notes: string | null;
   location?: string | null;
+  /**
+   * The saved gym this workout is at; null is "no gym". Absent until the
+   * gyms have loaded, and always for someone who has none.
+   */
+  gym_id?: string | null;
   source: 'sparky';
   workout_format?: WorkoutFormat;
   time_cap_seconds?: number | null;
@@ -1739,6 +1746,8 @@ export function buildPresetSessionCreateRequestFromDraft(
     description: draft.description,
     notes: draft.notes,
     location: draft.location?.trim().slice(0, 255) || null,
+    // Left out without gyms: an older server rejects a field it does not know.
+    ...(draft.gym_id !== undefined ? { gym_id: draft.gym_id } : {}),
     entry_date: draft.entry_date,
     source: draft.source,
     exercises,
@@ -1765,6 +1774,9 @@ export function buildPresetSessionUpdateRequestFromDraft(
     exercises: buildSessionExercisesFromDraft(draft, timezone),
     finished_at: nowIso(),
   };
+  if (draft.gym_id !== undefined) {
+    update.gym_id = draft.gym_id;
+  }
   if (draft.revision != null) {
     update.revision = Number(draft.revision);
   }
@@ -1847,6 +1859,7 @@ export function createWorkoutPlaybackDraftFromSession(
         : undefined,
     load_convention: exercise.exercise_snapshot?.load_convention ?? null,
     distance_unit: exercise.exercise_snapshot?.distance_unit ?? null,
+    equipment: exercise.exercise_snapshot?.equipment ?? undefined,
     notes: exercise.notes ?? null,
     started_at: null,
     ended_at: null,
@@ -1899,6 +1912,8 @@ export function createWorkoutPlaybackDraftFromSession(
     entry_date: session.entry_date ?? new Date().toISOString().slice(0, 10),
     notes: session.notes ?? null,
     location: session.location ?? null,
+    // A resumed session stays where it was saved.
+    ...(session.gym_id !== undefined ? { gym_id: session.gym_id } : {}),
     source: 'sparky',
     workout_format: split ? 'for_time' : 'standard',
     ...(split

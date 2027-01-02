@@ -474,7 +474,7 @@ async function getExerciseEntryHistorySessions(
       client
         .query(
           `SELECT id, workout_preset_id, name, description, notes, source, location,
-                  finished_at, revision, created_at, updated_at
+                  gym_id, finished_at, revision, created_at, updated_at
            FROM exercise_preset_entries WHERE id = ANY($1::uuid[])`,
           [presetIds]
         )
@@ -639,6 +639,7 @@ async function getExerciseEntryHistorySessions(
         description: (meta.description as string) ?? null,
         notes: (meta.notes as string) ?? null,
         location: (meta.location as string) ?? null,
+        gym_id: (meta.gym_id as string) ?? null,
         source: meta.source as string,
         edited: _rowWasEdited(meta),
         status: lifecycle.status,
@@ -736,7 +737,7 @@ async function _getExerciseEntriesByDateWithClient(
   const [presetResult, entriesResult] = await Promise.all([
     client.query(
       `SELECT id, workout_preset_id, name, description, notes, source, location, created_at,
-             updated_at, finished_at, revision
+             gym_id, updated_at, finished_at, revision
        FROM exercise_preset_entries
        WHERE user_id = $1 AND entry_date = $2
        ORDER BY created_at ASC`,
@@ -945,6 +946,7 @@ async function _getExerciseEntriesByDateWithClient(
         description: (presetRow.description as string) ?? null,
         notes: (presetRow.notes as string) ?? null,
         location: (presetRow.location as string) ?? null,
+        gym_id: (presetRow.gym_id as string) ?? null,
         source: presetRow.source as string,
         edited: _rowWasEdited(presetRow),
         status: lifecycle.status,
@@ -998,7 +1000,7 @@ export async function getGroupedExerciseSessionByIdWithClient(
   // exercises first deadlocks against them.
   const metaResult = await client.query(
     `SELECT id, workout_preset_id, name, description, notes, source, entry_date, location,
-           finished_at, revision, created_at, updated_at
+           gym_id, finished_at, revision, created_at, updated_at
      FROM exercise_preset_entries
      WHERE user_id = $1 AND id = $2
      ${lockExerciseEntries ? 'FOR NO KEY UPDATE' : ''}`,
@@ -1089,6 +1091,7 @@ export async function getGroupedExerciseSessionByIdWithClient(
     description: (meta.description as string) ?? null,
     notes: (meta.notes as string) ?? null,
     location: (meta.location as string) ?? null,
+    gym_id: (meta.gym_id as string) ?? null,
     source: meta.source as string,
     edited: _rowWasEdited(meta),
     status: lifecycle.status,

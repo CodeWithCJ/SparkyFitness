@@ -19,6 +19,10 @@ const mockDelete = jest.fn();
 const mockSetImage = jest.fn();
 const mockRemoveImage = jest.fn();
 
+jest.mock('../../src/hooks/useGyms', () => ({
+  useGyms: () => ({ gyms: [] }),
+}));
+
 jest.mock('../../src/hooks/useGymMachines', () => ({
   useGymMachines: jest.fn(),
   useGymMachineMutations: () => ({

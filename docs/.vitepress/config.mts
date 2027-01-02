@@ -234,6 +234,7 @@ export default defineConfig({
             { text: 'Heart Rate Zones', link: '/features/exercises/heart-rate-zones' },
             { text: 'Shoe Inventory', link: '/features/exercises/shoe-inventory' },
             { text: 'Bike Inventory', link: '/features/exercises/bike-inventory' },
+            { text: 'Gyms', link: '/features/exercises/gyms' },
             { text: 'Gym Machines', link: '/features/exercises/gym-machines' },
             { text: 'Plate Calculator', link: '/features/exercises/plate-calculator' },
             { text: 'Fueling Plan', link: '/features/exercises/fueling-plan' },

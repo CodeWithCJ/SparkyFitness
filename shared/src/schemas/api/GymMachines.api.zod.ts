@@ -122,6 +122,8 @@ export const createGymMachineBodySchema = z.object({
   weight_horns: z.number().int().min(1).max(LOADING_POINTS_MAX).optional(),
   /** The weight stack; null clears it. */
   weight_stack: machineWeightStackSchema.nullable().optional(),
+  /** The saved gym it stands in; null clears it. */
+  gym_id: z.string().uuid().nullable().optional(),
 });
 
 /** What a client sends; the server stores the parsed (trimmed) form. */
@@ -146,6 +148,8 @@ export const gymMachineResponseSchema = z.object({
   weight_stack: machineWeightStackSchema.nullable(),
   /** Workout presets with at least one exercise linked to this machine. */
   preset_count: z.number(),
+  /** Optional: servers from before saved gyms omit it. */
+  gym_id: z.string().nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });

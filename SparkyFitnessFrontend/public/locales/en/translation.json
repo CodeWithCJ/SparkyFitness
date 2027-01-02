@@ -7918,7 +7918,7 @@
   },
   "equipment": {
     "title": "Equipment",
-    "subtitle": "Your running shoes, bikes, plates and bars, and gym machines.",
+    "subtitle": "Your gyms, running shoes, bikes, plates and bars, and gym machines.",
     "barbell": "Barbell",
     "dumbbell": "Dumbbell",
     "kettlebells": "Kettlebells",
@@ -12759,7 +12759,8 @@
       "issueInvalid": "Enter each weight as a number above 0.",
       "preview_one": "{{weights}} {{unit}} · {{count}} weight",
       "preview_other": "{{weights}} {{unit}} · {{count}} weights"
-    }
+    },
+    "gym": "Gym"
   },
   "trainingCalendar": {
     "title": "Training calendar",
@@ -16505,6 +16506,51 @@
     "export": {
       "title": "Export recording"
     }
+  },
+  "gyms": {
+    "addGym": "Add gym",
+    "alsoHas": "Also has",
+    "at": "At:",
+    "bodyweightAlways": "Bodyweight is always available.",
+    "chooseGym": "Gym for this workout",
+    "deleteDescription": "Past workouts and machines are kept; they will no longer be linked to this gym.",
+    "deleteNamed": "Delete {{name}}",
+    "deleteTitle": "Delete this gym?",
+    "deleted": "Gym deleted.",
+    "editGym": "Edit gym",
+    "editNamed": "Edit {{name}}",
+    "empty": "No gyms yet. Add the places you train to see which exercises fit each one.",
+    "equipment": "Equipment",
+    "equipmentNotSet": "Equipment not set",
+    "failedToDelete": "Failed to delete gym.",
+    "failedToLoad": "Failed to load gyms.",
+    "failedToSave": "Failed to save gym.",
+    "features": {
+      "bench": "Bench",
+      "pullUpBar": "Pull-up bar",
+      "rack": "Rack"
+    },
+    "fitsGym": "Fits {{gym}}",
+    "formDescription": "Say what this place has. Workouts there mark exercises it cannot do.",
+    "heaviestDumbbell": "Heaviest dumbbell ({{unit}})",
+    "keepIt": "Keep it",
+    "name": "Name",
+    "namePlaceholder": "e.g. Home",
+    "needs": "Needs {{missing}}",
+    "noGym": "No gym",
+    "notAt": "Not at {{gym}}: needs {{missing}}",
+    "optional": "Optional",
+    "saved": "Gym saved.",
+    "startWith": "Start with",
+    "startingSets": {
+      "bodyweight": "Bodyweight only",
+      "fullGym": "Full gym",
+      "garageRack": "Garage with a rack",
+      "homeDumbbells": "Dumbbells at home"
+    },
+    "swapForToday": "Swap for today",
+    "title": "Gyms",
+    "useAsDefault": "Default gym"
   },
   "injuries": {
     "safety": {

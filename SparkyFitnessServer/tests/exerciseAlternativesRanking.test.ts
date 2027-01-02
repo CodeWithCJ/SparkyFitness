@@ -210,3 +210,34 @@ describe('exerciseNameKey', () => {
     );
   });
 });
+
+describe('rankAlternatives at a saved gym', () => {
+  const pool = [
+    candidate({ key: 'Dumbbell Floor Press' }),
+    candidate({ key: 'Dumbbell Bench Press' }),
+    candidate({ key: 'Unrecorded Press', equipment: [] }),
+    candidate({ key: 'Push-Up', equipment: ['body only'] }),
+  ];
+  const names = (gym?: { equipment: string[]; features: string[] }) =>
+    rankAlternatives(benchPress, pool, { mode: 'similar', gym }).map(
+      (item) => item.candidate.name
+    );
+
+  it('drops what the gym cannot do and lists unknown last', () => {
+    const atHome = names({ equipment: ['dumbbell'], features: [] });
+    expect(atHome).not.toContain('Dumbbell Bench Press');
+    expect(atHome).toContain('Dumbbell Floor Press');
+    expect(atHome.at(-1)).toBe('Unrecorded Press');
+  });
+
+  it('keeps everything when no gym is chosen', () => {
+    expect(names()).toContain('Dumbbell Bench Press');
+  });
+
+  it('offers bodyweight only for a gym with nothing', () => {
+    expect(names({ equipment: [], features: [] })).toEqual([
+      'Push-Up',
+      'Unrecorded Press',
+    ]);
+  });
+});

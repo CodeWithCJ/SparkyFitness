@@ -180,6 +180,8 @@ import {
   SafeMovementReview,
   SafeMachines,
   SafeMachineForm,
+  SafeGyms,
+  SafeGymForm,
   SafeAiSettings,
   SafeAiServiceForm,
   SafeFoodSettings,
@@ -1753,6 +1755,16 @@ function AppContent() {
             name="PlateInventory"
             component={SafePlateInventory}
             options={createStackScreenOptions(t('plates.title', { defaultValue: 'Plates & bars' }), { headerBackTitle: t('equipmentHub.title', { defaultValue: 'Equipment' }) })}
+          />
+          <Stack.Screen
+            name="Gyms"
+            component={SafeGyms}
+            options={createStackScreenOptions(t('gyms.title', { defaultValue: 'Gyms' }), { headerBackTitle: t('equipmentHub.title', { defaultValue: 'Equipment' }) })}
+          />
+          <Stack.Screen
+            name="GymForm"
+            component={SafeGymForm}
+            options={createStackScreenOptions(t('gyms.title', { defaultValue: 'Gyms' }), { headerBackTitle: t('gyms.title', { defaultValue: 'Gyms' }) })}
           />
           <Stack.Screen
             name="Machines"

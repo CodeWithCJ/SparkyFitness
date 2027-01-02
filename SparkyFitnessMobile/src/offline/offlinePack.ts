@@ -8,6 +8,7 @@ import type {
   WorkoutPresetsResponse,
 } from '../types/workoutPresets';
 import { apiFetch } from '../services/api/apiClient';
+import { fetchGymsFromServer } from '../services/api/gymsApi';
 import { ApiError } from '../services/api/errors';
 import { transformExerciseRow } from '../services/api/exerciseApi';
 import { fetchActiveWorkoutPlansFromServer } from '../services/api/workoutPlansApi';
@@ -274,6 +275,12 @@ async function refreshWorkoutPack(
   if (await abandonedAfterSwitch()) return 'switched';
   await putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.plateInventory, [
     { key: SINGLE_DOCUMENT_KEY, payload: plates },
+  ]);
+
+  const gyms = await fetchGymsFromServer();
+  if (await abandonedAfterSwitch()) return 'switched';
+  await putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.gyms, [
+    { key: SINGLE_DOCUMENT_KEY, payload: gyms },
   ]);
 
   const presets = await fetchAllPresets();

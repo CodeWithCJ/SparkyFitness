@@ -19,6 +19,10 @@ let mockLocationState: {
 const mockFetchSignals = jest.fn();
 const mockFetchSettings = jest.fn();
 
+jest.mock('@/hooks/Gyms/useGyms', () => ({
+  useGyms: () => ({ data: undefined }),
+}));
+
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );

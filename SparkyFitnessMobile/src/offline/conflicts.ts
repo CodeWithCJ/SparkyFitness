@@ -82,6 +82,7 @@ export async function resolveWorkoutConflict(
       entry_date: row.entryDate ?? getTodayDate(),
       source: 'sparky',
       location: body.location,
+      ...(body.gym_id !== undefined ? { gym_id: body.gym_id } : {}),
       exercises: asNewExercises(body.exercises ?? []),
       activity_details: body.activity_details,
       ...(body.finished_at !== undefined

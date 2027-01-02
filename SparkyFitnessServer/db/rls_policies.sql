@@ -78,6 +78,7 @@ BEGIN
     'plate_bars',
     'exercise_movement_guides',
     'gym_machines',
+    'gyms',
     'exercise_equipment_links',
     'custom_reports',
     'user_webhooks',
@@ -1036,6 +1037,8 @@ SELECT create_owner_policy('plate_bars');
 -- Gym machines (#3990) are exercise gear like shoes: diary delegates manage
 -- them, report viewers read them.
 SELECT create_diary_policy('gym_machines');
+-- Saved gyms follow the machines in them.
+SELECT create_diary_policy('gyms');
 -- Which bar or plate-loaded machine a person uses for an exercise: their own
 -- plate calculator setting, owner-only like the plate inventory.
 SELECT create_owner_policy('exercise_equipment_links');

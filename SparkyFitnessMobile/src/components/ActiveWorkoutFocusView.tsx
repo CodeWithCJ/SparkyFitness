@@ -55,6 +55,7 @@ import { useMachineSettingsEditor } from '../hooks/useMachineSettingsEditor';
 import type { AnchorRect } from './AnchoredMenu';
 import Icon from './Icon';
 import ProgressionHintBanner from './ProgressionHintBanner';
+import GymFitNotice from './GymFitNotice';
 import type { SupersetBorder } from './ActiveWorkoutRail';
 import type {
   ActivateSetOptions,
@@ -708,6 +709,17 @@ const FocusExercisePage = React.memo(function FocusExercisePage({
 
         {belowMedia}
 
+        <GymFitNotice
+          entryId={String(exercise.id)}
+          exerciseName={exercise.exercise_snapshot?.name ?? ''}
+          equipment={exercise.exercise_snapshot?.equipment}
+          onSwap={
+            onSeeAlternatives
+              ? () => onSeeAlternatives(String(exercise.id))
+              : undefined
+          }
+        />
+
         {showPlates && plateTarget != null && (
           <FocusPlateStrip
             targetWeight={storedWeightInUnit(plateTarget, weightUnit)}
@@ -1203,6 +1215,7 @@ function ActiveWorkoutFocusView({
                     onCompleteSet={handlePageCompleteSet}
                     onCommitField={setEditorProps.onCommitField}
                     onAddSet={setEditorProps.onAddSet}
+                    onSeeAlternatives={onSeeAlternatives}
                     onDeleteSet={setEditorProps.onDeleteSet}
                     onPressRest={setEditorProps.onPressRest}
                     onPressOverflow={onPressOverflow}
@@ -1220,6 +1233,7 @@ function ActiveWorkoutFocusView({
                   getImageSource={getImageSource}
                   onAddSet={setEditorProps.onAddSet}
                   onSwap={onSwap}
+                  onSeeAlternatives={onSeeAlternatives}
                   onPressOverflow={onPressOverflow}
                 />
               ) : (

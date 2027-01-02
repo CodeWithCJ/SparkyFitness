@@ -5,6 +5,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import type { PresetSessionResponse } from '@workspace/shared';
 import FocusAwayFrame from './FocusAwayFrame';
+import GymFitNotice from './GymFitNotice';
 import Icon from './Icon';
 import SafeImage from './SafeImage';
 import { useExerciseStats } from '../hooks/useExerciseStats';
@@ -36,6 +37,7 @@ interface Props {
   getImageSource: GetImageSource;
   onAddSet: (entryId: string) => void;
   onSwap: (entryId: string) => void;
+  onSeeAlternatives?: (entryId: string) => void;
   onPressOverflow: (entryId: string) => void;
 }
 
@@ -54,6 +56,7 @@ function FocusExercisePreview({
   getImageSource,
   onAddSet,
   onSwap,
+  onSeeAlternatives,
   onPressOverflow,
 }: Props) {
   const { t } = useTranslation();
@@ -183,6 +186,17 @@ function FocusExercisePreview({
           <Icon name="ellipsis-horizontal" size={18} color={textPrimary} />
         </Pressable>
       </View>
+
+      <GymFitNotice
+        entryId={String(exercise.id)}
+        exerciseName={name}
+        equipment={snapshot?.equipment}
+        onSwap={
+          onSeeAlternatives
+            ? () => onSeeAlternatives(String(exercise.id))
+            : undefined
+        }
+      />
 
       <View className="gap-1.5">
         <View className="flex-row items-center gap-1.5">

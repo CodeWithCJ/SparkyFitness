@@ -148,10 +148,12 @@ export const fetchExerciseProgress = (
 export const fetchExerciseAlternatives = async (
   exerciseId: string,
   mode: ExerciseAlternativeMode,
-  excludeIds: readonly string[] = []
+  excludeIds: readonly string[] = [],
+  gymId?: string
 ): Promise<ExerciseAlternativesResponse> => {
   const params = new URLSearchParams({ mode });
   if (excludeIds.length > 0) params.set('excludeIds', excludeIds.join(','));
+  if (gymId) params.set('gymId', gymId);
   return apiFetch<ExerciseAlternativesResponse>({
     endpoint: `/api/v2/exercises/${encodeURIComponent(exerciseId)}/alternatives?${params.toString()}`,
     serviceName: 'Exercise API',

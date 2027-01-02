@@ -73,6 +73,7 @@ function serveFrom(state: ServerState) {
       return { default_weight_unit: 'lbs' };
     }
     if (endpoint === '/api/v2/plate-inventory') return { inventory: null };
+    if (endpoint === '/api/v2/gyms') return [];
     if (endpoint.startsWith('/api/workout-plan-templates/active/')) {
       return [{ id: 'plan-1', name: 'Plan' }];
     }

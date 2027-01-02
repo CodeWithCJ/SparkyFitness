@@ -102,6 +102,10 @@ Owner-only `/api/v2/injuries` over `injuries` and `injury_checkins`; contract `s
 
 Owner-only `/api/v2/races` over one `races` table; contract `shared/src/schemas/api/Races.api.zod.ts`, bests, sections and recovery weeks in `shared/src/utils/raceLog.ts`. The race counted down to is `run_goals.race_id`; `/api/v2/run-goals` still answers `race_name`, `race_date` and `race_distance_km` for older apps, and `models/runGoalRepository.ts` is the only place that reads or writes them. Results are typed by hand: race bests use official times, never GPS, and skip trail. Age grade (`shared/src/utils/ageGrade.ts`, CC0 2025 road tables) is for road, 5K to marathon, on the age on race day. Finished races give badges and no XP. A linked run can be deleted without losing the race. Web: `pages/Reports/Races/` (card in Reports → Exercise). Mobile: `screens/RacesScreen.tsx`, `screens/RaceDetailScreen.tsx`.
 
+## Saved gyms
+
+`gyms` holds what each place a person trains has (`/api/v2/gyms`, `diary` permission, contract `shared/src/schemas/api/Gyms.api.zod.ts`); `gym_machines.gym_id` and `exercise_preset_entries.gym_id` point at one. Whether an exercise fits is only ever decided by `shared/src/utils/gymFit.ts`. A gym marks and offers swaps, never removes an exercise, and never changes a preset or plan. With no gym saved, nothing shows. Plates per gym are not built yet.
+
 ## Recipe Ingredient Imports
 
 Mealie ingredient meals use `shared/src/schemas/api/RecipeImport.api.zod.ts` and owner-only `/api/v2/recipe-imports` routes. Preview/suggest never create foods or meals; save accepts confirmed accessible local food/variant IDs and uses authoritative nutrition. External candidates follow existing provider detail/import first. Cooked weight changes only the normal meal serving denominator. Nutrition sync previews current saved-meal totals per current Mealie serving and requires explicit confirmation of that state; diary edits never write back.

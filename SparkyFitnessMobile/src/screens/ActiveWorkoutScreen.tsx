@@ -30,6 +30,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 
+import WorkoutGymBar from '../components/WorkoutGymBar';
 import ActiveWorkoutHeader, {
   ActiveWorkoutStripButtons,
   buildExerciseProgress,
@@ -1659,6 +1660,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           openMenuRef={openMenuRef}
         />
       </View>
+
+      <WorkoutGymBar />
 
       <View className="flex-1">
         <WorkoutKeypadContext.Provider

@@ -103,6 +103,10 @@ export function buildActiveWorkoutUpdateBody(
     // the server's min(1) name validation isn't tripped.
     ...(trimmedName.length > 0 ? { name: trimmedName } : {}),
     location: state.session.location ?? null,
+    // Left out by a server without gyms, which never fills it in.
+    ...(state.session.gym_id !== undefined
+      ? { gym_id: state.session.gym_id }
+      : {}),
     exercises,
     activity_details: activityDetails,
   };
@@ -126,6 +130,7 @@ export function buildActiveWorkoutCreateBody(
     entry_date: pending.entryDate,
     source: 'sparky',
     location: body.location,
+    ...(body.gym_id !== undefined ? { gym_id: body.gym_id } : {}),
     exercises: body.exercises,
     activity_details: body.activity_details,
     ...(pending.workoutPresetId != null

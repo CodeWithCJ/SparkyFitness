@@ -41,6 +41,7 @@ import {
 import { ShoeFormDialog } from './ShoeFormDialog';
 import { PlateInventoryDialog } from './PlateInventoryDialog';
 import { MachinesSection } from './MachinesSection';
+import { GymsSection } from './GymsSection';
 
 const ShoeCard: React.FC<{
   shoe: ShoeResponse;
@@ -268,8 +269,8 @@ const PlateInventorySection: React.FC<{ canWrite: boolean }> = ({
 };
 
 /**
- * The Equipment section of the Exercises page: running shoes, bikes, the
- * plates and bars used by the plate calculator, and gym machines.
+ * The Equipment section of the Exercises page: saved gyms, running shoes,
+ * bikes, the plates and bars used by the plate calculator, and gym machines.
  */
 const EquipmentManager: React.FC = () => {
   const { t } = useTranslation();
@@ -342,7 +343,7 @@ const EquipmentManager: React.FC = () => {
           <CardDescription>
             {t(
               'equipment.subtitle',
-              'Your running shoes, bikes, plates and bars, and gym machines.'
+              'Your gyms, running shoes, bikes, plates and bars, and gym machines.'
             )}
           </CardDescription>
         </div>
@@ -360,6 +361,8 @@ const EquipmentManager: React.FC = () => {
         )}
       </CardHeader>
       <CardContent className="space-y-4">
+        <GymsSection canWrite={canWrite} />
+
         <h3 className="flex items-center gap-2 text-lg font-semibold">
           <Footprints className="h-5 w-5" />
           {t('shoes.title', 'Shoes')}

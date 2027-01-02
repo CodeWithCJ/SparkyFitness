@@ -72,6 +72,10 @@ import {
   useWorkoutCoachingSettings,
 } from '@/hooks/Exercises/useWorkoutCoaching';
 import WorkoutPlaybackDialogs from './WorkoutPlaybackDialogs';
+import WorkoutGymBar from './WorkoutGymBar';
+import { useGyms } from '@/hooks/Gyms/useGyms';
+import { useOnChange } from '@/hooks/useOnChange';
+import { rememberGymChoice, startingGymId } from '@/utils/gyms';
 import WorkoutPlaybackExercisesList from './WorkoutPlaybackExercisesList';
 import WorkoutPlaybackSplitClock from './WorkoutPlaybackSplitClock';
 import {
@@ -227,6 +231,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const [finishSummary, setFinishSummary] =
     useState<WorkoutFinishSummary | null>(null);
   const getDraft = useCallback(() => draftRef.current, []);
+  const { data: gyms } = useGyms();
 
   const loadPlateInventory = useLoadPlateInventory();
   const loadEquipmentLinks = useLoadExerciseEquipmentLinks();
@@ -598,6 +603,53 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
       });
     },
     []
+  );
+
+  // A new workout starts where the last one was. A resumed session keeps the
+  // gym it was saved with.
+  const needsGym =
+    !!gyms?.length &&
+    draft != null &&
+    draft.gym_id === undefined &&
+    !draft.session_id;
+  useOnChange([needsGym], () => {
+    if (!needsGym || !gyms) return;
+    updateDraft((currentDraft) =>
+      currentDraft.gym_id === undefined
+        ? { ...currentDraft, gym_id: startingGymId(ownerId, gyms) }
+        : currentDraft
+    );
+  });
+  const workoutGym = gyms?.find((gym) => gym.id === draft?.gym_id) ?? null;
+
+  const handleGymChange = useCallback(
+    (gymId: string | null) => {
+      rememberGymChoice(ownerId, gymId);
+      // Another place, so every exercise is judged again.
+      updateDraft((currentDraft) => ({
+        ...currentDraft,
+        gym_id: gymId,
+        exercises: currentDraft.exercises.map((exercise) => ({
+          ...exercise,
+          gym_fit_kept: false,
+        })),
+      }));
+    },
+    [ownerId, updateDraft]
+  );
+
+  const handleKeepAtGym = useCallback(
+    (exerciseIndex: number) => {
+      updateDraft((currentDraft) => ({
+        ...currentDraft,
+        exercises: currentDraft.exercises.map((exercise, index) =>
+          index === exerciseIndex
+            ? { ...exercise, gym_fit_kept: true }
+            : exercise
+        ),
+      }));
+    },
+    [updateDraft]
   );
 
   const handleCompleteSet = useCallback(
@@ -1180,7 +1232,17 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           />
         )}
 
+      {!!gyms?.length && (
+        <WorkoutGymBar
+          gyms={gyms}
+          gymId={draft.gym_id ?? null}
+          onChange={handleGymChange}
+        />
+      )}
+
       <WorkoutPlaybackExercisesList
+        gym={workoutGym}
+        onKeepAtGym={handleKeepAtGym}
         variationSuggestionsOn={variationSuggestionsOn}
         exercises={draft.exercises}
         setNotesVisibility={setNotesVisibility}
@@ -1208,6 +1270,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
             }}
             onExerciseAdded={handleReplaceExercise}
             mode="preset"
+            gym={workoutGym}
             replaceFor={buildExerciseReplaceContext(
               replaceCandidates[replaceExerciseIndex],
               replaceCandidates

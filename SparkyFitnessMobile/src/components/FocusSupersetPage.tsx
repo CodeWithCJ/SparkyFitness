@@ -20,6 +20,7 @@ import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeabl
 import { useCSSVariable } from 'uniwind';
 import type { PresetSessionResponse } from '@workspace/shared';
 import FocusHoldPanel from './FocusHoldPanel';
+import GymFitNotice from './GymFitNotice';
 import {
   HeroLabel,
   HeroStepper,
@@ -893,6 +894,7 @@ interface Props {
   /** Opens the Rest period page for the run. */
   onPressRest: (entryId: string) => void;
   onPressOverflow: (entryId: string) => void;
+  onSeeAlternatives?: (entryId: string) => void;
 }
 
 /**
@@ -927,6 +929,7 @@ function FocusSupersetPage({
   onDeleteSet,
   onPressRest,
   onPressOverflow,
+  onSeeAlternatives,
 }: Props) {
   const { t } = useTranslation();
   const logLocked = useFocusLogLocked();
@@ -1127,6 +1130,20 @@ function FocusSupersetPage({
           <Icon name="ellipsis-horizontal" size={22} color={textSecondary} />
         </Pressable>
       </View>
+
+      {members.map((member) => (
+        <GymFitNotice
+          key={member.id}
+          entryId={String(member.id)}
+          exerciseName={member.exercise_snapshot?.name ?? ''}
+          equipment={member.exercise_snapshot?.equipment}
+          onSwap={
+            onSeeAlternatives
+              ? () => onSeeAlternatives(String(member.id))
+              : undefined
+          }
+        />
+      ))}
 
       <View>
         {steps.map((s) =>

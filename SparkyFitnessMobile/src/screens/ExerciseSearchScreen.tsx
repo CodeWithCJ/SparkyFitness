@@ -64,6 +64,10 @@ import {
   externalItemFromAlternative,
 } from '../utils/exerciseReplace';
 import type { ExerciseAlternative } from '@workspace/shared';
+import { gymExerciseFit, sortByGymFit } from '@workspace/shared';
+import { useGyms } from '../hooks/useGyms';
+import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
+import { gymMissingList } from '../utils/gyms';
 
 type ExerciseSearchScreenProps = RootStackScreenProps<'ExerciseSearch'>;
 
@@ -78,7 +82,7 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
   navigation,
   route,
 }) => {
-  const { returnKey, replaceFor, focusStyle } = route.params;
+  const { returnKey, replaceFor, focusStyle, atWorkoutGym } = route.params;
   const { t } = useTranslation();
 
   const queryClient = useQueryClient();
@@ -108,6 +112,14 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
     (s) => s.setExerciseSearchOwnershipFilter
   );
   const [searchText, setSearchText] = useState('');
+  // During a live workout the list starts limited to its gym.
+  const { gyms } = useGyms();
+  const sessionGymId = useActiveWorkoutStore((s) => s.session?.gym_id ?? null);
+  const gym = atWorkoutGym
+    ? (gyms.find((item) => item.id === sessionGymId) ?? null)
+    : null;
+  const [fitsGym, setFitsGym] = useState(true);
+  const activeGym = fitsGym ? gym : null;
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [importingExerciseId, setImportingExerciseId] = useState<string | null>(
     null
@@ -294,6 +306,7 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
         item.sharedWithPublic,
         profile?.id
       );
+      const fit = activeGym ? gymExerciseFit(item, activeGym) : null;
       return (
         <View className="flex-row items-center border-b border-border-subtle">
           <TouchableOpacity
@@ -340,6 +353,18 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
                   {localizeExerciseTaxonomyValue(t, 'category', item.category)}
                 </Text>
               )}
+              {fit && fit.status !== 'fits' && (
+                <Text className="text-xs mt-0.5 text-text-muted">
+                  {fit.status === 'unknown'
+                    ? t('gyms.equipmentNotSet', {
+                        defaultValue: 'Equipment not set',
+                      })
+                    : t('gyms.needs', {
+                        defaultValue: 'Needs {{missing}}',
+                        missing: gymMissingList(t, fit),
+                      })}
+                </Text>
+              )}
             </View>
           </TouchableOpacity>
           <TouchableOpacity
@@ -367,21 +392,33 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
       textMuted,
       getImageSource,
       profile,
+      activeGym,
       t,
     ]
   );
 
+  const byGymFit = useCallback(
+    (list: Exercise[]) =>
+      activeGym ? sortByGymFit(list, activeGym, (exercise) => exercise) : list,
+    [activeGym]
+  );
+
   const filteredRecentExercises = useMemo(
-    () => filterByOwnership(recentExercises, ownershipFilter, profile?.id),
-    [recentExercises, ownershipFilter, profile?.id]
+    () =>
+      byGymFit(
+        filterByOwnership(recentExercises, ownershipFilter, profile?.id)
+      ),
+    [byGymFit, recentExercises, ownershipFilter, profile?.id]
   );
   const filteredTopExercises = useMemo(
-    () => filterByOwnership(topExercises, ownershipFilter, profile?.id),
-    [topExercises, ownershipFilter, profile?.id]
+    () =>
+      byGymFit(filterByOwnership(topExercises, ownershipFilter, profile?.id)),
+    [byGymFit, topExercises, ownershipFilter, profile?.id]
   );
   const filteredSearchResults = useMemo(
-    () => filterByOwnership(searchResults, ownershipFilter, profile?.id),
-    [searchResults, ownershipFilter, profile?.id]
+    () =>
+      byGymFit(filterByOwnership(searchResults, ownershipFilter, profile?.id)),
+    [byGymFit, searchResults, ownershipFilter, profile?.id]
   );
 
   const sections = useMemo(() => {
@@ -898,6 +935,7 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
         onPreview={handlePreviewAlternative}
         onSearchAll={() => setActiveTab('search')}
         cards={focusStyle}
+        gymId={activeGym?.id}
       />
     );
   };
@@ -995,6 +1033,27 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
       {activeTab === 'suggested' && <View className="h-2" />}
 
       {/* Tab content */}
+      {gym && activeTab !== 'online' && (
+        <View className="flex-row px-4 pb-2">
+          <TouchableOpacity
+            onPress={() => setFitsGym((on) => !on)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityState={{ selected: fitsGym }}
+            testID="gym-fit-chip"
+            className={`rounded-full px-4 py-2 ${fitsGym ? 'bg-accent-fill' : 'bg-raised'}`}
+          >
+            <Text
+              className={`text-sm font-semibold ${fitsGym ? 'text-white' : 'text-text-primary'}`}
+            >
+              {t('gyms.fitsGym', {
+                defaultValue: 'Fits {{gym}}',
+                gym: gym.name,
+              })}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
       {renderTabContent()}
     </View>
   );

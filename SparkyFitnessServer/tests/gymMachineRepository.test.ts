@@ -24,6 +24,7 @@ const row = {
   weight_horns: 2,
   weight_stack: null as unknown,
   preset_count: '2',
+  gym_id: null as string | null,
   created_at: '2026-12-01T00:00:00Z',
   updated_at: '2026-12-02T00:00:00Z',
 };
@@ -65,6 +66,7 @@ describe('gymMachineRepository', () => {
         weight_horns: 2,
         weight_stack: null,
         preset_count: 2,
+        gym_id: null,
         created_at: '2026-12-01T00:00:00.000Z',
         updated_at: '2026-12-02T00:00:00.000Z',
       },
@@ -91,6 +93,7 @@ describe('gymMachineRepository', () => {
       2,
       null,
       'delegate-1',
+      null,
     ]);
     // One statement: the INSERT returns the machine, no second lookup.
     expect(query).toHaveBeenCalledTimes(1);
@@ -123,6 +126,8 @@ describe('gymMachineRepository', () => {
       null,
       false,
       2,
+      false,
+      null,
     ]);
   });
 
@@ -135,7 +140,16 @@ describe('gymMachineRepository', () => {
     const update = query.mock.calls.find(([sql]) =>
       sql.includes('UPDATE gym_machines SET')
     )!;
-    expect(update[1]?.slice(13)).toEqual([true, true, true, 68.039, true, 1]);
+    expect(update[1]?.slice(13)).toEqual([
+      true,
+      true,
+      true,
+      68.039,
+      true,
+      1,
+      false,
+      null,
+    ]);
   });
 
   it('stores a weight stack as JSON and reads it back', async () => {

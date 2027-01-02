@@ -102,6 +102,7 @@ import { useHeartRateZoneColor } from '../hooks/useHeartRateZoneColor';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import AdaptiveSuggestionBanner from './AdaptiveSuggestionBanner';
 import ProgressionHintBanner from './ProgressionHintBanner';
+import GymFitNotice from './GymFitNotice';
 import type {
   ActiveSetPatch,
   CompletedSetMap,
@@ -1788,6 +1789,20 @@ function ActiveWorkoutExerciseCard({
               </View>
             )}
           </View>
+        )}
+
+        {/* What the chosen gym cannot do; the exercise itself stays. */}
+        {isLive && !readOnly && (
+          <GymFitNotice
+            entryId={String(exercise.id)}
+            exerciseName={exercise.exercise_snapshot?.name ?? ''}
+            equipment={exercise.exercise_snapshot?.equipment}
+            onSwap={
+              onSeeAlternatives
+                ? () => onSeeAlternatives(String(exercise.id))
+                : undefined
+            }
+          />
         )}
 
         {/* Adaptive coaching (#1560): why today's suggestion changed */}

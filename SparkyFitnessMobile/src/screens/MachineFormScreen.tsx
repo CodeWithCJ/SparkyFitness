@@ -19,6 +19,8 @@ import {
 } from '@workspace/shared';
 
 import FormInput from '../components/FormInput';
+import GymPicker from '../components/GymPicker';
+import { useGyms } from '../hooks/useGyms';
 import StepperInput, { useStepperDraft } from '../components/StepperInput';
 import Switch from '../components/ui/Switch';
 import { usePreferences } from '../hooks/usePreferences';
@@ -92,6 +94,11 @@ const MachineForm: React.FC<{
   const [label, setLabel] = useState(machine?.label ?? '');
   const [brand, setBrand] = useState(machine?.brand ?? '');
   const [notes, setNotes] = useState(machine?.notes ?? '');
+  const { gyms } = useGyms();
+  // Undefined until touched: an untouched machine keeps what it has, and a
+  // server without gyms is never sent the field.
+  const [pickedGym, setPickedGym] = useState<string | null | undefined>();
+  const gymId = pickedGym !== undefined ? pickedGym : (machine?.gym_id ?? null);
   const { preferences } = usePreferences();
   const weightUnit: 'kg' | 'lbs' =
     preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
@@ -196,6 +203,7 @@ const MachineForm: React.FC<{
       weight_horns: horns,
       ...(baseWeightKg !== undefined ? { base_weight_kg: baseWeightKg } : {}),
       weight_stack: stack,
+      ...(gyms.length > 0 ? { gym_id: gymId } : {}),
     };
     let savedId: string;
     try {
@@ -297,6 +305,12 @@ const MachineForm: React.FC<{
             accessibilityLabel={t('machines.brand', { defaultValue: 'Brand' })}
           />
         </View>
+        {gyms.length > 0 && (
+          <View className="mt-4">
+            <FieldLabel title={t('machines.gym', { defaultValue: 'Gym' })} />
+            <GymPicker gyms={gyms} gymId={gymId} onSelect={setPickedGym} />
+          </View>
+        )}
         <View className="mt-4">
           <FieldLabel
             title={t('machines.notes', { defaultValue: 'Settings & notes' })}

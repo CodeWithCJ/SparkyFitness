@@ -204,6 +204,8 @@ export const PREFERENCE_DEFAULTS = {
   focusNextSetOnRestEnd: true,
   plannedValuesAsPlaceholders: false,
   warmupCalculatorEnabled: true,
+  workoutGymChoice: null as string | null,
+  gymKeptKeys: [] as string[],
   offlinePicturesOnMobileData: false,
   warmupMethod: DEFAULT_WARMUP_METHOD.map((step) => ({ ...step })),
   warmupPlateRounding: { ...DEFAULT_WARMUP_PLATE_ROUNDING },
@@ -380,6 +382,10 @@ export type AppPreferencesData = {
   plannedValuesAsPlaceholders: boolean;
   /** Offer "Add warm-ups" on an exercise's menu. */
   warmupCalculatorEnabled: boolean;
+  /** The gym the last workout was at: its id, or 'none' for no gym. */
+  workoutGymChoice: string | null;
+  /** "Keep it" answers, one `session:exercise:gym` key each. */
+  gymKeptKeys: string[];
   /** Download exercise pictures for offline use on mobile data too (#1983). */
   offlinePicturesOnMobileData: boolean;
   /** The warm-up ramp: percent of the working weight x reps, ascending. */
@@ -583,6 +589,8 @@ export interface AppPreferencesState extends AppPreferencesData {
   setFocusNextSetOnRestEnd: (value: boolean) => void;
   setPlannedValuesAsPlaceholders: (value: boolean) => void;
   setWarmupCalculatorEnabled: (value: boolean) => void;
+  setWorkoutGymChoice: (value: string) => void;
+  keepExerciseAtGym: (key: string) => void;
   setOfflinePicturesOnMobileData: (value: boolean) => void;
   setWarmupMethod: (steps: readonly WarmupMethodStep[]) => void;
   setWarmupPlateRounding: (unit: 'kg' | 'lbs', value: number) => void;
@@ -880,6 +888,12 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ plannedValuesAsPlaceholders: value }),
       setWarmupCalculatorEnabled: (value) =>
         set({ warmupCalculatorEnabled: value }),
+      setWorkoutGymChoice: (value) => set({ workoutGymChoice: value }),
+      keepExerciseAtGym: (key) =>
+        set((state) => ({
+          // Only the latest answers matter; older workouts are done with.
+          gymKeptKeys: [...state.gymKeptKeys, key].slice(-100),
+        })),
       setOfflinePicturesOnMobileData: (value) =>
         set({ offlinePicturesOnMobileData: value }),
       setWarmupMethod: (steps) =>
@@ -1244,6 +1258,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         focusNextSetOnRestEnd: state.focusNextSetOnRestEnd,
         plannedValuesAsPlaceholders: state.plannedValuesAsPlaceholders,
         warmupCalculatorEnabled: state.warmupCalculatorEnabled,
+        workoutGymChoice: state.workoutGymChoice,
+        gymKeptKeys: state.gymKeptKeys,
         offlinePicturesOnMobileData: state.offlinePicturesOnMobileData,
         warmupMethod: state.warmupMethod,
         warmupPlateRounding: state.warmupPlateRounding,

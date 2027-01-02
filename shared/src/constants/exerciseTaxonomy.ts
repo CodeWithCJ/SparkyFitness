@@ -174,7 +174,10 @@ export function normalizeEquipment(
   if ((CANONICAL_EQUIPMENT as readonly string[]).includes(key)) {
     return key as CanonicalEquipment;
   }
-  return EQUIPMENT_SYNONYMS[key] ?? null;
+  // Own keys only: a name such as constructor is not a synonym.
+  return Object.prototype.hasOwnProperty.call(EQUIPMENT_SYNONYMS, key)
+    ? (EQUIPMENT_SYNONYMS[key] ?? null)
+    : null;
 }
 
 /** Distinct canonical muscles for a list of raw names; unknown names are dropped. */

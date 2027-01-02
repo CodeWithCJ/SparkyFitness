@@ -28,6 +28,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { useGyms } from '@/hooks/Gyms/useGyms';
 import { Switch } from '@/components/ui/switch';
 import { lbsToKg } from '@/utils/unitConversions';
 import { FoodImagePicker } from '@/components/FoodSearch/FoodImagePicker';
@@ -82,6 +90,16 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
   const [label, setLabel] = useState('');
   const [brand, setBrand] = useState('');
   const [notes, setNotes] = useState('');
+  const { data: gyms } = useGyms({ enabled: open });
+  // Undefined until picked: an edit keeps the machine's gym, a new machine
+  // goes to the default one.
+  const [pickedGym, setPickedGym] = useState<string | null | undefined>();
+  const gymId =
+    pickedGym !== undefined
+      ? pickedGym
+      : machine
+        ? (machine.gym_id ?? null)
+        : (gyms?.find((gym) => gym.is_default)?.id ?? null);
   // Plate loading: the calculator subtracts the starting weight and splits
   // the plates evenly over the horns. Stones are entered as pounds, as plates.
   const { weightUnit } = usePreferences();
@@ -120,6 +138,7 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
     setLabel(machine?.label ?? '');
     setBrand(machine?.brand ?? '');
     setNotes(machine?.notes ?? '');
+    setPickedGym(undefined);
     setPlateLoaded(machine?.plate_loaded ?? false);
     setBaseWeightDraft(null);
     setHorns(String(machine?.weight_horns ?? 2));
@@ -170,6 +189,7 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
             ? { base_weight_kg: baseWeightKg }
             : {}),
           weight_stack: stack,
+          ...(gyms && gyms.length > 0 ? { gym_id: gymId } : {}),
         },
         photoChange
       );
@@ -233,6 +253,31 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
               onChange={(e) => setBrand(e.target.value)}
             />
           </div>
+          {gyms && gyms.length > 0 && (
+            <div className="space-y-2">
+              <Label htmlFor="machine-gym">{t('machines.gym', 'Gym')}</Label>
+              <Select
+                value={gymId ?? 'none'}
+                onValueChange={(value) =>
+                  setPickedGym(value === 'none' ? null : value)
+                }
+              >
+                <SelectTrigger id="machine-gym">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">
+                    {t('gyms.noGym', 'No gym')}
+                  </SelectItem>
+                  {gyms.map((gym) => (
+                    <SelectItem key={gym.id} value={gym.id}>
+                      {gym.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="machine-notes">
               {t('machines.notes', 'Settings & notes')}

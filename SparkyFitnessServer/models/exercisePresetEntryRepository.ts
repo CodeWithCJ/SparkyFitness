@@ -4,7 +4,7 @@ import { log } from '../config/logging.js';
 import { clearCalorieLinksForPresetEntryWithClient } from '../services/exerciseCalorieLinkService.js';
 const PRESET_ENTRY_SELECT = `
   SELECT id, user_id, workout_preset_id, name, description, entry_date, created_at,
-         updated_at, created_by_user_id, notes, source, location, finished_at, revision
+         updated_at, created_by_user_id, notes, source, location, gym_id, finished_at, revision
   FROM exercise_preset_entries
 `;
 
@@ -34,6 +34,8 @@ interface CreateExercisePresetEntryData {
   notes?: string | null;
   source?: string | null;
   location?: string | null;
+  /** A saved gym of this person; its name fills a blank location. */
+  gym_id?: string | null;
   finished_at?: string | null;
 }
 
@@ -46,10 +48,14 @@ async function createExercisePresetEntryWithClient(
   const result = await client.query(
     // workout_format is snapshotted from the preset so later preset edits or
     // deletes don't reclassify this session's sets.
-    `INSERT INTO exercise_preset_entries (id, user_id, workout_preset_id, name, description, entry_date, created_by_user_id, notes, source, location, workout_format, finished_at)
-     VALUES (COALESCE($11::uuid, gen_random_uuid()), $1, $2, $3, $4, $5, $6, $7, $8, $9,
+    // The gym is looked up under its owner: the foreign key alone would
+    // accept someone else's.
+    `INSERT INTO exercise_preset_entries (id, user_id, workout_preset_id, name, description, entry_date, created_by_user_id, notes, source, location, workout_format, finished_at, gym_id)
+     VALUES (COALESCE($11::uuid, gen_random_uuid()), $1, $2, $3, $4, $5, $6, $7, $8,
+             COALESCE($9, (SELECT g.name FROM gyms g WHERE g.id = $12::uuid AND g.user_id = $1)),
              COALESCE((SELECT wp.workout_format FROM workout_presets wp WHERE wp.id = $2), 'standard'),
-             $10)
+             $10,
+             (SELECT g.id FROM gyms g WHERE g.id = $12::uuid AND g.user_id = $1))
      RETURNING id`,
     [
       userId,
@@ -67,6 +73,7 @@ async function createExercisePresetEntryWithClient(
       // A client-minted id (offline workouts) keeps the session's identity
       // across a repeated create; NULL falls back to the column default.
       entryData.id ?? null,
+      entryData.gym_id ?? null,
     ]
   );
   return getExercisePresetEntryByIdWithClient(
@@ -165,6 +172,10 @@ async function updateExercisePresetEntryWithClient(
       updateData.location !== undefined
         ? updateData.location
         : existingEntry.location,
+    gym_id:
+      updateData.gym_id !== undefined
+        ? updateData.gym_id
+        : existingEntry.gym_id,
     source:
       updateData.source !== undefined
         ? updateData.source
@@ -175,7 +186,7 @@ async function updateExercisePresetEntryWithClient(
   // the session; NULL reopens a partial one). Every write bumps revision so
   // stale clients are detectable instead of silently overwriting.
   const lifecycleColumnSql =
-    updateData.finished_at !== undefined ? ', finished_at = $10' : '';
+    updateData.finished_at !== undefined ? ', finished_at = $12' : '';
   const lifecycleParams =
     updateData.finished_at !== undefined ? [updateData.finished_at] : [];
   // #1995 phase 1: when the caller pins the revision it read, this guard
@@ -189,7 +200,7 @@ async function updateExercisePresetEntryWithClient(
       : undefined;
   const revisionGuardSql =
     expectedRevision !== undefined
-      ? ` AND revision = $${10 + lifecycleParams.length}`
+      ? ` AND revision = $${12 + lifecycleParams.length}`
       : '';
   const revisionGuardParams =
     expectedRevision !== undefined ? [expectedRevision] : [];
@@ -201,7 +212,18 @@ async function updateExercisePresetEntryWithClient(
        entry_date = $4,
        notes = $5,
        source = $6,
-       location = $7,
+       -- Changing the gym names a blank location, or renames one that still
+       -- carries the previous gym's name. Typed locations, and a location the
+       -- person cleared while keeping the gym, are left alone.
+       location = CASE
+         WHEN $11::uuid IS NOT NULL
+           AND $11::uuid IS DISTINCT FROM exercise_preset_entries.gym_id
+           AND ($7::text IS NULL OR $7::text = (
+           SELECT g.name FROM gyms g WHERE g.id = exercise_preset_entries.gym_id))
+           THEN COALESCE((SELECT g.name FROM gyms g WHERE g.id = $11::uuid AND g.user_id = $9), $7)
+         ELSE $7
+       END,
+       gym_id = (SELECT g.id FROM gyms g WHERE g.id = $10::uuid AND g.user_id = $9),
        workout_format = CASE
          WHEN workout_preset_id IS DISTINCT FROM $1
            THEN COALESCE((SELECT wp.workout_format FROM workout_presets wp WHERE wp.id = $1), 'standard')
@@ -221,6 +243,8 @@ async function updateExercisePresetEntryWithClient(
       mergedEntry.location,
       id,
       userId,
+      mergedEntry.gym_id ?? null,
+      updateData.gym_id ?? null,
       ...lifecycleParams,
       ...revisionGuardParams,
     ]

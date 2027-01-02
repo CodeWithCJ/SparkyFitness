@@ -40,6 +40,7 @@ vi.mock('../config/logging.js', () => ({
 vi.mock('../services/exerciseAlternativesService.js', () => ({
   getExerciseAlternatives: vi.fn(),
   ExerciseNotFoundError: class ExerciseNotFoundError extends Error {},
+  GymNotFoundError: class GymNotFoundError extends Error {},
 }));
 
 // Mock authenticate to inject userId. Tests can override the implementation

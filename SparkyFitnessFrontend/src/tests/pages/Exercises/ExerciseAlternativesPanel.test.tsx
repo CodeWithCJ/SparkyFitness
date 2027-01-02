@@ -108,7 +108,8 @@ describe('ExerciseAlternativesPanel', () => {
     expect(mockUseExerciseAlternatives).toHaveBeenCalledWith(
       'bench',
       'similar',
-      ['row']
+      ['row'],
+      undefined
     );
   });
 
@@ -124,7 +125,43 @@ describe('ExerciseAlternativesPanel', () => {
     expect(mockUseExerciseAlternatives).toHaveBeenLastCalledWith(
       'bench',
       'different_equipment',
-      ['row']
+      ['row'],
+      undefined
+    );
+  });
+
+  it('asks for the gym of the workout until its chip is switched off', () => {
+    render(
+      <ExerciseAlternativesPanel
+        replaceFor={replaceFor}
+        gym={{
+          id: 'gym-1',
+          user_id: 'u',
+          name: 'Home',
+          equipment: ['dumbbell'],
+          features: [],
+          max_dumbbell_kg: null,
+          is_default: true,
+          sort_order: 0,
+          created_at: '',
+          updated_at: '',
+        }}
+        onSelect={jest.fn()}
+        onSearchAll={jest.fn()}
+      />
+    );
+    expect(mockUseExerciseAlternatives).toHaveBeenLastCalledWith(
+      'bench',
+      'similar',
+      ['row'],
+      'gym-1'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fits Home' }));
+    expect(mockUseExerciseAlternatives).toHaveBeenLastCalledWith(
+      'bench',
+      'similar',
+      ['row'],
+      undefined
     );
   });
 

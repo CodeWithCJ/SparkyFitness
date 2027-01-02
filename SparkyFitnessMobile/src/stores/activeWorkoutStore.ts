@@ -1129,6 +1129,16 @@ export interface ActiveWorkoutState {
   /** Update session location */
   setSessionLocation: (location: string | null) => void;
   /**
+   * Set which gym the session is at. The blank "Gym / Location" field takes
+   * the gym's name, and follows a later change of gym unless it was typed
+   * over.
+   */
+  setSessionGym: (
+    gymId: string | null,
+    gymName: string | null,
+    previousGymName: string | null
+  ) => void;
+  /**
    * Fold an autosave response back into the store. `sentRevision` is the
    * `sessionRevision` captured when the request's payload was built: if no
    * edits landed mid-flight the server session is adopted wholesale (and the
@@ -4273,6 +4283,24 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (session.location === location) return;
         set({
           session: { ...session, location },
+          sessionRevision: state.sessionRevision + 1,
+          hasUnsavedChanges: true,
+        });
+      },
+
+      setSessionGym: (gymId, gymName, previousGymName) => {
+        const state = get();
+        const session = state.session;
+        if (!session) return;
+        if ((session.gym_id ?? null) === gymId) return;
+        const followsGym =
+          !session.location || session.location === previousGymName;
+        set({
+          session: {
+            ...session,
+            gym_id: gymId,
+            location: followsGym ? gymName : session.location,
+          },
           sessionRevision: state.sessionRevision + 1,
           hasUnsavedChanges: true,
         });

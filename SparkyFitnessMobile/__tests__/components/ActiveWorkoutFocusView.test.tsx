@@ -64,6 +64,11 @@ import {
   swipePageDelta,
 } from '../../src/utils/focusView';
 
+jest.mock('../../src/hooks/useGyms', () => ({
+  useGyms: () => ({
+    gyms: [{ id: 'home', name: 'Home', equipment: ['dumbbell'], features: [] }],
+  }),
+}));
 // Saved bars come from the plate inventory query; these tests have no
 // QueryClient and no named bars.
 jest.mock('../../src/hooks/usePlateInventory', () => ({
@@ -2392,5 +2397,65 @@ describe('formatLastTimeSets', () => {
         'weight_reps'
       )
     ).toEqual(['1', '2', '3', '4', '5']);
+  });
+});
+
+describe('ActiveWorkoutFocusView at a gym', () => {
+  const atHome = () =>
+    useActiveWorkoutStore.setState({
+      sessionId: 'session-1',
+      session: { id: 'session-1', gym_id: 'home', exercises: [] } as never,
+    });
+  beforeEach(() => {
+    mockUseExerciseStats.mockReturnValue({ data: undefined });
+  });
+  afterEach(() => __resetActiveWorkoutStoreForTests());
+
+  it('marks the exercise on screen and swaps it for today', () => {
+    atHome();
+    const onSeeAlternatives = jest.fn();
+    render(viewElement('a', { activeSetId: 'a-0', onSeeAlternatives }));
+    expect(screen.getByText(/^Not at /)).toBeTruthy();
+    fireEvent.press(screen.getByText('Swap for today'));
+    expect(onSeeAlternatives).toHaveBeenCalledWith('a');
+  });
+
+  it('marks a previewed exercise', () => {
+    atHome();
+    // A preview shows while a hold runs on another exercise.
+    const hold = {
+      ...IDLE_HOLD,
+      phase: 'running' as const,
+      entryId: 'a',
+      setId: 'a-0',
+      targetSec: 13,
+      startedAt: 0,
+    };
+    render(viewElement('a', { activeSetId: 'a-0', hold }));
+    fireEvent.press(screen.getByTestId('focus-chip-c'));
+    const preview = screen.getByTestId('focus-exercise-preview');
+    expect(within(preview).getByText(/^Not at /)).toBeTruthy();
+  });
+
+  it('marks every member of a superset', () => {
+    atHome();
+    const superset = {
+      exercises: [
+        makeExercise('a', 'Triceps Pushdown', { superset_group: 1 }),
+        makeExercise('b', 'Lateral Raise', { superset_group: 1 }),
+      ],
+    };
+    const borders = new Map([
+      ['a', { color: '#c8a2ff', isLast: false }],
+      ['b', { color: '#c8a2ff', isLast: true }],
+    ]);
+    render(
+      viewElement(
+        'a',
+        { supersetBorders: borders, activeSetId: 'a-0' },
+        superset
+      )
+    );
+    expect(screen.getAllByText(/^Not at /)).toHaveLength(2);
   });
 });

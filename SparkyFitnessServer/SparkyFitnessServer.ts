@@ -147,6 +147,7 @@ import sparkyChatRoutesV2 from './routes/v2/sparkyChatRoutes.js';
 import shoeRoutesV2 from './routes/v2/shoeRoutes.js';
 import bikeRoutesV2 from './routes/v2/bikeRoutes.js';
 import gymMachineRoutesV2 from './routes/v2/gymMachineRoutes.js';
+import gymRoutesV2 from './routes/v2/gymRoutes.js';
 import plateInventoryRoutesV2 from './routes/v2/plateInventoryRoutes.js';
 import exerciseEquipmentLinkRoutesV2 from './routes/v2/exerciseEquipmentLinkRoutes.js';
 import movementGuideRoutesV2 from './routes/v2/movementGuideRoutes.js';
@@ -1025,6 +1026,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/shoes', shoeRoutesV2);
   app.use('/api/v2/bikes', bikeRoutesV2);
   app.use('/api/v2/gym-machines', gymMachineRoutesV2);
+  app.use('/api/v2/gyms', gymRoutesV2);
   app.use('/api/v2/plate-inventory', plateInventoryRoutesV2);
   app.use('/api/v2/exercise-equipment-links', exerciseEquipmentLinkRoutesV2);
   app.use('/api/v2/exercise-movement-guides', movementGuideRoutesV2);

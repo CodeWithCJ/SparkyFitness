@@ -38,6 +38,12 @@ export const exerciseAlternativesQuerySchema = z
     mode: exerciseAlternativeModeSchema.default('similar'),
     /** Only suggest exercises that need nothing beyond this equipment. */
     equipment: commaList,
+    /**
+     * A saved gym: leave out what it cannot do and list exercises with no
+     * equipment recorded last. An empty gym means bodyweight only, unlike an
+     * empty `equipment` list, which means no limit.
+     */
+    gymId: z.string().uuid().optional(),
     /** Never suggest exercises that work any of these muscles (injury). */
     excludeMuscles: commaList,
     /** Library ids / catalog ids to leave out (e.g. already in the workout). */
@@ -100,6 +106,8 @@ export const exerciseAlternativeSchema = z
     calories_per_hour: z.number().nullable(),
     score: z.number(),
     reasons: z.array(exerciseAlternativeReasonSchema),
+    /** Only when `gymId` was sent. */
+    gym_fit: z.enum(['fits', 'unknown']).optional(),
     /** Most recent day (YYYY-MM-DD) the user logged it, if ever. */
     last_performed_date: z.string().nullable(),
   })

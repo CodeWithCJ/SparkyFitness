@@ -17,7 +17,12 @@ vi.mock('../services/exerciseAlternativesService.js', () => {
       this.name = 'ExerciseNotFoundError';
     }
   }
-  return { getExerciseAlternatives: vi.fn(), ExerciseNotFoundError };
+  class GymNotFoundError extends Error {}
+  return {
+    getExerciseAlternatives: vi.fn(),
+    ExerciseNotFoundError,
+    GymNotFoundError,
+  };
 });
 vi.mock('../services/exerciseService.js', () => ({ default: {} }));
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
