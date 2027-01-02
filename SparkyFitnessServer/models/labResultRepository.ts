@@ -65,6 +65,9 @@ function mapRowToResult(row: Record<string, unknown>): LabResultResponse {
     marker_key: toStringOrNull(row.marker_key),
     custom_marker_id: toStringOrNull(row.custom_marker_id),
     report_id: toStringOrNull(row.report_id),
+    ...(row.report_origin === null || row.report_origin === undefined
+      ? {}
+      : { report_origin: labReportOriginSchema.parse(row.report_origin) }),
     ...(typeof row.report_revision === 'number'
       ? { report_revision: Number(row.report_revision) }
       : {}),
@@ -349,7 +352,7 @@ export function deleteLabMarker(
 // Known collection times sort ahead of date-only entries. PostgreSQL now()
 // is constant inside a transaction, so repeated markers need a row position.
 const resultColumns =
-  'r.*, p.collected_time, p.created_at AS report_created_at, p.revision AS report_revision';
+  'r.*, p.collected_time, p.created_at AS report_created_at, p.revision AS report_revision, p.origin AS report_origin';
 const resultFrom = `FROM lab_results r
   LEFT JOIN lab_reports p ON p.id = r.report_id AND p.user_id = r.user_id`;
 const resultOrder = `r.entry_date DESC, p.collected_time DESC NULLS LAST,
@@ -522,6 +525,7 @@ export async function insertResult(
     time: string | null;
     createdAt: string;
     revision: number;
+    origin: LabReportDetail['report']['origin'];
     clinicalSourceKey?: string;
     timestampSourceKey?: string;
   },
@@ -605,6 +609,7 @@ export async function insertResult(
     collected_time: group?.time,
     report_created_at: group?.createdAt,
     report_revision: group?.revision,
+    report_origin: group?.origin,
   });
 }
 
@@ -680,7 +685,7 @@ export async function updateLabResult(
       data.report_revision
     );
     // Existing clients can send unchanged metadata with value-only edits.
-    // A group header must be changed on the whole report.
+    // Imports can have per-result corrections. Manual reports share the header.
     const existing = await client.query(
       `SELECT ${resultColumns},r.entry_date::text ${resultFrom}
        WHERE r.id = $1 AND r.user_id = $2 FOR UPDATE OF r`,
@@ -688,8 +693,9 @@ export async function updateLabResult(
     );
     if (!existing.rows[0]) return null;
     const row = mapRowToResult(existing.rows[0]);
+    const sharedCollection = row.report_origin === 'manual';
     if (
-      row.report_id &&
+      sharedCollection &&
       ((data.entry_date !== undefined && data.entry_date !== row.entry_date) ||
         (data.lab_name !== undefined &&
           (data.lab_name || null) !== (row.lab_name || null)))
@@ -719,13 +725,13 @@ export async function updateLabResult(
     const { assignments, values } = buildUpdate(
       {
         ...marker,
-        entry_date: row.report_id ? undefined : data.entry_date,
+        entry_date: sharedCollection ? undefined : data.entry_date,
         value_numeric: data.value_numeric,
         value_text: data.value_text,
         unit: data.unit,
         ref_range_low: bounds.low,
         ref_range_high: bounds.high,
-        lab_name: row.report_id ? undefined : data.lab_name,
+        lab_name: sharedCollection ? undefined : data.lab_name,
         notes: data.notes,
         fasting: data.fasting,
       },
@@ -749,6 +755,7 @@ export async function updateLabResult(
           collected_time: row.collected_time,
           report_created_at: row.report_created_at,
           report_revision: row.report_revision,
+          report_origin: row.report_origin,
         })
       : null;
   });
@@ -1023,6 +1030,7 @@ async function writeReport(
         time: data.collected_time ?? null,
         createdAt: report.created_at,
         revision: report.revision,
+        origin: report.origin,
         clinicalSourceKey: row.clinicalSourceKey,
         timestampSourceKey: row.timestampSourceKey,
       },

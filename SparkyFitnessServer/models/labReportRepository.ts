@@ -224,6 +224,7 @@ export function updateLabReport(
             time,
             createdAt: previous.created_at,
             revision: previous.revision + 1,
+            origin: previous.origin,
           },
           aliases
         );

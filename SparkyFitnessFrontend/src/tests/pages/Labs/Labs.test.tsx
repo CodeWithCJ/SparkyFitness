@@ -65,10 +65,12 @@ beforeEach(() => {
 });
 
 describe('Labs page', () => {
-  it('edits a linked value without resubmitting report collection fields', async () => {
+  it('explains the shared collection fields on a manual report and omits them on save', async () => {
     const linked = result({
       report_id: 'report',
       report_revision: 3,
+      report_origin: 'manual',
+      source: 'report',
       lab_name: 'Lab A',
     });
     api.listLabResults.mockResolvedValue([linked]);
@@ -81,6 +83,9 @@ describe('Labs page', () => {
     );
     expect(screen.getByLabelText('Date of test')).toHaveAttribute('readonly');
     expect(screen.getByLabelText('Lab')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Lab')).toHaveAccessibleDescription(
+      /shared by all measurements/
+    );
     fireEvent.change(screen.getByLabelText('Result', { exact: true }), {
       target: { value: '5.6' },
     });
@@ -91,6 +96,76 @@ describe('Labs page', () => {
     expect(body.report_revision).toBe(3);
     expect(body).not.toHaveProperty('entry_date');
     expect(body).not.toHaveProperty('lab_name');
+  });
+
+  it.each(['imported', 'csv', undefined] as const)(
+    'can correct the date and lab of an imported result (origin %s)',
+    async (report_origin) => {
+      const linked = result({
+        report_id: 'report',
+        report_origin,
+        report_revision: report_origin ? 3 : undefined,
+        source: 'report',
+        lab_name: 'Original',
+      });
+      api.listLabResults.mockResolvedValue([linked]);
+      api.listLatestLabResults.mockResolvedValue([linked]);
+      api.updateLabResult.mockResolvedValue(linked);
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+      fireEvent.click(
+        first(await screen.findAllByRole('button', { name: 'Edit' }))
+      );
+      const date = screen.getByLabelText('Date of test');
+      const lab = screen.getByLabelText('Lab');
+      expect(date).not.toHaveAttribute('readonly');
+      expect(lab).not.toHaveAttribute('readonly');
+      fireEvent.change(date, { target: { value: '2999-06-10' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(
+        await screen.findByText('The test date cannot be in the future.')
+      ).toBeInTheDocument();
+      expect(api.updateLabResult).not.toHaveBeenCalled();
+      fireEvent.change(date, { target: { value: '2026-06-10' } });
+      fireEvent.change(lab, { target: { value: 'Corrected' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+      const body = first(api.updateLabResult.mock.calls)[1];
+      expect(body).toMatchObject({
+        entry_date: '2026-06-10',
+        lab_name: 'Corrected',
+      });
+      if (report_origin) expect(body.report_revision).toBe(3);
+      else expect(body).not.toHaveProperty('report_revision');
+    }
+  );
+
+  it('clears only the imported lab without resubmitting a future date or qualifier', async () => {
+    const linked = result({
+      report_id: 'report',
+      report_origin: 'imported',
+      report_revision: 4,
+      source: 'report',
+      entry_date: '2999-06-10',
+      value_numeric: 2,
+      value_text: '<2',
+      lab_name: 'Original',
+    });
+    api.listLabResults.mockResolvedValue([linked]);
+    api.listLatestLabResults.mockResolvedValue([linked]);
+    api.updateLabResult.mockResolvedValue(linked);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /HbA1c/ }));
+    fireEvent.click(
+      first(await screen.findAllByRole('button', { name: 'Edit' }))
+    );
+    fireEvent.change(screen.getByLabelText('Lab'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateLabResult).toHaveBeenCalledTimes(1));
+    const body = first(api.updateLabResult.mock.calls)[1];
+    expect(body).toMatchObject({ lab_name: null, report_revision: 4 });
+    expect(body).not.toHaveProperty('entry_date');
+    expect(body).not.toHaveProperty('value_text');
   });
 
   it('keeps a stale edit open and refreshes the linked result before reopening', async () => {

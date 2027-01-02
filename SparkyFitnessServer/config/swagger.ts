@@ -364,6 +364,12 @@ const options = {
               nullable: true,
             },
             report_id: { type: 'string', format: 'uuid', nullable: true },
+            report_origin: {
+              type: 'string',
+              enum: ['manual', 'imported', 'csv'],
+              description:
+                'Origin of the parent report. Omitted for standalone results.',
+            },
             report_revision: {
               type: 'integer',
               minimum: 1,

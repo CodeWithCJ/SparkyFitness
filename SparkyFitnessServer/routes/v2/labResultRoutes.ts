@@ -744,7 +744,7 @@ router.post('/entries', async (req, res, next) => {
  *             schema:
  *               $ref: '#/components/schemas/LabResult'
  *       409:
- *         description: Stale report revision or a change to shared collection details
+ *         description: Stale report revision or a change to a manual report’s shared date or lab
  *       400:
  *         description: Invalid body, or a range or value the database rejects
  *       404:

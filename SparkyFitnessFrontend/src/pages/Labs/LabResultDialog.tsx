@@ -140,6 +140,9 @@ const LabResultDialog = ({
     return { pick, seed: !result && pick ? seedSource(pick) : null };
   });
   const [picked, setPicked] = useState<Picked | null>(initial.pick);
+  // Older servers return the result source but omit the parent origin.
+  const sharedCollection =
+    !!result?.report_id && (result.report_origin ?? result.source) === 'manual';
   const [date, setDate] = useState(result?.entry_date ?? todayInZone(timezone));
   const [value, setValue] = useState(text(result?.value_numeric));
   const [unit, setUnit] = useState(result?.unit ?? initial.seed?.unit ?? '');
@@ -239,7 +242,10 @@ const LabResultDialog = ({
       setError(t('labs.dateInvalid', 'Enter the date of the test.'));
       return;
     }
-    if (!result?.report_id && date > todayInZone(timezone)) {
+    if (
+      (!result?.report_id || date !== result.entry_date) &&
+      date > todayInZone(timezone)
+    ) {
       setError(t('labs.dateFuture', 'The test date cannot be in the future.'));
       return;
     }
@@ -265,13 +271,19 @@ const LabResultDialog = ({
 
     try {
       if (result) {
-        // Collection fields on a linked result belong to the whole report.
-        const { entry_date: _date, lab_name: _lab, ...measurement } = common;
+        // Submit only actual collection corrections on imported rows.
+        const { entry_date, lab_name, ...measurement } = common;
         await saveResult.mutateAsync({
           id: result.id,
           body: result.report_id
             ? {
                 ...measurement,
+                ...(!sharedCollection && entry_date !== result.entry_date
+                  ? { entry_date }
+                  : {}),
+                ...(!sharedCollection && labName !== (result.lab_name ?? '')
+                  ? { lab_name }
+                  : {}),
                 ...(result.report_revision !== undefined
                   ? { report_revision: result.report_revision }
                   : {}),
@@ -353,7 +365,10 @@ const LabResultDialog = ({
                   </Label>
                   <Input
                     id="lab-date"
-                    readOnly={!!result?.report_id}
+                    readOnly={sharedCollection}
+                    aria-describedby={
+                      sharedCollection ? 'lab-shared-collection' : undefined
+                    }
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
@@ -388,12 +403,26 @@ const LabResultDialog = ({
                   <Label htmlFor="lab-lab">{t('labs.labName', 'Lab')}</Label>
                   <Input
                     id="lab-lab"
-                    readOnly={!!result?.report_id}
+                    readOnly={sharedCollection}
+                    aria-describedby={
+                      sharedCollection ? 'lab-shared-collection' : undefined
+                    }
                     value={labName}
                     onChange={(e) => setLabName(e.target.value)}
                   />
                 </div>
               </div>
+              {sharedCollection && (
+                <p
+                  id="lab-shared-collection"
+                  className="text-sm text-muted-foreground"
+                >
+                  {t(
+                    'labs.sharedCollection',
+                    'The date and lab are shared by all measurements in this manual report. You can’t change them here.'
+                  )}
+                </p>
+              )}
               <LabUnitNotice
                 marker={picked}
                 markers={markers}

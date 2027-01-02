@@ -359,6 +359,105 @@ describe.runIf(hasTestDatabase())('lab report history', () => {
     ]);
   });
 
+  it('corrects only the imported result and invalidates stale report and result edits', async () => {
+    const user = await owner();
+    const saved = await importLabReport(user, body());
+    const first = saved.results[0]!;
+    const sibling = saved.results[1]!;
+    const id = saved.report.id;
+    const correction = { entry_date: '2026-06-10', lab_name: 'Corrected' };
+    expect(
+      await updateLabResult(user, first.id, {
+        ...correction,
+        report_revision: 1,
+      })
+    ).toMatchObject({
+      ...correction,
+      report_revision: 2,
+      report_origin: 'imported',
+    });
+    expect(first).toMatchObject({ report_origin: 'imported' });
+    await expect(
+      updateLabResult(user, sibling.id, { lab_name: null, report_revision: 1 })
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      updateLabReport(user, id, {
+        revision: 1,
+        results: [{ ...hdl, id: first.id }],
+      })
+    ).rejects.toMatchObject({ status: 409 });
+    const detail = labReportDetailSchema.parse(await getLabReport(user, id));
+    expect(detail).toMatchObject({
+      report: { revision: 2, lab_name: 'Lab', collected_on: '2026-06-12' },
+      results: [
+        { ...correction, id: first.id, report_origin: 'imported' },
+        {
+          id: sibling.id,
+          lab_name: 'Lab',
+          entry_date: '2026-06-12',
+          report_revision: 2,
+        },
+      ],
+    });
+    expect(
+      (await listLabResults(user, { limit: 10 })).find((r) => r.id === first.id)
+    ).toMatchObject({ ...correction, report_origin: 'imported' });
+    expect(
+      (await listLatestLabResults(user)).find((r) => r.id === first.id)
+    ).toMatchObject({ ...correction, report_origin: 'imported' });
+    // A client without revision support can still clear just the lab name.
+    expect(
+      await updateLabResult(user, first.id, { lab_name: null })
+    ).toMatchObject({
+      entry_date: correction.entry_date,
+      lab_name: null,
+      report_revision: 3,
+    });
+  });
+
+  it('allows corrections to manual rows in a CSV report', async () => {
+    const user = await owner();
+    const saved = await createLabReport(user, body());
+    const first = saved.results[0]!;
+    expect(first.source).toBe('manual');
+    await db.query("UPDATE lab_reports SET origin='csv' WHERE id=$1", [
+      saved.report.id,
+    ]);
+    expect(
+      await updateLabResult(user, first.id, {
+        report_revision: 1,
+        lab_name: 'Corrected',
+      })
+    ).toMatchObject({
+      report_origin: 'csv',
+      report_revision: 2,
+      lab_name: 'Corrected',
+    });
+  });
+
+  it('protects the parent manual report regardless of the result source', async () => {
+    const user = await owner();
+    const saved = await createLabReport(user, body());
+    const first = saved.results[0]!;
+    await db.query("UPDATE lab_results SET source='report' WHERE id=$1", [
+      first.id,
+    ]);
+    await expect(
+      updateLabResult(user, first.id, {
+        report_revision: 1,
+        entry_date: '2026-06-11',
+      })
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      await updateLabResult(user, first.id, { report_revision: 1, notes: 'ok' })
+    ).toMatchObject({
+      notes: 'ok',
+      report_origin: 'manual',
+      report_revision: 2,
+      entry_date: '2026-06-12',
+    });
+  });
+
   it('edits, adds and removes ordered rows without changing origin or moving other reports', async () => {
     const user = await owner();
     const original = await importLabReport(user, body());

@@ -205,6 +205,8 @@ export type UpdateLabResultBody = z.infer<typeof updateLabResultBodySchema>;
 
 export const labResultResponseSchema = z.object({
   report_id: z.string().uuid().nullable().optional(),
+  /** Only manual reports share a locked date and lab across their results. */
+  report_origin: labReportOriginSchema.optional(),
   /** Optional on older servers, absent on standalone results. */
   report_revision: reportRevision.optional(),
   report_created_at: z.string().nullable().optional(),
